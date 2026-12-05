@@ -183,6 +183,12 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       if (fixedFirst && fixedFirst.nextElementSibling !== messaging) fixedFirst.after(messaging)
       else if (!fixedFirst && messaging.nextElementSibling !== rail) rail.before(messaging)
       setAttribute(messaging, 'aria-pressed', String(active === 'messaging'))
+      const unread = Number(doc.body.dataset.messagingUnread ?? 0)
+      if (unread > 0) setAttribute(messaging, 'data-messaging-count', unread > 99 ? '99+' : String(unread))
+      else messaging.removeAttribute('data-messaging-count')
+      setAttribute(messaging, 'aria-label', unread > 0
+        ? (english() ? `易沟通, ${unread} unread messages` : `易沟通，${unread} 条未读消息`)
+        : '易沟通')
       for (let index = 0; index < sidebarShortcutCount; index++) {
         const app = value.side[index] ?? null
         const existing = rail.children.item(index) as HTMLButtonElement | null
@@ -626,7 +632,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   observer.observe(doc.documentElement, {
     subtree: true, childList: true, attributes: true,
     attributeFilter: ['data-dsh-sidebar-wide', 'data-workspace-surface', 'data-app-factory-app-id', 'data-odyssey-locale', 'data-odyssey-page',
-      'data-srb-selected-session', 'data-ework-notes-session', 'aria-selected', 'aria-hidden', 'hidden',
+      'data-srb-selected-session', 'data-ework-notes-session', 'data-messaging-unread', 'aria-selected', 'aria-hidden', 'hidden',
       workspaceModeNavigationAttribute]
   })
   const resize = win.ResizeObserver ? new win.ResizeObserver(sync) : undefined

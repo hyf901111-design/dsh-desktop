@@ -1,5 +1,6 @@
 export const MESSAGING_REQUEST = 'messaging:request'
 export const MESSAGING_CHANGED = 'messaging:changed'
+export const MESSAGING_OPEN_CONVERSATION = 'messaging:open-conversation'
 export const MESSAGING_ATTACHMENT_LIMIT = 20 * 1024 * 1024
 export const MESSAGING_ATTACHMENT_COUNT = 4
 export const MESSAGING_TEXT_LIMIT = 8000
@@ -73,6 +74,7 @@ export type MessagingSnapshot = {
 export type MessagingThread = { conversationId: string | null; messages: MessagingMessage[]; draft: MessagingDraft; recalledIds?: string[] }
 export type MessagingPreview = { attachment: MessagingAttachment; bytes: Uint8Array | null }
 export type MessagingTarget = { conversationId?: string | null }
+export type MessagingNotificationTarget = { accountId: string; conversationId: string }
 
 export type MessagingRequests = {
   snapshot: [{}, MessagingSnapshot]

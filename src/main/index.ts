@@ -83,6 +83,7 @@ import { finishQuitCleanup } from './quit-cleanup'
 import { AccountService } from './account-service'
 import { AccountAvatars, isAccountAvatarAction } from './account-avatars'
 import { registerMessaging } from './messaging/ipc'
+import { MESSAGING_OPEN_CONVERSATION, type MessagingNotificationTarget } from '../shared/messaging'
 import { CollaborationClient } from './collaboration-client'
 import { ResearchBoardsStore } from './state/research-boards-store'
 import {
@@ -1709,6 +1710,21 @@ async function bootstrap(): Promise<void> {
   registerTrustedMainWindowHandler(ipcMain, 'history:open-source', () => mainWindow, (_event, id: unknown, seq: unknown) =>
     historySearch.open(id, seq))
   let messagingService: ReturnType<typeof registerMessaging>['service'] | undefined
+  const showDesktopNotification = (title: string, body: string, open?: (window: BrowserWindow) => void) => {
+    try {
+      if (!Notification.isSupported()) return
+      const notification = new Notification({ title, body })
+      notification.on('click', () => {
+        const window = mainWindow
+        if (!window || window.isDestroyed()) return
+        if (window.isMinimized()) window.restore()
+        window.show()
+        window.focus()
+        open?.(window)
+      })
+      notification.show()
+    } catch (error) { console.warn('[desktop-notification] unable to show notification', error) }
+  }
   const clientCapabilities:ClientCapabilityService=new ClientCapabilityService({presentation,spreadsheet,messaging: id => messagingService?.capabilityScope(id),history: (query, sessionId, projectSessionId, scope, limit, signal) => {
     if (researchBoardsService?.isSharedSession(sessionId)) throw Error('共享会话无法读取个人聊天历史。')
     return historySearch.search(query, { currentId: sessionId, projectSessionId, projectOnly: scope === 'project', limit, waitForIndex: true }, signal)
@@ -1733,21 +1749,9 @@ async function bootstrap(): Promise<void> {
       notifiedSessionTurns.delete(sessionId)
       notifiedSessionTurns.set(sessionId, seq)
       if (notifiedSessionTurns.size > 1000) notifiedSessionTurns.delete(notifiedSessionTurns.keys().next().value!)
-      try {
-        if (!Notification.isSupported()) return
-        const english = harnessLocale() === 'en'
-        const notification = new Notification({
-          title: title || (english ? 'Session task completed' : '会话任务已完成'),
-          body: preview || (english ? 'Task completed. Open EWork Odyssey to view the result.' : '任务已完成，打开 EWork Odyssey 查看结果。')
-        })
-        notification.on('click', () => {
-          if (!mainWindow || mainWindow.isDestroyed()) return
-          if (mainWindow.isMinimized()) mainWindow.restore()
-          mainWindow.show()
-          mainWindow.focus()
-        })
-        notification.show()
-      } catch (error) { console.warn('[session-notification] unable to show notification', error) }
+      const english = harnessLocale() === 'en'
+      showDesktopNotification(title || (english ? 'Session task completed' : '会话任务已完成'),
+        preview || (english ? 'Task completed. Open EWork Odyssey to view the result.' : '任务已完成，打开 EWork Odyssey 查看结果。'))
     },
     canvasAction: (value:any,signal) => {
       if(value?.method!=='data')return canvasActions.execute(value,signal)
@@ -1792,7 +1796,20 @@ async function bootstrap(): Promise<void> {
   })
   const accountEndpoint = await accountService.start()
   const disposeMessaging = registerMessaging({
-    ipcMain, account: accountService, root: join(app.getPath('userData'), 'messaging'), getWindow: () => mainWindow
+    ipcMain, account: accountService, root: join(app.getPath('userData'), 'messaging'), getWindow: () => mainWindow,
+    received: ({ accountId, count, title, message }) => {
+      const english = harnessLocale() === 'en'
+      const fallback = english ? 'New message' : '新消息'
+      const preview = message.text.trim().replace(/\s+/g, ' ').slice(0, 160) || message.attachments[0]?.name || fallback
+      const sender = message.roomId ? `${message.senderName}${english ? ': ' : '：'}` : ''
+      const unread = count > 1 ? (english ? `${count} new messages · ` : `${count} 条新消息 · `) : ''
+      const generation = accountService?.generation
+      const target: MessagingNotificationTarget = { accountId, conversationId: message.conversationId }
+      showDesktopNotification(title || fallback, unread + sender + preview, window => {
+        if (accountService?.authenticated && accountService.accountId === accountId && accountService.generation === generation &&
+            !window.webContents.isDestroyed()) window.webContents.send(MESSAGING_OPEN_CONVERSATION, target)
+      })
+    }
   })
   messagingService = disposeMessaging.service
   messagingPreview = disposeMessaging.preview

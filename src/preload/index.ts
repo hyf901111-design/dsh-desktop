@@ -1,4 +1,4 @@
-import { MESSAGING_CHANGED, MESSAGING_REQUEST } from '../shared/messaging'
+import { MESSAGING_CHANGED, MESSAGING_OPEN_CONVERSATION, MESSAGING_REQUEST } from '../shared/messaging'
 import { mountMessagingWorkspace } from './messaging/workspace'
 import {bindFactoryGoalRequests} from './app-factory/goal'
 import { configureFactoryAssetStorage } from './app-factory/board'
@@ -346,9 +346,11 @@ function initializeUi(): void {
     copyText: text => navigator.clipboard.writeText(text),
   })
   ipcRenderer.on(MESSAGING_CHANGED, messaging.changed)
+  ipcRenderer.on(MESSAGING_OPEN_CONVERSATION, messaging.openConversation)
   ipcRenderer.on('messaging:ai-draft-ready', messaging.aiDraftReady)
   window.addEventListener('unload', () => {
     ipcRenderer.removeListener(MESSAGING_CHANGED, messaging.changed)
+    ipcRenderer.removeListener(MESSAGING_OPEN_CONVERSATION, messaging.openConversation)
     ipcRenderer.removeListener('messaging:ai-draft-ready', messaging.aiDraftReady)
     messaging.dispose()
   }, { once: true })
