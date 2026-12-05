@@ -9,22 +9,22 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通黑白对谈欢迎插图",
+        "featureName": "易沟通 ASCII 欢迎字符画",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "72959b7294b5f5f72e7d4e0f3e52d43e6fe961bc",
-        "tipCommit": "fbb3e1d8fb31bb6ba6095d2df2b053c4bbc2924d",
+        "baseCommit": "fbb3e1d8fb31bb6ba6095d2df2b053c4bbc2924d",
+        "tipCommit": "366a404536a19e6bc7f13cab5baf0414f0a0d5d0",
         "commits": [
           {
-            "commit": "fbb3e1d8fb31bb6ba6095d2df2b053c4bbc2924d",
+            "commit": "366a404536a19e6bc7f13cab5baf0414f0a0d5d0",
             "parents": [
-              "72959b7294b5f5f72e7d4e0f3e52d43e6fe961bc"
+              "fbb3e1d8fb31bb6ba6095d2df2b053c4bbc2924d"
             ],
-            "subject": "将易沟通欢迎插图改为黑白编辑线稿"
+            "subject": "简化易沟通欢迎页为 ASCII 字符画"
           }
         ],
         "files": [
           {
-            "status": "M",
+            "status": "D",
             "path": "src/preload/messaging/welcome.webp"
           },
           {
@@ -34,6 +34,10 @@
           {
             "status": "M",
             "path": "src/preload/messaging/workspace.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-workspace-browser.test.ts"
           }
         ],
         "checks": [
@@ -45,8 +49,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "fbb3e1d8fb31bb6ba6095d2df2b053c4bbc2924d",
-            "completedAt": "2026-12-05T02:42:19.261Z",
+            "verifiedCommit": "366a404536a19e6bc7f13cab5baf0414f0a0d5d0",
+            "completedAt": "2026-12-05T02:52:06.082Z",
             "timeoutMs": 120000
           },
           {
@@ -59,68 +63,22 @@
               "test/messaging-native-preview.test.ts"
             ],
             "outcome": "passed",
-            "summary": "3 项聚焦检查通过，覆盖欢迎插图加载、头像对齐、联系人搜索及原生右侧预览",
-            "verifiedCommit": "fbb3e1d8fb31bb6ba6095d2df2b053c4bbc2924d",
-            "completedAt": "2026-12-05T02:42:19.261Z",
+            "summary": "3 项聚焦检查通过，覆盖 ASCII 欢迎态、消息头像对齐、联系人搜索及原生右侧预览",
+            "verifiedCommit": "366a404536a19e6bc7f13cab5baf0414f0a0d5d0",
+            "completedAt": "2026-12-05T02:52:06.082Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器实测对谈线稿在深浅主题都与页面底色融合，实际校验图片四周采样与画布相同。"
+          "summary": "浏览器实测未选会话时显示两个简洁灰度 ASCII 对话框，选中会话后收起，保护辅助技术不读取装饰字符。"
         },
         "acceptanceCriteria": [
-          "未选会话时显示留白充分的黑白对谈插画",
-          "深浅主题均保有清晰的黑白对比并与背景融合"
+          "未选会话时在中间区域显示简洁 ASCII 字符画",
+          "选择会话后恢复消息界面"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T02:42:19.261Z"
-      },
-      "merged": {
-        "mergeCommit": "fed490216334ba0068dbff439f6ef3a7c89eeae1",
-        "verificationCommit": "fed490216334ba0068dbff439f6ef3a7c89eeae1",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "fed490216334ba0068dbff439f6ef3a7c89eeae1",
-            "completedAt": "2026-12-05T02:46:24.037Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "fed490216334ba0068dbff439f6ef3a7c89eeae1",
-            "completedAt": "2026-12-05T02:46:24.037Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "fed490216334ba0068dbff439f6ef3a7c89eeae1",
-            "completedAt": "2026-12-05T02:46:24.037Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T02:46:24.037Z"
+        "generatedAt": "2026-12-05T02:52:06.082Z"
       }
     }
   ],
