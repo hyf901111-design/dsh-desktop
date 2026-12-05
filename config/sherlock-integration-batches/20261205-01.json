@@ -9,23 +9,51 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通 ASCII 欢迎字符画",
+        "featureName": "易沟通按用户 ID 添加联系人",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "fbb3e1d8fb31bb6ba6095d2df2b053c4bbc2924d",
-        "tipCommit": "366a404536a19e6bc7f13cab5baf0414f0a0d5d0",
+        "baseCommit": "366a404536a19e6bc7f13cab5baf0414f0a0d5d0",
+        "tipCommit": "2fb76cbe0099c5f42dbb75991d7ee2b75e9480c5",
         "commits": [
           {
-            "commit": "366a404536a19e6bc7f13cab5baf0414f0a0d5d0",
+            "commit": "2fb76cbe0099c5f42dbb75991d7ee2b75e9480c5",
             "parents": [
-              "fbb3e1d8fb31bb6ba6095d2df2b053c4bbc2924d"
+              "366a404536a19e6bc7f13cab5baf0414f0a0d5d0"
             ],
-            "subject": "简化易沟通欢迎页为 ASCII 字符画"
+            "subject": "支持在易沟通通过用户 ID 添加联系人"
           }
         ],
         "files": [
           {
-            "status": "D",
-            "path": "src/preload/messaging/welcome.webp"
+            "status": "M",
+            "path": "scripts/test-messaging-worker.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/repository.js"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/worker.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/cloud.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/store.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/messaging/contacts.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/icons.tsx"
           },
           {
             "status": "M",
@@ -34,6 +62,14 @@
           {
             "status": "M",
             "path": "src/preload/messaging/workspace.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/messaging.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-desktop.test.ts"
           },
           {
             "status": "M",
@@ -49,8 +85,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "366a404536a19e6bc7f13cab5baf0414f0a0d5d0",
-            "completedAt": "2026-12-05T02:52:06.082Z",
+            "verifiedCommit": "2fb76cbe0099c5f42dbb75991d7ee2b75e9480c5",
+            "completedAt": "2026-12-05T03:17:52.784Z",
             "timeoutMs": 120000
           },
           {
@@ -60,56 +96,14 @@
               "--maxWorkers",
               "2",
               "test/messaging-workspace-browser.test.ts",
-              "test/messaging-native-preview.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "3 项聚焦检查通过，覆盖 ASCII 欢迎态、消息头像对齐、联系人搜索及原生右侧预览",
-            "verifiedCommit": "366a404536a19e6bc7f13cab5baf0414f0a0d5d0",
-            "completedAt": "2026-12-05T02:52:06.082Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "uiVerification": {
-          "outcome": "passed",
-          "summary": "浏览器实测未选会话时显示两个简洁灰度 ASCII 对话框，选中会话后收起，保护辅助技术不读取装饰字符。"
-        },
-        "acceptanceCriteria": [
-          "未选会话时在中间区域显示简洁 ASCII 字符画",
-          "选择会话后恢复消息界面"
-        ],
-        "risks": [],
-        "generatedAt": "2026-12-05T02:52:06.082Z"
-      },
-      "merged": {
-        "mergeCommit": "bf0e9319d52c240b16641814061863b26a636f35",
-        "verificationCommit": "bf0e9319d52c240b16641814061863b26a636f35",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "bf0e9319d52c240b16641814061863b26a636f35",
-            "completedAt": "2026-12-05T02:52:26.377Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
+              "test/messaging-native-preview.test.ts",
               "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
+              "test/messaging-ai-capabilities.test.ts"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "bf0e9319d52c240b16641814061863b26a636f35",
-            "completedAt": "2026-12-05T02:52:26.377Z",
+            "summary": "19 项易沟通聚焦检查通过，覆盖联系人查询、添加、隔离及持久化",
+            "verifiedCommit": "2fb76cbe0099c5f42dbb75991d7ee2b75e9480c5",
+            "completedAt": "2026-12-05T03:17:52.784Z",
             "timeoutMs": 120000
           },
           {
@@ -118,13 +112,23 @@
               "scripts/test-messaging-worker.mjs"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "bf0e9319d52c240b16641814061863b26a636f35",
-            "completedAt": "2026-12-05T02:52:26.377Z",
+            "summary": "Worker 精确 ID 查询及账号、组织权限通过",
+            "verifiedCommit": "2fb76cbe0099c5f42dbb75991d7ee2b75e9480c5",
+            "completedAt": "2026-12-05T03:17:52.784Z",
             "timeoutMs": 120000
           }
         ],
-        "recordedAt": "2026-12-05T02:52:26.377Z"
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "浏览器核验加号菜单、10 位 ID 搜索、查无结果提示和二次确认，成功后联系人归入已添加分组。"
+        },
+        "acceptanceCriteria": [
+          "加号菜单包含添加联系人",
+          "10 位 ID 精确匹配并在确认后添加",
+          "同组织权限和个人本机隔离生效，重复添加不会新增条目"
+        ],
+        "risks": [],
+        "generatedAt": "2026-12-05T03:17:52.784Z"
       }
     }
   ],
