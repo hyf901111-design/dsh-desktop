@@ -133,10 +133,12 @@ function nativeKnowledgeViewer(source, path, sidebar) {
 }
 
 function KnowledgePassiveMedia({ mediaUrl, customData }) {
+  const video = customData.contentType.startsWith('video/')
   return react_jsx_runtime.jsx('div', {
     className: sidebar_module_css_default.editorImageWrap,
-    children: react_jsx_runtime.jsx(customData.contentType.startsWith('video/') ? 'video' : 'audio', {
-      controls: true, preload: 'metadata', src: mediaUrl, style: { maxWidth: '100%', maxHeight: '100%' }
+    children: react_jsx_runtime.jsx(video ? 'video' : 'audio', {
+      controls: true, preload: 'metadata', src: mediaUrl,
+      style: video ? { width: '100%', maxHeight: '100%', objectFit: 'contain' } : { maxWidth: '100%', maxHeight: '100%' }
     })
   })
 }
@@ -183,6 +185,13 @@ const scopedReplace = (source, from, to) => {
   return source.replace(from, to)
 }
 
+function patchPassiveMediaLayout(source) {
+  const start = source.indexOf('function KnowledgePassiveMedia(')
+  const end = source.indexOf('\n}', start)
+  if (start < 0 || end < 0) throw Error('Native passive media viewer missing')
+  return source.slice(0, start) + KnowledgePassiveMedia.toString() + source.slice(end + 2)
+}
+
 function patchImageCanvasActions(source) {
   const previousMarker = '/* sherlock:knowledge-preview-image-actions:v1 */'
   const marker = '/* sherlock:knowledge-preview-image-actions:v2 */'
@@ -199,7 +208,7 @@ function patchImageCanvasActions(source) {
 }
 
 export function patchSidebarKnowledgePreview(source) {
-  if (source.includes(revisionMarker)) return patchImageCanvasActions(patchAttachmentLifecycle(source))
+  if (source.includes(revisionMarker)) return patchImageCanvasActions(patchPassiveMediaLayout(patchAttachmentLifecycle(source)))
   if (source.includes(marker)) {
     const start = source.indexOf('function useKnowledgeEditorSource(')
     const end = source.indexOf('function nativeKnowledgeViewer(', start)
@@ -210,7 +219,8 @@ export function patchSidebarKnowledgePreview(source) {
     rest = scopedReplace(rest,
       '!isPptx && (!managedId || managedWritable) && toolbar?.modes === true',
       '!isPptx && (!managedId || managedWritable || toolbar?.dirty === true) && toolbar?.modes === true')
-    return patchImageCanvasActions(source.slice(0, start) + revisionMarker + '\n' + attachmentMarker + '\n' + useKnowledgeEditorSource.toString() + '\n' + rest)
+    return patchImageCanvasActions(patchPassiveMediaLayout(
+      source.slice(0, start) + revisionMarker + '\n' + attachmentMarker + '\n' + useKnowledgeEditorSource.toString() + '\n' + rest))
   }
   const start = source.indexOf('function EditorHost(props) {')
   const end = source.indexOf('function EditorPathInput(props) {', start)
