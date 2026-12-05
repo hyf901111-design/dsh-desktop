@@ -272,11 +272,11 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(await welcomeLabel.evaluate((label: HTMLElement) => {
       const style = getComputedStyle(label)
       const probe = document.createElement('span')
-      probe.style.color = 'var(--im-muted)'
+      probe.style.color = 'var(--im-faint)'
       label.append(probe)
-      const mutedColor = getComputedStyle(probe).color
+      const faintColor = getComputedStyle(probe).color
       probe.remove()
-      return style.color === mutedColor && style.color !== getComputedStyle(label.parentElement!).color
+      return style.color === faintColor && style.color !== getComputedStyle(label.parentElement!).color
     })).toBe(true)
     expect(await page.locator('.im-empty').getByRole('button', { name: '发起会话', exact: true }).count()).toBe(0)
     const welcomeArt = page.locator('.im-empty canvas.im-welcome-orbs')
