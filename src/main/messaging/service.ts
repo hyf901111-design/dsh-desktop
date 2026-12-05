@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import {
-  isMessagingPublicId, messagingConversationId, messagingDirectContacts, MESSAGING_ATTACHMENT_COUNT, MESSAGING_TEXT_LIMIT,
-  type MessagingAttachment, type MessagingDraft, type MessagingMessage, type MessagingRequest,
+  isMessagingPublicId, messagingConversationId, messagingDirectContacts, MESSAGING_ATTACHMENT_COUNT,
+  MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_TEXT_LIMIT,
+  type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingGroupChange,
+  type MessagingMessage, type MessagingRequest, type MessagingRoom,
   type MessagingSnapshot, type MessagingWireMessage
 } from '../../shared/messaging'
 import { attachmentName, canPreview, canOpen, packageAttachment, readAttachment } from './attachments'
@@ -17,6 +19,8 @@ type Session = {
   status: MessagingSnapshot['status']
   refreshedAt: number | null
   failures: number
+  directoryRevision: number
+  roomOperations: Map<string, Promise<MessagingRoom | null>>
   error?: string
   pending?: Promise<void>
 }
@@ -57,6 +61,30 @@ function ids(value: unknown, max: number) {
   if (!Array.isArray(value) || value.length > max) throw Error('选中的项目过多。')
   return [...new Set(value.map(requireId))]
 }
+
+function groupChange(value: unknown): MessagingGroupChange {
+  const change = value as Partial<{ operation: string; name: unknown; memberId: unknown; memberIds: unknown }> | null
+  switch (change?.operation) {
+    case 'rename': {
+      const name = requireText(change.name, 120, '群聊名称').trim()
+      if (!name || /\p{Cc}/u.test(name)) throw Error('请输入有效群聊名称。')
+      return { operation: 'rename', name }
+    }
+    case 'invite': {
+      const memberIds = ids(change.memberIds, MESSAGING_GROUP_MEMBER_LIMIT - 1)
+      if (!memberIds.length) throw Error('请选择要添加的组织成员。')
+      return { operation: 'invite', memberIds }
+    }
+    case 'remove':
+      return { operation: 'remove', memberId: requireId(change.memberId) }
+    case 'leave':
+      return { operation: 'leave' }
+    default:
+      throw Error('无效的群聊管理操作。')
+  }
+}
+
+const inactiveRoom = '当前已不在该群聊，只能查看本机历史。'
 
 function conversationTarget(request: { conversationId?: unknown }): string | null {
   if (request.conversationId === null || request.conversationId === undefined) return null
@@ -145,6 +173,7 @@ export class MessagingService {
       save: draft => {
         ensureCurrent()
         if (draft.conversationId !== conversationId) throw Error('易沟通会话已变化。')
+        if (conversation.kind === 'group' && !store.activeRoom(conversationId)) throw Error(inactiveRoom)
         store.saveDraft(draft)
         this.options.changed()
         this.options.aiDraftReady?.(conversationId)
@@ -167,7 +196,7 @@ export class MessagingService {
     this.schedule(150)
   }
 
-  private ensureSession() {
+  private ensureSession(): Session | undefined {
     const { account } = this.options
     if (this.stopped || !account.authenticated || !account.accountId) return undefined
     if (this.session && this.session.accountId === account.accountId && this.session.generation === account.generation)
@@ -180,7 +209,9 @@ export class MessagingService {
       abort: new AbortController(),
       status: 'connecting',
       refreshedAt: null,
-      failures: 0
+      failures: 0,
+      directoryRevision: 0,
+      roomOperations: new Map()
     }
   }
 
@@ -248,8 +279,13 @@ export class MessagingService {
 
   private async syncCurrent(session: Session) {
     const signal = session.abort.signal
-    const directory = await this.options.cloud.directory(signal)
-    this.current(session)
+    let directory: MessagingDirectory
+    let revision: number
+    do {
+      revision = session.directoryRevision
+      directory = await this.options.cloud.directory(signal)
+      this.current(session)
+    } while (revision !== session.directoryRevision)
     if (directory.self.id !== session.accountId) throw Error('易沟通账号与当前账号不一致。')
     const previous = session.store.directory()
     let changed = JSON.stringify(previous) !== JSON.stringify(directory)
@@ -294,7 +330,8 @@ export class MessagingService {
                     memberIds: [session.accountId, conversationId.slice('direct:'.length)]
                   })
               changed = session.store.storeReceived({ ...wire, conversationId, status: 'sent' }, {
-                id: conversation.id, title: conversation.title, kind: conversation.kind, memberIds: conversation.memberIds
+                id: conversation.id, title: conversation.title, kind: conversation.kind, memberIds: conversation.memberIds,
+                ownerId: existing?.ownerId
               }, downloads, wire.senderId !== session.accountId) || changed
             }
             ack.push(wire.id)
@@ -315,9 +352,77 @@ export class MessagingService {
     if (session.status !== status) session.status = status
   }
 
+  private updateDirectory(session: Session, directory: MessagingDirectory) {
+    session.store.saveDirectory(directory)
+    session.directoryRevision++
+  }
+
+  private refreshAfterRoomChange(session: Session) {
+    void (session.pending ?? Promise.resolve()).then(() => {
+      if (this.session === session) return this.synchronize(session)
+    })
+  }
+
+  private async manageRoom(session: Session, conversationId: string, change: MessagingGroupChange) {
+    if (!conversationId.startsWith('group:')) throw Error('只能管理群聊。')
+    const pending = session.roomOperations.get(conversationId)
+    const operation = (pending?.catch(() => {}) ?? Promise.resolve()).then(async () => {
+      this.current(session)
+      const directory = session.store.directory()
+      if (!directory?.organization) throw Error('当前账号尚未连接组织通讯录。')
+      const room = session.store.activeRoom(conversationId, directory)
+      if (!room) {
+        if (change.operation === 'leave') return null
+        throw Error(inactiveRoom)
+      }
+      if (change.operation !== 'leave' && room.ownerId && room.ownerId !== session.accountId)
+        throw new MessagingCloudError(403, 'ROOM_MANAGEMENT_FORBIDDEN')
+      if (change.operation === 'remove' && change.memberId === session.accountId)
+        throw Error('如需离开群聊，请使用退出群聊。')
+      if (change.operation === 'invite' && change.memberIds.some(id => !directory.contacts.some(person => person.id === id)))
+        throw new MessagingCloudError(403, 'ROOM_MEMBERS_UNAVAILABLE')
+      let updated: MessagingRoom | null
+      try {
+        updated = await this.options.cloud.manageRoom(room.id, change, session.abort.signal)
+      } catch (error) {
+        this.current(session)
+        if (error instanceof MessagingCloudError && ['ROOM_NOT_FOUND', 'ROOM_MANAGEMENT_FORBIDDEN', 'ROOM_MEMBERS_UNAVAILABLE'].includes(error.code))
+          this.refreshAfterRoomChange(session)
+        throw error
+      }
+      this.current(session)
+      const latest = session.store.directory()
+      if (latest?.organization?.id !== directory.organization.id || latest.self.id !== session.accountId ||
+        updated && !updated.memberIds.includes(session.accountId)) throw Error('组织通讯录已变化，请刷新群聊后重试。')
+      const rooms = updated
+        ? latest.rooms.map(item => item.id === room.id ? updated : item)
+        : latest.rooms.filter(item => item.id !== room.id)
+      if (updated && !rooms.some(item => item.id === room.id)) throw Error(inactiveRoom)
+      this.updateDirectory(session, { ...latest, rooms })
+      this.options.changed()
+      this.refreshAfterRoomChange(session)
+      return updated
+    })
+    session.roomOperations.set(conversationId, operation)
+    try {
+      return await operation
+    } finally {
+      if (session.roomOperations.get(conversationId) === operation) session.roomOperations.delete(conversationId)
+    }
+  }
+
+  private checkOutboxRoom(session: Session, message: MessagingMessage, attempts: number) {
+    if (!message.roomId || session.store.activeRoom(message.conversationId)) return true
+    if (session.store.message(message.id)?.status === 'queued') {
+      session.store.updateOutbox({ ...message, status: 'failed', error: inactiveRoom }, 0, attempts)
+      this.options.changed()
+    }
+    return false
+  }
+
   private async uploadOutboxFiles(session: Session, message: MessagingMessage, attempts: number) {
     for (const attachment of message.attachments) {
-      if (!session.store.message(message.id)) return false
+      if (!session.store.message(message.id) || !this.checkOutboxRoom(session, message, attempts)) return false
       const file = session.store.attachment(attachment.id)
       if (!file) {
         session.store.updateOutbox({ ...message, status: 'failed', error: '本机附件已不可用。' }, 0, attempts)
@@ -337,8 +442,9 @@ export class MessagingService {
     const signal = session.abort.signal
     for (const { message, attempts, uploaded } of session.store.outbox(Date.now())) {
       try {
+        if (!this.checkOutboxRoom(session, message, attempts)) continue
         if (!uploaded && !await this.uploadOutboxFiles(session, message, attempts)) continue
-        if (session.store.message(message.id)?.status !== 'queued') continue
+        if (session.store.message(message.id)?.status !== 'queued' || !this.checkOutboxRoom(session, message, attempts)) continue
         let wire: MessagingWireMessage
         try {
           // The server may already have delivered this ID and collected the attachment.
@@ -348,7 +454,7 @@ export class MessagingService {
           if (!uploaded || !message.attachments.length || !(error instanceof MessagingCloudError) ||
             error.code !== 'MESSAGE_TARGET_UNAVAILABLE') throw error
           session.store.markUploaded(message.id, false)
-          if (!await this.uploadOutboxFiles(session, message, attempts)) continue
+          if (!await this.uploadOutboxFiles(session, message, attempts) || !this.checkOutboxRoom(session, message, attempts)) continue
           wire = await cloud.send(message, signal)
         }
         this.current(session)
@@ -381,6 +487,7 @@ export class MessagingService {
     const directory = session.store.directory()
     if (!directory?.organization) throw Error('当前账号尚未连接组织通讯录。')
     const conversation = session.store.conversation(conversationId)!
+    if (conversation.readOnly) throw Error(inactiveRoom)
     if (replyTo && session.store.message(replyTo)?.conversationId !== conversationId)
       throw Error('只能回复当前会话中的消息。')
     if (mentions.some(id => !conversation.memberIds.includes(id))) throw Error('只能提及当前会话中的成员。')
@@ -446,7 +553,7 @@ export class MessagingService {
     if (expectedContactId) {
       if (!added) throw Error('跨组织联系人添加暂未确认，请稍后重试。')
       const externalContacts = (directory.externalContacts ?? []).filter(person => person.id !== contact.id)
-      store.saveDirectory({ ...directory, externalContacts: [...externalContacts, { ...contact, added }] })
+      this.updateDirectory(session, { ...directory, externalContacts: [...externalContacts, { ...contact, added }] })
       this.options.changed()
       void this.synchronize(session)
     }
@@ -501,20 +608,23 @@ export class MessagingService {
       case 'create-group': {
         const directory = store.directory()
         const title = requireText(request.title, 120, '群聊名称').trim()
-        const members = ids(request.userIds, 29).filter(id => id !== session.accountId)
+        const members = ids(request.userIds, MESSAGING_GROUP_MEMBER_LIMIT - 1).filter(id => id !== session.accountId)
         if (!directory?.organization || !title || !members.length ||
           members.some(id => !directory.contacts.some(contact => contact.id === id)))
           throw Error('请输入群聊名称并选择组织内成员。')
         const room = await this.options.cloud.createRoom(randomUUID(), title, members, session.abort.signal)
         this.current(session)
-        const latest = store.directory() ?? directory
-        store.saveDirectory({ ...latest, rooms: [...latest.rooms.filter(item => item.id !== room.id), room] })
+        const latest = store.directory()
+        if (latest?.organization?.id !== directory.organization.id) throw Error('组织通讯录已变化，请刷新群聊后重试。')
+        this.updateDirectory(session, { ...latest, rooms: [...latest.rooms.filter(item => item.id !== room.id), room] })
         const conversation = store.upsertConversation({
-          id: messagingConversationId('group', room.id), title: room.name, kind: 'group', memberIds: room.memberIds
+          id: messagingConversationId('group', room.id), title: room.name, kind: 'group', memberIds: room.memberIds, ownerId: room.ownerId
         }, Date.now())
         this.options.changed()
         return conversation
       }
+      case 'manage-group':
+        return this.manageRoom(session, this.requireConversation(session, conversationId), groupChange(request.change))
       case 'thread': {
         const before = request.before
         if (before !== undefined && (!before || !Number.isSafeInteger(before.createdAt) || before.createdAt < 0 || !validIdentifier(before.id)))
@@ -554,6 +664,7 @@ export class MessagingService {
       case 'retry': {
         const message = store.message(requireId(request.messageId))
         if (!message || message.status === 'sent') throw Error('找不到待发送的消息。')
+        if (message.roomId && !store.activeRoom(message.conversationId)) throw Error(inactiveRoom)
         const queued = { ...message, status: 'queued' as const, error: undefined }
         store.updateOutbox(queued, 0, 0)
         this.options.changed()

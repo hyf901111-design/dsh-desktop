@@ -390,8 +390,6 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-dialog-body footer { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
 .im-dialog-body footer > span { margin-right: auto; color: var(--im-faint); font-size: 12px; }
 .im-dialog-list { max-height: min(290px,48vh); overflow-y: auto; }
-.im-dialog-switch { display: flex; gap: 6px; }
-.im-dialog-switch .im-secondary[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--im-muted); }
 .im-dialog-text { padding: 0 3px; color: var(--im-muted); margin: 0 0 8px; }
 .im-add-contact-form { display: grid; gap: 9px; }
 .im-add-contact-form .im-dialog-text,.im-contact-error { margin: 0; font-size: 12px; }
@@ -403,7 +401,16 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-contact-match strong { font-weight: 550; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .im-contact-match small { color: var(--im-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .im-member { display: flex; gap: 8px; align-items: center; height: 40px; padding-inline: 8px; }
-.im-member small { margin-left: auto; color: var(--im-faint); }
+.im-member-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.im-member small { flex-shrink: 0; color: var(--im-faint); }
+.im-group-form { display: grid; gap: 9px; }
+.im-group-error { margin: 0; padding-inline: 3px; color: var(--im-danger); font-size: 12px; }
+.im-group-heading { display: flex; align-items: center; gap: 10px; padding: 4px; }
+.im-group-heading .im-avatar { width: 34px; height: 34px; }
+.im-group-heading > div { display: grid; min-width: 0; }
+.im-group-heading strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 550; }
+.im-group-heading small { color: var(--im-muted); font-size: 12px; }
+.im-group-actions .im-group-leave { margin-right: auto; color: var(--im-danger); }
 @container (max-width: 645px) {
   .im-reading { width: calc(100% - 26px); }
   .im-composer-line { flex-wrap: wrap; justify-content: flex-end; }

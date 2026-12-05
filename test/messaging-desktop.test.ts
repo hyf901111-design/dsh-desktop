@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type {
-  MessagingConversation, MessagingDraft, MessagingMessage, MessagingRoom, MessagingSnapshot, MessagingThread, MessagingWireMessage
+  MessagingConversation, MessagingDraft, MessagingGroupChange, MessagingMessage, MessagingRoom, MessagingSnapshot,
+  MessagingThread, MessagingWireMessage
 } from '../src/shared/messaging'
 import { packageAttachment, canOpen, canPreview } from '../src/main/messaging/attachments'
 import { MessagingCloud, type MessagingTransport } from '../src/main/messaging/cloud'
@@ -400,6 +401,142 @@ describe('desktop messaging', () => {
         attachment: copied, bytes: original.bytes
       })
     }
+  })
+
+  it('applies group management immediately and keeps a departed room and its queued history read-only', async () => {
+    const identity = account()
+    const initial: MessagingRoom = { id: 'team-room', name: '项目群', ownerId: identity.accountId, memberIds: [identity.accountId, 'contact-b'] }
+    let room: MessagingRoom | null = initial
+    const conversationId = 'group:team-room'
+    let holdDirectory = false
+    let releaseDirectory: (() => void) | undefined
+    let inbox: MessagingWireMessage[] = [{
+      id: 'room-received', roomId: initial.id, senderId: 'contact-b', senderName: '同事乙', text: '已接收的群聊消息',
+      createdAt: 1, mentions: [], attachments: []
+    }]
+    const possibleSend = vi.fn()
+    const mutations: MessagingGroupChange[] = []
+    const service = setup(makeRoot(), identity, async (route, init) => {
+      if (route === '/directory') {
+        const response = Response.json({ ...directory(identity.accountId), rooms: room ? [room] : [],
+          externalContacts: [{ id: 'external', name: '外部联系人', added: true }] })
+        if (holdDirectory) {
+          holdDirectory = false
+          await new Promise<void>(resolve => { releaseDirectory = resolve })
+        }
+        return response
+      }
+      if (route === '/inbox') return Response.json({ messages: inbox })
+      if (route === '/ack') {
+        inbox = []
+        return Response.json({ ok: true })
+      }
+      if (route === '/messages') {
+        possibleSend()
+        throw Error('Left room should not contact the message endpoint')
+      }
+      if (route !== '/rooms/manage' || !room) throw Error('Unexpected route ' + route)
+      const { id, ...change } = jsonRequest(init) as { id: string } & MessagingGroupChange
+      expect(id).toBe(initial.id)
+      mutations.push(change)
+      if (change.operation === 'rename') room = { ...room, name: change.name }
+      if (change.operation === 'invite') room = { ...room, memberIds: [...room.memberIds, ...change.memberIds] }
+      if (change.operation === 'remove') room = { ...room, memberIds: room.memberIds.filter(id => id !== change.memberId) }
+      if (change.operation === 'leave') room = null
+      return Response.json({ room })
+    })
+    const manage = (change: MessagingGroupChange) => service.request({ action: 'manage-group', conversationId, change })
+    await service.request({ action: 'refresh' })
+    expect(await manage({ operation: 'rename', name: '  已改名称  ' })).toMatchObject({ name: '已改名称' })
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ conversations: [{ title: '已改名称', ownerId: identity.accountId }] })
+    await expect(manage({ operation: 'invite', memberIds: ['external'] })).rejects.toThrow('群聊成员已不可用')
+    expect(await manage({ operation: 'invite', memberIds: ['contact-c', 'contact-c'] })).toMatchObject({ memberIds: [identity.accountId, 'contact-b', 'contact-c'] })
+    await expect(manage({ operation: 'remove', memberId: identity.accountId })).rejects.toThrow('退出群聊')
+    expect(await manage({ operation: 'remove', memberId: 'contact-b' })).toMatchObject({ memberIds: [identity.accountId, 'contact-c'] })
+    await service.request({ action: 'refresh' })
+
+    holdDirectory = true
+    const queued = await service.request({ action: 'send', conversationId, text: '等待期间的发送' }) as MessagingMessage
+    expect(queued.status).toBe('queued')
+    expect(releaseDirectory).toBeDefined()
+    await service.request({ action: 'save-draft', conversationId, text: '保留这一份草稿' })
+    expect(await manage({ operation: 'leave' })).toBeNull()
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ directory: { rooms: [] }, conversations: [{ id: conversationId, readOnly: true }] })
+    expect(await manage({ operation: 'leave' })).toBeNull()
+    releaseDirectory?.()
+    expect(await service.request({ action: 'refresh' })).toMatchObject({ directory: { rooms: [] }, conversations: [{ id: conversationId, readOnly: true }] })
+    const thread = await service.request({ action: 'thread', conversationId }) as MessagingThread
+    expect(thread.messages).toMatchObject([{ id: 'room-received', status: 'sent' }, { id: queued.id, status: 'failed' }])
+    expect(thread.draft.text).toBe('保留这一份草稿')
+    await expect(service.request({ action: 'send', conversationId, text: '无法发送的新消息' })).rejects.toThrow('只能查看本机历史')
+    await expect(service.request({ action: 'retry', messageId: queued.id })).rejects.toThrow('只能查看本机历史')
+    await expect(service.request({ action: 'forward', conversationId, messageId: 'room-received' })).rejects.toThrow('只能查看本机历史')
+    expect(possibleSend).not.toHaveBeenCalled()
+    expect(mutations).toEqual([
+      { operation: 'rename', name: '已改名称' }, { operation: 'invite', memberIds: ['contact-c'] },
+      { operation: 'remove', memberId: 'contact-b' }, { operation: 'leave' }
+    ])
+  })
+
+  it('accepts older room metadata and picks up removal or ownership changes from the next directory refresh', async () => {
+    const identity = account()
+    const legacy: MessagingRoom = { id: 'legacy-group', name: '群聊', memberIds: [identity.accountId, 'contact-b'] }
+    let rooms = [legacy]
+    let mutations = 0
+    const service = setup(makeRoot(), identity, async route => {
+      if (route === '/directory') return Response.json({ ...directory(identity.accountId), rooms })
+      if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/rooms/manage') {
+        mutations++
+        return Response.json({ error: { code: 'NOT_FOUND' } }, { status: 404 })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    const conversationId = 'group:legacy-group'
+    const rename = { action: 'manage-group', conversationId, change: { operation: 'rename', name: '新名称' } }
+    const snapshot = await service.request({ action: 'refresh' }) as MessagingSnapshot
+    expect(snapshot.conversations[0]).toMatchObject({ id: conversationId, title: legacy.name })
+    expect(snapshot.conversations[0]?.ownerId).toBeUndefined()
+    expect(snapshot.conversations[0]?.readOnly).toBeUndefined()
+    await expect(service.request(rename)).rejects.toThrow('当前服务暂未开通群聊管理')
+    await service.request({ action: 'save-draft', conversationId, text: '老版本草稿' })
+
+    rooms = []
+    expect(await service.request({ action: 'refresh' })).toMatchObject({ conversations: [{ id: conversationId, readOnly: true }] })
+    await expect(service.request(rename)).rejects.toThrow('只能查看本机历史')
+    rooms = [{ ...legacy, ownerId: 'contact-b', name: '重新加入的群' }]
+    const rejoined = await service.request({ action: 'refresh' }) as MessagingSnapshot
+    expect(rejoined.conversations[0]).toMatchObject({ id: conversationId, ownerId: 'contact-b', title: '重新加入的群' })
+    expect(rejoined.conversations[0]?.readOnly).toBeUndefined()
+    await expect(service.request(rename)).rejects.toThrow('只有群主可以管理群聊')
+    expect(await service.request({ action: 'thread', conversationId })).toMatchObject({ draft: { text: '老版本草稿' } })
+    expect(mutations).toBe(1)
+  })
+
+  it('discards group mutation replies after the account has changed', async () => {
+    const identity = account()
+    const original: MessagingRoom = { id: 'signed-in-room', name: '原群名', ownerId: identity.accountId, memberIds: [identity.accountId, 'contact-b'] }
+    let release!: (response: Response) => void
+    let start!: () => void
+    const requested = new Promise<void>(resolve => { start = resolve })
+    const service = setup(makeRoot(), identity, async route => {
+      if (route === '/directory') return Response.json({ ...directory(identity.accountId), rooms: [original] })
+      if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/rooms/manage') {
+        start()
+        return new Promise<Response>(resolve => { release = resolve })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    await service.request({ action: 'refresh' })
+    const change = service.request({ action: 'manage-group', conversationId: 'group:signed-in-room', change: { operation: 'rename', name: '来自旧操作' } })
+    await requested
+    identity.switchTo('other-account')
+    release(Response.json({ room: { ...original, name: '来自旧操作' } }))
+    await expect(change).rejects.toThrow('账号已切换')
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ accountId: 'other-account', conversations: [] })
+    identity.switchTo('account-a')
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ accountId: 'account-a', conversations: [{ title: '原群名' }] })
   })
 
   it('acknowledges multiple incoming pages and paginates tied timestamps without gaps', async () => {

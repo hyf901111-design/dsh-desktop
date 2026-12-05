@@ -6,6 +6,7 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import { hash } from '../services/accounts/auth.js'
 import { removeExpired } from '../services/messaging/repository.js'
 
+const testWriteLimit = 60
 const { outputFiles: [bundle] } = await build({
   entryPoints: ['services/messaging/worker.js'], bundle: true, write: false, format: 'esm',
   platform: 'neutral', external: ['node:*']
@@ -16,7 +17,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({
     compatibilityFlags: ['nodejs_compat'],
     d1Databases: { ACCOUNTS_DB: 'messaging-test' },
     r2Buckets: ['MESSAGING_ATTACHMENTS'],
-    ratelimits: { MESSAGING_WRITE_LIMITER: { namespace_id: '2026120501', simple: { limit: 40, period: 60 } } }
+    ratelimits: { MESSAGING_WRITE_LIMITER: { namespace_id: '2026120501', simple: { limit: testWriteLimit, period: 60 } } }
   }]
 }))
 
@@ -45,16 +46,20 @@ const raw = (id, name, bytes, user = 'alice') => request('/attachments/' + id + 
 const put = async (...args) => (await expectJson(await raw(...args))).attachment
 const error = async (response, status, code) => assert.deepEqual(await expectJson(await response, status), { error: { code } })
 const send = (user, body) => post('/messages', user, body)
+const manage = (user, id, operation, fields = {}) => post('/rooms/manage', user, { id, operation, ...fields })
 const count = async (db, table) => (await db.prepare('SELECT COUNT(*) AS n FROM ' + table).first()).n
 
 try {
   const db = await mf.getD1Database('ACCOUNTS_DB')
   const bucket = await mf.getR2Bucket('MESSAGING_ATTACHMENTS')
+  const applyMigration = async filename => {
+    const migration = await readFile('services/accounts/migrations/' + filename, 'utf8')
+    await db.exec(migration.replaceAll('\n', ' '))
+  }
   for (const filename of [
     '0001_accounts.sql', '0002_research_boards.sql', '0010_yigoutong.sql', '0012_yigoutong_external_contacts.sql'
   ]) {
-    const migration = await readFile('services/accounts/migrations/' + filename, 'utf8')
-    await db.exec(migration.replaceAll('\n', ' '))
+    await applyMigration(filename)
   }
   const now = Date.now()
   const unixNow = Math.floor(now / 1000)
@@ -71,12 +76,34 @@ try {
   }
   await db.prepare("INSERT INTO yigoutong_organizations VALUES ('A','同一组织',?1,?1),('B','其他组织',?1,?1),('C','新组织',?1,?1)")
     .bind(now).run()
-  const addMember = (user, org) => db.prepare(`
+  const addMember = (user, org, createdAt = now) => db.prepare(`
     INSERT INTO yigoutong_organization_members (user_id, organization_id, created_at) VALUES (?, ?, ?)
-  `).bind(user, org, now).run()
-  for (const user of ['alice', 'bob', 'carla', 'dave', 'disabled']) await addMember(user, 'A')
+  `).bind(user, org, createdAt).run()
+  for (const [index, user] of ['disabled', 'dave', 'alice', 'bob', 'carla'].entries()) await addMember(user, 'A', now + index)
   await addMember('outsider', 'B')
   await addMember('neighbor', 'B')
+
+  const legacyRoomId = randomUUID()
+  await db.prepare(`
+    INSERT INTO yigoutong_rooms (id, organization_id, name, created_at, creation_id) VALUES (?, 'A', '历史群聊', ?, ?)
+  `).bind(legacyRoomId, now, randomUUID()).run()
+  await db.prepare(`
+    INSERT INTO yigoutong_room_members (room_id, membership_id)
+    SELECT ?, membership_id FROM yigoutong_organization_members WHERE user_id IN ('carla', 'dave', 'disabled')
+  `).bind(legacyRoomId).run()
+  await applyMigration('0013_yigoutong_room_management.sql')
+  const legacyOwner = await db.prepare(`
+    SELECT member.user_id FROM yigoutong_rooms room
+    JOIN yigoutong_organization_members member ON member.membership_id = room.owner_membership_id
+    WHERE room.id = ?
+  `).bind(legacyRoomId).first()
+  assert.equal(legacyOwner.user_id, 'dave')
+  assert.deepEqual((await getDirectory('carla')).rooms, [
+    { id: legacyRoomId, name: '历史群聊', memberIds: ['carla', 'dave'], ownerId: 'dave' }
+  ])
+  assert.deepEqual(await expectJson(await manage('dave', legacyRoomId, 'leave')), { room: null })
+  assert.equal((await getDirectory('carla')).rooms[0].ownerId, 'carla')
+  assert.deepEqual(await expectJson(await manage('carla', legacyRoomId, 'leave')), { room: null })
 
   await error(request('/directory'), 401, 'LOGIN_REQUIRED')
   await error(request('/inbox', 'disabled'), 401, 'LOGIN_REQUIRED')
@@ -114,7 +141,9 @@ try {
 
   const roomInput = { id: randomUUID(), name: '设计评审', memberIds: ['bob', 'carla', 'alice', 'bob'] }
   const room = (await expectJson(await post('/rooms', 'alice', roomInput), 201)).room
-  assert.deepEqual(room, { id: roomInput.id, name: roomInput.name, memberIds: ['alice', 'bob', 'carla'] })
+  await error(manage('bob', room.id, 'rename', { name: '非群主改名' }),
+    403, 'ROOM_MANAGEMENT_FORBIDDEN')
+  assert.deepEqual(room, { id: roomInput.id, name: roomInput.name, memberIds: ['alice', 'bob', 'carla'], ownerId: 'alice' })
   assert.deepEqual(await expectJson(await post('/rooms', 'alice', roomInput)), { room })
   assert.deepEqual((await expectJson(await request('/directory', 'bob'))).rooms, [room])
   assert.deepEqual((await expectJson(await request('/directory', 'dave'))).rooms, [])
@@ -145,6 +174,9 @@ try {
   await error(send('neighbor', { id: randomUUID(), text: '同组织联系人不可传递授权', recipientId: 'alice' }),
     403, 'MESSAGE_TARGET_UNAVAILABLE')
   await error(post('/rooms', 'alice', { name: '跨组织群组', memberIds: ['bob', 'outsider'] }), 403, 'ROOM_MEMBERS_UNAVAILABLE')
+  await error(manage('alice', room.id, 'invite', { memberIds: ['dave', 'outsider'] }), 403, 'ROOM_MEMBERS_UNAVAILABLE')
+  await error(manage('outsider', room.id, 'rename', { name: '跨组织群改名' }), 404, 'ROOM_NOT_FOUND')
+  assert.deepEqual((await getDirectory('alice')).rooms, [room])
   await error(send('outsider', { id: randomUUID(), text: '跨组织群组投递', roomId: room.id }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
   await error(send('alice', { id: randomUUID(), text: '群内提到跨组织联系人', roomId: room.id, mentions: ['outsider'] }),
     403, 'MESSAGE_TARGET_UNAVAILABLE')
@@ -295,7 +327,7 @@ try {
   await error(send('alice', { ...externalMessage, id: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
   assert.equal(await count(db, 'yigoutong_external_contacts'), 0)
 
-  for (let attempt = 0; attempt < 40; attempt++) {
+  for (let attempt = 0; attempt < testWriteLimit; attempt++) {
     await error(lookup('neighbor', '0000000008'), 409, 'MESSAGING_CONTACT_SELF')
   }
   await error(addContact('neighbor', '0000000008', 'neighbor'), 429, 'MESSAGING_SERVICE_BUSY')
@@ -316,6 +348,87 @@ try {
   assert.equal(await count(db, 'yigoutong_attachments'), 0)
   assert.equal((await bucket.list()).objects.length, 0)
 
+  const managedRoom = (await expectJson(await post('/rooms', 'alice', { name: '评审讨论', memberIds: ['bob', 'carla'] }), 201)).room
+  const rename = { name: '  产品评审  ' }
+  const renamedRoom = { ...managedRoom, name: '产品评审' }
+  assert.deepEqual(await expectJson(await manage('alice', managedRoom.id, 'rename', rename)), { room: renamedRoom })
+  assert.deepEqual(await expectJson(await manage('alice', managedRoom.id, 'rename', rename)), { room: renamedRoom })
+  await error(manage('bob', managedRoom.id, 'invite', { memberIds: ['dave'] }), 403, 'ROOM_MANAGEMENT_FORBIDDEN')
+  await error(manage('bob', managedRoom.id, 'remove', { memberId: 'carla' }), 403, 'ROOM_MANAGEMENT_FORBIDDEN')
+  await error(manage('alice', managedRoom.id, 'remove', { memberId: 'alice' }), 400, 'INVALID_REQUEST')
+  await error(manage('alice', managedRoom.id, 'invite', { memberIds: ['disabled'] }), 403, 'ROOM_MEMBERS_UNAVAILABLE')
+
+  const groupFile = await put(randomUUID(), '退群前的群附件.txt', '群组内容')
+  const groupBeforeRemoval = (await expectJson(await send('alice', {
+    id: randomUUID(), text: '移除前的消息', roomId: managedRoom.id, attachments: [groupFile]
+  }))).message
+  const independentDirect = (await expectJson(await send('alice', {
+    id: randomUUID(), text: '独立的私聊', recipientId: 'bob'
+  }))).message
+  assert.equal((await request('/attachments/' + groupFile.id, 'bob')).status, 200)
+  const bobRemoved = { ...renamedRoom, memberIds: ['alice', 'carla'] }
+  assert.deepEqual(await expectJson(await manage('alice', managedRoom.id, 'remove', { memberId: 'bob' })), { room: bobRemoved })
+  assert.deepEqual(await expectJson(await manage('alice', managedRoom.id, 'remove', { memberId: 'bob' })), { room: bobRemoved })
+  await error(send('bob', { id: randomUUID(), text: '移除后发群聊', roomId: managedRoom.id }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  assert.deepEqual(await inbox('bob'), [independentDirect])
+  await error(request('/attachments/' + groupFile.id, 'bob'), 404, 'ATTACHMENT_NOT_FOUND')
+  assert.deepEqual(await inbox('carla'), [groupBeforeRemoval])
+  assert.equal((await request('/attachments/' + groupFile.id, 'carla')).status, 200)
+  const daveAdded = { ...renamedRoom, memberIds: ['alice', 'bob', 'carla', 'dave'] }
+  assert.deepEqual(await expectJson(await manage('alice', managedRoom.id, 'invite', { memberIds: ['bob', 'dave', 'bob'] })), { room: daveAdded })
+  assert.deepEqual(await expectJson(await manage('alice', managedRoom.id, 'invite', { memberIds: ['bob', 'dave'] })), { room: daveAdded })
+  assert.deepEqual(await inbox('bob'), [independentDirect])
+  await error(request('/attachments/' + groupFile.id, 'bob'), 404, 'ATTACHMENT_NOT_FOUND')
+  await ack('bob', independentDirect.id)
+  assert.deepEqual(await expectJson(await manage('carla', managedRoom.id, 'leave')), { room: null })
+  assert.deepEqual(await expectJson(await manage('carla', managedRoom.id, 'leave')), { room: null })
+  assert.deepEqual(await inbox('carla'), [])
+  await error(request('/attachments/' + groupFile.id, 'carla'), 404, 'ATTACHMENT_NOT_FOUND')
+
+  const leaveFile = await put(randomUUID(), '群主退群前的附件.txt', '仍可交付其他成员', 'dave')
+  const awaitingOwner = (await expectJson(await send('dave', {
+    id: randomUUID(), text: '群主退群前的消息', roomId: managedRoom.id, attachments: [leaveFile], replyTo: groupBeforeRemoval.id
+  }))).message
+  assert.deepEqual(await inbox('alice'), [awaitingOwner])
+  assert.deepEqual(await expectJson(await manage('alice', managedRoom.id, 'leave')), { room: null })
+  assert.equal((await getDirectory('dave')).rooms.find(candidate => candidate.id === managedRoom.id).ownerId, 'bob')
+  await error(manage('alice', managedRoom.id, 'rename', rename), 404, 'ROOM_NOT_FOUND')
+  assert.deepEqual(await inbox('alice'), [])
+  await error(request('/attachments/' + leaveFile.id, 'alice'), 404, 'ATTACHMENT_NOT_FOUND')
+  assert.deepEqual(await inbox('bob'), [awaitingOwner])
+  assert.equal((await request('/attachments/' + leaveFile.id, 'bob')).status, 200)
+  await ack('bob', awaitingOwner.id)
+  const ownerTransferred = { ...renamedRoom, memberIds: ['alice', 'bob', 'dave'], ownerId: 'bob' }
+  assert.deepEqual(await expectJson(await manage('bob', managedRoom.id, 'invite', { memberIds: ['alice'] })), { room: ownerTransferred })
+  await error(manage('alice', managedRoom.id, 'rename', rename), 403, 'ROOM_MANAGEMENT_FORBIDDEN')
+
+  const capacityAccounts = Array.from({ length: 28 }, (_, index) => `capacity_${index}`)
+  const capacityInvite = hash('capacity-test-invite')
+  await db.prepare('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,?,?)')
+    .bind(capacityInvite, unixNow + 3600, capacityAccounts.length).run()
+  for (const account of capacityAccounts) {
+    await db.prepare('INSERT INTO users (id,username,password_hash,created_at,invite_hash) VALUES (?,?,?,?,?)')
+      .bind(account, account, 'test-only', unixNow, capacityInvite).run()
+    await addMember(account, 'A')
+  }
+  const capacityRoom = (await expectJson(await post('/rooms', 'bob', { name: '名额校验', memberIds: ['alice'] }), 201)).room
+  const almostFull = await expectJson(await manage('bob', capacityRoom.id, 'invite', { memberIds: capacityAccounts.slice(0, 27) }))
+  assert.equal(almostFull.room.memberIds.length, 29)
+  const lastSeat = await Promise.all([capacityAccounts[27], 'dave'].map(memberId =>
+    manage('bob', capacityRoom.id, 'invite', { memberIds: [memberId] })))
+  assert.deepEqual(lastSeat.map(response => response.status).sort(), [200, 409])
+  const fullRoom = (await expectJson(lastSeat.find(response => response.status === 200))).room
+  await error(lastSeat.find(response => response.status === 409), 409, 'ROOM_MEMBER_LIMIT_REACHED')
+  assert.equal(fullRoom.memberIds.length, 30)
+  assert.deepEqual(await expectJson(await manage('bob', capacityRoom.id, 'invite', { memberIds: ['alice'] })), { room: fullRoom })
+
+  await revokeMember('bob')
+  const reowned = (await getDirectory('alice')).rooms.find(candidate => candidate.id === managedRoom.id)
+  assert.deepEqual(reowned, { ...renamedRoom, memberIds: ['alice', 'dave'], ownerId: 'dave' })
+  await addMember('bob', 'A')
+  assert.deepEqual((await getDirectory('bob')).rooms, [])
+  await removeExpired(db, bucket, Date.now())
+
   const finalAttachment = await put(randomUUID(), '组织删除.txt', 'remove org')
   await expectJson(await send('alice', { id: randomUUID(), text: '组织删除', recipientId: 'bob', attachments: [finalAttachment] }))
   await db.prepare("DELETE FROM yigoutong_organizations WHERE id = 'A'").run()
@@ -326,7 +439,7 @@ try {
   assert.equal(await count(db, 'yigoutong_mail'), 0)
   assert.equal(await count(db, 'yigoutong_rooms'), 0)
 
-  console.log('Messaging Worker passed exact-ID contact confirmation, bilateral direct delivery, rate limiting, organization and attachment scope, concurrent retries, ACK, revocation, and expiry.')
+  console.log('Messaging Worker passed legacy group ownership, concurrent capacity, membership and attachment revocation, exact-ID contacts, bilateral direct delivery, rate limiting, retries, ACK, and expiry.')
 } finally {
   await mf.dispose()
 }

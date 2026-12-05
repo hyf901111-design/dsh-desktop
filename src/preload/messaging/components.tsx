@@ -107,10 +107,10 @@ export function AttachmentCard({ attachment, load, open, thumbnail = true, compa
   </button>
 }
 
-export function PersonRow({ person, detail, selected, onClick }: {
-  person: MessagingPerson; detail?: string; selected?: boolean; onClick: () => void
+export function PersonRow({ person, detail, selected, disabled, onClick }: {
+  person: MessagingPerson; detail?: string; selected?: boolean; disabled?: boolean; onClick: () => void
 }) {
-  return <button type="button" className="im-person-row" onClick={onClick} aria-pressed={selected}>
+  return <button type="button" className="im-person-row" onClick={onClick} aria-pressed={selected} disabled={disabled}>
     <Avatar name={person.name} /><span>{person.name}</span>
     {detail && <small className="im-person-detail">{detail}</small>}
     {selected !== undefined && <span className="im-check">{selected && <MessagingIcon name="check" />}</span>}

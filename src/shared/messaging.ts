@@ -3,11 +3,17 @@ export const MESSAGING_CHANGED = 'messaging:changed'
 export const MESSAGING_ATTACHMENT_LIMIT = 20 * 1024 * 1024
 export const MESSAGING_ATTACHMENT_COUNT = 4
 export const MESSAGING_TEXT_LIMIT = 8000
+export const MESSAGING_GROUP_MEMBER_LIMIT = 30
 
 export type MessagingPerson = { id: string; name: string }
 export type MessagingContactMatch = { contact: MessagingPerson; external: boolean; added: boolean }
 export type MessagingExternalContact = MessagingPerson & { added: boolean }
-export type MessagingRoom = { id: string; name: string; memberIds: string[] }
+export type MessagingRoom = { id: string; name: string; memberIds: string[]; ownerId?: string }
+export type MessagingGroupChange =
+  | { operation: 'rename'; name: string }
+  | { operation: 'invite'; memberIds: string[] }
+  | { operation: 'remove'; memberId: string }
+  | { operation: 'leave' }
 export type MessagingDirectory = {
   self: MessagingPerson
   organization: MessagingPerson | null
@@ -46,6 +52,8 @@ export type MessagingConversation = {
   kind: 'direct' | 'group'
   title: string
   memberIds: string[]
+  ownerId?: string
+  readOnly?: boolean
   unread: number
   updatedAt: number
   lastMessage?: MessagingMessage
@@ -72,6 +80,7 @@ export type MessagingRequests = {
   'add-contact': [{ publicId: string; contactId: string }, MessagingContactMatch]
   'create-direct': [{ userId: string }, MessagingConversation]
   'create-group': [{ title: string; userIds: string[] }, MessagingConversation]
+  'manage-group': [{ conversationId: string; change: MessagingGroupChange }, MessagingRoom | null]
   thread: [MessagingTarget & { before?: { createdAt: number; id: string } }, MessagingThread]
   'mark-read': [{ conversationId: string }, MessagingSnapshot]
   'save-draft': [MessagingTarget & { text: string; replyTo?: string | null; mentions?: string[] }, MessagingDraft]
