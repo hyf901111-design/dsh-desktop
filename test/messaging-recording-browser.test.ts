@@ -117,6 +117,13 @@ it('records the selected crop from a live stream, then previews that exact video
     ])
     await page.setViewportSize({ width: 350, height: 310 })
     await page.goto(pathToFileURL(previewPath).href)
+    const close = page.getByRole('button', { name: '关闭录屏预览' })
+    expect(await close.evaluate((button: HTMLButtonElement) => {
+      const { width, height } = button.getBoundingClientRect()
+      return { width, height, radius: getComputedStyle(button).borderRadius }
+    })).toEqual({ width: 40, height: 40, radius: '50%' })
+    expect(await page.locator('body').evaluate((body: HTMLBodyElement) => getComputedStyle(body).backgroundColor))
+      .toBe('rgba(0, 0, 0, 0)')
     await page.locator('video').evaluate((video: HTMLVideoElement) => video.play())
     await page.waitForFunction(() => document.querySelector('video')!.readyState >= 2)
     const dimensions = await page.locator('video').evaluate((video: HTMLVideoElement) => ({
@@ -147,6 +154,8 @@ it('records the selected crop from a live stream, then previews that exact video
       expect(await page.evaluate(() => Reflect.get(window, 'nextRecordingAction')())).toBe(result)
       await page.evaluate((label: string) => Reflect.get(window, 'recordingActionResult')(label), label)
     }
+    await close.click()
+    expect(await page.evaluate(() => Reflect.get(window, 'nextRecordingAction')())).toBeNull()
   } finally {
     await browser.close()
     await rm(previewDirectory, { recursive: true, force: true })

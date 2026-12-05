@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import authClose from '../../preload/explore-assets/close.svg?raw'
 import { pixelCrop, type RecordingMaskEdge } from './capture-geometry'
 
 const baseStyles = `
@@ -344,7 +345,10 @@ export const recordingPage = page('易沟通录屏', `
 
 export const recordingPreviewPage = page('录屏预览', `
   <main class="recording-panel">
-    <header><h1>录屏预览</h1><button id="close" aria-label="关闭录屏预览" title="关闭（Esc）">${recordingIcon('close')}</button></header>
+    <header>
+      <h1>录屏预览</h1>
+      <button id="close" aria-label="关闭录屏预览" title="关闭（Esc）"><span aria-hidden="true">${authClose}</span></button>
+    </header>
     <div class="player">
       <video src="./recording.webm" controls playsinline preload="auto" aria-label="播放录屏"></video>
     </div>
@@ -359,11 +363,17 @@ export const recordingPreviewPage = page('录屏预览', `
   </main>
 `, `
   ${recordingControls}
-  body { background: #282828; }
-  main { height: 100vh; display: grid; grid-template-rows: 48px minmax(0,1fr) auto; }
-  header { display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 16px; }
+  main.recording-panel { height: 100vh; display: grid; grid-template-rows: 56px minmax(0,1fr) auto;
+    border-radius: 16px; border-color: rgb(255 255 255 / .12); background: rgb(28 28 28 / .72); }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 0 16px; }
   h1 { margin: 0; font-size: 14px; font-weight: 600; }
-  .recording-panel #close { width: 28px; height: 28px; padding: 0; }
+  .recording-panel #close { --close-tone: 175 195 225; width: 40px; height: 40px; padding: 0;
+    border: 1px solid rgb(var(--close-tone) / .14); border-radius: 50%;
+    background: rgb(var(--close-tone) / .09); color: #b4bdcc; }
+  .recording-panel #close:hover:not(:disabled) { background: rgb(var(--close-tone) / .16);
+    border-color: rgb(var(--close-tone) / .22); color: #dbe1eb; }
+  .recording-panel #close svg { display: block; width: 24px; height: 24px; pointer-events: none; }
+  .recording-panel #close svg path { stroke: currentColor; }
   .player { min-width: 0; margin: 0 16px; overflow: hidden; background: #151515;
     border: 1px solid #3a3a3d; border-radius: 10px; }
   video { display: block; width: 100%; height: 100%; object-fit: contain; }
