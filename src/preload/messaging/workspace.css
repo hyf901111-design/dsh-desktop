@@ -200,18 +200,19 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-message {
   --im-sender-line: 16px;
   --im-sender-gap: 4px;
-  display: flex; align-items: flex-start; width: 100%; gap: 8px; margin: 0 0 20px;
+  --im-avatar-inset: 36px;
+  position: relative; display: flex; align-items: flex-start; width: 100%; gap: 8px; margin: 0 0 20px;
 }
 .im-message[data-mine=true] { flex-direction: row-reverse; }
 .im-message > .im-message-avatar { flex: none; border-radius: 50%; outline-offset: 2px; }
 .im-message:has(.im-sender) > .im-message-avatar { margin-block-start: calc(var(--im-sender-line) + var(--im-sender-gap)); }
 .im-message-avatar:is(:hover,[aria-expanded=true]) .im-avatar { box-shadow: 0 0 0 2px var(--im-line); }
-.im-message-body { min-width: 0; max-width: min(520px,calc(100% - 36px),80%); }
+.im-message-body { min-width: 0; max-width: min(520px,calc(100% - var(--im-avatar-inset)),80%); }
 .im-sender {
   display: block; margin-block-end: var(--im-sender-gap); color: var(--im-muted); font-size: 12px; line-height: var(--im-sender-line);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.im-bubble-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; position: relative; }
+.im-bubble-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
 .im-message[data-mine=true] .im-bubble-stack { align-items: flex-end; }
 .im-bubble {
   padding: 14px 16px; max-width: 100%; border-radius: 17px; background: var(--im-bubble);
@@ -228,16 +229,19 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-message-status[data-failed=true] { color: var(--im-danger); }
 .im-message-status button { padding: 1px 4px; }
 .im-hover-actions {
-  position: absolute; z-index: 2; top: -31px; left: 0; display: flex; gap: 2px; padding: 2px;
+  position: absolute; z-index: 2; inset-block-end: calc(100% + 3px); inset-inline-start: var(--im-avatar-inset);
+  display: flex; flex-wrap: wrap; gap: 2px; width: max-content; max-width: calc(100% - var(--im-avatar-inset)); padding: 2px;
   border: 1px solid var(--im-line); border-radius: 8px; background: var(--im-popup);
   opacity: 0; pointer-events: none; transform: translateY(3px); box-shadow: 0 3px 10px #0002;
   transition: opacity 120ms ease, transform 120ms ease;
 }
 .im-hover-actions::after { position: absolute; content: ''; top: 100%; height: 8px; left: 0; right: 0; }
-.im-sender + .im-bubble-stack .im-hover-actions { top: calc(-31px - var(--im-sender-line) - var(--im-sender-gap)); }
-.im-message[data-mine=true] .im-hover-actions { left: auto; right: 0; }
-.im-hover-actions .im-icon-button { width: 27px; height: 24px; }
-.im-hover-actions .im-icon { width: 14px; height: 14px; }
+.im-message[data-mine=true] .im-hover-actions { inset-inline-start: auto; inset-inline-end: var(--im-avatar-inset); }
+.im-workspace .im-hover-actions .im-icon-button {
+  width: auto; height: 26px; padding-inline: 6px; gap: 4px; color: var(--im-ink); font-size: 12px; border-radius: 5px;
+}
+.im-hover-actions .im-icon { width: 14px; height: 14px; color: var(--im-muted); }
+.im-hover-actions button:is(:hover,:focus-visible) .im-icon { color: var(--im-ink); }
 .im-message:is(:hover,:focus-within,[data-menu=true]) .im-hover-actions { opacity: 1; transform: none; pointer-events: auto; }
 .im-message-empty { margin: 36px auto; text-align: center; color: var(--im-faint); font-size: 13px; }
 .im-workspace .im-message-empty .im-join-person {
