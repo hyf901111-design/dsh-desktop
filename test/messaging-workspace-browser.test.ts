@@ -454,6 +454,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(await page.locator('.im-session').first().evaluate((node: HTMLElement) => node.offsetHeight)).toBe(56)
 
     const ownAvatar = outgoing.getByRole('button', { name: '查看我的资料' })
+    expect(await ownAvatar.locator('.im-avatar').evaluate((node: HTMLElement) => getComputedStyle(node).textShadow)).toBe('none')
     const incomingAvatar = incoming.getByRole('button', { name: '查看林知夏的资料' })
     const profile = page.getByRole('dialog', { name: '用户资料' })
     await incomingAvatar.click()
@@ -467,6 +468,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     }
     await ownAvatar.click()
     await profile.getByText('local-tester', { exact: true }).waitFor()
+    expect(await profile.locator('.im-avatar').evaluate((node: HTMLElement) => getComputedStyle(node).textShadow)).toBe('none')
     const ownBounds = (await ownAvatar.boundingBox())!
     const profileBounds = (await profile.boundingBox())!
     expect(profileBounds.x + profileBounds.width).toBeLessThanOrEqual(ownBounds.x)

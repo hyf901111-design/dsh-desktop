@@ -21,6 +21,7 @@ import modeStandard from './figma-settings-assets/mode-standard.svg?raw'
 import authCss from './figma-auth.css?raw'
 import authClose from './explore-assets/close.svg?raw'
 import { createSettingsBackgroundController } from './settings-background'
+import { showAccountAvatarEditor } from './account-avatar-editor'
 import { MIN_NEW_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } from '../../services/accounts/password-policy.js'
 type Account = { id: string; username: string; createdAt: number; displayName?: string | null }
 type Reply = {
@@ -32,22 +33,6 @@ type Reply = {
   usage?: { capability: string; requests: number; succeeded: number }[]
 }
 
-async function prepareAccountAvatar(file: File, document: Document) {
-  if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > 8 * 1024 * 1024) throw Error('请选择不超过 8 MB 的 JPG 或 PNG 图片。')
-  const bitmap = await createImageBitmap(file).catch(() => { throw Error('无法读取这张图片，请换一张试试。') })
-  try {
-    const canvas = document.createElement('canvas')
-    canvas.width = canvas.height = 256
-    const context = canvas.getContext('2d')!
-    const side = Math.min(bitmap.width, bitmap.height)
-    context.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 256, 256)
-    const png = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
-    if (!png) throw Error('暂时无法处理这张图片。')
-    return new Uint8Array(await png.arrayBuffer())
-  } finally {
-    bitmap.close()
-  }
-}
 export function mountAccountUi(
   document: Document,
   invoke: (action: string, input?: unknown) => Promise<Reply>,
@@ -253,11 +238,13 @@ export function mountAccountUi(
   avatarPicker.hidden = true
   avatarPicker.accept = 'image/png,image/jpeg'
   let selectAvatar: ((file: File) => void) | undefined
+  let closeAvatarEditor: (() => void) | undefined
   avatarPicker.onchange = () => {
     const file = avatarPicker.files?.[0]
-    if (file) selectAvatar?.(file)
+    const selected = selectAvatar
     selectAvatar = undefined
     avatarPicker.value = ''
+    if (file) selected?.(file)
   }
   avatarPicker.oncancel = () => { selectAvatar = undefined }
   function rememberAvatar(owner: Account, revision: number, value?: string | null) {
@@ -268,6 +255,8 @@ export function mountAccountUi(
   }
   function syncAvatar() {
     if (avatarOwner === user) return
+    selectAvatar = undefined
+    closeAvatarEditor?.()
     avatarOwner = user
     avatarUrl = null
     const revision = ++avatarRevision
@@ -764,7 +753,7 @@ export function mountAccountUi(
           menu = document.createElement('div')
           menu.className = 'sherlock-account-menu'
           menu.role = 'menu'
-          const exploreHost=options.explore&&anchor.closest('dialog.odyssey-explore')
+          const exploreHost=options.explore&&anchor.closest<HTMLDialogElement>('dialog.odyssey-explore')
           if(exploreHost&&user){
             menu.dataset.exploreAccountMenu=''
             const owner=user,accountId=owner.id,label=document.createElement('span'),row=document.createElement('div')
@@ -796,28 +785,31 @@ export function mountAccountUi(
             const status=document.createElement('div')
             status.className='odyssey-explore-avatar-status'
             status.role='status'
-            const saveAvatar=async(action:'avatar-set'|'avatar-reset',file?:File)=>{
-              if(user!==owner)return
+            const saveAvatar=async(action:'avatar-set'|'avatar-reset',png?:Uint8Array)=>{
+              if(quotaDisposed||user!==owner)throw Error('登录账号已切换。')
               const revision=++avatarRevision
-              try{
-                const png=file ? await prepareAccountAvatar(file,document) : undefined
-                if(user!==owner||revision!==avatarRevision)return
-                const reply=await invoke(action,{accountId,...(png?{png}:{})})
-                if(user!==owner||revision!==avatarRevision)return
-                if(reply.error||reply.avatar===undefined)throw Error('头像保存失败，请重试。')
-                rememberAvatar(owner,revision,reply.avatar)
-                if(status.isConnected){closeMenu();anchor.focus({preventScroll:true})}
-              }catch(error){
-                if(user!==owner||revision!==avatarRevision)return
-                status.textContent=error instanceof Error ? error.message : '头像保存失败，请重试。'
-              }
+              const reply=await invoke(action,{accountId,...(png?{png}:{})})
+              if(quotaDisposed||user!==owner||revision!==avatarRevision)return
+              if(reply.error||reply.avatar===undefined)throw Error('头像保存失败，请重试。')
+              rememberAvatar(owner,revision,reply.avatar)
             }
             menu.append(exploreMenuButton('更换头像',exploreAvatarEdit,()=>{
-              selectAvatar=file=>{void saveAvatar('avatar-set',file)}
+              selectAvatar=file=>{
+                if(quotaDisposed||user!==owner||!exploreHost.open)return
+                closeMenu()
+                closeAvatarEditor?.()
+                closeAvatarEditor=showAccountAvatarEditor(document,file,{
+                  anchor,save:png=>saveAvatar('avatar-set',png),onClose:()=>{closeAvatarEditor=undefined}
+                })
+              }
               exploreHost.append(avatarPicker)
               avatarPicker.click()
             }))
-            if(avatarOwner===owner&&avatarUrl)menu.append(exploreMenuButton('恢复默认头像',exploreUser,()=>{void saveAvatar('avatar-reset')}))
+            if(avatarOwner===owner&&avatarUrl)menu.append(exploreMenuButton('恢复默认头像',exploreUser,()=>{
+              void saveAvatar('avatar-reset').then(()=>{
+                if(status.isConnected){closeMenu();anchor.focus({preventScroll:true})}
+              }).catch(()=>{if(status.isConnected)status.textContent='头像保存失败，请重试。'})
+            }))
             menu.append(status)
             if(boards)void boards.getSnapshot().then(snapshot=>{if(!copyId.isConnected||user?.id!==accountId)return;const identity=snapshot.account.user;publicId=identity?.userId===accountId&&typeof identity.publicId==='string'?identity.publicId.trim()||undefined:undefined;copyId.disabled=!publicId;restore()}).catch(()=>{})
           }else if(user) {
@@ -979,7 +971,11 @@ export function mountAccountUi(
     true
   )
   const exploreAccount=(event:Event)=>{const anchor=(event as CustomEvent).detail?.anchor;if(options.explore&&anchor instanceof HTMLElement&&anchor.ownerDocument===document&&anchor.isConnected)toggleAccountMenu(anchor)}
-  const exploreSettings=()=>open(false),exploreClose=()=>closeMenu()
+  const exploreSettings=()=>open(false),exploreClose=()=>{
+    selectAvatar=undefined
+    closeAvatarEditor?.()
+    closeMenu()
+  }
   document.defaultView?.addEventListener('sherlock:account-menu-request',exploreAccount)
   document.defaultView?.addEventListener('sherlock:account-state-request',requestAccountState)
   document.defaultView?.addEventListener('sherlock:ai-quota-request',refreshQuota)
@@ -1018,6 +1014,8 @@ export function mountAccountUi(
     .catch(() => {})
   return () => {
     quotaDisposed=true;quotaPending=undefined
+    selectAvatar=undefined
+    closeAvatarEditor?.()
     document.documentElement.removeAttribute('data-odyssey-hosted-account')
     authDialog?.close()
     observer.disconnect()
