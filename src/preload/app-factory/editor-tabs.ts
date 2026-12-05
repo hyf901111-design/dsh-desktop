@@ -1,4 +1,5 @@
 import { sheetIcon } from '../spreadsheet/icons'
+import { handleSegmentedTabKey, mountSegmentedTabStyles } from '../segmented-tabs'
 
 export type FactoryEditorView = 'board' | 'preview'
 
@@ -7,11 +8,13 @@ export function mountFactoryEditorTabs(
   show: (view: FactoryEditorView, pane: HTMLElement) => void
 ) {
   const doc = tabs.ownerDocument
+  mountSegmentedTabStyles(doc)
+  tabs.classList.add('odyssey-segmented-tabs')
   const id = 'af-view-' + doc.defaultView!.crypto.randomUUID()
   tabs.setAttribute('role', 'tablist')
   tabs.setAttribute('aria-label', '工作区视图')
   const thumb = doc.createElement('span')
-  thumb.className = 'af-tab-thumb'
+  thumb.className = 'af-tab-thumb odyssey-segmented-thumb'
   thumb.setAttribute('aria-hidden', 'true')
   tabs.append(thumb)
   const entries = ([
@@ -53,13 +56,6 @@ export function mountFactoryEditorTabs(
     show(mode, target.pane)
   }
   for (const {mode, tab} of entries) tab.onclick = () => select(mode)
-  tabs.onkeydown = event => {
-    if (event.altKey || event.ctrlKey || event.metaKey || !['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return
-    event.preventDefault()
-    event.stopPropagation()
-    const enabled = entries.filter(entry => !entry.tab.disabled)
-    const next = event.key === 'Home' ? enabled[0] : event.key === 'End' ? enabled.at(-1) : enabled.find(entry => entry.mode !== selected)
-    if (next) { select(next.mode); next.tab.focus({preventScroll:true}) }
-  }
+  tabs.onkeydown = event => handleSegmentedTabKey(event, tabs)
   select(initial === 'preview' && !hasPreview ? 'board' : initial)
 }

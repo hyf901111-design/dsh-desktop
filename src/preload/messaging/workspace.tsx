@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, messagingConversationId,
   type MessagingAction, type MessagingAttachment, type MessagingConversation, type MessagingDraft,
   type MessagingMessage, type MessagingRequest, type MessagingResult, type MessagingSnapshot, type MessagingThread } from '../../shared/messaging'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
+import { handleSegmentedTabKey, mountSegmentedTabStyles } from '../segmented-tabs'
 import { reserveWorkspaceRightControl } from '../workspace-topbar'
 import { Avatar, IconButton, Modal, PersonRow, summary, timeLabel } from './components'
 import { Composer } from './composer'
@@ -32,6 +33,7 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
   const style = doc.createElement('style')
   style.textContent = styles
   doc.head.append(style)
+  mountSegmentedTabStyles(doc)
   const scope = doc.createElement('section')
   scope.className = 'im-workspace'
   scope.setAttribute('aria-label', '易沟通')
@@ -76,6 +78,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   const [accountProfile, setAccountProfile] = useState<MessageAccountProfile>()
   const [view, setView] = useState<'recent' | 'contacts'>('recent')
   const [mode, setMode] = useState<'dialogue' | 'files'>('dialogue')
+  const tabsId = useId()
   const [query, setQuery] = useState('')
   const [selection, setSelection] = useState<string | null>(null)
   const [thread, setThread] = useState(emptyThread(null))
@@ -433,6 +436,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   const contacts = directory?.contacts ?? []
   const allPeople = directory ? [directory.self, ...contacts] : []
   const current = snapshot.conversations.find(item => item.id === selection)
+  const conversationTitle = current?.title ?? '易沟通'
   const people = current?.kind === 'group' ? allPeople.filter(person => current.memberIds.includes(person.id) && person.id !== directory?.self.id) : []
   const chosenMessage = thread.messages.find(message => message.id === menu?.id)
   const recent = snapshot.conversations
@@ -508,53 +512,57 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
     }}>
       <div className="im-conversation">
         <header className="im-header workspace-app-topbar" ref={header}>
-          <div className="workspace-app-title"><MessagingIcon name="chat" /><span>易沟通</span></div>
+          <div className="workspace-app-title workspace-app-heading" title={conversationTitle}>
+            <MessagingIcon name="chat" /><span>{conversationTitle}</span>
+          </div>
           {snapshot.status === 'offline' && <button type="button" className="im-network-status" onClick={() => void refresh(true)}>离线 · 重连</button>}
           <span className="im-window-move" data-odyssey-window-move="" aria-hidden="true" />
-          {current && <>
-            <span className="im-conversation-title" title={current.title}>{current.title}</span>
-            <div className="im-header-tabs" role="tablist" aria-label="会话内容" onKeyDown={event => {
-              if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-                event.preventDefault()
-                const next = mode === 'dialogue' ? 'files' : 'dialogue'
-                setMode(next)
-                event.currentTarget.querySelectorAll<HTMLButtonElement>('[role=tab]')[next === 'dialogue' ? 0 : 1]?.focus()
-              }
-            }}>
-              <button type="button" role="tab" aria-selected={mode === 'dialogue'} tabIndex={mode === 'dialogue' ? 0 : -1} onClick={() => setMode('dialogue')}>沟通</button>
-              <button type="button" role="tab" aria-selected={mode === 'files'} tabIndex={mode === 'files' ? 0 : -1} onClick={() => { setMode('files'); setMenu(undefined) }}>文件</button>
-            </div></>}
+          {current && <div className="im-header-tabs odyssey-segmented-tabs" role="tablist" aria-label="会话内容"
+            onKeyDown={event => handleSegmentedTabKey(event, event.currentTarget)}>
+            <span className="odyssey-segmented-thumb" aria-hidden="true" />
+            <button type="button" role="tab" id={`${tabsId}-dialogue`} aria-controls={`${tabsId}-panel`}
+              aria-selected={mode === 'dialogue'} tabIndex={mode === 'dialogue' ? 0 : -1} onClick={() => setMode('dialogue')}>
+              <MessagingIcon name="chat" />沟通
+            </button>
+            <button type="button" role="tab" id={`${tabsId}-files`} aria-controls={`${tabsId}-panel`}
+              aria-selected={mode === 'files'} tabIndex={mode === 'files' ? 0 : -1} onClick={() => { setMode('files'); setMenu(undefined) }}>
+              <MessagingIcon name="document" />文件
+            </button>
+          </div>}
           {current?.kind === 'group' && <IconButton icon="people" label="群成员" className="im-members-button" onClick={() => setDialog({ type: 'members' })} />}
         </header>
-        {current && signedIn ? mode === 'dialogue' ? <>
-          <Messages key={current.id} messages={thread.messages} accountId={snapshot.accountId ?? directory?.self.id}
-            conversationId={current.id} people={allPeople} organization={directory?.organization?.name} accountProfile={accountProfile} active={active}
-            canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} selectedMenu={menu?.id} load={load}
-            preview={preview} menu={showMenu} perform={perform} earlier={() => void earlier()} />
-          {canCompose ? <div className="im-composer-wrap im-reading">
-            <Composer key={current.id} draft={thread.draft} busy={busy} people={people} group={current.kind === 'group'}
-              reply={thread.messages.find(message => message.id === thread.draft.replyTo)}
-              change={updateDraft} send={() => void send()} choose={() => void draftWork(id => bridge.request({ action: 'choose-files', conversationId: id }), '暂时无法选择附件')}
-              attach={files => void addFiles(files)} paste={files => void addFiles(files)}
-              remove={attachmentId => void draftWork(id => bridge.request({ action: 'remove-attachment', conversationId: id, attachmentId }), '移除附件失败')}
-              preview={preview} annotate={image => setDialog({ type: 'annotate', file: image })}
-              copyImage={image => void run(async () => {
-                const canvas = await draftImagePng(image, load, doc)
-                await win.navigator.clipboard.write([new ClipboardItem({ 'image/png': await canvasPng(canvas) })])
-                tell('已复制图片')
-              }, '无法复制图片')}
-              capture={recording => void draftWork(id => bridge.request({ action: recording ? 'capture-recording' : 'capture-screenshot', conversationId: id }), recording ? '暂时无法录屏' : '暂时无法截图')}
-              load={load} report={tell} />
-          </div> : <div className="im-composer-wrap im-reading im-read-only">仅可查看这台设备上的会话记录</div>}
-        </> : <ConversationFiles messages={thread.messages} load={load} preview={preview} save={saveAttachment} earlier={() => void earlier()} canLoadEarlier={canLoadEarlier} /> :
-          <div className="im-empty">
-            <span className="im-empty-icon"><MessagingIcon name={snapshot.status === 'organization-required' ? 'people' : 'chat'} /></span>
-            <strong>{snapshot.status === 'signed-out' ? '登录后使用易沟通' : snapshot.status === 'organization-required'
-              ? '加入组织后开始沟通' : snapshot.status === 'connecting' ? '正在加载易沟通…' : '选择会话开始沟通'}</strong>
-            {snapshot.status === 'organization-required' && <p>请联系管理员将你的账号加入组织。</p>}
-            {snapshot.status === 'signed-out' && <button type="button" className="im-primary" onClick={() => win.dispatchEvent(new win.CustomEvent('sherlock:account-open'))}>登录</button>}
-            {snapshot.status === 'online' && contacts.length > 0 && <button type="button" className="im-secondary" onClick={() => setDialog({ type: 'create' })}>发起会话</button>}
-          </div>}
+        <div className="im-conversation-content" id={`${tabsId}-panel`} role={current && 'tabpanel'}
+          aria-labelledby={current ? `${tabsId}-${mode}` : undefined}>
+          {current && signedIn ? mode === 'dialogue' ? <>
+            <Messages key={current.id} messages={thread.messages} accountId={snapshot.accountId ?? directory?.self.id}
+              conversationId={current.id} people={allPeople} organization={directory?.organization?.name} accountProfile={accountProfile} active={active}
+              canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} selectedMenu={menu?.id} load={load}
+              preview={preview} menu={showMenu} perform={perform} earlier={() => void earlier()} />
+            {canCompose ? <div className="im-composer-wrap im-reading">
+              <Composer key={current.id} draft={thread.draft} busy={busy} people={people} group={current.kind === 'group'}
+                reply={thread.messages.find(message => message.id === thread.draft.replyTo)}
+                change={updateDraft} send={() => void send()} choose={() => void draftWork(id => bridge.request({ action: 'choose-files', conversationId: id }), '暂时无法选择附件')}
+                attach={files => void addFiles(files)} paste={files => void addFiles(files)}
+                remove={attachmentId => void draftWork(id => bridge.request({ action: 'remove-attachment', conversationId: id, attachmentId }), '移除附件失败')}
+                preview={preview} annotate={image => setDialog({ type: 'annotate', file: image })}
+                copyImage={image => void run(async () => {
+                  const canvas = await draftImagePng(image, load, doc)
+                  await win.navigator.clipboard.write([new ClipboardItem({ 'image/png': await canvasPng(canvas) })])
+                  tell('已复制图片')
+                }, '无法复制图片')}
+                capture={recording => void draftWork(id => bridge.request({ action: recording ? 'capture-recording' : 'capture-screenshot', conversationId: id }), recording ? '暂时无法录屏' : '暂时无法截图')}
+                load={load} report={tell} />
+            </div> : <div className="im-composer-wrap im-reading im-read-only">仅可查看这台设备上的会话记录</div>}
+          </> : <ConversationFiles messages={thread.messages} load={load} preview={preview} save={saveAttachment} earlier={() => void earlier()} canLoadEarlier={canLoadEarlier} /> :
+            <div className="im-empty">
+              <span className="im-empty-icon"><MessagingIcon name={snapshot.status === 'organization-required' ? 'people' : 'chat'} /></span>
+              <strong>{snapshot.status === 'signed-out' ? '登录后使用易沟通' : snapshot.status === 'organization-required'
+                ? '加入组织后开始沟通' : snapshot.status === 'connecting' ? '正在加载易沟通…' : '选择会话开始沟通'}</strong>
+              {snapshot.status === 'organization-required' && <p>请联系管理员将你的账号加入组织。</p>}
+              {snapshot.status === 'signed-out' && <button type="button" className="im-primary" onClick={() => win.dispatchEvent(new win.CustomEvent('sherlock:account-open'))}>登录</button>}
+              {snapshot.status === 'online' && contacts.length > 0 && <button type="button" className="im-secondary" onClick={() => setDialog({ type: 'create' })}>发起会话</button>}
+            </div>}
+        </div>
       </div>
       {status && <div className="im-toast" role="status">{status}</div>}
     </div>
