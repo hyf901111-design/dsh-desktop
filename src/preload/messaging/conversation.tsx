@@ -93,9 +93,9 @@ function MessageProfile({ name, self, image, organization, username, anchor, dis
   </div>
 }
 
-export function Messages({ messages, accountId, conversationId, people, organization, accountProfile, active, canLoadEarlier, loadingEarlier,
+export function Messages({ messages, accountId, conversationId, group, people, organization, accountProfile, active, canLoadEarlier, loadingEarlier,
   selectedMenu, load, preview, menu, perform, earlier }: {
-  messages: MessagingMessage[]; accountId?: string; conversationId: string; people: MessagingPerson[];
+  messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
   organization?: string; accountProfile?: MessageAccountProfile; active: boolean;
   canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
   preview: (file: MessagingAttachment) => void; menu: (message: MessagingMessage, event: MouseEvent<HTMLElement>) => void;
@@ -162,7 +162,7 @@ export function Messages({ messages, accountId, conversationId, people, organiza
               <Avatar name={message.senderName} self={mine} image={mine ? ownProfile?.image : undefined} />
             </button>
             <div className="im-message-body">
-              {!mine && <span className="im-sender">{message.senderName}</span>}
+              {group && !mine && <span className="im-sender" title={message.senderName}>{message.senderName}</span>}
               <div className="im-bubble-stack">
                 {message.attachments.map(file => <AttachmentCard key={file.id} attachment={file} load={load} open={() => preview(file)} />)}
                 {(message.text || message.replyTo) && <div className="im-bubble">

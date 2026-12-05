@@ -54,13 +54,15 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const pdf = { id:'11111111-2222-4333-8444-555555555555', name:'体验走查清单.pdf', size:2000, mime:'application/pdf' }
     const group = 'group:team'
     const people = [{id:'lin',name:'林知夏'},{id:'chen',name:'陈予安'}]
-    const conversations = [{id:group,kind:'group',title:'产品体验小组',memberIds:['self','lin','chen'],updatedAt:now,unread:1}]
+    const conversations = [{id:group,kind:'group',title:'产品体验小组',memberIds:['self','lin','chen'],updatedAt:now,unread:1},
+      {id:'direct:lin',kind:'direct',title:'林知夏',memberIds:['self','lin'],updatedAt:now-15000,unread:0}]
     const messages = [
       {id:'older',senderId:'lin',senderName:'林知夏',roomId:'team',conversationId:group,text:'这是体验走查的文件和截图。',mentions:[],attachments:[pdf],createdAt:now-10000,status:'sent'},
       {id:'short',senderId:'self',senderName:'我',roomId:'team',conversationId:group,text:'好，清单整理完我发你。',mentions:[],attachments:[file],createdAt:now,status:'sent'},
     ]
     conversations[0].lastMessage = messages[1]
     messages.unshift({...messages[0],id:'long',text:'较长的消息应该达到可读宽度后自然换行。'.repeat(10),attachments:[],createdAt:now-12000})
+    messages.push({...messages[1],id:'direct-message',conversationId:'direct:lin',text:'收到了，谢谢。',attachments:[]})
     const drafts = new Map()
     window.calls = []
     const snapshot = () => ({ accountId:'self',status:'online',conversations,unread:conversations[0].unread,refreshedAt:now,
@@ -132,7 +134,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       if(id==='messaging')app.open()
       if(id==='new-chat')host.closeAll()
     })
-  ` }, bundle: true, format: 'iife', write: false, loader: { '.css': 'text', '.svg': 'dataurl' } })
+  ` }, bundle: true, format: 'iife', write: false, loader: { '.css': 'text', '.svg': 'dataurl', '.webp': 'dataurl' } })
   const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 840 }, reducedMotion: 'reduce' })
@@ -181,6 +183,10 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await page.locator('[data-dsh-sidebar-root]').evaluate((node: HTMLElement) => { node.dataset.dshSidebarWide = 'true' })
     await entry.click()
     expect(await page.locator('#native-history').isVisible()).toBe(false)
+    await page.getByText('选择会话开始沟通', { exact: true }).waitFor()
+    const welcomeArt = page.locator('.im-empty img')
+    expect(await welcomeArt.evaluate((art: HTMLImageElement) => art.complete && art.naturalWidth > 0)).toBe(true)
+    expect(await welcomeArt.getAttribute('alt')).toBe('')
     const imHeader = page.locator('.im-header')
     const toggle = imHeader.getByRole('button', { name: '展开工作区页签' })
     await toggle.waitFor()
@@ -215,6 +221,19 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(await search.getAttribute('aria-expanded')).toBe('false')
     expect(await contacts.count()).toBe(0)
     await page.getByRole('tab', { name: '最近会话' }).click()
+    await sidebar.getByRole('button', { name: '林知夏', exact: true }).click()
+    const directMessage = page.locator('[data-message-id=direct-message]')
+    await directMessage.waitFor()
+    expect(await welcomeArt.count()).toBe(0)
+    expect(await directMessage.locator('.im-sender').count()).toBe(0)
+    const alignedWithFirstBubble = async (message: typeof directMessage) => {
+      const [avatar, firstBubble] = await Promise.all([
+        message.locator('.im-message-avatar').boundingBox(),
+        message.locator('.im-bubble-stack > :is(.im-file-card,.im-bubble)').first().boundingBox(),
+      ])
+      expect(avatar!.y).toBeCloseTo(firstBubble!.y, 1)
+    }
+    await alignedWithFirstBubble(directMessage)
     await page.getByRole('button', { name: /产品体验小组/ }).click()
 
     const heading = imHeader.locator('.workspace-app-title')
@@ -256,6 +275,10 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(longBox.width).toBeLessThanOrEqual(520)
     expect(longBox.height).toBeGreaterThan(50)
     expect((await outgoing.locator('.im-file-card').boundingBox())!.y).toBeLessThan((await bubble.boundingBox())!.y)
+    const incoming = page.locator('[data-message-id=older]')
+    expect(await incoming.locator('.im-sender').textContent()).toBe('林知夏')
+    await alignedWithFirstBubble(incoming)
+    await alignedWithFirstBubble(outgoing)
     expect(await page.locator('.im-session').first().evaluate((node: HTMLElement) => node.offsetHeight)).toBe(56)
 
     const ownAvatar = outgoing.getByRole('button', { name: '查看我的资料' })
@@ -329,7 +352,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect((await input.boundingBox())!.height).toBeGreaterThan(oneLine + 20)
     expect(await sendButton.isEnabled()).toBe(true)
     await input.fill('@林')
-    await page.getByRole('button', { name: '林知夏', exact: true }).click()
+    await page.locator('.im-mentions').getByRole('button', { name: '林知夏', exact: true }).click()
     await page.getByRole('button', { name: '截图与录屏', exact: true }).click()
     expect(await page.locator('.im-capture-menu .im-icon path[fill="currentColor"]').count()).toBe(2)
     await page.getByRole('button', { name: '截图', exact: true }).click()
