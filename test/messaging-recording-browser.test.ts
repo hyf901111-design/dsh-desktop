@@ -1,6 +1,6 @@
 import { pathToFileURL } from 'node:url'
 import { expect, it } from 'vitest'
-import { captureSelection, recordingBarBounds, type CaptureSelection } from '../src/main/messaging/capture-geometry'
+import { captureSelection, recordingBarBounds, recordingMaskAreas, type CaptureSelection } from '../src/main/messaging/capture-geometry'
 import { recordingMaskPage, recordingPage, recordingPreviewPage, regionSelectionPage } from '../src/main/messaging/capture-page'
 
 const url = (html: string) => `data:text/html;charset=UTF-8,${encodeURIComponent(html)}`
@@ -14,7 +14,10 @@ it('records the selected crop from a live stream, then previews that exact video
   try {
     const page = await browser.newPage({ viewport: { width: 800, height: 600 } })
     await page.goto(url(regionSelectionPage('recording')))
-    expect(await page.getByText('拖动选取录屏区域 · Esc 取消').isVisible()).toBe(true)
+    expect(await page.getByText('拖动选取录屏区域 · 右键或 Esc 取消').isVisible()).toBe(true)
+    await page.mouse.click(100, 100, { button: 'right' })
+    expect(await page.evaluate(() => Reflect.get(window, 'messagingResult'))).toBeNull()
+    await page.goto(url(regionSelectionPage('recording')))
     await page.mouse.move(450, 50)
     await page.mouse.down()
     await page.mouse.move(710, 355, { steps: 5 })
@@ -27,7 +30,14 @@ it('records the selected crop from a live stream, then previews that exact video
     const selection = captureSelection(await page.evaluate(() => Reflect.get(window, 'messagingResult')))
     expect(selection).toEqual({ x: 450, y: 50, width: 250, height: 300, viewportWidth: 800, viewportHeight: 600 })
 
-    await page.goto(url(recordingMaskPage(selection)))
+    const areas = recordingMaskAreas({ x: 0, y: 0, width: 800, height: 600 }, selection)
+    const at = (x: number, y: number) => areas.filter(({ bounds }) =>
+      x >= bounds.x && x < bounds.x + bounds.width && y >= bounds.y && y < bounds.y + bounds.height).length
+    expect([at(550, 150), at(5, 150), at(799, 150), at(550, 1), at(550, 500)]).toEqual([0, 1, 1, 1, 1])
+    expect(areas.reduce((area, { bounds }) => area + bounds.width * bounds.height, 0)).toBe(800 * 600 - 250 * 300)
+    const upper = areas[0]!
+    await page.setViewportSize({ width: upper.bounds.width, height: upper.bounds.height })
+    await page.goto(url(recordingMaskPage(upper.edge)))
     const mask = await page.screenshot({ omitBackground: true })
     const opacity = await page.evaluate(async (base64: string) => {
       const bitmap = new Image()
@@ -38,11 +48,12 @@ it('records the selected crop from a live stream, then previews that exact video
       canvas.height = bitmap.height
       const context = canvas.getContext('2d')!
       context.drawImage(bitmap, 0, 0)
-      return ([[550, 150], [5, 150], [799, 150], [550, 1], [550, 500]] as const)
+      return ([[550, 40], [100, 49], [550, 49]] as const)
         .map(([x, y]) => context.getImageData(x, y, 1, 1).data[3])
     }, mask.toString('base64'))
-    expect(opacity).toEqual([0, 131, 131, 131, 131])
+    expect(opacity).toEqual([131, 131, 255])
 
+    await page.setViewportSize({ width: 800, height: 600 })
     await page.goto(url(recordingPage))
     await page.evaluate((selection: CaptureSelection) => {
       Object.defineProperty(navigator, 'mediaDevices', {
@@ -51,7 +62,7 @@ it('records the selected crop from a live stream, then previews that exact video
       void Reflect.get(window, 'startRecording')(selection)
     }, selection)
     expect(await page.getByRole('button', { name: '结束录屏', exact: true }).isEnabled()).toBe(true)
-    await page.evaluate(() => Reflect.get(window, 'stopRecording')())
+    await page.getByRole('button', { name: '结束录屏', exact: true }).click({ button: 'right' })
     expect(await page.evaluate(() => Reflect.get(window, 'messagingResult'))).toBeNull()
 
     await page.goto(url(recordingPage))
@@ -116,4 +127,6 @@ it('keeps the recording bar outside a selection when work area permits on a disp
   expect(recordingBarBounds(display, workArea, selection)).toEqual({ x: -746, y: 144, width: 300, height: 48 })
   const small = captureSelection({ x: 500, y: 250, width: 500, height: 300, viewportWidth: 1440, viewportHeight: 900 })
   expect(recordingBarBounds(display, workArea, small)).toEqual({ x: -840, y: 358, width: 300, height: 48 })
+  const tall = captureSelection({ x: 120, y: 0, width: 550, height: 900, viewportWidth: 1440, viewportHeight: 900 })
+  expect(recordingBarBounds(display, workArea, tall)).toEqual({ x: -762, y: 226, width: 300, height: 48 })
 })

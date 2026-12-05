@@ -456,7 +456,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(await incoming.getByRole('button', { name: '查看林老师的资料' }).count()).toBe(1)
     await page.evaluate(() => (window as any).setLinDisplayName('林知夏'))
     await expect.poll(() => incoming.locator('.im-sender').textContent()).toBe('林知夏')
-    expect(await incoming.locator('.im-avatar').evaluate((node: HTMLElement) => getComputedStyle(node).backgroundColor)).toBe('rgb(91, 124, 109)')
+    expect(await incoming.locator('.im-avatar').evaluate((node: HTMLElement) => getComputedStyle(node).backgroundColor)).toBe('rgb(81, 134, 110)')
     expect(await incomingContinuation.locator('.im-avatar, .im-sender').count()).toBe(0)
     expect((await incomingContinuation.locator('.im-bubble').boundingBox())!.x).toBeCloseTo(longBox.x)
     await alignedWithFirstBubble(incoming)

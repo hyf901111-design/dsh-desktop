@@ -1,6 +1,7 @@
 type Size = { width: number; height: number }
 type Rect = Size & { x: number; y: number }
 export type CaptureSelection = Rect & { viewportWidth: number; viewportHeight: number }
+export type RecordingMaskEdge = { side: 'top' | 'right' | 'bottom' | 'left'; offset: number; length: number }
 
 export function captureSelection(selection: unknown): CaptureSelection {
   const rect = selection as Partial<CaptureSelection> | undefined
@@ -26,6 +27,26 @@ export function screenshotCrop(selection: unknown, image: Size): Rect {
   return pixelCrop(captureSelection(selection), image)
 }
 
+export function recordingMaskAreas(display: Rect, selection?: CaptureSelection): { bounds: Rect; edge?: RecordingMaskEdge }[] {
+  if (!selection) return [{ bounds: display }]
+  const crop = pixelCrop(selection, display)
+  const right = crop.x + crop.width
+  const bottom = crop.y + crop.height
+  const areas: { bounds: Rect; edge: RecordingMaskEdge }[] = [
+    { bounds: { x: 0, y: 0, width: display.width, height: crop.y },
+      edge: { side: 'bottom', offset: crop.x, length: crop.width } },
+    { bounds: { x: 0, y: bottom, width: display.width, height: display.height - bottom },
+      edge: { side: 'top', offset: crop.x, length: crop.width } },
+    { bounds: { x: 0, y: crop.y, width: crop.x, height: crop.height },
+      edge: { side: 'right', offset: 0, length: crop.height } },
+    { bounds: { x: right, y: crop.y, width: display.width - right, height: crop.height },
+      edge: { side: 'left', offset: 0, length: crop.height } },
+  ]
+  return areas.filter(({ bounds }) => bounds.width > 0 && bounds.height > 0).map(({ bounds, edge }) => ({
+    bounds: { ...bounds, x: bounds.x + display.x, y: bounds.y + display.y }, edge
+  }))
+}
+
 export function recordingBarBounds(screen: Rect, workArea: Rect, selection: CaptureSelection): Rect {
   const crop = pixelCrop(selection, screen)
   const selected = { ...crop, x: screen.x + crop.x, y: screen.y + crop.y }
@@ -33,19 +54,17 @@ export function recordingBarBounds(screen: Rect, workArea: Rect, selection: Capt
   const height = Math.min(48, workArea.height)
   const gutter = Math.min(8, Math.floor((workArea.width - width) / 2))
   const edge = Math.min(8, Math.floor((workArea.height - height) / 2))
-  const centerX = workArea.x + Math.round((workArea.width - width) / 2)
   const left = workArea.x + gutter
   const right = workArea.x + workArea.width - width - gutter
   const bottom = workArea.y + workArea.height - height - edge
   const top = workArea.y + edge
   const nearX = Math.max(left, Math.min(right, selected.x + Math.round((selected.width - width) / 2)))
+  const nearY = Math.max(top, Math.min(bottom, selected.y + Math.round((selected.height - height) / 2)))
   const candidates = [
     { x: nearX, y: selected.y + selected.height + 8 }, { x: nearX, y: selected.y - height - 8 },
-    { x: centerX, y: bottom }, { x: centerX, y: top },
-    { x: left, y: bottom }, { x: right, y: bottom }, { x: left, y: top }, { x: right, y: top },
+    { x: selected.x + selected.width + 8, y: nearY }, { x: selected.x - width - 8, y: nearY },
   ]
-  const position = candidates.find(({ x, y }) =>
-    y >= top && y <= bottom && (x + width <= selected.x || x >= selected.x + selected.width ||
-    y + height <= selected.y || y >= selected.y + selected.height)) ?? { x: nearX, y: bottom }
+  const position = candidates.find(({ x, y }) => x >= left && x <= right && y >= top && y <= bottom) ??
+    { x: nearX, y: Math.max(top, Math.min(bottom, selected.y + selected.height - height - 8)) }
   return { ...position, width, height }
 }
