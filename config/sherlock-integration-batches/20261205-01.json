@@ -9,67 +9,27 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通跨组织群聊",
+        "featureName": "易沟通新群加入提示与成员资料",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "a419f111bbe11094ac5ce39ebecf196809987aec",
-        "tipCommit": "bee1bc1a9f9c6321b5614fd18911d832d437e403",
+        "baseCommit": "bee1bc1a9f9c6321b5614fd18911d832d437e403",
+        "tipCommit": "8dd1e438f85d0c01d34bce075d706ab6cfc40a0a",
         "commits": [
           {
-            "commit": "bee1bc1a9f9c6321b5614fd18911d832d437e403",
+            "commit": "8dd1e438f85d0c01d34bce075d706ab6cfc40a0a",
             "parents": [
-              "a419f111bbe11094ac5ce39ebecf196809987aec"
+              "bee1bc1a9f9c6321b5614fd18911d832d437e403"
             ],
-            "subject": "支持通过已添加联系人创建跨组织群聊"
+            "subject": "给新群聊添加可查看资料的入群提示"
           }
         ],
         "files": [
-          {
-            "status": "M",
-            "path": "scripts/start-native-acceptance-services.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/test-messaging-worker.mjs"
-          },
-          {
-            "status": "A",
-            "path": "services/accounts/migrations/0014_yigoutong_cross_org_rooms.sql"
-          },
-          {
-            "status": "M",
-            "path": "services/messaging/README.md"
-          },
-          {
-            "status": "M",
-            "path": "services/messaging/repository.js"
-          },
-          {
-            "status": "M",
-            "path": "services/messaging/worker.js"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/service.ts"
-          },
           {
             "status": "M",
             "path": "src/preload/messaging/conversation.tsx"
           },
           {
             "status": "M",
-            "path": "src/preload/messaging/groups.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/workspace.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/shared/messaging.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/messaging-desktop.test.ts"
+            "path": "src/preload/messaging/workspace.css"
           },
           {
             "status": "M",
@@ -85,8 +45,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "bee1bc1a9f9c6321b5614fd18911d832d437e403",
-            "completedAt": "2026-12-05T06:53:35.233Z",
+            "verifiedCommit": "8dd1e438f85d0c01d34bce075d706ab6cfc40a0a",
+            "completedAt": "2026-12-05T07:04:18.160Z",
             "timeoutMs": 120000
           },
           {
@@ -95,88 +55,26 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/messaging-native-preview.test.ts",
-              "test/messaging-ai-capabilities.test.ts"
+              "test/messaging-workspace-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "23 项聚焦检查覆盖跨组织群组名单、桌面建群与邀请、现有附件和右侧对话能力",
-            "verifiedCommit": "bee1bc1a9f9c6321b5614fd18911d832d437e403",
-            "completedAt": "2026-12-05T06:53:35.233Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "Worker 覆盖跨组织建群、成员档案、双向 @、附件、群主移交和群组范围权限",
-            "verifiedCommit": "bee1bc1a9f9c6321b5614fd18911d832d437e403",
-            "completedAt": "2026-12-05T06:53:35.233Z",
+            "summary": "新群加入提示、跨组织及组织内成员资料、键盘关闭与首次收到消息通过测试",
+            "verifiedCommit": "8dd1e438f85d0c01d34bce075d706ab6cfc40a0a",
+            "completedAt": "2026-12-05T07:04:18.160Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 实测跨组织联系人出现在创建群组列表并显示在群资料中。"
+          "summary": "Chromium 验证群聊开始提示、点击成员名、资料浮卡和首条消息状态。"
         },
         "acceptanceCriteria": [
-          "通过用户 ID 主动添加的跨组织联系人可被选择建群或获邀",
-          "不同组织的群成员可互发消息、@ 和附件",
-          "群组范围独立于组织通讯录和私聊联系人"
+          "空群消息区展示可点击的成员名称和加入群聊提示",
+          "点击成员姓名打开既有浮动资料卡",
+          "消息到达后显示正常对话流"
         ],
-        "risks": [
-          "云端启用依赖 D1 0013 和 0014 迁移及易沟通 Worker 部署"
-        ],
-        "generatedAt": "2026-12-05T06:53:35.233Z"
-      },
-      "merged": {
-        "mergeCommit": "24e33897c9d8702c76114566e0678092659caf2f",
-        "verificationCommit": "24e33897c9d8702c76114566e0678092659caf2f",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "24e33897c9d8702c76114566e0678092659caf2f",
-            "completedAt": "2026-12-05T06:54:09.584Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "24e33897c9d8702c76114566e0678092659caf2f",
-            "completedAt": "2026-12-05T06:54:09.584Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "24e33897c9d8702c76114566e0678092659caf2f",
-            "completedAt": "2026-12-05T06:54:09.584Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T06:54:09.584Z"
+        "risks": [],
+        "generatedAt": "2026-12-05T07:04:18.160Z"
       }
     }
   ],
