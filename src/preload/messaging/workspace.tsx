@@ -13,7 +13,6 @@ import { ConversationFiles, Messages, messageActions, type MessageAccountProfile
 import { canvasPng, DraftImageEditor, draftImagePng } from './image-editor'
 import { MessagingIcon } from './icons'
 import { openMessagingAttachmentPreview } from './native-preview'
-import welcomeArt from './welcome.webp?inline'
 import styles from './workspace.css?raw'
 
 type MessagingBridge = {
@@ -28,6 +27,15 @@ const emptyThread = (conversationId: string | null): MessagingThread => ({ conve
 const initialSnapshot: MessagingSnapshot = { status: 'connecting', conversations: [], directory: null, unread: 0, refreshedAt: null, accountId: null }
 
 const messagePageSize = 100
+const welcomeAscii = [
+  '.----------.',
+  '|  . . .   >',
+  "'----------'",
+  '',
+  '    .----------.',
+  '    <   . . .  |',
+  "    '----------'",
+].join('\n')
 
 export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHost, bridge: MessagingBridge) {
   const win = doc.defaultView!
@@ -590,7 +598,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
             </div> : <div className="im-composer-wrap im-reading im-read-only">仅可查看这台设备上的会话记录</div>}
           </> : <ConversationFiles messages={thread.messages} load={load} preview={preview} save={saveAttachment} earlier={() => void earlier()} canLoadEarlier={canLoadEarlier} /> :
             <div className="im-empty">
-              {showWelcome ? <img className="im-welcome-art" src={welcomeArt} alt="" width={480} height={320} draggable={false} />
+              {showWelcome ? <pre className="im-welcome-ascii" aria-hidden="true">{welcomeAscii}</pre>
                 : <span className="im-empty-icon"><MessagingIcon name={snapshot.status === 'organization-required' ? 'people' : 'chat'} /></span>}
               <strong>{snapshot.status === 'signed-out' ? '登录后使用易沟通' : snapshot.status === 'organization-required'
                 ? '加入组织后开始沟通' : snapshot.status === 'connecting' ? '正在加载易沟通…' : '选择会话开始沟通'}</strong>

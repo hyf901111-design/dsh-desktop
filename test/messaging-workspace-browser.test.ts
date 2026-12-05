@@ -6,6 +6,7 @@ import { expect, it } from 'vitest'
 
 it('uses the native sidebar and routes files and fixed AI chat to the shared right screen', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const evidence = process.env.SHERLOCK_TEST_EVIDENCE_DIR
   const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
     import {mountMessagingWorkspace} from './src/preload/messaging/workspace'
     import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host'
@@ -134,7 +135,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       if(id==='messaging')app.open()
       if(id==='new-chat')host.closeAll()
     })
-  ` }, bundle: true, format: 'iife', write: false, loader: { '.css': 'text', '.svg': 'dataurl', '.webp': 'dataurl' } })
+  ` }, bundle: true, format: 'iife', write: false, loader: { '.css': 'text', '.svg': 'dataurl' } })
   const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 840 }, reducedMotion: 'reduce' })
@@ -184,9 +185,14 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await entry.click()
     expect(await page.locator('#native-history').isVisible()).toBe(false)
     await page.getByText('选择会话开始沟通', { exact: true }).waitFor()
-    const welcomeArt = page.locator('.im-empty img')
-    expect(await welcomeArt.evaluate((art: HTMLImageElement) => art.complete && art.naturalWidth > 0)).toBe(true)
-    expect(await welcomeArt.getAttribute('alt')).toBe('')
+    const welcomeArt = page.locator('.im-empty pre')
+    await welcomeArt.waitFor()
+    expect(await welcomeArt.textContent()).toMatch(/^[\x20-\x7e\n]+$/)
+    expect(await welcomeArt.getAttribute('aria-hidden')).toBe('true')
+    if (evidence) {
+      await mkdir(evidence, { recursive: true })
+      await page.locator('.im-empty').screenshot({ path: join(evidence, 'ascii-welcome.png') })
+    }
     const imHeader = page.locator('.im-header')
     const toggle = imHeader.getByRole('button', { name: '展开工作区页签' })
     await toggle.waitFor()
@@ -290,9 +296,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect((await profile.boundingBox())!.x).toBeGreaterThanOrEqual(incomingBounds.x + incomingBounds.width)
     expect(await profile.getByText('易沟通验收组织', { exact: true }).isVisible()).toBe(true)
     expect(await profile.getByText('local-tester', { exact: true }).count()).toBe(0)
-    const evidence = process.env.SHERLOCK_TEST_EVIDENCE_DIR
     if (evidence) {
-      await mkdir(evidence, { recursive: true })
       await page.screenshot({ path: join(evidence, 'message-avatar-profile.png') })
     }
     await ownAvatar.click()
