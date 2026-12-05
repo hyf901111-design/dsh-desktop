@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { MESSAGING_ATTACHMENT_LIMIT } from '../../shared/messaging'
-import { packageAttachment } from './attachments'
+import { packageAttachment, recordingFormat } from './attachments'
 import { captureSelection, pixelCrop, recordingBarBounds, recordingMaskAreas, type CaptureSelection } from './capture-geometry'
 import { recordingMaskPage, recordingPage, recordingPreviewPage, regionSelectionPage } from './capture-page'
 import type { StoredAttachment } from './store'
@@ -246,7 +246,8 @@ export class MessagingCapture {
       if (!result) return null
       if (result.error) throw Error(result.error)
       if (!(result.data instanceof Uint8Array)) throw Error('录屏返回了无效文件。')
-      return packageAttachment(captureName('录屏', 'webm'), result.data)
+      const { extension } = recordingFormat(result.data)
+      return packageAttachment(captureName('录屏', extension), result.data)
     } finally {
       if (this.stopCurrentRecording) {
         this.stopCurrentRecording = undefined
@@ -279,12 +280,13 @@ export class MessagingCapture {
   }
 
   private async previewRecording(display: Display, recorded: StoredAttachment, signal: AbortSignal) {
+    const { extension, filterName } = recordingFormat(recorded.bytes)
     const directory = await mkdtemp(join(tmpdir(), 'ework-recording-preview-'))
     try {
       const page = join(directory, 'preview.html')
       await Promise.all([
-        writeFile(page, recordingPreviewPage, { mode: 0o600 }),
-        writeFile(join(directory, 'recording.webm'), recorded.bytes, { mode: 0o600 })
+        writeFile(page, recordingPreviewPage(extension), { mode: 0o600 }),
+        writeFile(join(directory, `recording.${extension}`), recorded.bytes, { mode: 0o600 })
       ])
       signal.throwIfAborted()
       const window = this.getWindow()
@@ -318,7 +320,7 @@ export class MessagingCapture {
               result = '已复制视频'
             } else {
               const file = await dialog.showSaveDialog(overlay, {
-                title: '下载录屏', defaultPath: recorded.attachment.name, filters: [{ name: 'WebM 视频', extensions: ['webm'] }]
+                title: '下载录屏', defaultPath: recorded.attachment.name, filters: [{ name: filterName, extensions: [extension] }]
               })
               signal.throwIfAborted()
               if (file.filePath && !file.canceled) {

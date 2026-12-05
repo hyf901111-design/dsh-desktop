@@ -46,6 +46,13 @@ function detectedMime(bytes: Uint8Array) {
   return null
 }
 
+export function recordingFormat(bytes: Uint8Array) {
+  const mime = detectedMime(bytes)
+  if (mime === 'video/mp4') return { extension: 'mp4', filterName: 'MP4 视频' } as const
+  if (mime === 'video/webm') return { extension: 'webm', filterName: 'WebM 视频' } as const
+  throw Error('录屏返回了无效的视频文件。')
+}
+
 export function canPreview(attachment: StoredAttachment) {
   return securePreviewTypes.has(attachment.attachment.mime) &&
     detectedMime(attachment.bytes) === attachment.attachment.mime
