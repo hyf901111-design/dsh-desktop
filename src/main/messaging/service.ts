@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { resolve } from 'node:path'
 import {
-  isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
+  canRecallMessagingMessage, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
   MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingGroupChange,
   type MessagingMessage, type MessagingRequest, type MessagingRoom,
@@ -38,8 +39,9 @@ type Options = {
   aiDraftReady?(conversationId: string): void
   foreground(): boolean
   chooseFiles(): Promise<string[]>
-  saveFile(name: string, bytes: Uint8Array, ensureCurrent: () => void): Promise<boolean>
+  saveFile(name: string, bytes: Uint8Array, ensureCurrent: () => void): Promise<string | null>
   openFile(name: string, bytes: Uint8Array, ensureCurrent: () => void): Promise<void>
+  revealFile(file: StoredAttachment, path: string | undefined, ensureCurrent: () => void): Promise<void>
   capture(kind: 'screenshot' | 'recording', signal: AbortSignal): Promise<StoredAttachment | null>
 }
 
@@ -249,7 +251,7 @@ export class MessagingService {
       directory,
       addedContactIds: session.store.addedContactIds(directory),
       conversations,
-      unread: conversations.reduce((total, conversation) => total + Math.max(conversation.unread, conversation.markedUnread ? 1 : 0), 0),
+      unread: conversations.reduce((total, conversation) => total + conversation.unread, 0),
       refreshedAt: session.refreshedAt,
       error: session.error
     }
@@ -305,9 +307,10 @@ export class MessagingService {
       const directContacts = new Map(messagingDirectContacts(directory).map(contact => [contact.id, contact]))
       // Yield to the next refresh after three full pages, keeping local actions responsive.
       for (let page = 0; page < 3; page++) {
-        const messages = await this.options.cloud.inbox(signal)
+        const { messages, recalls } = await this.options.cloud.inbox(signal)
         this.current(session)
-        if (!messages.length) break
+        if (!messages.length && !recalls.length) break
+        for (const id of recalls) changed = session.store.recallMessage(id) || changed
         const ack: string[] = []
         let failed: unknown
         for (const wire of messages) {
@@ -342,10 +345,10 @@ export class MessagingService {
         }
         if (changed) notified()
         // All listed messages and their attachments are on disk before the first ACK.
-        if (ack.length) await this.options.cloud.ack(ack, signal)
+        if (ack.length || recalls.length) await this.options.cloud.ack(ack, signal, recalls)
         this.current(session)
         if (failed) throw failed
-        if (messages.length < 100) break
+        if (messages.length < 100 && recalls.length < 100) break
       }
     }
     session.refreshedAt = Date.now()
@@ -458,13 +461,17 @@ export class MessagingService {
           wire = await cloud.send(message, signal)
         }
         this.current(session)
-        if (session.store.message(message.id)) {
+        if (session.store.message(message.id)?.status === 'queued') {
           session.store.acknowledgeOutgoing(message, wire)
           this.options.changed()
         }
       } catch (error) {
         this.current(session)
-        if (!session.store.message(message.id)) continue
+        if (session.store.message(message.id)?.status !== 'queued') continue
+        if (error instanceof MessagingCloudError && error.code === 'MESSAGE_RECALLED') {
+          if (session.store.recallMessage(message.id)) this.options.changed()
+          continue
+        }
         if (error instanceof MessagingCloudError && error.permanent) {
           session.store.updateOutbox({ ...message, status: 'failed', error: error.message }, 0, attempts + 1)
           this.options.changed()
@@ -488,7 +495,8 @@ export class MessagingService {
     if (!directory?.organization) throw Error('当前账号尚未连接组织通讯录。')
     const conversation = session.store.conversation(conversationId)!
     if (conversation.readOnly) throw Error(inactiveRoom)
-    if (replyTo && session.store.message(replyTo)?.conversationId !== conversationId)
+    const source = replyTo ? session.store.message(replyTo) : undefined
+    if (replyTo && (source?.conversationId !== conversationId || source.recalled))
       throw Error('只能回复当前会话中的消息。')
     if (mentions.some(id => !conversation.memberIds.includes(id))) throw Error('只能提及当前会话中的成员。')
     if (!text.trim() && !attachments.length) throw Error('请输入消息或添加附件。')
@@ -513,7 +521,7 @@ export class MessagingService {
     if (!Array.isArray(paths) || paths.length > available ||
         paths.some(path => typeof path !== 'string' || !path || path.length > 4096 || path.includes('\0')))
       throw Error('每条消息最多添加 4 个有效附件。')
-    const files = await Promise.all(paths.map(readAttachment))
+    const files = await Promise.all(paths.map(async path => ({ ...await readAttachment(path), sourcePath: resolve(path) })))
     this.current(session)
     return this.finishAttachments(session, conversationId, files)
   }
@@ -626,21 +634,21 @@ export class MessagingService {
       case 'manage-group':
         return this.manageRoom(session, this.requireConversation(session, conversationId), groupChange(request.change))
       case 'thread': {
-        const before = request.before
+        const { before, reconcileSince } = request
         if (before !== undefined && (!before || !Number.isSafeInteger(before.createdAt) || before.createdAt < 0 || !validIdentifier(before.id)))
           throw Error('消息分页位置无效。')
-        return store.thread(conversationId, before)
+        if (reconcileSince !== undefined && (!Number.isSafeInteger(reconcileSince) || reconcileSince < 0))
+          throw Error('消息分页位置无效。')
+        return store.thread(conversationId, before, reconcileSince)
       }
       case 'mark-read':
-        if (store.markRead(this.requireConversation(session, conversationId), request.automatic === true)) this.options.changed()
-        return this.snapshot(session)
-      case 'mark-unread':
-        if (store.markUnread(this.requireConversation(session, conversationId))) this.options.changed()
+        if (store.markRead(this.requireConversation(session, conversationId))) this.options.changed()
         return this.snapshot(session)
       case 'save-draft': {
         const draft = store.draft(conversationId)
         const mentions = request.mentions === undefined ? draft.mentions : ids(request.mentions, 30)
-        const replyTo = request.replyTo === undefined ? draft.replyTo : optionalReply(request.replyTo)
+        const reply = request.replyTo === undefined ? draft.replyTo : optionalReply(request.replyTo)
+        const replyTo = reply && store.message(reply)?.recalled ? undefined : reply
         return store.saveDraft({ ...draft, text: requireText(request.text, MESSAGING_TEXT_LIMIT, '消息'), mentions, replyTo })
       }
       case 'send': {
@@ -660,7 +668,7 @@ export class MessagingService {
       case 'forward': {
         const id = this.requireConversation(session, conversationId)
         const original = store.message(requireId(request.messageId))
-        if (!original) throw Error('找不到要转发的消息。')
+        if (!original || original.recalled) throw Error('找不到要转发的消息。')
         const files = store.copyAttachments(original)
         return this.queue(session, this.compose(session, id, original.text, files.map(file => file.attachment), [], undefined), false, files)
       }
@@ -677,6 +685,14 @@ export class MessagingService {
       case 'remove-message':
         if (store.removeMessage(requireId(request.messageId))) this.options.changed()
         return this.snapshot(session)
+      case 'recall-message': {
+        const message = store.message(requireId(request.messageId))
+        if (!message || !canRecallMessagingMessage(message, session.accountId)) throw Error('这条消息已无法撤回。')
+        await this.options.cloud.recall(message.id, session.abort.signal)
+        this.current(session)
+        if (store.recallMessage(message.id)) this.options.changed()
+        return this.snapshot(session)
+      }
       case 'choose-files': {
         const paths = await this.options.chooseFiles()
         return this.draftAttachments(session, conversationId, paths)
@@ -722,9 +738,19 @@ export class MessagingService {
       case 'save-attachment': {
         const file = store.attachment(requireId(request.attachmentId))
         if (!file) throw Error('本机尚未下载此附件。')
-        const ok = await this.options.saveFile(attachmentName(file.attachment.name), file.bytes, () => this.current(session))
+        const path = await this.options.saveFile(attachmentName(file.attachment.name), file.bytes, () => this.current(session))
         this.current(session)
-        return { ok }
+        if (path && store.hasAttachment(file.attachment.id)) store.rememberAttachmentPath(file.attachment.id, path)
+        return { ok: Boolean(path) }
+      }
+      case 'reveal-attachment': {
+        const file = store.attachment(requireId(request.attachmentId))
+        if (!file) throw Error('本机尚未下载此附件。')
+        await this.options.revealFile(file, store.attachmentPath(file.attachment.id), () => {
+          this.current(session)
+          if (!store.hasAttachment(file.attachment.id)) throw Error('本机已移除此附件。')
+        })
+        return { ok: true }
       }
       case 'capture-screenshot':
       case 'capture-recording': {

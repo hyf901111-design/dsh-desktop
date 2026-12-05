@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { authenticate, authError, hash } from '../accounts/auth.js'
 import {
   accessibleAttachment, acknowledge, addContact, createRoom, findContact, finishAttachment, getMembership,
-  manageRoom, readDirectory, readInbox, removeExpired, reserveAttachment, sendMessage
+  manageRoom, readDirectory, readInbox, readRecalls, recallMessage, removeExpired, reserveAttachment, sendMessage
 } from './repository.js'
 
 const PREFIX = '/v1/messaging'
@@ -101,7 +101,8 @@ async function postMessage(request, db, user, actor) {
   const saved = await sendMessage(db, actor, message, hash(JSON.stringify(content)))
   if (saved.result === 'conflict') return authError('MESSAGE_ID_CONFLICT', 409)
   if (saved.result === 'unavailable') return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
-  return json({ message: { ...message, createdAt: saved.createdAt } })
+  if (saved.result === 'recalled') return authError('MESSAGE_RECALLED', 409)
+  return json({ message: { ...message, createdAt: saved.createdAt, recallUntil: saved.recallUntil } })
 }
 
 async function postRoom(request, db, user, actor) {
@@ -195,7 +196,7 @@ export async function handleMessaging(request, env) {
   const method = request.method
   const expectedMethod = ({
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST',
-    '/rooms': 'POST', '/rooms/manage': 'POST', '/inbox': 'GET', '/ack': 'POST', '/messages': 'POST'
+    '/rooms': 'POST', '/rooms/manage': 'POST', '/inbox': 'GET', '/ack': 'POST', '/messages': 'POST', '/messages/recall': 'POST'
   })[path]
   if (!expectedMethod && !isId(attachmentId)) return authError('NOT_FOUND', 404)
   if (expectedMethod ? expectedMethod !== method : !['GET', 'PUT'].includes(method)) {
@@ -229,11 +230,19 @@ export async function handleMessaging(request, env) {
         return await postRoomManagement(request, db, actor)
       case '/messages':
         return await postMessage(request, db, user, actor)
-      case '/inbox':
-        return json({ messages: await readInbox(db, actor, Date.now()) })
+      case '/messages/recall': {
+        const { id } = await readJson(request)
+        requireRequest(isId(id))
+        return await recallMessage(db, actor, id, Date.now()) ? json({ ok: true }) : authError('MESSAGE_RECALL_UNAVAILABLE', 404)
+      }
+      case '/inbox': {
+        const now = Date.now()
+        const [messages, recalls] = await Promise.all([readInbox(db, actor, now), readRecalls(db, actor, now)])
+        return json({ messages, recalls })
+      }
       case '/ack': {
-        const { ids } = await readJson(request)
-        await acknowledge(db, actor, readIds(ids, isId, MAX_ACK_IDS))
+        const { ids, recalls = [] } = await readJson(request)
+        await acknowledge(db, actor, readIds(ids, isId, MAX_ACK_IDS), readIds(recalls, isId, MAX_ACK_IDS))
         return json({ ok: true })
       }
       default:

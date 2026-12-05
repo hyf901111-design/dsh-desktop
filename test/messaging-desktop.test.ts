@@ -53,7 +53,7 @@ function setup(
   root: string,
   identity: ReturnType<typeof account>,
   fetch: MessagingTransport,
-  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'saveFile' | 'openFile' | 'capture'>> = {}
+  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'saveFile' | 'openFile' | 'revealFile' | 'capture'>> = {}
 ) {
   const service = new MessagingService({
     root,
@@ -62,8 +62,9 @@ function setup(
     changed() {},
     foreground: () => true,
     chooseFiles: async () => [],
-    saveFile: async () => false,
+    saveFile: async () => null,
     openFile: async () => {},
+    revealFile: async () => {},
     capture: async () => null,
     ...options
   })
@@ -76,30 +77,68 @@ function jsonRequest(init: RequestInit) {
 }
 
 describe('desktop messaging', () => {
-  it('persists a manual unread mark separately from automatic read receipts', async () => {
-    const root = makeRoot()
+  it('applies and acknowledges remote recalls, including recalls received before the original', async () => {
     const identity = account()
-    const transport: MessagingTransport = async route => {
+    const now = Date.now()
+    const first = { id: 'first', senderId: 'contact-b', senderName: '同事乙', recipientId: identity.accountId,
+      createdAt: now, text: '已收到的消息', mentions: [], attachments: [] }
+    const late = { ...first, id: 'late', text: '迟到的消息' }
+    let inbox: { messages: MessagingWireMessage[]; recalls: string[] } = { messages: [first], recalls: [] }
+    const acknowledgements: unknown[] = []
+    const service = setup(makeRoot(), identity, async (route, init) => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json(inbox)
+      if (route === '/ack') { acknowledgements.push(jsonRequest(init)); return Response.json({ ok: true }) }
+      throw Error('Unexpected route ' + route)
+    })
+    const conversationId = 'direct:contact-b'
+    await service.request({ action: 'refresh' })
+    await expect(service.request({ action: 'recall-message', messageId: first.id })).rejects.toThrow('无法撤回')
+    await service.request({ action: 'save-draft', conversationId, text: '保留的草稿', replyTo: first.id })
+    inbox = { messages: [late], recalls: [first.id, late.id] }
+    await service.request({ action: 'refresh' })
+    const thread = await service.request({ action: 'thread', conversationId }) as MessagingThread
+    expect(thread.messages).toHaveLength(1)
+    expect(thread.messages[0]).toMatchObject({ id: first.id, text: '', recalled: true, attachments: [] })
+    expect(thread.draft).toMatchObject({ text: '保留的草稿' })
+    expect(thread.draft.replyTo).toBeUndefined()
+    expect(acknowledgements).toEqual([{ ids: [first.id] }, { ids: [late.id], recalls: [first.id, late.id] }])
+    await service.request({ action: 'remove-message', messageId: first.id })
+    await expect(service.request({ action: 'thread', conversationId })).resolves.toMatchObject({ messages: [] })
+  })
+
+  it('keeps outgoing content when recall fails and clears it after successful confirmation', async () => {
+    const identity = account()
+    const root = makeRoot()
+    let online = false
+    const attempts: string[] = []
+    const service = setup(root, identity, async (route, init) => {
       if (route === '/directory') return Response.json(directory(identity.accountId))
       if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/messages') return Response.json({ message: { ...jsonRequest(init), senderId: identity.accountId,
+        senderName: '我', createdAt: Date.now(), recallUntil: Date.now() + 60000 } })
+      if (route === '/messages/recall') {
+        attempts.push(jsonRequest(init).id)
+        return online ? Response.json({ ok: true }) : Response.json({}, { status: 503 })
+      }
       throw Error('Unexpected route ' + route)
-    }
-    const service = setup(root, identity, transport)
+    })
     await service.request({ action: 'refresh' })
     const conversationId = 'direct:contact-b'
     await service.request({ action: 'create-direct', userId: 'contact-b' })
-    await expect(service.request({ action: 'mark-unread', conversationId })).resolves.toMatchObject({
-      unread: 1, conversations: [{ id: conversationId, markedUnread: true, unread: 0 }]
+    const sent = await service.request({ action: 'send', conversationId, text: '发送后可撤回' }) as MessagingMessage
+    await service.request({ action: 'refresh' })
+    const recall = { action: 'recall-message', messageId: sent.id }
+    await expect(service.request(recall)).rejects.toThrow()
+    await expect(service.request({ action: 'thread', conversationId })).resolves.toMatchObject({
+      messages: [{ text: '发送后可撤回', status: 'sent' }]
     })
-    service.stop()
-
-    const reopened = setup(root, identity, transport)
-    await expect(reopened.request({ action: 'mark-read', conversationId, automatic: true })).resolves.toMatchObject({
-      unread: 1, conversations: [{ id: conversationId, markedUnread: true }]
+    online = true
+    await service.request(recall)
+    expect(attempts).toEqual([sent.id, sent.id])
+    await expect(service.request({ action: 'thread', conversationId })).resolves.toMatchObject({
+      messages: [{ text: '', recalled: true }]
     })
-    const cleared = await reopened.request({ action: 'mark-read', conversationId }) as MessagingSnapshot
-    expect(cleared).toMatchObject({ unread: 0, conversations: [{ id: conversationId, unread: 0 }] })
-    expect(cleared.conversations[0]?.markedUnread).toBeUndefined()
   })
 
   it('adds a current organization contact by public ID and persists it once for the current account', async () => {
@@ -669,12 +708,13 @@ describe('desktop messaging', () => {
     writeFileSync(document, text)
     writeFileSync(executable, opaque)
     const chooseFiles = vi.fn<() => Promise<string[]>>().mockResolvedValueOnce([]).mockResolvedValueOnce([picture, document])
-    const saveFile = vi.fn<(name: string, bytes: Uint8Array, assertCurrent: () => void) => Promise<boolean>>()
-      .mockImplementationOnce(async (_name, _data, assertCurrent) => { assertCurrent(); return false })
-      .mockImplementationOnce(async (_name, _data, assertCurrent) => { assertCurrent(); return true })
+    const saveFile = vi.fn<(name: string, bytes: Uint8Array, assertCurrent: () => void) => Promise<string | null>>()
+      .mockImplementationOnce(async (_name, _data, assertCurrent) => { assertCurrent(); return null })
+      .mockImplementationOnce(async (_name, _data, assertCurrent) => { assertCurrent(); return join(root, 'saved.command') })
     const openFile = vi.fn(async (_name: string, _data: Uint8Array, assertCurrent: () => void) => { assertCurrent() })
     const transport = vi.fn<MessagingTransport>(async route => { throw Error('Unexpected route ' + route) })
-    const service = setup(root, identity, transport, { chooseFiles, saveFile, openFile })
+    const revealFile = vi.fn(async (_file: StoredAttachment, _path: string | undefined, assertCurrent: () => void) => { assertCurrent() })
+    const service = setup(root, identity, transport, { chooseFiles, saveFile, openFile, revealFile })
     await service.request({ action: 'save-draft', text: '原草稿' })
     expect(await service.request({ action: 'choose-files' })).toMatchObject({ text: '原草稿', attachments: [] })
     const picked = await service.request({ action: 'choose-files' }) as MessagingDraft
@@ -692,6 +732,14 @@ describe('desktop messaging', () => {
     expect(await service.request({ action: 'save-attachment', attachmentId: unsafe.id })).toEqual({ ok: false })
     expect(await service.request({ action: 'save-attachment', attachmentId: unsafe.id })).toEqual({ ok: true })
     expect(saveFile).toHaveBeenLastCalledWith('example.command', opaque, expect.any(Function))
+    await expect(service.request({ action: 'reveal-attachment', attachmentId: unsafe.id })).resolves.toEqual({ ok: true })
+    expect(revealFile).toHaveBeenLastCalledWith({ attachment: unsafe, bytes: opaque }, join(root, 'saved.command'), expect.any(Function))
+    await service.request({ action: 'reveal-attachment', attachmentId: plain!.id })
+    expect(revealFile).toHaveBeenLastCalledWith({ attachment: plain, bytes: text }, document, expect.any(Function))
+    const pasted = await service.request({ action: 'attach-data', files: [{ name: '粘贴.png', bytes: png }] }) as MessagingDraft
+    await service.request({ action: 'reveal-attachment', attachmentId: pasted.attachments.at(-1)!.id })
+    expect(revealFile).toHaveBeenLastCalledWith({ attachment: pasted.attachments.at(-1), bytes: png }, undefined, expect.any(Function))
+    await service.request({ action: 'remove-attachment', attachmentId: pasted.attachments.at(-1)!.id })
     expect(await service.request({ action: 'remove-attachment', attachmentId: unsafe.id })).toMatchObject({
       attachments: [image, plain], text: '原草稿'
     })

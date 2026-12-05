@@ -28,6 +28,7 @@ export function attachmentKind(file: MessagingAttachment) {
 export const imageMime = /^image\/(?:png|jpeg|gif|webp|bmp|avif)$/i
 export function summary(message?: MessagingMessage) {
   if (!message) return ''
+  if (message.recalled) return '已撤回一条消息'
   const file = message.attachments[0]
   return message.text.replace(/\s+/g, ' ').trim() || (file ? imageMime.test(file.mime) ? '[图片]' : `[文件] ${file.name}` : '')
 }

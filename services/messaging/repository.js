@@ -306,7 +306,7 @@ export async function sendMessage(db, actor, message, fingerprint) {
       INSERT INTO yigoutong_mail (id, payload, created_at, expires_at)
       SELECT id, ?, created_at, expires_at FROM yigoutong_send_receipts
       WHERE id = ? AND attempt_id = ?
-    `).bind(JSON.stringify(message), message.id, attempt),
+    `).bind(JSON.stringify({ ...message, recallUntil: expires }), message.id, attempt),
     db.prepare(`
       WITH ${audience}
       INSERT INTO yigoutong_deliveries (message_id, membership_id, created_at)
@@ -320,14 +320,47 @@ export async function sendMessage(db, actor, message, fingerprint) {
       AND EXISTS (SELECT 1 FROM yigoutong_send_receipts WHERE id = ?1 AND attempt_id = ?4)
     `).bind(message.id, expires, attachments, attempt),
     db.prepare(`
-      SELECT receipt.sender_membership_id, receipt.created_at, receipt.fingerprint
+      SELECT receipt.sender_membership_id, receipt.created_at, receipt.fingerprint, receipt.expires_at, receipt.recalled_at,
+        EXISTS (SELECT 1 FROM yigoutong_recall_audience WHERE message_id = receipt.id
+          AND membership_id = receipt.sender_membership_id) AS can_recall
       FROM yigoutong_send_receipts receipt WHERE receipt.id = ?
     `).bind(message.id)
   ])
   const saved = receipt.results[0]
   if (!saved || saved.sender_membership_id !== actor.membership_id) return { result: 'unavailable' }
   if (saved.fingerprint !== fingerprint) return { result: 'conflict' }
-  return { result: 'accepted', createdAt: saved.created_at }
+  if (saved.recalled_at !== null) return { result: 'recalled' }
+  return { result: 'accepted', createdAt: saved.created_at, recallUntil: saved.can_recall ? saved.expires_at : undefined }
+}
+
+export async function recallMessage(db, actor, id, now) {
+  const owned = `id = ?1 AND sender_membership_id = ?2 AND expires_at > ?3
+    AND EXISTS (SELECT 1 FROM yigoutong_organization_members member
+      JOIN users ON users.id = member.user_id AND users.disabled = 0 WHERE member.membership_id = ?2)`
+  const recalled = `SELECT id FROM yigoutong_send_receipts WHERE ${owned} AND recalled_at IS NOT NULL`
+  const args = [id, actor.membership_id, now]
+  const [, , , result] = await db.batch([
+    db.prepare(`
+      UPDATE yigoutong_send_receipts SET recalled_at = ?3, expires_at = ?4
+      WHERE ${owned} AND recalled_at IS NULL
+      AND EXISTS (SELECT 1 FROM yigoutong_recall_audience WHERE message_id = ?1 AND membership_id = ?2)
+    `).bind(...args, now + MAIL_TTL_MS),
+    db.prepare(`UPDATE yigoutong_attachments SET expires_at = 0 WHERE message_id IN (${recalled})`).bind(...args),
+    db.prepare(`DELETE FROM yigoutong_mail WHERE id IN (${recalled})`).bind(...args),
+    db.prepare(recalled).bind(...args)
+  ])
+  return result.results.length > 0
+}
+
+export async function readRecalls(db, actor, now) {
+  const rows = await db.prepare(`
+    SELECT receipt.id FROM yigoutong_recall_audience audience
+    JOIN yigoutong_send_receipts receipt ON receipt.id = audience.message_id
+    WHERE audience.membership_id = ?1 AND audience.acknowledged = 0
+    AND receipt.recalled_at IS NOT NULL AND receipt.expires_at > ?2
+    ORDER BY receipt.recalled_at, receipt.id LIMIT 100
+  `).bind(actor.membership_id, now).all()
+  return rows.results.map(row => row.id)
 }
 
 export async function readInbox(db, actor, now) {
@@ -345,11 +378,17 @@ export async function readInbox(db, actor, now) {
   return rows.results.map(row => JSON.parse(row.payload))
 }
 
-export function acknowledge(db, actor, ids) {
-  return db.prepare(`
+export function acknowledge(db, actor, ids, recalls) {
+  const deliveries = db.prepare(`
     DELETE FROM yigoutong_deliveries WHERE membership_id = ?
     AND message_id IN (SELECT value FROM json_each(?))
-  `).bind(actor.membership_id, JSON.stringify(ids)).run()
+  `).bind(actor.membership_id, JSON.stringify(ids))
+  if (!recalls.length) return deliveries.run()
+  return db.batch([deliveries, db.prepare(`
+    UPDATE yigoutong_recall_audience SET acknowledged = 1 WHERE membership_id = ?
+    AND message_id IN (SELECT value FROM json_each(?))
+    AND EXISTS (SELECT 1 FROM yigoutong_send_receipts WHERE id = message_id AND recalled_at IS NOT NULL)
+  `).bind(actor.membership_id, JSON.stringify(recalls))])
 }
 
 export async function reserveAttachment(db, actor, attachment, fingerprint, now) {

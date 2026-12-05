@@ -1,33 +1,27 @@
 import React, { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type UIEvent } from 'react'
-import type { MessagingAttachment, MessagingMessage, MessagingPerson } from '../../shared/messaging'
-import { AttachmentCard, Avatar, IconButton, imageMime, summary, timeLabel, type ReadAttachment } from './components'
+import { canRecallMessagingMessage, type MessagingAttachment, type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
+import { AttachmentCard, Avatar, IconButton, summary, timeLabel, type ReadAttachment } from './components'
 import { MessagingIcon, type IconName } from './icons'
 
-export type MessageAction =
-  | 'reply' | 'copy' | 'forward' | 'retry' | 'remove' | 'mark-unread' | 'mark-read' | 'details' | 'save' | 'files'
+export type MessageAction = 'reply' | 'copy' | 'forward' | 'retry' | 'recall' | 'remove' | 'reveal'
 export type MessageMenu = 'context' | 'more'
 export type MessageAccountProfile = { id: string; username?: string; displayName?: string; image?: string }
 
-type MessageActionItem = { action: MessageAction; icon: IconName; label: string }
+type MessageActionItem = { action: MessageAction; icon: IconName; label: string; unavailable?: string }
 
-export function messageActions(message: MessagingMessage, menu: MessageMenu, canSend: boolean, markedUnread: boolean): MessageActionItem[] {
+export function messageActions(message: MessagingMessage, menu: MessageMenu, canSend: boolean, accountId: string | null): MessageActionItem[] {
   const actions: MessageActionItem[] = []
-  if (menu === 'context') {
+  if (menu === 'context' && !message.recalled) {
     if (canSend) actions.push({ action: 'reply', icon: 'reply', label: '回复' })
     if (message.text) actions.push({ action: 'copy', icon: 'copy', label: '复制文字' })
     if (message.status === 'sent') actions.push({ action: 'forward', icon: 'forward', label: '转发' })
+    if (canSend && message.status === 'failed') actions.push({ action: 'retry', icon: 'retry', label: '重新发送' })
   }
-  if (canSend && message.status === 'failed') actions.push({ action: 'retry', icon: 'retry', label: '重新发送' })
-  actions.push(markedUnread
-    ? { action: 'mark-read', icon: 'check', label: '将会话标为已读' }
-    : { action: 'mark-unread', icon: 'unread', label: '将会话标为未读' })
-  const [file] = message.attachments
-  if (file) {
-    if (message.attachments.length === 1)
-      actions.push({ action: 'save', icon: 'download', label: imageMime.test(file.mime) ? '保存图片' : '保存附件' })
-    actions.push({ action: 'files', icon: 'document', label: '在文件中查看' })
-  }
-  actions.push({ action: 'details', icon: 'clock', label: '消息详情' }, { action: 'remove', icon: 'trash', label: '删除本地消息' })
+  if (message.attachments.length) actions.push({ action: 'reveal', icon: 'folder', label: '打开文件所在文件夹' })
+  const recallUnavailable = canRecallMessagingMessage(message, accountId) ? undefined
+    : message.senderId !== accountId ? '只能撤回自己发送的消息' : '这条消息已无法撤回'
+  actions.push({ action: 'recall', icon: 'recall', label: '撤回', unavailable: recallUnavailable })
+  actions.push({ action: 'remove', icon: 'trash', label: '删除' })
   return actions
 }
 
@@ -35,6 +29,8 @@ function timeSeparator(message: MessagingMessage, earlier?: MessagingMessage) {
   return !earlier || message.createdAt - earlier.createdAt >= 5 * 60 * 1000 ||
     new Date(earlier.createdAt).toDateString() !== new Date(message.createdAt).toDateString()
 }
+
+const consecutiveMessageGap = 60_000
 
 function RenderText({ message, people }: { message: MessagingMessage; people: MessagingPerson[] }) {
   const names = people.filter(person => message.mentions.includes(person.id)).map(person => `@${person.name}`)
@@ -180,24 +176,35 @@ export function Messages({ messages, accountId, conversationId, group, people, o
       {messages.map((message, index) => {
         const mine = message.senderId === accountId
         const quote = message.replyTo ? byId.get(message.replyTo) : undefined
+        const previousMessage = messages[index - 1]
+        const showTime = timeSeparator(message, previousMessage)
+        const continued = !showTime && previousMessage?.senderId === message.senderId && !previousMessage.recalled &&
+          message.createdAt - previousMessage.createdAt <= consecutiveMessageGap
         return <Fragment key={message.id}>
-          {timeSeparator(message, messages[index - 1]) && <time className="im-time-divider" dateTime={new Date(message.createdAt).toISOString()}>
+          {showTime && <time className="im-time-divider" dateTime={new Date(message.createdAt).toISOString()}>
             {timeLabel(message.createdAt, true)}
           </time>}
+          {message.recalled ? <article className="im-message-recalled" data-message-id={message.id}
+            onContextMenu={event => { event.preventDefault(); menu(message, event) }}>
+            {mine ? '你' : message.senderName}撤回了一条消息
+            <IconButton icon="more" label="更多消息操作" aria-haspopup="menu" aria-expanded={selectedMenu === message.id}
+              onClick={event => menu(message, event)} />
+          </article> :
           <article className="im-message" data-mine={mine} data-message-id={message.id} data-menu={selectedMenu === message.id}
+            data-continued={continued} aria-label={continued ? `${mine ? '你' : message.senderName}的消息` : undefined}
             onContextMenu={event => {
               if (event.currentTarget.ownerDocument.getSelection()?.toString()) return
               event.preventDefault()
               menu(message, event)
             }}>
-            <button type="button" className="im-message-avatar" aria-haspopup="dialog"
+            {!continued && <button type="button" className="im-message-avatar" aria-haspopup="dialog"
               aria-expanded={profileMessage?.id === message.id}
               aria-label={mine ? '查看我的资料' : `查看${message.senderName}的资料`}
               onClick={event => setProfile(profileMessage?.id === message.id ? undefined : { messageId: message.id, anchor: event.currentTarget })}>
               <Avatar name={message.senderName} self={mine} image={mine ? ownProfile?.image : undefined} />
-            </button>
+            </button>}
             <div className="im-message-body">
-              {group && !mine && <span className="im-sender" title={message.senderName}>{message.senderName}</span>}
+              {group && !mine && !continued && <span className="im-sender" title={message.senderName}>{message.senderName}</span>}
               <div className="im-bubble-stack">
                 {message.attachments.map(file => <AttachmentCard key={file.id} attachment={file} load={load} open={() => preview(file)} />)}
                 {(message.text || message.replyTo) && <div className="im-bubble">
@@ -217,7 +224,7 @@ export function Messages({ messages, accountId, conversationId, group, people, o
               <IconButton icon="more" label="更多消息操作" aria-haspopup="menu"
                 aria-expanded={selectedMenu === message.id} onClick={event => menu(message, event)}>更多</IconButton>
             </div>
-          </article>
+          </article>}
         </Fragment>
       })}
     </div>
@@ -227,22 +234,15 @@ export function Messages({ messages, accountId, conversationId, group, people, o
   </div>
 }
 
-export function ConversationFiles({ messages, load, preview, save, earlier, canLoadEarlier, focusMessageId }: {
+export function ConversationFiles({ messages, load, preview, save, earlier, canLoadEarlier }: {
   messages: MessagingMessage[]; load: ReadAttachment; preview: (file: MessagingAttachment) => void; save: (file: MessagingAttachment) => void;
-  earlier: () => void; canLoadEarlier: boolean; focusMessageId?: string
+  earlier: () => void; canLoadEarlier: boolean
 }) {
-  const list = useRef<HTMLElement>(null)
-  useEffect(() => {
-    if (!focusMessageId) return
-    const first = list.current?.querySelector<HTMLButtonElement>('.im-file-row[data-focused=true] .im-file-card')
-    first?.scrollIntoView({ block: 'nearest' })
-    first?.focus({ preventScroll: true })
-  }, [focusMessageId])
   const entries = [...messages].reverse().flatMap(message => message.attachments.map(attachment => ({ message, attachment })))
   return <div className="im-files-scroller">
-    <section className="im-reading im-files" aria-label="会话文件" ref={list}>
+    <section className="im-reading im-files" aria-label="会话文件">
       <div className="im-files-header"><span>文件名</span><span>发送人</span><span>发送时间</span><span /></div>
-      {entries.map(({ message, attachment }) => <div key={`${message.id}:${attachment.id}`} className="im-file-row" data-focused={message.id === focusMessageId}>
+      {entries.map(({ message, attachment }) => <div key={`${message.id}:${attachment.id}`} className="im-file-row">
         <AttachmentCard attachment={attachment} load={load} thumbnail={false} open={() => preview(attachment)} />
         <span className="im-file-sender">{message.senderName}</span>
         <time dateTime={new Date(message.createdAt).toISOString()}>{timeLabel(message.createdAt, true)}</time>
