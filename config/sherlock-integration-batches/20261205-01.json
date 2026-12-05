@@ -9,20 +9,28 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通面性消息操作图标",
+        "featureName": "易沟通更多菜单和箭头对齐",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "1bc510eccd8b253c763c62efe8039e7668b69471",
-        "tipCommit": "a229e0bf01234a0223f47e039d46ce3c67a28da3",
+        "baseCommit": "a229e0bf01234a0223f47e039d46ce3c67a28da3",
+        "tipCommit": "153bf1573be0fed216f019633359aef96246e28a",
         "commits": [
           {
-            "commit": "a229e0bf01234a0223f47e039d46ce3c67a28da3",
+            "commit": "153bf1573be0fed216f019633359aef96246e28a",
             "parents": [
-              "1bc510eccd8b253c763c62efe8039e7668b69471"
+              "a229e0bf01234a0223f47e039d46ce3c67a28da3"
             ],
-            "subject": "区分回复与转发并统一消息操作面性图标"
+            "subject": "对齐回复转发箭头并优化消息更多操作"
           }
         ],
         "files": [
+          {
+            "status": "M",
+            "path": "src/main/messaging/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/store.ts"
+          },
           {
             "status": "M",
             "path": "src/preload/messaging/conversation.tsx"
@@ -30,6 +38,22 @@
           {
             "status": "M",
             "path": "src/preload/messaging/icons.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/messaging.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-desktop.test.ts"
           },
           {
             "status": "M",
@@ -45,8 +69,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "a229e0bf01234a0223f47e039d46ce3c67a28da3",
-            "completedAt": "2026-12-05T07:43:16.493Z",
+            "verifiedCommit": "153bf1573be0fed216f019633359aef96246e28a",
+            "completedAt": "2026-12-05T08:00:11.436Z",
             "timeoutMs": 120000
           },
           {
@@ -55,72 +79,27 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/messaging-workspace-browser.test.ts"
+              "test/messaging-workspace-browser.test.ts",
+              "test/messaging-desktop.test.ts"
             ],
             "outcome": "passed",
-            "summary": "悬停条四个实心图标及右键菜单共用回复、转发造型通过浏览器测试",
-            "verifiedCommit": "a229e0bf01234a0223f47e039d46ce3c67a28da3",
-            "completedAt": "2026-12-05T07:43:16.493Z",
+            "summary": "20 项聚焦检查通过，包括箭头尺寸、菜单操作、文件定位以及本机未读标记持久化",
+            "verifiedCommit": "153bf1573be0fed216f019633359aef96246e28a",
+            "completedAt": "2026-12-05T08:00:11.436Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "验证小尺寸下回复气泡与转发箭头的轮廓及面性图标一致性。"
+          "summary": "验证去气泡的回复箭头、补充菜单、图片保存、文件定位、详情与未读标记交互。"
         },
         "acceptanceCriteria": [
-          "回复图标采用带回箭头的实心气泡",
-          "转发图标采用独立的实心右箭头",
-          "悬停条与右键菜单共用图标"
+          "回复为实心回弯，转发为实心直箭头，两者视觉范围对齐",
+          "更多菜单展示上下文相关操作，右键菜单可访问常用操作",
+          "手动未读保存在本机且不被后台自动阅读清除"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T07:43:16.493Z"
-      },
-      "merged": {
-        "mergeCommit": "bde7befeac28ccbc49fd347f6addc9132caa2e32",
-        "verificationCommit": "bde7befeac28ccbc49fd347f6addc9132caa2e32",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "bde7befeac28ccbc49fd347f6addc9132caa2e32",
-            "completedAt": "2026-12-05T07:43:38.123Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "bde7befeac28ccbc49fd347f6addc9132caa2e32",
-            "completedAt": "2026-12-05T07:43:38.123Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "bde7befeac28ccbc49fd347f6addc9132caa2e32",
-            "completedAt": "2026-12-05T07:43:38.123Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T07:43:38.123Z"
+        "generatedAt": "2026-12-05T08:00:11.436Z"
       }
     }
   ],
