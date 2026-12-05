@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { authenticate, authError, hash } from '../accounts/auth.js'
 import {
   accessibleAttachment, acknowledge, addContact, createRoom, findContact, finishAttachment, getMembership,
-  manageRoom, readDirectory, readInbox, readRecalls, recallMessage, removeExpired, reserveAttachment, sendMessage
+  manageRoom, messagingDisplayName, readDirectory, readInbox, readRecalls, recallMessage, removeExpired, reserveAttachment, sendMessage
 } from './repository.js'
 
 const PREFIX = '/v1/messaging'
@@ -97,7 +97,7 @@ async function postMessage(request, db, user, actor) {
     mentions: readIds(mentions, isAccountId, MAX_ROOM_MEMBERS),
     attachments: files, ...(replyTo ? { replyTo } : {})
   }
-  const message = { ...content, senderId: user.id, senderName: user.username, createdAt: Date.now() }
+  const message = { ...content, senderId: user.id, senderName: messagingDisplayName(user), createdAt: Date.now() }
   const saved = await sendMessage(db, actor, message, hash(JSON.stringify(content)))
   if (saved.result === 'conflict') return authError('MESSAGE_ID_CONFLICT', 409)
   if (saved.result === 'unavailable') return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
@@ -208,7 +208,7 @@ export async function handleMessaging(request, env) {
   if (!db || !bucket) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
   try {
     requireRequest(!url.search || (attachmentId && method === 'PUT'))
-    const user = await authenticate(request, env)
+    const user = await authenticate(request, env, path === '/directory' || path === '/messages')
     if (!user) return authError('LOGIN_REQUIRED')
     if (path === '/directory') return json(await readDirectory(db, user))
     const actor = await getMembership(db, user.id)

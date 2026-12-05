@@ -168,6 +168,10 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
         }
       },
     })
+    window.setLinDisplayName = name => {
+      people[0] = { ...people[0], name }
+      app.changed()
+    }
     window.prepareAiDraft = () => {
       drafts.set(group,{...draft(group),text:'AI 已准备的本机草稿'})
       app.aiDraftReady(null,{conversationId:group})
@@ -416,6 +420,11 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const incoming = page.locator('[data-message-id=long]')
     const incomingContinuation = page.locator('[data-message-id=older]')
     expect(await incoming.locator('.im-sender').textContent()).toBe('林知夏')
+    await page.evaluate(() => (window as any).setLinDisplayName('林老师'))
+    await expect.poll(() => incoming.locator('.im-sender').textContent()).toBe('林老师')
+    expect(await incoming.getByRole('button', { name: '查看林老师的资料' }).count()).toBe(1)
+    await page.evaluate(() => (window as any).setLinDisplayName('林知夏'))
+    await expect.poll(() => incoming.locator('.im-sender').textContent()).toBe('林知夏')
     expect(await incoming.locator('.im-avatar').evaluate((node: HTMLElement) => getComputedStyle(node).backgroundColor)).toBe('rgb(91, 124, 109)')
     expect(await incomingContinuation.locator('.im-avatar, .im-sender').count()).toBe(0)
     expect((await incomingContinuation.locator('.im-bubble').boundingBox())!.x).toBeCloseTo(longBox.x)

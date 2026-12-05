@@ -57,7 +57,8 @@ try {
     await db.exec(migration.replaceAll('\n', ' '))
   }
   for (const filename of [
-    '0001_accounts.sql', '0002_research_boards.sql', '0010_yigoutong.sql', '0012_yigoutong_external_contacts.sql'
+    '0001_accounts.sql', '0002_research_boards.sql', '0010_yigoutong.sql', '0011_user_display_name.sql',
+    '0012_yigoutong_external_contacts.sql'
   ]) {
     await applyMigration(filename)
   }
@@ -192,6 +193,26 @@ try {
     id: cross.id, name: cross.name, ownerId: 'alice', memberIds: ['alice', 'bob', 'outsider'],
     externalMembers: [{ id: 'alice', name: 'alice' }, { id: 'bob', name: 'bob' }]
   }])
+  const setDisplayName = (id, name) => db.prepare('UPDATE users SET display_name=? WHERE id=?').bind(name, id).run()
+  await setDisplayName('alice', '林知夏')
+  await setDisplayName('outsider', '周宁')
+  assert.equal((await getDirectory('alice')).self.name, '林知夏')
+  assert.equal((await getDirectory('bob')).contacts.find(person => person.id === 'alice').name, '林知夏')
+  assert.equal((await getDirectory('alice')).externalContacts.find(person => person.id === 'outsider').name, '周宁')
+  assert.equal((await getDirectory('outsider')).rooms[0].externalMembers.find(person => person.id === 'alice').name, '林知夏')
+  assert.equal((await expectJson(await lookup('alice', '0000000005'))).contact.name, '周宁')
+  const namedInput = { id: randomUUID(), recipientId: 'alice', text: '显示名称同步验收' }
+  const named = (await expectJson(await send('outsider', namedInput))).message
+  assert.equal(named.senderName, '周宁')
+  await setDisplayName('outsider', '周老师')
+  const renamedRetry = (await expectJson(await send('outsider', namedInput))).message
+  assert.deepEqual(renamedRetry, { ...named, senderName: '周老师' })
+  assert.deepEqual(await inbox('alice'), [renamedRetry])
+  await ack('alice', named.id)
+  await setDisplayName('alice', '   ')
+  await setDisplayName('outsider', null)
+  assert.equal((await getDirectory('alice')).self.name, 'alice')
+  assert.equal((await getDirectory('alice')).externalContacts.find(person => person.id === 'outsider').name, 'outsider')
   assert.deepEqual((await getDirectory('neighbor')).rooms, [])
   await error(send('bob', { id: randomUUID(), text: '同群不自动获得私聊资格', recipientId: 'outsider' }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
   const mixedFile = await put(randomUUID(), '组内文件.txt', '群组内容')
@@ -500,7 +521,7 @@ try {
   assert.equal(await count(db, 'yigoutong_mail'), 0)
   assert.equal(await count(db, 'yigoutong_rooms'), 0)
 
-  console.log('Messaging Worker passed legacy group ownership, concurrent capacity, membership and attachment revocation, exact-ID contacts, bilateral direct delivery, rate limiting, retries, recall, ACK, and expiry.')
+  console.log('Messaging Worker passed display names, legacy group ownership, concurrent capacity, membership and attachment revocation, exact-ID contacts, bilateral direct delivery, rate limiting, retries, recall, ACK, and expiry.')
 } finally {
   await mf.dispose()
 }
