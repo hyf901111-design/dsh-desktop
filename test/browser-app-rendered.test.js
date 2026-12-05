@@ -9,6 +9,7 @@ const evidence=process.env.BROWSER_APP_EVIDENCE||'/tmp/browser-app-figma-2026110
 beforeAll(async()=>{
  const result=await build({stdin:{resolveDir:process.cwd(),contents:`import {mountDesktopShellStyles} from './src/preload/shell-style';mountDesktopShellStyles(document);import {mountWorkspaceDistortionWave} from './src/preload/workspace-distortion-wave';mountWorkspaceDistortionWave(document);import {mountNavigationShortcuts} from './src/preload/navigation-shortcuts';window.mountNavigationShortcuts=mountNavigationShortcuts;import {mountWorkspaceContentIndicators} from './src/preload/workspace-content-indicators';window.mountWorkspaceContentIndicators=mountWorkspaceContentIndicators;import {keepWorkspaceViewsExpanded,mountSessionWorkspaceViewShortcuts,mountWorkspaceViewCustomization,setWorkspaceViewPreferences} from './src/preload/workspace-view-shortcuts';window.mountSessionWorkspaceViewShortcuts=mountSessionWorkspaceViewShortcuts;window.keepWorkspaceViewsExpanded=keepWorkspaceViewsExpanded;window.mountWorkspaceViewCustomization=mountWorkspaceViewCustomization;window.setWorkspaceViewPreferences=setWorkspaceViewPreferences;import homeShortcutStyles from './src/preload/home-app-shortcuts.css?raw';window.homeShortcutStyles=homeShortcutStyles;import {BrowserAppView} from './src/preload/browser/view';import {scheduledStyles} from './src/preload/scheduled/style';import {ScheduledTaskView} from './src/preload/scheduled/view';window.scheduledMenuView=new ScheduledTaskView(document,{});const railStyle=document.createElement('style');railStyle.textContent=scheduledStyles;document.head.append(railStyle);
 import {NativeBrowserMenuProjection} from './src/preload/browser/native-menus';window.mountNativeBrowserMenuProjection=bridge=>new NativeBrowserMenuProjection(document,bridge);
+import {SidebarUpdateControl} from './src/preload/sidebar-update-control';window.SidebarUpdateControl=SidebarUpdateControl;
 import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host';import {mountWorkspaceAppWelcome} from './src/preload/workspace-welcome';window.mountTestWelcome=()=>{const host=new WorkspaceSurfaceHost(document);const welcome=mountWorkspaceAppWelcome(document,host,{create:async()=>{}});return {host,welcome}};
 let listener;let n=0;const data={tabs:[{id:'tab0',url:'',title:'新标签页',private:false,pinned:false,muted:false,zoom:1,loading:false,canBack:false,canForward:false}],activeId:'tab0',history:[],closed:[],bookmarks:[],folders:[],downloads:[],settings:{engine:'Google',startup:'restore',bookmarksBar:true,askDownload:false,downloadPath:''}};
 window.setBrowserState=value=>{Object.assign(data,value);listener(structuredClone(data))};window.browserCalls=[];window.snapshot=()=>structuredClone(data);window.update=()=>listener(structuredClone(data));
@@ -548,6 +549,54 @@ it('keeps only the newest browser popup and never revives a cancelled menu',asyn
   await liveWebsite(page);await page.evaluate(()=>{void window.browserView.show('bookmarks');void window.browserView.show('menu')});await page.getByRole('menu',{name:'浏览器菜单',exact:true}).waitFor();expect(await page.locator('[data-browser-panel]').count()).toBe(1)
   await page.getByRole('button',{name:'收藏夹',exact:true}).click();expect(await page.locator('[data-browser-panel=menu]').count()).toBe(0);await page.getByRole('dialog',{name:'收藏夹',exact:true}).waitFor();await page.keyboard.press('Escape');await expectLivePage(page);expect(await page.locator('[data-browser-panel]').count()).toBe(0)
   await page.evaluate(()=>{void window.browserView.show('menu');window.browserView.close()});await page.evaluate(()=>window.browserView.open('session-B'));await liveWebsite(page);expect(await page.locator('[data-browser-panel]').count()).toBe(0);await expectLivePage(page);expect(errors).toEqual([])
+ }finally{await page.close()}
+})
+
+it('projects the sidebar update notice and relays its controls over the native browser viewport',async()=>{
+ const {page,errors}=await fixture(1000,760)
+ try {
+  await page.evaluate(()=>{
+   window.browserView.close()
+   const browser=document.createElement('main')
+   browser.className='eb-root'
+   Object.assign(browser.dataset,{nativeMenus:'true',nativePage:'true',tabId:'live-tab'})
+   browser.innerHTML='<div data-browser-viewport style="position:fixed;inset:84px 10px 10px 64px"></div>'
+   document.body.append(browser)
+   if(!crypto.randomUUID)crypto.randomUUID=()=>String(Math.random())
+   window.updateProjection=window.mountNativeBrowserMenuProjection({
+    request:async(method,input)=>{window.browserCalls.push([method,input]);return true},
+    subscribeAction:listener=>{window.updateMenuAction=listener;return()=>{}}
+   })
+   const sidebar=document.createElement('aside')
+   sidebar.dataset.dshSidebarRoot=''
+   sidebar.style.cssText='position:fixed;inset:0 auto 0 0;width:64px'
+   sidebar.innerHTML='<div data-dsh-sidebar-footer style="position:absolute;bottom:0;width:64px;height:44px"></div>'
+   document.body.append(sidebar)
+   window.updateInstalls=0
+   const control=new window.SidebarUpdateControl(document,'zh',{download(){},retry(){},install(){window.updateInstalls++}})
+   control.mount()
+   control.render({phase:'downloaded',manual:true,currentVersion:'1.8.8',availableVersion:'1.8.9',releaseNotes:'- 更新弹层可以完整显示。'})
+  })
+  const notice=page.locator('#sherlock-sidebar-update-panel')
+  await expect.poll(()=>notice.getAttribute('data-browser-projected')).toBe('true')
+  await page.evaluate(()=>window.dispatchEvent(new Event('blur')))
+  expect(await notice.getAttribute('data-closing')).toBeNull()
+  const sendAction=target=>page.evaluate(target=>{
+   const state=window.browserCalls.filter(([method])=>method==='menu').at(-1)[1]
+   const template=document.createElement('template')
+   template.innerHTML=state.html
+   const action=template.content.querySelector(target)
+   if(!action?.hasAttribute('data-native-clickable'))throw Error('Native control unavailable: '+target)
+   window.updateMenuAction({id:state.id,revision:state.revision,controlId:action.dataset.nativeControl,kind:'click'})
+  },target)
+  await sendAction('summary')
+  await expect.poll(()=>notice.locator('details').getAttribute('open')).toBe('')
+  await sendAction('[data-update-install]')
+  expect(await page.evaluate(()=>window.updateInstalls)).toBe(1)
+  await page.evaluate(()=>window.updateProjection.pagePointerDown('live-tab'))
+  await notice.waitFor({state:'hidden'})
+  await expect.poll(()=>notice.getAttribute('data-browser-projected')).toBeNull()
+  expect(errors).toEqual([])
  }finally{await page.close()}
 })
 
