@@ -204,6 +204,7 @@ export const recordingPage = page('易沟通录屏', `
   let frame
   let recorder
   let interval
+  let allowStopClickAt = Infinity
   let cancelled = false
   const parts = []
   let bytes = 0
@@ -228,7 +229,9 @@ export const recordingPage = page('易沟通录屏', `
     stop()
   }
   window.messagingResult = new Promise(resolve => { finish = resolve })
-  done.onclick = window.stopRecording
+  done.onclick = event => {
+    if (event.detail === 0 || performance.now() >= allowStopClickAt) window.stopRecording()
+  }
   cancel.onclick = cancelRecording
   document.addEventListener('contextmenu', event => {
     event.preventDefault()
@@ -239,6 +242,8 @@ export const recordingPage = page('易沟通录屏', `
   })
   const cropPixels = ${pixelCrop.toString()}
   window.startRecording = async selection => {
+    // Ignore a rapid second click where the selection button was just replaced by the recording controls.
+    allowStopClickAt = performance.now() + 500
     try {
       stream = await navigator.mediaDevices.getDisplayMedia({ video: {
         frameRate: { ideal: 18, max: 24 }, width: { ideal: 1600, max: 1920 }, height: { ideal: 900, max: 1080 }
@@ -291,7 +296,6 @@ export const recordingPage = page('易沟通录屏', `
       const update = () => {
         const seconds = Math.floor((Date.now() - start) / 1000)
         status.textContent = '● 录屏 ' + Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0')
-        if (seconds >= 60) window.stopRecording()
       }
       interval = setInterval(update, 250)
       update()

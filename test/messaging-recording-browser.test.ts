@@ -88,7 +88,13 @@ it('records the selected crop from a live stream, then previews that exact video
       } } })
       await Reflect.get(window, 'startRecording')(selection)
     }, selection)
+    await page.getByRole('button', { name: '结束录屏', exact: true }).click()
     await page.getByText('● 录屏 0:01', { exact: true }).waitFor()
+    await page.evaluate(() => {
+      const now = Date.now.bind(Date)
+      Date.now = () => now() + 61_000
+    })
+    await page.getByText(/^● 录屏 1:0[2-9]$/).waitFor()
     await page.getByRole('button', { name: '结束录屏', exact: true }).click()
     const encoded = await page.evaluate(async () => {
       const { data, error } = await Reflect.get(window, 'messagingResult')
