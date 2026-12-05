@@ -29,3 +29,13 @@
 - [macOS Apple Silicon 安装包](https://updates.evanarts.com/releases/v1.9.0/sherlock-mac-arm64.dmg)
 - Linux x64 [AppImage](https://updates.evanarts.com/releases/v1.9.0/sherlock-linux-x64.AppImage) 和 [Debian 安装包](https://updates.evanarts.com/releases/v1.9.0/sherlock-linux-x64.deb)
 - [Windows x64 开发预览版](https://updates.evanarts.com/preview/windows/releases/v1.9.0/sherlock-dev-windows-x64-setup.exe)
+
+
+## 发布验证
+
+- 2026 年 12 月 6 日开放三端更新。
+- 三端从同一个提交 `24a6891676b790aa7ec6c4cd0ec2701a82dc7dd2` 构建。源码类型检查通过，发布及功能回归检查 297 项通过。录屏默认编码用例首次超时，独立复跑 3 项录屏检查均通过，文件原生预览 2 项通过。
+- 在 macOS、Windows 11、Linux AppImage 和 UOS Debian 安装版启动实测首次启动介绍、易沟通入口和联系人切换。macOS Developer ID 签名与旧签名兼容桥通过验证，本次跳过 Apple 公证。Windows x64 延续 Dev 更新通道，NSIS 安装包沿用该通道的未签名格式，更新清单由现有 Ed25519 密钥签名。
+- 三端更新入口已开放。1.8.9 → 1.9.0 的四条差分路径通过单段 Range 和 SHA-512 验证。实际差分传输量为 macOS Developer ID 97.7 MB、macOS 兼容更新 149.2 MB、Linux AppImage 32.1 MB、Windows Dev 44.3 MB。
+- Homebrew Cask 已同步。DMG SHA-256 为 `b7a2d80816623c5850fe51740392900385db8a911d623fca07b908835db4c501`。[Homebrew 提交](https://github.com/awake-ai-lab/homebrew-tap/commit/a4099a393fb0cf2b301ae81aba62b3201db65d32)
+- R2 清理了 1.8.8 目录下 6 个符合保留规则的对象，并验证 macOS 和 Windows 差分索引继续可下载。
