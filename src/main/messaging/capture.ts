@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { MESSAGING_ATTACHMENT_LIMIT } from '../../shared/messaging'
 import { packageAttachment } from './attachments'
 import { captureSelection, pixelCrop, recordingBarBounds, type CaptureSelection } from './capture-geometry'
-import { recordingPage, recordingPreviewPage, regionSelectionPage } from './capture-page'
+import { recordingMaskPage, recordingPage, recordingPreviewPage, regionSelectionPage } from './capture-page'
 import type { StoredAttachment } from './store'
 
 const macScreenAccess = '请在系统设置的「隐私与安全性 → 屏幕与系统音频录制」中允许 EWork Odyssey，然后重新尝试。'
@@ -40,7 +40,7 @@ async function displaySource(display: Display, signal: AbortSignal) {
   return source
 }
 
-function captureWindow(bounds: Electron.Rectangle, focus = true) {
+function captureWindow(bounds: Electron.Rectangle, transparent = false) {
   const overlay = new BrowserWindow({
     ...bounds,
     useContentSize: true,
@@ -51,9 +51,10 @@ function captureWindow(bounds: Electron.Rectangle, focus = true) {
     fullscreenable: false,
     enableLargerThanScreen: true,
     skipTaskbar: true,
-    focusable: focus,
+    focusable: !transparent,
+    transparent,
     hasShadow: false,
-    backgroundColor: '#171d2b',
+    backgroundColor: transparent ? '#00000000' : '#171d2b',
     webPreferences: {
       partition: `messaging-capture-${randomUUID()}`,
       sandbox: true,
@@ -101,35 +102,66 @@ const captureName = (name: string, extension: string) =>
 export class MessagingCapture {
   private busy = false
   private copiedRecordingDirectory?: string
+  private stopCurrentRecording?: () => Promise<void>
+
+  constructor(private readonly changed = () => {}) {}
+
+  get recordingActive() { return !!this.stopCurrentRecording }
+
+  async stopRecording() {
+    await this.stopCurrentRecording?.()
+  }
 
   async capture(kind: 'screenshot' | 'recording', signal: AbortSignal): Promise<StoredAttachment | null> {
     if (this.busy) throw Error('请先完成当前截图或录屏。')
     this.busy = true
+    const masks: BrowserWindow[] = []
+    const closeMasks = () => {
+      for (const mask of masks.splice(0)) if (!mask.isDestroyed()) mask.destroy()
+    }
     try {
       const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
       const source = await displaySource(display, signal)
       const screenBytes = source.thumbnail.toPNG({ scaleFactor: display.scaleFactor })
-      const selection = await this.selectRegion(display, kind, screenBytes, signal)
+      const selection = await this.selectRegion(display, kind, screenBytes, signal, async selection => {
+        const loads = screen.getAllDisplays().map(monitor => {
+          const mask = captureWindow(monitor.bounds, true)
+          masks.push(mask)
+          mask.setIgnoreMouseEvents(true)
+          const html = recordingMaskPage(monitor.id === display.id ? selection : undefined)
+          return mask.loadURL(`data:text/html;charset=UTF-8,${encodeURIComponent(html)}`)
+        })
+        await Promise.all(loads)
+        signal.throwIfAborted()
+        for (const mask of masks) mask.showInactive()
+      })
       if (!selection) return null
       if (kind === 'screenshot') return this.screenshot(screenBytes, selection)
       const recorded = await this.recording(display, source, selection, signal)
+      closeMasks()
       return recorded && await this.previewRecording(display, recorded, signal)
     } finally {
+      closeMasks()
       this.busy = false
     }
   }
 
-  private async selectRegion(display: Display, kind: 'screenshot' | 'recording', screenBytes: Buffer, signal: AbortSignal) {
+  private async selectRegion(display: Display, kind: 'screenshot' | 'recording', screenBytes: Buffer, signal: AbortSignal,
+    onRecordingSelection: (selection: CaptureSelection) => Promise<void>) {
     const overlay = captureWindow(display.bounds)
     const rectangle = await withCaptureWindow(overlay, signal, async () => {
       const wc = overlay.webContents
       await wc.loadURL(`data:text/html;charset=UTF-8,${encodeURIComponent(regionSelectionPage(kind))}`)
       await wc.executeJavaScript(`window.setScreenshot("data:image/png;base64,${screenBytes.toString('base64')}")`)
       overlay.show()
-      return wc.executeJavaScript('window.messagingResult')
+      const rectangle = await wc.executeJavaScript('window.messagingResult')
+      if (!rectangle) return null
+      const selection = captureSelection(rectangle)
+      if (kind === 'recording') await onRecordingSelection(selection)
+      return selection
     })
     signal.throwIfAborted()
-    return rectangle ? captureSelection(rectangle) : null
+    return rectangle
   }
 
   private screenshot(screenBytes: Buffer, selection: CaptureSelection) {
@@ -166,8 +198,12 @@ export class MessagingCapture {
           respond(approved ? { video: source } : {})
         })
         await overlay.loadFile(page)
+        this.stopCurrentRecording = async () => {
+          if (!overlay.isDestroyed()) await wc.executeJavaScript('window.stopRecording()')
+        }
+        this.changed()
         overlay.show()
-        await wc.executeJavaScript(`window.startRecording(${JSON.stringify(selection)})`, true)
+        await wc.executeJavaScript(`void window.startRecording(${JSON.stringify(selection)})`, true)
         return wc.executeJavaScript('window.messagingResult')
       })
       signal.throwIfAborted()
@@ -176,6 +212,10 @@ export class MessagingCapture {
       if (!(result.data instanceof Uint8Array)) throw Error('录屏返回了无效文件。')
       return packageAttachment(captureName('录屏', 'webm'), result.data)
     } finally {
+      if (this.stopCurrentRecording) {
+        this.stopCurrentRecording = undefined
+        this.changed()
+      }
       await rm(directory, { recursive: true, force: true }).catch(() => {})
     }
   }

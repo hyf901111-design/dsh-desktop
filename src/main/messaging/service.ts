@@ -51,6 +51,8 @@ type Options = {
   openFile(name: string, bytes: Uint8Array, ensureCurrent: () => void): Promise<void>
   revealFile(file: StoredAttachment, path: string | undefined, ensureCurrent: () => void): Promise<void>
   capture(kind: 'screenshot' | 'recording', signal: AbortSignal): Promise<StoredAttachment | null>
+  recordingActive?(): boolean
+  stopRecording?(): Promise<void>
 }
 
 function requireId(value: unknown) {
@@ -261,6 +263,7 @@ export class MessagingService {
       conversations,
       unread: conversations.reduce((total, conversation) => total + conversation.unread, 0),
       refreshedAt: session.refreshedAt,
+      ...(this.options.recordingActive?.() ? { recording: true } : {}),
       error: session.error
     }
   }
@@ -798,6 +801,9 @@ export class MessagingService {
         this.current(session)
         return this.finishAttachments(session, conversationId, file ? [file] : [])
       }
+      case 'stop-recording':
+        await this.options.stopRecording?.()
+        return { ok: true }
       default:
         throw Error('无效的易沟通请求。')
     }

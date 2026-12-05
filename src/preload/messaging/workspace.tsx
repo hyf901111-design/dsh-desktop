@@ -737,6 +737,8 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
             <MessagingIcon name={current?.kind === 'group' ? 'people' : 'chat'} /><span>{conversationTitle}</span>
           </div>
           {snapshot.status === 'offline' && <button type="button" className="im-network-status" onClick={() => void refresh(true)}>离线 · 重连</button>}
+          {snapshot.recording && <button type="button" className="im-recording-stop"
+            onClick={() => void run(() => bridge.request({ action: 'stop-recording' }), '暂时无法结束录屏')}>结束录屏</button>}
           <span className="im-window-move" data-odyssey-window-move="" aria-hidden="true" />
           {current && <div className="im-header-tabs odyssey-segmented-tabs" role="tablist" aria-label="会话内容"
             onKeyDown={event => handleSegmentedTabKey(event, event.currentTarget)}>

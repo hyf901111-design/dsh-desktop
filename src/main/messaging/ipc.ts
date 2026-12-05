@@ -19,7 +19,12 @@ export function registerMessaging(options: {
   received(notice: MessagingIncomingNotice): void
 }) {
   const { ipcMain, account, root, getWindow } = options
-  const capture = new MessagingCapture()
+  const changed = () => {
+    const window = getWindow()
+    if (window && !window.isDestroyed() && !window.webContents.isDestroyed())
+      window.webContents.send(MESSAGING_CHANGED)
+  }
+  const capture = new MessagingCapture(changed)
   const openDirectories = new Set<string>()
   const cleanOpenFiles = () => {
     for (const directory of openDirectories) {
@@ -52,11 +57,7 @@ export function registerMessaging(options: {
     account,
     received: options.received,
     cloud: new MessagingCloud((route, init, signal) => account.messagingRequest(route, init, signal)),
-    changed() {
-      const window = getWindow()
-      if (window && !window.isDestroyed() && !window.webContents.isDestroyed())
-        window.webContents.send(MESSAGING_CHANGED)
-    },
+    changed,
     aiDraftReady(conversationId) {
       const window = getWindow()
       if (window && !window.isDestroyed() && !window.webContents.isDestroyed())
@@ -90,7 +91,9 @@ export function registerMessaging(options: {
       }
       await withLocalCopy(attachmentName(file.attachment.name), file.bytes, ensureCurrent, target => shell.showItemInFolder(target))
     },
-    capture: (kind, signal) => capture.capture(kind, signal)
+    capture: (kind, signal) => capture.capture(kind, signal),
+    recordingActive: () => capture.recordingActive,
+    stopRecording: () => capture.stopRecording()
   })
   const preview = new MessagingNativePreview(id => service.previewAttachment(id))
   const unsubscribe = account.subscribeSessionChanged(() => {
