@@ -57,7 +57,7 @@ function captureWindow(bounds: Electron.Rectangle, { transparent = false, parent
     skipTaskbar: true,
     focusable: !transparent,
     transparent,
-    hasShadow: false,
+    hasShadow: !!parent,
     backgroundColor: transparent ? '#00000000' : '#171d2b',
     webPreferences: {
       partition: `messaging-capture-${randomUUID()}`,
