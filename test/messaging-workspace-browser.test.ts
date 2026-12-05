@@ -258,10 +258,28 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await tools.waitFor()
     expect(await tools.getByRole('button').evaluateAll((buttons: HTMLElement[]) => buttons.map(button => button.getAttribute('aria-label'))))
       .toEqual(['表情', '提及群成员', '截图与录屏', '添加图片或文件', '发送消息'])
-    for (const name of ['添加图片或文件', '发送消息']) {
-      const icon = tools.getByRole('button', { name, exact: true }).locator('.im-icon')
-      expect(await icon.evaluate((node: HTMLElement) => getComputedStyle(node).maskImage)).toContain('data:image/svg+xml')
+    for (const name of ['表情', '提及群成员', '截图与录屏', '添加图片或文件', '发送消息']) {
+      const icon = tools.getByRole('button', { name, exact: true })
+      expect(await icon.locator('.im-icon path[fill="currentColor"]').count()).toBe(name === '截图与录屏' ? 2 : 1)
+      expect(await icon.locator('.im-icon [stroke]').count()).toBe(0)
     }
+    const sendButton = tools.getByRole('button', { name: '发送消息' })
+    expect(await sendButton.isDisabled()).toBe(true)
+    const glyphColors = () => sendButton.evaluate((button: HTMLElement) => ({
+      ink: getComputedStyle(button).color,
+      fill: getComputedStyle(button.querySelector('path')!).fill,
+      background: getComputedStyle(button).backgroundColor,
+    }))
+    const dark = await glyphColors()
+    expect(dark.fill).toBe(dark.ink)
+    if (evidence) await tools.screenshot({ path: join(evidence, 'composer-icons-dark.png') })
+    await page.evaluate(() => { document.documentElement.dataset.odysseyTheme = 'light' })
+    await expect.poll(async () => (await glyphColors()).background).not.toBe(dark.background)
+    const light = await glyphColors()
+    expect(light.fill).toBe(light.ink)
+    if (evidence) await tools.screenshot({ path: join(evidence, 'composer-icons-light.png') })
+    await page.evaluate(() => { delete document.documentElement.dataset.odysseyTheme })
+    await expect.poll(async () => (await glyphColors()).background).toBe(dark.background)
     const centers = await tools.getByRole('button').evaluateAll((buttons: HTMLElement[]) => buttons.map(button => {
       const box = button.getBoundingClientRect()
       return box.y + box.height / 2
@@ -270,9 +288,11 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const oneLine = (await input.boundingBox())!.height
     await input.fill('第一行\n第二行\n第三行')
     expect((await input.boundingBox())!.height).toBeGreaterThan(oneLine + 20)
+    expect(await sendButton.isEnabled()).toBe(true)
     await input.fill('@林')
     await page.getByRole('button', { name: '林知夏', exact: true }).click()
     await page.getByRole('button', { name: '截图与录屏', exact: true }).click()
+    expect(await page.locator('.im-capture-menu .im-icon path[fill="currentColor"]').count()).toBe(2)
     await page.getByRole('button', { name: '截图', exact: true }).click()
     await page.getByRole('button', { name: '移除 走查截图.png' }).waitFor()
     await page.locator('.im-draft-file').hover()

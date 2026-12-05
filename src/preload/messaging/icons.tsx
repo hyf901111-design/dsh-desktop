@@ -1,23 +1,31 @@
-import React, { type CSSProperties } from 'react'
-import arrow from '../image-factory/assets/arrow-up.svg?inline'
-import chevron from '../image-factory/assets/chevron.svg?inline'
-import paperclip from '../image-factory/assets/paperclip.svg?inline'
+import React from 'react'
 
 const solidBubbles = 'M9.8 2.5C4.9 2.5 1 5.8 1 10c0 1.9.7 3.5 2 4.8l-.9 3.5 3.7-1.6c1.2.5 2.5.8 4 .8 4.8 0 8.7-3.4 8.7-7.5s-3.9-7.5-8.7-7.5Zm10.5 5.3c.4.7.6 1.5.6 2.3 0 4.6-4 8.5-9.4 9.2 1 .7 2.4 1.2 3.9 1.2 1.2 0 2.3-.2 3.3-.6l3.1 1.3-.7-2.9c1.2-1.1 1.9-2.6 1.9-4.2 0-2.4-1-4.5-2.7-6.3Z'
 export const messagingAppIcon = 'data:image/svg+xml,' + encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="${solidBubbles}"/></svg>`
 )
 
-const clientIcons = { arrow, down: chevron, clip: paperclip } as const
+const solidPaths = {
+  chat: solidBubbles,
+  smile: 'M12 2.65a9.35 9.35 0 1 0 0 18.7 9.35 9.35 0 0 0 0-18.7Z' +
+    'M8.75 8a1.22 1.22 0 1 0 0 2.44 1.22 1.22 0 0 0 0-2.44Zm6.5 0a1.22 1.22 0 1 0 0 2.44 1.22 1.22 0 0 0 0-2.44Z' +
+    'M7.67 13.15a.94.94 0 0 1 1.3.28 3.6 3.6 0 0 0 6.06 0 .94.94 0 1 1 1.58 1.01 5.48 5.48 0 0 1-9.22 0 .94.94 0 0 1 .28-1.29Z',
+  at: 'M12 2.75a9.25 9.25 0 1 0 3.42 17.85 1.1 1.1 0 0 0-.81-2.05A7.05 7.05 0 1 1 19.05 12v1.33a1.1 1.1 0 0 1-2.2 0V9a1.1 1.1 0 0 0-2.16-.29 4.55 4.55 0 1 0 .42 6.99 3.3 3.3 0 0 0 6.14-2.37V12A9.25 9.25 0 0 0 12 2.75Z' +
+    'M12 9.65a2.35 2.35 0 1 0 0 4.7 2.35 2.35 0 0 0 0-4.7Z',
+  scissors: 'M7.55 2.76a1.12 1.12 0 0 0-1.8 1.33l4.87 6.64-2.62 3.57a3.72 3.72 0 1 0 1.78 1.54L12 12.7l2.22 3.14A3.72 3.72 0 1 0 16 14.3l-2.62-3.57 4.87-6.64a1.12 1.12 0 1 0-1.8-1.33L12 8.83 7.55 2.76Z' +
+    'M6.55 16.22a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm10.9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z',
+  down: 'M5.9 8.6h12.2a.9.9 0 0 1 .65 1.52l-5.92 6.23a1.14 1.14 0 0 1-1.66 0l-5.92-6.23A.9.9 0 0 1 5.9 8.6Z',
+  clip: 'M14.2 4.8a3 3 0 0 0-6 0v11.75a4.7 4.7 0 0 0 9.4 0V7.1a1.15 1.15 0 1 0-2.3 0v9.45a2.4 2.4 0 1 1-4.8 0V4.8a.7.7 0 1 1 1.4 0v10.55a1.15 1.15 0 1 0 2.3 0V4.8Z',
+  arrow: 'M10.98 4.13a1.45 1.45 0 0 1 2.04 0l5.62 5.62a1.3 1.3 0 0 1-1.84 1.84l-3.45-3.45v10.47a1.35 1.35 0 0 1-2.7 0V8.14L7.2 11.59a1.3 1.3 0 1 1-1.84-1.84l5.62-5.62Z',
+  recording: 'M12 2.75a9.25 9.25 0 1 0 0 18.5 9.25 9.25 0 0 0 0-18.5Zm0 2.35a6.9 6.9 0 1 0 0 13.8 6.9 6.9 0 0 0 0-13.8Z' +
+    'M12 8.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2Z',
+} as const
+
 const paths = {
   plus: 'M5 12h14m-7-7v14',
   close: 'm6 6 12 12M18 6 6 18',
   right: 'm9 6 6 6-6 6',
-  smile: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM8.5 13.5c.7 1.6 1.9 2.5 3.5 2.5s2.8-.9 3.5-2.5M9 9.5h.01m5.99 0h.01',
-  at: 'M15.5 8.5v5a2 2 0 0 0 4 0V12a7.5 7.5 0 1 0-3.3 6.2M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Z',
-  scissors: 'M9 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm11 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM7.8 14.8 17.5 5m-1.3 9.8L6.5 5',
   crop: 'M8 4H5a1 1 0 0 0-1 1v3m12-4h3a1 1 0 0 1 1 1v3m0 8v3a1 1 0 0 1-1 1h-3m-8 0H5a1 1 0 0 1-1-1v-3',
-  recording: 'M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0Z',
   people: 'M14 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM4 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2m0-15a3 3 0 0 1 0 6m1 3a4 4 0 0 1 3 4v2',
   reply: 'm10 7-5 5 5 5m-5-5h9a5 5 0 0 1 5 5v2',
   forward: 'm14 7 5 5-5 5m5-5h-9a5 5 0 0 0-5 5v2',
@@ -36,16 +44,12 @@ const paths = {
   edit: 'M14 5l5 5m-14 9 1-5L16 4l4 4-10 10-5 1Z',
 } as const
 
-export type IconName = keyof typeof paths | keyof typeof clientIcons | 'chat'
+export type IconName = keyof typeof paths | keyof typeof solidPaths
 export function MessagingIcon({ name }: { name: IconName }) {
-  if (name === 'arrow' || name === 'down' || name === 'clip') {
-    return <span className="im-icon im-client-icon" aria-hidden="true"
-      style={{ '--im-client-glyph': `url("${clientIcons[name].replaceAll('"', '%22')}")` } as CSSProperties} />
-  }
+  const filled = solidPaths[name as keyof typeof solidPaths]
   return <svg className="im-icon" viewBox="0 0 24 24" aria-hidden="true">
-    {name === 'chat'
-      ? <path fill="currentColor" d={solidBubbles} />
-      : <path d={paths[name]} fill="none" stroke="currentColor" strokeWidth={name === 'more' ? 2.8 : 1.75} strokeLinecap="round" strokeLinejoin="round" />}
-    {name === 'recording' && <circle cx="12" cy="12" r="2.75" fill="currentColor" />}
+    {filled
+      ? <path d={filled} fill="currentColor" fillRule="evenodd" transform={name === 'clip' ? 'rotate(45 12 12)' : undefined} />
+      : <path d={paths[name as keyof typeof paths]} fill="none" stroke="currentColor" strokeWidth={name === 'more' ? 2.8 : 1.75} strokeLinecap="round" strokeLinejoin="round" />}
   </svg>
 }
