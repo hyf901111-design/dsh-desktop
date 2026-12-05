@@ -30,7 +30,9 @@ it('records the selected crop from a live stream, then previews that exact video
     await page.mouse.down()
     await page.mouse.move(700, 350, { steps: 4 })
     await page.mouse.up()
-    await page.getByRole('button', { name: '开始录屏', exact: true }).click()
+    const startRecording = page.getByRole('button', { name: '开始录屏', exact: true })
+    expect((await startRecording.boundingBox())?.height).toBeGreaterThanOrEqual(32)
+    await startRecording.click()
     const selection = captureSelection(await page.evaluate(() => Reflect.get(window, 'messagingResult')))
     expect(selection).toEqual({ x: 450, y: 50, width: 250, height: 300, viewportWidth: 800, viewportHeight: 600 })
 
@@ -57,7 +59,7 @@ it('records the selected crop from a live stream, then previews that exact video
     }, mask.toString('base64'))
     expect(opacity).toEqual([131, 131, 255])
 
-    await page.setViewportSize({ width: 800, height: 600 })
+    await page.setViewportSize({ width: 300, height: 48 })
     await page.goto(url(recordingPage))
     await page.evaluate((selection: CaptureSelection) => {
       Object.defineProperty(navigator, 'mediaDevices', {
@@ -65,8 +67,10 @@ it('records the selected crop from a live stream, then previews that exact video
       })
       void Reflect.get(window, 'startRecording')(selection)
     }, selection)
-    expect(await page.getByRole('button', { name: '结束录屏', exact: true }).isEnabled()).toBe(true)
-    await page.getByRole('button', { name: '结束录屏', exact: true }).click({ button: 'right' })
+    const stopRecording = page.getByRole('button', { name: '结束录屏', exact: true })
+    expect(await stopRecording.isEnabled()).toBe(true)
+    expect((await stopRecording.boundingBox())?.height).toBeGreaterThanOrEqual(32)
+    await stopRecording.click({ button: 'right' })
     expect(await page.evaluate(() => Reflect.get(window, 'messagingResult'))).toBeNull()
 
     await page.goto(url(recordingPage))
@@ -93,12 +97,12 @@ it('records the selected crop from a live stream, then previews that exact video
       await Reflect.get(window, 'startRecording')(selection)
     }, selection)
     await page.getByRole('button', { name: '结束录屏', exact: true }).click()
-    await page.getByText('● 录屏 0:01', { exact: true }).waitFor()
+    await page.getByText('录屏 0:01', { exact: true }).waitFor()
     await page.evaluate(() => {
       const now = Date.now.bind(Date)
       Date.now = () => now() + 61_000
     })
-    await page.getByText(/^● 录屏 1:0[2-9]$/).waitFor()
+    await page.getByText(/^录屏 1:0[2-9]$/).waitFor()
     await page.getByRole('button', { name: '结束录屏', exact: true }).click()
     const encoded = await page.evaluate(async () => {
       const { data, error } = await Reflect.get(window, 'messagingResult')
@@ -111,6 +115,7 @@ it('records the selected crop from a live stream, then previews that exact video
       writeFile(previewPath, recordingPreviewPage),
       writeFile(join(previewDirectory, 'recording.webm'), Buffer.from(encoded, 'base64'))
     ])
+    await page.setViewportSize({ width: 350, height: 310 })
     await page.goto(pathToFileURL(previewPath).href)
     await page.locator('video').evaluate((video: HTMLVideoElement) => video.play())
     await page.waitForFunction(() => document.querySelector('video')!.readyState >= 2)
@@ -133,7 +138,12 @@ it('records the selected crop from a live stream, then previews that exact video
     expect(pixel[0]).toBeLessThan(45)
     expect(pixel[2]).toBeGreaterThan(195)
     for (const [label, result] of [['复制视频', 'copy'], ['下载视频', 'save'], ['插入会话', 'insert']]) {
-      await page.getByRole('button', { name: label }).click()
+      const action = page.getByRole('button', { name: label })
+      const bounds = (await action.boundingBox())!
+      expect(bounds.height).toBeGreaterThanOrEqual(32)
+      expect(bounds.x + bounds.width).toBeLessThan(350)
+      expect(bounds.y + bounds.height).toBeLessThan(310)
+      await action.click()
       expect(await page.evaluate(() => Reflect.get(window, 'nextRecordingAction')())).toBe(result)
       await page.evaluate((label: string) => Reflect.get(window, 'recordingActionResult')(label), label)
     }

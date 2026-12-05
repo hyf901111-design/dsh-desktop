@@ -6,11 +6,34 @@ const baseStyles = `
   * { box-sizing: border-box; }
   body { margin: 0; overflow: hidden; }
   button { font: inherit; cursor: pointer; }
-  .controls { display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 8px;
-    background: #171d2b; color: white; box-shadow: 0 6px 24px #0006; user-select: none; }
-  .controls button { padding: 6px 10px; border-radius: 5px; border: 0; background: #313949; color: white; }
-  .controls .primary { background: #3268e7; }
-  .controls button:disabled { opacity: .5; cursor: default; }
+`
+
+const recordingIcons = {
+  close: '<path d="m8 8 8 8m0-8-8 8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  record: '<circle cx="12" cy="12" r="7"/>',
+  stop: '<rect x="5" y="5" width="14" height="14" rx="2.5"/>',
+  copy: '<path d="M5 3h8.5v2H10a4 4 0 0 0-4 4v8H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm5 4h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/>',
+  download: '<path d="M11 3a1 1 0 1 1 2 0v9l2.3-2.3a1 1 0 1 1 1.4 1.4l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.4L11 12V3ZM5 15a1 1 0 0 1 1 1v3h12v-3a1 1 0 1 1 2 0v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a1 1 0 0 1 1-1Z"/>',
+  insert: '<path fill-rule="evenodd" d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9l-4.4 3a1 1 0 0 1-1.6-.8v-2.5A2 2 0 0 1 3 15V6a2 2 0 0 1 2-2Zm7 3a1 1 0 0 0-1 1v1h-1a1 1 0 1 0 0 2h1v1a1 1 0 1 0 2 0v-1h1a1 1 0 1 0 0-2h-1V8a1 1 0 0 0-1-1Z"/>'
+}
+
+function recordingIcon(name: keyof typeof recordingIcons) {
+  return `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${recordingIcons[name]}</svg>`
+}
+
+const recordingControls = `
+  .recording-panel { color-scheme: dark; color: #e4e4e6; background: #282828; border: 1px solid #424244; }
+  .recording-panel button { display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 32px; padding: 0 10px; border: 0; border-radius: 7px; white-space: nowrap;
+    background: transparent; color: #c2c2c6; font-size: 13px;
+    transition: color 120ms ease, background-color 120ms ease, opacity 120ms ease; }
+  .recording-panel button svg { width: 15px; height: 15px; flex: none; }
+  .recording-panel button:hover:not(:disabled) { color: #f0f0f1; background: #393939; }
+  .recording-panel button:focus-visible { outline: 2px solid #9bbcfb; outline-offset: -2px; }
+  .recording-panel button:disabled { cursor: default; opacity: .48; }
+  .recording-panel button.primary { background: #e4e4e6; color: #252525; font-weight: 600; }
+  .recording-panel button.primary:hover:not(:disabled) { background: #f4f4f5; color: #222; }
+  @media (prefers-reduced-motion: reduce) { .recording-panel button { transition: none; } }
 `
 
 function page(title: string, body: string, style: string, script: string, mediaSources = 'blob:') {
@@ -29,9 +52,9 @@ export function regionSelectionPage(kind: 'screenshot' | 'recording') {
   <div id="hint">拖动选取${name}区域 · ${recording ? '右键或 Esc' : 'Esc'} 取消</div>
   <div id="selection" hidden></div>
   <span id="size" hidden></span>
-  <div id="actions" role="toolbar" aria-label="${name}操作" hidden>
-    <button id="cancel" aria-label="取消${name}" title="取消${name}（Esc）">×</button>
-    <button id="confirm" aria-label="${confirmLabel}" title="${confirmLabel}（Return）"${recording ? ' class="record"' : ''}>${recording ? '开始录屏' : '✓'}</button>
+  <div id="actions" role="toolbar" aria-label="${name}操作"${recording ? ' class="recording-panel"' : ''} hidden>
+    <button id="cancel" aria-label="取消${name}" title="取消${name}（Esc）">${recording ? recordingIcon('close') : '×'}</button>
+    <button id="confirm" aria-label="${confirmLabel}" title="${confirmLabel}（Return）"${recording ? ' class="primary"' : ''}>${recording ? recordingIcon('record') + '开始录屏' : '✓'}</button>
   </div>
 `, `
   body { background: #10131a; cursor: crosshair; user-select: none; touch-action: none; }
@@ -44,17 +67,19 @@ export function regionSelectionPage(kind: 'screenshot' | 'recording') {
     box-shadow: 0 0 0 max(100vw,100vh) #10142183; cursor: move; }
   #selection .handle { position: absolute; display: block; width: 10px; height: 10px;
     transform: translate(-50%,-50%); background: #3c6df6; border: 1.5px solid white; border-radius: 50%; }
-  #actions { position: fixed; z-index: 2; padding: 3px; display: flex; align-items: center;
-    gap: 2px; cursor: default; background: #fff; border: 1px solid #e7e9ef; border-radius: 8px;
-    box-shadow: 0 5px 18px #12162647; }
-  #actions button { width: 29px; height: 27px; padding: 0; border: 0; border-radius: 5px;
+  #actions { position: fixed; z-index: 2; padding: 4px; display: flex; align-items: center;
+    gap: 4px; cursor: default; border-radius: 10px; box-shadow: 0 5px 18px #12162647; }
+  #actions:not(.recording-panel) { padding: 3px; gap: 2px; background: #fff; border: 1px solid #e7e9ef; border-radius: 8px; }
+  #actions:not(.recording-panel) button { width: 29px; height: 27px; padding: 0; border: 0; border-radius: 5px;
     line-height: 1; font-size: 18px; font-weight: 600; background: none; }
-  #actions button:hover { background: #f0f2f6; }
-  #actions button:focus-visible { outline: 2px solid #3c6df6; outline-offset: -2px; }
-  #actions button:disabled { opacity: .5; cursor: default; }
-  #cancel { color: #d5454a; }
-  #confirm { color: #1a9562; }
-  #actions #confirm.record { width: auto; padding: 0 8px; font-size: 12px; color: #bd343d; }
+  #actions:not(.recording-panel) button:hover { background: #f0f2f6; }
+  #actions:not(.recording-panel) button:focus-visible { outline: 2px solid #3c6df6; outline-offset: -2px; }
+  #actions:not(.recording-panel) button:disabled { opacity: .5; cursor: default; }
+  #actions:not(.recording-panel) #cancel { color: #d5454a; }
+  #actions:not(.recording-panel) #confirm { color: #1a9562; }
+  ${recording ? recordingControls : ''}
+  #actions.recording-panel #cancel { width: 32px; padding: 0; }
+  #actions.recording-panel #confirm svg { color: #b43241; }
   #size { position: fixed; z-index: 2; padding: 3px 6px; color: white; background: #171d2be8;
     border-radius: 4px; font-size: 11px; font-variant-numeric: tabular-nums; pointer-events: none; }
   [hidden] { display: none !important; }
@@ -183,16 +208,25 @@ export function recordingMaskPage(edge?: RecordingMaskEdge) {
 }
 
 export const recordingPage = page('易沟通录屏', `
-  <div class="controls">
-    <span id="status" aria-live="polite">准备录屏…</span>
-    <button id="cancel" title="取消录屏（右键或 Esc）">取消</button><button id="done" class="primary">结束录屏</button>
+  <div class="recording-panel">
+    <div class="recording-status">
+      ${recordingIcon('record')}<span id="status" role="timer">准备录屏…</span>
+    </div>
+    <button id="cancel" title="取消录屏（右键或 Esc）">取消</button>
+    <button id="done">${recordingIcon('stop')}结束录屏</button>
   </div>
 `, `
-  body { background: #171d2b; }
-  .controls { height: 48px; justify-content: end; padding: 7px 10px; font-size: 13px; }
-  #status { margin-right: auto; font-variant-numeric: tabular-nums; }
-  #done { background: #b62f3e; font-weight: 600; }
-  #done:hover:enabled { background: #cd394a; }
+  ${recordingControls}
+  body { background: #282828; }
+  .recording-panel { display: flex; align-items: center; justify-content: end; gap: 4px;
+    height: 100vh; padding: 5px 7px 5px 11px; user-select: none; }
+  .recording-status { display: flex; align-items: center; gap: 6px; min-width: 0;
+    margin-right: auto; color: #d4d4d7; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .recording-status svg { width: 13px; height: 13px; flex: none; color: #a5a5aa; }
+  .recording-status[data-recording] svg { color: #ff7886; }
+  #status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #done { background: #66343a; color: #ffe9ec; font-weight: 600; }
+  #done:hover:enabled { background: #81414a; color: #fff7f8; }
 `, `
   const status = document.getElementById('status')
   const done = document.getElementById('done')
@@ -225,6 +259,7 @@ export const recordingPage = page('易沟通录屏', `
   window.stopRecording = () => {
     if (!recorder) { cancelRecording(); return }
     if (done.disabled) return
+    status.parentElement.removeAttribute('data-recording')
     status.textContent = '正在结束…'
     stop()
   }
@@ -292,10 +327,11 @@ export const recordingPage = page('易沟通录屏', `
       }
       stream.getVideoTracks()[0].onended = window.stopRecording
       recorder.start(750)
+      status.parentElement.setAttribute('data-recording', '')
       const start = Date.now()
       const update = () => {
         const seconds = Math.floor((Date.now() - start) / 1000)
-        status.textContent = '● 录屏 ' + Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0')
+        status.textContent = '录屏 ' + Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0')
       }
       interval = setInterval(update, 250)
       update()
@@ -307,29 +343,37 @@ export const recordingPage = page('易沟通录屏', `
 `)
 
 export const recordingPreviewPage = page('录屏预览', `
-  <main>
-    <header><strong>录屏预览</strong><button id="close" aria-label="关闭录屏预览">×</button></header>
-    <video src="./recording.webm" controls playsinline preload="auto" aria-label="播放录屏"></video>
-    <footer class="controls">
+  <main class="recording-panel">
+    <header><h1>录屏预览</h1><button id="close" aria-label="关闭录屏预览" title="关闭（Esc）">${recordingIcon('close')}</button></header>
+    <div class="player">
+      <video src="./recording.webm" controls playsinline preload="auto" aria-label="播放录屏"></video>
+    </div>
+    <footer>
       <span id="status" role="status"></span>
-      <button data-action="copy">复制视频</button>
-      <button data-action="save">下载视频</button>
-      <button data-action="insert" class="primary">插入会话</button>
+      <div class="actions">
+        <button data-action="copy">${recordingIcon('copy')}复制视频</button>
+        <button data-action="save">${recordingIcon('download')}下载视频</button>
+        <button data-action="insert" class="primary">${recordingIcon('insert')}插入会话</button>
+      </div>
     </footer>
   </main>
 `, `
-  body { background: #222224; color: #e9e9eb; }
-  main { height: 100vh; box-sizing: border-box; display: grid; grid-template-rows: auto minmax(0,1fr) auto; gap: 12px; padding: 14px; }
-  header { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
-  header button { height: 28px; width: 28px; border: 0; border-radius: 7px; color: #b0b0b5; background: transparent; font-size: 20px; }
-  header button:hover { background: #323235; }
-  video { width: 100%; height: 100%; background: #151516; border-radius: 8px; }
-  footer.controls { padding: 0; min-height: 32px; background: none; box-shadow: none; flex-wrap: wrap; justify-content: flex-end; }
-  footer.controls button { border-radius: 6px; background: #323235; font-size: 12px; min-height: 30px; }
-  footer.controls button:hover:not(:disabled) { background: #424247; }
-  footer.controls .primary { background: #e1e1e5; color: #242427; }
-  footer.controls .primary:hover:not(:disabled) { background: #fff; }
-  #status { margin-right: auto; color: #b0b0b5; font-size: 12px; }
+  ${recordingControls}
+  body { background: #282828; }
+  main { height: 100vh; display: grid; grid-template-rows: 48px minmax(0,1fr) auto; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 16px; }
+  h1 { margin: 0; font-size: 14px; font-weight: 600; }
+  .recording-panel #close { width: 28px; height: 28px; padding: 0; }
+  .player { min-width: 0; margin: 0 16px; overflow: hidden; background: #151515;
+    border: 1px solid #3a3a3d; border-radius: 10px; }
+  video { display: block; width: 100%; height: 100%; object-fit: contain; }
+  footer { min-height: 56px; padding: 10px 16px; display: flex; flex-wrap: wrap;
+    align-items: center; justify-content: end; gap: 6px 12px; }
+  .actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 6px; }
+  .recording-panel .actions button:not(.primary) { background: #323232; }
+  .recording-panel .actions button:not(.primary):hover:not(:disabled) { background: #3e3e3e; }
+  #status { flex: 1 1 auto; color: #b3b3b7; font-size: 12px; }
+  #status:empty { display: none; }
   #status[data-error] { color: #f1918b; }
 `, `
   const video = document.querySelector('video')
