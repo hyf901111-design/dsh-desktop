@@ -9,17 +9,17 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通新群加入提示与成员资料",
+        "featureName": "易沟通消息悬停操作文字",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "bee1bc1a9f9c6321b5614fd18911d832d437e403",
-        "tipCommit": "8dd1e438f85d0c01d34bce075d706ab6cfc40a0a",
+        "baseCommit": "8dd1e438f85d0c01d34bce075d706ab6cfc40a0a",
+        "tipCommit": "1bc510eccd8b253c763c62efe8039e7668b69471",
         "commits": [
           {
-            "commit": "8dd1e438f85d0c01d34bce075d706ab6cfc40a0a",
+            "commit": "1bc510eccd8b253c763c62efe8039e7668b69471",
             "parents": [
-              "bee1bc1a9f9c6321b5614fd18911d832d437e403"
+              "8dd1e438f85d0c01d34bce075d706ab6cfc40a0a"
             ],
-            "subject": "给新群聊添加可查看资料的入群提示"
+            "subject": "让消息悬停操作显示清晰文字"
           }
         ],
         "files": [
@@ -45,8 +45,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "8dd1e438f85d0c01d34bce075d706ab6cfc40a0a",
-            "completedAt": "2026-12-05T07:04:18.160Z",
+            "verifiedCommit": "1bc510eccd8b253c763c62efe8039e7668b69471",
+            "completedAt": "2026-12-05T07:29:25.374Z",
             "timeoutMs": 120000
           },
           {
@@ -58,69 +58,23 @@
               "test/messaging-workspace-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "新群加入提示、跨组织及组织内成员资料、键盘关闭与首次收到消息通过测试",
-            "verifiedCommit": "8dd1e438f85d0c01d34bce075d706ab6cfc40a0a",
-            "completedAt": "2026-12-05T07:04:18.160Z",
+            "summary": "消息悬停文字、布局、更多菜单键盘操作与原有消息功能通过 Chromium 聚焦检查",
+            "verifiedCommit": "1bc510eccd8b253c763c62efe8039e7668b69471",
+            "completedAt": "2026-12-05T07:29:25.374Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 验证群聊开始提示、点击成员名、资料浮卡和首条消息状态。"
+          "summary": "实测图片消息悬停显示回复、复制、转发和更多，并验证键盘操作及气泡上方对齐。"
         },
         "acceptanceCriteria": [
-          "空群消息区展示可点击的成员名称和加入群聊提示",
-          "点击成员姓名打开既有浮动资料卡",
-          "消息到达后显示正常对话流"
+          "常用消息操作同时显示图标和文字",
+          "操作条保持在消息所在列内",
+          "更多和右键继续打开消息菜单"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T07:04:18.160Z"
-      },
-      "merged": {
-        "mergeCommit": "882b26010da7e6ec10212b24420573214bc85928",
-        "verificationCommit": "882b26010da7e6ec10212b24420573214bc85928",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "882b26010da7e6ec10212b24420573214bc85928",
-            "completedAt": "2026-12-05T07:04:40.268Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "882b26010da7e6ec10212b24420573214bc85928",
-            "completedAt": "2026-12-05T07:04:40.268Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "882b26010da7e6ec10212b24420573214bc85928",
-            "completedAt": "2026-12-05T07:04:40.268Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T07:04:40.268Z"
+        "generatedAt": "2026-12-05T07:29:25.374Z"
       }
     }
   ],
