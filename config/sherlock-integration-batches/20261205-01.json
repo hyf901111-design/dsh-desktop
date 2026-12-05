@@ -9,23 +9,71 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通欢迎页与默认头像微调",
+        "featureName": "易沟通创建群组与群聊管理",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "90e2fbbbb91989c4db93a937e16d036d125fe19d",
-        "tipCommit": "a0c69aac3daa1ab796f22d899bbbefb2bcb0d58c",
+        "baseCommit": "a0c69aac3daa1ab796f22d899bbbefb2bcb0d58c",
+        "tipCommit": "a419f111bbe11094ac5ce39ebecf196809987aec",
         "commits": [
           {
-            "commit": "a0c69aac3daa1ab796f22d899bbbefb2bcb0d58c",
+            "commit": "a419f111bbe11094ac5ce39ebecf196809987aec",
             "parents": [
-              "90e2fbbbb91989c4db93a937e16d036d125fe19d"
+              "a0c69aac3daa1ab796f22d899bbbefb2bcb0d58c"
             ],
-            "subject": "精简易沟通欢迎页并提亮默认头像"
+            "subject": "完善易沟通建群入口与群组管理"
           }
         ],
         "files": [
           {
             "status": "M",
+            "path": "scripts/start-native-acceptance-services.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/test-messaging-worker.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/accounts/migrations/0013_yigoutong_room_management.sql"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/README.md"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/repository.js"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/worker.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/cloud.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/store.ts"
+          },
+          {
+            "status": "M",
             "path": "src/preload/messaging/components.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/contacts.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/conversation.tsx"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/messaging/groups.tsx"
           },
           {
             "status": "M",
@@ -34,6 +82,14 @@
           {
             "status": "M",
             "path": "src/preload/messaging/workspace.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/messaging.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-desktop.test.ts"
           },
           {
             "status": "M",
@@ -49,8 +105,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "a0c69aac3daa1ab796f22d899bbbefb2bcb0d58c",
-            "completedAt": "2026-12-05T06:26:56.151Z",
+            "verifiedCommit": "a419f111bbe11094ac5ce39ebecf196809987aec",
+            "completedAt": "2026-12-05T06:34:34.753Z",
             "timeoutMs": 120000
           },
           {
@@ -59,57 +115,15 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/messaging-workspace-browser.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "浏览器核验欢迎页按钮移除、加号菜单入口和提亮的头像底色",
-            "verifiedCommit": "a0c69aac3daa1ab796f22d899bbbefb2bcb0d58c",
-            "completedAt": "2026-12-05T06:26:56.151Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "uiVerification": {
-          "outcome": "passed",
-          "summary": "欢迎页保留 ASCII 融球和引导文字，左侧加号仍可发起会话，消息头像使用提亮后的默认配色。"
-        },
-        "acceptanceCriteria": [
-          "欢迎页无发起会话按钮",
-          "左侧加号菜单可发起会话",
-          "易沟通默认头像底色提亮"
-        ],
-        "risks": [],
-        "generatedAt": "2026-12-05T06:26:56.151Z"
-      },
-      "merged": {
-        "mergeCommit": "d788e8a6961107982e73913eee7bf6fc3b7a3a03",
-        "verificationCommit": "d788e8a6961107982e73913eee7bf6fc3b7a3a03",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "d788e8a6961107982e73913eee7bf6fc3b7a3a03",
-            "completedAt": "2026-12-05T06:27:20.582Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
               "test/messaging-workspace-browser.test.ts",
               "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
+              "test/messaging-native-preview.test.ts",
+              "test/messaging-ai-capabilities.test.ts"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "d788e8a6961107982e73913eee7bf6fc3b7a3a03",
-            "completedAt": "2026-12-05T06:27:20.582Z",
+            "summary": "23 项聚焦检查通过，覆盖建群、群资料、所有者与普通成员操作、只读历史、附件和 AI 对话",
+            "verifiedCommit": "a419f111bbe11094ac5ce39ebecf196809987aec",
+            "completedAt": "2026-12-05T06:34:34.753Z",
             "timeoutMs": 120000
           },
           {
@@ -118,13 +132,27 @@
               "scripts/test-messaging-worker.mjs"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "d788e8a6961107982e73913eee7bf6fc3b7a3a03",
-            "completedAt": "2026-12-05T06:27:20.582Z",
+            "summary": "Worker 验证旧群群主迁移、并发容量限制、退出后消息和附件撤销、跨组织私聊原有权限",
+            "verifiedCommit": "a419f111bbe11094ac5ce39ebecf196809987aec",
+            "completedAt": "2026-12-05T06:34:34.753Z",
             "timeoutMs": 120000
           }
         ],
-        "recordedAt": "2026-12-05T06:27:20.582Z"
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 实测加号直接创建群组、群主改名和成员管理、历史会话只读、文件、@、回复。"
+        },
+        "acceptanceCriteria": [
+          "加号菜单只提供创建群组与添加联系人",
+          "组织内建群和群成员资料可用",
+          "群主可改名、邀请及移除成员",
+          "成员可以退群并保留本机历史",
+          "群聊天工具和附件预览继续复用现有界面"
+        ],
+        "risks": [
+          "生产启用管理接口前须执行 D1 迁移 0013 并发布易沟通 Worker"
+        ],
+        "generatedAt": "2026-12-05T06:34:34.753Z"
       }
     }
   ],
