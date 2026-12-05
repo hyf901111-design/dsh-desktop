@@ -15,27 +15,28 @@ function MemberSearch({ query, label, change, autoFocus }: {
   </label>
 }
 
-function MemberPicker({ contacts, selected, limit, change, autoFocus }: {
-  contacts: MessagingPerson[]; selected: string[]; limit: number; change: (ids: string[]) => void; autoFocus?: boolean
+function MemberPicker({ contacts, externalIds, selected, limit, change, autoFocus }: {
+  contacts: MessagingPerson[]; externalIds: ReadonlySet<string>; selected: string[]; limit: number; change: (ids: string[]) => void; autoFocus?: boolean
 }) {
   const [query, setQuery] = useState('')
   const visible = contacts.filter(contact => matches(contact.name, query))
   return <>
-    <MemberSearch query={query} change={setQuery} label="搜索组织成员" autoFocus={autoFocus} />
+    <MemberSearch query={query} change={setQuery} label="搜索联系人" autoFocus={autoFocus} />
     <div className="im-dialog-list" aria-label="可选群成员">
       {visible.map(contact => {
         const checked = selected.includes(contact.id)
         return <PersonRow key={contact.id} person={contact} selected={checked}
+          detail={externalIds.has(contact.id) ? '跨组织' : undefined}
           disabled={!checked && selected.length >= limit}
           onClick={() => change(checked ? selected.filter(id => id !== contact.id) : [...selected, contact.id])} />
       })}
-      {!visible.length && <p className="im-dialog-text">{query.trim() ? '没有匹配的组织成员' : '暂无可添加的组织成员'}</p>}
+      {!visible.length && <p className="im-dialog-text">{query.trim() ? '没有匹配的联系人' : '暂无可选联系人'}</p>}
     </div>
   </>
 }
 
-export function CreateGroupDialog({ contacts, create, dismiss, errorText }: {
-  contacts: MessagingPerson[]; create: (name: string, members: string[]) => Promise<void>;
+export function CreateGroupDialog({ contacts, externalIds, create, dismiss, errorText }: {
+  contacts: MessagingPerson[]; externalIds: ReadonlySet<string>; create: (name: string, members: string[]) => Promise<void>;
   dismiss: () => void; errorText: (error: unknown) => string
 }) {
   const [name, setName] = useState('')
@@ -57,8 +58,8 @@ export function CreateGroupDialog({ contacts, create, dismiss, errorText }: {
     <form className="im-group-form" aria-busy={busy} onSubmit={event => void submit(event)}>
       <label className="im-search"><input autoFocus aria-label="群组名称" placeholder="群组名称" maxLength={120} value={name}
         onChange={event => setName(event.target.value)} /></label>
-      {contacts.length > 0 ? <MemberPicker contacts={contacts} selected={eligible} limit={limit} change={setSelected} />
-        : <p className="im-dialog-text">需要至少一位同组织成员才能创建群组。</p>}
+      {contacts.length > 0 ? <MemberPicker contacts={contacts} externalIds={externalIds} selected={eligible} limit={limit} change={setSelected} />
+        : <p className="im-dialog-text">在通讯录添加联系人后即可创建群组。</p>}
       {error && <p className="im-group-error" role="alert">{error}</p>}
       <footer>
         <span>已选 {eligible.length} 人 · 最多 {limit} 人</span>
@@ -72,8 +73,9 @@ export function CreateGroupDialog({ contacts, create, dismiss, errorText }: {
 type GroupView = { type: 'details' | 'rename' | 'invite' | 'leave' } | { type: 'remove'; target: MessagingPerson }
 const groupDialogTitles = { details: '群资料', rename: '修改群名', invite: '邀请成员', leave: '退出群组', remove: '移除成员' }
 
-export function GroupDetailsDialog({ room, self, contacts, online, manage, errorText, dismiss }: {
-  room: MessagingRoom; self: MessagingPerson; contacts: MessagingPerson[]; online: boolean;
+export function GroupDetailsDialog({ room, self, people, contacts, externalIds, online, manage, errorText, dismiss }: {
+  room: MessagingRoom; self: MessagingPerson; people: MessagingPerson[]; contacts: MessagingPerson[];
+  externalIds: ReadonlySet<string>; online: boolean;
   manage: (change: MessagingGroupChange) => Promise<void>; errorText: (error: unknown) => string; dismiss: () => void
 }) {
   const [view, setView] = useState<GroupView>({ type: 'details' })
@@ -85,7 +87,7 @@ export function GroupDetailsDialog({ room, self, contacts, online, manage, error
   const owner = room.ownerId === self.id
   const editable = online && !!room.ownerId
   const memberIds = new Set(room.memberIds)
-  const members = [self, ...contacts].filter(person => memberIds.has(person.id) && matches(person.name, query))
+  const members = [self, ...people].filter(person => matches(person.name, query))
   const invitees = contacts.filter(person => !memberIds.has(person.id))
   const capacity = MESSAGING_GROUP_MEMBER_LIMIT - room.memberIds.length
   const eligible = selected.filter(id => invitees.some(person => person.id === id)).slice(0, capacity)
@@ -123,6 +125,7 @@ export function GroupDetailsDialog({ room, self, contacts, online, manage, error
           <Avatar name={person.name} self={person.id === self.id} />
           <span className="im-member-name">{person.name}</span>
           {person.id === self.id && <small>我</small>}
+          {externalIds.has(person.id) && <small>跨组织</small>}
           {person.id === room.ownerId && <small>群主</small>}
           {editable && owner && person.id !== self.id &&
             <IconButton icon="close" label={`移除 ${person.name}`} onClick={() => show({ type: 'remove', target: person })} />}
@@ -146,7 +149,7 @@ export function GroupDetailsDialog({ room, self, contacts, online, manage, error
     }}>
       {view.type === 'rename' && <label className="im-search"><input autoFocus aria-label="群组名称" maxLength={120} value={name}
         onChange={event => setName(event.target.value)} /></label>}
-      {view.type === 'invite' && <MemberPicker contacts={invitees} selected={eligible} limit={capacity} change={setSelected} autoFocus />}
+      {view.type === 'invite' && <MemberPicker contacts={invitees} externalIds={externalIds} selected={eligible} limit={capacity} change={setSelected} autoFocus />}
       {view.type === 'remove' && <p className="im-dialog-text">将「{view.target.name}」移出群组后，对方将停止接收这个群组的新消息。</p>}
       {view.type === 'leave' && <p className="im-dialog-text">
         退出「{room.name}」后，已保存的消息仍可在本机查看。{owner && room.memberIds.length > 1 && '群主将移交给其他群成员。'}

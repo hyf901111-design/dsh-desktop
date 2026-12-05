@@ -92,6 +92,7 @@ try {
     SELECT ?, membership_id FROM yigoutong_organization_members WHERE user_id IN ('carla', 'dave', 'disabled')
   `).bind(legacyRoomId).run()
   await applyMigration('0013_yigoutong_room_management.sql')
+  await applyMigration('0014_yigoutong_cross_org_rooms.sql')
   const legacyOwner = await db.prepare(`
     SELECT member.user_id FROM yigoutong_rooms room
     JOIN yigoutong_organization_members member ON member.membership_id = room.owner_membership_id
@@ -173,13 +174,51 @@ try {
   assert.deepEqual((await getDirectory('neighbor')).externalContacts, [])
   await error(send('neighbor', { id: randomUUID(), text: '同组织联系人不可传递授权', recipientId: 'alice' }),
     403, 'MESSAGE_TARGET_UNAVAILABLE')
-  await error(post('/rooms', 'alice', { name: '跨组织群组', memberIds: ['bob', 'outsider'] }), 403, 'ROOM_MEMBERS_UNAVAILABLE')
-  await error(manage('alice', room.id, 'invite', { memberIds: ['dave', 'outsider'] }), 403, 'ROOM_MEMBERS_UNAVAILABLE')
+  await error(post('/rooms', 'outsider', { name: '尚未添加对方', memberIds: ['alice'] }), 403, 'ROOM_MEMBERS_UNAVAILABLE')
+  await error(post('/rooms', 'alice', { name: '无联系人关系', memberIds: ['neighbor'] }), 403, 'ROOM_MEMBERS_UNAVAILABLE')
+  await error(manage('alice', room.id, 'invite', { memberIds: ['dave', 'neighbor'] }), 403, 'ROOM_MEMBERS_UNAVAILABLE')
   await error(manage('outsider', room.id, 'rename', { name: '跨组织群改名' }), 404, 'ROOM_NOT_FOUND')
   assert.deepEqual((await getDirectory('alice')).rooms, [room])
   await error(send('outsider', { id: randomUUID(), text: '跨组织群组投递', roomId: room.id }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
   await error(send('alice', { id: randomUUID(), text: '群内提到跨组织联系人', roomId: room.id, mentions: ['outsider'] }),
     403, 'MESSAGE_TARGET_UNAVAILABLE')
+
+  const crossInput = { id: randomUUID(), name: '跨组织项目群', memberIds: ['bob', 'outsider'] }
+  const cross = (await expectJson(await post('/rooms', 'alice', crossInput), 201)).room
+  assert.deepEqual(cross.externalMembers, [{ id: 'outsider', name: 'outsider' }])
+  assert.deepEqual(await expectJson(await post('/rooms', 'alice', crossInput)), { room: cross })
+  assert.deepEqual((await getDirectory('outsider')).rooms, [{
+    id: cross.id, name: cross.name, ownerId: 'alice', memberIds: ['alice', 'bob', 'outsider'],
+    externalMembers: [{ id: 'alice', name: 'alice' }, { id: 'bob', name: 'bob' }]
+  }])
+  assert.deepEqual((await getDirectory('neighbor')).rooms, [])
+  await error(send('bob', { id: randomUUID(), text: '同群不自动获得私聊资格', recipientId: 'outsider' }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  const mixedFile = await put(randomUUID(), '组内文件.txt', '群组内容')
+  const mixedMessage = (await expectJson(await send('alice', {
+    id: randomUUID(), text: '@outsider 群消息', roomId: cross.id, mentions: ['outsider'], attachments: [mixedFile]
+  }))).message
+  assert.deepEqual(await inbox('outsider'), [mixedMessage])
+  const mixedDownload = await request('/attachments/' + mixedFile.id, 'outsider')
+  assert.equal(mixedDownload.status, 200)
+  assert.equal(await mixedDownload.text(), '群组内容')
+  await error(request('/attachments/' + mixedFile.id, 'neighbor'), 404, 'ATTACHMENT_NOT_FOUND')
+  await ack('outsider', mixedMessage.id)
+  await ack('bob', mixedMessage.id)
+  const mixedReply = (await expectJson(await send('outsider', {
+    id: randomUUID(), text: '@alice 群内回复', roomId: cross.id, mentions: ['alice'], replyTo: mixedMessage.id
+  }))).message
+  assert.deepEqual(await inbox('alice'), [mixedReply])
+  await ack('alice', mixedReply.id)
+  await ack('bob', mixedReply.id)
+  await expectJson(await manage('alice', cross.id, 'remove', { memberId: 'outsider' }))
+  assert.deepEqual((await getDirectory('outsider')).rooms, [])
+  const invitedCross = (await expectJson(await manage('alice', cross.id, 'invite', { memberIds: ['outsider'] }))).room
+  assert.deepEqual(invitedCross, cross)
+  await expectJson(await manage('alice', cross.id, 'leave'))
+  await expectJson(await manage('bob', cross.id, 'leave'))
+  assert.equal((await getDirectory('outsider')).rooms[0].ownerId, 'outsider')
+  await expectJson(await manage('outsider', cross.id, 'rename', { name: '移交后的群名' }))
+  await expectJson(await manage('outsider', cross.id, 'leave'))
 
   const externalFile = await put(randomUUID(), '跨组织资料.txt', '仅 Alice 与 Outsider')
   await error(request('/attachments/' + externalFile.id, 'outsider'), 404, 'ATTACHMENT_NOT_FOUND')

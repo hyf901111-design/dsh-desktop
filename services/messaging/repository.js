@@ -51,13 +51,22 @@ export async function addContact(db, actor, publicId, contactId) {
   return result.results[0] ?? null
 }
 
+const addedExternalContact = (from, to) => `EXISTS (
+  SELECT 1 FROM yigoutong_external_contacts contact
+  WHERE contact.owner_membership_id = ${from}.membership_id AND contact.contact_membership_id = ${to}.membership_id
+)`
+
+const canAddRoomMember = (actor, member) =>
+  `(${actor}.organization_id = ${member}.organization_id OR ${addedExternalContact(actor, member)})`
+
 const roomRows = `
-  SELECT r.id, r.name, u.id AS memberId, owner.user_id AS ownerId FROM (${memberScope}) actor
+  SELECT r.id, r.name, u.id AS memberId, owner.user_id AS ownerId,
+    CASE WHEN m.organization_id <> actor.organization_id THEN u.username END AS externalMemberName
+  FROM (${memberScope}) actor
   JOIN yigoutong_room_members own ON own.membership_id = actor.membership_id
-  JOIN yigoutong_rooms r ON r.id = own.room_id AND r.organization_id = actor.organization_id
+  JOIN yigoutong_rooms r ON r.id = own.room_id
   JOIN yigoutong_room_members room_member ON room_member.room_id = r.id
   JOIN yigoutong_organization_members m ON m.membership_id = room_member.membership_id
-    AND m.organization_id = actor.organization_id
   JOIN users u ON u.id = m.user_id AND u.disabled = 0
   LEFT JOIN yigoutong_room_owners owners ON owners.room_id = r.id
   LEFT JOIN yigoutong_organization_members owner ON owner.membership_id = owners.membership_id
@@ -65,9 +74,11 @@ const roomRows = `
 
 function collectRooms(rows) {
   const roomById = new Map()
-  for (const { id, name, memberId, ownerId } of rows) {
+  for (const { id, name, memberId, ownerId, externalMemberName } of rows) {
     if (!roomById.has(id)) roomById.set(id, { id, name, memberIds: [], ...(ownerId ? { ownerId } : {}) })
-    roomById.get(id).memberIds.push(memberId)
+    const room = roomById.get(id)
+    room.memberIds.push(memberId)
+    if (externalMemberName) (room.externalMembers ??= []).push({ id: memberId, name: externalMemberName })
   }
   return Array.from(roomById.values())
 }
@@ -122,42 +133,31 @@ export async function createRoom(db, actor, room, now) {
         SELECT 1 FROM json_each(?6) expected
         WHERE NOT EXISTS (
           SELECT 1 FROM yigoutong_organization_members m JOIN users u ON u.id = m.user_id AND u.disabled = 0
-          WHERE m.user_id = expected.value AND m.organization_id = actor.organization_id
+          WHERE m.user_id = expected.value AND ${canAddRoomMember('actor', 'm')}
         )
       )
     `).bind(room.id, room.name, now, receipt, actor.membership_id, expectedMembers),
     db.prepare(`
       INSERT INTO yigoutong_room_members (room_id, membership_id)
       SELECT r.id, m.membership_id FROM yigoutong_rooms r
-      JOIN yigoutong_organization_members m ON m.organization_id = r.organization_id
-      JOIN json_each(?) expected ON m.user_id = expected.value
+      JOIN json_each(?) expected
+      JOIN yigoutong_organization_members m ON m.user_id = expected.value
       WHERE r.id = ? AND r.creation_id = ?
     `).bind(expectedMembers, room.id, receipt),
-    db.prepare(`
-      SELECT r.name, m.user_id, owner.user_id AS ownerId FROM yigoutong_rooms r
-      JOIN yigoutong_room_members own ON own.room_id = r.id AND own.membership_id = ?
-      JOIN yigoutong_organization_members actor ON actor.membership_id = own.membership_id AND actor.organization_id = r.organization_id
-      JOIN users u ON u.id = actor.user_id AND u.disabled = 0
-      JOIN yigoutong_room_members rm ON rm.room_id = r.id
-      JOIN yigoutong_organization_members m ON m.membership_id = rm.membership_id
-      LEFT JOIN yigoutong_room_owners owners ON owners.room_id = r.id
-      LEFT JOIN yigoutong_organization_members owner ON owner.membership_id = owners.membership_id
-      WHERE r.id = ? ORDER BY m.user_id
-    `).bind(actor.membership_id, room.id)
+    db.prepare(`${roomRows} WHERE r.id = ?2 ORDER BY u.id`).bind(actor.user_id, room.id)
   ])
-  if (created.meta.changes) return { result: 'created', ownerId: actor.user_id }
-  if (!existing.results.length) return { result: 'unavailable' }
-  const sameName = existing.results[0].name === room.name
-  const sameMembers = JSON.stringify(existing.results.map(row => row.user_id)) === expectedMembers
-  return sameName && sameMembers ? { result: 'exists', ownerId: existing.results[0].ownerId } : { result: 'conflict' }
+  const saved = collectRooms(existing.results)[0]
+  if (!saved) return { result: 'unavailable' }
+  if (created.meta.changes) return { result: 'created', room: saved }
+  const matches = saved.name === room.name && JSON.stringify(saved.memberIds) === expectedMembers
+  return matches ? { result: 'exists', room: saved } : { result: 'conflict' }
 }
 
 const manageableRoom = `
-  SELECT r.id, r.organization_id, owners.membership_id IS ?2 AS is_owner
+  SELECT r.id, actor.organization_id, actor.membership_id, owners.membership_id IS ?2 AS is_owner
   FROM yigoutong_rooms r
   JOIN yigoutong_room_members seat ON seat.room_id = r.id AND seat.membership_id = ?2
   JOIN yigoutong_organization_members actor ON actor.membership_id = seat.membership_id
-    AND actor.organization_id = r.organization_id
   JOIN users u ON u.id = actor.user_id AND u.disabled = 0
   LEFT JOIN yigoutong_room_owners owners ON owners.room_id = r.id
   WHERE r.id = ?1
@@ -170,7 +170,7 @@ const roomInvite = `
     SELECT member.membership_id FROM room
     CROSS JOIN json_each(?3) expected
     JOIN yigoutong_organization_members member ON member.user_id = expected.value
-      AND member.organization_id = room.organization_id
+      AND ${canAddRoomMember('room', 'member')}
     JOIN users u ON u.id = member.user_id AND u.disabled = 0
   ), eligibility AS (
     SELECT room.id, CASE
@@ -231,15 +231,7 @@ export async function manageRoom(db, actor, change, maxMembers) {
   return { result, room: result === 'accepted' ? collectRooms(updated.results)[0] : null }
 }
 
-const hasExternalContact = (from, to) => `(
-  EXISTS (
-    SELECT 1 FROM yigoutong_external_contacts contact
-    WHERE contact.owner_membership_id = ${from}.membership_id AND contact.contact_membership_id = ${to}.membership_id
-  ) OR EXISTS (
-    SELECT 1 FROM yigoutong_external_contacts contact
-    WHERE contact.owner_membership_id = ${to}.membership_id AND contact.contact_membership_id = ${from}.membership_id
-  )
-)`
+const hasExternalContact = (from, to) => `(${addedExternalContact(from, to)} OR ${addedExternalContact(to, from)})`
 
 const canReadRoomMail = member => `(
   json_type(mail.payload, '$.roomId') IS NULL OR EXISTS (
@@ -249,10 +241,10 @@ const canReadRoomMail = member => `(
 )`
 
 const canReceiveMail = (from, to) => `(
-  (${from}.organization_id = ${to}.organization_id AND ${canReadRoomMail(to)}) OR (
+  (json_type(mail.payload, '$.roomId') IS NOT NULL AND ${canReadRoomMail(to)}) OR (
     json_extract(mail.payload, '$.recipientId') = ${to}.user_id
     AND json_type(mail.payload, '$.roomId') IS NULL
-    AND ${hasExternalContact(from, to)}
+    AND (${from}.organization_id = ${to}.organization_id OR ${hasExternalContact(from, to)})
   )
 )`
 
@@ -271,11 +263,10 @@ const audience = `
     WHERE ?3 IS NULL AND (m.organization_id = actor.organization_id OR ${hasExternalContact('actor', 'm')})
     UNION ALL
     SELECT m.user_id, m.membership_id FROM actor
-    JOIN yigoutong_rooms r ON r.id = ?3 AND r.organization_id = actor.organization_id
+    JOIN yigoutong_rooms r ON r.id = ?3
     JOIN yigoutong_room_members own ON own.room_id = r.id AND own.membership_id = actor.membership_id
     JOIN yigoutong_room_members rm ON rm.room_id = r.id AND rm.membership_id <> actor.membership_id
     JOIN yigoutong_organization_members m ON m.membership_id = rm.membership_id
-      AND m.organization_id = actor.organization_id
     JOIN users u ON u.id = m.user_id AND u.disabled = 0
     WHERE ?2 IS NULL
   )

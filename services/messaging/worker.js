@@ -108,12 +108,12 @@ async function postRoom(request, db, user, actor) {
   const { id = crypto.randomUUID(), name, memberIds } = await readJson(request)
   requireRequest(isId(id) && isRoomName(name))
   const members = readIds(memberIds, isAccountId, MAX_ROOM_MEMBERS)
-  const room = { id, name: name.trim(), memberIds: [...new Set([user.id, ...members])].sort() }
-  requireRequest(room.memberIds.length >= 2 && room.memberIds.length <= MAX_ROOM_MEMBERS)
-  const { result, ownerId } = await createRoom(db, actor, room, Date.now())
+  const roster = [...new Set([user.id, ...members])].sort()
+  requireRequest(roster.length >= 2 && roster.length <= MAX_ROOM_MEMBERS)
+  const { result, room } = await createRoom(db, actor, { id, name: name.trim(), memberIds: roster }, Date.now())
   if (result === 'unavailable') return authError('ROOM_MEMBERS_UNAVAILABLE', 403)
   if (result === 'conflict') return authError('ROOM_ID_CONFLICT', 409)
-  return json({ room: { ...room, ownerId } }, result === 'created' ? 201 : 200)
+  return json({ room }, result === 'created' ? 201 : 200)
 }
 
 async function postRoomManagement(request, db, actor) {
