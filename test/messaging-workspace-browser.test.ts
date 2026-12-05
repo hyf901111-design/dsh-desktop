@@ -104,7 +104,8 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
             conversations.push(result);return result
           }
           case 'create-group': {
-            const room = {id:'qa-room',name:input.title,ownerId:'self',memberIds:['self',...input.userIds]}
+            const room = {id:'qa-room',name:input.title,ownerId:'self',memberIds:['self',...input.userIds],
+              externalMembers:externalContacts.filter(person=>input.userIds.includes(person.id))}
             const result = {id:'group:'+room.id,kind:'group',title:room.name,memberIds:room.memberIds,updatedAt:now,unread:0}
             rooms.push(room); conversations.push(result)
             messages.push({...messages[1],id:'qa-room-message',roomId:room.id,conversationId:result.id,
@@ -604,15 +605,16 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const createSubmit = createGroup.getByRole('button', { name: '创建群组', exact: true })
     expect(await createSubmit.isEnabled()).toBe(false)
     await createGroup.getByRole('textbox', { name: '群组名称' }).fill('设计验收群')
-    expect(await createGroup.getByRole('button', { name: /周宁/ }).count()).toBe(0)
+    await createGroup.getByRole('button', { name: '周宁 跨组织' }).click()
     await createGroup.getByRole('button', { name: '林知夏', exact: true }).click()
     await createSubmit.click()
     await heading.getByText('设计验收群', { exact: true }).waitFor()
     expect(await page.evaluate(() => (window as any).calls.find((call: any) => call.action === 'create-group')))
-      .toMatchObject({ title: '设计验收群', userIds: ['lin'] })
+      .toMatchObject({ title: '设计验收群', userIds: ['zhou','lin'] })
     await members.click()
     const details = page.getByRole('dialog', { name: '群资料', exact: true })
     await details.getByText('群主', { exact: true }).waitFor()
+    await details.getByText('周宁', { exact: true }).waitFor()
     const memberSearch = details.getByRole('textbox', { name: '搜索群成员' })
     await memberSearch.fill('林')
     expect(await details.getByText('群主', { exact: true }).count()).toBe(0)
@@ -627,11 +629,11 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(await invite.getByRole('button', { name: '林知夏', exact: true }).count()).toBe(0)
     await invite.getByRole('button', { name: '陈予安', exact: true }).click()
     await invite.getByRole('button', { name: '确认邀请' }).click()
-    await details.getByText('3 位成员', { exact: true }).waitFor()
+    await details.getByText('4 位成员', { exact: true }).waitFor()
     if (evidence) await details.screenshot({ path: join(evidence, 'group-details.png') })
     await details.getByRole('button', { name: '移除 林知夏' }).click()
     await page.getByRole('dialog', { name: '移除成员' }).getByRole('button', { name: '确认移除' }).click()
-    await details.getByText('2 位成员', { exact: true }).waitFor()
+    await details.getByText('3 位成员', { exact: true }).waitFor()
     expect(await details.getByText('林知夏', { exact: true }).count()).toBe(0)
     await details.getByRole('button', { name: '退出群组', exact: true }).click()
     await page.getByRole('dialog', { name: '退出群组' }).getByRole('button', { name: '确认退出' }).click()

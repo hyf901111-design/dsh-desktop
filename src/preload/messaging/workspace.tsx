@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
-import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, messagingConversationId, messagingDirectContacts,
+import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, messagingConversationId, messagingDirectContacts, messagingGroupContacts,
   type MessagingAction, type MessagingAttachment, type MessagingConversation, type MessagingDraft,
   type MessagingGroupChange, type MessagingMessage, type MessagingRequest, type MessagingResult, type MessagingSnapshot, type MessagingThread } from '../../shared/messaging'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
@@ -468,19 +468,22 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   const addedIds = new Set([...snapshot.addedContactIds, ...externalContacts.filter(person => person.added).map(person => person.id)])
   const addedContacts = directContacts.filter(person => addedIds.has(person.id) && matchesSearch(person))
   const organizationContacts = contacts.filter(person => !addedIds.has(person.id) && matchesSearch(person))
-  const allPeople = directory ? [directory.self, ...directContacts] : []
+  const groupContacts = messagingGroupContacts(directory)
   const current = snapshot.conversations.find(item => item.id === selection)
   const conversationTitle = current?.title ?? '易沟通'
   const groupRoom = current?.kind === 'group'
     ? directory?.rooms.find(room => messagingConversationId('group', room.id) === current.id) : undefined
-  const people = groupRoom ? contacts.filter(person => groupRoom.memberIds.includes(person.id)) : []
+  const people = groupRoom ? [
+    ...contacts.filter(person => groupRoom.memberIds.includes(person.id)),
+    ...(groupRoom.externalMembers ?? [])
+  ] : []
+  const allPeople = directory ? [directory.self, ...(groupRoom ? people : directContacts)] : []
+  const groupExternalIds = new Set([...externalIds, ...(groupRoom?.externalMembers ?? []).map(person => person.id)])
   const chosenMessage = thread.messages.find(message => message.id === menu?.id)
   const recent = snapshot.conversations
   const signedIn = snapshot.status !== 'signed-out'
   const permitted = signedIn && snapshot.status !== 'organization-required'
   const showWelcome = !current && permitted && snapshot.status !== 'connecting'
-  const peerInOrganization = current?.kind === 'group' ||
-    contacts.some(person => messagingConversationId('direct', person.id) === current?.id)
   const canCompose = permitted && (current?.kind === 'group' ? !!groupRoom :
     snapshot.status !== 'online' || directContacts.some(person => messagingConversationId('direct', person.id) === current?.id))
 
@@ -600,7 +603,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
           aria-labelledby={current ? `${tabsId}-${mode}` : undefined}>
           {current && signedIn ? mode === 'dialogue' ? <>
             <Messages key={current.id} messages={thread.messages} accountId={snapshot.accountId ?? directory?.self.id}
-              conversationId={current.id} group={current.kind === 'group'} people={allPeople} organization={directory?.organization?.name} peerInOrganization={peerInOrganization}
+              conversationId={current.id} group={current.kind === 'group'} people={allPeople} organization={directory?.organization?.name} organizationContacts={contacts}
               accountProfile={accountProfile} active={active} canSend={canCompose}
               canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} selectedMenu={menu?.id} load={load}
               preview={preview} menu={showMenu} perform={perform} earlier={() => void earlier()} />
@@ -653,7 +656,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
         return draftWork(conversationId => bridge.request({ action: 'replace-draft-attachment', conversationId,
           attachmentId: dialog.file.id, name, bytes }), '标注图片暂时无法保存')
       }} />}
-    {dialog?.type === 'create-group' && <CreateGroupDialog contacts={contacts} create={createGroup}
+    {dialog?.type === 'create-group' && <CreateGroupDialog contacts={groupContacts} externalIds={externalIds} create={createGroup}
       dismiss={() => setDialog(undefined)} errorText={error => errorMessage(error, '群组创建失败，请重试。')} />}
     {dialog?.type === 'add-contact' && <AddContactDialog
       request={(publicId, contactId) => contactId
@@ -669,7 +672,8 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
         void refresh()
       }} />}
     {dialog?.type === 'group-details' && directory && groupRoom && current?.id === dialog.conversationId &&
-      <GroupDetailsDialog key={dialog.conversationId} room={groupRoom} self={directory.self} contacts={contacts}
+      <GroupDetailsDialog key={dialog.conversationId} room={groupRoom} self={directory.self} people={people}
+        contacts={groupContacts} externalIds={groupExternalIds}
         online={snapshot.status === 'online'} manage={change => manageGroup(dialog.conversationId, change)}
         errorText={error => errorMessage(error, '暂时无法更新群组，请重试。')} dismiss={() => setDialog(undefined)} />}
     {dialog?.type === 'forward' && <ForwardDialog conversations={recent.filter(item => !item.readOnly)}

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import {
-  isMessagingPublicId, messagingConversationId, messagingDirectContacts, MESSAGING_ATTACHMENT_COUNT,
+  isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
   MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingGroupChange,
   type MessagingMessage, type MessagingRequest, type MessagingRoom,
@@ -72,7 +72,7 @@ function groupChange(value: unknown): MessagingGroupChange {
     }
     case 'invite': {
       const memberIds = ids(change.memberIds, MESSAGING_GROUP_MEMBER_LIMIT - 1)
-      if (!memberIds.length) throw Error('请选择要添加的组织成员。')
+      if (!memberIds.length) throw Error('请选择要邀请的联系人。')
       return { operation: 'invite', memberIds }
     }
     case 'remove':
@@ -379,7 +379,7 @@ export class MessagingService {
         throw new MessagingCloudError(403, 'ROOM_MANAGEMENT_FORBIDDEN')
       if (change.operation === 'remove' && change.memberId === session.accountId)
         throw Error('如需离开群聊，请使用退出群聊。')
-      if (change.operation === 'invite' && change.memberIds.some(id => !directory.contacts.some(person => person.id === id)))
+      if (change.operation === 'invite' && change.memberIds.some(id => !messagingGroupContacts(directory).some(person => person.id === id)))
         throw new MessagingCloudError(403, 'ROOM_MEMBERS_UNAVAILABLE')
       let updated: MessagingRoom | null
       try {
@@ -610,8 +610,8 @@ export class MessagingService {
         const title = requireText(request.title, 120, '群聊名称').trim()
         const members = ids(request.userIds, MESSAGING_GROUP_MEMBER_LIMIT - 1).filter(id => id !== session.accountId)
         if (!directory?.organization || !title || !members.length ||
-          members.some(id => !directory.contacts.some(contact => contact.id === id)))
-          throw Error('请输入群聊名称并选择组织内成员。')
+          members.some(id => !messagingGroupContacts(directory).some(contact => contact.id === id)))
+          throw Error('请输入群聊名称并选择联系人。')
         const room = await this.options.cloud.createRoom(randomUUID(), title, members, session.abort.signal)
         this.current(session)
         const latest = store.directory()

@@ -117,22 +117,29 @@ describe('desktop messaging', () => {
     expect(await service.request({ action: 'refresh' })).toMatchObject({ accountId: 'account-d', addedContactIds: [] })
   })
 
-  it('uses a confirmed external contact for private communication and removes access after refresh', async () => {
+  it('uses an added external contact for private communication and group creation', async () => {
     const identity = account()
     const contact = { id: 'external', name: '周宁' }
     const ids = { publicId: '0123456789', contactId: contact.id }
     let added = false
     let allowed = true
     let deliveries = 0
+    const passive = { id: 'passive-external', name: '对方添加的联系人', added: false }
     const service = setup(makeRoot(), identity, async (route, init) => {
       if (route === '/directory') return Response.json({
-        ...directory(identity.accountId), externalContacts: allowed && added ? [{ ...contact, added: true }] : []
+        ...directory(identity.accountId), externalContacts: allowed && added ? [passive, { ...contact, added: true }] : [passive]
       })
       if (route === '/inbox') return Response.json({ messages: [] })
       if (route === '/contacts/lookup' || route === '/contacts/add') {
         expect(jsonRequest(init)).toEqual(route === '/contacts/add' ? ids : { publicId: ids.publicId })
         if (route === '/contacts/add') added = true
         return Response.json({ contact, organizationId: 'org', external: true, added })
+      }
+      if (route === '/rooms') {
+        const { id, name, memberIds } = jsonRequest(init)
+        expect(memberIds).toEqual([contact.id])
+        return Response.json({ room: { id, name, ownerId: identity.accountId,
+          memberIds: [identity.accountId, contact.id], externalMembers: [contact] } })
       }
       if (route === '/messages') {
         deliveries++
@@ -145,12 +152,14 @@ describe('desktop messaging', () => {
     await service.request({ action: 'refresh' })
     await expect(service.request({ action: 'lookup-contact', publicId: ids.publicId })).resolves.toEqual({ contact, external: true, added: false })
     await expect(open()).rejects.toThrow()
+    await expect(service.request({ action: 'create-group', title: '群聊', userIds: [passive.id] })).rejects.toThrow('选择联系人')
     await expect(service.request({ action: 'add-contact', ...ids })).resolves.toEqual({ contact, external: true, added: true })
     await expect(service.request({ action: 'directory', query: '周' })).resolves.toMatchObject({
       contacts: [], externalContacts: [{ ...contact, added: true }]
     })
     await expect(open()).resolves.toMatchObject({ id: 'direct:external', title: contact.name })
-    await expect(service.request({ action: 'create-group', title: '群聊', userIds: [contact.id] })).rejects.toThrow('组织内成员')
+    await expect(service.request({ action: 'create-group', title: '群聊', userIds: [contact.id] }))
+      .resolves.toMatchObject({ kind: 'group', title: '群聊', memberIds: [identity.accountId, contact.id] })
     await service.request({ action: 'send', conversationId: 'direct:external', text: '跨组织沟通' })
     await service.request({ action: 'refresh' })
     expect(deliveries).toBe(1)
@@ -363,7 +372,7 @@ describe('desktop messaging', () => {
       contacts: [{ id: 'contact-c', name: '同事丙' }]
     })
     await expect(service.request({ action: 'create-direct', userId: 'unknown' })).rejects.toThrow('添加联系人')
-    await expect(service.request({ action: 'create-group', title: '工作小组', userIds: ['unknown'] })).rejects.toThrow('组织内成员')
+    await expect(service.request({ action: 'create-group', title: '工作小组', userIds: ['unknown'] })).rejects.toThrow('选择联系人')
     const group = await service.request({ action: 'create-group', title: ' 工作小组 ', userIds: ['contact-b', 'contact-c', 'contact-b'] }) as MessagingConversation
     expect(group).toMatchObject({ kind: 'group', title: '工作小组', memberIds: [identity.accountId, 'contact-b', 'contact-c'] })
     expect(await service.request({ action: 'directory', query: '小组' })).toMatchObject({ rooms: [room], contacts: [] })
@@ -449,10 +458,11 @@ describe('desktop messaging', () => {
     await service.request({ action: 'refresh' })
     expect(await manage({ operation: 'rename', name: '  已改名称  ' })).toMatchObject({ name: '已改名称' })
     expect(await service.request({ action: 'snapshot' })).toMatchObject({ conversations: [{ title: '已改名称', ownerId: identity.accountId }] })
-    await expect(manage({ operation: 'invite', memberIds: ['external'] })).rejects.toThrow('群聊成员已不可用')
-    expect(await manage({ operation: 'invite', memberIds: ['contact-c', 'contact-c'] })).toMatchObject({ memberIds: [identity.accountId, 'contact-b', 'contact-c'] })
+    await expect(manage({ operation: 'invite', memberIds: ['unlisted'] })).rejects.toThrow('群聊成员已不可用')
+    expect(await manage({ operation: 'invite', memberIds: ['contact-c', 'external', 'contact-c'] }))
+      .toMatchObject({ memberIds: [identity.accountId, 'contact-b', 'contact-c', 'external'] })
     await expect(manage({ operation: 'remove', memberId: identity.accountId })).rejects.toThrow('退出群聊')
-    expect(await manage({ operation: 'remove', memberId: 'contact-b' })).toMatchObject({ memberIds: [identity.accountId, 'contact-c'] })
+    expect(await manage({ operation: 'remove', memberId: 'contact-b' })).toMatchObject({ memberIds: [identity.accountId, 'contact-c', 'external'] })
     await service.request({ action: 'refresh' })
 
     holdDirectory = true
@@ -473,7 +483,7 @@ describe('desktop messaging', () => {
     await expect(service.request({ action: 'forward', conversationId, messageId: 'room-received' })).rejects.toThrow('只能查看本机历史')
     expect(possibleSend).not.toHaveBeenCalled()
     expect(mutations).toEqual([
-      { operation: 'rename', name: '已改名称' }, { operation: 'invite', memberIds: ['contact-c'] },
+      { operation: 'rename', name: '已改名称' }, { operation: 'invite', memberIds: ['contact-c', 'external'] },
       { operation: 'remove', memberId: 'contact-b' }, { operation: 'leave' }
     ])
   })

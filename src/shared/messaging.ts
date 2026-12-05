@@ -8,7 +8,7 @@ export const MESSAGING_GROUP_MEMBER_LIMIT = 30
 export type MessagingPerson = { id: string; name: string }
 export type MessagingContactMatch = { contact: MessagingPerson; external: boolean; added: boolean }
 export type MessagingExternalContact = MessagingPerson & { added: boolean }
-export type MessagingRoom = { id: string; name: string; memberIds: string[]; ownerId?: string }
+export type MessagingRoom = { id: string; name: string; memberIds: string[]; ownerId?: string; externalMembers?: MessagingPerson[] }
 export type MessagingGroupChange =
   | { operation: 'rename'; name: string }
   | { operation: 'invite'; memberIds: string[] }
@@ -107,6 +107,10 @@ export type MessagingResult<Action extends MessagingAction> = MessagingRequests[
 
 export function messagingDirectContacts(directory: MessagingDirectory | null): MessagingPerson[] {
   return directory ? [...directory.contacts, ...(directory.externalContacts ?? [])] : []
+}
+
+export function messagingGroupContacts(directory: MessagingDirectory | null): MessagingPerson[] {
+  return directory ? [...directory.contacts, ...(directory.externalContacts ?? []).filter(person => person.added)] : []
 }
 
 export function messagingConversationId(kind: 'direct' | 'group', id: string): string {

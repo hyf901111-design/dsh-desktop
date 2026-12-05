@@ -93,10 +93,10 @@ function MessageProfile({ name, self, image, organization, username, anchor, dis
   </div>
 }
 
-export function Messages({ messages, accountId, conversationId, group, people, organization, peerInOrganization, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
+export function Messages({ messages, accountId, conversationId, group, people, organization, organizationContacts, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
   selectedMenu, load, preview, menu, perform, earlier }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
-  organization?: string; peerInOrganization: boolean; accountProfile?: MessageAccountProfile; active: boolean;
+  organization?: string; organizationContacts: MessagingPerson[]; accountProfile?: MessageAccountProfile; active: boolean;
   canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
   preview: (file: MessagingAttachment) => void; menu: (message: MessagingMessage, event: MouseEvent<HTMLElement>) => void;
   perform: (message: MessagingMessage, action: MessageAction) => void; earlier: () => void
@@ -187,7 +187,7 @@ export function Messages({ messages, accountId, conversationId, group, people, o
     </div>
     {profile && profileMessage && <MessageProfile key={profile.messageId} anchor={profile.anchor} dismiss={dismissProfile}
       self={profileIsMine} name={profileName} image={profileIsMine ? ownProfile?.image : undefined}
-      organization={author && (profileIsMine || peerInOrganization) ? organization : undefined} username={username} />}
+      organization={profileIsMine || organizationContacts.some(person => person.id === profileMessage.senderId) ? organization : undefined} username={username} />}
   </div>
 }
 
