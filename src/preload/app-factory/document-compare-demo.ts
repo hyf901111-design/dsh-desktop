@@ -279,7 +279,7 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     await inspectPreview('差异列表')
     await wait(1650)
     await submit(compareDemoTurns[2]!)
-    await inspectPreview('导出差异 CSV')
+    await inspectPreview('变更审阅')
     const files = await draft.sampleFiles()
     if (files.length !== 2) throw Error('演示 PDF 文件尚未准备好。')
     const panel = await openKnowledge()
@@ -288,6 +288,7 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     await wait(320)
     await dropPdf(panel, files[1]!.fileId, 'right')
     await inspectPreview(files[1]!.name)
+    await inspectPreview('导出差异 CSV')
     await wait(2300)
 
     await click(await until(() => visible<HTMLButtonElement>('.af-publish-action', factory()), '发布按钮尚未就绪。'))
