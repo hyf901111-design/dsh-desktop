@@ -114,31 +114,55 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "文档比对演示的模型名跨进程显示",
+        "featureName": "优化文档比对演示的回复、工作区光效与人工审阅调整",
         "branch": "codex/feat/document-compare-app-20261206",
-        "baseCommit": "d9acee4bc5dac5772f4b0c3ebfd08bd47579c8b6",
-        "tipCommit": "8ea1f81e422c3287e2f09c3e379dd296f760a233",
+        "baseCommit": "8ea1f81e422c3287e2f09c3e379dd296f760a233",
+        "tipCommit": "85583f251a5e7740917f986d32ef7314cf5f12ea",
         "commits": [
           {
-            "commit": "8ea1f81e422c3287e2f09c3e379dd296f760a233",
+            "commit": "85583f251a5e7740917f986d32ef7314cf5f12ea",
             "parents": [
-              "d9acee4bc5dac5772f4b0c3ebfd08bd47579c8b6"
+              "8ea1f81e422c3287e2f09c3e379dd296f760a233"
             ],
-            "subject": "让文档比对演示模型名跨客户端执行环境显示"
+            "subject": "完善文档比对演示的回复、光效和审阅功能迭代"
           }
         ],
         "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/document-compare-guide-copy.d.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/document-compare-guide-copy.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/document-compare-guide.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/home-workspace-guide-chat.js"
+          },
           {
             "status": "M",
             "path": "src/preload/app-factory/document-compare-demo.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/research-boards-ui.ts"
+            "path": "src/preload/app-factory/workspace.ts"
           },
           {
             "status": "M",
-            "path": "test/home-guide-entry-native.test.ts"
+            "path": "test/app-factory-document-compare-demo-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-prototype-intent.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/home-spreadsheet-runtime.test.js"
           }
         ],
         "checks": [
@@ -150,125 +174,49 @@
             ],
             "outcome": "passed",
             "summary": "类型检查",
-            "verifiedCommit": "8ea1f81e422c3287e2f09c3e379dd296f760a233",
-            "completedAt": "2026-12-06T09:49:40.609Z",
+            "verifiedCommit": "85583f251a5e7740917f986d32ef7314cf5f12ea",
+            "completedAt": "2026-12-06T11:00:42.421Z",
             "timeoutMs": 180000
           },
           {
             "argv": [
               "./node_modules/.bin/vitest",
               "run",
-              "test/home-guide-entry-native.test.ts",
-              "test/figma-model-menu.test.ts"
+              "test/home-spreadsheet-runtime.test.js",
+              "test/workspace-agent-activity.test.js",
+              "test/app-factory-generation-stream.test.js",
+              "test/app-factory-prototype-intent.test.ts"
             ],
             "outcome": "passed",
-            "summary": "输入框会话与模型选择器 75 项",
-            "verifiedCommit": "8ea1f81e422c3287e2f09c3e379dd296f760a233",
-            "completedAt": "2026-12-06T09:49:40.609Z",
+            "summary": "对话流、原型路由和工作区活动聚焦检查",
+            "verifiedCommit": "85583f251a5e7740917f986d32ef7314cf5f12ea",
+            "completedAt": "2026-12-06T11:00:42.421Z",
             "timeoutMs": 90000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/app-factory-document-compare-demo-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "第九个演示的完整原生控件回放",
+            "verifiedCommit": "85583f251a5e7740917f986d32ef7314cf5f12ea",
+            "completedAt": "2026-12-06T11:00:42.421Z",
+            "timeoutMs": 165000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "定位了实机回放模型名缺失，并用原生模型选择器及会话隔离测试验证交接协议。"
+          "summary": "用完整浏览器回放验证原型审阅控件、三段工作区蓝色光效、代码流、修改蒙版、PDF 拖入和 AI 图标发布。"
         },
         "acceptanceCriteria": [
-          "从原输入框捕获当前模型和推理强度",
-          "预加载环境通过 DOM 事件关联演示会话",
-          "演示结束或被中断后仅清除这次演示的模型显示状态"
+          "三轮提问约两秒开始输出正文，实际工作阶段触发进度段落",
+          "画板上将全文搜索改成差异搜索，并用原生组件工具添加差异类型筛选",
+          "原型、源码生成和读写修改期间显示工作区蓝色效果，结束后渐隐"
         ],
         "risks": [],
-        "generatedAt": "2026-12-06T09:49:40.609Z"
-      },
-      "merged": {
-        "mergeCommit": "80b0f7b2f8e45d378834e2c45ece0b32531ae075",
-        "verificationCommit": "80b0f7b2f8e45d378834e2c45ece0b32531ae075",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "80b0f7b2f8e45d378834e2c45ece0b32531ae075",
-            "completedAt": "2026-12-06T09:49:50.764Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "test/explore-account-theme-browser.test.ts",
-              "test/explore-menu-browser.test.ts",
-              "-t",
-              "opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/explore-account-theme-browser.test.ts test/explore-menu-browser.test.ts -t opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login",
-            "verifiedCommit": "80b0f7b2f8e45d378834e2c45ece0b32531ae075",
-            "completedAt": "2026-12-06T09:49:50.764Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/app-factory-ai.test.ts",
-              "test/document-compare.test.ts",
-              "test/app-factory-bundles.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/app-factory-ai.test.ts test/document-compare.test.ts test/app-factory-bundles.test.ts",
-            "verifiedCommit": "80b0f7b2f8e45d378834e2c45ece0b32531ae075",
-            "completedAt": "2026-12-06T09:49:50.764Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/build-document-compare.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/build-document-compare.mjs",
-            "verifiedCommit": "80b0f7b2f8e45d378834e2c45ece0b32531ae075",
-            "completedAt": "2026-12-06T09:49:50.764Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "test/sidebar-session-switcher-browser.test.ts",
-              "test/messaging-contact-organizations-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/messaging-desktop-notifications.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/sidebar-session-switcher-browser.test.ts test/messaging-contact-organizations-browser.test.ts test/messaging-desktop.test.ts test/messaging-desktop-notifications.test.ts",
-            "verifiedCommit": "80b0f7b2f8e45d378834e2c45ece0b32531ae075",
-            "completedAt": "2026-12-06T09:49:50.764Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "80b0f7b2f8e45d378834e2c45ece0b32531ae075",
-            "completedAt": "2026-12-06T09:49:50.764Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-06T09:49:50.764Z"
+        "generatedAt": "2026-12-06T11:00:42.421Z"
       }
     },
     {
