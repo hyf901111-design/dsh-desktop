@@ -114,34 +114,27 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "保持文档比对演示的三栏布局并在创建后收起左栏",
+        "featureName": "让应用工厂在生成时绘制并默认使用应用图标",
         "branch": "codex/feat/document-compare-app-20261206",
-        "baseCommit": "f10c80c3ddc4e9b4a4d305903f122fac9c6b2fc3",
-        "tipCommit": "fd6425995888082945b4079dae795ecfebebedf7",
+        "baseCommit": "fd6425995888082945b4079dae795ecfebebedf7",
+        "tipCommit": "5851ddc363bb0cf5a73b05839463398f152d4ecc",
         "commits": [
           {
-            "commit": "6d79fc58d3a3bc7e557de1978590e4bd47897387",
+            "commit": "5851ddc363bb0cf5a73b05839463398f152d4ecc",
             "parents": [
-              "f10c80c3ddc4e9b4a4d305903f122fac9c6b2fc3"
+              "fd6425995888082945b4079dae795ecfebebedf7"
             ],
-            "subject": "覆盖应用创建演示在首页和其他页面的六种启动路径"
-          },
-          {
-            "commit": "fd6425995888082945b4079dae795ecfebebedf7",
-            "parents": [
-              "6d79fc58d3a3bc7e557de1978590e4bd47897387"
-            ],
-            "subject": "让文档比对演示保持三栏并在第二版加入 AI 分析"
+            "subject": "让应用工厂在生成时绘制并默认使用应用图标"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/document-compare-guide-copy.d.ts"
+            "path": "packages/dsh-research-task-runtime/app-factory.js"
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/document-compare-guide-copy.js"
+            "path": "src/preload/app-factory/agent.ts"
           },
           {
             "status": "M",
@@ -149,11 +142,11 @@
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/document-compare/demo-draft.ts"
+            "path": "src/preload/app-factory/generation.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/document-compare/view.ts"
+            "path": "src/preload/app-factory/publish-dialog.ts"
           },
           {
             "status": "M",
@@ -162,6 +155,10 @@
           {
             "status": "M",
             "path": "test/app-factory-document-compare-demo-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-generation-browser.test.ts"
           }
         ],
         "checks": [
@@ -173,8 +170,8 @@
             ],
             "outcome": "passed",
             "summary": "类型检查",
-            "verifiedCommit": "fd6425995888082945b4079dae795ecfebebedf7",
-            "completedAt": "2026-12-06T14:26:27.060Z",
+            "verifiedCommit": "5851ddc363bb0cf5a73b05839463398f152d4ecc",
+            "completedAt": "2026-12-06T14:48:30.655Z",
             "timeoutMs": 160000
           },
           {
@@ -183,28 +180,62 @@
               "run",
               "--maxWorkers",
               "1",
-              "test/app-factory-document-compare-demo-browser.test.ts",
-              "test/document-compare-import-browser.test.ts"
+              "test/app-factory-agent.test.js",
+              "test/app-factory-publish-dialog.test.ts"
             ],
             "outcome": "passed",
-            "summary": "三栏回放、模型链路、左栏状态与文档导入",
-            "verifiedCommit": "fd6425995888082945b4079dae795ecfebebedf7",
-            "completedAt": "2026-12-06T14:26:27.060Z",
-            "timeoutMs": 260000
+            "summary": "应用生成接口与发布图标选择",
+            "verifiedCommit": "5851ddc363bb0cf5a73b05839463398f152d4ecc",
+            "completedAt": "2026-12-06T14:48:30.655Z",
+            "timeoutMs": 100000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers",
+              "1",
+              "--hookTimeout",
+              "45000",
+              "test/app-factory-generation-browser.test.ts",
+              "-t",
+              "saves a generated icon|draws a missing or invalid first icon"
+            ],
+            "outcome": "passed",
+            "summary": "新应用图标、备用绘制及已有图标保留",
+            "verifiedCommit": "5851ddc363bb0cf5a73b05839463398f152d4ecc",
+            "completedAt": "2026-12-06T14:48:30.655Z",
+            "timeoutMs": 100000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers",
+              "1",
+              "--hookTimeout",
+              "45000",
+              "test/app-factory-document-compare-demo-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "第九个用例完整回放和各入口",
+            "verifiedCommit": "5851ddc363bb0cf5a73b05839463398f152d4ecc",
+            "completedAt": "2026-12-06T14:48:30.655Z",
+            "timeoutMs": 300000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "窄窗口的完整浏览器回放验证首版与第二版使用同样的三栏位置和尺寸，第二版新增 AI 分析页签；各入口创建后会收起展开的左栏，已收起时无重复点击。"
+          "summary": "验证新应用图标随应用保存、已有图标在修改后保留，单独绘制可更新打开的发布窗口。文档比对完整回放核验首版顶栏出现批准的图标并直接发布。"
         },
         "acceptanceCriteria": [
-          "左栏旧稿、中栏新稿、右栏差异列表在两个版本中保持稳定",
-          "第二版通过右栏的 AI 分析页签访问当前账号模型",
-          "进入创建应用后收起展开的左栏",
-          "完整回放包含 PDF 比对、图标生成和发布"
+          "图标按应用主题生成并使用客户端的实心单色样式",
+          "生成后同步到项目顶栏和发布窗口",
+          "图标库和手动 AI 绘制入口可选",
+          "文档比对第九个用例首版使用双文档图标并沿用到发布"
         ],
         "risks": [],
-        "generatedAt": "2026-12-06T14:26:27.060Z"
+        "generatedAt": "2026-12-06T14:48:30.655Z"
       }
     },
     {
