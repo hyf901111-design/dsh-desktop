@@ -85,18 +85,41 @@ function titleOf(row: CompareRow) {
   return block.label ?? (['heading', 'title'].includes(block.style) ? block.text : block.location ?? `第 ${block.number} 段`)
 }
 
+const condensed = (value: string) => value.replace(/\s+/gu, ' ').trim()
+
 function summaryOf(row: CompareRow) {
-  const condensed = (value: string) => value.replace(/\s+/gu, ' ').trim()
   const old = condensed(row.leftFragments?.filter(part => part.changed).map(part => part.text).join(' · ') ?? row.left?.text ?? '')
   const updated = condensed(row.rightFragments?.filter(part => part.changed).map(part => part.text).join(' · ') ?? row.right?.text ?? '')
   if (row.kind === 'modified' && old && updated) return `${old} → ${updated}`
   return old || updated
 }
 
+function differenceContent(row: CompareRow) {
+  const older = row.left?.pdf?.page
+  const newer = row.right?.pdf?.page
+  if (!older && !newer) return { title: titleOf(row), detail: summaryOf(row) }
+
+  const title = condensed(row.right?.text ?? row.left!.text)
+  const location = older && newer && older !== newer ? `旧稿第 ${older} 页 · 新稿第 ${newer} 页` : `第 ${newer ?? older} 页`
+  return { title, location, detail: row.kind === 'modified' ? summaryOf(row) : '' }
+}
+
 function shownChanges() {
   const term = search.value.trim().toLocaleLowerCase()
   return changes.filter(row => (activeFilter === 'all' || row.kind === activeFilter)
-    && (!term || [titleOf(row), row.left?.text, row.right?.text].some(value => value?.toLocaleLowerCase().includes(term))))
+    && (!term || [titleOf(row), row.left?.location, row.right?.location, row.left?.text, row.right?.text]
+      .some(value => value?.toLocaleLowerCase().includes(term))))
+}
+
+function differenceNavigation() {
+  const shown = shownChanges()
+  const id = selected ?? 0
+  return {
+    count: shown.length,
+    index: shown.findIndex(row => row.changeId === selected),
+    previous: shown.filter(row => row.changeId! < id).at(-1),
+    next: shown.find(row => row.changeId! > id)
+  }
 }
 
 function isDemoPair() {
@@ -128,7 +151,18 @@ function renderDifferenceList() {
     const item = button('difference-item', '', () => selectChange(row.changeId!, true))
     item.dataset.change = String(row.changeId)
     const content = make('span', 'difference-copy')
-    content.append(make('strong', '', titleOf(row)), make('span', 'difference-summary', summaryOf(row)))
+    const { title, location, detail } = differenceContent(row)
+    const heading = make('strong', '', title)
+    heading.title = title
+    const subtitle = make('span', 'difference-meta')
+    if (location) subtitle.append(make('span', 'difference-location', location))
+    if (location && detail) subtitle.append(make('span', 'difference-separator', '·'))
+    if (detail) {
+      const summary = make('span', 'difference-summary', detail)
+      summary.title = detail
+      subtitle.append(summary)
+    }
+    content.append(heading, subtitle)
     const arrow = icon('right')
     arrow.classList.add('item-arrow')
     item.append(changeBadge(row), content, arrow)
@@ -303,10 +337,10 @@ function paintSelection(reveal: boolean) {
     if (card.dataset.change === active) card.setAttribute('aria-current', 'true')
     else card.removeAttribute('aria-current')
   }
-  const index = changes.findIndex(row => row.changeId === selected)
-  position.textContent = changes.length ? `${index + 1} / ${changes.length}` : '0 / 0'
-  stepPrevious.disabled = index <= 0
-  stepNext.disabled = index < 0 || index === changes.length - 1
+  const { index, count, previous, next } = differenceNavigation()
+  position.textContent = count ? `${index === -1 ? '—' : index + 1} / ${count}` : '0 / 0'
+  stepPrevious.disabled = !previous
+  stepNext.disabled = !next
   if (!reveal || !active) return
   const scrollIntoView = (child: HTMLElement, ancestor: HTMLElement) => {
     const item = child.getBoundingClientRect()
@@ -564,8 +598,14 @@ for (const tab of ['diff', 'ai'] as const) {
 query<HTMLButtonElement>('#analyse').onclick = () => openTab('ai', true, 'all')
 search.oninput = renderDifferenceList
 sync.onchange = onlyChanges.onchange = () => { renderDocuments(); paintSelection(true) }
-stepPrevious.onclick = () => { if (selected && selected > 1) selectChange(selected - 1, true) }
-stepNext.onclick = () => { if (selected && selected < changes.length) selectChange(selected + 1, true) }
+stepPrevious.onclick = () => {
+  const { previous } = differenceNavigation()
+  if (previous) selectChange(previous.changeId!, true)
+}
+stepNext.onclick = () => {
+  const { next } = differenceNavigation()
+  if (next) selectChange(next.changeId!, true)
+}
 inspectorToggle.onclick = () => {
   inspector.hidden = !inspector.hidden
   workspace.classList.toggle('inspector-hidden', inspector.hidden)
