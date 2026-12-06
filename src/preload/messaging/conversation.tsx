@@ -288,7 +288,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
               event.preventDefault()
               menu(message, event)
             }}>
-            {!continued && <button type="button" className="im-message-avatar" aria-haspopup="dialog"
+            {!selecting && !continued && <button type="button" className="im-message-avatar" aria-haspopup="dialog"
               aria-expanded={profileMessage?.id === message.id}
               aria-label={mine ? '查看我的资料' : `查看${message.senderName}的资料`}
               onClick={event => setProfile(profileMessage?.id === message.id ? undefined : { messageId: message.id, anchor: event.currentTarget })}>

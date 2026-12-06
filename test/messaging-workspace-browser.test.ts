@@ -936,11 +936,14 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await groupRow.click()
     const first = page.locator('[data-message-id=older]')
     const second = page.locator('[data-message-id=long]')
+    expect(await page.locator('.im-messages-scroller .im-message-avatar').count()).toBeGreaterThan(0)
     await first.getByRole('button', { name: '更多消息操作' }).press('Enter')
     await actionMenu.getByRole('menuitem', { name: '多选', exact: true }).click()
     const selectionBar = page.getByRole('group', { name: '批量消息操作' })
     await selectionBar.getByText('已选 1 条消息', { exact: true }).waitFor()
     expect(await input.count()).toBe(0)
+    expect(await page.locator('.im-selection-content .im-message-avatar').count()).toBe(0)
+    expect((await first.locator('.im-message-body').boundingBox())?.x).toBe((await second.locator('.im-message-body').boundingBox())?.x)
     const forwardSelection = selectionBar.getByRole('button', { name: '转发', exact: true })
     expect(await forwardSelection.isDisabled()).toBe(true)
     await page.getByRole('checkbox', { name: /较长的消息/ }).check()
@@ -956,6 +959,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await sendBundle.click()
     await bundledDialog.waitFor({ state: 'detached' })
     await selectionBar.waitFor({ state: 'detached' })
+    expect(await page.locator('.im-messages-scroller .im-message-avatar').count()).toBeGreaterThan(0)
     expect(await page.evaluate(() => (window as any).calls.filter((call: any) => call.action === 'forward-many').at(-1))).toMatchObject({
       accountId: 'self', conversationId: 'direct:lin', sourceConversationId: 'group:team', messageIds: ['long', 'older'],
     })
