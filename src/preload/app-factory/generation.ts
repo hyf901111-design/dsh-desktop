@@ -20,6 +20,7 @@ const phases = {
   writing: ['正在编写应用源码', 'Writing app source'],
   patching: ['正在编写修改片段', 'Writing source changes'],
   scripting: ['正在编写工具脚本', 'Writing the tool script'],
+  icon: ['正在生成应用图标', 'Generating the app icon'],
   saving: ['正在保存应用草稿', 'Saving the app draft'],
   observing: ['正在检查应用预览', 'Inspecting the app preview'],
   testing: ['正在验证预览交互', 'Checking preview controls']

@@ -24,6 +24,7 @@ beforeAll(async()=>{
     window.projectWrites=0
     const state={current:'native-first',byId:{}}
     window.projectRequest=async(method,owner,id,value)=>{
+      if(method==='release') return undefined
       if(method==='versions') return []
       if(method==='list') return [...records.values()]
       if(method==='readData') return {}
@@ -587,3 +588,65 @@ it('reconnects a live modification after a lost save receipt without replaying t
   expect(errors).toEqual([])
  }finally{await close()}
 },15000)
+
+it('saves a generated icon with the first app and defaults to it when publishing',async()=>{
+  const {page,start,close}=await fixture()
+  try {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/></svg>'
+    const icon = encodeURIComponent(svg)
+    const turn = await start('直接创建一个费用核对应用')
+    expect(await turn.execute({op:'save',title:'费用核对',html:'<!doctype html><button>核对费用</button>',iconSvg:svg})).toEqual({saved:true})
+    turn.end()
+    const preview = page.frameLocator('iframe')
+    await preview.getByRole('button',{name:'核对费用'}).waitFor()
+    const glyph = page.locator('.af-project-switch .af-plus')
+    expect(await glyph.getAttribute('style')).toContain(icon)
+    await page.getByRole('button',{name:'发布应用',exact:true}).click()
+    const publish = page.getByRole('dialog',{name:'发布应用'})
+    expect(await publish.locator('.af-publish-avatar i').getAttribute('style')).toContain(icon)
+    expect(await publish.getByRole('button',{name:'图标库'}).isVisible()).toBe(true)
+    expect(await publish.getByRole('button',{name:'AI 生成'}).isVisible()).toBe(true)
+    await publish.getByRole('button',{name:'取消',exact:true}).click()
+    const edit = await start('把核对费用改成核对金额')
+    await edit.execute({op:'patch',edits:[{find:'核对费用',replace:'核对金额'}],iconSvg:svg.replace('x="5"','x="6"')})
+    edit.end()
+    await preview.getByRole('button',{name:'核对金额'}).waitFor()
+    expect(await glyph.getAttribute('style')).toContain(icon)
+  } finally { await close() }
+},12000)
+
+it('draws a missing or invalid first icon without delaying the new app or regenerating it on edits',async()=>{
+  const {page,start,close}=await fixture()
+  try {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 3H21V21H3Z"/></svg>'
+    const titles: string[] = []
+    let finishIcon!: () => void
+    const drawing = new Promise<void>(resolve => { finishIcon = resolve })
+    await page.route('**/sherlock/app-factory/icon',async (route:any)=>{
+      titles.push(route.request().postDataJSON().description)
+      await drawing
+      await route.fulfill({json:{svg}})
+    })
+    try {
+      const turn = await start('直接创建一个交接清单')
+      expect(await turn.execute({op:'save',title:'交接清单',html:'<!doctype html><button>添加任务</button>',iconSvg:'<svg onload="unsafe()"/>'})).toEqual({saved:true})
+      turn.end()
+      const preview = page.frameLocator('iframe')
+      await preview.getByRole('button',{name:'添加任务'}).waitFor()
+      await expect.poll(()=>titles).toEqual(['交接清单应用的图标，体现应用的主要用途'])
+      await page.getByRole('button',{name:'发布应用',exact:true}).click()
+      const publish = page.getByRole('dialog',{name:'发布应用'})
+      finishIcon()
+      const glyph = page.locator('.af-project-switch .af-plus')
+      await expect.poll(()=>glyph.getAttribute('style')).toContain(encodeURIComponent(svg))
+      await expect.poll(()=>publish.locator('.af-publish-avatar i').getAttribute('style')).toContain(encodeURIComponent(svg))
+      await publish.getByRole('button',{name:'取消',exact:true}).click()
+      const edit = await start('把添加任务改成新建任务')
+      await edit.execute({op:'patch',edits:[{find:'添加任务',replace:'新建任务'}]})
+      edit.end()
+      await preview.getByRole('button',{name:'新建任务'}).waitFor()
+      expect(await glyph.getAttribute('style')).toContain(encodeURIComponent(svg))
+      expect(titles).toHaveLength(1)
+    } finally { finishIcon() }
+  } finally { await close() }
+},12000)

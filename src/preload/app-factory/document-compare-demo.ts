@@ -7,13 +7,11 @@ import { createHomeGuideTimeline, type GuideTimeline } from '../home-guide-timel
 import type { HomeOperationActionContext } from '../home-operations'
 import type { AppFactoryObservation } from './runtime'
 import type { FactoryBoardData, FactoryBoardItem } from './board'
-import { requestFactoryIcon } from './agent'
 import compareBrand from './document-compare/compare-brand.svg?raw'
 
-const iconPrompt = '两份并排的竖版文档，各有三条短横线。圆角实心，单色，无文字。'
 const exampleChange = '修改 · 保留期限'
-// Replay the approved artwork through the native icon generator during this demo.
-export const documentCompareDemoIcon = 'data:image/svg+xml,' + encodeURIComponent(compareBrand.trim())
+export const documentCompareDemoIconSvg = compareBrand.trim()
+export const documentCompareDemoIcon = 'data:image/svg+xml,' + encodeURIComponent(documentCompareDemoIconSvg)
 
 function delay(win: Window, milliseconds: number, signal: AbortSignal) {
   signal.throwIfAborted()
@@ -23,15 +21,6 @@ function delay(win: Window, milliseconds: number, signal: AbortSignal) {
     const cancel = () => { win.clearTimeout(timer); cleanup(); reject(signal.reason) }
     signal.addEventListener('abort', cancel, { once: true })
   })
-}
-
-export async function generateDocumentCompareDemoIcon(
-  doc: Document, description: string, signal: AbortSignal,
-) {
-  if (description !== iconPrompt) return requestFactoryIcon(doc, description, signal)
-  await delay(doc.defaultView!, 1000, signal)
-  signal.throwIfAborted()
-  return documentCompareDemoIcon
 }
 
 export function documentComparePrototype(width: number): FactoryBoardData {
@@ -369,17 +358,8 @@ export async function playDocumentCompareDemo(doc: Document, options: {
       await type(name, '文档比对')
       enteredPublishName = true
     }
-    const source = publish.querySelector<HTMLButtonElement>('[data-source="generate"]')!
-    if (source.getAttribute('aria-pressed') !== 'true') await click(source)
-    const iconDescription = publish.querySelector<HTMLInputElement>('input[name=iconPrompt]')!
-    if (iconDescription.value !== iconPrompt) {
-      await click(iconDescription, () => iconDescription.focus())
-      await type(iconDescription, iconPrompt)
-    }
-    const generate = publish.querySelector<HTMLButtonElement>('[data-action="generate"]')!
-    if (!generate.disabled && generate.textContent !== '用 AI 重新绘制') await click(generate)
-    await until(() => generate.isConnected && generate.textContent === '用 AI 重新绘制' && !generate.disabled ? true : undefined,
-      '请确认图标生成结果后继续发布。', 24_000)
+    await until(() => visible('.af-publish-avatar i', publish)?.style.maskImage.includes(documentCompareDemoIcon) ? true : undefined,
+      '应用图标尚未就绪。')
     await wait(550)
     const submit = publish.querySelector<HTMLButtonElement>('[type=submit]')!
     if (!submit.disabled) await click(submit)

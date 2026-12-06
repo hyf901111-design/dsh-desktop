@@ -4,6 +4,8 @@ import { describedFactoryIcon } from './described-icon'
 import { factoryIconLibrary } from './icon-library'
 import { displayFactoryIcon } from './display-icon'
 
+export const factoryDraftIconReady = 'odyssey:factory-draft-icon-ready'
+
 export type FactoryPublishDetails = { name: string; description: string; icon: string }
 type InitialDetails = FactoryPublishDetails & { id?: string }
 type GenerateIcon = (description: string, signal: AbortSignal) => Promise<string>
@@ -101,15 +103,16 @@ function showAppDetails(
   const choices = factoryIconLibrary.filter(entry => !otherIcons.has(entry.icon))
   const initialIcon = normalizeFactoryIcon(initial.icon, win)
   const reusableGeneratedIcon = reusableIcon && normalizeFactoryIcon(reusableIcon, win)
-  const savedIcon = draft || listing || initialIcon === ownIcon ? initialIcon : undefined
-  const initialChoice = initialIcon && displayFactoryIcon(initialIcon)
-  let current = draft ? initialIcon ?? '' : savedIcon || (initialChoice && !otherIcons.has(initialChoice) ? initialChoice : choices[0]?.icon ?? '')
+  const savedIcon = draft || listing || initialIcon === ownIcon || initialIcon === reusableGeneratedIcon ? initialIcon : undefined
+  const initialChoice = initialIcon && !otherIcons.has(displayFactoryIcon(initialIcon)) ? initialIcon : undefined
+  let current = draft ? initialIcon ?? '' : savedIcon || initialChoice || choices[0]?.icon || ''
   const iconButtons = new Map<string, HTMLButtonElement>()
   let listed = listing?.listed ?? true
   let generation: AbortController | null = null
   let lastGeneratedDescription = ''
   let acceptedReusableIcon: string | undefined
   let publishing = false
+  let pickedIcon = false
   let closed = false
   name.value = initial.name
   description.value = initial.description
@@ -139,6 +142,12 @@ function showAppDetails(
     preview.style.maskImage = artwork ? 'url("' + artwork + '")' : ''
     iconButtons.get(artwork)?.setAttribute('aria-pressed', 'true')
   }
+  function acceptDraftIcon(event: Event) {
+    const { id, icon } = (event as CustomEvent<{id: string; icon: string}>).detail
+    if (mode !== 'publish' || initialIcon || initial.id !== id || pickedIcon || generation || publishing) return
+    if (!getFactoryIconAssignments(id).otherIcons.has(displayFactoryIcon(icon))) setIcon(icon)
+  }
+  host.addEventListener(factoryDraftIconReady, acceptDraftIcon)
   for (const { label, icon } of choices) {
     const button = doc.createElement('button')
     button.type = 'button'
@@ -149,7 +158,7 @@ function showAppDetails(
     glyph.style.maskImage = 'url("' + icon + '")'
     glyph.setAttribute('aria-hidden', 'true')
     button.append(glyph)
-    button.onclick = () => { if (!publishing) { setIcon(icon); message() } }
+    button.onclick = () => { if (!publishing) { pickedIcon = true; setIcon(icon); message() } }
     iconButtons.set(icon, button)
     palette.append(button)
   }
@@ -179,6 +188,7 @@ function showAppDetails(
   function close() {
     if (closed) return
     closed = true
+    host.removeEventListener(factoryDraftIconReady, acceptDraftIcon)
     generation?.abort()
     generation = null
     const restoreFocus = overlay.contains(doc.activeElement) || doc.activeElement === doc.body
@@ -215,6 +225,7 @@ function showAppDetails(
     if (instruction !== lastGeneratedDescription) {
       const icon = describedFactoryIcon(instruction, getFactoryIconAssignments(initial.id).otherIcons)
       if (icon) {
+        pickedIcon = true
         setIcon(icon)
         lastGeneratedDescription = instruction
         updateGenerateLabel()
@@ -229,6 +240,7 @@ function showAppDetails(
       const icon = normalizeFactoryIcon(result.startsWith('<svg') ? 'data:image/svg+xml,' + encodeURIComponent(result) : result, win)
       if (!icon) throw new Error('生成的图标格式无效，请重试。')
       if (icon === reusableGeneratedIcon) acceptedReusableIcon = icon
+      pickedIcon = true
       setIcon(icon)
       lastGeneratedDescription = instruction
     } catch (reason) {

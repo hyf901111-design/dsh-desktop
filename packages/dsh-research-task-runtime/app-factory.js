@@ -28,7 +28,7 @@ const questionGuide = '只有确实需要用户决定才能继续时，单独调
 const isDeployedDraft=html=>typeof html==='string' && html.startsWith('<!--odyssey-factory-bundle-v1:') && html.endsWith('-->')
 const authorGuide = [
   '当前打开的是「创建新应用」。',
-  '用户要求新建应用时，先用 save 提交包含核心交互的精简可运行 HTML（内联 CSS、JS），再分步用 patch 补齐原需求，每步保存。应用图标由应用管理单独生成。',
+  '用户要求新建应用时，先用 save 提交包含核心交互的精简可运行 HTML（内联 CSS、JS），再分步用 patch 补齐原需求，每步保存。首次 save、import 或 deploy 时，在 title 提供简短的应用名称，在 iconSvg 一并绘制表达应用核心用途的图标。沿用客户端应用图标风格：24×24 viewBox，约 2 格留白，居中的黑色实心块面，透明背景，简洁的轮廓及清晰的镂空。不要画文字、边框、渐变或细线，镂空用 fill-rule="evenodd"。已有应用的修改无需提供图标。',
   '首版应是可直接使用的完整核心流程。沿用宿主提供的原生表单和按钮样式，用清晰的视觉层级、标签、间距和状态反馈把主操作做完整，用数据和循环渲染重复项。示例数据、附加设置和长篇使用说明只在用户要求时加入。',
   '修改已有应用优先用 patch 的 edits 局部替换，每个 find 须唯一匹配，失败后 read_source 再试。长应用资料只附源码开头，优先用 read_source 的 query 搜索精确的选择器、函数名或文案，按需读取周围源码。保留其余源码、交互和 factory-image: 图片标识。',
   '预览页面在隔离环境运行，资源使用项目内文件。原生对话可调用本轮列出的工具。用真实 button、input、select 等支持手动和对话操作。需要持久化时启动读取同步 localStorage，每次增删改后保存，配额 512 KiB。',
@@ -462,6 +462,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       query:{type:'string',description:'仅 read_source。按原样匹配选择器、函数名或文案，返回命中位置和附近源码；有 nextOffset 时可继续搜索。'},
       edits:{type:'array',description:'仅 patch；在已读取的源码上按顺序进行 1–12 处精确替换',items:{type:'object',additionalProperties:false,properties:{find:{type:'string',required:true},replace:{type:'string',required:true}}}},
       html:{type:'string',description:'完整独立 HTML 文档，仅 save'}, title:{type:'string',description:'应用显示名称。用户为部署的项目指定名称时，在 deploy 中直接提供。'},
+      iconSvg:{type:'string',description:'首次 save、import 或 deploy 时一并提供。符合客户端实心单色风格的 24×24 SVG 源码，用来表达应用主题。'},
       ref:{type:'string',description:'observe 返回的控件 ref'},value:{type:'string'},repository:{type:'string',description:'用户提供的 owner/repo'},path:{type:'string',description:'仓库相对路径；import 使用静态 HTML 入口，默认 index.html'}, revision:{type:'string',description:'可选 Git 分支、标签或提交，例如 gh-pages'},offset:{type:'number',description:'read_source 读取已保存 HTML 的起始字符偏移'}},
     output:{schema:{type:'object',additionalProperties:true},render:(_args,value)=>[{type:'text',text:JSON.stringify(value)}]},
     presentCall:args=>({card:'generic',title:args.op==='read_prototype'?'读取原型画板':args.op==='edit_prototype'?'编辑原型画板':args.op==='list_libraries'?'查看离线预览库':args.op==='import_asset'?'导入项目素材':args.op==='import_model'?'导入 GLB 模型':args.op==='repository'?'读取 GitHub 项目':args.op==='deploy'?'构建并部署 GitHub 项目':['save','patch','edit_mark'].includes(args.op)?'更新应用预览':'操作应用',kind:['read_prototype','observe','repository','list_libraries'].includes(args.op)?'read':'write'}),
@@ -535,13 +536,15 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         }
         args={op:'save',html:source,...(args.title&&{title:args.title}),...(args.iconSvg&&{iconSvg:args.iconSvg})}
       }
+      if (args.iconSvg!==undefined && (typeof args.iconSvg!=='string' || Buffer.byteLength(args.iconSvg)>16000))
+        throw Error('应用图标须为小于 16 KB 的 SVG 源码。')
       const deploying = args.op === 'deploy'
       if (deploying) {
         const allowed = turn.deployable.find(repo => typeof args.repository === 'string' && repo.toLowerCase() === args.repository.toLowerCase())
         if (turn.context.mode !== 'author' || !allowed) throw Error('请在「创建新应用」的当前消息中提供要部署的 GitHub 仓库地址。')
         if (args.revision !== undefined && (typeof args.revision !== 'string' || !/^[\w./-]{1,120}$/u.test(args.revision))) throw Error('Git 版本无效。')
         if (args.title!==undefined && (typeof args.title!=='string'||!args.title.trim()||args.title.trim().length>128))throw Error('应用名称须为 1 至 128 个字符。')
-        args = {op:'deploy', repository:allowed, ...(args.revision && {revision:args.revision}), ...(args.title && {title:args.title.trim()})}
+        args = {op:'deploy', repository:allowed, ...(args.revision && {revision:args.revision}), ...(args.title && {title:args.title.trim()}), ...(args.iconSvg && {iconSvg:args.iconSvg})}
         if (turn.recovery && turn.deployment?.repository === allowed && turn.deployment.revision === args.revision) return turn.deployment.receipt
       }
       let imported
@@ -549,9 +552,9 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         if(turn.context.mode!=='author')throw Error('只有编辑模式可以导入项目。')
         imported=await importStaticApp(args,turn.repositories,exec.signal)
         active(exec)
-        args={op:'save',html:imported.html,title:imported.title}
+        args={op:'save',html:imported.html,title:imported.title,...(args.iconSvg&&{iconSvg:args.iconSvg})}
       }
-      if (args.op==='save' && (turn.context.mode!=='author' || typeof args.html !== 'string' || !/<(?:!doctype\s+html|html|body)\b/i.test(args.html) || Buffer.byteLength(args.html) > 260000 || (args.iconSvg?.length??0)>16000)) throw Error('请提交完整且小于 260 KB 的 HTML 草稿。')
+      if (args.op==='save' && (turn.context.mode!=='author' || typeof args.html !== 'string' || !/<(?:!doctype\s+html|html|body)\b/i.test(args.html) || Buffer.byteLength(args.html) > 260000)) throw Error('请提交完整且小于 260 KB 的 HTML 草稿。')
       if(args.op==='save' && !imported && !sourceMark) {
         args={...args,html:await embedFactoryVisuals(args.html,turn.context.html,turn.visuals,exec.signal)}
         active(exec)

@@ -185,7 +185,7 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
             const html = serializeFactoryBundle({repo:built.repository,commit:built.commit,entry:built.entry})
             const title = args.title || built.title
             generation?.update({phase:'saving'})
-            await options.onArtifact(context.id,{html,title})
+            await options.onArtifact(context.id,{html,title,...safeIcon(doc,args.iconSvg)})
             savedHtml = html
             // The immutable build stays in the draft if its real document fails to open.
             const observation = await options.observe?.(context.id)
