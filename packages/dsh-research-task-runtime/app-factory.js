@@ -16,6 +16,7 @@ import { assertPrivateResearchSession } from './board-runtime.js'
 import { appFactoryRepositories, readAppRepository } from './app-factory-repository.js'
 import { factoryGenerationProgress } from './app-factory-progress.js'
 import { factoryOutputLimit } from './app-factory-output-limit.js'
+import { homeGuideReplayTools } from './home-guide-replay-route.js'
 
 const path = '/sherlock/app-factory/turn'
 const toolName = 'app_factory'
@@ -246,6 +247,8 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
   const wire=ctx.on('agent/request-context',async({agent,turn:number,step,signal},next)=>{
     const request=await next()
     const withoutFactory=()=>request.tools?.some(t=>t.name===toolName)?{...request,tools:request.tools.filter(t=>t.name!==toolName)}:request
+    const replayTools=homeGuideReplayTools(agent)
+    if (replayTools && !replayTools.has(toolName)) return withoutFactory()
     const message=request.messages?.findLast(appTurnMessage)
     const automatic=message?.source?.kind==='goal'
     const id=turnId(message)
