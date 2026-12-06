@@ -20,6 +20,7 @@ import { requestHostedChat } from './hosted-chat-connection'
 import { generateCustomWallpaperImage } from './custom-wallpaper-generation'
 import type { CustomWallpaperGeneration } from '../shared/custom-home-wallpaper'
 import { connectHostedComposerVoice } from './hosted-composer-voice'
+import { readFactoryAiStream } from './app-factory-ai-stream'
 import type { MessagingCloudRoute } from './messaging/cloud'
 
 type AccountProfile = { id: string; username: string; createdAt: number; displayName?: string }
@@ -342,6 +343,44 @@ export class AccountService {
       },
       signal: AbortSignal.any([lifetime, AbortSignal.timeout(body === undefined ? hostedReadTimeoutMs : 310000)])
     })
+  }
+  async factoryAiModel(signal: AbortSignal): Promise<{ id: string; name: string }> {
+    if (!this.accountId) throw Error('请登录 EWork 后使用应用的 AI 功能。')
+    const generation = this.generation
+    const catalog = await this.readHostedCatalog()
+    signal.throwIfAborted()
+    if (this.generation !== generation) throw Error('账号已切换，请重试。')
+    const models = (catalog?.models ?? []).filter((model): model is { id: string; name: string } => {
+      const value = model as Record<string, unknown> | null
+      return typeof value?.id === 'string' && /^[a-z0-9.-]{1,90}$/i.test(value.id) &&
+        typeof value.name === 'string' && value.name.length > 0 && value.name.length <= 120
+    })
+    const model = models.find(value => value.id === 'doubao-seed-2.0-mini') ?? models[0]
+    if (!model) throw Error('当前账号没有可用的 EWork 托管文本模型。')
+    return model
+  }
+  async completeFactoryAi(prompt: string, model: { id: string; name: string }, signal: AbortSignal) {
+    if (!this.accountId) throw Error('请登录 EWork 后使用应用的 AI 功能。')
+    signal.throwIfAborted()
+    const generation = this.generation
+    const requestId = randomUUID()
+    try {
+      const response = await this.hostedRequest('chat/completions', signal, Buffer.from(JSON.stringify({
+        model: model.id, stream: true, max_tokens: 768, messages: [{ role: 'user', content: prompt }],
+        thinking: { type: 'disabled' }
+      })), requestId)
+      if (!response.ok) {
+        const body = await response.json().catch(() => undefined)
+        const message = body?.error?.message
+        throw Error(typeof message === 'string' && message.length <= 240 ? message : 'EWork 托管模型暂时不可用。')
+      }
+      const text = await readFactoryAiStream(response)
+      signal.throwIfAborted()
+      if (generation !== this.generation) throw Error('账号已切换，请重试。')
+      return { text, model: model.name, requestId }
+    } finally {
+      if (generation === this.generation && this.authenticated) this.collaborationOptions.onHostedQuotaChanged?.()
+    }
   }
   async generateHomeWallpaper(input: CustomWallpaperGeneration, signal: AbortSignal): Promise<string> {
     if (!this.authenticated) throw Error('请登录 EWork 后使用提示词生成壁纸。')

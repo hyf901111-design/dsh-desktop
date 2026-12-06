@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
+import type { FactoryAiProject } from '../shared/app-factory-ai'
 import type { IpcMain } from 'electron'
 import type { FactoryConversationLocation, ProjectDraft, ProjectVersion } from '../shared/app-factory-projects'
 import { applyAppFactoryStorageChange, type AppFactoryStorageChange } from '../shared/app-factory-storage'
@@ -268,6 +269,13 @@ export function registerFactoryProjects(ipc:IpcMain,getWindow:()=>TrustedWindow|
       return projectId ? {owner,projectId} : undefined
     },
     pendingReleaseNumber: (owner:string,id:string,versionId:string) => projects().pendingReleaseNumber(owner,id,versionId),
+    aiProjectName: ({ owner, projectId, releaseId }: FactoryAiProject) => {
+      if (owner !== getProfile()) return
+      const result = releaseId
+        ? projects().request('release', owner, projectId, releaseId) as { name?: string } | undefined
+        : projects().request('load', owner, projectId) as ProjectDraft | undefined
+      return result?.name
+    },
     allowsBundle: (request:FactoryBundleRequest) => request.owner === getProfile() && projects().allowsBundle(request)
   }
 }

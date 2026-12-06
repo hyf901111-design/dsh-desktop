@@ -1,11 +1,17 @@
 import {readFileSync} from 'node:fs'
+import { renderDocumentCompare } from './scripts/build-document-compare.mjs'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import { wrapSandboxPreload } from './scripts/lib/sandbox-preload.mjs'
 import { preloadCustomElementsPlugin } from './scripts/lib/preload-custom-elements.mjs'
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()]
+    plugins: [externalizeDepsPlugin(), {
+      name: 'app-factory-document-compare',
+      async generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'document-compare.html', source: await renderDocumentCompare() })
+      }
+    }]
   },
   preload: {
     // Hooks, the renderer, collaborative constructors and sync plugin keys

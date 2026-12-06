@@ -1,3 +1,4 @@
+import type { FactoryAiResult } from '../../shared/app-factory-ai'
 import type {createPreviewLibraries} from './preview-library'
 import type {installPreviewMarkInspection} from './preview-mark-frame'
 
@@ -55,7 +56,7 @@ export function installPreviewTheme(initial: FactoryTheme) {
 
 // This function is serialized into the opaque frame. Only the parent can request
 // an observation or activate an existing control. The frame has no host API.
-export function installPreviewControls(nonce: string, installMarks?:typeof installPreviewMarkInspection, libraries?:typeof createPreviewLibraries) {
+export function installPreviewControls(nonce: string, installMarks?:typeof installPreviewMarkInspection, libraries?:typeof createPreviewLibraries, aiEnabled = false) {
   // Pointer events stay inside the sandbox. Some canvas controls also keep the
   // parent focused. Remove the bootstrap before app markup can read its nonce.
   document.currentScript?.remove()
@@ -78,7 +79,30 @@ export function installPreviewControls(nonce: string, installMarks?:typeof insta
     const {bytes,mimeType,name}=await read(id,false)
     return name ? new File([bytes],name,{type:mimeType}) : new Blob([bytes],{type:mimeType})
   }
-  Object.defineProperty(window,'odysseyApp',{value:Object.freeze({assets:Object.freeze({readAsset,readModel}),...(libraries&&{libraries:libraries(post,()=>nonce)})})})
+  const complete = (prompt: string): Promise<FactoryAiResult> => new Promise((resolve, reject) => {
+    if (!nonce) { reject(Error('应用正在启动，请稍后重试。')); return }
+    if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 12000) {
+      reject(Error('AI 调用需要 1 至 12000 字的文本。'))
+      return
+    }
+    const { port1, port2 } = new MessageChannel()
+    const timeout = setTimeout(() => {
+      port1.close()
+      reject(Error('等待 AI 响应超时。'))
+    }, 320_000)
+    port1.onmessage = ({ data }) => {
+      clearTimeout(timeout)
+      port1.close()
+      if (typeof data?.result?.text === 'string') resolve(data.result)
+      else reject(Error(typeof data?.error === 'string' ? data.error : '应用 AI 调用失败。'))
+    }
+    post({ channel: 'odyssey:app-ai-complete', nonce, prompt }, '*', [port2])
+  })
+  Object.defineProperty(window, 'odysseyApp', { value: Object.freeze({
+    assets: Object.freeze({ readAsset, readModel }),
+    ...(libraries && { libraries: libraries(post, () => nonce) }),
+    ...(aiEnabled && { ai: Object.freeze({ complete }) })
+  }) })
   if(!nonce) {
     // A bundle may fetch its own HTML. Bind the private pointer channel in memory,
     // before authored listeners run, without embedding its token in a readable resource.
