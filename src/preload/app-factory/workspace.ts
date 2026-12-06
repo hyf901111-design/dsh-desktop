@@ -9,7 +9,6 @@ import { emptyFactoryBoard, describeFactoryBoard, mountFactoryBoard } from './bo
 import { requestsFactoryAppFromPrototype } from './prototype-intent'
 import { readFactoryDocument } from './attachments'
 import { factoryPlusIcon, factoryManagementIcon, factoryCatalogChanged, getFactoryProfile, getFactoryApp, getFactoryAppListing, readFactoryReleaseListing, saveFactoryAppListing, removeFactoryAppListing, publishFactoryRelease, unpublishFactoryApp, normalizeFactoryIcon } from './catalog'
-import { documentCompareDropMarker } from '../../shared/document-compare-files'
 import { isFactoryAppId } from '../../shared/navigation-shortcuts'
 import { factoryProjects as projects, type ProjectDraft, type ProjectVersion } from './projects'
 import { defaultFactoryIcon, showFactoryDraftDetails, showFactoryManagement, showFactoryPublish } from './publish-dialog'
@@ -39,7 +38,10 @@ type EditorView = 'home' | 'directory' | 'board' | 'preview' | 'run'
 type EditorPage = {view:EditorView;project?:ProjectDraft}
 const createAppLabel = '创建新应用'
 const manageAppsRoute = 'manage-apps'
-const originalDocumentCompareTemplate = 'c48aacea018ac9f3d22331ab083839495e21e1e7b03c0f62999f740fbac41dd6'
+const previousDocumentCompareTemplates = new Set([
+  'c48aacea018ac9f3d22331ab083839495e21e1e7b03c0f62999f740fbac41dd6',
+  '3730fabe82d3b2cb8960be60abfc684c936fb350e4df039219e1c5b7dc2cd792'
+])
 
 export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, filePath: (file: File) => string) {
   mountWorkspaceWelcomeStyles(doc)
@@ -285,8 +287,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       const initial=await projects.readData(p.owner,p.id,scope)
       if(mark!==epoch || !current(p))return
       let html = p.html
-      if (scope === 'draft' && !html.includes(documentCompareDropMarker) && html.includes('<title>文档比对 · Odyssey</title>') &&
-          await factoryPreviewKey(html) === originalDocumentCompareTemplate) {
+      if (scope === 'draft' && html.includes('<title>文档比对 · Odyssey</title>') &&
+          previousDocumentCompareTemplates.has(await factoryPreviewKey(html))) {
         const updated = await readDocumentCompareTemplate()
         if (mark !== epoch || !current(p) || p.html !== html) return
         p.html = updated
