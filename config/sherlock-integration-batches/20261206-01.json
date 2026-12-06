@@ -114,79 +114,27 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "补齐文档比对演示的流光状态并精简工具栏和卡片",
+        "featureName": "修正文档比对演示在窄窗口的导出就绪判断",
         "branch": "codex/feat/document-compare-app-20261206",
-        "baseCommit": "8e0b02e5714a851e3f9deddd26b6d3e90faf32f9",
-        "tipCommit": "799a2435bd93ed3e1f0940b4836969230d78d676",
+        "baseCommit": "799a2435bd93ed3e1f0940b4836969230d78d676",
+        "tipCommit": "9ff1c236b6d8c47e0e60a197f105ce30123c3613",
         "commits": [
           {
-            "commit": "799a2435bd93ed3e1f0940b4836969230d78d676",
+            "commit": "9ff1c236b6d8c47e0e60a197f105ce30123c3613",
             "parents": [
-              "8e0b02e5714a851e3f9deddd26b6d3e90faf32f9"
+              "799a2435bd93ed3e1f0940b4836969230d78d676"
             ],
-            "subject": "补齐文档比对演示的流光状态并精简工具栏"
+            "subject": "修正文档比对演示在窄窗口的导出就绪判断"
           }
         ],
         "files": [
-          {
-            "status": "M",
-            "path": "scripts/build-document-compare.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/conversation-live-activity.mjs"
-          },
           {
             "status": "M",
             "path": "src/preload/app-factory/document-compare-demo.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/document-compare/demo-draft.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/preload/app-factory/document-compare/export-toolbar.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/document-compare/index.html"
-          },
-          {
-            "status": "D",
-            "path": "src/preload/app-factory/document-compare/preview-icons.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/preload/app-factory/document-compare/preview-layout.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/document-compare/view.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/generation.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/workspace.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/home-operations.ts"
-          },
-          {
-            "status": "M",
             "path": "test/app-factory-document-compare-demo-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/conversation-live-activity.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/document-compare-import-browser.test.ts"
           }
         ],
         "checks": [
@@ -198,51 +146,34 @@
             ],
             "outcome": "passed",
             "summary": "类型检查",
-            "verifiedCommit": "799a2435bd93ed3e1f0940b4836969230d78d676",
-            "completedAt": "2026-12-06T11:40:30.356Z",
-            "timeoutMs": 180000
+            "verifiedCommit": "9ff1c236b6d8c47e0e60a197f105ce30123c3613",
+            "completedAt": "2026-12-06T11:59:28.108Z",
+            "timeoutMs": 160000
           },
           {
             "argv": [
               "./node_modules/.bin/vitest",
               "run",
-              "test/conversation-live-activity.test.js",
-              "test/workspace-agent-activity.test.js",
-              "test/app-factory-generation-stream.test.js"
+              "test/app-factory-document-compare-demo-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "原生状态行补丁和会话隔离",
-            "verifiedCommit": "799a2435bd93ed3e1f0940b4836969230d78d676",
-            "completedAt": "2026-12-06T11:40:30.356Z",
-            "timeoutMs": 90000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "--maxWorkers",
-              "1",
-              "test/app-factory-document-compare-demo-browser.test.ts",
-              "test/document-compare-import-browser.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "演示回放和 CSV 导出",
-            "verifiedCommit": "799a2435bd93ed3e1f0940b4836969230d78d676",
-            "completedAt": "2026-12-06T11:40:30.356Z",
-            "timeoutMs": 185000
+            "summary": "窄窗完整回放",
+            "verifiedCommit": "9ff1c236b6d8c47e0e60a197f105ce30123c3613",
+            "completedAt": "2026-12-06T11:59:28.108Z",
+            "timeoutMs": 170000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "完整回放验证工作区阶段、导出工具栏、原型调整及新卡片文案。使用真实文件对比验证 CSV 下载。"
+          "summary": "先在原生客户端定位窄窗中禁用的图标按钮，再用窄窗完整回放验证继续到应用发布。"
         },
         "acceptanceCriteria": [
-          "应用生成阶段复用回复下方的流光状态行",
-          "导出按钮位于比对工具栏，移除重复应用标题行",
-          "第九张卡片使用用户提供的副标题和说明"
+          "窄窗版使用图标显示 CSV 导出",
+          "文件读入和差异生成后再检查导出可用",
+          "完整演示继续到发布"
         ],
         "risks": [],
-        "generatedAt": "2026-12-06T11:40:30.356Z"
+        "generatedAt": "2026-12-06T11:59:28.108Z"
       }
     },
     {
