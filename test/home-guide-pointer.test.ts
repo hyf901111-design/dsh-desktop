@@ -78,6 +78,14 @@ test('uses a visible child of a boxless wrapper as the guide target',()=>{
  parent.style.cssText='display:contents;overflow:hidden';document.body.append(parent);parent.append(f.target)
  expect(homeGuideTargetPoint(document,f.target)).toEqual({x:360,y:240})
 })
+test('targets a settings overlay that restores visibility inside the hidden sidebar',()=>{
+ const {target}=fixture(),sidebar=document.createElement('div'),overlay=document.createElement('div')
+ sidebar.style.visibility='hidden';overlay.style.visibility='visible'
+ document.body.append(sidebar);sidebar.append(overlay);overlay.append(target)
+ expect(homeGuideTargetPoint(document,target)).toEqual({x:360,y:240})
+ target.style.visibility='hidden'
+ expect(()=>homeGuideTargetPoint(document,target)).toThrow('操作目标不可用')
+})
 test('targets the visible text fragment of a wrapped AI mark rather than its empty union center',()=>{
  const f=fixture(),mark=document.createElement('span');mark.dataset.bnThreadId='one';document.body.append(mark)
  const rect=(left:number,top:number,right:number,bottom:number)=>({left,top,right,bottom,width:right-left,height:bottom-top,x:left,y:top,toJSON:()=>({})})
