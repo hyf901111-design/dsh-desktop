@@ -1,7 +1,7 @@
+import { documentCompareExtension, documentCompareFileLimit, documentCompareFormatMessage } from '../../../shared/document-compare-files'
 import { strFromU8, unzipSync } from 'fflate'
 import { makeDocument, textDocument, type BlockDraft } from './compare'
 
-const maximumBytes = 16 * 1024 * 1024
 const maximumXmlBytes = 4 * 1024 * 1024
 const bodyPart = 'word/document.xml'
 const tag = (element: Element) => element.localName
@@ -68,10 +68,9 @@ function decodeText(data: Uint8Array) {
 }
 
 export async function readCompareFile(file: File) {
-  if (file.size > maximumBytes) throw Error('单份文档最大支持 16 MB。')
-  const extension = /\.([^.]+)$/u.exec(file.name)?.[1]?.toLowerCase()
-  if (!extension || !['docx', 'pdf', 'txt', 'md', 'markdown'].includes(extension))
-    throw Error('请选择 DOCX、可选中文本的 PDF、TXT 或 Markdown。')
+  if (file.size > documentCompareFileLimit) throw Error('单份文档最大支持 16 MB。')
+  const extension = documentCompareExtension(file.name)
+  if (!extension) throw Error(documentCompareFormatMessage)
   const data = new Uint8Array(await file.arrayBuffer())
   if (extension === 'docx') return readWord(data, file.name)
   if (extension === 'pdf') return (await import('./pdf-text')).readPdf(data, file.name)

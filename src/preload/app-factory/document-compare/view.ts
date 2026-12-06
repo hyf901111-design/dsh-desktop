@@ -1,3 +1,4 @@
+import type { DocumentCompareSide as Side } from '../../../shared/document-compare-files'
 import { compareDocuments, textDocument, type ChangeKind, type CompareDocument, type CompareRow } from './compare'
 import { readCompareFile } from './documents'
 import { exampleInsights, exampleLeft, exampleRight } from './example'
@@ -5,7 +6,6 @@ import { icon } from './icons'
 import { factoryAiPromptLimit, type FactoryAiResult } from '../../../shared/app-factory-ai'
 import { createPdfPane, type PdfMark } from './pdf-view'
 
-type Side = 'left' | 'right'
 type Filter = 'all' | ChangeKind
 type Tab = 'diff' | 'ai'
 type ViewMode = 'text' | 'pdf'
@@ -30,6 +30,7 @@ for (const placeholder of document.querySelectorAll<HTMLElement>('[data-icon]'))
   placeholder.append(icon(placeholder.dataset.icon!))
 
 const documents = query('#documents')
+const dropArea = query('#comparison-drop-area')
 const viewModeControl = query('#view-mode')
 const textOptions = query('#text-options')
 const pdfCoverage = query('#pdf-coverage')
@@ -210,7 +211,7 @@ async function requestLiveAnalysis(mode: 'all' | 'selected', current: CompareRow
 function renderLiveAnalysis(current: CompareRow | undefined) {
   const busy = liveAnalysis?.state === 'pending'
   const heading = make('div', 'ai-heading')
-  heading.append(make('h2', '', '变更解读'), make('span', 'ai-caption', 'EWork 账号额度'))
+  heading.append(make('h2', '', '变更解读'))
   const actions = make('div', 'ai-actions')
   const all = button('button', '总结全部差异', () => void requestLiveAnalysis('all', current))
   const one = button('button', '解读当前差异', () => void requestLiveAnalysis('selected', current))
@@ -225,13 +226,10 @@ function renderLiveAnalysis(current: CompareRow | undefined) {
     output.append(make('p', 'ai-note', '两个版本有差异时可使用 AI 解读。'))
     return
   }
-  if (!liveAnalysis) {
-    output.append(make('p', 'ai-note', '确认后会将变更摘录发送给托管模型。'))
-    return
-  }
+  if (!liveAnalysis) return
   const { changeId, included, state, result, error } = liveAnalysis
   output.append(make('h3', '', changeId ? `第 ${changeId} 处差异` : `${included} 处差异`))
-  if (busy) output.append(make('p', 'ai-note', '等待授权或模型返回…'))
+  if (busy) output.append(make('p', 'ai-note', '正在解读差异…'))
   else if (state === 'error') output.append(make('p', 'ai-note', error))
   else if (result) output.append(make('p', 'ai-caption', result.model), make('p', 'ai-response', result.text))
 }
@@ -361,9 +359,8 @@ function renderDocuments() {
       const fileIcon = icon(files[side]?.pdf ? 'pdf' : 'file')
       fileIcon.classList.add('empty-file-icon')
       pane.append(fileIcon, make('h2', '', files[side]?.name ?? `添加${sideNames[side]}`),
-        make('p', '', files[side] ? '另一个版本就绪后会自动比对。' : '拖入 DOCX、文本 PDF 或纯文本。'))
+        make('p', '', files[side] ? '另一个版本就绪后会自动比对。' : '从知识库或本地拖入文件。'))
       if (!files[side]) pane.append(button('button', '选择文件', () => query<HTMLInputElement>('input[type=file]', fileSlots[side]).click()))
-      bindDrop(pane, side)
       placeholder.append(pane)
     }
     documents.replaceChildren(placeholder)
@@ -480,7 +477,7 @@ function renderFiles() {
     const slot = fileSlots[side]
     const name = files[side]?.name ?? `选择${sideNames[side]}`
     const trigger = query<HTMLButtonElement>('.file-name', slot)
-    trigger.title = files[side] ? `${name} · 点击替换` : name
+    trigger.title = files[side] ? `${name} · 导入本地文件以替换` : `导入本地文件 · ${sideNames[side]}`
     trigger.setAttribute('aria-label', `${files[side] ? '替换' : '选择'}${sideNames[side]}`)
     query('.filename', slot).textContent = busy.has(side) ? '正在读取文档…' : name
     const file = files[side]
@@ -561,7 +558,7 @@ async function loadPdfExample() {
   }
 }
 
-async function importFile(side: Side, file?: File) {
+async function importFile(side: Side, file?: File | Promise<File>) {
   if (!file) return
   cancelPdfExample()
   const version = ++inputVersion[side]
@@ -569,7 +566,7 @@ async function importFile(side: Side, file?: File) {
   renderFiles()
   showNotice()
   try {
-    const parsed = await readCompareFile(file)
+    const parsed = await readCompareFile(await file)
     if (version !== inputVersion[side]) return
     files[side] = parsed
     updateComparison()
@@ -581,21 +578,43 @@ async function importFile(side: Side, file?: File) {
   }
 }
 
-function bindDrop(target: HTMLElement, side: Side) {
-  target.ondragover = event => {
-    if (!event.dataTransfer?.types.includes('Files')) return
-    event.preventDefault()
-    target.dataset.dragging = 'true'
-  }
-  target.ondragleave = event => {
-    if (!(event.relatedTarget instanceof Node && target.contains(event.relatedTarget))) delete target.dataset.dragging
-  }
-  target.ondrop = event => {
-    event.preventDefault()
-    delete target.dataset.dragging
-    void importFile(side, event.dataTransfer?.files[0])
-  }
+function dropSide(event: DragEvent): Side {
+  const area = dropArea.getBoundingClientRect()
+  return event.clientX < area.left + area.width / 2 ? 'left' : 'right'
 }
+
+function clearLocalDrop() {
+  delete dropArea.dataset.dragSide
+  delete dropArea.dataset.dropLabel
+}
+
+dropArea.ondragover = event => {
+  if (!event.dataTransfer?.types.includes('Files')) return
+  event.preventDefault()
+  event.dataTransfer.dropEffect = 'copy'
+  const side = dropSide(event)
+  dropArea.dataset.dragSide = side
+  dropArea.dataset.dropLabel = `松开以导入${sideNames[side]}`
+}
+dropArea.ondragleave = event => {
+  if (!(event.relatedTarget instanceof Node && dropArea.contains(event.relatedTarget))) clearLocalDrop()
+}
+dropArea.ondrop = event => {
+  clearLocalDrop()
+  if (!event.dataTransfer?.types.includes('Files')) return
+  event.preventDefault()
+  if (event.dataTransfer.files.length > 1) {
+    showNotice('每侧一次导入一份文件。请把旧稿和新稿分别拖入两侧。', 'error')
+    return
+  }
+  void importFile(dropSide(event), event.dataTransfer.files[0])
+}
+window.addEventListener('dragend', clearLocalDrop)
+window.addEventListener('blur', clearLocalDrop)
+document.addEventListener('odyssey:compare-drop-file', event => {
+  const { side, file } = (event as CustomEvent<{ side: Side; file: Promise<File> }>).detail
+  void importFile(side, file)
+})
 
 for (const side of sides) {
   const slot = fileSlots[side]
@@ -614,7 +633,6 @@ for (const side of sides) {
     pasteDialog.showModal()
     pastedText.focus()
   }
-  bindDrop(slot, side)
 }
 pastedText.oninput = () => pastedText.setCustomValidity('')
 query<HTMLFormElement>('#paste-form').onsubmit = event => {

@@ -344,7 +344,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     const importAssetGuide=factoryAssetImportGuidance(operations)
     const lookupGuide=turn.assetRequest && !turn.offline && offeredWeb.length ? assetLookupGuidance(offeredWeb) : ''
     const modelGuide=appAuthor && !prototype
-      ? '用户要求应用提供大模型功能时，使用 await window.odysseyApp.ai.complete(prompt) 取得 {text, model, requestId}。仅由用户点击明确的 AI 操作触发；宿主确认后通过当前 EWork 登录账号的托管额度调用，只发送完成任务所需且不超过 12000 字的文本。用 textContent 渲染内容，并处理离线、登录、取消和额度不足。应用外预览可能没有此 API。'
+      ? '用户要求应用提供大模型功能时，使用 await window.odysseyApp.ai.complete(prompt) 取得 {text, model, requestId}。在用户点击应用功能或提交表单时调用；客户端直接使用当前登录 EWork 账号的托管额度，只发送完成任务所需且不超过 12000 字的文本。用 textContent 渲染内容，并处理离线、登录、取消和额度不足。应用外预览可能没有此 API。'
       : ''
     const assetGuide=[lookupGuide,importAssetGuide,modelGuide].filter(Boolean).join('')
     const messages=history.map(m=>m!==message?m:{...m,content:[...m.content.map(block=>block.type==='text'?{...block,text:block.text.replace(marker,'')}:block),

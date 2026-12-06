@@ -906,7 +906,7 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
     return owner === null ? null : createHash('sha256').update(owner).digest('hex')
   }
   const factoryProjects = registerFactoryProjects(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
-  registerFactoryAi(ipcMain, () => mainWindow, () => accountService, factoryProjects.aiProjectName)
+  registerFactoryAi(ipcMain, () => mainWindow, () => accountService, factoryProjects.allowsAi)
   registerTrustedMainWindowHandler(ipcMain, 'app-factory:document-compare-template', () => mainWindow, () =>
     readFile(join(__dirname, 'document-compare.html'), 'utf8'))
   ipcMain.removeAllListeners('history:workspace-mode')

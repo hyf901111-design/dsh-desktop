@@ -79,12 +79,28 @@ export function installPreviewControls(nonce: string, installMarks?:typeof insta
     const {bytes,mimeType,name}=await read(id,false)
     return name ? new File([bytes],name,{type:mimeType}) : new Blob([bytes],{type:mimeType})
   }
+  let aiGestureUntil = 0
+  if (aiEnabled) {
+    const activateAi = (event: Event) => {
+      if (event.isTrusted && navigator.userActivation.isActive) aiGestureUntil = performance.now() + 4_000
+    }
+    window.addEventListener('click', activateAi, true)
+    window.addEventListener('submit', activateAi, true)
+    window.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') activateAi(event)
+    }, true)
+  }
   const complete = (prompt: string): Promise<FactoryAiResult> => new Promise((resolve, reject) => {
     if (!nonce) { reject(Error('应用正在启动，请稍后重试。')); return }
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 12000) {
       reject(Error('AI 调用需要 1 至 12000 字的文本。'))
       return
     }
+    if (performance.now() >= aiGestureUntil) {
+      reject(Error('请在应用中操作后再试。'))
+      return
+    }
+    aiGestureUntil = 0
     const { port1, port2 } = new MessageChannel()
     const timeout = setTimeout(() => {
       port1.close()
