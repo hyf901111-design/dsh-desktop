@@ -1,5 +1,6 @@
 import { documentCompareDropMarker } from '../../shared/document-compare-files'
 import { installCompareDropFrame } from './document-compare/frame-drop'
+import { documentCompareCsvLimit, downloadCompareCsv, installCompareExportFrame } from './document-compare/csv-export'
 import { mountCompareKnowledgeDrop, type ReadCompareKnowledgeFile } from './document-compare/host-drop'
 import { validFactoryAiPrompt, type FactoryAiResult } from '../../shared/app-factory-ai'
 import { workspaceColorScheme } from '../workspace-surface-host'
@@ -71,8 +72,8 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   frame.style.colorScheme = theme
   const frameNonce=win.crypto.randomUUID()
   const { completeAi, readCompareKnowledgeFile } = services ?? {}
-  const compareDrop = interactive && !bundle && !!readCompareKnowledgeFile &&
-    html.startsWith('<!doctype html>\n' + documentCompareDropMarker)
+  const documentCompare = interactive && !bundle && html.startsWith('<!doctype html>\n' + documentCompareDropMarker)
+  const compareDrop = documentCompare && !!readCompareKnowledgeFile
   const unmountCompareDrop = compareDrop ? mountCompareKnowledgeDrop(frame, frameNonce, readCompareKnowledgeFile) : undefined
   let storageState:Record<string,string>=Object.create(null), storageRevision=0
   if (!bundle) {
@@ -87,6 +88,7 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
       '(' + installPreviewControls.toString() + ')(' + JSON.stringify(frameNonce) + ',' + installPreviewMarkInspection.toString() + ',' + createPreviewLibraries.toString() + ',' + Boolean(completeAi && interactive) + ')',
       '(' + installFactoryLegacyColors.toString() + ')()',
       '(' + installPreviewTheme.toString() + ')(' + JSON.stringify(theme) + ')',
+      ...(documentCompare ? ['(' + installCompareExportFrame.toString() + ')(' + JSON.stringify(frameNonce) + ')'] : []),
       ...(compareDrop ? ['(' + installCompareDropFrame.toString() + ')(' + JSON.stringify(frameNonce) + ')'] : [])
     ].join(';').replace(/<\/script/gi, '<\\/script')
     const bootstrapTheme = /data-bs-theme/i.test(html) ? ' data-bs-theme="' + theme + '"' : ''
@@ -119,6 +121,13 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   frame.addEventListener('load', () => aiAbort?.abort())
   function receive(event: MessageEvent) {
     if (disposed || event.source !== frame.contentWindow || event.origin !== expectedOrigin) return
+    if (event.data?.channel === 'odyssey:compare-export-csv') {
+      const { nonce, csv } = event.data
+      if (documentCompare && event.isTrusted && nonce === frameNonce && doc.activeElement === frame &&
+          win.navigator.userActivation.isActive && typeof csv === 'string' && csv.length > 0 && csv.length <= documentCompareCsvLimit)
+        downloadCompareCsv(doc, csv)
+      return
+    }
     if (event.data?.channel === 'odyssey:app-ai-complete') {
       const { nonce, prompt } = event.data
       const port = event.ports[0]

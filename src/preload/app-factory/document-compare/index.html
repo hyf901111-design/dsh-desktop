@@ -22,9 +22,7 @@
       <h1><span data-icon="compare" class="brand-icon"></span>文档比对</h1>
       <div class="header-actions">
         <button id="theme" class="icon-button" type="button" aria-label="切换为浅色" title="切换为浅色"><span data-icon="sun"></span></button>
-        <button id="example" class="button" type="button"><span data-icon="file"></span>文本样例</button>
-        <button id="pdf-example" class="button" type="button"><span data-icon="pdf"></span>PDF 样例</button>
-        <button id="export" class="button" type="button"><span data-icon="download"></span>导出差异</button>
+        <button id="export" class="button" type="button" disabled><span data-icon="download"></span>导出差异</button>
       </div>
     </header>
     <div id="workspace" class="workspace">
@@ -56,7 +54,7 @@
               <div class="file-caption"><span>旧稿</span><span class="source-badge" hidden>示例</span><span class="file-details" hidden></span></div>
               <div class="file-actions">
                 <button type="button" class="file-name"><span data-icon="file" class="file-type"></span><span class="filename"></span><span class="file-import-label"><span data-icon="folder"></span>导入</span></button>
-                <button type="button" class="plain-button paste-button">粘贴</button>
+                <button type="button" class="plain-button paste-button" aria-label="粘贴旧稿">粘贴</button>
               </div>
               <input aria-label="选择旧稿" type="file" accept=".docx,.pdf,.txt,.md,.markdown" hidden>
             </div>
@@ -64,7 +62,7 @@
               <div class="file-caption"><span>新稿</span><span class="source-badge" hidden>示例</span><span class="file-details" hidden></span></div>
               <div class="file-actions">
                 <button type="button" class="file-name"><span data-icon="file" class="file-type"></span><span class="filename"></span><span class="file-import-label"><span data-icon="folder"></span>导入</span></button>
-                <button type="button" class="plain-button paste-button">粘贴</button>
+                <button type="button" class="plain-button paste-button" aria-label="粘贴新稿">粘贴</button>
               </div>
               <input aria-label="选择新稿" type="file" accept=".docx,.pdf,.txt,.md,.markdown" hidden>
             </div>
@@ -86,7 +84,7 @@
           <label class="search-box"><span data-icon="search" class="search-icon"></span><input id="search" type="search" aria-label="搜索差异内容" placeholder="搜索差异内容"></label>
           <div id="filters" class="filters" role="group" aria-label="差异类型"></div>
           <div id="difference-list" class="difference-list" aria-label="差异清单"></div>
-          <div class="inspector-footer"><button class="review-primary" id="analyse" type="button"><span data-icon="sparkle"></span>AI 解读差异</button></div>
+          <div class="inspector-footer"><button class="review-primary" id="analyse" type="button" disabled><span data-icon="sparkle"></span>AI 解读差异</button></div>
         </section>
         <section id="ai-panel" role="tabpanel" aria-labelledby="ai-tab" hidden>
           <div id="ai-content" class="ai-content"></div>

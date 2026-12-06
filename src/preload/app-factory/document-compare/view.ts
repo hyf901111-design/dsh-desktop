@@ -1,7 +1,7 @@
 import type { DocumentCompareSide as Side } from '../../../shared/document-compare-files'
 import { compareDocuments, textDocument, type ChangeKind, type CompareDocument, type CompareRow } from './compare'
 import { readCompareFile } from './documents'
-import { exampleInsights, exampleLeft, exampleRight } from './example'
+import { documentCompareCsvLimit, downloadCompareCsv } from './csv-export'
 import { icon } from './icons'
 import { factoryAiPromptLimit, type FactoryAiResult } from '../../../shared/app-factory-ai'
 import { createPdfPane, type PdfMark } from './pdf-view'
@@ -36,7 +36,6 @@ const textOptions = query('#text-options')
 const pdfCoverage = query('#pdf-coverage')
 const pdfZoom = query<HTMLButtonElement>('#pdf-zoom')
 const viewModes = { text: query<HTMLButtonElement>('#text-mode'), pdf: query<HTMLButtonElement>('#pdf-mode') }
-const pdfExampleButton = query<HTMLButtonElement>('#pdf-example')
 const workspace = query('#workspace')
 const inspector = query('#inspector')
 const inspectorToggle = query<HTMLButtonElement>('#inspector-toggle')
@@ -51,6 +50,8 @@ const exportButton = query<HTMLButtonElement>('#export')
 const position = query('#position')
 const notification = query('#notice')
 const aiContent = query('#ai-content')
+const analyse = query<HTMLButtonElement>('#analyse')
+const swap = query<HTMLButtonElement>('#swap')
 const pasteDialog = query<HTMLDialogElement>('#paste-dialog')
 const pastedText = query<HTMLTextAreaElement>('#pasted-text')
 const tabs = { diff: query<HTMLButtonElement>('#diff-tab'), ai: query<HTMLButtonElement>('#ai-tab') }
@@ -67,7 +68,6 @@ let changes: CompareRow[] = []
 let selected: number | undefined
 let activeFilter: Filter = 'all'
 let activeTab: Tab = 'diff'
-let analysis: 'all' | 'selected' | undefined
 let notifyTimer: number | undefined
 let viewMode: ViewMode = 'text'
 let pdfExamples: Partial<Record<Side, CompareDocument>> = {}
@@ -126,10 +126,6 @@ function differenceNavigation() {
   }
 }
 
-function isDemoPair() {
-  return files.left === exampleLeft && files.right === exampleRight
-}
-
 function changeBadge(row: CompareRow) {
   const badge = make('span', 'kind-badge', labels[row.kind as ChangeKind])
   badge.dataset.kind = row.kind
@@ -146,6 +142,7 @@ function renderDifferenceList() {
       filters.querySelector<HTMLButtonElement>(`[data-filter="${kind}"]`)?.focus()
     })
     item.dataset.filter = kind
+    item.disabled = !changes.length
     item.append(make('span', 'count', String(count)))
     item.setAttribute('aria-pressed', String(kind === activeFilter))
     return item
@@ -172,7 +169,11 @@ function renderDifferenceList() {
     item.append(changeBadge(row), content, arrow)
     return item
   }))
-  if (!shown.length) differenceList.append(make('p', 'no-results', changes.length ? '没有符合条件的差异。' : rows.length ? '两个版本的正文一致。' : '载入两个版本后，在这里逐项审阅。'))
+  if (!shown.length) {
+    const message = changes.length ? '没有符合条件的差异。' : rows.length ? '两个版本的正文一致。'
+      : '导入或粘贴旧稿和新稿后，可在这里逐项审阅差异。'
+    differenceList.append(make('p', 'no-results', message))
+  }
   paintSelection(false)
 }
 
@@ -240,44 +241,13 @@ function renderAi() {
     renderLiveAnalysis(current)
     return
   }
-  const ready = isDemoPair() && changes.length > 0
   const heading = make('div', 'ai-heading')
-  heading.append(make('h2', '', '变更解读'), make('span', 'ai-caption', ready ? '样例回放' : '本地预览'))
-
-  const actions = make('div', 'ai-actions')
-  const all = button('button', '总结全部差异', () => { analysis = 'all'; renderAi() })
-  const one = button('button', '解读当前差异', () => { analysis = 'selected'; renderAi() })
-  all.disabled = !ready
-  one.disabled = !ready || !current
-  all.setAttribute('aria-pressed', String(analysis === 'all'))
-  one.setAttribute('aria-pressed', String(analysis === 'selected'))
-  actions.append(all, one)
-  aiContent.replaceChildren(heading, actions)
-  if (!ready) {
-    const text = make('p', 'ai-note', '此预览暂未接入 EWork 账号模型。载入内置样例可以查看解读和原文定位的效果。')
-    aiContent.append(text, button('button recovery-button', '载入样例', () => { loadExample(); openTab('ai', false, 'all') }))
-    return
-  }
-  if (!analysis) {
-    aiContent.append(make('p', 'ai-note', '可以查看整体改动，也可以单独解读当前这一处。点击引用可定位左右原文。'))
-    return
-  }
-  const reviewed = analysis === 'selected' ? (current ? [current] : []) : changes
-  for (const row of reviewed) {
-    const insight = exampleInsights.get(titleOf(row))
-    if (!insight) continue
-    const article = make('article', 'insight')
-    article.append(make('h3', '', titleOf(row)), make('p', '', insight))
-    const evidence = button('evidence-link', `查看原文 · 差异 ${row.changeId}`, () => selectChange(row.changeId!, true))
-    evidence.prepend(icon('external'))
-    article.append(evidence)
-    aiContent.append(article)
-  }
+  heading.append(make('h2', '', '变更解读'))
+  aiContent.replaceChildren(heading, make('p', 'ai-note', '请在应用工厂打开文档比对，以使用 EWork 账号解读差异。'))
 }
 
-function openTab(tab: Tab, focus = false, initial?: 'all' | 'selected') {
+function openTab(tab: Tab, focus = false) {
   activeTab = tab
-  if (initial) analysis = initial
   for (const name of ['diff', 'ai'] as const) {
     const current = tab === name
     tabs[name].setAttribute('aria-selected', String(current))
@@ -359,8 +329,12 @@ function renderDocuments() {
       const fileIcon = icon(files[side]?.pdf ? 'pdf' : 'file')
       fileIcon.classList.add('empty-file-icon')
       pane.append(fileIcon, make('h2', '', files[side]?.name ?? `添加${sideNames[side]}`),
-        make('p', '', files[side] ? '另一个版本就绪后会自动比对。' : '从知识库或本地拖入文件。'))
-      if (!files[side]) pane.append(button('button', '选择文件', () => query<HTMLInputElement>('input[type=file]', fileSlots[side]).click()))
+        make('p', '', files[side] ? '另一个版本就绪后会自动比对。' : '拖入知识库或本地文件，也可粘贴正文。'))
+      if (!files[side]) {
+        const choose = button('button', '选择文件', () => query<HTMLInputElement>('input[type=file]', fileSlots[side]).click())
+        choose.setAttribute('aria-label', `选择${sideNames[side]}文件`)
+        pane.append(choose)
+      }
       placeholder.append(pane)
     }
     documents.replaceChildren(placeholder)
@@ -469,7 +443,7 @@ function selectChange(id: number, reveal: boolean) {
   selected = id
   if (viewMode === 'pdf') revealPdfPages()
   paintSelection(reveal)
-  if (activeTab === 'ai' && analysis === 'selected') renderAi()
+  if (activeTab === 'ai') renderAi()
 }
 
 function renderFiles() {
@@ -481,7 +455,7 @@ function renderFiles() {
     trigger.setAttribute('aria-label', `${files[side] ? '替换' : '选择'}${sideNames[side]}`)
     query('.filename', slot).textContent = busy.has(side) ? '正在读取文档…' : name
     const file = files[side]
-    query('.source-badge', slot).hidden = !file || ![exampleLeft, exampleRight, pdfExamples.left, pdfExamples.right].includes(file)
+    query('.source-badge', slot).hidden = !file || ![pdfExamples.left, pdfExamples.right].includes(file)
     const type = query('.file-type', slot)
     const format = file?.pdf ? 'pdf' : 'file'
     if (type.dataset.icon !== format) {
@@ -502,7 +476,6 @@ function renderFiles() {
 }
 
 function updateComparison(mode = viewMode) {
-  analysis = undefined
   liveAnalysis = undefined
   expanded.clear()
   activeFilter = 'all'
@@ -511,30 +484,23 @@ function updateComparison(mode = viewMode) {
   changes = rows.filter(row => row.kind !== 'equal')
   selected = changes[0]?.changeId
   exportButton.disabled = !changes.length
+  analyse.disabled = !appAi || !changes.length
   onlyChanges.disabled = !changes.length
+  search.disabled = !changes.length
+  sync.disabled = !rows.length
+  swap.disabled = !files.left && !files.right
   renderFiles()
   switchView(files.left?.pdf && files.right?.pdf ? mode : 'text')
   renderDifferenceList()
   if (activeTab === 'ai') renderAi()
 }
 
-function loadExample() {
-  cancelPdfExample()
-  sides.forEach(side => { inputVersion[side]++; busy.delete(side) })
-  files.left = exampleLeft
-  files.right = exampleRight
-  showNotice()
-  updateComparison()
-}
-
 function cancelPdfExample() {
   pdfExampleRequest++
-  pdfExampleButton.disabled = false
 }
 
 async function loadPdfExample() {
   const request = ++pdfExampleRequest
-  pdfExampleButton.disabled = true
   showNotice()
   try {
     if (!pdfExamples.left || !pdfExamples.right) {
@@ -553,8 +519,6 @@ async function loadPdfExample() {
     updateComparison('pdf')
   } catch {
     if (request === pdfExampleRequest) showNotice('PDF 样例加载失败，请重试。', 'error')
-  } finally {
-    if (request === pdfExampleRequest) pdfExampleButton.disabled = false
   }
 }
 
@@ -652,8 +616,6 @@ query<HTMLFormElement>('#paste-form').onsubmit = event => {
   }
 }
 query<HTMLButtonElement>('#cancel-paste').onclick = () => pasteDialog.close()
-query<HTMLButtonElement>('#example').onclick = loadExample
-pdfExampleButton.onclick = () => void loadPdfExample()
 pdfZoom.onclick = () => {
   paintPdfZoom(pdfZoom.getAttribute('aria-pressed') !== 'true')
   for (const pane of Object.values(pdfPanes)) pane.reveal()
@@ -667,7 +629,7 @@ for (const mode of ['text', 'pdf'] as const) {
     if (next !== mode) switchView(next, true)
   }
 }
-query<HTMLButtonElement>('#swap').onclick = () => {
+swap.onclick = () => {
   cancelPdfExample()
   sides.forEach(side => { inputVersion[side]++; busy.delete(side) })
   ;[files.left, files.right] = [files.right, files.left]
@@ -682,7 +644,7 @@ for (const tab of ['diff', 'ai'] as const) {
     openTab(event.key === 'Home' ? 'diff' : event.key === 'End' ? 'ai' : tab === 'diff' ? 'ai' : 'diff', true)
   }
 }
-query<HTMLButtonElement>('#analyse').onclick = () => openTab('ai', true, 'all')
+analyse.onclick = () => openTab('ai', true)
 search.oninput = renderDifferenceList
 sync.onchange = onlyChanges.onchange = () => { renderDocuments(); paintSelection(true) }
 stepPrevious.onclick = () => {
@@ -703,7 +665,8 @@ function csvCell(value: string) {
   const safe = /^[\s]*[=+\-@\t\r]/u.test(value) ? "'" + value : value
   return '"' + safe.replaceAll('"', '""') + '"'
 }
-exportButton.onclick = () => {
+exportButton.onclick = event => {
+  if (!event.isTrusted) return
   const columns = ['编号', '类型', '名称', '旧稿位置', '旧稿正文', '新稿位置', '新稿正文']
   const records = changes.map(row => [
     String(row.changeId), labels[row.kind as ChangeKind], titleOf(row),
@@ -711,15 +674,12 @@ exportButton.onclick = () => {
     row.right?.location ?? String(row.right?.number ?? ''), row.right?.text ?? ''
   ])
   const content = [columns, ...records].map(record => record.map(csvCell).join(',')).join('\r\n')
-  const href = URL.createObjectURL(new Blob(['\uFEFF' + content], { type: 'text/csv;charset=utf-8' }))
-  const link = make('a')
-  link.href = href
-  link.download = '文档比对－差异清单.csv'
-  link.hidden = true
-  document.body.append(link)
-  link.click()
-  link.remove()
-  window.setTimeout(() => URL.revokeObjectURL(href), 1000)
+  if (content.length > documentCompareCsvLimit) {
+    showNotice('差异清单过大，请拆分文档后重试。', 'error')
+    return
+  }
+  if (!document.dispatchEvent(new CustomEvent('odyssey:compare-export-csv', { cancelable: true, detail: content }))) return
+  downloadCompareCsv(document, content)
 }
 
 const root = document.documentElement
@@ -734,5 +694,5 @@ function toggleTheme(light: boolean) {
 }
 themeButton.onclick = () => toggleTheme(root.dataset.compareTheme !== 'light')
 toggleTheme(false)
-loadExample()
-if (location.hash === '#pdf' || appAi) void loadPdfExample()
+updateComparison()
+if (location.hash === '#pdf') void loadPdfExample()
