@@ -18,7 +18,7 @@ import { applyAppFactoryStorageChange, type AppFactoryStorage, type AppFactorySt
 export { applyAppFactoryStorageChange, type AppFactoryStorage, type AppFactoryStorageChange } from '../../shared/app-factory-storage'
 
 export type AppFactoryAction = { kind: 'click' | 'input' | 'select'; ref: string; value?: string }
-export type AppFactoryObservation = { text: string; controls: { ref: string; label: string; kind: string; value?: string; checked?: boolean; options?: {value:string; label:string}[] }[]; diagnostics?: FactoryPreviewDiagnostic[]; viewport?: {width:number;height:number;fullscreenEnabled:boolean;fullscreen:boolean} }
+export type AppFactoryObservation = { text: string; controls: { ref: string; label: string; kind: string; value?: string; checked?: boolean; point?: { x: number; y: number }; options?: {value:string; label:string}[] }[]; diagnostics?: FactoryPreviewDiagnostic[]; viewport?: {width:number;height:number;fullscreenEnabled:boolean;fullscreen:boolean} }
 
 export type AppFactoryVerificationPreview = {
   observe():Promise<AppFactoryObservation>
@@ -54,7 +54,8 @@ export function appFactoryOpening(doc: Document): HTMLElement {
   return status
 }
 
-export function mountAppFactoryPreview(container: HTMLElement, html: string, storage?:AppFactoryStorage, bundleHost?:FactoryBundleHost,readAsset?:ReadAsset,readLibrary?:ReadLibrary,interactive=true, services?: { completeAi?: CompleteAi; readCompareKnowledgeFile?: ReadCompareKnowledgeFile }) {
+export function mountAppFactoryPreview(container: HTMLElement, html: string, storage?:AppFactoryStorage, bundleHost?:FactoryBundleHost,readAsset?:ReadAsset,readLibrary?:ReadLibrary,interactive=true, services?: { completeAi?: CompleteAi; readCompareKnowledgeFile?: ReadCompareKnowledgeFile;
+    takeDemoAnalysis?(): ((signal: AbortSignal) => Promise<FactoryAiResult>) | undefined }) {
   const doc = container.ownerDocument, win = doc.defaultView!
   const frame = doc.createElement('iframe')
   const bundle=parseFactoryBundle(html)
@@ -71,7 +72,7 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   let theme = workspaceColorScheme(doc)
   frame.style.colorScheme = theme
   const frameNonce=win.crypto.randomUUID()
-  const { completeAi, readCompareKnowledgeFile } = services ?? {}
+  const { completeAi, readCompareKnowledgeFile, takeDemoAnalysis } = services ?? {}
   const documentCompare = interactive && !bundle && html.startsWith('<!doctype html>\n' + documentCompareDropMarker)
   const compareDrop = documentCompare && !!readCompareKnowledgeFile
   const unmountCompareDrop = compareDrop ? mountCompareKnowledgeDrop(frame, frameNonce, readCompareKnowledgeFile) : undefined
@@ -96,7 +97,7 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
       '><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + policy + '">' +
       '<style data-odyssey-native-ui>' + nativeUi.replace(/<\/style/gi, '<\\/style') + '</style><script>' + bootstrap + '<\/script>' + html
   }
-  const pending = new Map<string, {resolve:(value:AppFactoryObservation)=>void; reject:(err:Error)=>void}>()
+  const pending = new Map<string, {resolve:(value:AppFactoryObservation)=>void; reject:(err:Error)=>void; includeControlPoints:boolean}>()
   let loaded = false, disposed = false
   const targetOrigin=()=>bundle?expectedOrigin:'*'
   const sendTheme = () => {if(expectedOrigin)frame.contentWindow?.postMessage({channel:'odyssey:app-theme', theme}, targetOrigin())}
@@ -129,18 +130,23 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
       return
     }
     if (event.data?.channel === 'odyssey:app-ai-complete') {
-      const { nonce, prompt } = event.data
+      const { nonce, prompt, demoAnalysis: requestedDemoAnalysis } = event.data
       const port = event.ports[0]
       if (!event.isTrusted || !port || nonce !== frameNonce) return
       const reply = async () => {
         if (!completeAi || !interactive) throw Error('请在应用工厂中打开应用后使用 AI。')
-        if (!win.navigator.userActivation.isActive || doc.activeElement !== frame) throw Error('请在应用中操作后再试。')
         if (!validFactoryAiPrompt(prompt)) throw Error('AI 调用需要 1 至 12000 字的文本。')
         if (aiAbort) throw Error('当前 AI 请求尚未完成。')
+        // The guide can give its comparison preview one local result.
+        const replay = requestedDemoAnalysis === true
+        const demoAnalysis = replay && documentCompare ? takeDemoAnalysis?.() : undefined
+        if (replay && !demoAnalysis) throw Error('演示分析已结束。')
+        if (!replay && (!win.navigator.userActivation.isActive || doc.activeElement !== frame))
+          throw Error('请在应用中操作后再试。')
         const controller = new AbortController()
         aiAbort = controller
         try {
-          const result = await completeAi(prompt, controller.signal)
+          const result = demoAnalysis ? await demoAnalysis(controller.signal) : await completeAi(prompt, controller.signal)
           if (!disposed && !controller.signal.aborted) port.postMessage({ result })
         } finally {
           if (aiAbort === controller) aiAbort = undefined
@@ -235,6 +241,7 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
         el && typeof el.ref === 'string' && /^c\d{1,9}$/.test(el.ref) && typeof el.label === 'string' && typeof el.kind === 'string'
           ? [{ref:el.ref,label:el.label.slice(0,140),kind:el.kind.slice(0,40),...(typeof el.value === 'string'?{value:el.value.slice(0,400)}:{}),
             ...(typeof el.checked==='boolean'?{checked:el.checked}:{}),
+            ...(request.includeControlPoints && validControlPoint(el.point) ? {point:{x:el.point.x,y:el.point.y}} : {}),
             ...(Array.isArray(el.options)?{options:el.options.slice(0,40).flatMap(o=>o && typeof o.value==='string' && typeof o.label==='string'?[{value:o.value.slice(0,120),label:o.label.slice(0,120)}]:[])}:{})}] : [])})
     } else request.reject(Error('应用返回的界面数据无效。'))
   }
@@ -269,20 +276,25 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
       for(const job of pending.values())job.reject(openingError)
     })
   }
-  async function invoke(action?: AppFactoryAction) {
+  function validControlPoint(value: unknown): value is { x: number; y: number } {
+    if (!value || typeof value !== 'object') return false
+    const { x, y } = value as { x: number; y: number }
+    return Number.isFinite(x) && x >= 0 && x <= 1 && Number.isFinite(y) && y >= 0 && y <= 1
+  }
+  async function invoke(action?: AppFactoryAction, options: {includeControlPoints?: boolean; demoAnalysis?: boolean} = {}) {
     const id = win.crypto.randomUUID()
     if (disposed) throw Error('应用预览已关闭。')
     if(openingError)throw openingError
     return new Promise<AppFactoryObservation>((resolve,reject) => {
       const timeout = win.setTimeout(() => {pending.delete(id); reject(Error('应用预览未响应。'))}, bundle?15000:3500)
       function finish() {win.clearTimeout(timeout); pending.delete(id)}
-      pending.set(id,{resolve:value=>{finish();resolve(value)},reject:err=>{finish();reject(err)}})
-      const send = () => {if (pending.has(id)) frame.contentWindow?.postMessage({channel:'odyssey:app-preview',id,action}, targetOrigin())}
+      pending.set(id,{resolve:value=>{finish();resolve(value)},reject:err=>{finish();reject(err)},includeControlPoints:options.includeControlPoints === true})
+      const send = () => {if (pending.has(id)) frame.contentWindow?.postMessage({channel:'odyssey:app-preview',id,action,...options}, targetOrigin())}
       if (loaded) send()
       else void loadedPromise.then(send)
     })
   }
-  return {displayReady,get marks(){return marks??=createPreviewMarkInspector(frame,frameNonce,targetOrigin,loadedPromise)},observe:() => invoke(), control:(action:AppFactoryAction) => invoke(action), dispose(){
+  return {displayReady,get marks(){return marks??=createPreviewMarkInspector(frame,frameNonce,targetOrigin,loadedPromise)},observe:(includeControlPoints = false) => invoke(undefined, {includeControlPoints}), control:(action:AppFactoryAction, demoAnalysis = false) => invoke(action, {demoAnalysis}), dispose(){
     disposed = true
     settleDisplay()
     aiAbort?.abort()
