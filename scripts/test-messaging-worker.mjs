@@ -98,6 +98,7 @@ try {
   await applyMigration('0014_yigoutong_cross_org_rooms.sql')
   await applyMigration('0015_yigoutong_message_recall.sql')
   await applyMigration('0016_yigoutong_multiple_organizations.sql')
+  await applyMigration('0017_yigoutong_personal_contacts.sql')
   const legacyOwner = await db.prepare(`
     SELECT member.user_id FROM yigoutong_rooms room
     JOIN yigoutong_organization_members member ON member.membership_id = room.owner_membership_id
@@ -128,7 +129,16 @@ try {
   assert.deepEqual(await expectJson(await lookup('alice', '0000000005')), externalMatch)
   assert.deepEqual((await getDirectory('alice')).externalContacts, [])
   await error(lookup(undefined, '0000000002'), 401, 'LOGIN_REQUIRED')
-  await error(lookup('unassigned', '0000000002'), 403, 'MESSAGING_ORGANIZATION_REQUIRED')
+  const personalMatch = { contact: { id: 'bob', name: 'bob' }, organizationId: null, external: false, added: false }
+  assert.deepEqual(await expectJson(await lookup('unassigned', '0000000002')), personalMatch)
+  await error(addContact('unassigned', '0000000002', 'alice'), 404, 'MESSAGING_CONTACT_UNAVAILABLE')
+  await error(addContact('unassigned', '0000000006', 'unassigned'), 409, 'MESSAGING_CONTACT_SELF')
+  await error(lookup('unassigned', '0000000007'), 404, 'MESSAGING_CONTACT_UNAVAILABLE')
+  assert.deepEqual(await expectJson(await addContact('unassigned', '0000000002', 'bob')), { ...personalMatch, added: true })
+  assert.deepEqual(await expectJson(await addContact('unassigned', '0000000002', 'bob')), { ...personalMatch, added: true })
+  assert.deepEqual((await getDirectory('unassigned')).personalContacts, [personalMatch.contact])
+  assert.equal((await getDirectory('bob')).personalContacts, undefined)
+  await error(send('unassigned', { id: randomUUID(), recipientId: 'bob', text: '个人联系人测试' }), 403, 'MESSAGING_ORGANIZATION_REQUIRED')
   await error(lookup('alice', 'bob'), 400, 'INVALID_PUBLIC_ID')
   const sameOrgMatch = { contact: { id: 'bob', name: 'bob' }, organizationId: 'A', external: false, added: false }
   assert.deepEqual(await expectJson(await lookup('alice', '0000000002')), sameOrgMatch)
@@ -137,7 +147,6 @@ try {
   await error(addContact('alice', '0000000001', 'alice'), 409, 'MESSAGING_CONTACT_SELF')
   await error(addContact('alice', '0000000005'), 400, 'INVALID_REQUEST')
   await error(addContact('alice', '0000000005', 'bob'), 404, 'MESSAGING_CONTACT_UNAVAILABLE')
-  await error(addContact('unassigned', '0000000001', 'alice'), 403, 'MESSAGING_ORGANIZATION_REQUIRED')
   await error(addContact('disabled', '0000000001', 'alice'), 401, 'LOGIN_REQUIRED')
   for (const [publicId, contactId] of [['0000000006', 'unassigned'], ['0000000007', 'disabled'], ['9999999999', 'outsider']]) {
     await error(lookup('alice', publicId), 404, 'MESSAGING_CONTACT_UNAVAILABLE')

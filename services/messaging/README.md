@@ -3,6 +3,7 @@
 客户端调用 `updates.evanarts.com/v1/messaging/*`，复用 EWork 账号及会话验证。管理后台把一个账号分配到一个组织，Worker 在读取联系人、创建群组、投递与获取附件时校验账号当前的组织成员关系与操作权限。
 
 - **跨组织联系人。** 两个仍有有效组织成员关系的账号可通过 10 位公开用户 ID 精确查找。任一方确认添加后，两人可以互发私聊和附件。两人的组织通讯录仍独立，共享群组不会自动建立私聊联系人关系。组织成员关系变更后，需要重新添加对方。
+- **个人联系人。** 已登录但未加入组织的账号可通过公开用户 ID 查找并保存联系人。保存关系属于账号，私聊和群聊仍校验组织成员身份和原有权限。
 - **群组管理。** 创建者和群主可以选择同组织有效成员，以及自己已通过用户 ID 添加的跨组织联系人。群主可以改名、邀请和移除成员，群组最多 30 人。群消息与群附件只发给该群成员。任何成员都可以退群。群主退出后，群主身份交给群内加入组织最早的有效成员。被移除或退群时，该成员尚未确认的群消息和附件会从待投递队列中清除。
 - **本机历史。** 每个 EWork 账号使用独立 SQLite，保存消息、附件、未读、草稿和待发队列。收件端写入本机后才确认。确认绑定到账号，另一台设备登录同一账号不会同步已确认的历史。
 - **云端投递。** D1 暂存未确认的消息，私有 R2 暂存附件。离线投递最长 7 天，未发送附件暂存 24 小时。最后一个收件人确认后即清除正文，定时任务回收过期记录和无待领用的附件。
@@ -20,4 +21,4 @@ node scripts/start-native-acceptance-services.mjs --messaging
 
 ## 上线依赖
 
-部署 Worker 前，先对账号 D1 按编号应用尚未执行的迁移，包括 `0010_yigoutong.sql`、`0012_yigoutong_external_contacts.sql`、`0013_yigoutong_room_management.sql`、`0014_yigoutong_cross_org_rooms.sql` 和 `0015_yigoutong_message_recall.sql`。Worker 需绑定私有 `sherlock-messaging-attachments` R2 桶以及 `MESSAGING_WRITE_LIMITER`。R2 保持无公开域名，可设置 9 天生命周期作为回收补充。部署后使用两个组织中的验收账号验证添加、双向投递、撤回、附件、群组隔离及成员关系变更后的权限。
+部署 Worker 前，先对账号 D1 按编号应用尚未执行的迁移，包括 `0010_yigoutong.sql`、`0012_yigoutong_external_contacts.sql`、`0013_yigoutong_room_management.sql`、`0014_yigoutong_cross_org_rooms.sql` 、`0015_yigoutong_message_recall.sql`、`0016_yigoutong_multiple_organizations.sql` 和 `0017_yigoutong_personal_contacts.sql`。Worker 需绑定私有 `sherlock-messaging-attachments` R2 桶以及 `MESSAGING_WRITE_LIMITER`。R2 保持无公开域名，可设置 9 天生命周期作为回收补充。部署后使用两个组织中的验收账号验证添加、双向投递、撤回、附件、群组隔离及成员关系变更后的权限。

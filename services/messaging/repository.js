@@ -60,6 +60,39 @@ export async function addContact(db, actor, publicId, contactId) {
   return result.results[0] ?? null
 }
 
+const personalContactMatch = `
+  SELECT target.id, ${displayNameColumn('target')} AS name
+  FROM research_public_ids p
+  JOIN users target ON target.id = p.user_id AND target.disabled = 0
+  JOIN users owner ON owner.id = ?1 AND owner.disabled = 0
+  WHERE p.public_id = ?2 AND (?3 IS NULL OR p.user_id = ?3)
+`
+
+const personalContactStatus = `
+  SELECT target.id, target.name, NULL AS organizationId, 0 AS external, EXISTS (
+    SELECT 1 FROM yigoutong_personal_contacts contact
+    WHERE contact.owner_user_id = ?1 AND contact.contact_user_id = target.id
+  ) AS added
+  FROM (${personalContactMatch}) target
+`
+
+export function findPersonalContact(db, userId, publicId) {
+  return db.prepare(personalContactStatus).bind(userId, publicId, null).first()
+}
+
+export async function addPersonalContact(db, userId, publicId, contactId) {
+  const match = [userId, publicId, contactId]
+  const [, result] = await db.batch([
+    db.prepare(`
+      INSERT INTO yigoutong_personal_contacts (owner_user_id, contact_user_id)
+      SELECT ?1, id FROM (${personalContactMatch}) WHERE id <> ?1
+      ON CONFLICT(owner_user_id, contact_user_id) DO NOTHING
+    `).bind(...match),
+    db.prepare(personalContactStatus).bind(...match)
+  ])
+  return result.results[0] ?? null
+}
+
 const addedExternalContact = (from, to) => `EXISTS (
   SELECT 1 FROM yigoutong_external_contacts contact
   WHERE contact.owner_membership_id = ${from}.membership_id AND contact.contact_membership_id = ${to}.membership_id
@@ -93,7 +126,7 @@ function collectRooms(rows) {
 }
 
 export async function readDirectory(db, user) {
-  const [organizations, contacts, externalContacts, rooms] = await db.batch([
+  const [organizations, contacts, externalContacts, rooms, personalContacts] = await db.batch([
     db.prepare(`
       SELECT o.id, o.name FROM (${memberScope}) actor
       JOIN yigoutong_org_assignments assignment ON assignment.user_id = actor.user_id
@@ -124,7 +157,13 @@ export async function readDirectory(db, user) {
       JOIN users u ON u.id = m.user_id AND u.disabled = 0
       GROUP BY u.id ORDER BY name COLLATE NOCASE, u.id
     `).bind(user.id),
-    db.prepare(`${roomRows} ORDER BY r.created_at, r.id, u.id`).bind(user.id)
+    db.prepare(`${roomRows} ORDER BY r.created_at, r.id, u.id`).bind(user.id),
+    db.prepare(`
+      SELECT target.id, ${displayNameColumn('target')} AS name
+      FROM yigoutong_personal_contacts contact
+      JOIN users target ON target.id = contact.contact_user_id AND target.disabled = 0
+      WHERE contact.owner_user_id = ?1 ORDER BY name COLLATE NOCASE, target.id
+    `).bind(user.id)
   ])
   const hasMultipleOrganizations = organizations.results.length > 1
   return {
@@ -135,6 +174,7 @@ export async function readDirectory(db, user) {
       id, name, ...(hasMultipleOrganizations && { organizationIds: JSON.parse(organizationIds).sort() })
     })),
     externalContacts: externalContacts.results.map(contact => ({ ...contact, added: Boolean(contact.added) })),
+    ...(personalContacts.results.length && { personalContacts: personalContacts.results }),
     rooms: collectRooms(rooms.results)
   }
 }

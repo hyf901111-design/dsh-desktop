@@ -723,8 +723,12 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const externalIds = new Set(externalContacts.map(person => person.id))
   const searchTerm = contactQuery?.trim().toLowerCase() ?? ''
   const matchesSearch = (person: { name: string }) => person.name.toLowerCase().includes(searchTerm)
-  const addedIds = new Set([...snapshot.addedContactIds, ...externalContacts.filter(person => person.added).map(person => person.id)])
-  const addedContacts = directContacts.filter(person => addedIds.has(person.id) && matchesSearch(person))
+  const personalContacts = directory?.personalContacts ?? []
+  const addedIds = new Set([...snapshot.addedContactIds, ...externalContacts.filter(person => person.added).map(person => person.id),
+    ...personalContacts.map(person => person.id)])
+  const directIds = new Set(directContacts.map(person => person.id))
+  const addedContacts = [...directContacts, ...personalContacts.filter(person => !directIds.has(person.id))]
+    .filter(person => addedIds.has(person.id) && matchesSearch(person))
   const organizationContacts = contacts.filter(person => !addedIds.has(person.id) && matchesSearch(person))
   const organizations = messagingOrganizations(directory)
   const byOrganization = new Map(organizations.map(organization => [organization.id, [] as MessagingPerson[]]))
@@ -859,7 +863,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
         <div className="im-sidebar-actions">
           {view === 'contacts' && <IconButton icon="search" label="搜索联系人" id={`${contactSearchId}-toggle`}
             aria-controls={contactSearchId} aria-expanded={searchOpen} onClick={() => setContactQuery(value => value === null ? '' : null)} />}
-          <SidebarAddMenu disabled={!permitted || snapshot.status === 'connecting'} canCreate={snapshot.status === 'online'}
+          <SidebarAddMenu disabled={!signedIn || snapshot.status === 'connecting'} canCreate={snapshot.status === 'online'}
             create={() => setDialog({ type: 'create-group' })} add={() => setDialog({ type: 'add-contact' })} />
         </div>
       </div>
@@ -898,7 +902,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           {addedContacts.length > 0 && <section className="im-added-contacts" aria-label="已添加联系人">
             <p className="im-org-label">已添加</p>
             {addedContacts.map(person => <PersonRow key={person.id} person={person}
-              detail={externalIds.has(person.id) ? '跨组织' : undefined} onClick={() => void createDirect(person.id)} />)}
+              detail={externalIds.has(person.id) ? '跨组织' : undefined} disabled={!permitted || !directIds.has(person.id)}
+              onClick={() => void createDirect(person.id)} />)}
           </section>}
           {organizations.map(({ id, name }) => {
             const members = byOrganization.get(id) ?? []
@@ -1003,7 +1008,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
                 : <span className="im-empty-icon"><MessagingIcon name={snapshot.status === 'organization-required' ? 'people' : 'chat'} /></span>}
               <strong className={showWelcome ? 'im-welcome-label' : undefined}>{snapshot.status === 'signed-out' ? '登录后使用易沟通' : snapshot.status === 'organization-required'
                 ? '加入组织后开始沟通' : snapshot.status === 'connecting' ? '正在加载易沟通…' : '选择会话开始沟通'}</strong>
-              {snapshot.status === 'organization-required' && <p>请联系管理员将你的账号加入组织。</p>}
+              {snapshot.status === 'organization-required' && <p>可通过左侧加号添加联系人。加入组织后可发起会话。</p>}
               {snapshot.status === 'signed-out' && <button type="button" className="im-primary" onClick={() => win.dispatchEvent(new win.CustomEvent('sherlock:account-open'))}>登录</button>}
             </div>}
         </div>

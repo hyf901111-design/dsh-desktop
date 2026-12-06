@@ -1160,14 +1160,25 @@ describe('desktop messaging', () => {
 
   it('distinguishes a signed-out user from a valid account without an organization', async () => {
     const identity = account()
+    const contact = { id: 'contact-b', name: '联系人乙' }
+    let added = false
     const transport = vi.fn<MessagingTransport>(async route => {
-      if (route === '/directory') return Response.json({ self: { id: identity.accountId, name: '个人账号' }, organization: null, contacts: [], rooms: [] })
+      if (route === '/directory') return Response.json({ self: { id: identity.accountId, name: '个人账号' },
+        organization: null, contacts: [], ...(added && { personalContacts: [contact] }), rooms: [] })
+      if (route === '/contacts/add') added = true
+      if (route === '/contacts/lookup' || route === '/contacts/add')
+        return Response.json({ contact, organizationId: null, external: false, added })
       throw Error('Unexpected route ' + route)
     })
     const service = setup(makeRoot(), identity, transport)
     expect(await service.request({ action: 'refresh' })).toMatchObject({ status: 'organization-required', directory: { organization: null }, unread: 0 })
     expect(transport.mock.calls.map(([route]) => route)).toEqual(['/directory'])
     await expect(service.request({ action: 'create-direct', userId: 'contact-b' })).rejects.toThrow('添加联系人')
+    const publicId = '0000000002'
+    await expect(service.request({ action: 'lookup-contact', publicId })).resolves.toEqual({ contact, external: false, added: false })
+    await expect(service.request({ action: 'add-contact', publicId, contactId: contact.id })).resolves.toEqual({ contact, external: false, added: true })
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ directory: { personalContacts: [contact] } })
+    expect(await service.request({ action: 'refresh' })).toMatchObject({ status: 'organization-required', directory: { personalContacts: [contact] } })
     identity.authenticated = false
     identity.switchTo('')
     expect(await service.request({ action: 'snapshot' })).toMatchObject({ status: 'signed-out', accountId: null, directory: null, conversations: [] })

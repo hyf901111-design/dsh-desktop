@@ -131,6 +131,7 @@ export class MessagingCloud {
       !Array.isArray(value.contacts) || !value.contacts.every(organizationContact) ||
       (value.externalContacts !== undefined && (!Array.isArray(value.externalContacts) ||
         !value.externalContacts.every(contact => person(contact) && typeof contact.added === 'boolean'))) ||
+      (value.personalContacts !== undefined && (!Array.isArray(value.personalContacts) || !value.personalContacts.every(person))) ||
       !Array.isArray(value.rooms) || !value.rooms.every(room)) throw Error('通讯录返回了无效数据。')
     return value
   }
@@ -146,7 +147,7 @@ export class MessagingCloud {
             throw error
           })
         : await lookup()
-      if (!person(value?.contact) || !validIdentifier(value.organizationId) ||
+      if (!person(value?.contact) || !(validIdentifier(value.organizationId) || value.organizationId === null && value.external === false) ||
         (value.external !== undefined && typeof value.external !== 'boolean') ||
         (value.added !== undefined && typeof value.added !== 'boolean')) throw Error('联系人查询返回了无效数据。')
       return { contact: value.contact, organizationId: value.organizationId, external: value.external === true, added: value.added === true }
