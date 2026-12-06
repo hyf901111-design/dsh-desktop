@@ -43,7 +43,7 @@
             <output id="position" aria-label="当前差异序号"></output>
           </div>
           <div class="review-actions">
-            <button id="pdf-zoom" class="button pdf-zoom" type="button" aria-pressed="false" hidden><span data-icon="zoom"></span>放大</button>
+            <button id="pdf-zoom" class="button pdf-zoom" type="button" aria-pressed="false" hidden><span data-icon="zoom"></span><span id="pdf-zoom-label">放大</span></button>
             <button type="button" id="swap" class="icon-button swap" aria-label="互换旧稿和新稿" title="互换旧稿和新稿"><span data-icon="swap"></span></button>
             <button id="inspector-toggle" class="icon-button inspector-toggle" type="button" aria-label="审阅面板" title="审阅面板" aria-controls="inspector" aria-expanded="true"><span data-icon="panel"></span></button>
           </div>
@@ -51,17 +51,17 @@
         <div id="comparison-drop-area" class="comparison-drop-area">
           <div class="file-pair" role="group" aria-label="比较文档">
             <div class="file-slot" data-side="left">
-              <div class="file-caption"><span>旧稿</span><span class="source-badge" hidden>示例</span><span class="file-details" hidden></span></div>
+              <div class="file-caption"><span>旧稿</span><span class="source-badge" hidden>示例</span><span class="file-details" hidden></span><button type="button" class="file-remove" aria-label="移除旧稿" title="移除旧稿" hidden><span data-icon="close"></span></button></div>
               <div class="file-actions">
-                <button type="button" class="file-name"><span data-icon="file" class="file-type"></span><span class="filename"></span><span class="file-import-label"><span data-icon="folder"></span>导入</span></button>
+                <button type="button" class="file-name"><span data-icon="file" class="file-type"></span><span class="filename"></span><span class="file-import-label"><span data-icon="folder"></span><span class="import-action">导入</span></span></button>
                 <button type="button" class="plain-button paste-button" aria-label="粘贴旧稿">粘贴</button>
               </div>
               <input aria-label="选择旧稿" type="file" accept=".docx,.pdf,.txt,.md,.markdown" hidden>
             </div>
             <div class="file-slot" data-side="right">
-              <div class="file-caption"><span>新稿</span><span class="source-badge" hidden>示例</span><span class="file-details" hidden></span></div>
+              <div class="file-caption"><span>新稿</span><span class="source-badge" hidden>示例</span><span class="file-details" hidden></span><button type="button" class="file-remove" aria-label="移除新稿" title="移除新稿" hidden><span data-icon="close"></span></button></div>
               <div class="file-actions">
-                <button type="button" class="file-name"><span data-icon="file" class="file-type"></span><span class="filename"></span><span class="file-import-label"><span data-icon="folder"></span>导入</span></button>
+                <button type="button" class="file-name"><span data-icon="file" class="file-type"></span><span class="filename"></span><span class="file-import-label"><span data-icon="folder"></span><span class="import-action">导入</span></span></button>
                 <button type="button" class="plain-button paste-button" aria-label="粘贴新稿">粘贴</button>
               </div>
               <input aria-label="选择新稿" type="file" accept=".docx,.pdf,.txt,.md,.markdown" hidden>
