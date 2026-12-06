@@ -114,27 +114,79 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "修正文档比对演示在窄窗口的导出就绪判断",
+        "featureName": "完善创建应用演示的恢复、入口和文档比对操作",
         "branch": "codex/feat/document-compare-app-20261206",
-        "baseCommit": "799a2435bd93ed3e1f0940b4836969230d78d676",
-        "tipCommit": "9ff1c236b6d8c47e0e60a197f105ce30123c3613",
+        "baseCommit": "9ff1c236b6d8c47e0e60a197f105ce30123c3613",
+        "tipCommit": "f135fcc43cac63b5352f870d1c65fc6fa3997583",
         "commits": [
           {
-            "commit": "9ff1c236b6d8c47e0e60a197f105ce30123c3613",
+            "commit": "f135fcc43cac63b5352f870d1c65fc6fa3997583",
             "parents": [
-              "799a2435bd93ed3e1f0940b4836969230d78d676"
+              "9ff1c236b6d8c47e0e60a197f105ce30123c3613"
             ],
-            "subject": "修正文档比对演示在窄窗口的导出就绪判断"
+            "subject": "完善创建应用演示的恢复和入口，统一文档比对导出及拖放体验"
           }
         ],
         "files": [
+          {
+            "status": "M",
+            "path": "scripts/build-document-compare.mjs"
+          },
           {
             "status": "M",
             "path": "src/preload/app-factory/document-compare-demo.ts"
           },
           {
             "status": "M",
+            "path": "src/preload/app-factory/document-compare/export-toolbar.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/document-compare/host-drop.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/document-compare/preview-layout.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/generation.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-guide-pointer.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/post-update-intro.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/post-update-intro.ts"
+          },
+          {
+            "status": "M",
             "path": "test/app-factory-document-compare-demo-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/document-compare-import-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/post-update-intro-browser.test.ts"
           }
         ],
         "checks": [
@@ -146,34 +198,40 @@
             ],
             "outcome": "passed",
             "summary": "类型检查",
-            "verifiedCommit": "9ff1c236b6d8c47e0e60a197f105ce30123c3613",
-            "completedAt": "2026-12-06T11:59:28.108Z",
+            "verifiedCommit": "f135fcc43cac63b5352f870d1c65fc6fa3997583",
+            "completedAt": "2026-12-06T12:30:25.561Z",
             "timeoutMs": 160000
           },
           {
             "argv": [
               "./node_modules/.bin/vitest",
               "run",
-              "test/app-factory-document-compare-demo-browser.test.ts"
+              "--maxWorkers",
+              "1",
+              "test/app-factory-document-compare-demo-browser.test.ts",
+              "test/document-compare-import-browser.test.ts",
+              "test/post-update-intro.test.ts",
+              "test/post-update-intro-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "窄窗完整回放",
-            "verifiedCommit": "9ff1c236b6d8c47e0e60a197f105ce30123c3613",
-            "completedAt": "2026-12-06T11:59:28.108Z",
-            "timeoutMs": 170000
+            "summary": "创建应用演示、导出和更新提示的聚焦检查",
+            "verifiedCommit": "f135fcc43cac63b5352f870d1c65fc6fa3997583",
+            "completedAt": "2026-12-06T12:30:25.561Z",
+            "timeoutMs": 220000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "先在原生客户端定位窄窗中禁用的图标按钮，再用窄窗完整回放验证继续到应用发布。"
+          "summary": "聚焦浏览器验证演示中断后恢复、原生界面的开场路径、拖入反馈、CSV 样式与下载、更新介绍的按钮布局。"
         },
         "acceptanceCriteria": [
-          "窄窗版使用图标显示 CSV 导出",
-          "文件读入和差异生成后再检查导出可用",
-          "完整演示继续到发布"
+          "暂停与续播控制在工作区顶栏可访问，错误后只重试当前步骤",
+          "探索和更新弹窗通过现有入口启动演示，非首页可用更多菜单",
+          "拖入时仅显示当前目标栏提示，窗口变化不丢失放置区",
+          "通过已发布应用验证导出文字、按钮尺寸、中性色和下载"
         ],
         "risks": [],
-        "generatedAt": "2026-12-06T11:59:28.108Z"
+        "generatedAt": "2026-12-06T12:30:25.561Z"
       }
     },
     {
