@@ -114,51 +114,23 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "第九张文档比对演示节奏、原型迭代与模型显示",
+        "featureName": "文档比对演示的模型名跨进程显示",
         "branch": "codex/feat/document-compare-app-20261206",
-        "baseCommit": "477028231cb8cc8ce19855b70a1b41672cc3e461",
-        "tipCommit": "d9acee4bc5dac5772f4b0c3ebfd08bd47579c8b6",
+        "baseCommit": "d9acee4bc5dac5772f4b0c3ebfd08bd47579c8b6",
+        "tipCommit": "8ea1f81e422c3287e2f09c3e379dd296f760a233",
         "commits": [
           {
-            "commit": "d9acee4bc5dac5772f4b0c3ebfd08bd47579c8b6",
+            "commit": "8ea1f81e422c3287e2f09c3e379dd296f760a233",
             "parents": [
-              "477028231cb8cc8ce19855b70a1b41672cc3e461"
+              "d9acee4bc5dac5772f4b0c3ebfd08bd47579c8b6"
             ],
-            "subject": "放慢文档比对演示并展示原型和审阅版迭代"
+            "subject": "让文档比对演示模型名跨客户端执行环境显示"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/document-compare-guide-copy.d.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/document-compare-guide-copy.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/document-compare-guide.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/home-workspace-guide-chat.js"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/board.ts"
-          },
-          {
-            "status": "M",
             "path": "src/preload/app-factory/document-compare-demo.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/preload/app-factory/document-compare/demo-draft.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/workspace.ts"
           },
           {
             "status": "M",
@@ -166,15 +138,7 @@
           },
           {
             "status": "M",
-            "path": "test/app-factory-document-compare-demo-browser.test.ts"
-          },
-          {
-            "status": "M",
             "path": "test/home-guide-entry-native.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/home-spreadsheet-runtime.test.js"
           }
         ],
         "checks": [
@@ -186,127 +150,35 @@
             ],
             "outcome": "passed",
             "summary": "类型检查",
-            "verifiedCommit": "d9acee4bc5dac5772f4b0c3ebfd08bd47579c8b6",
-            "completedAt": "2026-12-06T09:40:04.930Z",
+            "verifiedCommit": "8ea1f81e422c3287e2f09c3e379dd296f760a233",
+            "completedAt": "2026-12-06T09:49:40.609Z",
             "timeoutMs": 180000
           },
           {
             "argv": [
               "./node_modules/.bin/vitest",
               "run",
-              "test/home-spreadsheet-runtime.test.js",
-              "test/figma-model-menu.test.ts",
-              "test/home-guide-entry-native.test.ts"
+              "test/home-guide-entry-native.test.ts",
+              "test/figma-model-menu.test.ts"
             ],
             "outcome": "passed",
-            "summary": "原生对话回放思考流与模型选择",
-            "verifiedCommit": "d9acee4bc5dac5772f4b0c3ebfd08bd47579c8b6",
-            "completedAt": "2026-12-06T09:40:04.930Z",
-            "timeoutMs": 120000
+            "summary": "输入框会话与模型选择器 75 项",
+            "verifiedCommit": "8ea1f81e422c3287e2f09c3e379dd296f760a233",
+            "completedAt": "2026-12-06T09:49:40.609Z",
+            "timeoutMs": 90000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "在浏览器完整回放至发布，验证思考流、代码展示时长、原型编辑与对齐和两版应用明显不同。"
+          "summary": "定位了实机回放模型名缺失，并用原生模型选择器及会话隔离测试验证交接协议。"
         },
         "acceptanceCriteria": [
-          "整段约一分半，右侧思考和左侧代码持续更新",
-          "原型改标题及两侧导入按钮，并把导入按钮对齐",
-          "初版为大导入卡和收起的差异栏，成品为紧凑文件栏和默认打开的审阅面板",
-          "右侧演示对话保持原生输入框所显示的选中模型"
+          "从原输入框捕获当前模型和推理强度",
+          "预加载环境通过 DOM 事件关联演示会话",
+          "演示结束或被中断后仅清除这次演示的模型显示状态"
         ],
         "risks": [],
-        "generatedAt": "2026-12-06T09:40:04.930Z"
-      },
-      "merged": {
-        "mergeCommit": "851d8f23f1b48f2c98007919e7d253210728073c",
-        "verificationCommit": "851d8f23f1b48f2c98007919e7d253210728073c",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "851d8f23f1b48f2c98007919e7d253210728073c",
-            "completedAt": "2026-12-06T09:40:17.650Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "test/explore-account-theme-browser.test.ts",
-              "test/explore-menu-browser.test.ts",
-              "-t",
-              "opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/explore-account-theme-browser.test.ts test/explore-menu-browser.test.ts -t opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login",
-            "verifiedCommit": "851d8f23f1b48f2c98007919e7d253210728073c",
-            "completedAt": "2026-12-06T09:40:17.650Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/app-factory-ai.test.ts",
-              "test/document-compare.test.ts",
-              "test/app-factory-bundles.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/app-factory-ai.test.ts test/document-compare.test.ts test/app-factory-bundles.test.ts",
-            "verifiedCommit": "851d8f23f1b48f2c98007919e7d253210728073c",
-            "completedAt": "2026-12-06T09:40:17.650Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/build-document-compare.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/build-document-compare.mjs",
-            "verifiedCommit": "851d8f23f1b48f2c98007919e7d253210728073c",
-            "completedAt": "2026-12-06T09:40:17.650Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "test/sidebar-session-switcher-browser.test.ts",
-              "test/messaging-contact-organizations-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/messaging-desktop-notifications.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/sidebar-session-switcher-browser.test.ts test/messaging-contact-organizations-browser.test.ts test/messaging-desktop.test.ts test/messaging-desktop-notifications.test.ts",
-            "verifiedCommit": "851d8f23f1b48f2c98007919e7d253210728073c",
-            "completedAt": "2026-12-06T09:40:17.650Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "851d8f23f1b48f2c98007919e7d253210728073c",
-            "completedAt": "2026-12-06T09:40:17.650Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-06T09:40:17.650Z"
+        "generatedAt": "2026-12-06T09:49:40.609Z"
       }
     },
     {
