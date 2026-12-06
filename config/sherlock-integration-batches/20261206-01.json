@@ -116,25 +116,33 @@
         "schemaVersion": 1,
         "featureName": "原生应用工厂从零创建文档比对演示",
         "branch": "codex/feat/document-compare-app-20261206",
-        "baseCommit": "ec4e2cc0af7f3b6d1e690f2c3222b2b443c643e7",
-        "tipCommit": "aa3a7a548f96596f638a525b1ac6c31fdc0f3b50",
+        "baseCommit": "aa3a7a548f96596f638a525b1ac6c31fdc0f3b50",
+        "tipCommit": "d91edff4db114468e8668956399803c7370d3e86",
         "commits": [
           {
-            "commit": "aa3a7a548f96596f638a525b1ac6c31fdc0f3b50",
+            "commit": "d91edff4db114468e8668956399803c7370d3e86",
             "parents": [
-              "ec4e2cc0af7f3b6d1e690f2c3222b2b443c643e7"
+              "aa3a7a548f96596f638a525b1ac6c31fdc0f3b50"
             ],
-            "subject": "让文档比对在只导入一侧时立即显示原文"
+            "subject": "文档比对演示复用正式客户端 AI 生成的图标"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "src/preload/app-factory/document-compare/view.css"
+            "path": "src/preload/app-factory/document-compare-demo.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/document-compare/demo-generated-icon.svg"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/document-compare/view.ts"
+            "path": "src/preload/app-factory/publish-dialog.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.css"
           },
           {
             "status": "M",
@@ -143,10 +151,6 @@
           {
             "status": "M",
             "path": "test/app-factory-document-compare-demo-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/document-compare-import-browser.test.ts"
           }
         ],
         "checks": [
@@ -158,8 +162,8 @@
             ],
             "outcome": "passed",
             "summary": "主进程与 preload 类型检查",
-            "verifiedCommit": "aa3a7a548f96596f638a525b1ac6c31fdc0f3b50",
-            "completedAt": "2026-12-06T08:34:50.448Z",
+            "verifiedCommit": "d91edff4db114468e8668956399803c7370d3e86",
+            "completedAt": "2026-12-06T09:06:07.016Z",
             "timeoutMs": 180000
           },
           {
@@ -167,14 +171,15 @@
               "./node_modules/.bin/vitest",
               "run",
               "--no-file-parallelism",
-              "test/document-compare-import-browser.test.ts",
-              "test/document-compare.test.ts",
-              "test/app-factory-document-compare-demo-browser.test.ts"
+              "test/app-factory-document-compare-demo-browser.test.ts",
+              "test/app-factory-publish-browser.test.ts",
+              "test/app-factory-publish-dialog.test.ts",
+              "test/app-factory-icon-contours.test.js"
             ],
             "outcome": "passed",
-            "summary": "单侧 PDF 和文本预览、双侧差异、知识库拖放、演示代码与发布",
-            "verifiedCommit": "aa3a7a548f96596f638a525b1ac6c31fdc0f3b50",
-            "completedAt": "2026-12-06T08:34:50.448Z",
+            "summary": "正式 AI 图标回放、原生生成和发布交互、重复播放与图标轮廓 20 项",
+            "verifiedCommit": "d91edff4db114468e8668956399803c7370d3e86",
+            "completedAt": "2026-12-06T09:06:07.016Z",
             "timeoutMs": 180000
           }
         ],
@@ -187,97 +192,7 @@
           "第九张演示卡按顺序运行提示词、原型、修改、生成、AI 图标与本地发布，打开成品时显示导入界面"
         ],
         "risks": [],
-        "generatedAt": "2026-12-06T08:34:50.448Z"
-      },
-      "merged": {
-        "mergeCommit": "ca71002be5a55a1b4980c806858b553d03e68df8",
-        "verificationCommit": "ca71002be5a55a1b4980c806858b553d03e68df8",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "ca71002be5a55a1b4980c806858b553d03e68df8",
-            "completedAt": "2026-12-06T08:35:02.333Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "test/explore-account-theme-browser.test.ts",
-              "test/explore-menu-browser.test.ts",
-              "-t",
-              "opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/explore-account-theme-browser.test.ts test/explore-menu-browser.test.ts -t opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login",
-            "verifiedCommit": "ca71002be5a55a1b4980c806858b553d03e68df8",
-            "completedAt": "2026-12-06T08:35:02.333Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/app-factory-ai.test.ts",
-              "test/document-compare.test.ts",
-              "test/app-factory-bundles.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/app-factory-ai.test.ts test/document-compare.test.ts test/app-factory-bundles.test.ts",
-            "verifiedCommit": "ca71002be5a55a1b4980c806858b553d03e68df8",
-            "completedAt": "2026-12-06T08:35:02.333Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/build-document-compare.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/build-document-compare.mjs",
-            "verifiedCommit": "ca71002be5a55a1b4980c806858b553d03e68df8",
-            "completedAt": "2026-12-06T08:35:02.333Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "test/sidebar-session-switcher-browser.test.ts",
-              "test/messaging-contact-organizations-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/messaging-desktop-notifications.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/sidebar-session-switcher-browser.test.ts test/messaging-contact-organizations-browser.test.ts test/messaging-desktop.test.ts test/messaging-desktop-notifications.test.ts",
-            "verifiedCommit": "ca71002be5a55a1b4980c806858b553d03e68df8",
-            "completedAt": "2026-12-06T08:35:02.333Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "ca71002be5a55a1b4980c806858b553d03e68df8",
-            "completedAt": "2026-12-06T08:35:02.333Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-06T08:35:02.333Z"
+        "generatedAt": "2026-12-06T09:06:07.016Z"
       }
     },
     {
