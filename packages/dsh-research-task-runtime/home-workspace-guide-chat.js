@@ -2,6 +2,7 @@ import { notifyModelDirectory, presentHomeGuideReplayRoute, registerHomeGuideRep
 import { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { lstat, readFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { homeGuideSessionTitle, isHomeGuideSessionTitle } from './home-guide-session-titles.js'
 const occupiedEvents = new Set(['user/message', 'assistant/message', 'tool/call', 'turn/start'])
 const isId = value => typeof value === 'string' && /^[\w:-]{1,128}$/.test(value)
@@ -125,6 +126,11 @@ export function createWorkspaceGuideChat(ctx, spec, { env = process.env } = {}) 
       }
 
       turn.started = true
+      const initialReplyDelay = spec.initialReplyDelay?.(index)
+      if (initialReplyDelay) {
+        await delay(initialReplyDelay, undefined, { signal: request.signal })
+        current(run)
+      }
       turn.acceptance.resolve()
       const intro = spec.intro(run.locale, index)
       yield { type: 'block-start', index: 0, blockType: 'text' }

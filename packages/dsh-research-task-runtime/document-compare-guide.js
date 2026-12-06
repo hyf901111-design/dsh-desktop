@@ -22,9 +22,10 @@ const spec = {
     if (factoryTurnMarker.test(text)) return text.replace(factoryTurnMarker, '')
   },
   matches(_turn, text, _locale, index) { return text === compareDemoTurns[index]?.prompt },
+  initialReplyDelay(index) { return compareDemoTurns[index]?.initialReplyDelay },
   intro(_locale, index) { return compareDemoTurns[index].intro },
   update(_input, _locale, index) { return compareDemoTurns[index].reply },
-  textChunkSize: 5, textChunkMs: 23,
+  textChunkSize: 3, textChunkMs: 48,
 }
 
 export const createDocumentCompareGuideChat = (ctx, options) => createWorkspaceGuideChat(ctx, spec, options)

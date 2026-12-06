@@ -929,7 +929,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         }
         return {
           current: () => current(draft) && documentCompareDemo?.draft === draft,
-          async apply(turn) {
+          async apply(turn, wait) {
             ensure()
             if (turn === 'prototype') {
               const board = clearBoard
@@ -937,18 +937,53 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
               const changes = documentComparePrototype(content.clientWidth).items.map(({ id: _id, ...item }) => ({
                 action: 'add', ...item,
               }))
-              await board.editPrototype(changes, board.prototypeRevision())
-            } else {
-              const currentHtml = turn === 'build' ? await readDocumentCompareTemplate() : draft.html
-              const html = turn === 'revision' ? currentHtml
-                .replace('>导出差异</button>', '>导出差异 CSV</button>')
-                .replace('aria-selected="true">差异</button>', 'aria-selected="true">变更审阅</button>')
-                .replace('id="inspector" class="inspector" aria-label="审阅面板"', 'id="inspector" class="inspector" aria-label="变更审阅"') : currentHtml
+              const structure = await board.editPrototype(changes.slice(0, 4), board.prototypeRevision())
+              await wait(850)
+              await board.editPrototype(changes.slice(4), structure.revision)
+              return
+            }
+            const editing = turn === 'revision'
+            const sessionId = doc.body.dataset.appFactoryChatSession
+            if (!sessionId) throw Error('右侧应用对话尚未就绪。')
+            const progress = generation.begin(editing, editing, { projectId: draft.id, sessionId }, true)
+            try {
+              let html = draft.html
+              if (editing) {
+                progress.activate({ phase: 'reading' })
+                await wait(600)
+                const edits = [
+                  ['>导出差异</button>', '>导出差异 CSV</button>'],
+                  ['aria-selected="true">差异</button>', 'aria-selected="true">变更审阅</button>'],
+                  ['id="inspector" class="inspector" aria-label="审阅面板"', 'id="inspector" class="inspector" aria-label="变更审阅"'],
+                ] as const
+                for (const [before, after] of edits) {
+                  if (!html.includes(before)) throw Error('本轮修改未能应用。')
+                  html = html.replace(before, after)
+                  progress.update({ phase: 'patching', kind: 'patch', source: after })
+                  await wait(560)
+                }
+              } else {
+                progress.activate({ phase: 'preparing' })
+                html = await readDocumentCompareTemplate()
+                const start = Math.max(0, html.indexOf('<main'))
+                const code = html.slice(start, start + 2800)
+                for (let length = 240; length < code.length + 240; length += 240) {
+                  progress.update({ phase: 'writing', kind: 'html', source: code.slice(0, length) })
+                  await wait(290)
+                }
+              }
               ensure()
-              if (turn === 'revision' && html === currentHtml) throw Error('本轮修改未能应用。')
               draft.description = compareDemoDescription
-              await saveArtifact(draft, { html, title: compareDemoName })
+              progress.update({ phase: 'saving' })
+              await Promise.all([saveArtifact(draft, { html, title: compareDemoName }), wait(500)])
+              progress.update({ phase: 'observing' })
               await pendingPreview
+              const observation = await preview?.observe()
+              if (!observation?.controls.some(control => control.label.includes('选择旧稿')))
+                throw Error('应用预览尚未显示文件导入控件。')
+              await wait(700)
+            } finally {
+              progress.end()
             }
           },
           async observe() { ensure(); await pendingPreview; return preview?.observe() },
