@@ -296,27 +296,39 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通点击引用定位原消息",
+        "featureName": "易沟通拖入本地与知识库附件",
         "branch": "codex/feat/messaging-sidebar-polish-20261206",
-        "baseCommit": "e31bc31115f5e448ed13b8381bf31f47d02acbfd",
-        "tipCommit": "00b7bba242e683659cba45e90607472c47b5f8fd",
+        "baseCommit": "00b7bba242e683659cba45e90607472c47b5f8fd",
+        "tipCommit": "eeacd113e0c79e3b58b2a1b3721fb21755b19399",
         "commits": [
           {
-            "commit": "00b7bba242e683659cba45e90607472c47b5f8fd",
+            "commit": "eeacd113e0c79e3b58b2a1b3721fb21755b19399",
             "parents": [
-              "e31bc31115f5e448ed13b8381bf31f47d02acbfd"
+              "00b7bba242e683659cba45e90607472c47b5f8fd"
             ],
-            "subject": "支持点击回复引用跳转到原消息"
+            "subject": "支持拖入本地和知识库文件作为沟通附件"
           }
         ],
         "files": [
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/attachments.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/ipc.ts"
+          },
           {
             "status": "M",
             "path": "src/main/messaging/service.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/messaging/conversation.tsx"
+            "path": "src/preload/messaging/composer.tsx"
           },
           {
             "status": "M",
@@ -331,16 +343,12 @@
             "path": "src/shared/messaging.ts"
           },
           {
+            "status": "A",
+            "path": "test/messaging-attachment-drop-browser.test.ts"
+          },
+          {
             "status": "M",
             "path": "test/messaging-desktop.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/messaging-forwarded-card-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/messaging-workspace-browser.test.ts"
           }
         ],
         "checks": [
@@ -351,130 +359,35 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "类型检查通过",
-            "verifiedCommit": "00b7bba242e683659cba45e90607472c47b5f8fd",
-            "completedAt": "2026-12-06T05:37:10.912Z",
+            "summary": "主进程与 preload 类型检查",
+            "verifiedCommit": "eeacd113e0c79e3b58b2a1b3721fb21755b19399",
+            "completedAt": "2026-12-06T06:02:53.881Z",
             "timeoutMs": 180000
           },
           {
             "argv": [
-              "npm",
-              "test",
-              "--",
-              "--maxWorkers=1",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-forwarded-card-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/messaging-contact-organizations-browser.test.ts"
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/messaging-attachment-drop-browser.test.ts",
+              "test/messaging-desktop.test.ts"
             ],
             "outcome": "passed",
-            "summary": "36 项聊天、引用、转发及组织检查通过",
-            "verifiedCommit": "00b7bba242e683659cba45e90607472c47b5f8fd",
-            "completedAt": "2026-12-06T05:37:10.912Z",
+            "summary": "拖放交互及易沟通附件服务，33 项通过",
+            "verifiedCommit": "eeacd113e0c79e3b58b2a1b3721fb21755b19399",
+            "completedAt": "2026-12-06T06:02:53.881Z",
             "timeoutMs": 180000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "验证鼠标与键盘可跳到同会话原消息并高亮，支持跨两页本机历史及缺失提示。"
+          "summary": "浏览器里把本地 File 和右侧知识库 PPTX 拖入输入框，两个文件均出现在同一会话附件草稿。"
         },
         "acceptanceCriteria": [
-          "点击回复中的引用可自动滚动到被引用的消息",
-          "跳转更早消息时读取连续历史",
-          "引用原文已删除时给出提示"
+          "从 Finder 和右侧知识库拖入文件后可作为附件手动发送",
+          "未点击发送前不会上传附件"
         ],
         "risks": [],
-        "generatedAt": "2026-12-06T05:37:10.912Z"
-      },
-      "merged": {
-        "mergeCommit": "500288b411aa850e85c0da0f411446e1be3ed868",
-        "verificationCommit": "500288b411aa850e85c0da0f411446e1be3ed868",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "500288b411aa850e85c0da0f411446e1be3ed868",
-            "completedAt": "2026-12-06T05:38:08.779Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "test/explore-account-theme-browser.test.ts",
-              "test/explore-menu-browser.test.ts",
-              "-t",
-              "opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/explore-account-theme-browser.test.ts test/explore-menu-browser.test.ts -t opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login",
-            "verifiedCommit": "500288b411aa850e85c0da0f411446e1be3ed868",
-            "completedAt": "2026-12-06T05:38:08.779Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/app-factory-ai.test.ts",
-              "test/document-compare.test.ts",
-              "test/app-factory-bundles.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/app-factory-ai.test.ts test/document-compare.test.ts test/app-factory-bundles.test.ts",
-            "verifiedCommit": "500288b411aa850e85c0da0f411446e1be3ed868",
-            "completedAt": "2026-12-06T05:38:08.779Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/build-document-compare.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/build-document-compare.mjs",
-            "verifiedCommit": "500288b411aa850e85c0da0f411446e1be3ed868",
-            "completedAt": "2026-12-06T05:38:08.779Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "test/sidebar-session-switcher-browser.test.ts",
-              "test/messaging-contact-organizations-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/messaging-desktop-notifications.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/sidebar-session-switcher-browser.test.ts test/messaging-contact-organizations-browser.test.ts test/messaging-desktop.test.ts test/messaging-desktop-notifications.test.ts",
-            "verifiedCommit": "500288b411aa850e85c0da0f411446e1be3ed868",
-            "completedAt": "2026-12-06T05:38:08.779Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "500288b411aa850e85c0da0f411446e1be3ed868",
-            "completedAt": "2026-12-06T05:38:08.779Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-06T05:38:08.779Z"
+        "generatedAt": "2026-12-06T06:02:53.881Z"
       }
     }
   ],
