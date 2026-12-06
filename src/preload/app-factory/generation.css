@@ -10,6 +10,8 @@
 .af-generation[data-over-workspace] .af-generation-backdrop {
   display:block;background:color-mix(in srgb,var(--af-canvas) 78%,transparent);backdrop-filter:blur(12px);
 }
+.af-generation[data-preview-swap] .af-generation-backdrop { background:var(--af-canvas); }
+.od-app-factory[data-generating] [data-factory-opening] { visibility:hidden; }
 .af-generation > .ew-welcome-dots { z-index:0; }
 .af-generation-body { z-index:1;width:min(100%,620px);min-height:0;max-height:100%;display:flex;flex-direction:column;gap:clamp(14px,3vh,28px); }
 @media (prefers-reduced-motion:no-preference) {

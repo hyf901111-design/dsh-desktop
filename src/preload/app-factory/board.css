@@ -192,6 +192,16 @@
   background: var(--af-board-panel);
   user-select: text;
 }
+.af-board .af-board-editor[data-kind=button] {
+  padding: 0 12px;
+  border-radius: 6px;
+  background: var(--af-board-ink);
+  color: var(--af-board-paper);
+  text-align: center;
+  font: 600 14px/var(--af-board-button-height) var(--odyssey-font-ui,-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif);
+  white-space: pre;
+  overflow: hidden;
+}
 .af-board-item[data-editing] > .af-board-item-content { visibility: hidden; }
 .af-board-item:is([data-kind=pen],[data-kind=arrow]) > .af-board-item-content { position: relative; }
 .af-board-item:is([data-kind=pen],[data-kind=arrow]) > .af-board-item-content > svg {

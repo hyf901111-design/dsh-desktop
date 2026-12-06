@@ -284,8 +284,16 @@ it('edits prototype controls and keeps straight and elbow ports attached across 
       ['checkbox','复选框','复选框标签','保存副本',670,365]
     ] as const) {
       await choose('组件',tool);await click(x,y)
+      const original = kind === 'button' ? await find(kind).evaluate((button: HTMLElement) => {
+        const box = button.getBoundingClientRect(), style = getComputedStyle(button)
+        return { x: box.x, y: box.y, width: box.width, height: box.height, background: style.backgroundColor, color: style.color }
+      }) : undefined
       await find(kind).dblclick()
       const editor=page.getByRole('textbox',{name:label})
+      if (original) expect(await editor.evaluate((input: HTMLElement) => {
+        const box = input.getBoundingClientRect(), style = getComputedStyle(input)
+        return { x: box.x, y: box.y, width: box.width, height: box.height, background: style.backgroundColor, color: style.color }
+      })).toEqual(original)
       await editor.fill(text);await editor.press('Enter')
       expect(await find(kind).innerText()).toContain(text)
     }

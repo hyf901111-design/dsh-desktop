@@ -240,7 +240,9 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   }
   win.addEventListener('message', receive)
   const status = container.querySelector<HTMLElement>(':scope > [data-factory-opening]') ?? appFactoryOpening(doc)
-  frame.addEventListener('load',()=>status.remove(),{once:true})
+  let settleDisplay: () => void
+  const displayReady = new Promise<void>(resolve => { settleDisplay = resolve })
+  frame.addEventListener('load', () => { status.remove(); settleDisplay() }, { once: true })
   if(!bundle)container.replaceChildren(frame,status)
   else {
     container.replaceChildren(status)
@@ -263,6 +265,7 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
       delete status.dataset.factoryOpening
       status.setAttribute('role','alert')
       status.textContent=openingError.message
+      settleDisplay()
       for(const job of pending.values())job.reject(openingError)
     })
   }
@@ -279,8 +282,9 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
       else void loadedPromise.then(send)
     })
   }
-  return {get marks(){return marks??=createPreviewMarkInspector(frame,frameNonce,targetOrigin,loadedPromise)},observe:() => invoke(), control:(action:AppFactoryAction) => invoke(action), dispose(){
+  return {displayReady,get marks(){return marks??=createPreviewMarkInspector(frame,frameNonce,targetOrigin,loadedPromise)},observe:() => invoke(), control:(action:AppFactoryAction) => invoke(action), dispose(){
     disposed = true
+    settleDisplay()
     aiAbort?.abort()
     unmountCompareDrop?.()
     marks?.dispose()

@@ -2,6 +2,8 @@ import { compareDemoTurns } from '../../../packages/dsh-research-task-runtime/do
 import { KNOWLEDGE_FILE_DRAG_TYPE } from '../../shared/knowledge-drag'
 import { createHomeGuidePointer, homeGuideTargetPoint } from '../home-guide-pointer'
 import { observeHomeGuideUserActions } from '../home-guide-user-actions'
+import { closeExploreWithGuidePointer } from '../home-guide-explore-entry'
+import type { HomeOperationActionContext } from '../home-operations'
 import type { AppFactoryObservation } from './runtime'
 import type { FactoryBoardData, FactoryBoardItem } from './board'
 import { requestFactoryIcon } from './agent'
@@ -62,13 +64,13 @@ type DemoDraft = {
 }
 
 export async function playDocumentCompareDemo(doc: Document, options: {
-  signal: AbortSignal
+  entry: HomeOperationActionContext
   home(signal: AbortSignal): Promise<void>
   bind(stop: () => void): DemoDraft
 }) {
   const win = doc.defaultView!
   const controller = new win.AbortController()
-  const signal = AbortSignal.any([options.signal, controller.signal])
+  const signal = AbortSignal.any([options.entry.signal, controller.signal])
   const runId = win.crypto.randomUUID()
   const stop = () => controller.abort()
   let draft: DemoDraft | undefined
@@ -84,7 +86,7 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     check()
   }
   const pointer = createHomeGuidePointer(doc, {
-    runId, signal, wait, waitUntilPlaying: async () => check(),
+    runId, signal, initialPosition: options.entry.origin, wait, waitUntilPlaying: async () => check(),
   })
   const unregisterInteraction = observeHomeGuideUserActions(doc, stop, '.od-app-factory,#odyssey-right-workspace-panel')
   async function until<T>(read: () => T | undefined | Promise<T | undefined>, message: string, timeout = 8000): Promise<T> {
@@ -121,20 +123,21 @@ export async function playDocumentCompareDemo(doc: Document, options: {
   const factory = () => doc.querySelector<HTMLElement>('.od-app-factory')!
   const composer = () => visible<HTMLTextAreaElement>(
     'textarea[data-odyssey-file-reference-session="' + sessionId + '"]:not(:disabled):not([readonly])', right())
-  function write(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  function write(input: HTMLInputElement | HTMLTextAreaElement, value: string, part: string) {
     const proto = input instanceof win.HTMLTextAreaElement ? win.HTMLTextAreaElement.prototype : win.HTMLInputElement.prototype
     Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(input, value)
-    input.dispatchEvent(new win.InputEvent('input', { bubbles: true, inputType: 'insertText', data: value }))
+    input.setSelectionRange(value.length, value.length)
+    input.dispatchEvent(new win.InputEvent('input', { bubbles: true, inputType: 'insertText', data: part }))
   }
   async function type(input: HTMLInputElement | HTMLTextAreaElement, value: string, current = () => input.isConnected) {
     let before = input.value
     let written = ''
-    for (const part of value.match(/[^，。；！？]{1,3}[，。；！？]?|[，。；！？]/gu) ?? []) {
+    for (const part of value.match(/.{1,3}/gsu) ?? []) {
       if (!current() || input.value !== before) throw Error('输入内容已变化，已停止演示。')
       written += part
-      write(input, written)
+      write(input, written, part)
       before = written
-      await wait(/[，。；！？]$/u.test(part) ? 180 : 68)
+      if (written !== value) await wait(28)
     }
   }
   async function submit(turn: (typeof compareDemoTurns)[number]) {
@@ -214,6 +217,10 @@ export async function playDocumentCompareDemo(doc: Document, options: {
   }
 
   try {
+    if (options.entry.demoEntry) await closeExploreWithGuidePointer(doc, options.entry, pointer, check)
+    else await options.entry.revealComposer()
+    options.entry.handoff?.()
+    check()
     const launcher = () => visible<HTMLButtonElement>('[data-home-app="app-factory"]')
     if (!launcher()) await options.home(signal)
     const plus = await until(launcher,

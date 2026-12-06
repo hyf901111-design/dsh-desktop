@@ -3,6 +3,20 @@ import type {HomeOperationActionContext} from './home-operations'
 import type {HomeGuideKind} from './home-guides'
 import {homeGuideMode,homeGuideWelcomeCreate,isSidebarImageEntry,isSidebarNewSessionEntry,isSidebarNewSpreadsheetEntry,isSidebarNewPresentationEntry,sidebarHomeSelector,sidebarMoreItemSelector,type HomeGuideEntryAction} from './home-guide-entry-native'
 type Options={homeEmpty?:boolean;context:HomeOperationActionContext;signal:AbortSignal;pointer:{perform(action:HomeGuidePointerAction):Promise<void>};assert():void;nativeClick(target:HTMLElement):void;activate(target:HTMLElement,action:HomeGuideEntryAction,click:(onClick?:()=>void)=>Promise<void>):Promise<void>}
+
+export async function closeExploreWithGuidePointer(document: Document, context: HomeOperationActionContext,
+ pointer: Options['pointer'], check: () => void) {
+ const entry=context.demoEntry
+ if(!entry)throw Error('探索演示入口已变化。')
+ let closing:Promise<void>|undefined
+ await pointer.perform({target:entry.closeTarget,action:'click',hover:'none',onClick:()=>{
+  check();homeGuideTargetPoint(document,entry.closeTarget)
+  closing=entry.closeOwned();void closing.catch(()=>{})
+ }})
+ await closing;check()
+ if(document.querySelector('dialog[data-explore-menu][open]'))throw Error('探索尚未关闭，未继续操作。')
+}
+
 /** Only visible native controls. The final click consumes one prepared-session lease. */
 export async function playExploreHomeGuideEntry(document:Document,kind:HomeGuideKind,options:Options){
  const win=document.defaultView!,check=()=>{if(options.signal.aborted||options.context.signal.aborted)throw new DOMException('演示入口已取消。','AbortError');options.assert()}
@@ -23,14 +37,7 @@ export async function playExploreHomeGuideEntry(document:Document,kind:HomeGuide
   }}))
   check()
  }
- const entry=options.context.demoEntry;if(!entry)throw Error('探索演示入口已变化。')
- let closing:Promise<void>|undefined
- await options.pointer.perform({target:entry.closeTarget,action:'click',hover:'none',onClick:()=>{
-  check();homeGuideTargetPoint(document,entry.closeTarget)
-  closing=entry.closeOwned();void closing.catch(()=>{})
- }})
- await closing;check()
- if(document.querySelector('dialog[data-explore-menu][open]'))throw Error('探索尚未关闭，未继续操作。')
+ await closeExploreWithGuidePointer(document,options.context,options.pointer,check)
  // Settings covers the sidebar. Use its own exit control before navigating.
  const settings=document.querySelector('.VOzbGW_overlay')
  if(settings){

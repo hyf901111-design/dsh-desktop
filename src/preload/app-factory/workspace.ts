@@ -1,5 +1,6 @@
 import type {FactoryGoalScope} from './goal'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
+import type { HomeOperationActionContext } from '../home-operations'
 import type { FactoryConversationLocation, FactoryConversationScope } from '../../shared/app-factory-projects'
 import { workspaceBackButton } from '../workspace-topbar'
 import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots } from '../workspace-welcome'
@@ -878,8 +879,13 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       mutating=true
       turn.activate(update)
     },end(){
-      turn.end()
-      if(!--resident.turns && residentDrafts.get(p.id)===resident)residentDrafts.delete(p.id)
+      const finish=()=>{
+        turn.end()
+        if(!--resident.turns && residentDrafts.get(p.id)===resident)residentDrafts.delete(p.id)
+      }
+      if(mutating && current(p) && view==='preview') {
+        void pendingPreview.then(()=>current(p) ? preview?.displayReady : undefined).then(finish,finish)
+      } else finish()
     }}
   }
   function prototypeTurn(p:ProjectDraft,sessionId:string,board:NonNullable<typeof clearBoard>): AppFactoryPrototypeTurn {
@@ -911,16 +917,19 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     try { await persist(p,'对话修改 · '+p.name) }
     catch(e){Object.assign(p,previous);throw e}
     if(!current(p))return
-    if(previous.html!==p.html)change('preview',p)
+    if(previous.html!==p.html){
+      generation.coverPreviewSwap()
+      change('preview',p)
+    }
     else {
       updateDraftTitle(listingFor(p.id)?.name??p.name)
       header.querySelector<HTMLButtonElement>('.af-tabs [aria-controls$="-preview-panel"]')?.click()
     }
   }
 
-  function runDocumentCompareDemo(signal: AbortSignal, home: (signal: AbortSignal) => Promise<void>) {
+  function runDocumentCompareDemo(entry: HomeOperationActionContext, home: (signal: AbortSignal) => Promise<void>) {
     return playDocumentCompareDemo(doc, {
-      signal, home,
+      entry, home,
       bind(stop) {
         const draft = project
         if (!draft || !current(draft) || view !== 'home' || draft.revision)
@@ -948,7 +957,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
             const editing = turn === 'revision'
             const sessionId = doc.body.dataset.appFactoryChatSession
             if (!sessionId) throw Error('右侧应用对话尚未就绪。')
-            const progress = generation.begin(editing, editing, { projectId: draft.id, sessionId }, true)
+            const progress = generation.begin(editing, editing, { projectId: draft.id, sessionId }, false)
             try {
               let html = draft.html
               if (editing) {
@@ -966,14 +975,16 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
                   await wait(560)
                 }
               } else {
-                progress.activate({ phase: 'preparing' })
                 html = await readDocumentCompareTemplate()
+                ensure()
                 const start = Math.max(0, html.indexOf('<main'))
                 const code = html.slice(start, start + 2800)
-                for (let length = 240; length < code.length + 240; length += 240) {
-                  progress.update({ phase: 'writing', kind: 'html', source: code.slice(0, length) })
+                progress.activate({ phase: 'writing', kind: 'html', source: code.slice(0, 240) })
+                for (let length = 480; length < code.length + 240; length += 240) {
                   await wait(290)
+                  progress.update({ phase: 'writing', kind: 'html', source: code.slice(0, length) })
                 }
+                await wait(290)
               }
               ensure()
               draft.description = compareDemoDescription

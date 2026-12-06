@@ -708,8 +708,7 @@ function initializeUi(): void {
       if (kind !== 'document-compare') return playHomeGuideFromExplore(homeGuides, kind, context)
       context.signal.throwIfAborted()
       if (!appFactory) throw Error('应用工厂尚未就绪。')
-      await context.revealComposer()
-      await appFactory.playDocumentCompareDemo(context.signal, signal => openNavigationApp('new-chat', signal, 'top'))
+      await appFactory.playDocumentCompareDemo(context, signal => openNavigationApp('new-chat', signal, 'top'))
     }
   }) : () => {}
   integrationView.mount()

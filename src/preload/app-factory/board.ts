@@ -567,9 +567,11 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     editor = input
     const editorLabels={frame:'画框名称',text:'画板文字',button:'按钮标签',input:'输入框占位文字',checkbox:'复选框标签'}
     input.setAttribute('aria-label',editorLabels[item.kind])
+    input.dataset.kind = item.kind
     input.value = item.text
+    if (item.kind === 'button') input.style.setProperty('--af-board-button-height', `${item.height}px`)
     position(input, item.kind === 'frame' ? { x: item.x, y: item.y - 29, width: Math.max(146, item.width), height: 27 } :
-      { ...item, height: Math.max(42, item.height) })
+      { ...item, height: item.kind === 'button' ? item.height : Math.max(42, item.height) })
     plane.append(input)
     nodes.get(item.id)?.element.setAttribute('data-editing', '')
     input.focus()

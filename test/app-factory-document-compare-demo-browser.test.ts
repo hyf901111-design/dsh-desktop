@@ -85,6 +85,7 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     await dots.nth(8).click()
     await page.locator('dialog.odyssey-explore .odyssey-operations-example-open').click()
     await page.getByRole('heading', { name: '创建新应用', exact: true }).waitFor()
+    expect(await page.evaluate(() => Reflect.get(window, 'demoEntryClicks'))).toEqual(['close:released', 'create:released'])
     expect(await page.getByRole('button', { name: '文档比对模板', exact: true }).count()).toBe(0)
     expect(await page.getByRole('region', { name: '文档比对演示' }).count()).toBe(0)
     await page.getByRole('tab', { name: '原型' }).waitFor()
@@ -169,7 +170,11 @@ const FIXTURE = `
   setFactoryProfile('demo-fixture')
   writeFactoryApp({ id: 'factory-app-0f412f5a-e180-48ee-b3a8-ec01bfe6c933', name: '先前的文档比对演示',
     description: '此前已发布的演示', icon: documentCompareDemoIcon })
+  window.demoEntryClicks = []
   document.addEventListener('click', event => {
+    const entry = event.target.closest('[data-explore-close]') ? 'close' :
+      event.target.closest('[data-home-app="app-factory"]') ? 'create' : ''
+    if (entry) window.demoEntryClicks.push(entry + ':' + document.querySelector('[data-home-guide-pointer]')?.dataset.state)
     const button = event.target.closest('.af-publish [data-action="generate"]')
     if (!button) return
     const start = performance.now()
@@ -236,8 +241,7 @@ const FIXTURE = `
     onOpenApp: async () => {}, onToggleAppearance: async () => {}, onAction: async () => {},
     async onExample(kind, context) {
       if (kind !== 'document-compare') throw Error('Unexpected example: ' + kind)
-      await context.revealComposer()
-      await factory.playDocumentCompareDemo(context.signal, async () => {})
+      await factory.playDocumentCompareDemo(context, async () => {})
     },
   })
   document.querySelector('[data-explore-trigger]').onclick = () => window.dispatchEvent(new Event('sherlock:explore-open'))
