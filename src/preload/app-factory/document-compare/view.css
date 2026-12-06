@@ -79,8 +79,6 @@ button, input, textarea { -webkit-tap-highlight-color: transparent; }
   transition: background-color 130ms ease, border-color 130ms ease;
 }
 .button:hover:not(:disabled), .icon-button:hover:not(:disabled) { background: var(--hover); }
-.app-header .button { background: transparent; }
-.app-header .button:hover:not(:disabled) { background: var(--hover); }
 .app-header #export { background: var(--primary); color: var(--on-primary); }
 .app-header #export:hover:not(:disabled), .review-primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--primary) 90%, var(--on-primary));
@@ -297,13 +295,6 @@ ins.inline-change { color: var(--ins-ink); background: var(--ins-bg); text-decor
 .live-analysis p { margin: 6px 0; }
 .live-analysis .ai-response { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; font-size: 13px; }
 .ai-actions button[aria-pressed=true] { border-color: var(--focus); background: var(--selected); }
-.insight { margin: 0; padding: 12px 4px; border-top: 1px solid var(--line); }
-.insight h3 { font-size: 13px; margin: 0; }
-.insight p { color: var(--muted); font-size: 13px; margin: 5px 0; }
-.evidence-link { display: inline-flex; gap: 4px; align-items: center; color: var(--focus); padding: 2px; border-radius: 4px; font-size: 12px; }
-.evidence-link .icon { width: 12px; height: 12px; }
-.evidence-link:hover { text-decoration: underline; }
-.recovery-button { margin: 6px; }
 
 dialog { width: min(490px, calc(100vw - 32px)); padding: 20px 24px; border-radius: 10px; background: var(--surface); color: var(--text); border: 1px solid var(--line); box-shadow: 0 8px 30px #0003; }
 dialog::backdrop { background: rgba(0,0,0,.5); }

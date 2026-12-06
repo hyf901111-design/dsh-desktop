@@ -1,9 +1,10 @@
 import { build } from 'esbuild'
-import { pathToFileURL } from 'node:url'
+import { readFile } from 'node:fs/promises'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { expect, it } from 'vitest'
 import { renderDocumentCompare } from '../scripts/build-document-compare.mjs'
 
-it('shows continuous PDF pages at full width and accepts knowledge and local file imports in either pane', async () => {
+it('starts empty and compares files from the picker, knowledge panel, local drop and paste', async () => {
   const playwright = await import(process.env.PLAYWRIGHT_MODULE_PATH
     ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const preview = await build({
@@ -17,11 +18,17 @@ it('shows continuous PDF pages at full width and accepts knowledge and local fil
           JSON.stringify({ id: row.dataset.knowledgeFileId, label: row.querySelector('span').title }))
       })
       window.openPreview = html => mountAppFactoryPreview(document.querySelector('main'), html,
-        undefined, undefined, undefined, undefined, true, { async readCompareKnowledgeFile(id) {
-          const row = document.querySelector('[data-knowledge-file-id="' + id + '"]')
-          if (!row) throw Error('Missing fixture source')
-          return { name: row.querySelector('span').title, bytes: new TextEncoder().encode(row.dataset.text) }
-        } })
+        undefined, undefined, undefined, undefined, true, {
+          async completeAi(prompt) {
+            window.lastComparePrompt = prompt
+            return { text: '留存期需要更新。', model: '测试模型', requestId: 'fixture' }
+          },
+          async readCompareKnowledgeFile(id) {
+            const row = document.querySelector('[data-knowledge-file-id="' + id + '"]')
+            if (!row) throw Error('Missing fixture source')
+            return { name: row.querySelector('span').title, bytes: new TextEncoder().encode(row.dataset.text) }
+          }
+        })
     ` }, bundle: true, write: false, format: 'iife', loader: { '.css': 'text' }
   })
   const browser = await playwright.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
@@ -39,10 +46,35 @@ it('shows continuous PDF pages at full width and accepts knowledge and local fil
     }))
     await page.goto('http://localhost/')
     await page.addScriptTag({ content: preview.outputFiles[0]!.text })
-    await page.evaluate((html: string) => (window as unknown as { openPreview(source: string): void }).openPreview(html), await renderDocumentCompare())
+    const template = await renderDocumentCompare()
+    await page.evaluate((html: string) => (window as unknown as { openPreview(source: string): void }).openPreview(html), template)
     const app = page.frameLocator('iframe')
     await app.getByRole('heading', { name: '文档比对' }).waitFor()
-    await app.getByRole('button', { name: 'PDF 样例' }).click()
+    expect(await app.locator('.app-header button').allTextContents()).toEqual(['', '导出差异'])
+    await app.getByRole('heading', { name: '添加旧稿' }).waitFor()
+    await app.getByRole('heading', { name: '添加新稿' }).waitFor()
+    expect(await app.getByRole('button', { name: '导出差异' }).isDisabled()).toBe(true)
+    expect(await app.getByRole('button', { name: 'AI 解读差异' }).isDisabled()).toBe(true)
+    expect(await app.getByRole('searchbox', { name: '搜索差异内容' }).isDisabled()).toBe(true)
+    const backgroundDownload = page.waitForEvent('download', { timeout: 500 }).catch(() => null)
+    await app.locator('body').evaluate((body: HTMLElement) => {
+      body.ownerDocument.dispatchEvent(new CustomEvent('odyssey:compare-export-csv', {
+        cancelable: true, detail: '编号,类型\r\n1,修改'
+      }))
+    })
+    expect(await backgroundDownload).toBeNull()
+    await app.getByRole('tab', { name: 'AI 解读' }).click()
+    expect(await app.getByRole('button', { name: '总结全部差异' }).isDisabled()).toBe(true)
+    await app.getByRole('tab', { name: '差异' }).click()
+
+    for (const [version, title, side] of [['old', '旧稿', 'left'], ['new', '新稿', 'right']]) {
+      const chosen = page.waitForEvent('filechooser')
+      await app.getByRole('button', { name: `选择${title}`, exact: true }).click()
+      const pdf = fileURLToPath(new URL(`../src/preload/app-factory/document-compare/sample-${version}.pdf`, import.meta.url))
+      await (await chosen).setFiles(pdf)
+      await app.locator(`[data-side=${side}] .filename`).getByText(`sample-${version}.pdf`).waitFor()
+    }
+    await app.getByRole('tab', { name: 'PDF 原页' }).click()
     const oldPdf = app.getByRole('region', { name: '旧稿 PDF 原页' })
     const newPdf = app.getByRole('region', { name: '新稿 PDF 原页' })
     const oldScroll = oldPdf.locator('.pdf-scroll')
@@ -98,6 +130,36 @@ it('shows continuous PDF pages at full width and accepts knowledge and local fil
     await app.locator('#difference-list').getByText('60 → 120').waitFor()
     expect(await app.locator('[data-side=left] .filename').innerText()).toBe('拖入的本地旧稿.txt')
     expect(await app.locator('[data-side=right] .filename').innerText()).toBe('本地新稿.txt')
+    await app.getByRole('button', { name: '粘贴新稿' }).click()
+    await app.getByRole('dialog', { name: '粘贴新稿' }).getByRole('textbox', { name: '文档正文' }).fill('留存180天。')
+    await app.getByRole('button', { name: '应用文档' }).click()
+    await app.locator('#difference-list').getByText('60 → 180').waitFor()
+
+    await app.getByRole('button', { name: 'AI 解读差异' }).click()
+    await app.getByRole('button', { name: '总结全部差异' }).click()
+    await app.getByText('留存期需要更新。').waitFor()
+    const prompt = await page.evaluate(() => Reflect.get(window, 'lastComparePrompt'))
+    expect(prompt).toContain('留存60天。')
+    expect(prompt).toContain('留存180天。')
+
+    const exportButton = app.getByRole('button', { name: '导出差异' })
+    const syntheticDownload = page.waitForEvent('download', { timeout: 500 }).catch(() => null)
+    await exportButton.evaluate((node: HTMLButtonElement) => node.click())
+    expect(await syntheticDownload).toBeNull()
+    const downloaded = page.waitForEvent('download')
+    await exportButton.click()
+    const csv = await downloaded
+    expect(csv.suggestedFilename()).toBe('文档比对－差异清单.csv')
+    const content = await readFile((await csv.path())!, 'utf8')
+    expect(content).toContain('"留存60天。"')
+    expect(content).toContain('"留存180天。"')
+
+    await page.route('http://localhost/compare-demo', (route: { fulfill(value: { contentType: string; body: string }): Promise<void> }) => route.fulfill({
+      contentType: 'text/html; charset=utf-8', body: template
+    }))
+    await page.goto('http://localhost/compare-demo#pdf')
+    await page.getByRole('region', { name: '旧稿 PDF 原页' }).waitFor()
+    await page.getByRole('region', { name: '新稿 PDF 原页' }).waitFor()
   } finally {
     await browser.close()
   }

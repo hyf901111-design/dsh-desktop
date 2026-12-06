@@ -40,7 +40,8 @@ const createAppLabel = '创建新应用'
 const manageAppsRoute = 'manage-apps'
 const previousDocumentCompareTemplates = new Set([
   'c48aacea018ac9f3d22331ab083839495e21e1e7b03c0f62999f740fbac41dd6',
-  '3730fabe82d3b2cb8960be60abfc684c936fb350e4df039219e1c5b7dc2cd792'
+  '3730fabe82d3b2cb8960be60abfc684c936fb350e4df039219e1c5b7dc2cd792',
+  '49e7d646259bbcefa8ffd22734f5375522962dcb51f8ced33610794433a6c86c'
 ])
 
 export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, filePath: (file: File) => string) {

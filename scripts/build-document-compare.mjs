@@ -17,7 +17,6 @@ const iconFiles = {
   folder: 'browser/assets/folder.svg',
   download: 'browser/assets/download.svg',
   search: 'browser/assets/search.svg',
-  external: 'browser/assets/external.svg',
   down: 'browser/assets/chevron.svg',
   sun: 'explore-assets/sun.svg',
   moon: 'explore-assets/moon.svg'
