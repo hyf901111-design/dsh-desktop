@@ -299,6 +299,17 @@ export class MessagingStore {
     return message
   }
 
+  enqueueForwards(originals: MessagingMessage[], prepare: (original: MessagingMessage, index: number) => {
+    message: MessagingMessage; files: StoredAttachment[]
+  }) {
+    return this.transaction(() => originals.map((original, index) => {
+      const { message, files } = prepare(original, index)
+      for (const file of files) this.insertAttachment(file)
+      this.writeMessage(message, false)
+      return message
+    }))
+  }
+
   acknowledgeOutgoing(local: MessagingMessage, wire: MessagingWireMessage) {
     this.transaction(() => {
       if (this.message(local.id)?.status === 'queued')
@@ -308,9 +319,16 @@ export class MessagingStore {
 
   outbox(now: number) {
     return this.db.prepare(`
-      SELECT payload, attempts, uploaded FROM messages WHERE status='queued' AND retry_at<=?
-      ORDER BY created_at, id LIMIT 16
-    `).all(now).map(row => ({ message: this.unpack<MessagingMessage>(row)!, attempts: Number(row.attempts), uploaded: Boolean(row.uploaded) }))
+      SELECT pending.payload, pending.attempts, pending.uploaded FROM messages AS pending
+      WHERE pending.status='queued' AND pending.retry_at<=?
+        AND (json_extract(pending.payload, '$.forwardBatchId') IS NULL OR NOT EXISTS (
+          SELECT 1 FROM messages AS earlier
+          WHERE earlier.status='queued' AND earlier.retry_at>? AND earlier.conversation=pending.conversation
+            AND earlier.created_at<pending.created_at
+            AND json_extract(earlier.payload, '$.forwardBatchId')=json_extract(pending.payload, '$.forwardBatchId')
+        ))
+      ORDER BY pending.created_at, pending.id LIMIT 16
+    `).all(now, now).map(row => ({ message: this.unpack<MessagingMessage>(row)!, attempts: Number(row.attempts), uploaded: Boolean(row.uploaded) }))
   }
 
   markUploaded(id: string, uploaded: boolean) {

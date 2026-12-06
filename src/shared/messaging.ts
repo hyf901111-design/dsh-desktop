@@ -54,6 +54,7 @@ export type MessagingMessage = MessagingWireMessage & {
   status: 'queued' | 'sent' | 'failed'
   error?: string
   recalled?: boolean
+  forwardBatchId?: string
 }
 export type MessagingDraft = {
   conversationId: string | null
@@ -112,6 +113,7 @@ export type MessagingRequests = {
   send: [{ conversationId: string; text: string; attachmentIds?: string[]; replyTo?: string | null; mentions?: string[] }, MessagingMessage]
   forward: [{ conversationId: string; messageId: string }, MessagingMessage]
   'forward-many': [{ accountId: string; sourceConversationId: string; conversationId: string; messageIds: string[] }, MessagingMessage]
+  'forward-each': [{ accountId: string; sourceConversationId: string; conversationId: string; messageIds: string[] }, MessagingMessage[]]
   retry: [{ messageId: string }, MessagingMessage]
   'recall-message': [{ messageId: string }, MessagingSnapshot]
   'remove-message': [{ messageId: string }, MessagingSnapshot]

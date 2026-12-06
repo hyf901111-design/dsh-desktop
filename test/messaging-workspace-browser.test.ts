@@ -162,6 +162,12 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
                 text:message.text,createdAt:message.createdAt,attachmentIds:message.attachments.map(file=>file.id)}))}}
             messages.push(value);return value
           }
+          case 'forward-each': {
+            const forwarded = messages.filter(message=>input.messageIds.includes(message.id)).map((message,index)=>({
+              ...message,id:'separate-forward-'+index,conversationId:id,senderId:'self',senderName:'我',createdAt:now+20+index
+            }))
+            messages.push(...forwarded);return forwarded
+          }
           case 'remove-messages': {
             for(let index=messages.length-1;index>=0;index--)
               if(messages[index].conversationId===id && input.messageIds.includes(messages[index].id))messages.splice(index,1)
@@ -915,13 +921,14 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const selectionBar = page.getByRole('group', { name: '批量消息操作' })
     await selectionBar.getByText('已选 1 条消息', { exact: true }).waitFor()
     expect(await input.count()).toBe(0)
-    const mergeForward = selectionBar.getByRole('button', { name: '合并转发', exact: true })
-    expect(await mergeForward.isDisabled()).toBe(true)
+    const forwardSelection = selectionBar.getByRole('button', { name: '转发', exact: true })
+    expect(await forwardSelection.isDisabled()).toBe(true)
     await page.getByRole('checkbox', { name: /较长的消息/ }).check()
     await selectionBar.getByText('已选 2 条消息', { exact: true }).waitFor()
-    await mergeForward.click()
-    const bundledDialog = page.getByRole('dialog', { name: '合并转发', exact: true })
+    await forwardSelection.click()
+    const bundledDialog = page.getByRole('dialog', { name: '转发消息', exact: true })
     await bundledDialog.getByText('2 条聊天记录', { exact: true }).waitFor()
+    expect(await bundledDialog.getByRole('radio', { name: '合并转发', exact: true }).isChecked()).toBe(true)
     await bundledDialog.getByRole('button', { name: '林知夏', exact: true }).click()
     const sendBundle = bundledDialog.getByRole('button', { name: '发送', exact: true })
     await sendBundle.click()
@@ -934,6 +941,23 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     })
     await page.getByRole('button', { name: '林知夏', exact: true }).click()
     await page.locator('[data-message-id=merged-forwarded]').getByRole('button', { name: /产品体验小组.*2 条消息.*查看记录/ }).waitFor()
+    await groupRow.click()
+    await first.locator('.im-bubble').click({ button: 'right' })
+    await actionMenu.getByRole('menuitem', { name: '多选', exact: true }).click()
+    await page.getByRole('checkbox', { name: /较长的消息/ }).check()
+    await forwardSelection.click()
+    await bundledDialog.getByRole('radio', { name: '合并转发', exact: true }).press('ArrowRight')
+    expect(await bundledDialog.getByRole('radio', { name: '逐条转发', exact: true }).isChecked()).toBe(true)
+    await bundledDialog.getByRole('button', { name: '林知夏', exact: true }).click()
+    await sendBundle.click()
+    await bundledDialog.waitFor({ state: 'detached' })
+    await selectionBar.waitFor({ state: 'detached' })
+    expect(await page.evaluate(() => (window as any).calls.find((call: any) => call.action === 'forward-each'))).toMatchObject({
+      accountId: 'self', conversationId: 'direct:lin', sourceConversationId: 'group:team', messageIds: ['long', 'older'],
+    })
+    await page.getByRole('button', { name: '林知夏', exact: true }).click()
+    await page.locator('[data-message-id=separate-forward-0] .im-bubble').waitFor()
+    await page.locator('[data-message-id=separate-forward-1] .im-bubble').waitFor()
     await groupRow.click()
     await first.locator('.im-bubble').click({ button: 'right' })
     await actionMenu.getByRole('menuitem', { name: '多选', exact: true }).click()
