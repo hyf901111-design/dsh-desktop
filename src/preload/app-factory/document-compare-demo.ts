@@ -64,7 +64,7 @@ export function documentComparePrototype(width: number): FactoryBoardData {
 
 type DemoDraft = {
   current(): boolean
-  apply(turn: string): Promise<void>
+  apply(turn: string, wait: (ms: number) => Promise<void>): Promise<void>
   observe(): Promise<AppFactoryObservation | undefined>
   sampleFiles(): Promise<{ fileId: string; name: string }[]>
   published(): boolean
@@ -164,7 +164,7 @@ export async function playDocumentCompareDemo(doc: Document, options: {
       'button.uV2eYG_primary:not(:disabled)') ?? undefined, '发送按钮尚未就绪。')
     await click(send)
     await rpc('accepted')
-    await draft!.apply(turn.id)
+    await draft!.apply(turn.id, wait)
     await rpc('advance', { stage: turn.id })
     await rpc('flush')
   }
@@ -241,12 +241,12 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     await rpc('prepare', { fresh: true, locale: 'zh' })
     prepared = true
     await submit(compareDemoTurns[0]!)
-    await wait(5900)
+    await wait(1900)
     await adjustPrototype()
-    await wait(4200)
+    await wait(700)
     await submit(compareDemoTurns[1]!)
     await inspectPreview('导出差异')
-    await wait(8500)
+    await wait(2800)
     await submit(compareDemoTurns[2]!)
     await inspectPreview('导出差异 CSV')
     const files = await draft.sampleFiles()
@@ -254,10 +254,10 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     const panel = await openKnowledge()
     await dropPdf(panel, files[0]!.fileId, 'left')
     await inspectPreview(files[0]!.name)
-    await wait(1600)
+    await wait(650)
     await dropPdf(panel, files[1]!.fileId, 'right')
     await inspectPreview(files[1]!.name)
-    await wait(12_000)
+    await wait(4500)
 
     await click(await until(() => visible<HTMLButtonElement>('.af-publish-action', factory()), '发布按钮尚未就绪。'))
     const publish = await until(() => visible<HTMLDialogElement>('dialog.af-publish[open]', factory()), '发布对话框尚未就绪。')
@@ -272,10 +272,10 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     await click(generate)
     await until(() => generate.textContent === '用 AI 重新绘制' && !generate.disabled ? true : undefined,
       '请确认图标生成结果后继续发布。', 24_000)
-    await wait(5000)
+    await wait(1350)
     await click(publish.querySelector<HTMLButtonElement>('[type=submit]')!)
     await until(() => draft!.published() ? true : undefined, '暂时未确认发布成功。')
-    await wait(6500)
+    await wait(1800)
   } finally {
     unregisterInteraction()
     pointer.dispose()
