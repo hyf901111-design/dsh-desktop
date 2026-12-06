@@ -303,10 +303,43 @@ function visibleRows(): VisibleRow[] {
   return visible
 }
 
+function documentScroller(label: string) {
+  const scroller = make('div', 'document-scroll')
+  scroller.tabIndex = 0
+  scroller.setAttribute('aria-label', label)
+  return scroller
+}
+
+function unpairedDocument(side: Side) {
+  const file = files[side]
+  if (file?.blocks.length) {
+    const pane = documentScroller(sideNames[side])
+    for (const block of file.blocks) pane.append(documentCell({ kind: 'equal', [side]: block }, side))
+    return pane
+  }
+  const pane = make('section', 'empty-document')
+  const fileIcon = icon(file?.pdf ? 'pdf' : 'file')
+  fileIcon.classList.add('empty-file-icon')
+  pane.append(fileIcon, make('h2', '', file?.name ?? `添加${sideNames[side]}`), make('p', '', file
+    ? '此文档没有可提取的正文。可切换到 PDF 原页。'
+    : '拖入知识库或本地文件，也可粘贴正文。'))
+  if (!file) {
+    const choose = button('button', '选择文件', () => query<HTMLInputElement>('input[type=file]', fileSlots[side]).click())
+    choose.setAttribute('aria-label', `选择${sideNames[side]}文件`)
+    pane.append(choose)
+  }
+  return pane
+}
+
 function renderDocuments() {
-  if (viewMode === 'pdf' && files.left?.pdf && files.right?.pdf) {
+  if (viewMode === 'pdf') {
     const panes = make('div', 'pdf-panes')
     for (const side of sides) {
+      const pdf = files[side]?.pdf
+      if (!pdf) {
+        panes.append(unpairedDocument(side))
+        continue
+      }
       const byPage = new Map<number, PdfMark[]>()
       for (const row of changes) {
         const anchor = row[side]?.pdf
@@ -316,7 +349,7 @@ function renderDocuments() {
         if (pageMarks) pageMarks.push(mark)
         else byPage.set(anchor.page, [mark])
       }
-      const pane = createPdfPane(files[side]!.pdf!, sideNames[side], byPage, id => selectChange(id, true),
+      const pane = createPdfPane(pdf, sideNames[side], byPage, id => selectChange(id, true),
         () => synchronizePdfScroll(side))
       pdfPanes[side] = pane
       panes.append(pane.element)
@@ -327,28 +360,14 @@ function renderDocuments() {
   }
   if (!rows.length) {
     const placeholder = make('div', 'empty-panes')
-    for (const side of sides) {
-      const pane = make('section', 'empty-document')
-      const fileIcon = icon(files[side]?.pdf ? 'pdf' : 'file')
-      fileIcon.classList.add('empty-file-icon')
-      pane.append(fileIcon, make('h2', '', files[side]?.name ?? `添加${sideNames[side]}`),
-        make('p', '', files[side] ? '另一个版本就绪后会自动比对。' : '拖入知识库或本地文件，也可粘贴正文。'))
-      if (!files[side]) {
-        const choose = button('button', '选择文件', () => query<HTMLInputElement>('input[type=file]', fileSlots[side]).click())
-        choose.setAttribute('aria-label', `选择${sideNames[side]}文件`)
-        pane.append(choose)
-      }
-      placeholder.append(pane)
-    }
+    placeholder.append(...sides.map(unpairedDocument))
     documents.replaceChildren(placeholder)
     return
   }
   const visible = visibleRows()
   const panes = make('div', sync.checked ? 'aligned-documents' : 'independent-documents')
   const group = (side?: Side) => {
-    const scroller = make('div', 'document-scroll')
-    scroller.tabIndex = 0
-    scroller.setAttribute('aria-label', side ? sideNames[side] : '左右原文同步滚动')
+    const scroller = documentScroller(side ? sideNames[side] : '左右原文同步滚动')
     for (const row of visible) {
       if ('unchanged' in row) {
         const gap = button('unchanged-gap', `展开 ${row.unchanged} 段相同内容`, () => {
@@ -459,17 +478,21 @@ function disposePdfPanes() {
   pdfPanes = {}
 }
 
+function hasPdfPreview() {
+  return sides.some(side => files[side]?.pdf) && sides.every(side => !files[side] || files[side]?.pdf)
+}
+
 function switchView(mode: ViewMode, focus = false) {
   disposePdfPanes()
   viewMode = mode
-  viewModeControl.hidden = !(files.left?.pdf && files.right?.pdf)
+  viewModeControl.hidden = !hasPdfPreview()
   for (const name of ['text', 'pdf'] as const) {
     const current = name === mode
     viewModes[name].tabIndex = current ? 0 : -1
     viewModes[name].setAttribute('aria-selected', String(current))
   }
   onlyChanges.closest('label')!.hidden = mode === 'pdf'
-  sync.disabled = mode === 'text' && !rows.length
+  sync.disabled = !files.left || !files.right || mode === 'text' && !rows.length
   pdfZoom.hidden = mode !== 'pdf'
   paintPdfZoom(false)
   renderDocuments()
@@ -532,7 +555,7 @@ function updateComparison(mode = viewMode) {
   search.disabled = !changes.length
   swap.disabled = !files.left && !files.right
   renderFiles()
-  switchView(files.left?.pdf && files.right?.pdf ? mode : 'text')
+  switchView(hasPdfPreview() ? mode : 'text')
   renderDifferenceList()
   if (activeTab === 'ai') renderAi()
 }
@@ -574,8 +597,9 @@ async function importFile(side: Side, file?: File | Promise<File>) {
   try {
     const parsed = await readCompareFile(await file)
     if (version !== inputVersion[side]) return
+    const firstPdf = parsed.pdf && !files[side]?.pdf && !files[side === 'left' ? 'right' : 'left']
     files[side] = parsed
-    updateComparison()
+    updateComparison(firstPdf ? 'pdf' : viewMode)
   } catch (error) {
     if (version === inputVersion[side])
       showNotice(error instanceof Error ? `${sideNames[side]}：${error.message}` : '无法读取文档。', 'error')
