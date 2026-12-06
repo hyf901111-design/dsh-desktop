@@ -29,6 +29,16 @@ export type FactoryGenerationUpdate = {phase:keyof typeof phases; kind?:keyof ty
 export type FactoryGenerationTurn = {update(update:FactoryGenerationUpdate):void; activate(update:FactoryGenerationUpdate):void; end():void}
 type GenerationScope={projectId:string;sessionId:string}
 
+export function setFactoryChatActivity(root: HTMLElement, sessionId?: string, stage?: string) {
+  if (sessionId && stage) {
+    if (root.dataset.factoryActivitySession !== sessionId) root.dataset.factoryActivitySession = sessionId
+    if (root.dataset.factoryActivity !== stage) root.dataset.factoryActivity = stage
+  } else {
+    delete root.dataset.factoryActivity
+    delete root.dataset.factoryActivitySession
+  }
+}
+
 export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, content:HTMLElement) {
   const doc = root.ownerDocument, win = doc.defaultView!
   const el = (tag:string, cls:string) => {
@@ -132,6 +142,7 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
     const next = Array.from(turns).reverse().find(turn=>turn.mutating &&
       turn.scope.projectId===visibleProject && turn.scope.sessionId===visibleSession)
     if (!next) {
+      if (shown?.fromRightComposer) setFactoryChatActivity(root)
       resize.disconnect()
       if (frame) win.cancelAnimationFrame(frame)
       frame = 0; shown = undefined
@@ -171,6 +182,8 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
     if (heading.textContent !== title) heading.textContent = title
     const stage = phases[next.phase][lang]
     if (status.textContent !== stage) status.textContent = stage
+    if (next.fromRightComposer) setFactoryChatActivity(root, next.scope.sessionId, stage)
+    else if (shown?.fromRightComposer) setFactoryChatActivity(root)
     const previewSource = next.overWorkspace && (next.kind === 'html' || next.kind === 'patch') &&
       !['retry','retry-started','tool-error'].includes(next.phase) ? next.source.slice(-320).replace(/\s+/g,' ').trim() : ''
     inlineCode.hidden = !previewSource

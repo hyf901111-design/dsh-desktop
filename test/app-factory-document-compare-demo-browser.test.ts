@@ -7,13 +7,17 @@ import { expect, it } from 'vitest'
 import { renderDocumentCompare } from '../scripts/build-document-compare.mjs'
 import { FactoryProjectStore } from '../src/main/app-factory-projects'
 import { compareDemoTurns, compareDraftTitle, compareReviewControls } from '../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
-import { documentCompareDraftIcon, documentComparePreviewIcons } from '../src/preload/app-factory/document-compare/preview-icons'
+import { documentCompareDraftIcon, documentComparePreviewLayout } from '../src/preload/app-factory/document-compare/preview-layout'
 
-it('updates the export mark in old document-compare previews only', () => {
-  const oldButton = '<button id="export" class="button" type="button" disabled><span data-icon="download"></span></button>'
-  expect(documentComparePreviewIcons(oldButton, false)).toBe(oldButton)
-  const preview = documentComparePreviewIcons('<!-- odyssey-document-compare-drop-v1 -->' + oldButton, false)
+it('moves the export command from the duplicate header in old document-compare previews', () => {
+  const old = '<head></head><main class="compare-app"><header class="app-header"><h1>文档比对</h1><div class="header-actions">' +
+    '<button id="export" class="button" type="button" disabled><span data-icon="download"></span>导出差异 CSV</button></div></header>' +
+    '<div class="review-actions"><button id="swap">互换</button></div></main>'
+  expect(documentComparePreviewLayout(old)).toBe(old)
+  const preview = documentComparePreviewLayout('<!-- odyssey-document-compare-drop-v1 -->' + old)
   expect(preview).toContain('<svg class="icon" aria-hidden="true"')
+  expect(preview).toContain('<div class="review-actions"><button id="swap">互换</button><button id="export"')
+  expect(preview).not.toContain('<header class="app-header">')
   expect(preview).not.toContain('data-icon="download"')
 })
 
@@ -98,12 +102,12 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     await page.getByRole('button', { name: '探索', exact: true }).click()
     const dots = page.locator('dialog.odyssey-explore .odyssey-operations-pagination > button')
     expect(await dots.count()).toBe(9)
-    expect(await dots.nth(8).getAttribute('aria-label')).toBe('从0开始构建一个文档对比应用')
+    expect(await dots.nth(8).getAttribute('aria-label')).toBe('从0开始构建文档比对应用')
     await dots.nth(8).click()
     const card = page.locator('dialog.odyssey-explore .odyssey-operations-case-layer[data-case-kind="document-compare"]')
-    await card.getByText('从0开始构建一个文档对比应用', { exact: true }).waitFor()
+    await card.getByText('从0开始构建文档比对应用', { exact: true }).waitFor()
     expect(await card.locator('.odyssey-operations-title strong').textContent()).toBe('创建应用')
-    expect(await card.locator('.odyssey-operations-description').textContent()).toBe('用对话生成原型，动手调整审阅功能。\n比对两份 PDF，再发布自己的应用。')
+    expect(await card.locator('.odyssey-operations-description').textContent()).toBe('通过对话快速创建应用原型，简单修改调整构建一个符合自己要求的应用并发布')
     const sentAt = Date.now()
     await page.locator('dialog.odyssey-explore .odyssey-operations-example-open').click()
     await page.getByRole('heading', { name: '创建新应用', exact: true }).waitFor()
@@ -116,7 +120,9 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     const board = page.locator('.af-editor-pane[aria-hidden="false"]')
     const glow = page.locator('.od-app-factory[data-workspace-distortion-wave=webgl] > [data-workspace-wave-layer]')
     const wave = page.locator('.od-app-factory > [data-workspace-wave-layer]')
+    const stage = page.locator('.od-app-factory')
     await glow.waitFor()
+    expect(await stage.getAttribute('data-factory-activity')).toBe('正在绘制应用原型')
     await board.getByText(compareDraftTitle, { exact: true }).waitFor()
     await board.getByText('选择旧稿', { exact: true }).waitFor()
     await board.getByText('选择新稿', { exact: true }).waitFor()
@@ -128,14 +134,15 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     await board.getByText(compareReviewControls.filter, { exact: true }).waitFor()
     await page.getByRole('heading', { name: '正在创建应用', exact: true }).waitFor()
     await page.getByText('正在编写应用源码', { exact: true }).waitFor()
+    expect(await stage.getAttribute('data-factory-activity')).toBe('正在编写应用源码')
     await glow.waitFor()
     const codeStarted = Date.now()
     await page.locator('.af-generation-terminal code').filter({ hasText: compareDraftTitle }).waitFor()
     await page.getByText('正在检查应用预览', { exact: true }).waitFor({ timeout: 30_000 })
     expect(Date.now() - codeStarted).toBeGreaterThanOrEqual(20_000)
     const preview = page.frameLocator('.af-preview-frame iframe')
-    await preview.getByRole('heading', { name: compareDraftTitle, exact: true }).waitFor()
-    expect(await preview.locator('.brand-icon use').getAttribute('href')).toBe('#compare-icon-folder')
+    await preview.getByRole('main', { name: compareDraftTitle, exact: true }).waitFor()
+    expect(await preview.locator('.app-header').count()).toBe(0)
     const initialSlot = await preview.locator('.file-slot').first().boundingBox()
     const initialToggle = preview.getByRole('button', { name: '差异列表', exact: true })
     expect(await initialToggle.getAttribute('aria-expanded')).toBe('false')
@@ -143,19 +150,27 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     expect(await preview.getByRole('complementary', { name: '差异列表', includeHidden: true })
       .getByRole('group', { name: '差异类型', includeHidden: true }).count()).toBe(1)
     await wave.waitFor({ state: 'detached' })
-    await page.getByText('正在读取现有源码', { exact: true }).waitFor()
+    try {
+      await page.getByText('正在编写修改片段', { exact: true }).waitFor()
+    } catch (error) {
+      console.error('factory stages', await page.evaluate(() => Reflect.get(window, 'demoStages')),
+        'workspace notice', await page.locator('.af-status').textContent())
+      throw error
+    }
+    expect(await page.evaluate(() => Reflect.get(window, 'demoStages'))).toContain('正在读取现有源码')
+    expect(await stage.getAttribute('data-factory-activity')).toBe('正在编写修改片段')
     await glow.waitFor()
-    await page.getByText('正在编写修改片段', { exact: true }).waitFor()
     await page.locator('.af-generation[data-over-workspace] .af-generation-inline-code').waitFor()
     await preview.getByRole('button', { name: '导出差异 CSV', exact: true }).waitFor()
     expect(await preview.locator('#export use').getAttribute('href')).toBe('#compare-icon-export')
-    expect(await preview.locator('.brand-icon use').getAttribute('href')).toBe('#compare-icon-folder')
+    expect(await preview.locator('.review-toolbar #export').count()).toBe(1)
     await preview.getByRole('complementary', { name: '变更审阅' }).waitFor()
     await preview.getByRole('tab', { name: '变更审阅' }).waitFor()
     const revisedSlot = await preview.locator('.file-slot').first().boundingBox()
     expect(initialSlot!.height - revisedSlot!.height).toBeGreaterThan(20)
     expect(await preview.getByRole('button', { name: '审阅面板', exact: true }).getAttribute('aria-expanded')).toBe('true')
     await wave.waitFor({ state: 'detached' })
+    expect(await stage.getAttribute('data-factory-activity')).toBeNull()
     try {
       await expect.poll(() => ipcFiles.length, { timeout: 20_000 }).toBe(2)
     } catch (error) {
@@ -194,12 +209,13 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     const released = page.frameLocator('.af-content iframe')
     await released.getByRole('heading', { name: '添加旧稿', exact: true }).waitFor()
     await released.getByRole('heading', { name: '添加新稿', exact: true }).waitFor()
-    expect(await released.locator('.brand-icon use').getAttribute('href')).toBe('#compare-icon-compare')
+    expect(await released.locator('.app-header').count()).toBe(0)
+    expect(await released.locator('.review-toolbar #export use').getAttribute('href')).toBe('#compare-icon-export')
     const listing = await page.evaluate(() => Reflect.get(window, 'demoListing')())
     expect(listing).toMatchObject({ name: '文档比对', releaseId: expect.any(String) })
     const snapshot = await store.request('version', 'demo-fixture', listing.id, listing.releaseId)
     expect(snapshot).toMatchObject({ name: '文档比对', icon: brandIcon })
-    expect((snapshot as { html: string }).html.includes('>导出差异 CSV</button>')).toBe(true)
+    expect((snapshot as { html: string }).html).toContain('>导出差异 CSV</span></button>')
     const draft = await store.request('load', 'demo-fixture', listing.id) as {
       board: { items: { kind: string; text?: string; y?: number }[] }
     }
@@ -256,6 +272,11 @@ const FIXTURE = `
   }, true)
   const surfaces = new WorkspaceSurfaceHost(document)
   const factory = mountAppFactory(document, surfaces, () => '')
+  const stage = document.querySelector('.od-app-factory')
+  window.demoStages = []
+  new MutationObserver(() => {
+    window.demoStages.push(stage.dataset.factoryActivity || '')
+  }).observe(stage, { attributes: true, attributeFilter: ['data-factory-activity'] })
   document.head.append(Object.assign(document.createElement('style'), { textContent: workspaceGlow }))
   mountWorkspaceDistortionWave(document)
   const panel = document.querySelector('#odyssey-right-workspace-panel')
