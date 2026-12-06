@@ -12,6 +12,8 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { createHomeSpreadsheetRuntime } from '../packages/dsh-research-task-runtime/home-spreadsheet-runtime.js'
+import { createDocumentCompareGuideChat } from '../packages/dsh-research-task-runtime/document-compare-guide.js'
+import { compareDemoTurns } from '../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 import { createImagePosterGuideChat } from '../packages/dsh-research-task-runtime/image-poster-guide.js'
 import { imagePosterGuideCopy, imagePosterLayerPlan, imagePosterTemplate, imagePosterText } from '../packages/dsh-research-task-runtime/image-poster-guide-copy.js'
 import { marketingExamples } from '../src/preload/image-factory/marketing-templates'
@@ -218,5 +220,23 @@ it.each([['zh', false], ['en', false], ['zh', true], ['en', true]])('waits for t
   expect(await f.runtime.flush(input)).toEqual({saved:true})
   expect(JSON.stringify(f.agent.session.events)).toContain(example.reply)
   expect(f.agent.session.requestHeader()?.config.provider).toBe('outside')
+  expect(f.outside).toEqual([])
+})
+
+it('replays three stamped application prompts in a freshly created native project and restores the previous model', async () => {
+  const f = await fixture('无关目录标题', createDocumentCompareGuideChat)
+  const { cwd: _unused, ...input } = f.input
+  await expect(f.runtime.prepare(input)).rejects.toThrow('从首页的加号')
+  f.agent.session.append('session/title', { title: '新应用', messageSeqs: [], source: { kind: 'fallback' } })
+  await f.runtime.prepare(input)
+  for (const turn of compareDemoTurns) {
+    await f.runtime.arm(input)
+    f.submit(turn.prompt + '\n<odyssey-app-turn id="0f412f5a-e180-48ee-b3a8-ec01bfe6c933"/>')
+    await f.runtime.accepted(input)
+    await f.runtime.advance({ ...input, stage: turn.id })
+    expect(await f.runtime.flush(input)).toEqual({ saved: true })
+  }
+  expect(f.agent.session.events.filter(event => event.type === 'assistant/message')).toHaveLength(3)
+  expect(f.agent.session.requestHeader().config).toMatchObject({ provider: 'outside', model: 'normal' })
   expect(f.outside).toEqual([])
 })

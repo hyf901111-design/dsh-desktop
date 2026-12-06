@@ -308,11 +308,17 @@ export class KnowledgeStore {
     return this.ensureGuideSource(name, bytes, 'spreadsheet')
   }
 
-  private ensureGuideSource(name: string, bytes: Buffer, kind: 'presentation-deck' | 'presentation-pdf' | 'spreadsheet') {
+  ensureDocumentCompareGuideSource(name: string, bytes: Buffer) {
+    return this.ensureGuideSource(name, bytes, 'document-compare-pdf')
+  }
+
+  private ensureGuideSource(name: string, bytes: Buffer,
+    kind: 'presentation-deck' | 'presentation-pdf' | 'spreadsheet' | 'document-compare-pdf') {
     return this.run(async (state, directory, current) => {
       const spreadsheet = kind === 'spreadsheet', companyDeck = kind === 'presentation-deck'
       const hash = hashBytes(bytes)
-      const origin = digest(spreadsheet ? 'bundled-cash-flow-guide:v1:' + name : 'bundled-presentation-guide:' + hash)
+      const scope = kind === 'document-compare-pdf' ? 'bundled-document-compare-guide:' : 'bundled-presentation-guide:'
+      const origin = digest(spreadsheet ? 'bundled-cash-flow-guide:v1:' + name : scope + hash)
       const candidates = state.documents.filter(row => row.name === name && (spreadsheet || row.size === bytes.length))
       const generated = companyDeck ? candidates.filter(row => row.source === 'generated' &&
         row.sessionId && isHomeGuideSessionTitle('ppt', row.sessionTitle)).sort((a, b) => b.updatedAt - a.updatedAt) : []

@@ -1,10 +1,12 @@
-import { createHomeGuideTimeline } from '../home-guide-timeline'
+import { compareDemoTurns } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
+import { KNOWLEDGE_FILE_DRAG_TYPE } from '../../shared/knowledge-drag'
+import { createHomeGuidePointer, homeGuideTargetPoint } from '../home-guide-pointer'
+import { observeHomeGuideUserActions } from '../home-guide-user-actions'
+import type { AppFactoryObservation } from './runtime'
 import type { FactoryBoardData, FactoryBoardItem } from './board'
 import { requestFactoryIcon } from './agent'
 import { getFactoryIconAssignments } from './catalog'
 
-export const documentCompareDemoName = '文档比对'
-export const documentCompareDemoDescription = '并排比较 PDF、Word 和文本，定位新增、删除与修改，并使用当前账号的模型解读差异。'
 const iconPrompt = '两个错开的文档轮廓，前页中间用一对短横线表现文本差异，圆角、单色、纯色填充，无文字、无渐变。'
 const preparedIconMarks = [
   'M6 12h8v2H6zM6 17h5v2H6z',
@@ -38,18 +40,6 @@ export async function generateDocumentCompareDemoIcon(
   }
 }
 
-export const documentCompareDemoSteps = [
-  { id: 'prompt', title: '输入需求', detail: '同一份制度的两个版本，先查清具体改了什么。', hold: 11_000,
-    prompt: '为我创建一个叫「文档比对」的应用。左边放旧稿，右边放新稿，支持导入 PDF、Word 和文本。用颜色标出新增、删除和修改，点击右侧的差异就定位到原文。先生成可编辑的原型。' },
-  { id: 'prototype', title: '查看生成的原型', detail: '应用工厂将需求整理成可编辑的画板。旧稿、新稿和差异列表都有各自的位置。', hold: 13_000 },
-  { id: 'edit', title: '修改原型', detail: '把「仅看差异」加在顶部，便于快速复核多页制度。', hold: 14_000,
-    prompt: '给原型加一个默认关闭的「仅看差异」开关，放在工具栏，左右文档和差异列表继续保留。' },
-  { id: 'application', title: '生成完整应用', detail: '用两份虚构制度 PDF 验证，点击右侧差异能定位到对应原页。', hold: 18_000,
-    prompt: '根据修改后的原型生成完整应用。PDF 多页连续显示，支持左右同步阅读和「仅看差异」。为差异列表加入 AI 解读，使用当前账号的模型能力。' },
-  { id: 'icon', title: '用 AI 生成发布图标', detail: '在发布应用中选择「AI 生成」，描述图标并生成。', hold: 9_000, prompt: iconPrompt },
-  { id: 'publish', title: '发布「文档比对」', detail: '在发布确认中打开应用，之后可从首页应用栏再次进入。', hold: 12_000 },
-] as const
-
 export function documentComparePrototype(width: number): FactoryBoardData {
   const frame = (id: string, text: string, x: number, y: number, width: number, height: number): FactoryBoardItem =>
     ({ id, kind: 'frame', text, x, y, width, height })
@@ -67,153 +57,205 @@ export function documentComparePrototype(width: number): FactoryBoardData {
     text('change-content', '修改 · 保留期限', 394, 135, 122),
   ]
   const zoom = Math.min(1, Math.max(.42, (width - 24) / 550))
-  return { items, viewport: { x: Math.max(0, (width - 550 * zoom) / 2), y: 22, zoom } }
+  const center = Math.max(0, (width - 550 * zoom) / 2)
+  return { items: items.map(item => ({ ...item, x: center + item.x * zoom, y: 22 + item.y * zoom,
+    width: item.width * zoom, height: item.height * zoom })), viewport: { x: 0, y: 0, zoom: 1 } }
 }
 
-const prototypeChange = [{ action: 'add', kind: 'checkbox', text: '仅看差异', checked: false,
-  x: 199, y: 18, width: 145, height: 32 }]
-
-export function mountDocumentCompareDemo(host: HTMLElement, flow: {
+type DemoDraft = {
   current(): boolean
-  createPrototype(): Promise<void>
-  editPrototype(changes: unknown): Promise<void>
-  createApplication(): Promise<void>
-  reviewApplication(): Promise<boolean>
-  openPublish(): Promise<void>
-  isPublished(): boolean
-  openPublished(): Promise<void>
-  stop(): void
-}) {
-  const doc = host.ownerDocument
-  const controller = new AbortController()
-  const panel = doc.createElement('section')
-  panel.className = 'af-compare-demo'
-  panel.setAttribute('aria-label', '文档比对演示')
-  const heading = doc.createElement('header')
-  const status = doc.createElement('strong')
-  status.setAttribute('aria-live', 'polite')
-  const details = doc.createElement('p')
-  const prompt = doc.createElement('blockquote')
-  prompt.setAttribute('aria-label', '演示提示词')
-  const controls = doc.createElement('div')
-  controls.className = 'af-compare-demo-controls'
-  function control(label: string, action: () => void) {
-    const button = doc.createElement('button')
-    button.type = 'button'
-    button.textContent = label
-    button.onclick = action
-    controls.append(button)
-    return button
-  }
-  const pause = control('暂停', () => {
-    const { phase } = timeline.snapshot()
-    if (phase === 'error') timeline.retry()
-    else if (phase === 'playing') timeline.pause()
-    else timeline.play()
-  })
-  const next = control('下一步', () => timeline.next())
-  control('结束演示', flow.stop)
-  heading.append(status, controls)
-  panel.append(heading, details, prompt)
-  host.append(panel)
+  apply(turn: string): Promise<void>
+  observe(): Promise<AppFactoryObservation | undefined>
+  clickPreview(ref: string): Promise<unknown>
+  sampleFiles(): Promise<{ fileId: string; name: string }[]>
+  published(): boolean
+  close(): void
+}
 
-  const ready = async () => {
-    await timeline.waitUntilPlaying()
-    controller.signal.throwIfAborted()
-    if (!flow.current()) throw new DOMException('应用项目已切换。', 'AbortError')
+export async function playDocumentCompareDemo(doc: Document, options: {
+  signal: AbortSignal
+  home(signal: AbortSignal): Promise<void>
+  bind(stop: () => void): DemoDraft
+}) {
+  const win = doc.defaultView!
+  const controller = new win.AbortController()
+  const signal = AbortSignal.any([options.signal, controller.signal])
+  const runId = win.crypto.randomUUID()
+  const stop = () => controller.abort()
+  let draft: DemoDraft | undefined
+  let sessionId = ''
+  let prepared = false
+  const check = () => {
+    signal.throwIfAborted()
+    if (draft && !draft.current()) throw new DOMException('已离开演示应用。', 'AbortError')
   }
   const wait = async (ms: number) => {
-    await timeline.wait(ms, controller.signal)
-    await ready()
+    check()
+    await new Promise<void>((resolve, reject) => {
+      const clean = () => signal.removeEventListener('abort', cancel)
+      const timer = win.setTimeout(() => { clean(); resolve() }, ms)
+      const cancel = () => { win.clearTimeout(timer); clean(); reject(signal.reason) }
+      signal.addEventListener('abort', cancel, { once: true })
+      if (signal.aborted) cancel()
+    })
+    check()
   }
-  const find = <T extends HTMLElement>(selector: string) => host.querySelector<T>(selector)
-  async function until<T>(read: () => T | undefined | Promise<T | undefined>, message: string, time = 4000): Promise<T> {
-    for (let remaining = time; remaining > 0; remaining -= 50) {
-      await ready()
-      const value = await read()
-      await ready()
-      if (value !== undefined) return value
-      await wait(50)
-    }
-    throw Error(message)
-  }
-  const publishDialog = 'dialog.af-publish[open]'
-  const timeline = createHomeGuideTimeline({
-    steps: documentCompareDemoSteps,
-    async run(id) {
-      await ready()
-      switch (id) {
-        case 'prototype':
-          await flow.createPrototype()
-          break
-        case 'edit':
-          await wait(3200)
-          await flow.editPrototype(prototypeChange)
-          break
-        case 'application':
-          await wait(3200)
-          await flow.createApplication()
-          await until(async () => await flow.reviewApplication() || undefined, '示例 PDF 尚未就绪。')
-          break
-        case 'icon': {
-          if (!find(publishDialog)) await flow.openPublish()
-          const dialog = await until(() => find<HTMLDialogElement>(publishDialog) ?? undefined, '发布对话框未打开。')
-          dialog.querySelector<HTMLButtonElement>('[data-source="generate"]')!.click()
-          const input = dialog.querySelector<HTMLInputElement>('[name="iconPrompt"]')!
-          input.value = iconPrompt
-          input.dispatchEvent(new Event('input', { bubbles: true }))
-          await wait(1000)
-          const generate = dialog.querySelector<HTMLButtonElement>('[data-action="generate"]')!
-          if (!generate.disabled) generate.click()
-          await until(() => {
-            if (!dialog.open) throw Error('发布对话框已关闭，可重试这一幕。')
-            if (generate.disabled) return
-            const error = dialog.querySelector<HTMLElement>('[role="alert"]:not([hidden])')?.textContent
-            if (error) throw Error(error)
-            if (generate.textContent === '用 AI 重新绘制') return true
-          }, '图标还在生成，可重试或继续手动发布。', 65_000)
-          break
-        }
-        case 'publish': {
-          if (flow.isPublished()) break
-          const submit = await until(() => find<HTMLButtonElement>(publishDialog + ' [type="submit"]') ?? undefined,
-            '请先完成 AI 图标生成。')
-          submit.click()
-          await until(() => {
-            const error = find<HTMLElement>(publishDialog + ' [role="alert"]:not([hidden])')?.textContent
-            if (error) throw Error(error)
-            if (flow.isPublished()) return true
-          }, '暂时未确认发布成功，可重试。', 12_000)
-          break
-        }
-      }
-    },
-    onChange({ phase, index, busy }) {
-      if (phase === 'disposed') return
-      const step = documentCompareDemoSteps[index]
-      if (step) {
-        status.textContent = step.title
-        details.textContent = step.detail
-        prompt.textContent = 'prompt' in step ? step.prompt : ''
-      }
-      prompt.hidden = !prompt.textContent
-      pause.textContent = phase === 'error' ? '重试' : phase === 'playing' ? '暂停' : '继续'
-      next.disabled = busy || phase === 'error'
-      if (phase === 'completed') {
-        status.textContent = '应用已发布'
-        details.textContent = '从首页应用栏即可打开「文档比对」。'
-        pause.hidden = next.hidden = true
-        void flow.openPublished().catch(error => { details.textContent = String(error) })
-      }
-    },
-    onError(error) {
-      details.textContent = error instanceof Error ? error.message : String(error)
-    },
+  const pointer = createHomeGuidePointer(doc, {
+    runId, signal, wait, waitUntilPlaying: async () => check(),
   })
-  timeline.play()
-  return () => {
-    controller.abort()
-    timeline.dispose()
-    panel.remove()
+  const unregisterInteraction = observeHomeGuideUserActions(doc, stop, '.od-app-factory,#odyssey-right-workspace-panel')
+  async function until<T>(read: () => T | undefined | Promise<T | undefined>, message: string, timeout = 8000): Promise<T> {
+    const deadline = Date.now() + timeout
+    for (;;) {
+      check()
+      const value = await read()
+      if (value !== undefined) return value
+      if (Date.now() >= deadline) throw Error(message)
+      await wait(60)
+    }
+  }
+  const visible = <T extends HTMLElement>(selector: string, root: ParentNode | null = doc) =>
+    root && [...root.querySelectorAll<T>(selector)].find(node => node.getClientRects().length && !node.closest('[hidden],[inert],[aria-hidden=true]')) || undefined
+  async function click(node: HTMLElement, action = () => node.click()) {
+    await pointer.perform({ target: node, action: 'click', onClick: action })
+  }
+  async function rpc(action: string, fields: Record<string, unknown> = {}) {
+    if (action !== 'dispose') check()
+    const response = await win.fetch('/sherlock/home-guide/document-compare', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action, sessionId, runId, ...fields }),
+      signal: action === 'dispose' ? AbortSignal.timeout(6000) : AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+      keepalive: action === 'dispose',
+    })
+    const result = await response.json()
+    if (!response.ok || !result.ok) throw Error(result.message || '应用演示暂未就绪。')
+  }
+  const right = () => doc.querySelector<HTMLElement>('#odyssey-right-workspace-panel')
+  const factory = () => doc.querySelector<HTMLElement>('.od-app-factory')!
+  const composer = () => visible<HTMLTextAreaElement>(
+    'textarea[data-odyssey-file-reference-session="' + sessionId + '"]:not(:disabled):not([readonly])', right())
+  function write(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
+    const proto = input instanceof win.HTMLTextAreaElement ? win.HTMLTextAreaElement.prototype : win.HTMLInputElement.prototype
+    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new win.InputEvent('input', { bubbles: true, inputType: 'insertText', data: value }))
+  }
+  async function submit(turn: (typeof compareDemoTurns)[number]) {
+    const input = await until(composer, '右侧应用对话输入框尚未就绪。')
+    if (input.value.trim()) throw Error('右侧对话已有草稿，已停止演示。')
+    await click(input, () => input.focus({ preventScroll: true }))
+    let written = ''
+    for (const part of turn.prompt.match(/.{1,5}/gsu) ?? []) {
+      if (composer() !== input || input.value !== written) throw Error('右侧输入已变化，已停止演示。')
+      written += part
+      write(input, written)
+      await wait(26)
+    }
+    await rpc('arm')
+    const send = await until(() => composer()?.closest('.uV2eYG_root')?.querySelector<HTMLButtonElement>(
+      'button.uV2eYG_primary:not(:disabled)') ?? undefined, '发送按钮尚未就绪。')
+    await click(send)
+    await rpc('accepted')
+    await draft!.apply(turn.id)
+    await rpc('advance', { stage: turn.id })
+    await rpc('flush')
+  }
+  async function adjustPrototype() {
+    const choice = await until(() => visible<HTMLElement>('[data-item][data-kind="button"]', factory()),
+      '原型里的导入按钮尚未就绪。')
+    if (choice.textContent?.trim() !== '导入旧稿') throw Error('原型已变化，已停止演示。')
+    await click(choice, () => {
+      const point = homeGuideTargetPoint(doc, choice, true)
+      choice.dispatchEvent(new win.MouseEvent('dblclick', { bubbles: true, clientX: point.x, clientY: point.y }))
+    })
+    const input = await until(() => visible<HTMLTextAreaElement>('.af-board-editor', factory()), '原型文字编辑器尚未就绪。')
+    write(input, '选择旧稿')
+    input.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' }))
+    await until(() => choice.textContent?.trim() === '选择旧稿' ? true : undefined, '原型按钮未保存。')
+  }
+  async function inspectPreview(checkLabel: string) {
+    return until(async () => {
+      const snapshot = await draft!.observe()
+      return snapshot && (snapshot.text.includes(checkLabel) || snapshot.controls.some(item => item.label.includes(checkLabel))) ? snapshot : undefined
+    }, '应用预览尚未显示' + checkLabel + '。')
+  }
+  async function openKnowledge() {
+    const tab = () => visible<HTMLElement>('[role=tab][data-odyssey-panel-tab-id="sherlock-knowledge-library"]', right())
+    if (tab()) await click(tab()!)
+    else doc.dispatchEvent(new win.CustomEvent('sherlock:knowledge-library-open-tab'))
+    const panel = await until(() => visible('[data-knowledge-panel-host]:not([data-knowledge-panel-file])', right()),
+      '右侧知识库尚未打开。')
+    const search = panel.querySelector<HTMLInputElement>('input[type="search"], input[aria-label="搜索知识库文件"]')
+    if (search && search.value.trim() === '') write(search, '文档比对演示')
+    return panel
+  }
+  async function dropPdf(panel: HTMLElement, fileId: string, side: 'left' | 'right') {
+    const row = await until(() => visible<HTMLElement>('[draggable=true][data-knowledge-file-id="' + fileId + '"]', panel),
+      '知识库中的演示 PDF 尚未就绪。')
+    const transfer = new win.DataTransfer()
+    const fire = (target: HTMLElement, type: string) => target.dispatchEvent(new win.DragEvent(type, {
+      dataTransfer: transfer, bubbles: true, cancelable: true,
+    }))
+    fire(row, 'dragstart')
+    try {
+      if (!transfer.types.includes(KNOWLEDGE_FILE_DRAG_TYPE)) throw Error('无法从知识库拖动此文件。')
+      const zone = await until(() => visible<HTMLElement>('[data-document-compare-drop="' + side + '"]'),
+        '文档比对文件放置区尚未就绪。')
+      await pointer.perform({ target: zone, fromTarget: row, action: 'drag', hover: 'none',
+        onFrame(frame) { if (frame.phase === 'released') fire(zone, 'drop') },
+      })
+    } finally { fire(row, 'dragend') }
+  }
+
+  try {
+    const launcher = () => visible<HTMLButtonElement>('[data-home-app="app-factory"]')
+    if (!launcher()) await options.home(signal)
+    const plus = await until(launcher,
+      '对话首页的创建应用入口尚未就绪。')
+    await click(plus)
+    sessionId = await until(() => doc.body.dataset.workspaceSurface === 'app-factory'
+      ? doc.body.dataset.appFactoryChatSession : undefined, '新应用的对话尚未就绪。', 15_000)
+    draft = options.bind(stop)
+    await rpc('prepare', { fresh: true, locale: 'zh' })
+    prepared = true
+    await submit(compareDemoTurns[0]!)
+    await wait(4700)
+    await adjustPrototype()
+    await wait(3900)
+    await submit(compareDemoTurns[1]!)
+    await inspectPreview('导出差异')
+    await wait(8500)
+    await submit(compareDemoTurns[2]!)
+    await inspectPreview('导出差异 CSV')
+    const files = await draft.sampleFiles()
+    if (files.length !== 2) throw Error('演示 PDF 文件尚未准备好。')
+    const panel = await openKnowledge()
+    await dropPdf(panel, files[0]!.fileId, 'left')
+    await inspectPreview(files[0]!.name)
+    await dropPdf(panel, files[1]!.fileId, 'right')
+    const result = await inspectPreview(files[1]!.name)
+    const change = result.controls.find(control => control.label.includes('操作日志应保存'))
+    if (change) await draft.clickPreview(change.ref)
+    await wait(12_000)
+
+    await click(await until(() => visible<HTMLButtonElement>('.af-publish-action', factory()), '发布按钮尚未就绪。'))
+    const publish = await until(() => visible<HTMLDialogElement>('dialog.af-publish[open]', factory()), '发布对话框尚未就绪。')
+    const name = publish.querySelector<HTMLInputElement>('input[name=name]')!
+    await click(name, () => { name.focus(); write(name, '文档比对') })
+    await click(publish.querySelector<HTMLButtonElement>('[data-source="generate"]')!)
+    const iconDescription = publish.querySelector<HTMLInputElement>('input[name=iconPrompt]')!
+    await click(iconDescription, () => { iconDescription.focus(); write(iconDescription, iconPrompt) })
+    const generate = publish.querySelector<HTMLButtonElement>('[data-action="generate"]')!
+    await click(generate)
+    await until(() => generate.textContent === '用 AI 重新绘制' && !generate.disabled ? true : undefined,
+      '请确认图标生成结果后继续发布。', 24_000)
+    await wait(5000)
+    await click(publish.querySelector<HTMLButtonElement>('[type=submit]')!)
+    await until(() => draft!.published() ? true : undefined, '暂时未确认发布成功。')
+    await wait(6500)
+  } finally {
+    unregisterInteraction()
+    pointer.dispose()
+    if (prepared) await rpc('dispose').catch(() => {})
+    draft?.close()
   }
 }

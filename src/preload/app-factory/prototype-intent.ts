@@ -4,6 +4,12 @@ const drawOnBoard = /在(?:当前|现有|左侧|中间|中央|这个)?(?:的)?(?
 const build = /(?:生成|构建|创建|开发|实现|做成|转(?:成|为)|变成|制作)[^，。；！？\n]{0,30}(?:应用|软件|游戏|网页|网站|HTML|成品)|(?:生成|实现|做成|制作)[^，。；！？\n]{0,20}(?:可运行|可交互|可玩)|(?:构建|生成|实现)(?:应用)?预览|部署[^，。；！？\n]{0,24}(?:GitHub|仓库|项目)/iu
 const buildEnglish = /\b(?:build|implement|create|generate|turn|convert|deploy)\b[^.!?;\n]{0,85}\b(?:app(?:lication)?|game|website|preview|html|github|repo(?:sitory)?)\b/iu
 
+export function requestsFactoryPrototype(prompt: string): boolean {
+  if (drawOnBoard.test(prompt)) return true
+  return /(?:生成|画出|绘制|起草|创建|制作)[^，。；！？\n]{0,22}(?:可编辑的)?(?:应用)?(?:原型|线框)|\b(?:draw|sketch|generate|create)\s+(?:an?\s+)?(?:editable\s+)?(?:prototype|wireframe)\b/iu.test(prompt)
+    && !requestsFactoryAppFromPrototype(prompt)
+}
+
 /** The board is the default destination. An app build needs an explicit request. */
 export function requestsFactoryAppFromPrototype(prompt: string): boolean {
   if (prototypeOnly.test(prompt) || drawOnBoard.test(prompt)) return false

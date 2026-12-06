@@ -6,8 +6,9 @@ import { build } from 'esbuild'
 import { expect, it } from 'vitest'
 import { renderDocumentCompare } from '../scripts/build-document-compare.mjs'
 import { FactoryProjectStore } from '../src/main/app-factory-projects'
+import { compareDemoTurns } from '../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 
-it.each([true, false])('plays the ninth demo through publication (live icon service available: %s)', async iconService => {
+it('plays the ninth demo in the native creator, sends three prompts, drops two library PDFs, and publishes', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const [template, script] = await Promise.all([renderDocumentCompare(), build({
     stdin: { resolveDir: process.cwd(), contents: FIXTURE },
@@ -24,7 +25,7 @@ it.each([true, false])('plays the ninth demo through publication (live icon serv
         }))
         context.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'ipc' }))
         context.onLoad({ filter: /.*/, namespace: 'ipc' }, () => ({
-          contents: 'export const ipcRenderer={invoke:(channel,...args)=>window.factoryRequest(channel,...args)}',
+          contents: 'export const ipcRenderer={invoke:async(channel,...args)=>{const value=await window.factoryRequest(channel,...args);return channel==="knowledge:request"?{...value,bytes:new Uint8Array(value.bytes)}:value}}',
         }))
       },
     }],
@@ -34,33 +35,48 @@ it.each([true, false])('plays the ninth demo through publication (live icon serv
   const store = new FactoryProjectStore(dir)
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 850 }, reducedMotion: 'reduce' })
-    page.setDefaultTimeout(8000)
-    await page.clock.install()
+    page.setDefaultTimeout(23_000)
+    const ids = ['19692fd1-954d-4b77-a558-6c491f098b42', '19692fd1-954d-4b77-a558-6c491f098b43']
+    const sources = await Promise.all(['old', 'new'].map(async (side, index) => ({
+      fileId: ids[index], name: '文档比对演示－制度' + (index ? '新' : '旧') + '稿.pdf',
+      bytes: [...await readFile('src/preload/app-factory/document-compare/sample-' + side + '.pdf')],
+    })))
     const errors: string[] = []
     const iconCalls: string[] = []
-    const icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 4h12v15H3zM17 7h4v14H7v-1h10z"/></svg>'
+    const ipcFiles: string[] = []
     page.on('pageerror', (error: Error) => errors.push(error.message))
-    await page.exposeFunction('factoryRequest', (channel: string, method: string, owner: string, id?: string, value?: unknown) => {
+    await page.exposeFunction('factoryRequest', (channel: string, method: string, owner: string | { id: string }, id?: string, value?: unknown) => {
       if (channel === 'app-factory:document-compare-template') return template
-      if (channel === 'app-factory:project') return store.request(method, owner, id, value)
+      if (channel === 'app-factory:project' && typeof owner === 'string') return store.request(method, owner, id, value)
+      if (channel === 'knowledge:document-compare-guide-sources') return sources.map(({ name, fileId }) => ({ name, fileId }))
+      if (channel === 'knowledge:request' && typeof owner === 'object') {
+        ipcFiles.push(owner.id)
+        return sources.find(source => source.fileId === owner.id)
+      }
       throw Error('Unexpected desktop call: ' + channel)
+    })
+    let armed = 0
+    await page.route('http://localhost/sherlock/home-guide/document-compare', async (route: {
+      request(): { postDataJSON(): { action: string } }
+      fulfill(response: { json: { ok: true } }): Promise<void>
+    }) => {
+      const { action } = route.request().postDataJSON()
+      if (action === 'arm') armed++
+      if (action === 'accepted') await page.waitForFunction((count: number) => Reflect.get(window, 'demoPrompts').length === count, armed)
+      await route.fulfill({ json: { ok: true } })
     })
     await page.route('http://localhost/sherlock/app-factory/icon', (route: {
       request(): { postDataJSON(): { description: string } }
-      fulfill(response: { status?: number; json: { svg: string; error?: string } }): Promise<void>
+      fulfill(response: { status: number; json: { error: string } }): Promise<void>
     }) => {
       iconCalls.push(route.request().postDataJSON().description)
-      return iconService ? route.fulfill({ json: { svg: icon } }) :
-        route.fulfill({ status: 503, json: { svg: '', error: '图标生成服务暂时不可用。' } })
+      return route.fulfill({ status: 503, json: { error: '图标生成服务暂时不可用。' } })
     })
     await page.route('http://localhost/', (route: {
       fulfill(response: { contentType: string; body: string }): Promise<void>
-    }) => route.fulfill({
-      contentType: 'text/html; charset=utf-8',
-      body: '<aside data-dsh-sidebar-root><button data-explore-trigger>探索</button></aside>' +
-        '<main class="pI_x6G_centerCol" style="position:absolute;inset:10px 15px 10px 80px"><section class="wSkVaW_root" data-odyssey-page="home"><div class="wSkVaW_composerHero"></div></section></main>',
-    }))
+    }) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: PAGE }))
     await page.goto('http://localhost/')
+    await page.evaluate((source: { name: string; fileId: string }[]) => Reflect.set(window, 'sampleDocuments', source), sources.map(({ name, fileId }) => ({ name, fileId })))
     await page.addScriptTag({ content: script.outputFiles[0]!.text })
     await page.getByRole('button', { name: '探索', exact: true }).click()
     const dots = page.locator('dialog.odyssey-explore .odyssey-operations-pagination > button')
@@ -68,59 +84,46 @@ it.each([true, false])('plays the ninth demo through publication (live icon serv
     expect(await dots.nth(8).getAttribute('aria-label')).toBe('文档比对')
     await dots.nth(8).click()
     await page.locator('dialog.odyssey-explore .odyssey-operations-example-open').click()
-    const panel = page.getByRole('region', { name: '文档比对演示', exact: true })
-    const next = panel.getByRole('button', { name: '下一步' })
-    await panel.getByText('先生成可编辑的原型。', { exact: false }).waitFor()
-    await panel.getByRole('button', { name: '暂停' }).click()
-    await panel.getByRole('button', { name: '继续' }).waitFor()
-    await panel.getByRole('button', { name: '继续' }).click()
-    await next.click()
+    await page.getByRole('heading', { name: '创建新应用', exact: true }).waitFor()
+    expect(await page.getByRole('button', { name: '文档比对模板', exact: true }).count()).toBe(0)
+    expect(await page.getByRole('region', { name: '文档比对演示' }).count()).toBe(0)
     await page.getByRole('tab', { name: '原型' }).waitFor()
     const board = page.locator('.af-editor-pane[aria-hidden="false"]')
-    await board.getByText('导入旧稿', { exact: true }).waitFor()
+    await board.getByText('选择旧稿', { exact: true }).waitFor()
     await board.getByText('差异列表', { exact: true }).waitFor()
-    expect(await board.getByText('仅看差异', { exact: true }).count()).toBe(0)
-    await next.click()
-    await board.getByText('仅看差异', { exact: true }).waitFor()
-    await next.click()
     const preview = page.frameLocator('.af-preview-frame iframe')
-    await preview.getByRole('tab', { name: 'PDF 原页', selected: true }).waitFor()
-    await preview.getByLabel('旧稿第 2 页', { exact: true }).waitFor()
-    await preview.getByLabel('新稿第 2 页', { exact: true }).waitFor()
-    await preview.locator('.difference-item[aria-current=true]').getByText('操作日志应保存', { exact: false }).waitFor()
-    await preview.getByRole('tab', { name: '对齐文本' }).click()
+    await preview.getByRole('heading', { name: '文档比对', exact: true }).waitFor()
+    await preview.getByRole('button', { name: '导出差异 CSV', exact: true }).waitFor()
+    await preview.getByRole('complementary', { name: '变更审阅' }).waitFor()
+    try {
+      await expect.poll(() => ipcFiles.length, { timeout: 20_000 }).toBe(2)
+    } catch (error) {
+      console.error('native status', await page.locator('.af-status').textContent())
+      console.error('preview inputs', await preview.locator('.file-name').allTextContents(),
+        'notice', await preview.locator('#notice').textContent())
+      throw error
+    }
+    expect(ipcFiles).toEqual(ids)
+    await preview.getByRole('tab', { name: 'PDF 原页' }).waitFor()
     const selection = preview.locator('.document-cell.selected').first()
-    const visual = await selection.evaluate((el: HTMLElement) => ({
-      border: getComputedStyle(el.querySelector('.document-text')!).borderLeftWidth,
-      gutter: el.querySelector('.change-hit')!.getBoundingClientRect().width,
-      number: el.querySelector('.line-number')!.getBoundingClientRect().width,
-    }))
-    expect(visual.border).toBe('0px')
-    expect(visual.gutter).toBe(visual.number)
-    await next.click()
+    expect(await selection.evaluate((el: HTMLElement) => getComputedStyle(el.querySelector('.document-text')!).borderLeftWidth)).toBe('0px')
+    expect(await page.evaluate(() => Reflect.get(window, 'demoPrompts'))).toEqual(compareDemoTurns.map(turn => turn.prompt))
     const dialog = page.getByRole('dialog', { name: '发布应用', exact: true })
     await dialog.waitFor()
     expect(await dialog.getByRole('button', { name: 'AI 生成' }).getAttribute('aria-pressed')).toBe('true')
-    await dialog.getByRole('button', { name: '用 AI 重新绘制' }).waitFor()
+    await dialog.getByText('本次演示使用预生成的 AI 图标', { exact: false }).waitFor()
     expect(iconCalls).toHaveLength(1)
-    expect(iconCalls[0]).toContain('两个错开的文档轮廓')
-    expect(await dialog.getByText('本次演示使用预生成的 AI 图标', { exact: false }).count()).toBe(iconService ? 0 : 1)
-    await page.clock.fastForward(10_000)
-    await page.getByRole('button', { name: '打开应用', exact: true }).waitFor()
-    await page.clock.fastForward(13_000)
+    await page.getByRole('button', { name: '打开应用', exact: true }).click()
     const released = page.frameLocator('.af-content iframe')
     await released.getByRole('heading', { name: '添加旧稿', exact: true }).waitFor()
     await released.getByRole('heading', { name: '添加新稿', exact: true }).waitFor()
-    expect(await panel.count()).toBe(0)
     const listing = await page.evaluate(() => Reflect.get(window, 'demoListing')())
     expect(listing).toMatchObject({ name: '文档比对', releaseId: expect.any(String) })
     const snapshot = await store.request('version', 'demo-fixture', listing.id, listing.releaseId)
-    expect(snapshot).toMatchObject({
-      name: '文档比对', icon: expect.stringContaining(encodeURIComponent(iconService ? 'M3 4h12v15H3zM17 7h4v14H7v-1h10z' : 'M6 12h8v2H6z')),
-    })
-    expect((snapshot as { html: string }).html === template).toBe(true)
+    expect(snapshot).toMatchObject({ name: '文档比对', icon: expect.stringContaining(encodeURIComponent('M6 12h8v2H6z')) })
+    expect((snapshot as { html: string }).html.includes('>导出差异 CSV</button>')).toBe(true)
     expect(await store.request('load', 'demo-fixture', listing.id)).toMatchObject({
-      board: { items: expect.arrayContaining([expect.objectContaining({ kind: 'checkbox', text: '仅看差异' })]) },
+      board: { items: expect.arrayContaining([expect.objectContaining({ kind: 'button', text: '选择旧稿' })]) },
     })
     expect(errors).toEqual([])
   } finally {
@@ -128,7 +131,15 @@ it.each([true, false])('plays the ninth demo through publication (live icon serv
     await browser.close()
     await rm(dir, { recursive: true, force: true })
   }
-}, 35_000)
+}, 125_000)
+
+const PAGE = '<style>body{margin:0}.pI_x6G_centerCol{position:absolute;inset:35px 350px 10px 80px}' +
+  '#odyssey-right-workspace-panel{position:absolute;inset:35px 12px 10px auto;width:310px;background:white}' +
+  '.odyssey-home-guide-pointer{pointer-events:none;position:fixed;z-index:9900}.knowledge-app-drop{position:fixed;z-index:9890}[data-knowledge-file-id]{padding:12px}</style>' +
+  '<aside data-dsh-sidebar-root><button data-explore-trigger>探索</button></aside>' +
+  '<main class="pI_x6G_centerCol"><section class="wSkVaW_root" data-odyssey-page="home"><div class="wSkVaW_composerHero"><div class="uV2eYG_card"></div></div></section></main>' +
+  '<aside id="odyssey-right-workspace-panel" hidden><div class="uV2eYG_root"><textarea data-odyssey-file-reference-session="session-c69d9ede-8294-41e6-8d56-a2acc7cf81a1"></textarea><button class="uV2eYG_primary">发送</button></div>' +
+  '<output aria-label="应用对话记录"></output></aside>'
 
 const FIXTURE = `
   import { mountExploreMenu } from './src/preload/explore-menu'
@@ -136,8 +147,53 @@ const FIXTURE = `
   import { listFactoryApps, setFactoryProfile } from './src/preload/app-factory/catalog'
   import { mountAppFactory } from './src/preload/app-factory/workspace'
   import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
+  import { mountHomeAppShortcuts } from './src/preload/home-app-shortcuts'
+  import { KNOWLEDGE_FILE_DRAG_TYPE } from './src/shared/knowledge-drag'
+
   setFactoryProfile('demo-fixture')
-  const factory = mountAppFactory(document, new WorkspaceSurfaceHost(document), () => '')
+  const surfaces = new WorkspaceSurfaceHost(document)
+  const factory = mountAppFactory(document, surfaces, () => '')
+  const panel = document.querySelector('#odyssey-right-workspace-panel')
+  const composer = panel.querySelector('.uV2eYG_root')
+  const input = composer.querySelector('textarea')
+  const setScope = () => {
+    if (surfaces.current()?.surface !== 'app-factory') return
+    panel.hidden = false
+    document.body.dataset.appFactoryChatSession = 'session-c69d9ede-8294-41e6-8d56-a2acc7cf81a1'
+  }
+  document.addEventListener('sherlock:workspace-surface-change', setScope)
+  document.addEventListener('sherlock:app-factory-chat-scope', setScope)
+  mountHomeAppShortcuts(document, app => window.dispatchEvent(new CustomEvent('odyssey:open-app-factory', {
+    detail: { create: app === 'app-factory', appId: app === 'app-factory' ? undefined : app },
+  })))
+  document.addEventListener('sherlock:knowledge-library-open-tab', () => {
+    composer.hidden = true
+    const list = document.createElement('section')
+    list.dataset.knowledgePanelHost = ''
+    for (const { name, fileId } of window.sampleDocuments) {
+      const row = document.createElement('div')
+      row.draggable = true
+      row.dataset.knowledgeFileId = fileId
+      row.textContent = name
+      row.addEventListener('dragstart', event => event.dataTransfer.setData(KNOWLEDGE_FILE_DRAG_TYPE, JSON.stringify({ id: fileId, label: name })))
+      list.append(row)
+    }
+    panel.append(list)
+  })
+  const nativeFetch = window.fetch.bind(window)
+  window.fetch = (url, init) => {
+    if (url !== '/sherlock/app-factory/turn') return nativeFetch(url, init)
+    if (JSON.parse(init.body).op === 'open') return Promise.resolve(new Response('', { headers: { 'x-app-turn': crypto.randomUUID() } }))
+    return Promise.resolve(Response.json({ ok: true }))
+  }
+  window.demoPrompts = []
+  composer.querySelector('button').onclick = async () => {
+    const prompt = input.value
+    await factory.prepare('session-c69d9ede-8294-41e6-8d56-a2acc7cf81a1', prompt)
+    window.demoPrompts.push(prompt)
+    panel.querySelector('output').append(document.createTextNode(prompt))
+    input.value = ''
+  }
   mountHomeThemes(document)
   mountExploreMenu(document, {
     themeController: getHomeThemeController(document),
@@ -145,7 +201,7 @@ const FIXTURE = `
     async onExample(kind, context) {
       if (kind !== 'document-compare') throw Error('Unexpected example: ' + kind)
       await context.revealComposer()
-      await factory.playDocumentCompareDemo(context.signal)
+      await factory.playDocumentCompareDemo(context.signal, async () => {})
     },
   })
   document.querySelector('[data-explore-trigger]').onclick = () => window.dispatchEvent(new Event('sherlock:explore-open'))

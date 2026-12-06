@@ -109,14 +109,14 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     expect(first.ids).toEqual([first.current]);expect(first.byId[first.current].title).toBe('新应用')
     await page.evaluate(()=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{create:true}})))
     expect(await page.evaluate(()=>(window as any).factoryNativeList().ids)).toEqual(first.ids)
-    expect(await page.locator('.af-welcome').getByRole('button').allTextContents()).toEqual(['生成随机灵感','绘制参考原型','文档比对模板','最近项目'])
+    expect(await page.locator('.af-welcome').getByRole('button').allTextContents()).toEqual(['生成随机灵感','绘制参考原型','最近项目'])
     const primary=page.locator('.af-welcome-primary')
     expect(await primary.locator('svg[aria-hidden=true][fill=currentColor]').count()).toBe(2)
     const boxes=await page.locator('.af-welcome button').evaluateAll((buttons:Element[])=>buttons.map(button=>{
       const {top,width,height}=button.getBoundingClientRect()
       return {top,width,height}
     }))
-    expect(boxes).toEqual(Array(4).fill({top:boxes[0].top,width:152,height:34}))
+    expect(boxes).toEqual(Array(3).fill({top:boxes[0].top,width:152,height:34}))
     for (const [theme,fill] of [['dark','rgb(255, 255, 255)'],['light','rgb(0, 0, 0)']]) {
       await page.evaluate((theme:string)=>{document.documentElement.dataset.odysseyTheme=theme},theme)
       await expect.poll(()=>primary.evaluateAll((buttons:Element[])=>buttons.map(b=>getComputedStyle(b).backgroundColor))).toEqual([fill,fill])

@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest'
-import {requestsFactoryAppFromPrototype} from '../src/preload/app-factory/prototype-intent'
+import {requestsFactoryAppFromPrototype,requestsFactoryPrototype} from '../src/preload/app-factory/prototype-intent'
 
 it.each([
   ['帮我在左侧原型画板上绘制一个番茄时钟的产品原型图',false],
@@ -20,4 +20,13 @@ it.each([
   ['Read the current prototype and build an interactive app from its layout.',true]
 ])('routes an active-board instruction to app generation only when explicit: %s', (prompt,build) => {
   expect(requestsFactoryAppFromPrototype(prompt)).toBe(build)
+})
+
+it.each([
+  ['请先在原型画板上生成一个可编辑的文档比对原型，暂不生成应用。',true],
+  ['生成一个番茄时钟应用的线框原型',true],
+  ['根据当前原型生成完整的文档比对应用。',false],
+  ['生成一个应用，并参考之前的原型。',false],
+])('opens a native board directly only for a prototype request: %s', (prompt,prototype) => {
+  expect(requestsFactoryPrototype(prompt)).toBe(prototype)
 })

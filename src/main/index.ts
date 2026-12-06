@@ -1544,6 +1544,21 @@ async function bootstrap(): Promise<void> {
       sendKnowledgeChange()
     }, 150)
   })
+  registerTrustedMainWindowHandler(ipcMain, 'knowledge:document-compare-guide-sources', () => mainWindow, async () => {
+    const identity = knowledgeIdentity()
+    const seeds = await Promise.all((['old', 'new'] as const).map(side =>
+      readFile(join(__dirname, 'document-compare-guide-' + side + '.pdf'))))
+    const names = ['文档比对演示－制度旧稿.pdf', '文档比对演示－制度新稿.pdf']
+    const result = []
+    for (const [index, bytes] of seeds.entries()) {
+      const current = knowledgeIdentity()
+      if (identity.owner !== current.owner || identity.generation !== current.generation) throw Error('当前账号已变化，请重试。')
+      const name = names[index]!
+      const source = await knowledge.ensureDocumentCompareGuideSource(name, bytes)
+      result.push({ name, ...source })
+    }
+    return result
+  })
   registerTrustedMainWindowHandler(ipcMain, 'knowledge:presentation-guide-source', () => mainWindow, async (_event, asset?: unknown) => {
     const identity = knowledgeIdentity()
     const companyDeck = asset === 'delivered-pptx'

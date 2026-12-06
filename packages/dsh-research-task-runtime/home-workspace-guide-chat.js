@@ -109,7 +109,7 @@ export function createWorkspaceGuideChat(ctx, spec, { env = process.env } = {}) 
       if (request.purpose !== undefined) {
         if (!['session-title', 'compaction'].includes(request.purpose)) throw Error('演示不支持此辅助请求。')
         const text = request.purpose === 'session-title'
-          ? homeGuideSessionTitle(kind)
+          ? (spec.sessionTitle?.(run.locale) ?? homeGuideSessionTitle(kind))
           : spec.summary
         yield { type: 'block-start', index: 0, blockType: 'text' }
         yield { type: 'text-delta', index: 0, text }
@@ -181,6 +181,9 @@ export function createWorkspaceGuideChat(ctx, spec, { env = process.env } = {}) 
   return {
     async prepare(input) {
       if (stopped || closed.has(runKey(input))) throw cancelled()
+      const agent = ctx.agents.get(input.sessionId)
+      const session = agent?.session
+      if (spec.checkNativeSession && input.cwd === undefined) input = { ...input, cwd: session?.header.cwd }
       if (!isId(input.sessionId) || !isId(input.runId) || input.fresh !== true ||
           typeof input.cwd !== 'string' || !isAbsolute(input.cwd) || !['zh', 'en'].includes(input.locale) ||
           preparing.has(input.sessionId) || typeof env.DSH_HOME !== 'string') throw Error('演示准备参数无效。')
@@ -190,17 +193,18 @@ export function createWorkspaceGuideChat(ctx, spec, { env = process.env } = {}) 
         return { ready: true }
       }
 
-      const agent = ctx.agents.get(input.sessionId)
-      const session = agent?.session
       if (!empty(agent) || session.header.cwd !== input.cwd || session.header.parentSession ||
           session.header.origin === 'subagent') throw Error('请从探索打开独立的空白演示会话。')
       const ticket = {}
       preparing.set(input.sessionId, ticket)
       try {
-        const directories = JSON.parse(await readFile(join(env.DSH_HOME, 'research-board-directories.json'), 'utf8'))
-        if (!Object.values(directories).some(row => row?.sessionId === input.sessionId && row.path === input.cwd &&
-            isHomeGuideSessionTitle(kind, row.title)) || !(await lstat(input.cwd)).isDirectory()) {
-          throw Error('演示尚未登记专属目录。')
+        if (spec.checkNativeSession) await spec.checkNativeSession(session)
+        else {
+          const directories = JSON.parse(await readFile(join(env.DSH_HOME, 'research-board-directories.json'), 'utf8'))
+          if (!Object.values(directories).some(row => row?.sessionId === input.sessionId && row.path === input.cwd &&
+              isHomeGuideSessionTitle(kind, row.title)) || !(await lstat(input.cwd)).isDirectory()) {
+            throw Error('演示尚未登记专属目录。')
+          }
         }
         if (stopped || closed.has(runKey(input)) || ctx.agents.get(input.sessionId) !== agent ||
             session.header.cwd !== input.cwd || !empty(agent)) throw cancelled()
