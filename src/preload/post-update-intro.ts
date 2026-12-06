@@ -10,8 +10,8 @@ function showPostUpdateIntro(doc: Document, watchDemo: WatchDemo): () => void {
   const win = doc.defaultView!
   const english = doc.documentElement.dataset.odysseyLocale === 'en'
   const copy = english
-    ? { announce: 'New feature', title: 'Build your own app', body: 'Describe your idea or sketch it, then generate and publish an app.', dismiss: 'Got it', watch: 'Watch demo', close: 'Close', target: 'Create new app' }
-    : { announce: '新功能上线', title: '打造专属应用', body: '想做应用只需说出想法或者画个草图，即刻生成并发布。', dismiss: '我知道了', watch: '观看演示', close: '关闭', target: '创建新应用' }
+    ? { announce: 'New feature', title: 'Build your own app', body: 'Watch how to turn an idea into an app, compare two PDFs, and publish with Document Compare.', dismiss: 'Got it', watch: 'Watch demo', close: 'Close', target: 'Create new app' }
+    : { announce: '新功能上线', title: '打造专属应用', body: '观看「文档比对」演示，了解如何从想法生成应用、比对两份 PDF，再发布自己的应用。', dismiss: '我知道了', watch: '观看演示', close: '关闭', target: '创建新应用' }
 
   const style = doc.createElement('style')
   style.textContent = styles

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { claimPostUpdateIntro, preparePostUpdateIntro } from '../src/main/post-update-intro'
 
-const releaseVersion = '1.8.7'
+const releaseVersion = '1.9.1'
 
 let profile: string
 beforeEach(() => { profile = mkdtempSync(join(tmpdir(), 'odyssey-update-intro-')) })
@@ -16,15 +16,15 @@ function installReceipt(version: string): void {
   writeFileSync(join(harness, 'bundled-plugin-profile.json'), JSON.stringify({ version: 1, appVersion: version }))
 }
 
-describe('1.8.7 update introduction', () => {
+describe('1.9.1 update introduction', () => {
   it('claims a verified upgrade once, even if the user closes the dialog immediately', () => {
-    installReceipt('1.8.6')
-    writeFileSync(join(profile, 'post-update-intro-1.8.6.shown'), '')
+    installReceipt('1.9.0')
+    writeFileSync(join(profile, 'post-update-intro-1.9.0.shown'), '')
     preparePostUpdateIntro(profile, releaseVersion)
     installReceipt(releaseVersion)
     expect(claimPostUpdateIntro(profile, releaseVersion)).toBe(true)
     expect(claimPostUpdateIntro(profile, releaseVersion)).toBe(false)
-    installReceipt('1.8.6')
+    installReceipt('1.9.0')
     preparePostUpdateIntro(profile, releaseVersion)
     expect(claimPostUpdateIntro(profile, releaseVersion)).toBe(false)
   })
@@ -48,7 +48,7 @@ describe('1.8.7 update introduction', () => {
     expect(claimPostUpdateIntro(profile, '1.9.0')).toBe(false)
   })
 
-  it.each([releaseVersion, '1.8.8', 'broken', '1.8.7-beta.1'])('does not treat an installation receipt for %s as an upgrade', version => {
+  it.each([releaseVersion, '1.9.2', 'broken', '1.9.1-beta.1'])('does not treat an installation receipt for %s as an upgrade', version => {
     installReceipt(version)
     preparePostUpdateIntro(profile, releaseVersion)
     expect(claimPostUpdateIntro(profile, releaseVersion)).toBe(false)
