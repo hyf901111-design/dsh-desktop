@@ -78,6 +78,7 @@ it('starts empty and compares files from the picker, knowledge panel, local drop
     const oldPdf = app.getByRole('region', { name: '旧稿 PDF 原页' })
     const newPdf = app.getByRole('region', { name: '新稿 PDF 原页' })
     const oldScroll = oldPdf.locator('.pdf-scroll')
+    const synchronized = app.getByRole('checkbox', { name: '同步滚动' })
     await oldPdf.locator('.pdf-sheet canvas').first().waitFor()
     expect(await oldPdf.locator('.pdf-sheet').count()).toBe(2)
     expect(await newPdf.locator('.pdf-sheet').count()).toBe(2)
@@ -93,12 +94,29 @@ it('starts empty and compares files from the picker, knowledge panel, local drop
     expect(layout.content).toBeGreaterThan(layout.viewport)
     await oldScroll.press('End')
     await oldPdf.getByText('2 / 2', { exact: true }).waitFor()
+    await newPdf.getByText('2 / 2', { exact: true }).waitFor()
+    await synchronized.uncheck()
     await oldScroll.press('Home')
     await oldPdf.getByText('1 / 2', { exact: true }).waitFor()
+    expect(await newPdf.getByText('2 / 2', { exact: true }).isVisible()).toBe(true)
+    await synchronized.check()
     await app.getByRole('button', { name: /180 → 365/ }).click()
     await oldPdf.getByText('2 / 2', { exact: true }).waitFor()
     await newPdf.getByText('2 / 2', { exact: true }).waitFor()
     await oldPdf.getByRole('button', { name: '旧稿第 3 处差异', exact: true }).waitFor()
+    const readingPosition = () => oldScroll.evaluate((scroller: HTMLElement) => {
+      const sheet = scroller.children[1] as HTMLElement
+      return (scroller.scrollTop - sheet.offsetTop) / sheet.offsetHeight
+    })
+    await oldScroll.evaluate((scroller: HTMLElement) => {
+      const sheet = scroller.children[1] as HTMLElement
+      scroller.scrollTop = sheet.offsetTop + sheet.offsetHeight / 4
+    })
+    const beforeZoom = await readingPosition()
+    await app.getByRole('button', { name: '放大', exact: true }).click()
+    expect(await readingPosition()).toBeCloseTo(beforeZoom, 2)
+    await app.getByRole('button', { name: '适应宽度', exact: true }).click()
+    expect(await readingPosition()).toBeCloseTo(beforeZoom, 2)
     const drag = async (source: string, side: 'left' | 'right') => {
       const row = await page.getByRole('button', { name: source }).boundingBox()
       const area = await app.locator('#comparison-drop-area').boundingBox()
@@ -153,6 +171,10 @@ it('starts empty and compares files from the picker, knowledge panel, local drop
     const content = await readFile((await csv.path())!, 'utf8')
     expect(content).toContain('"留存60天。"')
     expect(content).toContain('"留存180天。"')
+    await app.getByRole('button', { name: '移除旧稿', exact: true }).click()
+    await app.getByRole('heading', { name: '添加旧稿' }).waitFor()
+    expect(await app.locator('[data-side=right] .filename').innerText()).toBe('粘贴的新稿')
+    expect(await app.getByRole('button', { name: '导出差异' }).isDisabled()).toBe(true)
 
     await page.route('http://localhost/compare-demo', (route: { fulfill(value: { contentType: string; body: string }): Promise<void> }) => route.fulfill({
       contentType: 'text/html; charset=utf-8', body: template

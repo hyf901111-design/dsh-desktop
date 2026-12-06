@@ -6,7 +6,8 @@ type Sheet = { element: HTMLElement; number: number; paper: HTMLElement }
 type Draw = { render?: RenderTask }
 
 export function createPdfPane(
-  source: PdfSource, name: string, marks: ReadonlyMap<number, PdfMark[]>, onSelect: (id: number) => void
+  source: PdfSource, name: string, marks: ReadonlyMap<number, PdfMark[]>, onSelect: (id: number) => void,
+  onScroll: () => void
 ) {
   const element = document.createElement('section')
   element.className = 'pdf-pane'
@@ -68,6 +69,7 @@ export function createPdfPane(
   let loading: Promise<PDFDocumentLoadingTask> | undefined
   let disposed = false
   let scrollFrame = 0
+  let drawWidth = 0
   const visible = new Set<Sheet>()
   const draws = new Map<Sheet, Draw>()
   let inFlight = 0
@@ -87,7 +89,22 @@ export function createPdfPane(
     scrollFrame = window.requestAnimationFrame(() => {
       scrollFrame = 0
       reportPage()
+      onScroll()
     })
+  }
+
+  function scrollPosition() {
+    const top = scroller.scrollTop
+    const sheet = sheets.find(page => page.element.offsetTop + page.element.offsetHeight > top) ?? sheets.at(-1)
+    if (!sheet?.element.offsetHeight) return 0
+    return sheet.number - 1 + Math.max(0, (top - sheet.element.offsetTop) / sheet.element.offsetHeight)
+  }
+
+  function scrollToPosition(position: number) {
+    const page = Math.max(0, Math.min(sheets.length - 1, Math.floor(position)))
+    const sheet = sheets[page]?.element
+    if (sheet) scroller.scrollTop = sheet.offsetTop + Math.max(0, Math.min(1, position - page)) * sheet.offsetHeight
+    reportPage()
   }
 
   function scrollToTarget(target: HTMLElement, pageOnly = false, changePage = false) {
@@ -159,11 +176,26 @@ export function createPdfPane(
   }, { root: scroller, rootMargin: '280px 0px' })
   for (const sheet of sheets) observer.observe(sheet.element)
   scroller.addEventListener('scroll', schedulePageReport, { passive: true })
-  const resize = new ResizeObserver(schedulePageReport)
+  const resize = new ResizeObserver(() => {
+    const width = sheets[0]?.element.clientWidth ?? 0
+    if (width && width !== drawWidth) {
+      drawWidth = width
+      for (const sheet of visible) {
+        draws.get(sheet)?.render?.cancel()
+        draws.delete(sheet)
+      }
+      pump()
+    }
+    schedulePageReport()
+  })
   resize.observe(scroller)
+  if (sheets[0]) resize.observe(sheets[0].element)
 
   return {
     element,
+    scrollPosition,
+    scrollToPosition,
+    scrollTop: () => scroller.scrollTop,
     move(pageNumber: number, selection: number | undefined, reveal: boolean) {
       active?.setAttribute('aria-pressed', 'false')
       active = selection === undefined ? undefined : targets.get(selection)
@@ -172,7 +204,6 @@ export function createPdfPane(
       if (reveal && (active || page)) scrollToTarget((active ?? page)!, !active, pageNumber !== currentPage)
       reportPage()
     },
-    reveal() { if (active) scrollToTarget(active) },
     dispose() {
       disposed = true
       observer.disconnect()

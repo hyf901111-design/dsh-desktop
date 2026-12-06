@@ -32,9 +32,9 @@ for (const placeholder of document.querySelectorAll<HTMLElement>('[data-icon]'))
 const documents = query('#documents')
 const dropArea = query('#comparison-drop-area')
 const viewModeControl = query('#view-mode')
-const textOptions = query('#text-options')
 const pdfCoverage = query('#pdf-coverage')
 const pdfZoom = query<HTMLButtonElement>('#pdf-zoom')
+const pdfZoomLabel = query('#pdf-zoom-label')
 const viewModes = { text: query<HTMLButtonElement>('#text-mode'), pdf: query<HTMLButtonElement>('#pdf-mode') }
 const workspace = query('#workspace')
 const inspector = query('#inspector')
@@ -72,6 +72,8 @@ let notifyTimer: number | undefined
 let viewMode: ViewMode = 'text'
 let pdfExamples: Partial<Record<Side, CompareDocument>> = {}
 let pdfPanes: Partial<Record<Side, ReturnType<typeof createPdfPane>>> = {}
+const pdfScrollAnchor: Record<Side, number> = { left: 0, right: 0 }
+const lastPdfScrollTop: Record<Side, number> = { left: 0, right: 0 }
 let pdfExampleRequest = 0
 const appAi = (window as Window & { odysseyApp?: { ai?: { complete(prompt: string): Promise<FactoryAiResult> } } }).odysseyApp?.ai
 let liveAnalysis: { changeId?: number; included: number; state: 'pending'|'done'|'error'; result?: FactoryAiResult; error?: string } | undefined
@@ -314,7 +316,8 @@ function renderDocuments() {
         if (pageMarks) pageMarks.push(mark)
         else byPage.set(anchor.page, [mark])
       }
-      const pane = createPdfPane(files[side]!.pdf!, sideNames[side], byPage, id => selectChange(id, true))
+      const pane = createPdfPane(files[side]!.pdf!, sideNames[side], byPage, id => selectChange(id, true),
+        () => synchronizePdfScroll(side))
       pdfPanes[side] = pane
       panes.append(pane.element)
     }
@@ -387,12 +390,43 @@ function paintSelection(reveal: boolean) {
     if (item.top >= panel.top + 5 && item.bottom <= panel.bottom - 5) return
     ancestor.scrollTop += item.top - panel.top - Math.max(6, (panel.height - item.height) / 2)
   }
-  for (const scroller of documents.querySelectorAll<HTMLElement>('.document-scroll')) {
-    const target = scroller.querySelector<HTMLElement>(`[data-change="${active}"]`)
-    if (target) scrollIntoView(target, scroller)
+  if (viewMode === 'text') {
+    for (const scroller of documents.querySelectorAll<HTMLElement>('.document-scroll')) {
+      const target = scroller.querySelector<HTMLElement>(`[data-change="${active}"]`)
+      if (target) scrollIntoView(target, scroller)
+    }
   }
   const matchingEntry = differenceList.querySelector<HTMLElement>(`[data-change="${active}"]`)
   if (matchingEntry && !panels.diff.hidden) scrollIntoView(matchingEntry, differenceList)
+}
+
+function anchorPdfScroll() {
+  for (const side of sides) {
+    const pane = pdfPanes[side]
+    if (!pane) continue
+    pdfScrollAnchor[side] = pane.scrollPosition()
+    lastPdfScrollTop[side] = pane.scrollTop()
+  }
+}
+
+function synchronizePdfScroll(side: Side) {
+  const other = side === 'left' ? 'right' : 'left'
+  const source = pdfPanes[side]
+  const target = pdfPanes[other]
+  if (!sync.checked || !source || !target || source.scrollTop() === lastPdfScrollTop[side]) return
+  lastPdfScrollTop[side] = source.scrollTop()
+  target.scrollToPosition(pdfScrollAnchor[other] + source.scrollPosition() - pdfScrollAnchor[side])
+  lastPdfScrollTop[other] = target.scrollTop()
+}
+
+function keepPdfPosition(update: () => void) {
+  const positions = { left: pdfPanes.left?.scrollPosition(), right: pdfPanes.right?.scrollPosition() }
+  update()
+  for (const side of sides) {
+    const position = positions[side]
+    if (position !== undefined) pdfPanes[side]?.scrollToPosition(position)
+  }
+  anchorPdfScroll()
 }
 
 function revealPdfPages() {
@@ -410,11 +444,14 @@ function revealPdfPages() {
     }
     pane.move(page ?? 1, selected, true)
   }
+  // Keep the page offset established by the matching change in each version.
+  anchorPdfScroll()
 }
 
 function paintPdfZoom(actual: boolean) {
   documents.classList.toggle('pdf-actual-size', actual)
   pdfZoom.setAttribute('aria-pressed', String(actual))
+  pdfZoomLabel.textContent = actual ? '适应宽度' : '放大'
 }
 
 function disposePdfPanes() {
@@ -431,7 +468,8 @@ function switchView(mode: ViewMode, focus = false) {
     viewModes[name].tabIndex = current ? 0 : -1
     viewModes[name].setAttribute('aria-selected', String(current))
   }
-  textOptions.hidden = mode === 'pdf'
+  onlyChanges.closest('label')!.hidden = mode === 'pdf'
+  sync.disabled = mode === 'text' && !rows.length
   pdfZoom.hidden = mode !== 'pdf'
   paintPdfZoom(false)
   renderDocuments()
@@ -455,6 +493,11 @@ function renderFiles() {
     trigger.setAttribute('aria-label', `${files[side] ? '替换' : '选择'}${sideNames[side]}`)
     query('.filename', slot).textContent = busy.has(side) ? '正在读取文档…' : name
     const file = files[side]
+    query('.import-action', slot).textContent = file ? '替换' : '导入'
+    const remove = query<HTMLButtonElement>('.file-remove', slot)
+    remove.hidden = !file && !busy.has(side)
+    remove.title = `${file ? '移除' : '取消导入'}${sideNames[side]}`
+    remove.setAttribute('aria-label', remove.title)
     query('.source-badge', slot).hidden = !file || ![pdfExamples.left, pdfExamples.right].includes(file)
     const type = query('.file-type', slot)
     const format = file?.pdf ? 'pdf' : 'file'
@@ -487,7 +530,6 @@ function updateComparison(mode = viewMode) {
   analyse.disabled = !appAi || !changes.length
   onlyChanges.disabled = !changes.length
   search.disabled = !changes.length
-  sync.disabled = !rows.length
   swap.disabled = !files.left && !files.right
   renderFiles()
   switchView(files.left?.pdf && files.right?.pdf ? mode : 'text')
@@ -583,7 +625,17 @@ document.addEventListener('odyssey:compare-drop-file', event => {
 for (const side of sides) {
   const slot = fileSlots[side]
   const input = query<HTMLInputElement>('input[type=file]', slot)
-  query<HTMLButtonElement>('.file-name', slot).onclick = () => input.click()
+  const choose = query<HTMLButtonElement>('.file-name', slot)
+  choose.onclick = () => input.click()
+  query<HTMLButtonElement>('.file-remove', slot).onclick = () => {
+    cancelPdfExample()
+    inputVersion[side]++
+    busy.delete(side)
+    delete files[side]
+    showNotice()
+    updateComparison()
+    choose.focus()
+  }
   input.onchange = () => {
     const file = input.files?.[0]
     input.value = ''
@@ -616,10 +668,7 @@ query<HTMLFormElement>('#paste-form').onsubmit = event => {
   }
 }
 query<HTMLButtonElement>('#cancel-paste').onclick = () => pasteDialog.close()
-pdfZoom.onclick = () => {
-  paintPdfZoom(pdfZoom.getAttribute('aria-pressed') !== 'true')
-  for (const pane of Object.values(pdfPanes)) pane.reveal()
-}
+pdfZoom.onclick = () => keepPdfPosition(() => paintPdfZoom(pdfZoom.getAttribute('aria-pressed') !== 'true'))
 for (const mode of ['text', 'pdf'] as const) {
   viewModes[mode].onclick = () => { if (viewMode !== mode) switchView(mode) }
   viewModes[mode].onkeydown = event => {
@@ -646,7 +695,11 @@ for (const tab of ['diff', 'ai'] as const) {
 }
 analyse.onclick = () => openTab('ai', true)
 search.oninput = renderDifferenceList
-sync.onchange = onlyChanges.onchange = () => { renderDocuments(); paintSelection(true) }
+onlyChanges.onchange = () => { renderDocuments(); paintSelection(true) }
+sync.onchange = () => {
+  if (viewMode === 'pdf') anchorPdfScroll()
+  else { renderDocuments(); paintSelection(true) }
+}
 stepPrevious.onclick = () => {
   const { previous } = differenceNavigation()
   if (previous) selectChange(previous.changeId!, true)
@@ -655,11 +708,11 @@ stepNext.onclick = () => {
   const { next } = differenceNavigation()
   if (next) selectChange(next.changeId!, true)
 }
-inspectorToggle.onclick = () => {
+inspectorToggle.onclick = () => keepPdfPosition(() => {
   inspector.hidden = !inspector.hidden
   workspace.classList.toggle('inspector-hidden', inspector.hidden)
   inspectorToggle.setAttribute('aria-expanded', String(!inspector.hidden))
-}
+})
 
 function csvCell(value: string) {
   const safe = /^[\s]*[=+\-@\t\r]/u.test(value) ? "'" + value : value

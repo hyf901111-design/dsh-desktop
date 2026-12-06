@@ -15,6 +15,7 @@ const pdfAssets = {
 const iconFiles = {
   file: 'browser/assets/file.svg',
   folder: 'browser/assets/folder.svg',
+  close: 'browser/assets/close.svg',
   download: 'browser/assets/download.svg',
   search: 'browser/assets/search.svg',
   down: 'browser/assets/chevron.svg',

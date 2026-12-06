@@ -101,7 +101,13 @@ button, input, textarea { -webkit-tap-highlight-color: transparent; }
   background: var(--canvas); border-bottom: 1px solid var(--line);
 }
 .file-slot { min-width: 0; padding: 6px 10px 7px var(--inset); display: grid; align-content: center; gap: 1px; }
-.file-caption { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; line-height: 16px; }
+.file-caption { display: flex; align-items: center; gap: 8px; min-height: 20px; color: var(--muted); font-size: 11px; line-height: 16px; }
+.file-remove {
+  display: inline-grid; place-items: center; margin-inline-start: auto; flex: none;
+  width: 20px; height: 20px; padding: 0; border-radius: 5px; color: var(--muted);
+}
+.file-remove .icon { width: 14px; height: 14px; }
+.file-remove:hover { background: var(--hover); color: var(--text); }
 .source-badge { color: var(--faint); font-size: 11px; }
 .file-details { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .file-actions { min-width: 0; justify-content: space-between; }
