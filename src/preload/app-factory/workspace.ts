@@ -8,7 +8,7 @@ import { bindAppFactoryAgent, requestFactoryIcon, type AppFactoryArtifact, type 
 import {
   compareDemoDescription, compareDemoName, compareDemoTurns, compareDraftDescription, compareDraftTitle, compareReviewControls,
 } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
-import { documentCompareDemoIcon, documentComparePrototype, generateDocumentCompareDemoIcon, playDocumentCompareDemo } from './document-compare-demo'
+import { documentCompareDemoIcon, documentCompareDemoIconSvg, documentComparePrototype, playDocumentCompareDemo } from './document-compare-demo'
 import { recordSidebarSessionUse } from '../../../scripts/lib/sidebar-session-recency.mjs'
 import { emptyFactoryBoard, describeFactoryBoard, mountFactoryBoard } from './board'
 import { requestsFactoryAppFromPrototype, requestsFactoryPrototype } from './prototype-intent'
@@ -16,7 +16,7 @@ import { readFactoryDocument } from './attachments'
 import { factoryPlusIcon, factoryManagementIcon, factoryCatalogChanged, getFactoryProfile, getFactoryApp, getFactoryAppListing, readFactoryReleaseListing, saveFactoryAppListing, removeFactoryAppListing, publishFactoryRelease, unpublishFactoryApp, normalizeFactoryIcon } from './catalog'
 import { isFactoryAppId } from '../../shared/navigation-shortcuts'
 import { factoryProjects as projects, type ProjectDraft, type ProjectVersion } from './projects'
-import { defaultFactoryIcon, showFactoryDraftDetails, showFactoryManagement, showFactoryPublish } from './publish-dialog'
+import { factoryDraftIconReady, showFactoryDraftDetails, showFactoryManagement, showFactoryPublish } from './publish-dialog'
 import { displayFactoryIcon } from './display-icon'
 import { createFactoryInspirationPicker } from './inspiration'
 import { factoryProjectSummary, mountFactoryProjectDirectory, type FactoryDirectoryTarget } from './project-directory'
@@ -97,6 +97,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   let queue: Promise<void> = Promise.resolve()
   let storageQueue: Promise<void> = Promise.resolve()
   let pendingPreview: Promise<void> = Promise.resolve()
+  const iconRequests = new Set<AbortController>()
   let clearBoard: ReturnType<typeof mountFactoryBoard> | undefined
   let preview: ReturnType<typeof mountAppFactoryPreview> | undefined
   let previewMarks:ReturnType<typeof mountFactoryPreviewMarks>|undefined
@@ -136,7 +137,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   }
   function blank(name: string): ProjectDraft {
     if (!profile || profile !== getFactoryProfile()) throw Error('当前账户尚未就绪。')
-    return {owner:profile, id:'factory-app-' + win.crypto.randomUUID(), name, description:'', icon:defaultFactoryIcon(),
+    return {owner:profile, id:'factory-app-' + win.crypto.randomUUID(), name, description:'', icon:'',
       board:emptyFactoryBoard(), html:'', revision:0, updatedAt:Date.now()}
   }
   function editSession(p: ProjectDraft) {
@@ -336,8 +337,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     title.setAttribute('data-ui-preserve','')
     const chevron=el('i','af-project-chevron')
     chevron.innerHTML=sheetIcon('down',12)
-    const demoIcon = p.icon === documentCompareDraftIcon || p.icon === documentCompareDemoIcon
-    switcher.append(plus(demoIcon ? displayFactoryIcon(p.icon) : undefined),title,chevron)
+    switcher.append(plus(p.icon ? displayFactoryIcon(p.icon) : undefined),title,chevron)
     configureFactoryMenuButton(switcher)
     const tabs=el('div','af-tabs'), tools=el('div','af-tools')
     const versions=button('',()=>history(p,versions),'af-history-button')
@@ -777,9 +777,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
 
     if (!existing) {
       const replaying = p === documentCompareDemo?.draft
-      dismiss = showFactoryPublish(root, p, publish, (description, signal) => replaying
-        ? generateDocumentCompareDemoIcon(doc, description, signal) : requestFactoryIcon(doc, description, signal),
-      replaying ? documentCompareDemoIcon : undefined)
+      dismiss = showFactoryPublish(root, p, publish, (description, signal) => requestFactoryIcon(doc, description, signal),
+        replaying ? documentCompareDemoIcon : undefined)
       return
     }
     confirmation = dialog('发布新版本', anchor)
@@ -914,10 +913,41 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       }
     }
   }
+  function updateDraftIcon(p: ProjectDraft) {
+    const glyph = header.querySelector<HTMLElement>('.af-project-switch .af-plus')
+    if (glyph) glyph.style.maskImage = 'url("' + (p.icon ? displayFactoryIcon(p.icon) : factoryPlusIcon) + '")'
+  }
+
+  async function completeMissingDraftIcon(p: ProjectDraft) {
+    if (p.owner !== getFactoryProfile()) return
+    const request = new win.AbortController()
+    iconRequests.add(request)
+    try {
+      const svg = await requestFactoryIcon(doc, p.name + '应用的图标，体现应用的主要用途', request.signal)
+      const icon = normalizeFactoryIcon('data:image/svg+xml,' + encodeURIComponent(svg), win)
+      if (!icon) return
+      const done = queue.then(async () => {
+        if (request.signal.aborted) return
+        const latest = workDraft(p.id) ?? await projects.load(p.owner, p.id)
+        if (request.signal.aborted || !latest?.html || latest.icon || listingFor(p.id)) return
+        latest.icon = icon
+        try { latest.revision = await projects.save({ ...latest }, latest.revision) }
+        catch (error) { latest.icon = ''; throw error }
+        if (current(latest) && view !== 'run') {
+          updateDraftIcon(latest)
+          root.dispatchEvent(new win.CustomEvent(factoryDraftIconReady, { detail: { id: p.id, icon } }))
+        }
+      })
+      queue = done.then(() => {}, () => {})
+      await done
+    } finally { iconRequests.delete(request) }
+  }
+
   async function saveArtifact(p: ProjectDraft, artifact: AppFactoryArtifact) {
     if(current(p))clearBoard?.finishDrawing()
     const updated={...p, html:artifact.html, name:artifact.title?.trim() || p.name}
-    if(artifact.iconSvg)updated.icon=normalizeFactoryIcon('data:image/svg+xml,'+encodeURIComponent(artifact.iconSvg))||p.icon
+    if (artifact.iconSvg && (!p.icon || (p === documentCompareDemo?.draft && p.icon === documentCompareDraftIcon)))
+      updated.icon = normalizeFactoryIcon('data:image/svg+xml,' + encodeURIComponent(artifact.iconSvg), win) ?? p.icon
     const previous={html:p.html,name:p.name,icon:p.icon}
     Object.assign(p,{html:updated.html,name:updated.name,icon:updated.icon})
     try { await persist(p,'对话修改 · '+p.name) }
@@ -929,6 +959,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     }
     else {
       updateDraftTitle(listingFor(p.id)?.name??p.name)
+      updateDraftIcon(p)
       header.querySelector<HTMLButtonElement>('.af-tabs [aria-controls$="-preview-panel"]')?.click()
     }
   }
@@ -1012,8 +1043,14 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
               }
               ensure()
               draft.description = editing ? compareDemoDescription : compareDraftDescription
+              if (!editing) {
+                progress.update({ phase: 'icon' })
+                await wait(900)
+                ensure()
+              }
               progress.update({ phase: 'saving' })
-              await Promise.all([saveArtifact(draft, { html, title: compareDemoName }), wait(500)])
+              await Promise.all([saveArtifact(draft, { html, title: compareDemoName,
+                ...(!editing && { iconSvg: documentCompareDemoIconSvg }) }), wait(500)])
               progress.update({ phase: 'observing' })
               await pendingPreview
               const observation = await preview?.observe()
@@ -1078,7 +1115,9 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     onArtifact:async(id,artifact)=>{
       const p=workDraft(id)
       if(!p)throw Error('项目已切换。')
-      return saveArtifact(p, artifact)
+      const firstBuild = !p.html
+      await saveArtifact(p, artifact)
+      if (firstBuild && !p.icon) void completeMissingDraftIcon(p).catch(() => {})
     },
     openVerification:async(id,html)=>{
       const p=workDraft(id)
@@ -1125,7 +1164,13 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     chatScope=undefined
     agent.releaseInactive()
   }
-  const identity=()=>{if(profile!==getFactoryProfile()){host.close('app-factory');profile=getFactoryProfile()}}
+  const cancelIconRequests = () => iconRequests.forEach(request => request.abort())
+  const identity=()=>{
+    if(profile===getFactoryProfile())return
+    cancelIconRequests()
+    host.close('app-factory')
+    profile=getFactoryProfile()
+  }
   win.addEventListener('odyssey:open-app-factory',activate)
   win.addEventListener(factoryCatalogChanged,identity)
   doc.addEventListener('sherlock:workspace-surface-change',deactivate)
@@ -1173,6 +1218,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     },
     cancel:agent.cancel,
     dispose(){
+      cancelIconRequests()
       stopDocumentCompareDemo()
       epoch++; clearWorkspace();agent.dispose();win.removeEventListener('odyssey:open-app-factory',activate)
       win.removeEventListener(factoryCatalogChanged,identity);doc.removeEventListener('sherlock:workspace-surface-change',deactivate)

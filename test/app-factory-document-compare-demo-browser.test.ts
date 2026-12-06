@@ -177,6 +177,8 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     expect(Date.now() - codeStarted).toBeGreaterThanOrEqual(20_000)
     const preview = page.frameLocator('.af-preview-frame iframe')
     await preview.getByRole('main', { name: compareDraftTitle, exact: true }).waitFor()
+    expect(await draftGlyph.getAttribute('style')).toContain(brandIcon)
+    expect(await page.evaluate(() => Reflect.get(window, 'demoStages'))).toContain('正在生成应用图标')
     expect(await preview.locator('.app-header').count()).toBe(0)
     const compareLayout = () => preview.locator('#workspace').evaluate((root: HTMLElement) => {
       return ['.file-slot[data-side=left]', '.file-slot[data-side=right]', '#inspector'].map(selector => {
@@ -237,15 +239,9 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     const dialog = page.getByRole('dialog', { name: '发布应用', exact: true })
     await dialog.waitFor()
     const iconPreview = dialog.locator('.af-publish-avatar i')
-    expect(await iconPreview.getAttribute('style')).toContain(documentCompareDraftIcon)
-    await dialog.getByRole('button', { name: 'AI 生成', pressed: true }).waitFor()
-    await dialog.getByRole('button', { name: '正在生成…' }).waitFor()
-    expect(await dialog.getByRole('button', { name: '发布', exact: true }).isDisabled()).toBe(true)
-    await dialog.getByRole('button', { name: '用 AI 重新绘制' }).waitFor()
     expect(await iconPreview.getAttribute('style')).toContain(brandIcon)
-    const iconElapsed = await page.evaluate(() => Reflect.get(window, 'demoIconElapsed'))
-    expect(iconElapsed).toBeGreaterThanOrEqual(950)
-    expect(iconElapsed).toBeLessThan(2800)
+    expect(await dialog.getByRole('button', { name: 'AI 生成', pressed: false }).isVisible()).toBe(true)
+    expect(await dialog.getByRole('button', { name: '图标库', pressed: true }).isVisible()).toBe(true)
     expect(iconCalls).toHaveLength(0)
     await page.getByRole('button', { name: '打开应用', exact: true }).waitFor()
     expect(await draftGlyph.getAttribute('style')).toContain(brandIcon)
@@ -408,15 +404,6 @@ const FIXTURE = `
       window.demoEntryClicks.push(entry + ':' + document.querySelector('[data-home-guide-pointer]')?.dataset.state)
       window.demoEntryTimes.push(performance.now())
     }
-    const button = event.target.closest('.af-publish [data-action="generate"]')
-    if (!button) return
-    const start = performance.now()
-    const label = new MutationObserver(() => {
-      if (button.textContent !== '用 AI 重新绘制') return
-      window.demoIconElapsed = performance.now() - start
-      label.disconnect()
-    })
-    label.observe(button, { childList: true })
   }, true)
   const surfaces = new WorkspaceSurfaceHost(document)
   const factory = mountAppFactory(document, surfaces, () => '')
