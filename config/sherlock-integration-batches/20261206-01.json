@@ -110,6 +110,230 @@
         ],
         "recordedAt": "2026-12-05T23:44:54.740Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "应用工厂文档比对与账号额度",
+        "branch": "codex/feat/document-compare-app-20261206",
+        "baseCommit": "8f941a0f910c4b9161294648c819a458f535a526",
+        "tipCommit": "36ca7eaec98436c3a461de69d1edaf8224460086",
+        "commits": [
+          {
+            "commit": "696449268d31c1921606b62dea116bc6543b7e69",
+            "parents": [
+              "8f941a0f910c4b9161294648c819a458f535a526"
+            ],
+            "subject": "制作可交互的文档比对应用预览"
+          },
+          {
+            "commit": "049e2fe545ddaee40f212fc6aafbaec0dd561cff",
+            "parents": [
+              "696449268d31c1921606b62dea116bc6543b7e69"
+            ],
+            "subject": "对齐文档比对界面与客户端工作区样式"
+          },
+          {
+            "commit": "ef719d6edb64e2ef30d46a18ac0976dc44af05ab",
+            "parents": [
+              "049e2fe545ddaee40f212fc6aafbaec0dd561cff"
+            ],
+            "subject": "统一文档比对面性图标并支持 PDF 原页对照"
+          },
+          {
+            "commit": "74cf45c4603bd46b6f47b3120376f3100a7ce8ea",
+            "parents": [
+              "ef719d6edb64e2ef30d46a18ac0976dc44af05ab"
+            ],
+            "subject": "优化文档比对审阅区样式和差异导航"
+          },
+          {
+            "commit": "097340193effd77bd0f9b086046fc3182c543813",
+            "parents": [
+              "74cf45c4603bd46b6f47b3120376f3100a7ce8ea"
+            ],
+            "subject": "移除差异列表选中项装饰竖线"
+          },
+          {
+            "commit": "36ca7eaec98436c3a461de69d1edaf8224460086",
+            "parents": [
+              "097340193effd77bd0f9b086046fc3182c543813"
+            ],
+            "subject": "在应用工厂接入文档比对模板与账号额度授权"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "electron.vite.config.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/app-factory.js"
+          },
+          {
+            "status": "A",
+            "path": "scripts/build-document-compare.d.mts"
+          },
+          {
+            "status": "A",
+            "path": "scripts/build-document-compare.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/account-service.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/app-factory-ai-stream.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/app-factory-ai.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-factory-bundles.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-factory-projects.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/ai.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/document-compare/compare.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/document-compare/documents.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/document-compare/example.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/document-compare/icons.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/document-compare/index.html"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/document-compare/pdf-assets.d.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/document-compare/pdf-text.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/document-compare/pdf-view.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/document-compare/sample-new.pdf"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/document-compare/sample-old.pdf"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/document-compare/view.css"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/document-compare/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/preview-frame.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/runtime.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/app-factory-ai.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/app-factory-ai.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/document-compare.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过",
+            "verifiedCommit": "36ca7eaec98436c3a461de69d1edaf8224460086",
+            "completedAt": "2026-12-06T01:08:22.762Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/app-factory-ai.test.ts",
+              "test/document-compare.test.ts",
+              "test/app-factory-bundles.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "11 项权限、输出流、文档比对和应用部署聚焦检查通过",
+            "verifiedCommit": "36ca7eaec98436c3a461de69d1edaf8224460086",
+            "completedAt": "2026-12-06T01:08:22.762Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/build-document-compare.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "单文件 PDF 文档比对预览构建通过",
+            "verifiedCommit": "36ca7eaec98436c3a461de69d1edaf8224460086",
+            "completedAt": "2026-12-06T01:08:22.762Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "文档比对浏览器预览已实测真实 PDF、Word、跨页高亮、差异筛选及字号布局；新增应用工厂及额度调用待集成客户端实测。"
+        },
+        "acceptanceCriteria": [
+          "创建新应用可从模板创建真实项目并查看 PDF 对比",
+          "确认后使用当前登录账号的 EWork 托管模型并归入其额度账本",
+          "取消和退出登录拦截模型请求，应用不获得账号凭据"
+        ],
+        "risks": [
+          "客户端实测使用本地账号服务和网关，默认不消耗用户实际额度。"
+        ],
+        "generatedAt": "2026-12-06T01:08:22.762Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -133,6 +357,24 @@
         "opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login"
       ],
       "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/app-factory-ai.test.ts",
+        "test/document-compare.test.ts",
+        "test/app-factory-bundles.test.ts"
+      ],
+      "timeoutMs": 60000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/build-document-compare.mjs"
+      ],
+      "timeoutMs": 60000
     }
   ],
   "mainSynchronizations": []
