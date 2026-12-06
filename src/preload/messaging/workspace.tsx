@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_FORWARD_LIMIT, messagingContactOrganizations, messagingConversationId, messagingDirectContacts, messagingGroupContacts, messagingOrganizations, recalledMessagingMessage,
   type MessagingAction, type MessagingAttachment, type MessagingConversation, type MessagingDraft,
   type MessagingGroupChange, type MessagingMessage, type MessagingNotificationTarget, type MessagingPerson, type MessagingRequest, type MessagingResult, type MessagingSnapshot, type MessagingThread } from '../../shared/messaging'
+import { KNOWLEDGE_FILE_DRAG_TYPE, readKnowledgeDrag } from '../../shared/knowledge-drag'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import { handleSegmentedTabKey, mountSegmentedTabStyles } from '../segmented-tabs'
 import { reserveWorkspaceRightControl } from '../workspace-topbar'
@@ -172,6 +173,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const [dialog, setDialog] = useState<Dialog>()
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
+  const [dropConversation, setDropConversation] = useState<string>()
   const [loadingEarlier, setLoadingEarlier] = useState(false)
   const [exhausted, setExhausted] = useState(false)
   const accountEpoch = useRef(0)
@@ -770,6 +772,47 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     if (staged.length < files.length) tell('部分附件超过数量或大小限制')
     return updated ?? rendered.current.draft
   }, '添加附件失败')
+  const dropScope = active && mode === 'dialogue' && canCompose && !busy && !selectedMessages && !dialog &&
+    thread.draft.attachments.length < MESSAGING_ATTACHMENT_COUNT ? current?.id : undefined
+  const showDrop = !!dropScope && dropConversation === dropScope
+
+  useEffect(() => {
+    if (!dropConversation) return
+    const clearDrop = () => setDropConversation(undefined)
+    if (dropConversation !== dropScope) { clearDrop(); return }
+    doc.addEventListener('dragend', clearDrop)
+    win.addEventListener('blur', clearDrop)
+    return () => {
+      doc.removeEventListener('dragend', clearDrop)
+      win.removeEventListener('blur', clearDrop)
+    }
+  }, [doc, win, dropConversation, dropScope])
+
+  function overConversation(event: React.DragEvent<HTMLDivElement>) {
+    const transfer = event.dataTransfer
+    if (!transfer.types.includes('Files') && !transfer.types.includes(KNOWLEDGE_FILE_DRAG_TYPE)) return
+    event.preventDefault()
+    event.stopPropagation()
+    transfer.dropEffect = dropScope ? 'copy' : 'none'
+    setDropConversation(dropScope)
+  }
+
+  function dropInConversation(event: React.DragEvent<HTMLDivElement>) {
+    const transfer = event.dataTransfer
+    const knowledge = transfer.types.includes(KNOWLEDGE_FILE_DRAG_TYPE)
+    if (!knowledge && !transfer.types.includes('Files')) return
+    event.preventDefault()
+    event.stopPropagation()
+    setDropConversation(undefined)
+    if (!dropScope) return
+    if (knowledge) {
+      const file = readKnowledgeDrag(transfer)
+      if (file) void draftWork(conversationId => bridge.request({ action: 'attach-knowledge-file', conversationId,
+        fileId: file.id }), '暂时无法添加知识库附件')
+      else tell('无法读取拖入的知识库文件')
+    } else if (transfer.files.length) void addFiles(Array.from(transfer.files))
+  }
+
   const saveAttachment = (attachment: MessagingAttachment) => void run(async () => {
     const result = await bridge.request({ action: 'save-attachment', attachmentId: attachment.id })
     return result.ok
@@ -911,7 +954,16 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
             onClick={() => setDialog({ type: 'group-details', conversationId: current.id })} />}
         </header>
         <div className="im-conversation-content" id={`${tabsId}-panel`} role={current && 'tabpanel'}
-          aria-labelledby={current ? `${tabsId}-${mode}` : undefined}>
+          aria-labelledby={current ? `${tabsId}-${mode}` : undefined}
+          onDragOver={overConversation}
+          onDragLeave={event => {
+            if (!(event.relatedTarget instanceof win.Node) || !event.currentTarget.contains(event.relatedTarget))
+              setDropConversation(undefined)
+          }}
+          onDrop={dropInConversation}>
+          {showDrop && <div className="im-drop-hint" aria-hidden="true">
+            <MessagingIcon name="clip" />松开鼠标添加附件
+          </div>}
           {current && signedIn ? mode === 'dialogue' ? <>
             <Messages key={current.id} messages={displayedMessages} accountId={snapshot.accountId ?? directory?.self.id}
               conversationId={current.id} group={current.kind === 'group'} people={allPeople} directory={directory}
@@ -934,9 +986,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
               <Composer key={current.id} draft={thread.draft} busy={busy} people={people} group={current.kind === 'group'}
                 reply={displayedMessages.find(message => message.id === thread.draft.replyTo)}
                 change={updateDraft} send={() => void send()} choose={() => void draftWork(id => bridge.request({ action: 'choose-files', conversationId: id }), '暂时无法选择附件')}
-                attach={files => void addFiles(files)} paste={files => void addFiles(files)}
-                attachKnowledge={fileId => void draftWork(id => bridge.request({ action: 'attach-knowledge-file',
-                  conversationId: id, fileId }), '暂时无法添加知识库附件')}
+                paste={files => void addFiles(files)}
                 remove={attachmentId => void draftWork(id => bridge.request({ action: 'remove-attachment', conversationId: id, attachmentId }), '移除附件失败')}
                 preview={preview} annotate={image => setDialog({ type: 'annotate', file: image })}
                 copyImage={image => void run(async () => {

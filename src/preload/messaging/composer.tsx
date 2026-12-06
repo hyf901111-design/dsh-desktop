@@ -1,5 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { KNOWLEDGE_FILE_DRAG_TYPE, readKnowledgeDrag } from '../../shared/knowledge-drag'
+import React, { useLayoutEffect, useRef, useState } from 'react'
 import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_TEXT_LIMIT, type MessagingAttachment, type MessagingDraft, type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
 import { AttachmentCard, IconButton, imageMime, PersonRow, summary, type ReadAttachment } from './components'
 import { MessagingIcon } from './icons'
@@ -8,7 +7,7 @@ const emoji = ['😀', '😊', '😂', '👍', '🙏', '🎉', '❤️', '👏',
 const popovers = ['emoji', 'capture', 'mention'] as const
 type Popover = typeof popovers[number]
 
-export function Composer({ draft, people, group, busy, reply, change, send, choose, attach, attachKnowledge, paste, remove, preview, annotate, copyImage, capture, load, report }: {
+export function Composer({ draft, people, group, busy, reply, change, send, choose, paste, remove, preview, annotate, copyImage, capture, load, report }: {
   draft: MessagingDraft
   people: MessagingPerson[]
   group: boolean
@@ -17,8 +16,6 @@ export function Composer({ draft, people, group, busy, reply, change, send, choo
   change: (update: Partial<MessagingDraft>) => void
   send: () => void
   choose: () => void
-  attach: (files: File[]) => void
-  attachKnowledge: (fileId: string) => void
   paste: (files: File[]) => void
   remove: (id: string) => void
   preview: (file: MessagingAttachment) => void
@@ -33,18 +30,8 @@ export function Composer({ draft, people, group, busy, reply, change, send, choo
   const cursor = useRef<number | undefined>(undefined)
   const [pop, setPop] = useState<Popover>()
   const [mention, setMention] = useState({ from: 0, to: 0, query: '', index: 0 })
-  const [drag, setDrag] = useState(false)
   const peopleMatched = people.filter(person => person.name.toLowerCase().includes(mention.query.toLowerCase()))
   const full = draft.attachments.length >= MESSAGING_ATTACHMENT_COUNT
-  const dropEnabled = !busy && !full
-
-  useEffect(() => {
-    if (!drag) return
-    const doc = root.current?.ownerDocument
-    const end = () => setDrag(false)
-    doc?.addEventListener('dragend', end)
-    return () => doc?.removeEventListener('dragend', end)
-  }, [drag])
   const valid = !busy && (draft.text.trim().length > 0 || draft.attachments.length > 0)
 
   useLayoutEffect(() => {
@@ -116,37 +103,7 @@ export function Composer({ draft, people, group, busy, reply, change, send, choo
   }
 
   const selectMention = (person: MessagingPerson) => insert(`@${person.name} `, mention.from, mention.to, person.id)
-  return <div className="im-composer" ref={root} data-drop={drag && dropEnabled}
-    onDragOver={event => {
-      const { types } = event.dataTransfer
-      if (!types.includes('Files') && !types.includes(KNOWLEDGE_FILE_DRAG_TYPE)) return
-      event.preventDefault()
-      event.stopPropagation()
-      event.dataTransfer.dropEffect = dropEnabled ? 'copy' : 'none'
-      setDrag(dropEnabled)
-    }}
-    onDragLeave={event => {
-      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDrag(false)
-    }}
-    onDrop={event => {
-      const transfer = event.dataTransfer
-      const knowledge = transfer.types.includes(KNOWLEDGE_FILE_DRAG_TYPE)
-      if (!knowledge && !transfer.types.includes('Files')) return
-      event.preventDefault()
-      event.stopPropagation()
-      setDrag(false)
-      if (!dropEnabled) return
-      if (knowledge) {
-        const file = readKnowledgeDrag(transfer)
-        if (file) attachKnowledge(file.id)
-        else report('无法读取拖入的知识库文件')
-      } else if (transfer.files.length) {
-        attach(Array.from(transfer.files))
-      }
-    }}>
-    {drag && dropEnabled && <div className="im-drop-hint" aria-hidden="true">
-      <MessagingIcon name="clip" /> 松开鼠标添加附件
-    </div>}
+  return <div className="im-composer" ref={root}>
     {!!draft.replyTo && <div className="im-reply-draft">
       <MessagingIcon name="reply" />
       <span>{reply ? `回复 ${reply.senderName} · ${summary(reply)}` : '回复消息'}</span>
