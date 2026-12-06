@@ -11,6 +11,7 @@ import { requestFactoryIcon } from './agent'
 import compareBrand from './document-compare/compare-brand.svg?raw'
 
 const iconPrompt = '两份并排的竖版文档，各有三条短横线。圆角实心，单色，无文字。'
+const exampleChange = '修改 · 保留期限'
 // Replay the approved artwork through the native icon generator during this demo.
 export const documentCompareDemoIcon = 'data:image/svg+xml,' + encodeURIComponent(compareBrand.trim())
 
@@ -48,7 +49,7 @@ export function documentComparePrototype(width: number): FactoryBoardData {
     { id: 'search', kind: 'input', text: '搜索两篇文档', x: 390, y: 132, width: 131, height: 36 },
     text('old-content', '档案保留 30 天', 39, 196, 125),
     text('new-content', '档案保留 90 天', 218, 196, 125),
-    text('change-content', '修改 · 保留期限', 394, 229, 122),
+    text('change-content', exampleChange, 394, 177, 122),
   ]
   const zoom = Math.min(1, Math.max(.42, (width - 24) / 550))
   const center = Math.max(0, (width - 550 * zoom) / 2)
@@ -146,17 +147,19 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     input.setSelectionRange(value.length, value.length)
     input.dispatchEvent(new win.InputEvent('input', { bubbles: true, inputType: 'insertText', data: part }))
   }
-  async function type(input: HTMLInputElement | HTMLTextAreaElement, value: string, current = () => input.isConnected,
-    onWrite?: (value: string) => void) {
+  async function type(input: HTMLInputElement | HTMLTextAreaElement, value: string, {
+    current = () => input.isConnected, onWrite, characterInterval,
+  }: { current?(): boolean; onWrite?(value: string): void; characterInterval?: number } = {}) {
     let before = input.value
     let written = ''
-    for (const part of value.match(/.{1,3}/gsu) ?? []) {
+    const parts = characterInterval ? Array.from(value) : value.match(/.{1,3}/gsu) ?? []
+    for (const part of parts) {
       if (!current() || input.value !== before) throw Error('输入内容已变化，已停止演示。')
       written += part
       write(input, written, part)
       onWrite?.(written)
       before = written
-      if (written !== value) await wait(28)
+      if (written !== value) await wait(characterInterval ?? 28)
     }
   }
   function submission(turn: (typeof compareDemoTurns)[number]) {
@@ -169,7 +172,7 @@ export async function playDocumentCompareDemo(doc: Document, options: {
         if (input.value.trim() && input.value !== typed) throw Error('请先清空右侧对话草稿，再继续播放。')
         if (input.value !== turn.prompt) {
           await click(input, () => input.focus({ preventScroll: true }))
-          await type(input, turn.prompt, () => composer() === input, value => { typed = value })
+          await type(input, turn.prompt, { current: () => composer() === input, onWrite: value => { typed = value } })
           await wait(350)
         }
         await rpc('arm')
@@ -194,63 +197,92 @@ export async function playDocumentCompareDemo(doc: Document, options: {
       await rpc('flush')
     }
   }
-  const boardItem = (kind: 'frame' | 'input' | 'button', label: string) => [...factory().querySelectorAll<HTMLElement>(
+  const boardItem = (kind: 'frame' | 'input' | 'button' | 'text', label: string) => [...factory().querySelectorAll<HTMLElement>(
     '.af-board-stage [data-kind="' + kind + '"][data-item]',
   )].find(node => node.textContent?.trim() === label && node.getClientRects().length)
-  async function renamePrototypeItem(kind: 'input' | 'button', before: string, after: string) {
-    const choice = await until(() => boardItem(kind, before), '原型里的「' + before + '」尚未就绪。')
-    await click(choice, () => {
-      const point = homeGuideTargetPoint(doc, choice, true)
-      choice.dispatchEvent(new win.MouseEvent('dblclick', { bubbles: true, clientX: point.x, clientY: point.y }))
-    })
+  async function renamePrototypeItem(choice: HTMLElement, after: string) {
+    const isButton = choice.dataset.kind === 'button'
+    if (!choice.hasAttribute('data-editing')) {
+      await click(choice, () => {
+        const point = homeGuideTargetPoint(doc, choice, true)
+        choice.dispatchEvent(new win.MouseEvent('dblclick', { bubbles: true, clientX: point.x, clientY: point.y }))
+      })
+    }
     const input = await until(() => visible<HTMLTextAreaElement>('.af-board-editor', factory()), '原型文字编辑器尚未就绪。')
-    await type(input, after)
-    await wait(180)
+    if (isButton) await wait(280)
+    await type(input, after, { characterInterval: isButton ? 165 : undefined })
+    await wait(isButton ? 480 : 180)
     input.dispatchEvent(new win.KeyboardEvent('keydown', {
       bubbles: true, cancelable: true, key: 'Enter',
     }))
-    return until(() => boardItem(kind, after), '原型里的「' + after + '」未保存。')
+    return until(() => boardItem(isButton ? 'button' : 'input', after), '原型里的「' + after + '」未保存。')
   }
-  async function adjustPrototype() {
-    if (!boardItem('input', compareReviewControls.search))
-      await renamePrototypeItem('input', '搜索两篇文档', compareReviewControls.search)
-    if (boardItem('button', compareReviewControls.filter)) return
-    if (boardItem('button', '按钮')) {
-      await renamePrototypeItem('button', '按钮', compareReviewControls.filter)
-      return
-    }
-    const components = visible('[data-action="components"]', factory())
-    if (components) await click(components)
-    else {
-      await click(await until(() => visible('[data-action="overflow"]', factory()), '原型画板工具尚未就绪。'))
-      await click(await until(() => visible('.af-board-menu [data-action="components"]', factory()), '原型组件菜单尚未就绪。'))
-    }
-    await click(await until(() => visible('.af-board-menu [data-action="button"]', factory()), '原型按钮工具尚未就绪。'))
-    const review = await until(() => boardItem('frame', '差异列表'), '差异列表原型尚未就绪。')
-    const stage = review.closest<HTMLElement>('.af-board-stage')!
+  type BoardPoint = { x: number; y: number }
+  async function dragOnPrototype(stage: HTMLElement, source: HTMLElement, gesture: 'move' | 'draw',
+    canvasPoints: { from(): BoardPoint; to(): BoardPoint }) {
     const fire = (target: HTMLElement, type: string, x: number, y: number, buttons: number) => {
       target.dispatchEvent(new win.PointerEvent(type, {
         bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true,
         clientX: x, clientY: y, button: type === 'pointermove' ? -1 : 0, buttons,
       }))
     }
+    let ownsGesture = false
+    try {
+      await pointer.perform({ target: stage, fromTarget: source, action: 'drag', hover: 'none', canvasPoints,
+        onFrame({ x, y, phase }) {
+          if (phase === 'pressed') {
+            if (stage.dataset.gesture) throw Error('请结束画板上的当前操作，再继续播放。')
+            fire(source, 'pointerdown', x, y, 1)
+            ownsGesture = true
+            if (stage.dataset.gesture !== gesture) throw Error('原型画板尚未就绪，请继续播放重试。')
+          }
+          if (phase === 'dragging') fire(stage, 'pointermove', x, y, 1)
+          if (phase === 'released') { fire(stage, 'pointerup', x, y, 0); ownsGesture = false }
+        },
+      })
+    } finally {
+      if (ownsGesture && stage.dataset.gesture) fire(stage, 'pointercancel', 0, 0, 0)
+    }
+  }
+  let filterButtonId: string | undefined
+  async function adjustPrototype() {
+    if (!boardItem('input', compareReviewControls.search)) {
+      const search = await until(() => boardItem('input', '搜索两篇文档'), '原型搜索框尚未就绪。')
+      await renamePrototypeItem(search, compareReviewControls.search)
+    }
+    if (boardItem('button', compareReviewControls.filter)) return
+    const review = await until(() => boardItem('frame', '差异列表'), '差异列表原型尚未就绪。')
+    const stage = review.closest<HTMLElement>('.af-board-stage')!
     const point = (x: number, y: number) => {
       const bounds = review.getBoundingClientRect()
       return { x: bounds.left + bounds.width * x, y: bounds.top + bounds.height * y }
     }
-    try {
-      await pointer.perform({ target: stage, fromTarget: stage, action: 'drag', hover: 'none',
-        canvasPoints: { from: () => point(.08, .44), to: () => point(.92, .60) },
-        onFrame({ x, y, phase }) {
-          if (phase === 'pressed') fire(stage, 'pointerdown', x, y, 1)
-          if (phase === 'dragging') fire(stage, 'pointermove', x, y, 1)
-          if (phase === 'released') fire(stage, 'pointerup', x, y, 0)
-        },
-      })
-    } finally {
-      if (stage.dataset.gesture === 'draw') fire(stage, 'pointercancel', 0, 0, 0)
+    const belowButton = () => {
+      const example = boardItem('text', exampleChange)
+      return example && example.getBoundingClientRect().top >= point(0, .62).y ? example : undefined
     }
-    await renamePrototypeItem('button', '按钮', compareReviewControls.filter)
+    if (!belowButton()) {
+      const example = await until(() => boardItem('text', exampleChange), '示例差异文字尚未就绪。')
+      await dragOnPrototype(stage, example, 'move', {
+        from: () => homeGuideTargetPoint(doc, example, true),
+        to: () => ({ x: homeGuideTargetPoint(doc, example, true).x, y: point(0, .75).y }),
+      })
+      await until(belowButton, '示例差异文字尚未移到筛选按钮下方。')
+    }
+    let filter = filterButtonId ? visible<HTMLElement>('[data-item="' + filterButtonId + '"]', stage) : boardItem('button', '按钮')
+    if (!filter) {
+      const components = visible('[data-action="components"]', factory())
+      if (components) await click(components)
+      else {
+        await click(await until(() => visible('[data-action="overflow"]', factory()), '原型画板工具尚未就绪。'))
+        await click(await until(() => visible('.af-board-menu [data-action="components"]', factory()), '原型组件菜单尚未就绪。'))
+      }
+      await click(await until(() => visible('.af-board-menu [data-action="button"]', factory()), '原型按钮工具尚未就绪。'))
+      await dragOnPrototype(stage, stage, 'draw', { from: () => point(.08, .44), to: () => point(.92, .60) })
+      filter = await until(() => boardItem('button', '按钮'), '新插入的按钮尚未就绪。')
+    }
+    filterButtonId = filter.dataset.item
+    await renamePrototypeItem(filter, compareReviewControls.filter)
   }
   async function inspectPreview(checkLabel: string, enabledControl = false) {
     return until(async () => {

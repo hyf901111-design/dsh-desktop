@@ -137,9 +137,25 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     await board.getByText('差异列表', { exact: true }).waitFor()
     await board.getByText('搜索两篇文档', { exact: true }).waitFor()
     expect(await board.getByText(compareReviewControls.filter, { exact: true }).count()).toBe(0)
+    const labelItem = board.locator('[data-item][data-kind=text]').filter({ hasText: '修改 · 保留期限' })
+    const originalSearch = board.locator('[data-item][data-kind=input]').filter({ hasText: '搜索两篇文档' })
+    const labelBefore = (await labelItem.boundingBox())!
+    const searchBefore = (await originalSearch.boundingBox())!
+    expect(labelBefore.y - (searchBefore.y + searchBefore.height)).toBeLessThan(14)
     await wave.waitFor({ state: 'detached' })
     await board.getByText(compareReviewControls.search, { exact: true }).waitFor()
     await board.getByText(compareReviewControls.filter, { exact: true }).waitFor()
+    const labelAfter = (await labelItem.boundingBox())!
+    const filterButton = board.locator('[data-item][data-kind=button]').filter({ hasText: compareReviewControls.filter })
+    const button = (await filterButton.boundingBox())!
+    expect(labelAfter.y - labelBefore.y).toBeGreaterThan(40)
+    expect(button.y + button.height).toBeLessThan(labelAfter.y)
+    const edits = await page.evaluate(() => Reflect.get(window, 'demoBoardEdits'))
+    expect(edits.map((edit: { kind: string; value: string }) => [edit.kind, edit.value])).toEqual([
+      ['move', '修改 · 保留期限'],
+      ...Array.from(compareReviewControls.filter, (_, index) => ['type', compareReviewControls.filter.slice(0, index + 1)]),
+    ])
+    expect(edits.at(-1).time - edits[1].time).toBeGreaterThan(650)
     await page.getByRole('heading', { name: '正在创建应用', exact: true }).waitFor()
     await page.getByText('正在编写应用源码', { exact: true }).waitFor()
     const generation = stage.locator('.af-generation')
@@ -243,6 +259,13 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     ]))
     expect(errors).toEqual([])
     await page.reload()
+    await page.addScriptTag({ content: script.outputFiles[0]!.text })
+    await page.getByRole('button', { name: '创建新应用', exact: true }).waitFor()
+    await page.evaluate(() => document.dispatchEvent(new Event('sherlock:replay-post-update-intro')))
+    await page.getByRole('button', { name: '观看演示', exact: true }).click()
+    await page.getByRole('heading', { name: '创建新应用', exact: true }).waitFor()
+    expect(await page.evaluate(() => Reflect.get(window, 'demoEntryClicks'))).toEqual(['create:released'])
+    await page.reload()
     await page.evaluate(() => {
       document.querySelector<HTMLElement>('.wSkVaW_root')!.dataset.odysseyPage = 'chat'
     })
@@ -256,7 +279,7 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     await browser.close()
     await rm(dir, { recursive: true, force: true })
   }
-}, 145_000)
+}, 150_000)
 
 const PAGE = '<style>body{margin:0}.pI_x6G_centerCol{position:absolute;inset:35px 350px 10px 80px}' +
   '#odyssey-right-workspace-panel{position:absolute;inset:35px 12px 10px auto;width:310px;background:white}' +
@@ -285,6 +308,18 @@ const FIXTURE = `
     description: '此前已发布的演示', icon: documentCompareDemoIcon })
   window.demoEntryClicks = []
   window.demoEntryTimes = []
+  window.demoBoardEdits = []
+  document.addEventListener('pointerdown', event => {
+    const text = event.target.closest('.af-board-stage [data-item][data-kind=text]')
+    if (text?.textContent.trim() === '修改 · 保留期限') {
+      window.demoBoardEdits.push({ kind: 'move', value: text.textContent.trim(), time: performance.now() })
+    }
+  }, true)
+  document.addEventListener('input', event => {
+    if (event.target.matches('.af-board-editor[data-kind=button]')) {
+      window.demoBoardEdits.push({ kind: 'type', value: event.target.value, time: performance.now() })
+    }
+  })
   document.addEventListener('click', event => {
     const entry = event.target.closest('[data-explore-close]') ? 'close' :
       event.target.closest('[data-home-app="app-factory"]') ? 'create' :
