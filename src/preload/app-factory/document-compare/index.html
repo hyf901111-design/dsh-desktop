@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- odyssey-document-compare-drop-v1 -->
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
@@ -49,27 +50,29 @@
             <button id="inspector-toggle" class="icon-button inspector-toggle" type="button" aria-label="审阅面板" title="审阅面板" aria-controls="inspector" aria-expanded="true"><span data-icon="panel"></span></button>
           </div>
         </div>
-        <div class="file-pair" role="group" aria-label="比较文档">
-          <div class="file-slot" data-side="left">
-            <div class="file-caption"><span>旧稿</span><span class="source-badge" hidden>示例</span><span class="file-details" hidden></span></div>
-            <div class="file-actions">
-              <button type="button" class="file-name"><span data-icon="file" class="file-type"></span><span class="filename"></span><span data-icon="folder" class="file-indicator"></span></button>
-              <button type="button" class="plain-button paste-button">粘贴</button>
+        <div id="comparison-drop-area" class="comparison-drop-area">
+          <div class="file-pair" role="group" aria-label="比较文档">
+            <div class="file-slot" data-side="left">
+              <div class="file-caption"><span>旧稿</span><span class="source-badge" hidden>示例</span><span class="file-details" hidden></span></div>
+              <div class="file-actions">
+                <button type="button" class="file-name"><span data-icon="file" class="file-type"></span><span class="filename"></span><span class="file-import-label"><span data-icon="folder"></span>导入</span></button>
+                <button type="button" class="plain-button paste-button">粘贴</button>
+              </div>
+              <input aria-label="选择旧稿" type="file" accept=".docx,.pdf,.txt,.md,.markdown" hidden>
             </div>
-            <input aria-label="选择旧稿" type="file" accept=".docx,.pdf,.txt,.md,.markdown" hidden>
-          </div>
-          <div class="file-slot" data-side="right">
-            <div class="file-caption"><span>新稿</span><span class="source-badge" hidden>示例</span><span class="file-details" hidden></span></div>
-            <div class="file-actions">
-              <button type="button" class="file-name"><span data-icon="file" class="file-type"></span><span class="filename"></span><span data-icon="folder" class="file-indicator"></span></button>
-              <button type="button" class="plain-button paste-button">粘贴</button>
+            <div class="file-slot" data-side="right">
+              <div class="file-caption"><span>新稿</span><span class="source-badge" hidden>示例</span><span class="file-details" hidden></span></div>
+              <div class="file-actions">
+                <button type="button" class="file-name"><span data-icon="file" class="file-type"></span><span class="filename"></span><span class="file-import-label"><span data-icon="folder"></span>导入</span></button>
+                <button type="button" class="plain-button paste-button">粘贴</button>
+              </div>
+              <input aria-label="选择新稿" type="file" accept=".docx,.pdf,.txt,.md,.markdown" hidden>
             </div>
-            <input aria-label="选择新稿" type="file" accept=".docx,.pdf,.txt,.md,.markdown" hidden>
           </div>
+          <div id="notice" class="notice" role="status" hidden></div>
+          <div id="pdf-coverage" class="notice pdf-coverage" role="status" hidden></div>
+          <section id="documents" class="documents" aria-label="旧稿和新稿"></section>
         </div>
-        <div id="notice" class="notice" role="status" hidden></div>
-        <div id="pdf-coverage" class="notice pdf-coverage" role="status" hidden></div>
-        <section id="documents" class="documents" aria-label="旧稿和新稿"></section>
       </div>
       <aside id="inspector" class="inspector" aria-label="审阅面板">
         <div class="inspector-header">

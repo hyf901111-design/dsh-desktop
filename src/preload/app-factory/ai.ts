@@ -10,7 +10,3 @@ export function completeFactoryAppAi(project: FactoryAiProject, prompt: string, 
     .catch((error: Error) => { throw Error(error.message.replace(/^Error invoking remote method '[^']+': Error: /u, '')) })
     .finally(() => signal.removeEventListener('abort', cancel))
 }
-
-export function readDocumentCompareTemplate(): Promise<string> {
-  return ipcRenderer.invoke('app-factory:document-compare-template')
-}

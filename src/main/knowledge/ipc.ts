@@ -4,7 +4,7 @@ import { messagingPreviewAttachmentId, type MessagingNativePreview } from '../me
 import { knowledgeReferenceOptions, resolveKnowledgeReference } from './references'
 import { dialog, ipcMain, nativeImage, shell, type BrowserWindow, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { copyFile, readFile, realpath, rename, rm, stat } from 'node:fs/promises'
+import { copyFile, open, readFile, realpath, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path'
 import { atomicWrite } from '../integrations/store'
 import { registerTrustedMainWindowHandler } from '../ipc-trust'
@@ -14,6 +14,7 @@ import type { ImageFactoryCanvases } from '../state/image-factory-canvases'
 import type { KnowledgeStore } from './store'
 import { sharedKnowledgeSessionFile, knowledgeSessionLabels, knowledgeSessionShareKey, type KnowledgeSessionEvidence, type KnowledgeSessionMode } from '../../shared/knowledge-sessions'
 import { maximumCanvasImageBytes, validCanvasSize } from '../../shared/image-factory-canvas'
+import { documentCompareExtension, documentCompareFileLimit, documentCompareFormatMessage } from '../../shared/document-compare-files'
 import { fileEditorMode } from '../../shared/file-editor.mjs'
 import type { Deck } from '../presentation/store'
 import { presentationFileBytes, readDroppedPresentation } from '../presentation/import-file'
@@ -282,6 +283,39 @@ export function installKnowledgeIpc({
           return await copySession(owner.owner, { mode: 'image-factory', title, image, width, height, epoch: owner.generation },
             document.sessionId, check)
         } finally { activeCopies.delete(key) }
+      }
+      case 'document-compare-file': {
+        const fileId = previewId(args.id)
+        const validate = (name: string, size: number) => {
+          if (!documentCompareExtension(name)) throw Error(documentCompareFormatMessage)
+          if (size > documentCompareFileLimit) throw Error('单份文档最大支持 16 MB。')
+        }
+        if (fileId.length === 32) {
+          const signal = AbortSignal.timeout(20_000)
+          const listed = (await sharing.received(false, signal)).find(row => row.id === fileId) ??
+            (await sharing.received(true, signal)).find(row => row.id === fileId)
+          check()
+          if (!listed) throw Error('该文件已取消共享或不可用。')
+          validate(listed.name, listed.size)
+          const result = await sharing.readListed(listed, signal)
+          validate(result.document.name, result.data.length)
+          check()
+          return { name: result.document.name, bytes: result.data }
+        }
+        const file = await store.file(fileId)
+        validate(file.document.name, file.document.size)
+        const handle = await open(file.path, 'r')
+        try {
+          const info = await handle.stat()
+          validate(file.document.name, info.size)
+          const chunks: Buffer[] = []
+          for await (const chunk of handle.createReadStream({ end: documentCompareFileLimit, autoClose: false }))
+            chunks.push(chunk as Buffer)
+          const bytes = Buffer.concat(chunks)
+          validate(file.document.name, bytes.length)
+          check()
+          return { name: file.document.name, bytes }
+        } finally { await handle.close() }
       }
       case 'presentation-drop-file': {
         const fileId = previewId(args.id)

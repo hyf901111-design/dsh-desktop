@@ -94,15 +94,15 @@ button, input, textarea { -webkit-tap-highlight-color: transparent; }
 .brand-icon .icon { width: 18px; height: 18px; }
 .file-type { color: var(--muted); }
 .file-name:hover .file-type { color: var(--text); }
-.file-indicator { color: var(--faint); }
-.file-indicator .icon { width: 13px; height: 13px; }
+.file-import-label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); flex: none; font-size: 11px; }
+.file-import-label .icon { width: 13px; height: 13px; }
+.file-name:hover .file-import-label { color: var(--text); }
 
 .file-pair {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: none;
   background: var(--canvas); border-bottom: 1px solid var(--line);
 }
 .file-slot { min-width: 0; padding: 6px 10px 7px var(--inset); display: grid; align-content: center; gap: 1px; }
-.file-slot[data-dragging=true], .empty-document[data-dragging=true] { box-shadow: inset 0 0 0 2px var(--focus); border-radius: 8px; }
 .file-caption { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; line-height: 16px; }
 .source-badge { color: var(--faint); font-size: 11px; }
 .file-details { font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -154,6 +154,14 @@ button, input, textarea { -webkit-tap-highlight-color: transparent; }
 }
 .workspace.inspector-hidden { grid-template-columns: minmax(0, 1fr); }
 .document-review { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.comparison-drop-area { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.comparison-drop-area[data-drag-side]::after {
+  content: attr(data-drop-label); position: absolute; z-index: 2; inset: 4px calc(50% + 4px) 4px 4px;
+  display: grid; place-items: center; border: 2px dashed var(--focus); border-radius: 8px;
+  background: color-mix(in srgb, var(--selected) 83%, transparent); color: var(--text);
+  font-size: 14px; pointer-events: none;
+}
+.comparison-drop-area[data-drag-side=right]::after { inset-inline: calc(50% + 4px) 4px; }
 .documents { display: flex; min-width: 0; min-height: 0; flex: 1 1 0; }
 .document-scroll, .aligned-documents, .independent-documents { min-width: 0; min-height: 0; height: 100%; width: 100%; }
 .document-scroll { position: relative; overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--hover) transparent; scrollbar-width: thin; }

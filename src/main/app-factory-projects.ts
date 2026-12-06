@@ -269,12 +269,9 @@ export function registerFactoryProjects(ipc:IpcMain,getWindow:()=>TrustedWindow|
       return projectId ? {owner,projectId} : undefined
     },
     pendingReleaseNumber: (owner:string,id:string,versionId:string) => projects().pendingReleaseNumber(owner,id,versionId),
-    aiProjectName: ({ owner, projectId, releaseId }: FactoryAiProject) => {
-      if (owner !== getProfile()) return
-      const result = releaseId
-        ? projects().request('release', owner, projectId, releaseId) as { name?: string } | undefined
-        : projects().request('load', owner, projectId) as ProjectDraft | undefined
-      return result?.name
+    allowsAi: ({ owner, projectId, releaseId }: FactoryAiProject) => {
+      if (owner !== getProfile()) return false
+      return releaseId ? !!projects().request('release', owner, projectId, releaseId) : projects().hasProject(owner, projectId)
     },
     allowsBundle: (request:FactoryBundleRequest) => request.owner === getProfile() && projects().allowsBundle(request)
   }

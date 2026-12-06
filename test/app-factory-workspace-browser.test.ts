@@ -92,7 +92,7 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     await load()
     const plus=page.locator('[data-home-app="app-factory"]')
     const app=page.locator('button[data-home-app^="factory-app-"]')
-    const artifact=`<!doctype html><form id="timerForm"><label>备注<input></label><button id="timer" type="submit">开始</button></form><script>timer.textContent=localStorage.getItem('state') || '开始';timerForm.onsubmit=e=>{e.preventDefault();localStorage.setItem('state','运行中');timer.textContent='运行中'}<\/script><button type="button" id="advice">智能建议</button><output id="reply"></output><script>advice.onclick=async()=>{reply.textContent=(await window.odysseyApp.ai.complete('如何安排下一次专注？')).text}<\/script>`
+    const artifact=`<!doctype html><form id="timerForm"><label>备注<input></label><button id="timer" type="submit">开始</button></form><script>timer.textContent=localStorage.getItem('state') || '开始';timerForm.onsubmit=e=>{e.preventDefault();localStorage.setItem('state','运行中');timer.textContent='运行中'}<\/script><button type="button" id="advice">智能建议</button><output id="reply"></output><output id="background"></output><script>if(window.odysseyApp.ai)window.odysseyApp.ai.complete('页面自动调用').catch(()=>{background.textContent='等待手动操作'});advice.onclick=async()=>{reply.textContent=(await window.odysseyApp.ai.complete('如何安排下一次专注？')).text}<\/script>`
     await plus.click()
     await page.evaluate(() => { document.documentElement.dataset.odysseyLocale = 'en' })
     await page.getByRole('heading',{name:'Create new app'}).waitFor()
@@ -182,6 +182,8 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     expect(store.request('readData','browser-fixture',idBeforeTest!,{scope:'draft'})).toEqual({})
     await page.frameLocator('iframe').getByText('开始').click()
     await page.frameLocator('iframe').getByText('运行中').waitFor()
+    await page.frameLocator('iframe').getByText('等待手动操作').waitFor()
+    expect(invocations).toHaveLength(0)
     await page.frameLocator('iframe').getByRole('button',{name:'智能建议'}).click()
     await page.frameLocator('iframe').getByText('智能建议已生成').waitFor()
     expect(invocations.at(-1)).toMatchObject({owner:'browser-fixture',projectId:idBeforeTest,prompt:'如何安排下一次专注？'})

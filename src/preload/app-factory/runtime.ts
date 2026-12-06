@@ -1,3 +1,6 @@
+import { documentCompareDropMarker } from '../../shared/document-compare-files'
+import { installCompareDropFrame } from './document-compare/frame-drop'
+import { mountCompareKnowledgeDrop, type ReadCompareKnowledgeFile } from './document-compare/host-drop'
 import { validFactoryAiPrompt, type FactoryAiResult } from '../../shared/app-factory-ai'
 import { workspaceColorScheme } from '../workspace-surface-host'
 import { factoryOpeningPreview } from '../workspace-opening-markup'
@@ -50,7 +53,7 @@ export function appFactoryOpening(doc: Document): HTMLElement {
   return status
 }
 
-export function mountAppFactoryPreview(container: HTMLElement, html: string, storage?:AppFactoryStorage, bundleHost?:FactoryBundleHost,readAsset?:ReadAsset,readLibrary?:ReadLibrary,interactive=true,completeAi?:CompleteAi) {
+export function mountAppFactoryPreview(container: HTMLElement, html: string, storage?:AppFactoryStorage, bundleHost?:FactoryBundleHost,readAsset?:ReadAsset,readLibrary?:ReadLibrary,interactive=true, services?: { completeAi?: CompleteAi; readCompareKnowledgeFile?: ReadCompareKnowledgeFile }) {
   const doc = container.ownerDocument, win = doc.defaultView!
   const frame = doc.createElement('iframe')
   const bundle=parseFactoryBundle(html)
@@ -67,6 +70,10 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   let theme = workspaceColorScheme(doc)
   frame.style.colorScheme = theme
   const frameNonce=win.crypto.randomUUID()
+  const { completeAi, readCompareKnowledgeFile } = services ?? {}
+  const compareDrop = interactive && !bundle && !!readCompareKnowledgeFile &&
+    html.startsWith('<!doctype html>\n' + documentCompareDropMarker)
+  const unmountCompareDrop = compareDrop ? mountCompareKnowledgeDrop(frame, frameNonce, readCompareKnowledgeFile) : undefined
   let storageState:Record<string,string>=Object.create(null), storageRevision=0
   if (!bundle) {
     const policy = "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data: blob:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'"
@@ -79,7 +86,8 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
       storageBootstrap,
       '(' + installPreviewControls.toString() + ')(' + JSON.stringify(frameNonce) + ',' + installPreviewMarkInspection.toString() + ',' + createPreviewLibraries.toString() + ',' + Boolean(completeAi && interactive) + ')',
       '(' + installFactoryLegacyColors.toString() + ')()',
-      '(' + installPreviewTheme.toString() + ')(' + JSON.stringify(theme) + ')'
+      '(' + installPreviewTheme.toString() + ')(' + JSON.stringify(theme) + ')',
+      ...(compareDrop ? ['(' + installCompareDropFrame.toString() + ')(' + JSON.stringify(frameNonce) + ')'] : [])
     ].join(';').replace(/<\/script/gi, '<\\/script')
     const bootstrapTheme = /data-bs-theme/i.test(html) ? ' data-bs-theme="' + theme + '"' : ''
     frame.srcdoc = '<!doctype html><html data-odyssey-theme="' + theme + '" data-theme="' + theme + '"' + bootstrapTheme +
@@ -117,6 +125,7 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
       if (!event.isTrusted || !port || nonce !== frameNonce) return
       const reply = async () => {
         if (!completeAi || !interactive) throw Error('请在应用工厂中打开应用后使用 AI。')
+        if (!win.navigator.userActivation.isActive || doc.activeElement !== frame) throw Error('请在应用中操作后再试。')
         if (!validFactoryAiPrompt(prompt)) throw Error('AI 调用需要 1 至 12000 字的文本。')
         if (aiAbort) throw Error('当前 AI 请求尚未完成。')
         const controller = new AbortController()
@@ -264,6 +273,7 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   return {get marks(){return marks??=createPreviewMarkInspector(frame,frameNonce,targetOrigin,loadedPromise)},observe:() => invoke(), control:(action:AppFactoryAction) => invoke(action), dispose(){
     disposed = true
     aiAbort?.abort()
+    unmountCompareDrop?.()
     marks?.dispose()
     themes.disconnect()
     frame.removeEventListener('load', sendTheme)

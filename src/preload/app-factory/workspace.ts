@@ -9,6 +9,7 @@ import { emptyFactoryBoard, describeFactoryBoard, mountFactoryBoard } from './bo
 import { requestsFactoryAppFromPrototype } from './prototype-intent'
 import { readFactoryDocument } from './attachments'
 import { factoryPlusIcon, factoryManagementIcon, factoryCatalogChanged, getFactoryProfile, getFactoryApp, getFactoryAppListing, readFactoryReleaseListing, saveFactoryAppListing, removeFactoryAppListing, publishFactoryRelease, unpublishFactoryApp, normalizeFactoryIcon } from './catalog'
+import { documentCompareDropMarker } from '../../shared/document-compare-files'
 import { isFactoryAppId } from '../../shared/navigation-shortcuts'
 import { factoryProjects as projects, type ProjectDraft, type ProjectVersion } from './projects'
 import { defaultFactoryIcon, showFactoryDraftDetails, showFactoryManagement, showFactoryPublish } from './publish-dialog'
@@ -16,7 +17,8 @@ import { displayFactoryIcon } from './display-icon'
 import { createFactoryInspirationPicker } from './inspiration'
 import { factoryProjectSummary, mountFactoryProjectDirectory, type FactoryDirectoryTarget } from './project-directory'
 import { mountProjectDirectoryTopbar } from '../project-directory-topbar'
-import { completeFactoryAppAi, readDocumentCompareTemplate } from './ai'
+import { completeFactoryAppAi } from './ai'
+import { readCompareKnowledgeFile, readDocumentCompareTemplate } from './document-compare/knowledge'
 import { appFactoryOpening, mountAppFactoryPreview, openAppFactoryVerificationPreview } from './runtime'
 import { factoryMarkButton, mountFactoryPreviewMarks } from './preview-marks'
 import { factoryPreviewKey, type FactoryPreviewMarkSubmission } from '../../shared/app-factory-preview-marks'
@@ -37,6 +39,7 @@ type EditorView = 'home' | 'directory' | 'board' | 'preview' | 'run'
 type EditorPage = {view:EditorView;project?:ProjectDraft}
 const createAppLabel = '创建新应用'
 const manageAppsRoute = 'manage-apps'
+const originalDocumentCompareTemplate = 'c48aacea018ac9f3d22331ab083839495e21e1e7b03c0f62999f740fbac41dd6'
 
 export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, filePath: (file: File) => string) {
   mountWorkspaceWelcomeStyles(doc)
@@ -281,16 +284,30 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     pendingPreview=storageQueue.then(async()=>{
       const initial=await projects.readData(p.owner,p.id,scope)
       if(mark!==epoch || !current(p))return
-      const html=p.html
+      let html = p.html
+      if (scope === 'draft' && !html.includes(documentCompareDropMarker) && html.includes('<title>文档比对 · Odyssey</title>') &&
+          await factoryPreviewKey(html) === originalDocumentCompareTemplate) {
+        const updated = await readDocumentCompareTemplate()
+        if (mark !== epoch || !current(p) || p.html !== html) return
+        p.html = updated
+        try { await persist(p, '更新文档比对模板') }
+        catch (error) {
+          if (p.html === updated) p.html = html
+          throw error
+        }
+        if (mark !== epoch || !current(p)) return
+        html = p.html
+      }
+      if (mark !== epoch || !current(p)) return
       preview=mountAppFactoryPreview(frameHost,html,{initial,apply:change=>{
         const write=storageQueue.then(()=>projects.updateData(p.owner,p.id,scope,change))
         storageQueue=write.catch(e=>{if(current(p))report(e)})
       }}, {owner:p.owner,projectId:p.id,scope,open:openFactoryBundle}, assetReader(p,scope), readFactoryPreviewLibrary, true,
-        (prompt, signal) => {
+        { readCompareKnowledgeFile, completeAi(prompt, signal) {
           const releaseId = scope === 'published' ? (p as Partial<ProjectVersion>).versionId : undefined
           if (!current(p) || (scope === 'published' && !releaseId)) throw Error('当前应用或版本已切换。')
           return completeFactoryAppAi({ owner: p.owner, projectId: p.id, releaseId }, prompt, signal)
-        })
+        } })
       if(stage && markButton) {
         const previewKey=await factoryPreviewKey(html)
         if(mark!==epoch || !current(p))return
