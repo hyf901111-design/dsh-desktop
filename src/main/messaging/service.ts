@@ -692,6 +692,20 @@ export class MessagingService {
     if (contact.id === session.accountId) throw Error('这是你自己的用户 ID。')
     if (expectedContactId && expectedContactId !== contact.id) throw Error('联系人信息已变化，请重新查找。')
     const store = session.store
+    if (organizationId === null) {
+      if (expectedContactId) {
+        if (!added) throw Error('联系人添加暂未确认，请稍后重试。')
+        await session.pending
+        this.current(session)
+        const directory = store.directory()
+        if (directory) {
+          const contacts = (directory.personalContacts ?? []).filter(person => person.id !== contact.id)
+          this.updateDirectory(session, { ...directory, personalContacts: [...contacts, contact] })
+          this.options.changed()
+        }
+      }
+      return { contact, external, added }
+    }
     if (external && expectedContactId) {
       // Let any directory request started before the confirmed addition finish first.
       await session.pending
@@ -753,6 +767,7 @@ export class MessagingService {
           ...directory,
           contacts: directory.contacts.filter(person => person.name.toLowerCase().includes(query)),
           externalContacts: directory.externalContacts?.filter(person => person.name.toLowerCase().includes(query)),
+          personalContacts: directory.personalContacts?.filter(person => person.name.toLowerCase().includes(query)),
           rooms: directory.rooms.filter(room => room.name.toLowerCase().includes(query))
         }
       }

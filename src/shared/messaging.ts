@@ -24,6 +24,7 @@ export type MessagingDirectory = {
   organizations?: MessagingPerson[]
   contacts: MessagingOrganizationContact[]
   externalContacts?: MessagingExternalContact[]
+  personalContacts?: MessagingPerson[]
   rooms: MessagingRoom[]
 }
 

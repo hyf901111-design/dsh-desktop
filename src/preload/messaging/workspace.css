@@ -78,7 +78,12 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-sidebar-actions .im-icon-button { height: 28px; }
 .im-sidebar-actions .im-icon-button[aria-expanded=true] { background: var(--im-hover); color: var(--im-ink); }
 .im-sidebar-add { position: relative; }
-.im-context.im-add-menu { position: absolute; z-index: 10; inset-block-start: calc(100% + 5px); inset-inline-end: 0; width: 148px; }
+.im-context.im-add-menu {
+  position: fixed; inset: auto; margin: 0; width: 148px; overflow: visible;
+  background: var(--odyssey-menu, color-mix(in srgb, var(--im-popup) 74%, transparent));
+  backdrop-filter: var(--odyssey-menu-blur, blur(24px));
+  -webkit-backdrop-filter: var(--odyssey-menu-blur, blur(24px));
+}
 .im-recent,.im-contacts { display: grid; gap: 4px; animation: im-fade-in 130ms ease-out; }
 .im-added-contacts,.im-organization-contacts { display: grid; gap: 4px; min-width: 0; }
 .im-added-contacts + .im-organization-contacts > .im-org-label { padding-block-start: 8px; border-block-start: 1px solid var(--im-line); }

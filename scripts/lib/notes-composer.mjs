@@ -168,7 +168,11 @@ function patchNotesInputRoutingScope(source) {
 
 function patchNotesNativeDrop(source){
   const marker='/* ework:notes-native-drop:v1 */';
-  if(source.includes(marker))return source.replace(
+  const dedicatedMessaging = 'if (document.body?.dataset.workspaceSurface === "messaging") return true;';
+  if(source.includes(marker))return (source.includes(dedicatedMessaging) ? source : source.replace(
+    'const ownsNoteDrop = (event) => {',
+    'const ownsNoteDrop = (event) => {\n                        '+dedicatedMessaging
+  )).replace(
     '&& node.hasAttribute("data-note-file-drop-owner"));',
     '&& (node.hasAttribute("data-note-file-drop-owner") || node.hasAttribute("data-knowledge-file-drop-owner")));'
   ).replace('document.addEventListener("drop", reset, true);','window.addEventListener("drop", reset, true);').replace('document.removeEventListener("drop", reset, true);','window.removeEventListener("drop", reset, true);');
@@ -179,6 +183,7 @@ function patchNotesNativeDrop(source){
   const replace=(from,to)=>{if(part.split(from).length!==2)throw Error('笔记无法定位原生拖拽事件：'+from.slice(0,60));part=part.replace(from,to)};
   replace('const onDragEnter = (event) => {',`${marker}
                     const ownsNoteDrop = (event) => {
+                        ${dedicatedMessaging}
                         const path = typeof event.composedPath === "function" ? event.composedPath() : [event.target];
                         return path.some(node => node && typeof node.hasAttribute === "function" && (node.hasAttribute("data-note-file-drop-owner") || node.hasAttribute("data-knowledge-file-drop-owner")));
                     };

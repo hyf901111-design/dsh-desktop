@@ -1,3 +1,4 @@
+import {createKnowledgeFileDragCard} from './knowledge/pointer-drag'
 import {createHomeGuideHover} from './home-guide-hover'
 export type HomeGuidePointerFrame={x:number;y:number;phase:'moving'|'pressed'|'dragging'|'released'|'idle'}
 type Point={x:number;y:number}
@@ -41,19 +42,12 @@ export function homeGuideTargetPoint(document:Document,target:HTMLElement,center
  }
 
 function createKnowledgeDragPreview(document: Document, source: HTMLElement, runId: string) {
- const preview = document.createElement('div')
- const row = source.cloneNode(true) as HTMLElement
- for (const attribute of ['data-home-guide-cue-target', 'data-home-guide-file-source', 'data-knowledge-file-id', 'draggable'])
-  row.removeAttribute(attribute)
+ const { card: preview, row } = createKnowledgeFileDragCard(document, source)
  row.dataset.homeGuideHover = runId
- preview.className = 'knowledge-panel odyssey-home-guide-drag-file'
+ preview.classList.add('odyssey-home-guide-drag-file')
  preview.dataset.homeGuideDragFile = runId
- preview.setAttribute('aria-hidden', 'true')
- preview.inert = true
  const bounds = source.getBoundingClientRect()
  Object.assign(preview.style, { left: bounds.left + 'px', top: bounds.top + 'px', width: bounds.width + 'px' })
- preview.append(row)
- document.body.append(preview)
  return preview
 }
 

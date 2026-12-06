@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import React, { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { pinyin } from 'pinyin-pro'
 import { isMessagingPublicId, type MessagingContactMatch, type MessagingPerson } from '../../shared/messaging'
 import { Avatar, IconButton, Modal, PersonRow } from './components'
@@ -47,7 +47,30 @@ export function SidebarAddMenu({ disabled, canCreate, create, add }: {
 }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
   const id = useId()
+
+  useLayoutEffect(() => {
+    if (!open || !root.current || !menu.current) return
+    const anchor = root.current
+    const panel = menu.current
+    const doc = anchor.ownerDocument
+    const win = doc.defaultView!
+    const position = () => {
+      const { right, bottom } = anchor.getBoundingClientRect()
+      panel.style.left = `${Math.max(5, right - panel.offsetWidth)}px`
+      panel.style.top = `${bottom + 5}px`
+    }
+    panel.setAttribute('popover', 'manual')
+    panel.showPopover()
+    position()
+    win.addEventListener('resize', position)
+    doc.addEventListener('scroll', position, true)
+    return () => {
+      win.removeEventListener('resize', position)
+      doc.removeEventListener('scroll', position, true)
+    }
+  }, [open])
 
   useEffect(() => {
     const node = root.current
@@ -85,7 +108,7 @@ export function SidebarAddMenu({ disabled, canCreate, create, add }: {
   }}>
     <IconButton icon="plus" label="会话操作" aria-haspopup="menu" aria-expanded={open}
       aria-controls={open ? id : undefined} disabled={disabled} onClick={() => setOpen(value => !value)} />
-    {open && <div className="im-context im-add-menu" id={id} role="menu" aria-label="会话操作">
+    {open && <div className="im-context im-add-menu" ref={menu} id={id} role="menu" aria-label="会话操作">
       <button type="button" role="menuitem" disabled={!canCreate} onClick={() => choose(create)}><MessagingIcon name="people" />创建群组</button>
       <button type="button" role="menuitem" onClick={() => choose(add)}><MessagingIcon name="personAdd" />添加联系人</button>
     </div>}
@@ -131,7 +154,7 @@ export function AddContactDialog({ request, errorText, added, dismiss }: {
           aria-describedby={helpId} placeholder="输入 10 位用户 ID" value={value} readOnly={!!pending}
           onChange={event => { setValue(event.target.value); setMatch(undefined); setError('') }} />
       </label>
-      <p id={helpId} className="im-dialog-text">支持添加其他组织的用户，可从对方的「探索」菜单复制用户 ID。</p>
+      <p id={helpId} className="im-dialog-text">可从对方的「探索」菜单复制用户 ID。</p>
       {error && <p className="im-contact-error" role="alert">{error}</p>}
       {match && <div className="im-contact-match" role="status">
         <Avatar name={match.contact.name} />

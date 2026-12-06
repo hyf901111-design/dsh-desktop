@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { authenticate, authError, hash } from '../accounts/auth.js'
 import { readForwardedRecord } from '../../src/shared/messaging-forwarded.ts'
 import {
-  accessibleAttachment, acknowledge, addContact, createRoom, findContact, finishAttachment, getMembership,
+  accessibleAttachment, acknowledge, addContact, addPersonalContact, createRoom, findContact, findPersonalContact, finishAttachment, getMembership,
   manageRoom, messagingDisplayName, readDirectory, readInbox, readRecalls, recallMessage, removeExpired, reserveAttachment, sendMessage
 } from './repository.js'
 
@@ -168,13 +168,15 @@ async function postRoomManagement(request, db, actor) {
   return json({ room })
 }
 
-async function postContact(request, db, actor, adding) {
+async function postContact(request, db, user, actor, adding) {
   const { publicId, contactId } = await readJson(request)
   requireRequest(typeof publicId === 'string' && /^\d{10}$/.test(publicId), 'INVALID_PUBLIC_ID')
   requireRequest(!adding || isAccountId(contactId))
-  const match = adding ? await addContact(db, actor, publicId, contactId) : await findContact(db, actor, publicId)
+  const match = actor
+    ? adding ? await addContact(db, actor, publicId, contactId) : await findContact(db, actor, publicId)
+    : adding ? await addPersonalContact(db, user.id, publicId, contactId) : await findPersonalContact(db, user.id, publicId)
   if (!match) return authError('MESSAGING_CONTACT_UNAVAILABLE', 404)
-  if (match.id === actor.user_id) return authError('MESSAGING_CONTACT_SELF', 409)
+  if (match.id === user.id) return authError('MESSAGING_CONTACT_SELF', 409)
   return json({
     contact: { id: match.id, name: match.name }, organizationId: match.organizationId,
     external: Boolean(match.external), added: Boolean(match.added)
@@ -236,18 +238,15 @@ export async function handleMessaging(request, env) {
     if (!user) return authError('LOGIN_REQUIRED')
     if (path === '/directory') return json(await readDirectory(db, user))
     const actor = await getMembership(db, user.id)
-    if (!actor) return authError('MESSAGING_ORGANIZATION_REQUIRED', 403)
-
     const contactRequest = path === '/contacts/lookup' || path === '/contacts/add'
+    if (!actor && !contactRequest) return authError('MESSAGING_ORGANIZATION_REQUIRED', 403)
     if (contactRequest && !env.MESSAGING_WRITE_LIMITER) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
     if ((method === 'POST' && path !== '/ack' || method === 'PUT') && env.MESSAGING_WRITE_LIMITER) {
       const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: contactRequest ? `contacts:${user.id}` : user.id })
       if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
     }
+    if (contactRequest) return await postContact(request, db, user, actor, path === '/contacts/add')
     switch (path) {
-      case '/contacts/lookup':
-      case '/contacts/add':
-        return await postContact(request, db, actor, path === '/contacts/add')
       case '/rooms':
         return await postRoom(request, db, user, actor)
       case '/rooms/manage':

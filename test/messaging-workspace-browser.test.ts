@@ -118,6 +118,53 @@ it('jumps to a quoted message, loads earlier pages when needed and handles a mis
   }
 }, 20000)
 
+it('lets an account without an organization add a personal contact from the frosted plus menu', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
+    import {mountMessagingWorkspace} from './src/preload/messaging/workspace'
+    import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host'
+    const contact = {id:'li',name:'李安'}
+    let added = false
+    const snapshot = () => ({accountId:'self', status:'organization-required', addedContactIds:[], unread:0, conversations:[],
+      directory:{self:{id:'self',name:'我'}, organization:null, contacts:[], rooms:[], personalContacts:added?[contact]:[]}})
+    const app = mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
+      filePath:()=>'', copyText:async()=>{}, request:async command=>{
+        if (['snapshot','refresh'].includes(command.action)) return snapshot()
+        if (command.action==='set-visible-thread') return {ok:true}
+        if (command.action==='add-contact' && command.publicId==='0000000002' && command.contactId==='li') added=true
+        if (['lookup-contact','add-contact'].includes(command.action)) return {contact, external:false, added}
+        throw Error('Unexpected IPC '+command.action)
+      }
+    })
+    app.open()
+  ` }, bundle:true, format:'iife', write:false, loader:{'.css':'text','.svg':'dataurl'} })
+  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  try {
+    const page = await browser.newPage({ viewport: { width: 1020, height: 600 } })
+    await page.setContent('<style>body{margin:0;display:flex;height:100vh}aside{width:220px}.pI_x6G_centerCol{flex:1;position:relative}</style>' +
+      '<aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div data-srb-navigation-scroll></div></aside>' +
+      '<main class="pI_x6G_centerCol" data-pane="conversation"></main>')
+    await page.addScriptTag({content:bundle.outputFiles[0]!.text})
+    await page.getByText('可通过左侧加号添加联系人。加入组织后可发起会话。').waitFor()
+    await page.getByRole('button',{name:'会话操作'}).click()
+    const menu = page.getByRole('menu',{name:'会话操作'})
+    await menu.waitFor()
+    expect(await menu.evaluate((node: HTMLElement) => ({ topLayer: node.matches(':popover-open'),
+      backdrop: getComputedStyle(node).backdropFilter }))).toEqual({ topLayer:true, backdrop:'blur(24px)' })
+    expect(await menu.getByRole('menuitem',{name:'创建群组'}).isDisabled()).toBe(true)
+    await menu.getByRole('menuitem',{name:'添加联系人'}).click()
+    const dialog = page.getByRole('dialog',{name:'添加联系人'})
+    const id = dialog.getByRole('textbox',{name:'用户 ID'})
+    await id.fill('0000000002')
+    await dialog.getByRole('button',{name:'查找',exact:true}).click()
+    await dialog.getByText('李安',{exact:true}).waitFor()
+    await dialog.getByRole('button',{name:'添加',exact:true}).click()
+    await page.getByRole('region',{name:'已添加联系人'}).getByRole('button',{name:'李安'}).waitFor()
+  } finally {
+    await browser.close()
+  }
+}, 15000)
+
 it('uses the native sidebar and routes files and fixed AI chat to the shared right screen', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const evidence = process.env.SHERLOCK_TEST_EVIDENCE_DIR

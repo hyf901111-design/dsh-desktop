@@ -84,6 +84,20 @@ it.each(['data-note-file-drop-owner','data-knowledge-file-drop-owner'])('clears 
   f.cleanup()
 })
 
+it('leaves Finder drops to the conversation while YiGoutong is the active workspace',()=>{
+  const f=fixture()
+  f.document.body.dataset.workspaceSurface='messaging'
+  f.dispatch(f.outside,'dragenter')
+  f.dispatch(f.outside,'dragover')
+  f.dispatch(f.note,'drop')
+  expect(f.states).not.toContain(true)
+  expect(f.images).toEqual([])
+  delete f.document.body.dataset.workspaceSurface
+  f.dispatch(f.outside,'dragenter')
+  expect(f.active()).toBe(true)
+  f.cleanup()
+})
+
 it('resets on window drop capture before the notes owner stops document propagation',()=>{
   const f=fixture()
   f.window.addEventListener('drop',event=>{event.preventDefault();event.stopPropagation()},true)
