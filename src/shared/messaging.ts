@@ -130,6 +130,7 @@ export type MessagingRequests = {
   'remove-conversation': [{ accountId: string; conversationId: string }, MessagingSnapshot]
   'choose-files': [MessagingTarget, MessagingDraft]
   'attach-files': [MessagingTarget & { paths: string[] }, MessagingDraft]
+  'attach-knowledge-file': [{ conversationId: string; fileId: string }, MessagingDraft]
   'attach-data': [MessagingTarget & { files: { name: string; bytes: Uint8Array }[] }, MessagingDraft]
   'remove-attachment': [MessagingTarget & { attachmentId: string }, MessagingDraft]
   'replace-draft-attachment': [MessagingTarget & { attachmentId: string; name: string; bytes: Uint8Array }, MessagingDraft]

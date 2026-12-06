@@ -10,6 +10,7 @@ import { MessagingCloud } from './cloud'
 import { MessagingService, type MessagingIncomingNotice } from './service'
 import { MessagingNativePreview } from './native-preview'
 import { attachmentName } from './attachments'
+import type { StoredAttachment } from './store'
 
 export function registerMessaging(options: {
   ipcMain: IpcMain
@@ -17,6 +18,7 @@ export function registerMessaging(options: {
   root: string
   getWindow: () => BrowserWindow | undefined
   received(notice: MessagingIncomingNotice): void
+  readKnowledgeAttachment(id: string, signal: AbortSignal): Promise<StoredAttachment>
 }) {
   const { ipcMain, account, root, getWindow } = options
   const changed = () => {
@@ -56,6 +58,7 @@ export function registerMessaging(options: {
     root,
     account,
     received: options.received,
+    readKnowledgeAttachment: options.readKnowledgeAttachment,
     cloud: new MessagingCloud((route, init, signal) => account.messagingRequest(route, init, signal)),
     changed,
     unreadChanged(count) {

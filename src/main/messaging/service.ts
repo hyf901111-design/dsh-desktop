@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
+import { isKnowledgeFileId } from '../../shared/knowledge-drag'
 import {
   canRecallMessagingMessage, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
   MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_TEXT_LIMIT,
@@ -51,6 +52,7 @@ type Options = {
   aiDraftReady?(conversationId: string): void
   foreground(): boolean
   chooseFiles(): Promise<string[]>
+  readKnowledgeAttachment?(id: string, signal: AbortSignal): Promise<StoredAttachment>
   saveFile(name: string, bytes: Uint8Array, ensureCurrent: () => void): Promise<string | null>
   openFile(name: string, bytes: Uint8Array, ensureCurrent: () => void): Promise<void>
   revealFile(file: StoredAttachment, path: string | undefined, ensureCurrent: () => void): Promise<void>
@@ -899,6 +901,16 @@ export class MessagingService {
       }
       case 'attach-files':
         return this.draftAttachments(session, conversationId, request.paths)
+      case 'attach-knowledge-file': {
+        const id = this.requireConversation(session, conversationId)
+        if (!isKnowledgeFileId(request.fileId) || !this.options.readKnowledgeAttachment)
+          throw Error('知识库文件无效或不可用。')
+        if (store.draft(id).attachments.length >= MESSAGING_ATTACHMENT_COUNT)
+          throw Error('每条消息最多添加 4 个附件。')
+        const file = await this.options.readKnowledgeAttachment(request.fileId, session.abort.signal)
+        this.current(session)
+        return this.finishAttachments(session, id, [file])
+      }
       case 'attach-data': {
         const available = MESSAGING_ATTACHMENT_COUNT - store.draft(conversationId).attachments.length
         if (!Array.isArray(request.files) || request.files.length > available ||

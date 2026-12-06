@@ -935,6 +935,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
                 reply={displayedMessages.find(message => message.id === thread.draft.replyTo)}
                 change={updateDraft} send={() => void send()} choose={() => void draftWork(id => bridge.request({ action: 'choose-files', conversationId: id }), '暂时无法选择附件')}
                 attach={files => void addFiles(files)} paste={files => void addFiles(files)}
+                attachKnowledge={fileId => void draftWork(id => bridge.request({ action: 'attach-knowledge-file',
+                  conversationId: id, fileId }), '暂时无法添加知识库附件')}
                 remove={attachmentId => void draftWork(id => bridge.request({ action: 'remove-attachment', conversationId: id, attachmentId }), '移除附件失败')}
                 preview={preview} annotate={image => setDialog({ type: 'annotate', file: image })}
                 copyImage={image => void run(async () => {
