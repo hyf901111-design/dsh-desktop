@@ -117,7 +117,7 @@
         "featureName": "文档比对去除装饰线与第九张演示卡",
         "branch": "codex/feat/document-compare-app-20261206",
         "baseCommit": "623eba1cb8e43b999f5914153efd860d5db3d23e",
-        "tipCommit": "f84b0839b7c23e401145f82087cf4dbfd2e92c97",
+        "tipCommit": "aa49d84b2d3fe140b0a6ced95ffa45320f055d7a",
         "commits": [
           {
             "commit": "682754577f77a3acbf6341f9fd663a3591c3b6fb",
@@ -132,6 +132,13 @@
               "682754577f77a3acbf6341f9fd663a3591c3b6fb"
             ],
             "subject": "新增文档比对应用工厂演示用例与 AI 图标发布流程"
+          },
+          {
+            "commit": "aa49d84b2d3fe140b0a6ced95ffa45320f055d7a",
+            "parents": [
+              "f84b0839b7c23e401145f82087cf4dbfd2e92c97"
+            ],
+            "subject": "补全文档比对演示浏览器测试的路由类型"
           }
         ],
         "files": [
@@ -193,8 +200,8 @@
             ],
             "outcome": "passed",
             "summary": "主进程与 preload 类型检查",
-            "verifiedCommit": "f84b0839b7c23e401145f82087cf4dbfd2e92c97",
-            "completedAt": "2026-12-06T06:59:04.028Z",
+            "verifiedCommit": "aa49d84b2d3fe140b0a6ced95ffa45320f055d7a",
+            "completedAt": "2026-12-06T06:59:49.959Z",
             "timeoutMs": 180000
           },
           {
@@ -209,8 +216,8 @@
             ],
             "outcome": "passed",
             "summary": "演示发布、App Factory 与文档比对聚焦验证",
-            "verifiedCommit": "f84b0839b7c23e401145f82087cf4dbfd2e92c97",
-            "completedAt": "2026-12-06T06:59:04.028Z",
+            "verifiedCommit": "aa49d84b2d3fe140b0a6ced95ffa45320f055d7a",
+            "completedAt": "2026-12-06T06:59:49.959Z",
             "timeoutMs": 180000
           },
           {
@@ -223,8 +230,8 @@
             ],
             "outcome": "passed",
             "summary": "九张用例卡的翻页、轮播与循环",
-            "verifiedCommit": "f84b0839b7c23e401145f82087cf4dbfd2e92c97",
-            "completedAt": "2026-12-06T06:59:04.028Z",
+            "verifiedCommit": "aa49d84b2d3fe140b0a6ced95ffa45320f055d7a",
+            "completedAt": "2026-12-06T06:59:49.959Z",
             "timeoutMs": 180000
           }
         ],
@@ -237,7 +244,7 @@
           "第九张演示卡按顺序运行提示词、原型、修改、生成、AI 图标与本地发布，打开成品时显示导入界面"
         ],
         "risks": [],
-        "generatedAt": "2026-12-06T06:59:04.028Z"
+        "generatedAt": "2026-12-06T06:59:49.959Z"
       }
     },
     {
