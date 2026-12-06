@@ -257,16 +257,11 @@ ins.inline-change { color: var(--ins-ink); background: var(--ins-bg); text-decor
 .difference-list { display: flex; flex-direction: column; gap: 3px; }
 .difference-item {
   min-height: 54px; width: 100%; display: grid; grid-template-columns: max-content minmax(0, 1fr) auto; align-items: start;
-  position: relative; flex: none; gap: 8px; padding: 8px 7px; padding-inline-start: 12px;
+  flex: none; gap: 8px; padding: 8px 7px;
   border-radius: 6px; text-align: left;
 }
 .difference-item:hover { background: var(--hover); }
 .difference-item[aria-current=true] { background: var(--selected); }
-.difference-item[aria-current=true]::before {
-  content: ""; position: absolute; inset-block-start: 50%; inset-inline-start: 4px;
-  width: 2px; height: 18px; translate: 0 -50%; border-radius: 2px; background: var(--focus);
-  pointer-events: none;
-}
 .kind-badge {
   padding: 1px 6px; border-radius: 4px; font-size: 11px; line-height: 18px;
   background: var(--modified-bg); color: var(--modified-ink); white-space: nowrap; margin-top: 1px;
