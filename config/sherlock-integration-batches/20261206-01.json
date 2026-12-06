@@ -310,28 +310,20 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通逐条转发",
+        "featureName": "易沟通最近会话悬停面板",
         "branch": "codex/feat/messaging-sidebar-polish-20261206",
-        "baseCommit": "131130dcef5471fb4a109798f5bab66e9b763e46",
-        "tipCommit": "9dc3d21ee392e31b578c21bc93705dd5ec94d17f",
+        "baseCommit": "9dc3d21ee392e31b578c21bc93705dd5ec94d17f",
+        "tipCommit": "636809f817935d6ca27efb843469d9e0e51d4764",
         "commits": [
           {
-            "commit": "9dc3d21ee392e31b578c21bc93705dd5ec94d17f",
+            "commit": "636809f817935d6ca27efb843469d9e0e51d4764",
             "parents": [
-              "131130dcef5471fb4a109798f5bab66e9b763e46"
+              "9dc3d21ee392e31b578c21bc93705dd5ec94d17f"
             ],
-            "subject": "补充易沟通逐条转发并保持发送顺序"
+            "subject": "统一易沟通悬停面板与最近会话的显示"
           }
         ],
         "files": [
-          {
-            "status": "M",
-            "path": "src/main/messaging/service.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/store.ts"
-          },
           {
             "status": "M",
             "path": "src/preload/messaging/workspace.css"
@@ -342,11 +334,7 @@
           },
           {
             "status": "M",
-            "path": "src/shared/messaging.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/messaging-desktop.test.ts"
+            "path": "src/preload/sidebar-session-switcher.ts"
           },
           {
             "status": "M",
@@ -361,9 +349,9 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "TypeScript 检查通过",
-            "verifiedCommit": "9dc3d21ee392e31b578c21bc93705dd5ec94d17f",
-            "completedAt": "2026-12-06T04:17:27.812Z",
+            "summary": "类型检查通过",
+            "verifiedCommit": "636809f817935d6ca27efb843469d9e0e51d4764",
+            "completedAt": "2026-12-06T04:41:33.762Z",
             "timeoutMs": 180000
           },
           {
@@ -371,118 +359,27 @@
               "npm",
               "test",
               "--",
+              "--maxWorkers=1",
               "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/messaging-forwarded-card-browser.test.ts",
-              "test/messaging-contact-organizations-browser.test.ts"
+              "test/sidebar-session-switcher-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "35 项多选、双模式转发、重试、卡片和分组聚焦检查通过",
-            "verifiedCommit": "9dc3d21ee392e31b578c21bc93705dd5ec94d17f",
-            "completedAt": "2026-12-06T04:17:27.812Z",
-            "timeoutMs": 120000
+            "summary": "十项会话面板和主页切换器检查通过",
+            "verifiedCommit": "636809f817935d6ca27efb843469d9e0e51d4764",
+            "completedAt": "2026-12-06T04:41:33.762Z",
+            "timeoutMs": 180000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "通过真实客户端组件验证在转发弹窗用键盘选择逐条转发，并在收件对话看到两条独立消息。"
+          "summary": "渲染测试验证悬停和键盘均可打开，头像、标题、摘要、时间和未读与最近会话一致。"
         },
         "acceptanceCriteria": [
-          "转发弹窗可选择合并或逐条转发",
-          "逐条转发独立入队并保持顺序，临时失败时后续消息等待重试"
+          "收起左侧栏后悬停易沟通图标，可显示真实会话头像、名称、最近消息和时间",
+          "点击仍进入对应会话"
         ],
         "risks": [],
-        "generatedAt": "2026-12-06T04:17:27.812Z"
-      },
-      "merged": {
-        "mergeCommit": "ffd0151c96dd2d8d5532025b253dc22e9ecb6ab1",
-        "verificationCommit": "ffd0151c96dd2d8d5532025b253dc22e9ecb6ab1",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "ffd0151c96dd2d8d5532025b253dc22e9ecb6ab1",
-            "completedAt": "2026-12-06T04:17:44.236Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "test/explore-account-theme-browser.test.ts",
-              "test/explore-menu-browser.test.ts",
-              "-t",
-              "opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/explore-account-theme-browser.test.ts test/explore-menu-browser.test.ts -t opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login",
-            "verifiedCommit": "ffd0151c96dd2d8d5532025b253dc22e9ecb6ab1",
-            "completedAt": "2026-12-06T04:17:44.236Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/app-factory-ai.test.ts",
-              "test/document-compare.test.ts",
-              "test/app-factory-bundles.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/app-factory-ai.test.ts test/document-compare.test.ts test/app-factory-bundles.test.ts",
-            "verifiedCommit": "ffd0151c96dd2d8d5532025b253dc22e9ecb6ab1",
-            "completedAt": "2026-12-06T04:17:44.236Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/build-document-compare.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/build-document-compare.mjs",
-            "verifiedCommit": "ffd0151c96dd2d8d5532025b253dc22e9ecb6ab1",
-            "completedAt": "2026-12-06T04:17:44.236Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "test/sidebar-session-switcher-browser.test.ts",
-              "test/messaging-contact-organizations-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/messaging-desktop-notifications.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/sidebar-session-switcher-browser.test.ts test/messaging-contact-organizations-browser.test.ts test/messaging-desktop.test.ts test/messaging-desktop-notifications.test.ts",
-            "verifiedCommit": "ffd0151c96dd2d8d5532025b253dc22e9ecb6ab1",
-            "completedAt": "2026-12-06T04:17:44.236Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "ffd0151c96dd2d8d5532025b253dc22e9ecb6ab1",
-            "completedAt": "2026-12-06T04:17:44.236Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-06T04:17:44.236Z"
+        "generatedAt": "2026-12-06T04:41:33.762Z"
       }
     }
   ],
