@@ -114,55 +114,23 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "完善创建应用演示的恢复、入口和文档比对操作",
+        "featureName": "优化原型手动演示并恢复关于页的新功能介绍入口",
         "branch": "codex/feat/document-compare-app-20261206",
-        "baseCommit": "9ff1c236b6d8c47e0e60a197f105ce30123c3613",
-        "tipCommit": "f135fcc43cac63b5352f870d1c65fc6fa3997583",
+        "baseCommit": "f135fcc43cac63b5352f870d1c65fc6fa3997583",
+        "tipCommit": "83037d57d3e8eaa5af3070a618717138fb9f7912",
         "commits": [
           {
-            "commit": "f135fcc43cac63b5352f870d1c65fc6fa3997583",
+            "commit": "83037d57d3e8eaa5af3070a618717138fb9f7912",
             "parents": [
-              "9ff1c236b6d8c47e0e60a197f105ce30123c3613"
+              "f135fcc43cac63b5352f870d1c65fc6fa3997583"
             ],
-            "subject": "完善创建应用演示的恢复和入口，统一文档比对导出及拖放体验"
+            "subject": "演示原型先拖动文字再逐字改名，恢复创建应用介绍入口"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "scripts/build-document-compare.mjs"
-          },
-          {
-            "status": "M",
             "path": "src/preload/app-factory/document-compare-demo.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/document-compare/export-toolbar.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/document-compare/host-drop.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/document-compare/preview-layout.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/generation.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/workspace.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/workspace.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/home-guide-pointer.ts"
           },
           {
             "status": "M",
@@ -170,23 +138,7 @@
           },
           {
             "status": "M",
-            "path": "src/preload/post-update-intro.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/post-update-intro.ts"
-          },
-          {
-            "status": "M",
             "path": "test/app-factory-document-compare-demo-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/document-compare-import-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/post-update-intro-browser.test.ts"
           }
         ],
         "checks": [
@@ -198,8 +150,8 @@
             ],
             "outcome": "passed",
             "summary": "类型检查",
-            "verifiedCommit": "f135fcc43cac63b5352f870d1c65fc6fa3997583",
-            "completedAt": "2026-12-06T12:30:25.561Z",
+            "verifiedCommit": "83037d57d3e8eaa5af3070a618717138fb9f7912",
+            "completedAt": "2026-12-06T12:53:57.424Z",
             "timeoutMs": 160000
           },
           {
@@ -209,29 +161,27 @@
               "--maxWorkers",
               "1",
               "test/app-factory-document-compare-demo-browser.test.ts",
-              "test/document-compare-import-browser.test.ts",
-              "test/post-update-intro.test.ts",
-              "test/post-update-intro-browser.test.ts"
+              "test/post-update-intro-browser.test.ts",
+              "test/update-about-flow.test.js"
             ],
             "outcome": "passed",
-            "summary": "创建应用演示、导出和更新提示的聚焦检查",
-            "verifiedCommit": "f135fcc43cac63b5352f870d1c65fc6fa3997583",
-            "completedAt": "2026-12-06T12:30:25.561Z",
+            "summary": "原型拖动、逐字改名、介绍入口和直达播放",
+            "verifiedCommit": "83037d57d3e8eaa5af3070a618717138fb9f7912",
+            "completedAt": "2026-12-06T12:53:57.424Z",
             "timeoutMs": 220000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "聚焦浏览器验证演示中断后恢复、原生界面的开场路径、拖入反馈、CSV 样式与下载、更新介绍的按钮布局。"
+          "summary": "浏览器完整回放验证文字起始紧邻搜索框、拖动到按钮下方、按钮逐字键入并提交，且介绍弹窗直接走首页创建入口。"
         },
         "acceptanceCriteria": [
-          "暂停与续播控制在工作区顶栏可访问，错误后只重试当前步骤",
-          "探索和更新弹窗通过现有入口启动演示，非首页可用更多菜单",
-          "拖入时仅显示当前目标栏提示，窗口变化不丢失放置区",
-          "通过已发布应用验证导出文字、按钮尺寸、中性色和下载"
+          "虚拟鼠标拖动示例差异文字给按钮腾出位置",
+          "插入后在按钮内逐字键入筛选差异类型",
+          "当前桌面版本可从关于页打开同一介绍并启动演示"
         ],
         "risks": [],
-        "generatedAt": "2026-12-06T12:30:25.561Z"
+        "generatedAt": "2026-12-06T12:53:57.424Z"
       }
     },
     {
