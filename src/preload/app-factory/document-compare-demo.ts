@@ -66,7 +66,6 @@ type DemoDraft = {
   current(): boolean
   apply(turn: string): Promise<void>
   observe(): Promise<AppFactoryObservation | undefined>
-  clickPreview(ref: string): Promise<unknown>
   sampleFiles(): Promise<{ fileId: string; name: string }[]>
   published(): boolean
   close(): void
@@ -121,11 +120,15 @@ export async function playDocumentCompareDemo(doc: Document, options: {
   }
   async function rpc(action: string, fields: Record<string, unknown> = {}) {
     if (action !== 'dispose') check()
+    const timeout = AbortSignal.timeout(action === 'dispose' ? 6000 : 15_000)
     const response = await win.fetch('/sherlock/home-guide/document-compare', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ action, sessionId, runId, ...fields }),
-      signal: action === 'dispose' ? AbortSignal.timeout(6000) : AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+      signal: action === 'dispose' ? timeout : AbortSignal.any([signal, timeout]),
       keepalive: action === 'dispose',
+    }).catch(error => {
+      if (timeout.aborted) throw Error(action === 'accepted' ? '右侧对话未收到这条消息，请重试。' : '应用演示连接超时，请重试。')
+      throw error
     })
     const result = await response.json()
     if (!response.ok || !result.ok) throw Error(result.message || '应用演示暂未就绪。')
@@ -139,17 +142,23 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(input, value)
     input.dispatchEvent(new win.InputEvent('input', { bubbles: true, inputType: 'insertText', data: value }))
   }
+  async function type(input: HTMLInputElement | HTMLTextAreaElement, value: string, current = () => input.isConnected) {
+    let before = input.value
+    let written = ''
+    for (const part of value.match(/[^，。；！？]{1,3}[，。；！？]?|[，。；！？]/gu) ?? []) {
+      if (!current() || input.value !== before) throw Error('输入内容已变化，已停止演示。')
+      written += part
+      write(input, written)
+      before = written
+      await wait(/[，。；！？]$/u.test(part) ? 180 : 68)
+    }
+  }
   async function submit(turn: (typeof compareDemoTurns)[number]) {
     const input = await until(composer, '右侧应用对话输入框尚未就绪。')
     if (input.value.trim()) throw Error('右侧对话已有草稿，已停止演示。')
     await click(input, () => input.focus({ preventScroll: true }))
-    let written = ''
-    for (const part of turn.prompt.match(/.{1,5}/gsu) ?? []) {
-      if (composer() !== input || input.value !== written) throw Error('右侧输入已变化，已停止演示。')
-      written += part
-      write(input, written)
-      await wait(26)
-    }
+    await type(input, turn.prompt, () => composer() === input)
+    await wait(350)
     await rpc('arm')
     const send = await until(() => composer()?.closest('.uV2eYG_root')?.querySelector<HTMLButtonElement>(
       'button.uV2eYG_primary:not(:disabled)') ?? undefined, '发送按钮尚未就绪。')
@@ -168,7 +177,9 @@ export async function playDocumentCompareDemo(doc: Document, options: {
       choice.dispatchEvent(new win.MouseEvent('dblclick', { bubbles: true, clientX: point.x, clientY: point.y }))
     })
     const input = await until(() => visible<HTMLTextAreaElement>('.af-board-editor', factory()), '原型文字编辑器尚未就绪。')
-    write(input, '选择旧稿')
+    await wait(350)
+    await type(input, '选择旧稿')
+    await wait(360)
     input.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' }))
     await until(() => choice.textContent?.trim() === '选择旧稿' ? true : undefined, '原型按钮未保存。')
   }
@@ -184,8 +195,11 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     else doc.dispatchEvent(new win.CustomEvent('sherlock:knowledge-library-open-tab'))
     const panel = await until(() => visible('[data-knowledge-panel-host]:not([data-knowledge-panel-file])', right()),
       '右侧知识库尚未打开。')
-    const search = panel.querySelector<HTMLInputElement>('input[type="search"], input[aria-label="搜索知识库文件"]')
-    if (search && search.value.trim() === '') write(search, '文档比对演示')
+    const search = visible<HTMLInputElement>('input[type="search"], input[aria-label="搜索知识库文件"]', panel)
+    if (search && search.value.trim() === '') {
+      await click(search, () => search.focus())
+      await type(search, '文档比对演示')
+    }
     return panel
   }
   async function dropPdf(panel: HTMLElement, fileId: string, side: 'left' | 'right') {
@@ -200,10 +214,19 @@ export async function playDocumentCompareDemo(doc: Document, options: {
       if (!transfer.types.includes(KNOWLEDGE_FILE_DRAG_TYPE)) throw Error('无法从知识库拖动此文件。')
       const zone = await until(() => visible<HTMLElement>('[data-document-compare-drop="' + side + '"]'),
         '文档比对文件放置区尚未就绪。')
+      row.dataset.homeGuideFileSource = runId
       await pointer.perform({ target: zone, fromTarget: row, action: 'drag', hover: 'none',
-        onFrame(frame) { if (frame.phase === 'released') fire(zone, 'drop') },
+        onFrame({ x, y, phase }) {
+          if (phase === 'released') fire(zone, 'drop')
+          if (phase !== 'dragging' || zone.hasAttribute('data-over')) return
+          const { left, right, top, bottom } = zone.getBoundingClientRect()
+          if (x >= left && x <= right && y >= top && y <= bottom) fire(zone, 'dragover')
+        },
       })
-    } finally { fire(row, 'dragend') }
+    } finally {
+      delete row.dataset.homeGuideFileSource
+      fire(row, 'dragend')
+    }
   }
 
   try {
@@ -218,9 +241,9 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     await rpc('prepare', { fresh: true, locale: 'zh' })
     prepared = true
     await submit(compareDemoTurns[0]!)
-    await wait(4700)
+    await wait(5900)
     await adjustPrototype()
-    await wait(3900)
+    await wait(4200)
     await submit(compareDemoTurns[1]!)
     await inspectPreview('导出差异')
     await wait(8500)
@@ -231,19 +254,20 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     const panel = await openKnowledge()
     await dropPdf(panel, files[0]!.fileId, 'left')
     await inspectPreview(files[0]!.name)
+    await wait(1600)
     await dropPdf(panel, files[1]!.fileId, 'right')
-    const result = await inspectPreview(files[1]!.name)
-    const change = result.controls.find(control => control.label.includes('操作日志应保存'))
-    if (change) await draft.clickPreview(change.ref)
+    await inspectPreview(files[1]!.name)
     await wait(12_000)
 
     await click(await until(() => visible<HTMLButtonElement>('.af-publish-action', factory()), '发布按钮尚未就绪。'))
     const publish = await until(() => visible<HTMLDialogElement>('dialog.af-publish[open]', factory()), '发布对话框尚未就绪。')
     const name = publish.querySelector<HTMLInputElement>('input[name=name]')!
-    await click(name, () => { name.focus(); write(name, '文档比对') })
+    await click(name, () => { name.focus(); name.select() })
+    await type(name, '文档比对')
     await click(publish.querySelector<HTMLButtonElement>('[data-source="generate"]')!)
     const iconDescription = publish.querySelector<HTMLInputElement>('input[name=iconPrompt]')!
-    await click(iconDescription, () => { iconDescription.focus(); write(iconDescription, iconPrompt) })
+    await click(iconDescription, () => iconDescription.focus())
+    await type(iconDescription, iconPrompt)
     const generate = publish.querySelector<HTMLButtonElement>('[data-action="generate"]')!
     await click(generate)
     await until(() => generate.textContent === '用 AI 重新绘制' && !generate.disabled ? true : undefined,
