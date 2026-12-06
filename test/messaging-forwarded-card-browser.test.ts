@@ -82,6 +82,12 @@ it('opens forwarded records from a compact message card and previews their origi
 
     const card = row.getByRole('button', { name: /设计评审的聊天记录.*4 条消息.*查看记录/ })
     await card.waitFor()
+    const footerInsets = await card.evaluate((node: HTMLElement) => {
+      const outer = node.getBoundingClientRect()
+      const footer = node.querySelector('.im-forwarded-card-footer')!.getBoundingClientRect()
+      return [footer.left - outer.left, outer.right - footer.right]
+    })
+    expect(footerInsets).toEqual([13, 13])
     expect(await card.textContent()).toContain('评审附件.pdf')
     expect(await card.textContent()).not.toContain('第四条正文')
     const modal = page.getByRole('dialog', { name: '设计评审的聊天记录' })

@@ -259,7 +259,8 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; padding-inline-start: 8px; cursor: pointer;
 }
 .im-select-message { inline-size: 16px; block-size: 16px; margin: 0; accent-color: var(--im-accent); cursor: pointer; }
-.im-selection-content .im-message { margin: 0; animation: none; }
+.im-selection-content .im-message { --im-avatar-inset: 0px; gap: 0; margin: 0; animation: none; }
+.im-selection-content .im-message[data-continued=true]::before { content: none; }
 .im-selection-content .im-hover-actions { display: none; }
 .im-selection-bar {
   flex: 0 0 auto; display: flex; align-items: center; gap: 8px; margin-block: 0 24px;
@@ -286,7 +287,8 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 .im-message[data-mine=true] .im-bubble { background: var(--im-own); }
 .im-workspace .im-forwarded-card {
-  display: grid; align-items: start; gap: 8px; width: 276px; max-width: 100%;
+  display: grid; grid-template-columns: minmax(0,1fr); justify-content: stretch; align-items: start; gap: 8px;
+  width: 276px; max-width: 100%;
   border: 1px solid var(--im-line); border-radius: 12px; padding: 10px 12px 8px;
   background: var(--im-control); text-align: start;
 }
