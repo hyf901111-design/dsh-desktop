@@ -977,11 +977,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
   // Pre-recorded chat demonstrations borrow the visible picker state only.
   // Do not select a model on the Host or change the user's default.
   const guideModelKey = Symbol.for('sherlock:home-guide-model')
-  const captureFactoryGuideModelKey = Symbol.for('sherlock:document-compare-capture-model')
-  const pageWindow = win as Window & {
-    [guideModelKey]?: (id: string) => ComposerModelSnapshot | undefined
-    [captureFactoryGuideModelKey]?: () => (sessionId: string) => () => void
-  }
+  const pageWindow = win as Window & { [guideModelKey]?: (id: string) => ComposerModelSnapshot | undefined }
   let guideModel: { sessionId: string; snapshot: ComposerModelSnapshot } | undefined
   const readGuideModel = (id: string) => guideModel?.sessionId === id ? guideModel.snapshot : undefined
   const copySelectedGuideModel = (snapshot?: ComposerModelSnapshot): ComposerModelSnapshot | undefined => {
@@ -1009,21 +1005,35 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     const detail = (event as CustomEvent).detail
     if (detail?.ending === true && detail.sessionId === guideModel?.sessionId) clearGuideModel()
   }
-  const captureFactoryGuideModel = () => {
-    const snapshot = currentGuideModel() ?? replayModelSnapshot(compareDemoReplayModel)
-    return (sessionId: string) => {
-      const entry = { sessionId, snapshot }
+  // The factory walkthrough runs in the isolated Electron preload world.
+  // DOM events carry its scope into the composer world, where the model store lives.
+  let factoryModel: { runId: string; snapshot: ComposerModelSnapshot; entry?: typeof guideModel } | undefined
+  const factoryGuideModel = (event: Event) => {
+    const detail = (event as CustomEvent).detail
+    if (typeof detail?.runId !== 'string') return
+    if (detail.phase === 'capture') {
+      if (factoryModel?.entry && factoryModel.entry === guideModel) clearGuideModel()
+      factoryModel = { runId: detail.runId, snapshot: currentGuideModel() ?? replayModelSnapshot(compareDemoReplayModel) }
+      return
+    }
+    if (!factoryModel || factoryModel.runId !== detail.runId) return
+    if (detail.phase === 'attach' && typeof detail.sessionId === 'string') {
+      const entry = { sessionId: detail.sessionId, snapshot: factoryModel.snapshot }
+      factoryModel.entry = entry
       setGuideModel(entry)
-      return () => { if (guideModel === entry) clearGuideModel() }
+    } else if (detail.phase === 'release') {
+      if (factoryModel.entry && factoryModel.entry === guideModel) clearGuideModel()
+      factoryModel = undefined
     }
   }
-  pageWindow[captureFactoryGuideModelKey] = captureFactoryGuideModel
+  doc.addEventListener('sherlock:document-compare-model', factoryGuideModel)
   pageWindow[guideModelKey] = readGuideModel
   win.addEventListener('sherlock:home-guide-playback', endGuideModel)
   cleanups.push(() => {
     win.removeEventListener('sherlock:home-guide-playback', endGuideModel)
     if (pageWindow[guideModelKey] === readGuideModel) delete pageWindow[guideModelKey]
-    if (pageWindow[captureFactoryGuideModelKey] === captureFactoryGuideModel) delete pageWindow[captureFactoryGuideModelKey]
+    doc.removeEventListener('sherlock:document-compare-model', factoryGuideModel)
+    factoryModel = undefined
     clearGuideModel()
   })
   const guideWorkspaceFlights = new Map<string, { guards: Set<() => void>; promise?: Promise<void> }>()
