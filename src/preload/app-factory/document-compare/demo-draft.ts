@@ -1,34 +1,29 @@
-import { compareDemoName, compareDraftTitle } from '../../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
+import {
+  compareAnalysisTab, compareDemoName, compareDraftTitle,
+} from '../../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 
-const draftStyles = `<style id="draft-import-layout">
-  #workspace { display: flex; flex-direction: column; }
-  .document-review { flex: 1 1 0; }
-  .file-pair { padding: 12px; gap: 10px; }
-  .file-slot, .file-slot + .file-slot {
-    padding: 10px 12px; min-height: 86px; gap: 5px;
-    background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+const demoStyles = `<style id="demo-review-layout">
+  .inspector-tabs:has(> #diff-tab:only-of-type) { grid-template-columns: 1fr; }
+  .inspector-tabs:has(> #diff-tab:only-of-type) > .odyssey-segmented-thumb { transform: none; }
+
+  @media (min-width: 520px) and (max-width: 740px) {
+    .workspace { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+    .workspace.inspector-hidden { grid-template-columns: minmax(0, 1fr); }
+    .inspector { border-left: 1px solid var(--line); border-top: 0; }
+    .filter-button { gap: 3px; padding-inline: 2px; font-size: 11px; }
   }
-  .file-caption { font-size: 12px; font-weight: 600; }
-  .file-name {
-    min-height: 34px; margin-left: 0; padding: 0 8px;
-    background: var(--control); border-radius: 6px;
-  }
-  #inspector {
-    flex: 0 1 210px; border-left: 0; border-top: 1px solid var(--line);
-  }
-  .review-actions .inspector-toggle { width: auto; padding-inline: 6px; }
 </style>`
 
-const workspace = '<div id="workspace" class="workspace">'
-const closedWorkspace = '<div id="workspace" class="workspace inspector-hidden">'
-const inspector = '<aside id="inspector" class="inspector" aria-label="审阅面板">'
-const closedInspector = '<aside id="inspector" class="inspector" aria-label="差异列表" hidden>'
-const reviewToggle = 'aria-controls="inspector" aria-expanded="true"><span data-icon="panel"></span>'
-const closedToggle = 'aria-controls="inspector" aria-expanded="false"><span data-icon="panel"></span>差异列表'
 const appName = `class="compare-app" aria-label="${compareDemoName}"`
 const draftName = `class="compare-app" aria-label="${compareDraftTitle}"`
-const exportCsv = 'aria-label="导出差异 CSV" title="导出差异 CSV" disabled><span data-icon="export"></span><span class="export-label">导出差异 CSV'
-const exportDraft = exportCsv.replaceAll('导出差异 CSV', '导出差异')
+const differenceTab = '            <button id="diff-tab" type="button" role="tab" aria-controls="diff-panel" aria-selected="true">差异列表</button>'
+const templateAnalysisTab = '            <button id="ai-tab" type="button" role="tab" aria-controls="ai-panel" aria-selected="false" tabindex="-1">AI 解读</button>'
+const analysisTab = templateAnalysisTab.replace('AI 解读', compareAnalysisTab)
+const analysisPanel = `        <section id="ai-panel" role="tabpanel" aria-labelledby="ai-tab" hidden>
+          <div id="ai-content" class="ai-content"></div>
+        </section>`
+const analysisShortcut = '          <div class="inspector-footer"><button class="review-primary" id="analyse" type="button" disabled><span data-icon="sparkle"></span>AI 解读差异</button></div>'
+const inspectorEnd = '      </aside>'
 
 function replaceMarkup(html: string, before: string, after: string) {
   if (!html.includes(before)) throw Error('文档比对演示的应用布局已变化。')
@@ -36,34 +31,27 @@ function replaceMarkup(html: string, before: string, after: string) {
 }
 
 export function buildDocumentCompareDraft(template: string) {
-  return [
-    ['</head>', draftStyles + '\n</head>'],
-    [appName, draftName],
-    [exportCsv, exportDraft],
-    [workspace, closedWorkspace],
-    [inspector, closedInspector],
-    ['aria-label="审阅面板" title="审阅面板"', 'aria-label="差异列表" title="差异列表"'],
-    [reviewToggle, closedToggle],
-  ].reduce((html, [before, after]) => replaceMarkup(html, before!, after!), template)
+  let html = replaceMarkup(template, '</head>', demoStyles + '\n</head>')
+  html = replaceMarkup(html, appName, draftName)
+  html = replaceMarkup(html, 'class="inspector" aria-label="审阅面板"', 'class="inspector" aria-label="差异列表"')
+  html = replaceMarkup(html, differenceTab.replace('>差异列表<', '>差异<'), differenceTab)
+  html = replaceMarkup(html, templateAnalysisTab + '\n', '')
+  html = replaceMarkup(html, analysisPanel + '\n', '')
+  return replaceMarkup(html, analysisShortcut + '\n', '')
 }
 
 export const documentCompareRevision = [
-  { edits: [[draftStyles + '\n', ''], [draftName, appName]],
-    source: '- .file-pair { padding: 12px; }\n- .file-slot { min-height: 86px; }' },
-  { edits: [[closedWorkspace, workspace], [closedInspector, '<aside id="inspector" class="inspector" aria-label="变更审阅">']],
-    source: '+ ' + workspace + '\n+ <aside id="inspector" class="inspector" aria-label="变更审阅">' },
-  { edits: [['aria-label="差异列表" title="差异列表"', 'aria-label="审阅面板" title="审阅面板"'],
-      [closedToggle, reviewToggle], ['aria-selected="true">差异</button>', 'aria-selected="true">变更审阅</button>']],
-    source: '+ <button id="diff-tab" role="tab" aria-selected="true">变更审阅</button>' },
-  { edits: [[exportDraft, exportCsv]],
-    source: '+ <button id="export" type="button">导出差异 CSV</button>' },
+  { before: differenceTab, after: differenceTab + '\n' + analysisTab,
+    source: '+ ' + analysisTab.trim() },
+  { before: inspectorEnd, after: analysisPanel + '\n' + inspectorEnd,
+    source: analysisPanel.split('\n').map(line => '+ ' + line.trim()).join('\n') },
 ] as const
 
 export function reviseDocumentCompareDraft(html: string, step: (typeof documentCompareRevision)[number]) {
-  return step.edits.reduce((next, [before, after]) => replaceMarkup(next, before, after), html)
+  return replaceMarkup(html, step.before, step.after)
 }
 
 export function documentCompareDraftSource(html: string) {
   const markup = html.slice(html.indexOf('<main '), html.indexOf('</main>') + '</main>'.length)
-  return (markup + '\n\n' + draftStyles).split('\n')
+  return (markup + '\n\n' + demoStyles).split('\n')
 }
