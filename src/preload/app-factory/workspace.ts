@@ -39,6 +39,7 @@ type EditorPage = {view:EditorView;project?:ProjectDraft}
 const createAppLabel = '创建新应用'
 const manageAppsRoute = 'manage-apps'
 const previousDocumentCompareTemplates = new Set([
+  '87ef3a0698255b9faf9d00eef178178650b453ea72150ba341d53659643d0984',
   '5c414ad8659d51853c37fb76170094637d4ca7bcb4eb81782dbac739e00a689e',
   'c48aacea018ac9f3d22331ab083839495e21e1e7b03c0f62999f740fbac41dd6',
   '3730fabe82d3b2cb8960be60abfc684c936fb350e4df039219e1c5b7dc2cd792',

@@ -274,7 +274,7 @@ function documentCell(row: CompareRow, side: Side) {
   if (row.changeId && block) {
     const marker = button('change-hit', '', () => selectChange(row.changeId!, false))
     marker.setAttribute('aria-label', `第 ${row.changeId} 处差异 · ${titleOf(row)} · ${sideNames[side]}`)
-    text.append(marker)
+    cell.append(marker)
   }
   const fragments = side === 'left' ? row.leftFragments : row.rightFragments
   if (fragments) {
