@@ -261,10 +261,25 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     await page.reload()
     await page.addScriptTag({ content: script.outputFiles[0]!.text })
     await page.getByRole('button', { name: '创建新应用', exact: true }).waitFor()
-    await page.evaluate(() => document.dispatchEvent(new Event('sherlock:replay-post-update-intro')))
+    await page.evaluate(() => {
+      const settings = document.createElement('section')
+      settings.className = 'VOzbGW_overlay'
+      settings.style.cssText = 'position:fixed;inset:0;z-index:1000;background:white;padding:96px 16px'
+      const back = document.createElement('button')
+      back.className = 'sherlock-settings-back'
+      back.textContent = '返回应用'
+      back.onclick = () => window.setTimeout(() => settings.remove(), 500)
+      settings.append(back)
+      document.body.append(settings)
+      document.dispatchEvent(new Event('sherlock:replay-post-update-intro'))
+    })
     await page.getByRole('button', { name: '观看演示', exact: true }).click()
+    await page.getByRole('button', { name: '返回应用', exact: true }).waitFor()
+    expect(await page.evaluate(() => Reflect.get(window, 'demoEntryClicks'))).toEqual([])
     await page.getByRole('heading', { name: '创建新应用', exact: true }).waitFor()
-    expect(await page.evaluate(() => Reflect.get(window, 'demoEntryClicks'))).toEqual(['create:released'])
+    expect(await page.evaluate(() => Reflect.get(window, 'demoEntryClicks'))).toEqual(['settings:released', 'create:released'])
+    const [returnedAt, createAt] = await page.evaluate(() => Reflect.get(window, 'demoEntryTimes'))
+    expect(createAt - returnedAt).toBeGreaterThan(1600)
     await page.reload()
     await page.evaluate(() => {
       document.querySelector<HTMLElement>('.wSkVaW_root')!.dataset.odysseyPage = 'chat'
@@ -321,7 +336,8 @@ const FIXTURE = `
     }
   })
   document.addEventListener('click', event => {
-    const entry = event.target.closest('[data-explore-close]') ? 'close' :
+    const entry = event.target.closest('.sherlock-settings-back') ? 'settings' :
+      event.target.closest('[data-explore-close]') ? 'close' :
       event.target.closest('[data-home-app="app-factory"]') ? 'create' :
       event.target.closest('button.st-more') ? 'more' :
       event.target.closest('[data-st-create-app]') ? 'menu' : ''

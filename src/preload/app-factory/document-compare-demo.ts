@@ -494,6 +494,13 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     else await options.entry.revealComposer()
     options.entry.handoff?.()
     check()
+    const settings = () => visible<HTMLElement>('.VOzbGW_overlay')
+    if (settings()) {
+      const back = await until(() => visible<HTMLButtonElement>('button.sherlock-settings-back', settings() ?? null),
+        '设置页的返回应用按钮尚未就绪。')
+      await clickEntry(back)
+      await until(() => settings() ? undefined : true, '设置页尚未关闭。')
+    }
     const launcher = () => visible<HTMLButtonElement>('[data-home-app="app-factory"]')
     const menuCreate = () => visible<HTMLButtonElement>('.st-menu[data-sidebar-more] [data-st-create-app]')
     const sidebarMore = visible<HTMLButtonElement>('[data-dsh-sidebar-root] button.st-more')
