@@ -70,6 +70,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const externalContact = {id:'zhou',name:'周宁'}
     const externalContacts = []
     let recordingPreview
+    let refuseMergedForward = true
     window.calls = []
     const snapshot = () => ({ accountId:'self',status:'online',conversations,addedContactIds,recordingPreview,unread:conversations.reduce((n,item)=>n+item.unread,0),refreshedAt:now,
       directory:{self:{id:'self',name:'我'},organization:{id:'org',name:'易沟通验收组织'},contacts:people,externalContacts,rooms} })
@@ -146,6 +147,19 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
           case 'forward': {
             const original=messages.find(message=>message.id===input.messageId)
             const value={...original,id:'forwarded',conversationId:id,senderId:'self',senderName:'我'}
+            messages.push(value);return value
+          }
+          case 'forward-many': {
+            if (refuseMergedForward) {
+              refuseMergedForward = false
+              throw Error('暂时无法合并转发，请重试。')
+            }
+            const originals=messages.filter(message=>input.messageIds.includes(message.id))
+            const value={id:'merged-forwarded',conversationId:id,senderId:'self',senderName:'我',
+              text:'聊天记录 · 2 条消息',mentions:[],createdAt:now+10,status:'sent',
+              attachments:originals.flatMap(message=>message.attachments),
+              forwarded:{title:'产品体验小组',messages:originals.map(message=>({senderName:message.senderName,
+                text:message.text,createdAt:message.createdAt,attachmentIds:message.attachments.map(file=>file.id)}))}}
             messages.push(value);return value
           }
           case 'remove-messages': {
@@ -583,7 +597,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await moreActions.press('Enter')
     const actionMenu = page.getByRole('menu', { name: '消息操作', exact: true })
     await actionMenu.getByRole('menuitem', { name: '撤回', exact: true }).waitFor()
-    expect(await actionMenu.getByRole('menuitem').allTextContents()).toEqual(['打开文件所在文件夹', '撤回', '删除'])
+    expect(await actionMenu.getByRole('menuitem').allTextContents()).toEqual(['多选', '打开文件所在文件夹', '撤回', '删除'])
     expect(await actionMenu.getByRole('menuitem', { name: '撤回', exact: true }).isEnabled()).toBe(true)
     if (evidence) await actionMenu.screenshot({ path: join(evidence, 'message-more.png') })
     await page.keyboard.press('Escape')
@@ -595,9 +609,9 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       .toBe('11111111-2222-4333-8444-666666666666')
     const incomingMore = page.locator('[data-message-id=long]').getByRole('button', { name: '更多消息操作' })
     await incomingMore.press('Enter')
-    expect(await actionMenu.getByRole('menuitem').allTextContents()).toEqual(['撤回', '删除'])
+    expect(await actionMenu.getByRole('menuitem').allTextContents()).toEqual(['多选', '撤回', '删除'])
     expect(await actionMenu.getByRole('menuitem', { name: '撤回', exact: true }).isDisabled()).toBe(true)
-    expect(await actionMenu.getByRole('menuitem', { name: '删除', exact: true }).evaluate((node: HTMLElement) => node === document.activeElement)).toBe(true)
+    expect(await actionMenu.getByRole('menuitem', { name: '多选', exact: true }).evaluate((node: HTMLElement) => node === document.activeElement)).toBe(true)
     await page.keyboard.press('Escape')
     await bubble.click({ button: 'right' })
     expect(await actionMenu.getByRole('menuitem', { name: '回复', exact: true }).locator('path').getAttribute('d')).toBe(replyIcon)
@@ -896,13 +910,34 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await groupRow.click()
     const first = page.locator('[data-message-id=older]')
     const second = page.locator('[data-message-id=long]')
-    await first.locator('.im-bubble').click({ button: 'right' })
+    await first.getByRole('button', { name: '更多消息操作' }).press('Enter')
     await actionMenu.getByRole('menuitem', { name: '多选', exact: true }).click()
     const selectionBar = page.getByRole('group', { name: '批量消息操作' })
     await selectionBar.getByText('已选 1 条消息', { exact: true }).waitFor()
     expect(await input.count()).toBe(0)
+    const mergeForward = selectionBar.getByRole('button', { name: '合并转发', exact: true })
+    expect(await mergeForward.isDisabled()).toBe(true)
     await page.getByRole('checkbox', { name: /较长的消息/ }).check()
     await selectionBar.getByText('已选 2 条消息', { exact: true }).waitFor()
+    await mergeForward.click()
+    const bundledDialog = page.getByRole('dialog', { name: '合并转发', exact: true })
+    await bundledDialog.getByText('2 条聊天记录', { exact: true }).waitFor()
+    await bundledDialog.getByRole('button', { name: '林知夏', exact: true }).click()
+    const sendBundle = bundledDialog.getByRole('button', { name: '发送', exact: true })
+    await sendBundle.click()
+    await bundledDialog.getByRole('alert').getByText('暂时无法合并转发，请重试。').waitFor()
+    await sendBundle.click()
+    await bundledDialog.waitFor({ state: 'detached' })
+    await selectionBar.waitFor({ state: 'detached' })
+    expect(await page.evaluate(() => (window as any).calls.filter((call: any) => call.action === 'forward-many').at(-1))).toMatchObject({
+      accountId: 'self', conversationId: 'direct:lin', sourceConversationId: 'group:team', messageIds: ['long', 'older'],
+    })
+    await page.getByRole('button', { name: '林知夏', exact: true }).click()
+    await page.locator('[data-message-id=merged-forwarded]').getByRole('button', { name: /产品体验小组.*2 条消息.*查看记录/ }).waitFor()
+    await groupRow.click()
+    await first.locator('.im-bubble').click({ button: 'right' })
+    await actionMenu.getByRole('menuitem', { name: '多选', exact: true }).click()
+    await page.getByRole('checkbox', { name: /较长的消息/ }).check()
     await selectionBar.getByRole('button', { name: '删除', exact: true }).click()
     const batchConfirm = page.getByRole('dialog', { name: '删除所选消息' })
     await batchConfirm.getByRole('button', { name: '取消', exact: true }).click()

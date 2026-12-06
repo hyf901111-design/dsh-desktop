@@ -46,6 +46,7 @@ const raw = (id, name, bytes, user = 'alice') => request('/attachments/' + id + 
 const put = async (...args) => (await expectJson(await raw(...args))).attachment
 const error = async (response, status, code) => assert.deepEqual(await expectJson(await response, status), { error: { code } })
 const send = (user, body) => post('/messages', user, body)
+const sendMerged = (user, body) => post('/messages/merged', user, body)
 const manage = (user, id, operation, fields = {}) => post('/rooms/manage', user, { id, operation, ...fields })
 const count = async (db, table) => (await db.prepare('SELECT COUNT(*) AS n FROM ' + table).first()).n
 
@@ -347,6 +348,78 @@ try {
   await ack('dave', forward.id)
   await removeExpired(db, bucket, Date.now())
 
+  const mergedFile = await put(randomUUID(), attachment.name, downloaded, 'bob')
+  const mergedForward = {
+    id: randomUUID(), recipientId: 'dave', text: '合并转发 · 2 条消息', mentions: [], attachments: [mergedFile],
+    forwarded: { title: '设计评审的聊天记录', messages: [
+      { senderName: '林知夏', text: '评审资料在附件中。', createdAt: now - 2000, attachmentIds: [mergedFile.id] },
+      { senderName: '陈予安', text: '收到，谢谢。', createdAt: now - 1000, attachmentIds: [] }
+    ] }
+  }
+  await error(sendMerged('carla', { ...mergedForward, id: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  const mergedAttempts = await Promise.all([
+    sendMerged('bob', { ...mergedForward, senderId: 'alice', senderName: '林知夏' }), sendMerged('bob', mergedForward)
+  ])
+  const merged = (await expectJson(mergedAttempts[0])).message
+  assert.deepEqual(await expectJson(mergedAttempts[1]), { message: merged })
+  assert.deepEqual(merged.forwarded, mergedForward.forwarded)
+  assert.equal(merged.text, '合并转发 · 2 条消息')
+  assert.equal(merged.senderId, 'bob')
+  assert.equal(merged.senderName, 'bob')
+  assert.deepEqual(await inbox('dave'), [merged])
+  const mergedDownload = await request('/attachments/' + mergedFile.id, 'dave')
+  assert.equal(mergedDownload.status, 200)
+  assert.deepEqual(Buffer.from(await mergedDownload.arrayBuffer()), bytes)
+  await error(request('/attachments/' + mergedFile.id, 'carla'), 404, 'ATTACHMENT_NOT_FOUND')
+  await error(request('/attachments/' + attachment.id, 'dave'), 404, 'ATTACHMENT_NOT_FOUND')
+  await error(sendMerged('bob', { ...mergedForward, forwarded: { ...mergedForward.forwarded, title: '同一 ID，另一份聊天记录' } }),
+    409, 'MESSAGE_ID_CONFLICT')
+  const { forwarded: forwardedHistory, ...ordinaryFields } = mergedForward
+  await error(send('bob', { ...mergedForward, id: randomUUID() }), 400, 'INVALID_REQUEST')
+  await error(send('bob', ordinaryFields), 409, 'MESSAGE_ID_CONFLICT')
+  await ack('dave', merged.id)
+  assert.deepEqual(await inbox('dave'), [])
+  await error(request('/attachments/' + mergedFile.id, 'dave'), 404, 'ATTACHMENT_NOT_FOUND')
+
+  const [forwardedFirst, forwardedSecond] = forwardedHistory.messages
+  const groupMerged = {
+    ...mergedForward, id: randomUUID(), recipientId: undefined, roomId: room.id, attachments: [],
+    forwarded: { ...forwardedHistory, messages: [{ ...forwardedFirst, attachmentIds: [] }, forwardedSecond] }
+  }
+  await error(sendMerged(undefined, groupMerged), 401, 'LOGIN_REQUIRED')
+  await error(sendMerged('dave', groupMerged), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  await error(sendMerged('dave', { ...mergedForward, id: randomUUID(), recipientId: 'neighbor', attachments: [],
+    forwarded: groupMerged.forwarded }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  const groupMessage = (await expectJson(await sendMerged('carla', groupMerged))).message
+  assert.deepEqual(await expectJson(await sendMerged('carla', groupMerged)), { message: groupMessage })
+  assert.deepEqual(await inbox('alice'), [groupMessage])
+  assert.deepEqual((await inbox('bob')).filter(message => message.id === groupMessage.id), [groupMessage])
+  assert.deepEqual(await inbox('dave'), [])
+  await error(recall('bob', groupMessage.id), 404, 'MESSAGE_RECALL_UNAVAILABLE')
+  await expectJson(await recall('carla', groupMessage.id))
+  assert.deepEqual(await inbox('alice'), [])
+  assert.ok((await listRecalls('alice')).includes(groupMessage.id))
+  assert.ok((await listRecalls('bob')).includes(groupMessage.id))
+  await error(sendMerged('carla', groupMerged), 409, 'MESSAGE_RECALLED')
+
+  const malformedMerged = (messages, fields = {}) => ({ ...mergedForward, id: randomUUID(),
+    forwarded: { ...forwardedHistory, messages }, ...fields })
+  for (const invalid of [
+    malformedMerged(forwardedHistory.messages, { forwarded: undefined }),
+    malformedMerged([forwardedFirst]),
+    malformedMerged(Array(31).fill(forwardedSecond)),
+    malformedMerged([{ ...forwardedFirst, createdAt: -1 }, forwardedSecond]),
+    malformedMerged([{ ...forwardedFirst, attachmentIds: [randomUUID()] }, forwardedSecond]),
+    malformedMerged([forwardedFirst, { ...forwardedSecond, attachmentIds: [mergedFile.id] }]),
+    malformedMerged([{ ...forwardedFirst, attachmentIds: [] }, forwardedSecond]),
+    malformedMerged([forwardedFirst, { ...forwardedSecond, text: ' ' }]),
+    malformedMerged(forwardedHistory.messages, { mentions: ['dave'] }),
+    malformedMerged(forwardedHistory.messages, { replyTo: first.id })
+  ]) await error(sendMerged('dave', { ...invalid, recipientId: 'carla' }), 400, 'INVALID_REQUEST')
+  await error(sendMerged('dave', { ...malformedMerged(Array(3).fill({ ...forwardedSecond, text: '字'.repeat(8000) }),
+    { attachments: [] }), recipientId: 'carla' }), 413, 'REQUEST_TOO_LARGE')
+  await removeExpired(db, bucket, Date.now())
+
   assert.deepEqual(await ack('outsider', group.id), { ok: true })
   assert.deepEqual(await inbox('bob'), [first])
   await ack('bob', group.id)
@@ -550,7 +623,40 @@ try {
   assert.equal(await count(db, 'yigoutong_mail'), 0)
   assert.equal(await count(db, 'yigoutong_rooms'), 0)
 
-  console.log('Messaging Worker passed display names, legacy group ownership, concurrent capacity, membership and attachment revocation, exact-ID contacts, bilateral direct delivery, rate limiting, retries, recall, ACK, and expiry.')
+  const bulk = (await expectJson(await sendMerged('neighbor', {
+    id: randomUUID(), recipientId: 'dave', text: '合并转发 · 3 条消息',
+    forwarded: { title: '长聊天记录', messages: Array.from({ length: 3 }, () => ({
+      senderName: '周宁', text: '字'.repeat(7230), createdAt: now, attachmentIds: []
+    })) }
+  }))).message
+  // Fill a 100-message inbox from an accepted near-limit bundle without exhausting the sender rate limit.
+  const copies = Array.from({ length: 99 }, () => randomUUID())
+  const seed = [bulk.id, JSON.stringify(copies)]
+  await db.batch([
+    db.prepare(`INSERT INTO yigoutong_send_receipts (id,sender_membership_id,attempt_id,fingerprint,created_at,expires_at)
+      SELECT copy.value,receipt.sender_membership_id,copy.value,receipt.fingerprint,receipt.created_at+copy.key+1,receipt.expires_at
+      FROM yigoutong_send_receipts receipt CROSS JOIN json_each(?2) copy WHERE receipt.id=?1`).bind(...seed),
+    db.prepare(`INSERT INTO yigoutong_mail (id,payload,created_at,expires_at)
+      SELECT copy.value,json_set(mail.payload,'$.id',copy.value,'$.createdAt',mail.created_at+copy.key+1),
+        mail.created_at+copy.key+1,mail.expires_at
+      FROM yigoutong_mail mail CROSS JOIN json_each(?2) copy WHERE mail.id=?1`).bind(...seed),
+    db.prepare(`INSERT INTO yigoutong_deliveries (message_id,membership_id,created_at)
+      SELECT copy.value,delivery.membership_id,delivery.created_at+copy.key+1
+      FROM yigoutong_deliveries delivery CROSS JOIN json_each(?2) copy WHERE delivery.message_id=?1`).bind(...seed)
+  ])
+  const largeInbox = await request('/inbox', 'dave')
+  assert.equal(largeInbox.status, 200)
+  const inboxBody = await largeInbox.text()
+  assert.ok(Buffer.byteLength(inboxBody) <= 6 * 1024 * 1024)
+  const firstPage = JSON.parse(inboxBody).messages.map(message => message.id)
+  assert.ok(firstPage.length > 0 && firstPage.length < 100)
+  await ack('dave', ...firstPage)
+  const secondPage = (await inbox('dave')).map(message => message.id)
+  assert.deepEqual([...firstPage, ...secondPage], [bulk.id, ...copies])
+  await ack('dave', ...secondPage)
+  assert.deepEqual(await inbox('dave'), [])
+
+  console.log('Messaging Worker passed display names, organization membership, group and contact authorization, direct delivery, merged forwarding and attachment access, inbox sizing, rate limiting, retries, recall, ACK, and expiry.')
 } finally {
   await mf.dispose()
 }

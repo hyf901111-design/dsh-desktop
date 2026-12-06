@@ -2,13 +2,13 @@ import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import {
   canRecallMessagingMessage, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
-  MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_TEXT_LIMIT,
-  type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingGroupChange,
+  MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_TEXT_LIMIT,
+  type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingForwardedEntry, type MessagingGroupChange,
   type MessagingMessage, type MessagingRequest, type MessagingRoom,
   type MessagingSnapshot, type MessagingWireMessage
 } from '../../shared/messaging'
 import { attachmentName, canPreview, canOpen, packageAttachment, readAttachment } from './attachments'
-import { MessagingCloud, MessagingCloudError, validIdentifier } from './cloud'
+import { MessagingCloud, MessagingCloudError, validIdentifier, validateMergedMessage } from './cloud'
 import { MessagingStore, type StoredAttachment } from './store'
 import type { MessagingCapabilityScope } from './capabilities'
 
@@ -607,6 +607,38 @@ export class MessagingService {
     return message
   }
 
+  private forwardMerged(session: Session, conversationId: string, title: string, originals: MessagingMessage[]) {
+    const entriesCount = originals.reduce((count, original) => count + (original.forwarded?.messages.length ?? 1), 0)
+    if (entriesCount > MESSAGING_FORWARD_LIMIT) throw Error(`合并转发最多支持 ${MESSAGING_FORWARD_LIMIT} 条消息。`)
+    const attachmentCount = originals.reduce((count, original) => count + original.attachments.length, 0)
+    if (attachmentCount > MESSAGING_ATTACHMENT_COUNT) throw Error(`合并转发最多支持 ${MESSAGING_ATTACHMENT_COUNT} 个附件。`)
+    const files: StoredAttachment[] = []
+    const entries: MessagingForwardedEntry[] = []
+    for (const original of originals) {
+      const copies = session.store.copyAttachments(original)
+      files.push(...copies)
+      const copiedIds = new Map(original.attachments.map((attachment, index) => [attachment.id, copies[index]!.attachment.id]))
+      const sourceEntries = original.forwarded?.messages ?? [{
+        senderName: original.senderName, text: original.text, createdAt: original.createdAt,
+        attachmentIds: original.attachments.map(attachment => attachment.id)
+      }]
+      for (const { senderName, text, createdAt, attachmentIds } of sourceEntries) {
+        entries.push({ senderName, text, createdAt, attachmentIds: attachmentIds.map(id => {
+          const copyId = copiedIds.get(id)
+          if (!copyId) throw Error('转发的消息附件不完整。')
+          return copyId
+        }) })
+      }
+    }
+    if (originals.length > 1) entries.sort((left, right) => left.createdAt - right.createdAt)
+    const message = {
+      ...this.compose(session, conversationId, `聊天记录 · ${entries.length} 条消息`, files.map(file => file.attachment), [], undefined),
+      forwarded: { title, messages: entries }
+    }
+    validateMergedMessage(message)
+    return this.queue(session, message, false, files)
+  }
+
   private async draftAttachments(session: Session, conversationId: string | null, paths: string[]) {
     this.current(session)
     const available = MESSAGING_ATTACHMENT_COUNT - session.store.draft(conversationId).attachments.length
@@ -767,8 +799,27 @@ export class MessagingService {
         const id = this.requireConversation(session, conversationId)
         const original = store.message(requireId(request.messageId))
         if (!original || original.recalled) throw Error('找不到要转发的消息。')
+        if (original.forwarded) return this.forwardMerged(session, id, original.forwarded.title, [original])
         const files = store.copyAttachments(original)
         return this.queue(session, this.compose(session, id, original.text, files.map(file => file.attachment), [], undefined), false, files)
+      }
+      case 'forward-many': {
+        if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新选择会话。')
+        const id = this.requireConversation(session, conversationId)
+        const sourceId = conversationTarget({ conversationId: request.sourceConversationId })
+        const source = sourceId && store.conversation(sourceId)
+        if (!source) throw Error('找不到要转发的源会话。')
+        if (!Array.isArray(request.messageIds) || request.messageIds.length > MESSAGING_FORWARD_LIMIT)
+          throw Error(`合并转发最多支持 ${MESSAGING_FORWARD_LIMIT} 条消息。`)
+        const selected = ids(request.messageIds, MESSAGING_FORWARD_LIMIT)
+        if (selected.length < 2) throw Error('请选择至少两条消息合并转发。')
+        const originals = selected.map(messageId => {
+          const original = store.message(messageId)
+          if (!original || original.conversationId !== sourceId) throw Error('只能合并转发同一源会话中的消息。')
+          if (original.status !== 'sent' || original.recalled) throw Error('只能合并转发已发送且未撤回的消息。')
+          return original
+        }).sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id))
+        return this.forwardMerged(session, id, source.title, originals)
       }
       case 'retry': {
         const message = store.message(requireId(request.messageId))

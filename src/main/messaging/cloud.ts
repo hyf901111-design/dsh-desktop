@@ -1,12 +1,15 @@
+import { isDeepStrictEqual } from 'node:util'
 import {
-  MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_TEXT_LIMIT,
-  type MessagingAttachment, type MessagingDirectory, type MessagingGroupChange, type MessagingOrganizationContact, type MessagingPerson,
+  MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_FORWARD_BYTES, MESSAGING_FORWARD_LIMIT,
+  MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_TEXT_LIMIT,
+  type MessagingAttachment, type MessagingDirectory, type MessagingForwardedBundle, type MessagingForwardedEntry,
+  type MessagingGroupChange, type MessagingOrganizationContact, type MessagingPerson,
   type MessagingRoom, type MessagingWireMessage
 } from '../../shared/messaging'
 import { limitedResponse } from './attachments'
 import type { StoredAttachment } from './store'
 
-export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/manage' | '/messages' | '/messages/recall' | `/attachments/${string}`
+export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/manage' | '/messages' | '/messages/merged' | '/messages/recall' | `/attachments/${string}`
 export type MessagingTransport = (route: MessagingCloudRoute, init: RequestInit, signal: AbortSignal) => Promise<Response>
 
 export class MessagingCloudError extends Error {
@@ -22,6 +25,9 @@ export class MessagingCloudError extends Error {
       MESSAGE_TARGET_UNAVAILABLE: '会话成员或消息附件已不可用。',
       MESSAGE_RECALL_UNAVAILABLE: '这条消息已无法撤回。',
       MESSAGE_RECALLED: '这条消息已撤回。',
+      MESSAGING_MERGED_UNAVAILABLE: '当前易沟通服务尚不支持合并转发。',
+      MESSAGING_MERGED_INVALID: '合并转发的聊天记录或附件无效。',
+      MESSAGING_MERGED_TOO_LARGE: '聊天记录超过 64 KiB，请减少所选消息后再试。',
       ATTACHMENT_NOT_FOUND: '附件暂时无法下载。',
       ATTACHMENT_UNAVAILABLE: '附件暂时无法上传。',
       MESSAGING_SERVICE_BUSY: '消息发送较频繁，稍后会自动重试。'
@@ -62,6 +68,38 @@ const attachment = (value: unknown): value is MessagingAttachment => {
     bounded(item?.mime, 120) && /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/u.test(item.mime) &&
     validTime(item.size) && item.size > 0 && item.size <= MESSAGING_ATTACHMENT_LIMIT
 }
+const forwardName = (value: unknown): value is string =>
+  bounded(value, 180) && !!value.trim() && !/\p{Cc}/u.test(value)
+
+function validForwardedBundle(value: unknown, attachments: MessagingAttachment[]): value is MessagingForwardedBundle {
+  const bundle = value as Partial<MessagingForwardedBundle> | null
+  if (!bundle || !forwardName(bundle.title) || !Array.isArray(bundle.messages) ||
+      bundle.messages.length < 2 || bundle.messages.length > MESSAGING_FORWARD_LIMIT || Object.keys(bundle).length !== 2 ||
+      attachments.length > MESSAGING_ATTACHMENT_COUNT) return false
+  const unreferenced = new Set(attachments.map(attachment => attachment.id))
+  if (unreferenced.size !== attachments.length) return false
+  for (const value of bundle.messages as unknown[]) {
+    const entry = value as Partial<MessagingForwardedEntry> | null
+    if (!entry || !forwardName(entry.senderName) || !bounded(entry.text, MESSAGING_TEXT_LIMIT) ||
+        !validTime(entry.createdAt) || !Array.isArray(entry.attachmentIds) ||
+        entry.attachmentIds.length > MESSAGING_ATTACHMENT_COUNT || Object.keys(entry).length !== 4 ||
+        (!entry.text.trim() && !entry.attachmentIds.length) ||
+        !entry.attachmentIds.every(id => validIdentifier(id) && unreferenced.delete(id))) return false
+  }
+  return unreferenced.size === 0
+}
+
+function sendPayload({ id, recipientId, roomId, text, mentions, attachments, replyTo, forwarded }: MessagingWireMessage) {
+  return { id, recipientId, roomId, text, mentions, attachments, replyTo, forwarded }
+}
+
+export function validateMergedMessage(message: MessagingWireMessage): void {
+  if (!validForwardedBundle(message.forwarded, message.attachments) || message.mentions.length ||
+      message.replyTo !== undefined || !message.text.trim()) throw new MessagingCloudError(400, 'MESSAGING_MERGED_INVALID')
+  if (Buffer.byteLength(JSON.stringify(sendPayload(message))) > MESSAGING_FORWARD_BYTES)
+    throw new MessagingCloudError(413, 'MESSAGING_MERGED_TOO_LARGE')
+}
+
 const wireMessage = (value: unknown): value is MessagingWireMessage => {
   const item = value as Partial<MessagingWireMessage> | null
   return validIdentifier(item?.id) && validIdentifier(item.senderId) && bounded(item.senderName, 160) &&
@@ -70,7 +108,15 @@ const wireMessage = (value: unknown): value is MessagingWireMessage => {
     (item.recallUntil === undefined || validTime(item.recallUntil)) &&
     (item.replyTo === undefined || validIdentifier(item.replyTo)) && Array.isArray(item.mentions) &&
     item.mentions.length <= 30 && item.mentions.every(validIdentifier) && Array.isArray(item.attachments) &&
-    item.attachments.length <= MESSAGING_ATTACHMENT_COUNT && item.attachments.every(attachment)
+    item.attachments.length <= MESSAGING_ATTACHMENT_COUNT && item.attachments.every(attachment) &&
+    (item.forwarded === undefined || validMergedWire(item as MessagingWireMessage))
+}
+
+function validMergedWire(message: MessagingWireMessage) {
+  try {
+    validateMergedMessage(message)
+    return true
+  } catch { return false }
 }
 
 export class MessagingCloud {
@@ -164,10 +210,20 @@ export class MessagingCloud {
   }
 
   async send(message: MessagingWireMessage, signal: AbortSignal) {
-    const { id, recipientId, roomId, text, mentions, attachments, replyTo } = message
-    const result = await this.json<{ message: unknown }>('/messages', signal, { id, recipientId, roomId, text, mentions, attachments, replyTo })
+    const { id, recipientId, roomId, forwarded, attachments } = message
+    const path = forwarded === undefined ? '/messages' : '/messages/merged'
+    if (forwarded !== undefined) validateMergedMessage(message)
+    const result = await this.json<{ message: unknown }>(path, signal, sendPayload(message)).catch(error => {
+      if (forwarded === undefined || !(error instanceof MessagingCloudError)) throw error
+      if (error.status === 404) throw new MessagingCloudError(404, 'MESSAGING_MERGED_UNAVAILABLE')
+      if (error.status === 413) throw new MessagingCloudError(413, 'MESSAGING_MERGED_TOO_LARGE')
+      if (error.status === 400 && error.code === 'INVALID_REQUEST') throw new MessagingCloudError(400, 'MESSAGING_MERGED_INVALID')
+      throw error
+    })
     if (!wireMessage(result?.message) || result.message.id !== id || result.message.senderId !== message.senderId ||
-      result.message.recipientId !== recipientId || result.message.roomId !== roomId)
+      result.message.recipientId !== recipientId || result.message.roomId !== roomId ||
+      !isDeepStrictEqual(result.message.forwarded, forwarded) ||
+      (forwarded !== undefined && !isDeepStrictEqual(result.message.attachments, attachments)))
       throw Error('消息发送返回了无效数据。')
     return result.message
   }

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
-import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, messagingContactOrganizations, messagingConversationId, messagingDirectContacts, messagingGroupContacts, messagingOrganizations, recalledMessagingMessage,
+import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_FORWARD_LIMIT, messagingContactOrganizations, messagingConversationId, messagingDirectContacts, messagingGroupContacts, messagingOrganizations, recalledMessagingMessage,
   type MessagingAction, type MessagingAttachment, type MessagingConversation, type MessagingDraft,
   type MessagingGroupChange, type MessagingMessage, type MessagingNotificationTarget, type MessagingPerson, type MessagingRequest, type MessagingResult, type MessagingSnapshot, type MessagingThread } from '../../shared/messaging'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
@@ -27,9 +27,11 @@ type MessagingBridge = {
 type MenuLocation = { x: number; y: number; id: string; kind: MessageMenu | 'conversation'; trigger?: HTMLElement }
 type DeleteTarget = { type: 'remove-conversation'; conversation: MessagingConversation }
   | { type: 'remove-messages'; conversationId: string; messageIds: string[]; batch: boolean }
+type ForwardTarget = { type: 'forward'; message: MessagingMessage }
+  | { type: 'forward-many'; sourceConversationId: string; messages: MessagingMessage[] }
 type Dialog = { type: 'annotate'; file: MessagingAttachment } | { type: 'create-group' | 'add-contact' }
-  | { type: 'group-details'; conversationId: string } | { type: 'forward' | 'reveal'; message: MessagingMessage }
-  | DeleteTarget
+  | { type: 'group-details'; conversationId: string } | { type: 'reveal'; message: MessagingMessage }
+  | DeleteTarget | ForwardTarget
 const emptyDraft = (conversationId: string | null): MessagingDraft => ({ conversationId, text: '', attachments: [], mentions: [] })
 const emptyThread = (conversationId: string | null): MessagingThread => ({ conversationId, draft: emptyDraft(conversationId), messages: [] })
 const initialSnapshot: MessagingSnapshot = { status: 'connecting', conversations: [], directory: null, addedContactIds: [], unread: 0, refreshedAt: null, accountId: null }
@@ -618,9 +620,25 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     setSelectedMessages(undefined)
     chatScope.current?.querySelector<HTMLElement>('.im-messages-scroller')?.focus({ preventScroll: true })
   }
-  async function forward(message: MessagingMessage, id: string) {
-    const result = await run(() => bridge.request({ action: 'forward', conversationId: id, messageId: message.id }), '转发失败')
-    if (result) { setDialog(undefined); tell('已加入发送队列'); await refresh() }
+  async function forward(target: ForwardTarget, destination: { direct: boolean; id: string }) {
+    const epoch = accountEpoch.current
+    const accountId = snapshot.accountId
+    if (!accountId) throw Error('请先登录 EWork。')
+    const conversationId = destination.direct
+      ? (await bridge.request({ action: 'create-direct', userId: destination.id })).id
+      : destination.id
+    if (epoch !== accountEpoch.current) return
+    if (target.type === 'forward-many') {
+      await bridge.request({ action: 'forward-many', accountId, conversationId,
+        sourceConversationId: target.sourceConversationId, messageIds: target.messages.map(message => message.id) })
+    } else {
+      await bridge.request({ action: 'forward', conversationId, messageId: target.message.id })
+    }
+    if (epoch !== accountEpoch.current) return
+    setDialog(current => current === target ? undefined : current)
+    if (target.type === 'forward-many' && selected.current === target.sourceConversationId) endMessageSelection()
+    tell('已加入发送队列')
+    await refresh()
   }
 
   const directory = snapshot.directory
@@ -637,6 +655,10 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     const name = namesById.get(message.senderId)
     return name && name !== message.senderName ? { ...message, senderName: name } : message
   }), [namesById, thread.messages])
+  const selectedRows = selectedMessages ? displayedMessages.filter(message => selectedMessages.has(message.id)) : []
+  const forwardDisabled = selectedRows.length < 2 ? '请至少选择两条消息' :
+    selectedRows.length > MESSAGING_FORWARD_LIMIT ? `一次最多合并 ${MESSAGING_FORWARD_LIMIT} 条消息` :
+      selectedRows.some(message => message.status !== 'sent' || message.recalled) ? '只能转发已发送且未撤回的消息' : undefined
   const externalIds = new Set(externalContacts.map(person => person.id))
   const searchTerm = contactQuery?.trim().toLowerCase() ?? ''
   const matchesSearch = (person: { name: string }) => person.name.toLowerCase().includes(searchTerm)
@@ -842,6 +864,10 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
             {selectedMessages ? <div className="im-selection-bar im-reading" role="group" aria-label="批量消息操作">
               <span role="status">已选 {selectedMessages.size} 条消息</span>
               <button type="button" className="im-secondary" onClick={endMessageSelection}>取消多选</button>
+              <button type="button" className="im-secondary im-forward-selection" disabled={!!forwardDisabled}
+                title={forwardDisabled} onClick={() => setDialog({ type: 'forward-many', sourceConversationId: current.id, messages: selectedRows })}>
+                <MessagingIcon name="forward" />合并转发
+              </button>
               <button type="button" className="im-secondary im-delete-selection" disabled={!selectedMessages.size}
                 onClick={() => setDialog({ type: 'remove-messages', conversationId: current.id, messageIds: [...selectedMessages], batch: true })}>
                 <MessagingIcon name="trash" />删除
@@ -932,13 +958,10 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
         contacts={groupContacts} externalIds={groupExternalIds}
         online={snapshot.status === 'online'} manage={change => manageGroup(dialog.conversationId, change)}
         errorText={error => errorMessage(error, '暂时无法更新群组，请重试。')} dismiss={() => setDialog(undefined)} />}
-    {dialog?.type === 'forward' && <ForwardDialog conversations={recent.filter(item => !item.readOnly)}
+    {(dialog?.type === 'forward' || dialog?.type === 'forward-many') && <ForwardDialog conversations={recent.filter(item => !item.readOnly)}
       additional={directContacts.filter(person => !recent.some(item => item.id === messagingConversationId('direct', person.id)))}
-      forward={async (target, id) => {
-        if (!target) { await forward(dialog.message, id); return }
-        const created = await run(() => bridge.request({ action: 'create-direct', userId: id }), '暂时无法打开目标会话')
-        if (created) await forward(dialog.message, created.id)
-      }} dismiss={() => setDialog(undefined)} />}
+      target={dialog} forward={destination => forward(dialog, destination)}
+      errorText={error => errorMessage(error, '暂时无法转发，请重试。')} dismiss={() => setDialog(undefined)} />}
     {(dialog?.type === 'remove-conversation' || dialog?.type === 'remove-messages') &&
       <DeleteDialog target={dialog} dismiss={() => setDialog(undefined)} confirm={deleteLocal}
         errorText={error => errorMessage(error, '暂时无法删除，请重试。')} />}
@@ -967,27 +990,38 @@ function DeleteDialog({ target, dismiss, confirm, errorText }: {
   </Modal>
 }
 
-function ForwardDialog({ conversations, additional, forward, dismiss }: {
+function ForwardDialog({ conversations, additional, target, forward, dismiss, errorText }: {
   conversations: MessagingConversation[]; additional: { id: string; name: string }[];
-  forward: (newDirect: boolean, id: string) => Promise<void>; dismiss: () => void
+  target: ForwardTarget; forward: (destination: { direct: boolean; id: string }) => Promise<void>;
+  dismiss: () => void; errorText: (error: unknown) => string
 }) {
   const [query, setQuery] = useState('')
   const [choice, setChoice] = useState<{ direct: boolean; id: string }>()
   const [busy, setBusy] = useState(false)
-  return <Modal name="转发消息" dismiss={dismiss}>
+  const [error, setError] = useState('')
+  const messages = target.type === 'forward-many' ? target.messages : undefined
+  const close = () => { if (!busy) dismiss() }
+  return <Modal name={messages ? '合并转发' : '转发消息'} dismiss={close}>
+    {messages && <section className="im-forward-review" aria-label="转发预览">
+      <strong>{messages.length} 条聊天记录</strong>
+      {messages.slice(0, 3).map(message => <p title={summary(message)} key={message.id}>
+        {message.senderName}：{summary(message)}
+      </p>)}
+    </section>}
     <label className="im-search"><MessagingIcon name="search" /><input autoFocus aria-label="搜索会话或联系人" placeholder="搜索会话或联系人"
-      value={query} onChange={event => setQuery(event.target.value)} /></label>
+      disabled={busy} value={query} onChange={event => setQuery(event.target.value)} /></label>
     <div className="im-dialog-list">
       {conversations.filter(item => item.title.toLowerCase().includes(query.toLowerCase())).map(item =>
         <PersonRow key={item.id} person={{ id: item.id, name: item.title }} selected={choice?.id === item.id} onClick={() => setChoice({ id: item.id, direct: false })} />)}
       {additional.filter(person => person.name.toLowerCase().includes(query.toLowerCase())).map(person =>
         <PersonRow key={person.id} person={person} selected={choice?.id === person.id} onClick={() => setChoice({ id: person.id, direct: true })} />)}
     </div>
-    <footer><button type="button" className="im-secondary" onClick={dismiss}>取消</button>
+    {error && <p className="im-contact-error" role="alert">{error}</p>}
+    <footer><button type="button" className="im-secondary" disabled={busy} onClick={close}>取消</button>
       <button type="button" className="im-primary" disabled={!choice || busy} onClick={() => {
         if (!choice || busy) return
-        setBusy(true)
-        void forward(choice.direct, choice.id).finally(() => setBusy(false))
-      }}>转发</button></footer>
+        setBusy(true); setError('')
+        void forward(choice).catch(failure => setError(errorText(failure))).finally(() => setBusy(false))
+      }}>{busy ? '正在转发…' : messages ? '发送' : '转发'}</button></footer>
   </Modal>
 }

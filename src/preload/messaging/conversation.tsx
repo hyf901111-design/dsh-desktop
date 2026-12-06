@@ -1,7 +1,7 @@
 import React, { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type UIEvent } from 'react'
 import { canRecallMessagingMessage, messagingContactOrganizations, messagingOrganizations,
-  type MessagingAttachment, type MessagingDirectory, type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
-import { AttachmentCard, Avatar, IconButton, summary, timeLabel, type ReadAttachment } from './components'
+  type MessagingAttachment, type MessagingDirectory, type MessagingForwardedBundle, type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
+import { AttachmentCard, Avatar, IconButton, Modal, summary, timeLabel, type ReadAttachment } from './components'
 import { MessagingIcon, type IconName } from './icons'
 
 export type MessageAction = 'reply' | 'copy' | 'forward' | 'retry' | 'recall' | 'remove' | 'reveal' | 'select'
@@ -18,7 +18,7 @@ export function messageActions(message: MessagingMessage, menu: MessageMenu, can
     if (message.status === 'sent') actions.push({ action: 'forward', icon: 'forward', label: '转发' })
     if (canSend && message.status === 'failed') actions.push({ action: 'retry', icon: 'retry', label: '重新发送' })
   }
-  if (menu === 'context') actions.push({ action: 'select', icon: 'multiSelect', label: '多选' })
+  actions.push({ action: 'select', icon: 'multiSelect', label: '多选' })
   if (message.attachments.length) actions.push({ action: 'reveal', icon: 'folder', label: '打开文件所在文件夹' })
   const recallUnavailable = canRecallMessagingMessage(message, accountId) ? undefined
     : message.senderId !== accountId ? '只能撤回自己发送的消息' : '这条消息已无法撤回'
@@ -42,6 +42,56 @@ function RenderText({ message, people }: { message: MessagingMessage; people: Me
   const pieces = message.text.split(new RegExp(`(${names.map(escape).join('|')})`, 'gu'))
   return pieces.map((part, index) => names.includes(part)
     ? <span key={index} className="im-mentioned">{part}</span> : <Fragment key={index}>{part}</Fragment>)
+}
+
+function ForwardedCard({ bundle, attachments, opened, open }: {
+  bundle: MessagingForwardedBundle; attachments: MessagingAttachment[]; opened: boolean; open: (event: MouseEvent<HTMLButtonElement>) => void
+}) {
+  const count = `${bundle.messages.length} 条消息`
+  return <button type="button" className="im-forwarded-card" aria-haspopup="dialog" aria-expanded={opened}
+    aria-label={`${bundle.title}，${count}，查看记录`} onClick={open}>
+    <strong className="im-forwarded-title">{bundle.title}</strong>
+    <span className="im-forwarded-preview" aria-hidden="true">
+      {bundle.messages.slice(0, 3).map((entry, index) => {
+        const files = entry.attachmentIds.map(id => attachments.find(file => file.id === id)?.name).filter(Boolean)
+        return <span className="im-forwarded-preview-row" key={index}>
+          <strong>{entry.senderName}</strong>
+          <span>{entry.text.trim() || files.join('、') || '附件不可用'}</span>
+        </span>
+      })}
+    </span>
+    <span className="im-forwarded-card-footer">
+      <span>{count}</span><span>查看记录 <MessagingIcon name="right" /></span>
+    </span>
+  </button>
+}
+
+function ForwardedDetails({ bundle, attachments, load, preview, dismiss }: {
+  bundle: MessagingForwardedBundle; attachments: MessagingAttachment[]; load: ReadAttachment;
+  preview: (file: MessagingAttachment) => void; dismiss: () => void
+}) {
+  const byId = new Map(attachments.map(file => [file.id, file]))
+  return <Modal name={bundle.title} className="im-forwarded-dialog" dismiss={dismiss}>
+    <ol className="im-forwarded-entries" aria-label="原始聊天记录" tabIndex={0}>
+      {bundle.messages.map((entry, index) => {
+        const createdAt = new Date(entry.createdAt)
+        const files = entry.attachmentIds.flatMap(id => byId.get(id) ?? [])
+        return <li className="im-forwarded-entry" key={index}>
+          <Avatar name={entry.senderName} />
+          <div className="im-forwarded-detail">
+            <div className="im-forwarded-meta">
+              <strong>{entry.senderName}</strong>
+              {Number.isFinite(createdAt.getTime()) && <time dateTime={createdAt.toISOString()}>{timeLabel(entry.createdAt, true)}</time>}
+            </div>
+            {entry.text && <p className="im-forwarded-text">{entry.text}</p>}
+            {files.map(file => <AttachmentCard key={file.id} attachment={file} load={load} thumbnail={false}
+              open={() => { dismiss(); preview(file) }} />)}
+            {files.length < entry.attachmentIds.length && <small className="im-forwarded-unavailable">附件不可用</small>}
+          </div>
+        </li>
+      })}
+    </ol>
+  </Modal>
 }
 
 function MessageProfile({ name, self, image, organization, username, anchor, dismiss }: {
@@ -117,6 +167,8 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   perform: (message: MessagingMessage, action: MessageAction) => void; earlier: () => void
 }) {
   const view = useRef<HTMLDivElement>(null)
+  const [forwardedId, setForwardedId] = useState<string>()
+  const forwardedTrigger = useRef<HTMLButtonElement | null>(null)
   const [profile, setProfile] = useState<
     { messageId: string; anchor: HTMLButtonElement } | { personId: string; anchor: HTMLButtonElement }
   >()
@@ -143,8 +195,20 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   const lastMessage = messages.at(-1)
   const last = lastMessage?.id ?? ''
   const selecting = selectedMessages !== undefined
+  const forwardedMessage = forwardedId ? byId.get(forwardedId) : undefined
+  const openedForward = active && !selecting && forwardedMessage?.forwarded && !forwardedMessage.recalled ? forwardedMessage : undefined
 
-  useEffect(() => { if (!active || selecting) dismissProfile() }, [active, dismissProfile, selecting])
+  useEffect(() => {
+    if (active && !selecting) return
+    dismissProfile()
+    setForwardedId(undefined)
+  }, [active, dismissProfile, selecting])
+
+  useLayoutEffect(() => {
+    if (openedForward || !forwardedTrigger.current) return
+    if (active && !selecting) forwardedTrigger.current.focus({ preventScroll: true })
+    forwardedTrigger.current = null
+  }, [active, openedForward, selecting])
 
   useLayoutEffect(() => {
     if (selecting) view.current?.querySelector<HTMLInputElement>('.im-select-message:checked')?.focus({ preventScroll: true })
@@ -214,11 +278,19 @@ export function Messages({ messages, accountId, conversationId, group, people, d
             <div className="im-message-body">
               {group && !mine && !continued && <span className="im-sender" title={message.senderName}>{message.senderName}</span>}
               <div className="im-bubble-stack">
-                {message.attachments.map(file => <AttachmentCard key={file.id} attachment={file} load={load} open={() => preview(file)} />)}
-                {(message.text || message.replyTo) && <div className="im-bubble">
-                  {message.replyTo && <div className="im-quote">{quote ? `${quote.senderName} · ${summary(quote)}` : '引用消息'}</div>}
-                  {message.text && <RenderText message={message} people={people} />}
-                </div>}
+                {message.forwarded
+                  ? <ForwardedCard bundle={message.forwarded} attachments={message.attachments}
+                    opened={openedForward?.id === message.id} open={event => {
+                      forwardedTrigger.current = event.currentTarget
+                      setForwardedId(message.id)
+                    }} />
+                  : <>
+                    {message.attachments.map(file => <AttachmentCard key={file.id} attachment={file} load={load} open={() => preview(file)} />)}
+                    {(message.text || message.replyTo) && <div className="im-bubble">
+                      {message.replyTo && <div className="im-quote">{quote ? `${quote.senderName} · ${summary(quote)}` : '引用消息'}</div>}
+                      {message.text && <RenderText message={message} people={people} />}
+                    </div>}
+                  </>}
                 {mine && message.status !== 'sent' && <div className="im-message-status" data-failed={message.status === 'failed'}>
                   {message.status === 'queued' ? '发送中…' : canSend
                     ? <button type="button" onClick={() => perform(message, 'retry')}>发送失败 · 重试</button> : '发送失败'}
@@ -248,6 +320,8 @@ export function Messages({ messages, accountId, conversationId, group, people, d
         </Fragment>
       })}
     </div>
+    {openedForward?.forwarded && <ForwardedDetails bundle={openedForward.forwarded}
+      attachments={openedForward.attachments} load={load} preview={preview} dismiss={() => setForwardedId(undefined)} />}
     {!selecting && activeProfile && profilePersonId && <MessageProfile key={profileMessage?.id ?? profilePersonId} anchor={activeProfile.anchor} dismiss={dismissProfile}
       self={profileIsMine} name={profileName} image={profileIsMine ? ownProfile?.image : undefined}
       organization={profileOrganization} username={username} />}

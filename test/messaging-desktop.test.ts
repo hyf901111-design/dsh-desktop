@@ -700,6 +700,151 @@ describe('desktop messaging', () => {
     }
   })
 
+  it('flattens merged forwards chronologically, recopies files and retries the durable card using its original send ID', async () => {
+    const identity = account()
+    const root = makeRoot()
+    const originalFile = packageAttachment('原始附件.png', png)
+    const nested: MessagingWireMessage = {
+      id: 'nested-card', senderId: 'contact-b', senderName: '同事乙', recipientId: identity.accountId,
+      text: '聊天记录 · 2 条消息', createdAt: 300, mentions: [], attachments: [originalFile.attachment],
+      forwarded: { title: '旧会话', messages: [
+        { senderName: '最早的发送者', text: '原始附件', createdAt: 100, attachmentIds: [originalFile.attachment.id] },
+        { senderName: '第三位发送者', text: '第三条', createdAt: 250, attachmentIds: [] }
+      ] }
+    }
+    const plain: MessagingWireMessage = {
+      id: 'between', senderId: 'contact-b', senderName: '同事乙', recipientId: identity.accountId,
+      text: '中间一条', createdAt: 200, mentions: [], attachments: []
+    }
+    let inbox = [nested, plain]
+    let recalls: string[] = []
+    const uploaded: [string, Uint8Array][] = []
+    const sentBodies: Array<Omit<MessagingWireMessage, 'senderId' | 'senderName' | 'createdAt'>> = []
+    const transport: MessagingTransport = async (route, init) => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: inbox, recalls })
+      if (route === '/ack') { inbox = []; recalls = []; return Response.json({ ok: true }) }
+      if (route === '/messages/merged') {
+        const body = jsonRequest(init)
+        sentBodies.push(body)
+        if (sentBodies.length === 1) throw Error('Lost the receipt after the Worker committed')
+        return Response.json({ message: { ...body, senderId: identity.accountId, senderName: '自己', createdAt: 400 } })
+      }
+      if (route.startsWith('/attachments/')) {
+        const url = new URL('https://example.test' + route)
+        const id = url.pathname.split('/').at(-1)!
+        if (init.method !== 'PUT' && id === originalFile.attachment.id) return new Response(Uint8Array.from(png))
+        const bytes = init.body as Uint8Array
+        uploaded.push([id, bytes])
+        return Response.json({ attachment: { id, name: url.searchParams.get('name'), mime: new Headers(init.headers).get('content-type'), size: bytes.byteLength } })
+      }
+      throw Error('Unexpected route ' + route)
+    }
+    const service = setup(root, identity, transport)
+    await service.request({ action: 'refresh' })
+    await service.request({ action: 'create-direct', userId: 'contact-c' })
+    const conversationId = 'direct:contact-c'
+    await service.request({ action: 'save-draft', conversationId, text: '现有草稿' })
+    const pending = await service.request({
+      action: 'forward-many', accountId: identity.accountId, sourceConversationId: 'direct:contact-b',
+      conversationId, messageIds: [nested.id, plain.id]
+    }) as MessagingMessage
+    const copied = pending.attachments[0]!
+    expect(copied.id).not.toBe(originalFile.attachment.id)
+    expect(pending).toMatchObject({ status: 'queued', text: '聊天记录 · 3 条消息', forwarded: {
+      title: '同事乙', messages: [
+        { senderName: '最早的发送者', text: '原始附件', createdAt: 100, attachmentIds: [copied.id] },
+        { senderName: '同事乙', text: '中间一条', createdAt: 200, attachmentIds: [] },
+        { senderName: '第三位发送者', text: '第三条', createdAt: 250, attachmentIds: [] }
+      ]
+    } })
+    await service.request({ action: 'refresh' })
+    service.stop()
+
+    const restarted = setup(root, identity, transport)
+    expect(await restarted.request({ action: 'thread', conversationId })).toMatchObject({
+      messages: [{ id: pending.id, forwarded: pending.forwarded, status: 'queued' }], draft: { text: '现有草稿' }
+    })
+    await restarted.request({ action: 'retry', messageId: pending.id })
+    await restarted.request({ action: 'refresh' })
+    expect(sentBodies).toHaveLength(2)
+    expect(sentBodies[1]).toEqual(sentBodies[0])
+    expect(uploaded).toEqual([[copied.id, png]])
+    expect(await restarted.request({ action: 'thread', conversationId })).toMatchObject({
+      messages: [{ id: pending.id, forwarded: pending.forwarded, status: 'sent' }]
+    })
+
+    const singleCopy = await restarted.request({ action: 'forward', messageId: pending.id, conversationId: 'direct:contact-b' }) as MessagingMessage
+    const newId = singleCopy.attachments[0]!.id
+    expect(newId).not.toBe(copied.id)
+    expect(singleCopy.forwarded).toMatchObject({ title: '同事乙', messages: [{ attachmentIds: [newId] }, { text: '中间一条' }, { text: '第三条' }] })
+    await restarted.request({ action: 'refresh' })
+    recalls = [nested.id]
+    await restarted.request({ action: 'refresh' })
+    const source = await restarted.request({ action: 'thread', conversationId: 'direct:contact-b' }) as MessagingThread
+    const recalled = source.messages.find(message => message.id === nested.id)
+    expect(recalled).toMatchObject({ recalled: true, attachments: [], text: '' })
+    expect(recalled?.forwarded).toBeUndefined()
+    expect(source.messages.find(message => message.id === singleCopy.id)?.forwarded).toEqual(singleCopy.forwarded)
+  })
+
+  it('rejects cross-conversation, oversized, and recalled selections before queuing a merged forward', async () => {
+    const identity = account()
+    const base: MessagingWireMessage = {
+      id: 'a-large', senderId: 'contact-b', senderName: '同事乙', recipientId: identity.accountId,
+      text: '大'.repeat(8000), createdAt: 100, mentions: [], attachments: []
+    }
+    const messages = [base, { ...base, id: 'b-large' }, { ...base, id: 'c-large' }, { ...base, id: 'other', senderId: 'contact-c' }]
+    const storeRoot = makeRoot()
+    let mail = messages
+    let recalls: string[] = []
+    const outbound = vi.fn()
+    const service = setup(storeRoot, identity, async route => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: mail, recalls })
+      if (route === '/ack') { mail = []; recalls = []; return Response.json({ ok: true }) }
+      outbound(route)
+      throw Error('Unexpected route ' + route)
+    })
+    await service.request({ action: 'refresh' })
+    const request = { action: 'forward-many', accountId: identity.accountId,
+      sourceConversationId: 'direct:contact-b', conversationId: 'direct:contact-c' }
+    await expect(service.request({ ...request, accountId: 'previous-account', messageIds: ['a-large', 'b-large'] })).rejects.toThrow('账号已切换')
+    await expect(service.request({ ...request, messageIds: ['a-large', 'other'] })).rejects.toThrow('源会话')
+    await expect(service.request({ ...request, messageIds: ['a-large', 'b-large', 'c-large'] })).rejects.toThrow('64 KiB')
+    recalls = ['b-large']
+    await service.request({ action: 'refresh' })
+    await expect(service.request({ ...request, messageIds: ['a-large', 'b-large'] })).rejects.toThrow('已发送且未撤回')
+    expect(outbound).not.toHaveBeenCalled()
+  })
+
+  it('rejects mismatched merged attachment IDs in inbox and never downgrades a merged send to the ordinary route', async () => {
+    const file = packageAttachment('文件.png', png)
+    const wire: MessagingWireMessage = {
+      id: 'forwarded-message', senderId: 'contact-b', senderName: '同事乙', recipientId: 'account-a',
+      text: '聊天记录 · 2 条消息', createdAt: 200, mentions: [], attachments: [file.attachment],
+      forwarded: { title: '测试', messages: [
+        { senderName: '同事乙', text: '第一条', createdAt: 100, attachmentIds: [file.attachment.id] },
+        { senderName: '同事乙', text: '第二条', createdAt: 101, attachmentIds: [] }
+      ] }
+    }
+    const broken = { ...wire, forwarded: { ...wire.forwarded!, messages: [
+      { ...wire.forwarded!.messages[0], attachmentIds: ['different-file'] }, wire.forwarded!.messages[1]
+    ] } }
+    const fetch = vi.fn<MessagingTransport>(async route => {
+      if (route === '/inbox') return Response.json({ messages: [broken] })
+      return Response.json({ error: { code: 'NOT_FOUND' } }, { status: 404 })
+    })
+    const cloud = new MessagingCloud(fetch)
+    const signal = new AbortController().signal
+    await expect(cloud.inbox(signal)).rejects.toThrow('收件箱返回了无效数据')
+    await expect(cloud.send(wire, signal)).rejects.toThrow('尚不支持合并转发')
+    const { forwarded: _forwarded, ...plainReceipt } = wire
+    fetch.mockResolvedValueOnce(Response.json({ message: plainReceipt }))
+    await expect(cloud.send(wire, signal)).rejects.toThrow('消息发送返回了无效数据')
+    expect(fetch.mock.calls.map(([route]) => route)).toEqual(['/inbox', '/messages/merged', '/messages/merged'])
+  })
+
   it('applies group management immediately and keeps a departed room and its queued history read-only', async () => {
     const identity = account()
     const initial: MessagingRoom = { id: 'team-room', name: '项目群', ownerId: identity.accountId, memberIds: [identity.accountId, 'contact-b'] }
