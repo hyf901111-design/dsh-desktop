@@ -49,13 +49,13 @@ const stepNext = query<HTMLButtonElement>('#next')
 const exportButton = query<HTMLButtonElement>('#export')
 const position = query('#position')
 const notification = query('#notice')
-const aiContent = query('#ai-content')
-const analyse = query<HTMLButtonElement>('#analyse')
+const aiContent = document.querySelector<HTMLElement>('#ai-content')
+const analyse = document.querySelector<HTMLButtonElement>('#analyse')
 const swap = query<HTMLButtonElement>('#swap')
 const pasteDialog = query<HTMLDialogElement>('#paste-dialog')
 const pastedText = query<HTMLTextAreaElement>('#pasted-text')
-const tabs = { diff: query<HTMLButtonElement>('#diff-tab'), ai: query<HTMLButtonElement>('#ai-tab') }
-const panels = { diff: query('#diff-panel'), ai: query('#ai-panel') }
+const tabs = { diff: query<HTMLButtonElement>('#diff-tab'), ai: document.querySelector<HTMLButtonElement>('#ai-tab') }
+const panels = { diff: query('#diff-panel'), ai: document.querySelector<HTMLElement>('#ai-panel') }
 
 const fileSlots = { left: query('[data-side=left]'), right: query('[data-side=right]') }
 const files: Partial<Record<Side, CompareDocument>> = {}
@@ -211,7 +211,7 @@ async function requestLiveAnalysis(mode: 'all' | 'selected', current: CompareRow
   if (liveAnalysis === request) renderAi()
 }
 
-function renderLiveAnalysis(current: CompareRow | undefined) {
+function renderLiveAnalysis(content: HTMLElement, current: CompareRow | undefined) {
   const busy = liveAnalysis?.state === 'pending'
   const heading = make('div', 'ai-heading')
   heading.append(make('h2', '', '变更解读'))
@@ -224,7 +224,7 @@ function renderLiveAnalysis(current: CompareRow | undefined) {
   actions.append(all, one)
   const output = make('section', 'live-analysis')
   output.setAttribute('aria-live', 'polite')
-  aiContent.replaceChildren(heading, actions, output)
+  content.replaceChildren(heading, actions, output)
   if (!changes.length) {
     output.append(make('p', 'ai-note', '两个版本有差异时可使用 AI 解读。'))
     return
@@ -238,9 +238,10 @@ function renderLiveAnalysis(current: CompareRow | undefined) {
 }
 
 function renderAi() {
+  if (!aiContent) return
   const current = changes.find(row => row.changeId === selected)
   if (appAi) {
-    renderLiveAnalysis(current)
+    renderLiveAnalysis(aiContent, current)
     return
   }
   const heading = make('div', 'ai-heading')
@@ -249,15 +250,18 @@ function renderAi() {
 }
 
 function openTab(tab: Tab, focus = false) {
+  if (!tabs.ai || !panels.ai) return
   activeTab = tab
   for (const name of ['diff', 'ai'] as const) {
     const current = tab === name
-    tabs[name].setAttribute('aria-selected', String(current))
-    tabs[name].tabIndex = current ? 0 : -1
-    panels[name].hidden = !current
+    const control = name === 'ai' ? tabs.ai : tabs.diff
+    const panel = name === 'ai' ? panels.ai : panels.diff
+    control.setAttribute('aria-selected', String(current))
+    control.tabIndex = current ? 0 : -1
+    panel.hidden = !current
   }
   if (tab === 'ai') renderAi()
-  if (focus) tabs[tab].focus()
+  if (focus) tabs[tab]?.focus()
 }
 
 function documentCell(row: CompareRow, side: Side) {
@@ -550,7 +554,7 @@ function updateComparison(mode = viewMode) {
   changes = rows.filter(row => row.kind !== 'equal')
   selected = changes[0]?.changeId
   exportButton.disabled = !changes.length
-  analyse.disabled = !appAi || !changes.length
+  if (analyse) analyse.disabled = !appAi || !changes.length
   onlyChanges.disabled = !changes.length
   search.disabled = !changes.length
   swap.disabled = !files.left && !files.right
@@ -709,15 +713,18 @@ swap.onclick = () => {
   showNotice()
   updateComparison()
 }
-for (const tab of ['diff', 'ai'] as const) {
-  tabs[tab].onclick = () => openTab(tab)
-  tabs[tab].onkeydown = event => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-    event.preventDefault()
-    openTab(event.key === 'Home' ? 'diff' : event.key === 'End' ? 'ai' : tab === 'diff' ? 'ai' : 'diff', true)
+if (tabs.ai && panels.ai) {
+  for (const tab of ['diff', 'ai'] as const) {
+    const control = tab === 'ai' ? tabs.ai : tabs.diff
+    control.onclick = () => openTab(tab)
+    control.onkeydown = event => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+      event.preventDefault()
+      openTab(event.key === 'Home' ? 'diff' : event.key === 'End' ? 'ai' : tab === 'diff' ? 'ai' : 'diff', true)
+    }
   }
 }
-analyse.onclick = () => openTab('ai', true)
+if (analyse) analyse.onclick = () => openTab('ai', true)
 search.oninput = renderDifferenceList
 onlyChanges.onchange = () => { renderDocuments(); paintSelection(true) }
 sync.onchange = () => {

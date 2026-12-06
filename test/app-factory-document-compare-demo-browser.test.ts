@@ -6,7 +6,7 @@ import { build } from 'esbuild'
 import { expect, it } from 'vitest'
 import { renderDocumentCompare } from '../scripts/build-document-compare.mjs'
 import { FactoryProjectStore } from '../src/main/app-factory-projects'
-import { compareDemoTurns, compareDraftTitle, compareReviewControls } from '../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
+import { compareAnalysisTab, compareDemoTurns, compareDraftTitle, compareReviewControls } from '../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 import { documentCompareDraftIcon, documentComparePreviewLayout } from '../src/preload/app-factory/document-compare/preview-layout'
 
 it('moves the export command from the duplicate header in old document-compare previews', () => {
@@ -62,10 +62,15 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     const errors: string[] = []
     const iconCalls: string[] = []
     const ipcFiles: string[] = []
+    const analysisCalls: { owner: string; projectId: string; releaseId?: string; prompt: string }[] = []
     page.on('pageerror', (error: Error) => errors.push(error.message))
-    await page.exposeFunction('factoryRequest', (channel: string, method: string, owner: string | { id: string }, id?: string, value?: unknown) => {
+    await page.exposeFunction('factoryRequest', (channel: string, method: string | (typeof analysisCalls)[number], owner: string | { id: string }, id?: string, value?: unknown) => {
       if (channel === 'app-factory:document-compare-template') return template
-      if (channel === 'app-factory:project' && typeof owner === 'string') return store.request(method, owner, id, value)
+      if (channel === 'app-factory:project' && typeof method === 'string' && typeof owner === 'string') return store.request(method, owner, id, value)
+      if (channel === 'app-factory:ai-complete' && typeof method !== 'string') {
+        analysisCalls.push(method)
+        return { text: '新稿把档案留存时间延长了。', model: '测试模型', requestId: 'demo-ai' }
+      }
       if (channel === 'knowledge:document-compare-guide-sources') return sources.map(({ name, fileId }) => ({ name, fileId }))
       if (channel === 'knowledge:request' && typeof owner === 'object') {
         ipcFiles.push(owner.id)
@@ -114,6 +119,9 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     await page.locator('dialog.odyssey-explore .odyssey-operations-example-open').click()
     await page.getByRole('heading', { name: '创建新应用', exact: true }).waitFor()
     expect(await page.evaluate(() => Reflect.get(window, 'demoEntryClicks'))).toEqual(['close:released', 'create:released'])
+    const leftRail = page.locator('[data-dsh-sidebar-root]')
+    await expect.poll(() => leftRail.getAttribute('data-dsh-sidebar-wide')).toBe('false')
+    expect(await page.evaluate(() => Reflect.get(window, 'demoSidebarToggles'))).toBe(1)
     const [closedAt, createdAt] = await page.evaluate(() => Reflect.get(window, 'demoEntryTimes'))
     expect(createdAt - closedAt).toBeGreaterThan(1100)
     expect(await page.getByRole('button', { name: '文档比对模板', exact: true }).count()).toBe(0)
@@ -170,12 +178,20 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     const preview = page.frameLocator('.af-preview-frame iframe')
     await preview.getByRole('main', { name: compareDraftTitle, exact: true }).waitFor()
     expect(await preview.locator('.app-header').count()).toBe(0)
-    const initialSlot = await preview.locator('.file-slot').first().boundingBox()
-    const initialToggle = preview.getByRole('button', { name: '差异列表', exact: true })
-    expect(await initialToggle.getAttribute('aria-expanded')).toBe('false')
-    expect(await preview.getByRole('complementary', { name: '差异列表' }).count()).toBe(0)
-    expect(await preview.getByRole('complementary', { name: '差异列表', includeHidden: true })
-      .getByRole('group', { name: '差异类型', includeHidden: true }).count()).toBe(1)
+    const compareLayout = () => preview.locator('#workspace').evaluate((root: HTMLElement) => {
+      return ['.file-slot[data-side=left]', '.file-slot[data-side=right]', '#inspector'].map(selector => {
+        const { x, y, width, height } = root.querySelector(selector)!.getBoundingClientRect()
+        return { x, y, width, height }
+      })
+    })
+    const initialLayout = await compareLayout()
+    expect(initialLayout[1]!.x).toBeGreaterThan(initialLayout[0]!.x)
+    expect(initialLayout[2]!.x).toBeGreaterThan(initialLayout[1]!.x)
+    expect(initialLayout[2]!.y).toBeLessThan(initialLayout[0]!.y)
+    const inspector = preview.getByRole('complementary', { name: '差异列表' })
+    await inspector.getByRole('group', { name: '差异类型' }).waitFor()
+    expect(await inspector.getByRole('tab').allTextContents()).toEqual(['差异列表'])
+    expect(await preview.locator('#ai-tab, #ai-panel, #analyse').count()).toBe(0)
     await wave.waitFor({ state: 'detached' })
     try {
       await page.getByText('正在编写修改片段', { exact: true }).waitFor()
@@ -188,15 +204,13 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     expect(await stage.getAttribute('data-factory-activity')).toBe('正在编写修改片段')
     await glow.waitFor()
     await page.locator('.af-generation[data-over-workspace] .af-generation-inline-code').waitFor()
-    await preview.getByRole('button', { name: '导出差异 CSV', exact: true }).waitFor()
+    await inspector.getByRole('tab', { name: compareAnalysisTab, exact: true }).waitFor()
     expect(await preview.locator('#export .export-label').innerText()).toBe('导出差异 CSV')
     expect(await preview.locator('#export .export-label').isVisible()).toBe(true)
     expect(await preview.locator('#export use').getAttribute('href')).toBe('#compare-icon-export')
     expect(await preview.locator('.review-toolbar #export').count()).toBe(1)
-    await preview.getByRole('complementary', { name: '变更审阅' }).waitFor()
-    await preview.getByRole('tab', { name: '变更审阅' }).waitFor()
-    const revisedSlot = await preview.locator('.file-slot').first().boundingBox()
-    expect(initialSlot!.height - revisedSlot!.height).toBeGreaterThan(20)
+    expect(await inspector.getByRole('tab').allTextContents()).toEqual(['差异列表', compareAnalysisTab])
+    expect(await compareLayout()).toEqual(initialLayout)
     expect(await preview.getByRole('button', { name: '审阅面板', exact: true }).getAttribute('aria-expanded')).toBe('true')
     await wave.waitFor({ state: 'detached' })
     expect(await stage.getAttribute('data-factory-activity')).toBeNull()
@@ -218,6 +232,7 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     await preview.getByRole('region', { name: '新稿 PDF 原页' }).locator('.pdf-sheet canvas').first().waitFor()
     expect(await page.evaluate(() => Reflect.get(window, 'demoPrompts'))).toEqual(compareDemoTurns.map(turn => turn.prompt))
     expect(reports).toEqual(compareDemoTurns.map(turn => turn.id))
+    expect(analysisCalls).toHaveLength(0)
     expect(await page.evaluate(() => Reflect.get(window, 'factoryWire').map((turn: { html: number }) => turn.html))).toEqual([0, 0, 0])
     const dialog = page.getByRole('dialog', { name: '发布应用', exact: true })
     await dialog.waitFor()
@@ -249,6 +264,18 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     const snapshot = await store.request('version', 'demo-fixture', listing.id, listing.releaseId)
     expect(snapshot).toMatchObject({ name: '文档比对', icon: brandIcon })
     expect((snapshot as { html: string }).html).toContain('>导出差异 CSV</span></button>')
+    for (const [side, days] of [['left', 30], ['right', 90]]) {
+      await released.locator(`[data-side="${side}"] input[type=file]`).setInputFiles({
+        name: `${side}.txt`, mimeType: 'text/plain', buffer: Buffer.from(`档案保留 ${days} 天。`),
+      })
+    }
+    await released.getByRole('tab', { name: compareAnalysisTab }).click()
+    await released.getByRole('button', { name: '总结全部差异' }).click()
+    await released.getByText('新稿把档案留存时间延长了。').waitFor()
+    expect(analysisCalls).toEqual([expect.objectContaining({
+      owner: 'demo-fixture', projectId: listing.id, releaseId: listing.releaseId,
+      prompt: expect.stringContaining('档案保留 90 天。'),
+    })])
     const draft = await store.request('load', 'demo-fixture', listing.id) as {
       board: { items: { kind: string; text?: string; y?: number }[] }
     }
@@ -258,51 +285,78 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
       expect.objectContaining({ kind: 'button', text: compareReviewControls.filter }),
     ]))
     expect(errors).toEqual([])
-    await page.reload()
-    await page.addScriptTag({ content: script.outputFiles[0]!.text })
-    await page.getByRole('button', { name: '创建新应用', exact: true }).waitFor()
-    await page.evaluate(() => {
-      const sidebar = document.createElement('div')
-      sidebar.style.visibility = 'hidden'
-      const settings = document.createElement('section')
-      settings.className = 'VOzbGW_overlay'
-      settings.style.cssText = 'position:fixed;inset:0;z-index:1000;background:white;padding:96px 16px;visibility:visible'
-      const back = document.createElement('button')
-      back.className = 'sherlock-settings-back'
-      back.textContent = '返回应用'
-      back.onclick = () => window.setTimeout(() => sidebar.remove(), 500)
-      settings.append(back)
-      sidebar.append(settings)
-      document.body.append(sidebar)
-      document.dispatchEvent(new Event('sherlock:replay-post-update-intro'))
-    })
-    await page.getByRole('button', { name: '观看演示', exact: true }).click()
-    await page.getByRole('button', { name: '返回应用', exact: true }).waitFor()
-    expect(await page.evaluate(() => Reflect.get(window, 'demoEntryClicks'))).toEqual([])
-    await page.getByRole('heading', { name: '创建新应用', exact: true }).waitFor()
-    expect(await page.evaluate(() => Reflect.get(window, 'demoEntryClicks'))).toEqual(['settings:released', 'create:released'])
-    const [returnedAt, createAt] = await page.evaluate(() => Reflect.get(window, 'demoEntryTimes'))
-    expect(createAt - returnedAt).toBeGreaterThan(1600)
-    await page.reload()
-    await page.evaluate(() => {
-      document.querySelector<HTMLElement>('.wSkVaW_root')!.dataset.odysseyPage = 'chat'
-    })
-    await page.addScriptTag({ content: script.outputFiles[0]!.text })
-    await page.evaluate(() => document.dispatchEvent(new Event('sherlock:replay-post-update-intro')))
-    await page.getByRole('button', { name: '观看演示', exact: true }).click()
-    await page.getByRole('heading', { name: '创建新应用', exact: true }).waitFor()
-    expect(await page.evaluate(() => Reflect.get(window, 'demoEntryClicks'))).toEqual(['more:released', 'menu:released'])
+    const entries = [
+      { source: 'explore', home: false, clicks: ['close', 'more', 'menu'] },
+      { source: 'startup', home: true, clicks: ['create'] },
+      { source: 'startup', home: false, clicks: ['more', 'menu'] },
+      { source: 'about', home: true, clicks: ['settings', 'create'] },
+      { source: 'about', home: false, clicks: ['settings', 'more', 'menu'] },
+    ] as const
+    for (const entry of entries) {
+      await page.reload()
+      armed = 0
+      const initiallyExpanded = entry.home || entry.source === 'explore'
+      await page.evaluate(({ source, home, expanded }: { source: string; home: boolean; expanded: boolean }) => {
+        if (!home) document.querySelector<HTMLElement>('.wSkVaW_root')!.dataset.odysseyPage = 'chat'
+        document.querySelector<HTMLElement>('[data-dsh-sidebar-root]')!.dataset.dshSidebarWide = String(expanded)
+        Reflect.set(window, 'demoShowStartupIntro', source === 'startup')
+      }, { ...entry, expanded: initiallyExpanded })
+      await page.addScriptTag({ content: script.outputFiles[0]!.text })
+      if (entry.source === 'explore') {
+        await page.getByRole('button', { name: '探索', exact: true }).click()
+        await dots.nth(8).click()
+        await card.waitFor()
+        await page.locator('dialog.odyssey-explore .odyssey-operations-example-open').click()
+      } else {
+        if (entry.source === 'about') {
+          await page.evaluate(() => {
+            const sidebar = document.createElement('div')
+            sidebar.style.visibility = 'hidden'
+            const settings = document.createElement('section')
+            settings.className = 'VOzbGW_overlay'
+            settings.style.cssText = 'position:fixed;inset:0;z-index:1000;background:white;padding:96px 16px;visibility:visible'
+            const back = document.createElement('button')
+            back.className = 'sherlock-settings-back'
+            back.textContent = '返回应用'
+            back.onclick = () => window.setTimeout(() => sidebar.remove(), 500)
+            settings.append(back)
+            sidebar.append(settings)
+            document.body.append(sidebar)
+            document.dispatchEvent(new Event('sherlock:replay-post-update-intro'))
+          })
+        }
+        await page.getByRole('button', { name: '观看演示', exact: true }).click()
+        if (entry.source === 'about') {
+          await page.getByRole('button', { name: '返回应用', exact: true }).waitFor()
+          expect(await page.evaluate(() => Reflect.get(window, 'demoEntryClicks'))).toEqual([])
+        }
+      }
+      await page.getByRole('heading', { name: '创建新应用', exact: true }).waitFor()
+      expect(await page.evaluate(() => Reflect.get(window, 'demoEntryClicks')), entry.source)
+        .toEqual(entry.clicks.map(click => click + ':released'))
+      if (entry.source === 'about') {
+        const [returnedAt, nextAt] = await page.evaluate(() => Reflect.get(window, 'demoEntryTimes'))
+        expect(nextAt - returnedAt).toBeGreaterThan(1600)
+      }
+      await stage.locator('.af-tools').getByRole('button', { name: '暂停演示' }).waitFor()
+      expect(await leftRail.getAttribute('data-dsh-sidebar-wide')).toBe('false')
+      expect(await page.evaluate(() => Reflect.get(window, 'demoSidebarToggles'))).toBe(initiallyExpanded ? 1 : 0)
+      await expect.poll(() => page.evaluate(() => Reflect.get(window, 'demoPrompts')), { timeout: 15_000 })
+        .toEqual([compareDemoTurns[0]!.prompt])
+      await expect.poll(() => stage.getAttribute('data-factory-activity'), { timeout: 15_000 }).toBe('正在绘制应用原型')
+    }
+    expect(errors).toEqual([])
   } finally {
-    store.close()
     await browser.close()
+    store.close()
     await rm(dir, { recursive: true, force: true })
   }
-}, 150_000)
+}, 190_000)
 
 const PAGE = '<style>body{margin:0}.pI_x6G_centerCol{position:absolute;inset:35px 350px 10px 80px}' +
   '#odyssey-right-workspace-panel{position:absolute;inset:35px 12px 10px auto;width:310px;background:white}' +
   '.odyssey-home-guide-pointer{pointer-events:none;position:fixed;z-index:9900}.knowledge-app-drop{position:fixed;z-index:9890}[data-knowledge-file-id]{padding:12px}</style>' +
-  '<aside data-dsh-sidebar-root><button data-explore-trigger>探索</button><button class="st-more" aria-label="更多">…</button></aside>' +
+  '<aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><button class="hHd-Xa_toggle">切换侧栏</button><button data-explore-trigger>探索</button><button class="st-more" aria-label="更多">…</button></aside>' +
   '<main class="pI_x6G_centerCol"><section class="wSkVaW_root" data-odyssey-page="home"><div class="wSkVaW_composerHero"><div class="uV2eYG_card"></div></div></section></main>' +
   '<aside id="odyssey-right-workspace-panel" hidden><div class="uV2eYG_root"><textarea data-odyssey-file-reference-session="session-c69d9ede-8294-41e6-8d56-a2acc7cf81a1"></textarea><button class="uV2eYG_primary">发送</button></div>' +
   '<output aria-label="应用对话记录"></output></aside>'
@@ -326,6 +380,12 @@ const FIXTURE = `
     description: '此前已发布的演示', icon: documentCompareDemoIcon })
   window.demoEntryClicks = []
   window.demoEntryTimes = []
+  window.demoSidebarToggles = 0
+  const sidebar = document.querySelector('[data-dsh-sidebar-root]')
+  sidebar.querySelector('.hHd-Xa_toggle').onclick = () => {
+    window.demoSidebarToggles++
+    sidebar.dataset.dshSidebarWide = String(sidebar.dataset.dshSidebarWide !== 'true')
+  }
   window.demoBoardEdits = []
   document.addEventListener('pointerdown', event => {
     const text = event.target.closest('.af-board-stage [data-item][data-kind=text]')
@@ -360,7 +420,7 @@ const FIXTURE = `
   }, true)
   const surfaces = new WorkspaceSurfaceHost(document)
   const factory = mountAppFactory(document, surfaces, () => '')
-  mountPostUpdateIntro(document, async () => false, origin => {
+  mountPostUpdateIntro(document, async () => window.demoShowStartupIntro === true, origin => {
     void factory.playDocumentCompareDemo({ signal: new AbortController().signal, origin, revealComposer: async () => {} }, async () => {})
   })
   const stage = document.querySelector('.od-app-factory')
@@ -373,10 +433,12 @@ const FIXTURE = `
   const panel = document.querySelector('#odyssey-right-workspace-panel')
   const composer = panel.querySelector('.uV2eYG_root')
   const input = composer.querySelector('textarea')
+  const guideSession = 'session-' + crypto.randomUUID()
+  input.dataset.odysseyFileReferenceSession = guideSession
   const setScope = () => {
     if (surfaces.current()?.surface !== 'app-factory') return
     panel.hidden = false
-    document.body.dataset.appFactoryChatSession = 'session-c69d9ede-8294-41e6-8d56-a2acc7cf81a1'
+    document.body.dataset.appFactoryChatSession = guideSession
   }
   document.addEventListener('sherlock:workspace-surface-change', setScope)
   document.addEventListener('sherlock:app-factory-chat-scope', setScope)
@@ -427,7 +489,7 @@ const FIXTURE = `
   window.demoPrompts = []
   composer.querySelector('button').onclick = async () => {
     const prompt = input.value
-    try { await factory.prepare('session-c69d9ede-8294-41e6-8d56-a2acc7cf81a1', prompt) }
+    try { await factory.prepare(guideSession, prompt) }
     catch (error) { panel.querySelector('output').textContent = String(error); return }
     window.demoPrompts.push(prompt)
     panel.querySelector('output').append(document.createTextNode(prompt))

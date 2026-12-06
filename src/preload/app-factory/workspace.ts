@@ -5,7 +5,9 @@ import type { FactoryConversationLocation, FactoryConversationScope } from '../.
 import { workspaceBackButton } from '../workspace-topbar'
 import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots } from '../workspace-welcome'
 import { bindAppFactoryAgent, requestFactoryIcon, type AppFactoryArtifact, type AppFactoryContext, type AppFactoryPrototypeTurn } from './agent'
-import { compareDemoDescription, compareDemoName, compareDemoTurns, compareDraftTitle, compareReviewControls } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
+import {
+  compareDemoDescription, compareDemoName, compareDemoTurns, compareDraftDescription, compareDraftTitle, compareReviewControls,
+} from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 import { documentCompareDemoIcon, documentComparePrototype, generateDocumentCompareDemoIcon, playDocumentCompareDemo } from './document-compare-demo'
 import { recordSidebarSessionUse } from '../../../scripts/lib/sidebar-session-recency.mjs'
 import { emptyFactoryBoard, describeFactoryBoard, mountFactoryBoard } from './board'
@@ -988,7 +990,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
                     progress.update({ phase: 'patching', kind: 'patch', source: step.source.slice(0, end) })
                     await wait(590)
                   }
-                  if (index === 1) await reportProgress()
+                  if (index === 0) await reportProgress()
                 }
               } else {
                 const hasSearch = draft.board.items.some(item => item.kind === 'input' && item.text === compareReviewControls.search)
@@ -1009,7 +1011,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
                 }
               }
               ensure()
-              draft.description = compareDemoDescription
+              draft.description = editing ? compareDemoDescription : compareDraftDescription
               progress.update({ phase: 'saving' })
               await Promise.all([saveArtifact(draft, { html, title: compareDemoName }), wait(500)])
               progress.update({ phase: 'observing' })

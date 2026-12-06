@@ -1,4 +1,4 @@
-import { compareDemoTurns, compareDraftTitle, compareReviewControls } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
+import { compareAnalysisTab, compareDemoTurns, compareDraftTitle, compareReviewControls } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 import { KNOWLEDGE_FILE_DRAG_TYPE } from '../../shared/knowledge-drag'
 import { createHomeGuidePointer, homeGuideTargetPoint } from '../home-guide-pointer'
 import { observeHomeGuideUserActions } from '../home-guide-user-actions'
@@ -390,7 +390,7 @@ export async function playDocumentCompareDemo(doc: Document, options: {
   async function playScenes() {
     let files: Awaited<ReturnType<DemoDraft['sampleFiles']>> | undefined
     async function importSample(index: number, side: 'left' | 'right') {
-      await inspectPreview('变更审阅')
+      await inspectPreview(compareAnalysisTab, true)
       files ??= await draft!.sampleFiles()
       const file = files[index]
       if (!file) { files = undefined; throw Error('演示 PDF 文件尚未准备好。') }
@@ -521,6 +521,12 @@ export async function playDocumentCompareDemo(doc: Document, options: {
       if (workspaceSurface === 'app-factory' && appFactoryProject && appFactoryProject !== previousProject &&
           appFactoryChatSession !== previousSession) return appFactoryChatSession
     }, '新应用的对话尚未就绪。', 15_000)
+    const expandedSidebar = () => visible<HTMLElement>('[data-dsh-sidebar-root][data-dsh-sidebar-wide=true]')
+    const collapse = visible<HTMLButtonElement>('button.hHd-Xa_toggle:not(:disabled)', expandedSidebar() ?? null)
+    if (collapse) {
+      collapse.click()
+      await until(() => expandedSidebar() ? undefined : true, '左侧栏尚未收起。')
+    }
     draft = options.bind(stop)
     notifyModel('attach')
     await playScenes()
