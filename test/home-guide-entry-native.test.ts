@@ -161,13 +161,20 @@ it('keeps the model picked before starting the factory demo on its new session o
   groups: [{ id: 'custom', models: [{ id: 'model-x', name: 'Model X' }] }] }
  const f = await fixture({ composerModel: id => id === 'A' ? snapshot : undefined })
  const target = f.win as any
- const attach = target[Symbol.for('sherlock:document-compare-capture-model')]()
+ const notify = (phase: string, runId: string, sessionId?: string) =>
+  f.document.dispatchEvent(new f.win.CustomEvent('sherlock:document-compare-model',
+   { detail: { phase, runId, sessionId } }) as unknown as Event)
+ notify('capture', 'test-run')
  snapshot.current.reasoningEffort = 'low'
- const clear = attach('factory-demo')
+ notify('attach', 'other-run', 'irrelevant')
+ notify('attach', 'test-run', 'factory-demo')
  const read = target[Symbol.for('sherlock:home-guide-model')]
  expect(read('factory-demo').current).toEqual({ provider: 'custom', model: 'model-x', reasoningEffort: 'high' })
  expect(read('A')).toBeUndefined()
- clear()
+ expect(read('irrelevant')).toBeUndefined()
+ notify('release', 'other-run')
+ expect(read('factory-demo')).toBeDefined()
+ notify('release', 'test-run')
  expect(read('factory-demo')).toBeUndefined()
 })
 it('uses the Home model for the workbench demonstration when the source session has no available model',async ()=>{

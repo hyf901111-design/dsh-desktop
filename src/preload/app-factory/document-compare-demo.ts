@@ -69,10 +69,6 @@ export async function playDocumentCompareDemo(doc: Document, options: {
   bind(stop: () => void): DemoDraft
 }) {
   const win = doc.defaultView!
-  const captureModel = Reflect.get(win, Symbol.for('sherlock:document-compare-capture-model')) as
-    (() => (sessionId: string) => () => void) | undefined
-  const showModel = captureModel?.()
-  let clearModel: (() => void) | undefined
   const controller = new win.AbortController()
   const signal = AbortSignal.any([options.entry.signal, controller.signal])
   const runId = win.crypto.randomUUID()
@@ -80,6 +76,8 @@ export async function playDocumentCompareDemo(doc: Document, options: {
   let draft: DemoDraft | undefined
   let sessionId = ''
   let prepared = false
+  const notifyModel = (phase: 'capture' | 'attach' | 'release') =>
+    doc.dispatchEvent(new win.CustomEvent('sherlock:document-compare-model', { detail: { phase, runId, sessionId } }))
   const check = () => {
     signal.throwIfAborted()
     if (draft && !draft.current()) throw new DOMException('已离开演示应用。', 'AbortError')
@@ -250,6 +248,7 @@ export async function playDocumentCompareDemo(doc: Document, options: {
   }
 
   try {
+    notifyModel('capture')
     if (options.entry.demoEntry) await closeExploreWithGuidePointer(doc, options.entry, pointer, check)
     else await options.entry.revealComposer()
     options.entry.handoff?.()
@@ -262,7 +261,7 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     sessionId = await until(() => doc.body.dataset.workspaceSurface === 'app-factory'
       ? doc.body.dataset.appFactoryChatSession : undefined, '新应用的对话尚未就绪。', 15_000)
     draft = options.bind(stop)
-    clearModel = showModel?.(sessionId)
+    notifyModel('attach')
     await rpc('prepare', { fresh: true, locale: 'zh' })
     prepared = true
     await submit(compareDemoTurns[0]!)
@@ -303,7 +302,7 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     unregisterInteraction()
     pointer.dispose()
     if (prepared) await rpc('dispose').catch(() => {})
-    clearModel?.()
+    notifyModel('release')
     draft?.close()
   }
 }
