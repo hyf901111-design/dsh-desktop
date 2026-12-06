@@ -16,9 +16,9 @@ export function defaultFactoryIcon() {
 export function showFactoryPublish(
   host: HTMLElement, initial: InitialDetails,
   submit: (details: FactoryPublishDetails) => Promise<void>,
-  generate: GenerateIcon
+  generate: GenerateIcon, reusableIcon?: string,
 ): () => void {
-  return showAppDetails(host, initial, details => submit(details), generate, 'publish')
+  return showAppDetails(host, initial, details => submit(details), generate, 'publish', reusableIcon)
 }
 
 type ListingState = { listed: boolean; releaseNumber: number }
@@ -42,7 +42,7 @@ export function showFactoryManagement(
 function showAppDetails(
   host: HTMLElement, initial: InitialDetails,
   submit: (details: FactoryPublishDetails, listed: boolean) => Promise<void>,
-  generate: GenerateIcon, mode: 'publish' | 'draft' | ListingState
+  generate: GenerateIcon, mode: 'publish' | 'draft' | ListingState, reusableIcon?: string,
 ): () => void {
   const doc = host.ownerDocument
   const win = doc.defaultView!
@@ -100,6 +100,7 @@ function showAppDetails(
   const { ownIcon, otherIcons } = getFactoryIconAssignments(initial.id)
   const choices = factoryIconLibrary.filter(entry => !otherIcons.has(entry.icon))
   const initialIcon = normalizeFactoryIcon(initial.icon, win)
+  const reusableGeneratedIcon = reusableIcon && normalizeFactoryIcon(reusableIcon, win)
   const savedIcon = draft || listing || initialIcon === ownIcon ? initialIcon : undefined
   const initialChoice = initialIcon && displayFactoryIcon(initialIcon)
   let current = draft ? initialIcon ?? '' : savedIcon || (initialChoice && !otherIcons.has(initialChoice) ? initialChoice : choices[0]?.icon ?? '')
@@ -107,6 +108,7 @@ function showAppDetails(
   let listed = listing?.listed ?? true
   let generation: AbortController | null = null
   let lastGeneratedDescription = ''
+  let acceptedReusableIcon: string | undefined
   let publishing = false
   let closed = false
   name.value = initial.name
@@ -226,6 +228,7 @@ function showAppDetails(
       if (closed || request !== generation) return
       const icon = normalizeFactoryIcon(result.startsWith('<svg') ? 'data:image/svg+xml,' + encodeURIComponent(result) : result, win)
       if (!icon) throw new Error('生成的图标格式无效，请重试。')
+      if (icon === reusableGeneratedIcon) acceptedReusableIcon = icon
       setIcon(icon)
       lastGeneratedDescription = instruction
     } catch (reason) {
@@ -250,7 +253,7 @@ function showAppDetails(
       message('请先生成一个应用图标。')
       return
     }
-    if (current !== savedIcon && getFactoryIconAssignments(initial.id).otherIcons.has(displayFactoryIcon(current))) {
+    if (current !== savedIcon && current !== acceptedReusableIcon && getFactoryIconAssignments(initial.id).otherIcons.has(displayFactoryIcon(current))) {
       message('这个图标已被其他应用使用，请选择其他图标。')
       return
     }

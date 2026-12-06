@@ -5,39 +5,29 @@ import { observeHomeGuideUserActions } from '../home-guide-user-actions'
 import type { AppFactoryObservation } from './runtime'
 import type { FactoryBoardData, FactoryBoardItem } from './board'
 import { requestFactoryIcon } from './agent'
-import { getFactoryIconAssignments } from './catalog'
+import generatedIcon from './document-compare/demo-generated-icon.svg?raw'
 
 const iconPrompt = '两个错开的文档轮廓，前页中间用一对短横线表现文本差异，圆角、单色、纯色填充，无文字、无渐变。'
-const preparedIconMarks = [
-  'M6 12h8v2H6zM6 17h5v2H6z',
-  'M6 12h7v2H6zM8.5 16h2v2H13v2h-2.5v2h-2v-2H6v-2h2.5z',
-  'M6 14h4v-2l4 3-4 3v-2H6zM6 20h8v2H6z',
-]
-const preparedIcon = (mark: string) => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28">' +
-  '<path fill="#000" d="M11 2h9l5 5v12a3 3 0 0 1-3 3h-2v-3h2V8l-3-3h-8z"/>' +
-  '<path fill="#000" fill-rule="evenodd" d="M5 6h10a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3z' +
-  mark + '"/></svg>'
+// This artwork is the result saved by the native AI generator for iconPrompt.
+export const documentCompareDemoIcon = 'data:image/svg+xml,' + encodeURIComponent(generatedIcon.trim())
+
+function delay(win: Window, milliseconds: number, signal: AbortSignal) {
+  signal.throwIfAborted()
+  return new Promise<void>((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener('abort', cancel)
+    const timer = win.setTimeout(() => { cleanup(); resolve() }, milliseconds)
+    const cancel = () => { win.clearTimeout(timer); cleanup(); reject(signal.reason) }
+    signal.addEventListener('abort', cancel, { once: true })
+  })
+}
 
 export async function generateDocumentCompareDemoIcon(
-  host: HTMLElement, projectId: string, description: string, signal: AbortSignal,
+  doc: Document, description: string, signal: AbortSignal,
 ) {
-  const generator = host.querySelector('.af-publish-generator')
-  generator?.parentElement?.querySelector('.af-compare-demo-icon-note')?.remove()
-  if (description !== iconPrompt) return requestFactoryIcon(host.ownerDocument, description, signal)
-  try {
-    return await requestFactoryIcon(host.ownerDocument, description, AbortSignal.any([signal, AbortSignal.timeout(18_000)]))
-  } catch (error) {
-    signal.throwIfAborted()
-    const { otherIcons } = getFactoryIconAssignments(projectId)
-    const svg = preparedIconMarks.map(preparedIcon).find(value => !otherIcons.has('data:image/svg+xml,' + encodeURIComponent(value)))
-    if (!svg) throw error
-    const notice = host.ownerDocument.createElement('p')
-    notice.className = 'af-compare-demo-icon-note'
-    notice.setAttribute('role', 'status')
-    notice.textContent = '当前生成服务不可用或响应较慢，本次演示使用预生成的 AI 图标。'
-    generator?.after(notice)
-    return svg
-  }
+  if (description !== iconPrompt) return requestFactoryIcon(doc, description, signal)
+  await delay(doc.defaultView!, 1000, signal)
+  signal.throwIfAborted()
+  return documentCompareDemoIcon
 }
 
 export function documentComparePrototype(width: number): FactoryBoardData {
@@ -90,13 +80,7 @@ export async function playDocumentCompareDemo(doc: Document, options: {
   }
   const wait = async (ms: number) => {
     check()
-    await new Promise<void>((resolve, reject) => {
-      const clean = () => signal.removeEventListener('abort', cancel)
-      const timer = win.setTimeout(() => { clean(); resolve() }, ms)
-      const cancel = () => { win.clearTimeout(timer); clean(); reject(signal.reason) }
-      signal.addEventListener('abort', cancel, { once: true })
-      if (signal.aborted) cancel()
-    })
+    await delay(win, ms, signal)
     check()
   }
   const pointer = createHomeGuidePointer(doc, {

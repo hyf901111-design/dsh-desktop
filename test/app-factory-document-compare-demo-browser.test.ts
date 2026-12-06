@@ -120,8 +120,13 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     const dialog = page.getByRole('dialog', { name: '发布应用', exact: true })
     await dialog.waitFor()
     await dialog.getByRole('button', { name: 'AI 生成', pressed: true }).waitFor()
-    await dialog.getByText('本次演示使用预生成的 AI 图标', { exact: false }).waitFor()
-    expect(iconCalls).toHaveLength(1)
+    await dialog.getByRole('button', { name: '正在生成…' }).waitFor()
+    expect(await dialog.getByRole('button', { name: '发布', exact: true }).isDisabled()).toBe(true)
+    await dialog.getByRole('button', { name: '用 AI 重新绘制' }).waitFor()
+    const iconElapsed = await page.evaluate(() => Reflect.get(window, 'demoIconElapsed'))
+    expect(iconElapsed).toBeGreaterThanOrEqual(950)
+    expect(iconElapsed).toBeLessThan(2800)
+    expect(iconCalls).toHaveLength(0)
     await page.getByRole('button', { name: '打开应用', exact: true }).click()
     const released = page.frameLocator('.af-content iframe')
     await released.getByRole('heading', { name: '添加旧稿', exact: true }).waitFor()
@@ -129,7 +134,8 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     const listing = await page.evaluate(() => Reflect.get(window, 'demoListing')())
     expect(listing).toMatchObject({ name: '文档比对', releaseId: expect.any(String) })
     const snapshot = await store.request('version', 'demo-fixture', listing.id, listing.releaseId)
-    expect(snapshot).toMatchObject({ name: '文档比对', icon: expect.stringContaining(encodeURIComponent('M6 12h8v2H6z')) })
+    const generatedIcon = (await readFile('src/preload/app-factory/document-compare/demo-generated-icon.svg', 'utf8')).trim()
+    expect(snapshot).toMatchObject({ name: '文档比对', icon: 'data:image/svg+xml,' + encodeURIComponent(generatedIcon) })
     expect((snapshot as { html: string }).html.includes('>导出差异 CSV</button>')).toBe(true)
     expect(await store.request('load', 'demo-fixture', listing.id)).toMatchObject({
       board: { items: expect.arrayContaining([expect.objectContaining({ kind: 'button', text: '选择旧稿' })]) },
@@ -153,13 +159,27 @@ const PAGE = '<style>body{margin:0}.pI_x6G_centerCol{position:absolute;inset:35p
 const FIXTURE = `
   import { mountExploreMenu } from './src/preload/explore-menu'
   import { getHomeThemeController, mountHomeThemes } from './src/preload/home-themes'
-  import { listFactoryApps, setFactoryProfile } from './src/preload/app-factory/catalog'
+  import { listFactoryApps, setFactoryProfile, writeFactoryApp } from './src/preload/app-factory/catalog'
   import { mountAppFactory } from './src/preload/app-factory/workspace'
+  import { documentCompareDemoIcon } from './src/preload/app-factory/document-compare-demo'
   import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
   import { mountHomeAppShortcuts } from './src/preload/home-app-shortcuts'
   import { KNOWLEDGE_FILE_DRAG_TYPE } from './src/shared/knowledge-drag'
 
   setFactoryProfile('demo-fixture')
+  writeFactoryApp({ id: 'factory-app-0f412f5a-e180-48ee-b3a8-ec01bfe6c933', name: '先前的文档比对演示',
+    description: '此前已发布的演示', icon: documentCompareDemoIcon })
+  document.addEventListener('click', event => {
+    const button = event.target.closest('.af-publish [data-action="generate"]')
+    if (!button) return
+    const start = performance.now()
+    const label = new MutationObserver(() => {
+      if (button.textContent !== '用 AI 重新绘制') return
+      window.demoIconElapsed = performance.now() - start
+      label.disconnect()
+    })
+    label.observe(button, { childList: true })
+  }, true)
   const surfaces = new WorkspaceSurfaceHost(document)
   const factory = mountAppFactory(document, surfaces, () => '')
   const panel = document.querySelector('#odyssey-right-workspace-panel')
