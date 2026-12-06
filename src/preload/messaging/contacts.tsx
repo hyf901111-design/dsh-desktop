@@ -1,7 +1,46 @@
 import React, { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { pinyin } from 'pinyin-pro'
 import { isMessagingPublicId, type MessagingContactMatch, type MessagingPerson } from '../../shared/messaging'
-import { Avatar, IconButton, Modal } from './components'
+import { Avatar, IconButton, Modal, PersonRow } from './components'
 import { MessagingIcon } from './icons'
+
+const contactOrder = new Intl.Collator('en', { sensitivity: 'base', numeric: true })
+
+function contactGroups(people: MessagingPerson[]) {
+  const rows = people.map(person => {
+    const phonetic = pinyin(person.name.trim(), { toneType: 'none', surname: 'head', nonZh: 'consecutive' })
+      .normalize('NFD').replace(/\p{M}/gu, '')
+    const initial = /^[a-z]/i.test(phonetic) ? phonetic[0]!.toUpperCase() : '#'
+    const order = initial === '#' ? 26 : initial.charCodeAt(0) - 65
+    return { person, phonetic, initial, order }
+  }).sort((left, right) => left.order - right.order || contactOrder.compare(left.phonetic, right.phonetic))
+  const groups = new Map<string, MessagingPerson[]>()
+  for (const { initial, person } of rows) {
+    const group = groups.get(initial)
+    if (group) group.push(person)
+    else groups.set(initial, [person])
+  }
+  return groups
+}
+
+export function OrganizationContacts({ name, people, expanded = true, toggle, open }: {
+  name: string; people: MessagingPerson[]; expanded?: boolean; toggle?: () => void; open: (id: string) => void
+}) {
+  const membersId = useId()
+  return <section className="im-organization-contacts" aria-label={name}>
+    <h3 className="im-org-label" title={name}>
+      {toggle ? <button type="button" className="im-org-toggle" aria-controls={membersId} aria-expanded={expanded} onClick={toggle}>
+        <span>{name}</span><MessagingIcon name="right" />
+      </button> : <span>{name}</span>}
+    </h3>
+    <div id={membersId} className="im-organized-members" hidden={!expanded}>
+      {expanded && [...contactGroups(people)].map(([letter, members]) => <div className="im-contact-letter-group" key={letter}>
+        <h4 className="im-contact-letter">{letter}</h4>
+        {members.map(person => <PersonRow key={person.id} person={person} onClick={() => open(person.id)} />)}
+      </div>)}
+    </div>
+  </section>
+}
 
 export function SidebarAddMenu({ disabled, canCreate, create, add }: {
   disabled: boolean; canCreate: boolean; create: () => void; add: () => void
