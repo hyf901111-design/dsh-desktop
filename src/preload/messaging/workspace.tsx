@@ -7,7 +7,7 @@ import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_FORWA
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import { handleSegmentedTabKey, mountSegmentedTabStyles } from '../segmented-tabs'
 import { reserveWorkspaceRightControl } from '../workspace-topbar'
-import { mountSidebarSessionSwitcher } from '../sidebar-session-switcher'
+import { mountSidebarSessionSwitcher, type SwitcherRowSlot } from '../sidebar-session-switcher'
 import { Avatar, IconButton, Modal, PersonRow, summary, timeLabel } from './components'
 import { Composer } from './composer'
 import { AddContactDialog, SidebarAddMenu } from './contacts'
@@ -42,6 +42,25 @@ type QuickSessions = {
   snapshot: MessagingSnapshot
   current: string | null
   select(id: string): Promise<void>
+  setRowSlots(slots: SwitcherRowSlot[]): void
+}
+
+function SessionRowContent({ conversation, namesById }: {
+  conversation: MessagingConversation
+  namesById: ReadonlyMap<string, string>
+}) {
+  const { title, kind, lastMessage, unread, updatedAt } = conversation
+  return <span className="im-session-content">
+    <span className="im-session-avatar" aria-hidden="true">
+      <Avatar name={title} group={kind === 'group'} />
+      {unread > 0 && <span className="im-session-unread">{unread > 99 ? '99+' : unread}</span>}
+    </span>
+    <span className="im-session-text">
+      <strong>{title}</strong>
+      <small>{lastMessage && kind === 'group' ? `${namesById.get(lastMessage.senderId) ?? lastMessage.senderName}：` : ''}{summary(lastMessage) || '开始沟通'}</small>
+    </span>
+    <span className="im-session-meta"><time>{timeLabel(updatedAt)}</time></span>
+  </span>
 }
 
 export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHost, bridge: MessagingBridge) {
@@ -76,6 +95,7 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
           key: item.id, sessionId: item.id, title: item.title, unread: item.unread
         })),
         current: () => recent?.current,
+        setRowSlots: slots => recent?.setRowSlots(slots),
         empty: english => {
           const status = recent?.snapshot.status ?? 'connecting'
           if (status === 'connecting') return english ? 'Loading…' : '正在加载…'
@@ -131,6 +151,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const win = doc.defaultView!
   const [active, setActive] = useState(doc.body.dataset.workspaceSurface === 'messaging')
   const [snapshot, setSnapshot] = useState(initialSnapshot)
+  const [quickRows, setQuickRows] = useState<SwitcherRowSlot[]>([])
   useLayoutEffect(() => {
     if (snapshot.unread > 0) doc.body.dataset.messagingUnread = String(snapshot.unread)
     else delete doc.body.dataset.messagingUnread
@@ -170,7 +191,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const operation = useRef(false)
 
   useLayoutEffect(() => {
-    updateQuickSessions({ snapshot, current: active ? selection : null, select: id => {
+    updateQuickSessions({ snapshot, current: active ? selection : null, setRowSlots: setQuickRows, select: id => {
       selectView('recent')
       return select(id)
     } })
@@ -686,6 +707,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const allPeople = directory ? [directory.self, ...(groupRoom ? people : directContacts)] : []
   const groupExternalIds = new Set([...externalIds, ...(groupRoom?.externalMembers ?? []).map(person => person.id)])
   const recent = snapshot.conversations
+  const quickConversations = quickRows.length ? new Map(recent.map(item => [item.id, item])) : null
   const chosenMessage = menu && menu.kind !== 'conversation' ? thread.messages.find(message => message.id === menu.id) : undefined
   const chosenConversation = menu?.kind === 'conversation' ? recent.find(item => item.id === menu.id) : undefined
   const signedIn = snapshot.status !== 'signed-out'
@@ -737,6 +759,10 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   }
 
   return <>
+    {quickRows.map(({ host, key }) => {
+      const item = quickConversations?.get(key)
+      return item && createPortal(<SessionRowContent conversation={item} namesById={namesById} />, host, key)
+    })}
     {createPortal(active && <div className="im-sidebar" aria-label="易沟通会话和联系人">
       <div className="im-sidebar-heading">
         <div className="im-sidebar-tabs" role="tablist" aria-label="易沟通侧边栏" onKeyDown={event => {
@@ -770,15 +796,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
             event.preventDefault()
             showConversationMenu(item, event.currentTarget)
           }}>
-          <span className="im-session-avatar" aria-hidden="true">
-            <Avatar name={item.title} group={item.kind === 'group'} />
-            {item.unread > 0 && <span className="im-session-unread">{item.unread > 99 ? '99+' : item.unread}</span>}
-          </span>
-          <span className="im-session-text">
-            <strong>{item.title}</strong>
-            <small>{item.lastMessage && item.kind === 'group' ? `${namesById.get(item.lastMessage.senderId) ?? item.lastMessage.senderName}：` : ''}{summary(item.lastMessage) || '开始沟通'}</small>
-          </span>
-          <span className="im-session-meta"><time>{timeLabel(item.updatedAt)}</time></span>
+          <SessionRowContent conversation={item} namesById={namesById} />
         </button>)}
         {!recent.length && <p className="im-sidebar-empty">{snapshot.status === 'connecting' ? '正在加载…' : '暂无会话'}</p>}
       </div> : <>

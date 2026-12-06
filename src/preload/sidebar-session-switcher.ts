@@ -4,11 +4,13 @@ type SwitcherRow = Pick<SidebarSearchResult, 'key' | 'title' | 'sessionId'> &
   Partial<Pick<SidebarSearchResult, 'area' | 'boardId'>> & { running?: boolean; unread?: number }
 export type SwitcherGroup<Row extends SwitcherRow = SidebarSearchResult & { running?: boolean }> = { key: string; title: string; rows: Row[] }
 export type SwitcherActivitySlot = { host: HTMLElement; key: string; boardSessionId?: string }
+export type SwitcherRowSlot = { host: HTMLElement; key: string }
 type SwitcherSource<Row extends SwitcherRow> = {
   recentRows?(english: boolean): Row[] | undefined
   groups?(english: boolean): SwitcherGroup<Row>[]
   current(): string | null | undefined
   setActivitySlots?(slots: SwitcherActivitySlot[]): void
+  setRowSlots?(slots: SwitcherRowSlot[]): void
   subscribe(refresh: () => void): () => void
   open(result: Row): Promise<void>
   showError?(error: unknown): void
@@ -41,7 +43,10 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
   function close() {
     cancelTimers()
     off?.(); off = undefined
-    if (panel.isConnected) source.setActivitySlots?.([])
+    if (panel.isConnected) {
+      source.setActivitySlots?.([])
+      source.setRowSlots?.([])
+    }
     panel.remove()
     if (home?.getAttribute('aria-expanded') === 'true') home.setAttribute('aria-expanded', 'false')
     showAllRows.clear()
@@ -65,6 +70,7 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
     const focused = list.contains(doc.activeElement) && doc.activeElement instanceof win.HTMLElement ? doc.activeElement.dataset.key : undefined
     const top = list.scrollTop, fragment = doc.createDocumentFragment()
     const activitySlots: SwitcherActivitySlot[] = []
+    const rowSlots: SwitcherRowSlot[] = []
     list.setAttribute('aria-label', messaging ? (en ? 'Switch messaging conversation' : '切换易沟通会话') :
       (en ? 'Switch conversation' : '切换会话'))
     for (const group of groups) {
@@ -98,14 +104,20 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
         if (selected && !shown.includes(selected)) shown[shown.length - 1] = selected
       }
       for (const row of shown) {
-        const item = button(row.title, row.key)
+        const item = button(source.setRowSlots ? '' : row.title, row.key)
         item.dataset.uiPreserve = ''; item.title = row.title
+        if (source.setRowSlots) {
+          item.setAttribute('aria-label', row.title)
+          rowSlots.push({ host: item, key: row.key })
+        }
         if (row.unread) {
+          item.setAttribute('aria-label', en ? `${row.title}, ${row.unread} unread` : `${row.title}，${row.unread} 条未读`)
+        }
+        if (row.unread && !source.setRowSlots) {
           const badge = doc.createElement('span')
           badge.className = 'ework-switcher-unread'
           badge.textContent = row.unread > 99 ? '99+' : String(row.unread)
           badge.setAttribute('aria-hidden', 'true')
-          item.setAttribute('aria-label', en ? `${row.title}, ${row.unread} unread` : `${row.title}，${row.unread} 条未读`)
           item.append(badge)
         }
         if (row.sessionId && (row.area === 'boards' || row.running)) {
@@ -150,6 +162,7 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
     }
     list.replaceChildren(fragment)
     source.setActivitySlots?.(activitySlots)
+    source.setRowSlots?.(rowSlots)
     if (focused) (controls().find(el => el.dataset.key === focused) ?? list).focus({ preventScroll: true })
     list.scrollTop = top
   }

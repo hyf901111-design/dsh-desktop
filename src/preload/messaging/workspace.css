@@ -1,4 +1,4 @@
-:is(.im-workspace,.im-sidebar,.im-context) {
+:is(.im-workspace,.im-sidebar,.im-context,.im-session-content) {
   --im-ink: var(--dsw-alias-label-primary,#282a2d);
   --im-muted: #666a72;
   --im-faint: #757980;
@@ -17,8 +17,8 @@
   font: 14px/1.45 var(--odyssey-font-ui,system-ui,sans-serif);
   -webkit-app-region: no-drag;
 }
-[data-odyssey-theme=dark] :is(.im-sidebar,.im-context),
-[data-ds-dark-theme] :is(.im-sidebar,.im-context), .im-workspace[data-dark=true] {
+[data-odyssey-theme=dark] :is(.im-sidebar,.im-context,.im-session-content),
+[data-ds-dark-theme] :is(.im-sidebar,.im-context,.im-session-content), .im-workspace[data-dark=true] {
   --im-ink: #e4e4e6;
   --im-muted: #a5a5aa;
   --im-faint: #8d8d92;
@@ -82,20 +82,25 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-recent,.im-contacts { display: grid; gap: 4px; animation: im-fade-in 130ms ease-out; }
 .im-added-contacts,.im-organization-contacts { display: grid; gap: 4px; min-width: 0; }
 .im-added-contacts + .im-organization-contacts > .im-org-label { padding-block-start: 8px; border-block-start: 1px solid var(--im-line); }
-.im-sidebar .im-session {
-  display: grid;
-  grid-template-columns: auto minmax(0,1fr) auto;
+.im-sidebar .im-session, #ework-messaging-session-switcher nav button {
+  display: block;
   width: 100%;
   height: 56px;
   padding: 7px 9px;
-  gap: 9px;
   border-radius: 8px;
+  text-align: start;
+}
+#ework-messaging-session-switcher nav section > div { display: grid; gap: 4px; }
+#ework-messaging-session-switcher nav button:focus-visible { text-decoration: none; }
+.im-session-content {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  gap: 9px;
   align-items: center;
-  text-align: left;
 }
 .im-session:is([aria-current=true],[aria-expanded=true]) { background: var(--im-active); }
 .im-session-avatar { position: relative; display: grid; }
-.im-session .im-avatar { width: 32px; height: 32px; }
+.im-session-avatar .im-avatar { width: 32px; height: 32px; }
 .im-session-unread {
   position: absolute;
   inset-block-start: -4px;
