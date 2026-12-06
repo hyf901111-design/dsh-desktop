@@ -1,5 +1,6 @@
 import {expect,it} from 'vitest'
 import {requestsFactoryAppFromPrototype,requestsFactoryPrototype} from '../src/preload/app-factory/prototype-intent'
+import {compareDemoTurns} from '../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 
 it.each([
   ['帮我在左侧原型画板上绘制一个番茄时钟的产品原型图',false],
@@ -29,4 +30,9 @@ it.each([
   ['生成一个应用，并参考之前的原型。',false],
 ])('opens a native board directly only for a prototype request: %s', (prompt,prototype) => {
   expect(requestsFactoryPrototype(prompt)).toBe(prototype)
+})
+
+it('routes the demo from the native prototype board to an app build', () => {
+  expect(requestsFactoryPrototype(compareDemoTurns[0]!.prompt)).toBe(true)
+  expect(requestsFactoryAppFromPrototype(compareDemoTurns[1]!.prompt)).toBe(true)
 })

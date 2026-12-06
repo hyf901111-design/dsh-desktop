@@ -6,13 +6,13 @@ import { build } from 'esbuild'
 import { expect, it } from 'vitest'
 import { renderDocumentCompare } from '../scripts/build-document-compare.mjs'
 import { FactoryProjectStore } from '../src/main/app-factory-projects'
-import { compareDemoTurns, compareDraftTitle } from '../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
+import { compareDemoTurns, compareDraftTitle, compareReviewControls } from '../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 
 it('plays the ninth demo in the native creator, sends three prompts, drops two library PDFs, and publishes', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const [template, script] = await Promise.all([renderDocumentCompare(), build({
     stdin: { resolveDir: process.cwd(), contents: FIXTURE },
-    bundle: true, format: 'iife', write: false,
+    bundle: true, format: 'iife', write: false, loader: { '.css': 'text' },
     plugins: [{
       name: 'demo-assets-and-ipc',
       setup(context) {
@@ -30,7 +30,8 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
       },
     }],
   })])
-  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
+    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
   const dir = await mkdtemp(resolve(tmpdir(), 'ework-compare-demo-'))
   const store = new FactoryProjectStore(dir)
   try {
@@ -56,12 +57,14 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
       throw Error('Unexpected desktop call: ' + channel)
     })
     let armed = 0
+    const reports: string[] = []
     await page.route('http://localhost/sherlock/home-guide/document-compare', async (route: {
-      request(): { postDataJSON(): { action: string } }
+      request(): { postDataJSON(): { action: string; stage: string } }
       fulfill(response: { json: { ok: true } }): Promise<void>
     }) => {
-      const { action } = route.request().postDataJSON()
+      const { action, stage } = route.request().postDataJSON()
       if (action === 'arm') armed++
+      if (action === 'report') reports.push(stage)
       if (action === 'accepted') {
         await page.waitForFunction((count: number) => Reflect.get(window, 'demoPrompts').length === count, armed)
         await new Promise(resolve => setTimeout(resolve, compareDemoTurns[armed - 1]!.initialReplyDelay))
@@ -94,23 +97,36 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     expect(await page.getByRole('region', { name: '文档比对演示' }).count()).toBe(0)
     await page.getByRole('tab', { name: '原型' }).waitFor()
     const board = page.locator('.af-editor-pane[aria-hidden="false"]')
+    const glow = page.locator('.od-app-factory[data-workspace-distortion-wave=webgl] > [data-workspace-wave-layer]')
+    const wave = page.locator('.od-app-factory > [data-workspace-wave-layer]')
+    await glow.waitFor()
     await board.getByText(compareDraftTitle, { exact: true }).waitFor()
     await board.getByText('选择旧稿', { exact: true }).waitFor()
     await board.getByText('选择新稿', { exact: true }).waitFor()
     await board.getByText('差异列表', { exact: true }).waitFor()
+    await board.getByText('搜索两篇文档', { exact: true }).waitFor()
+    expect(await board.getByText(compareReviewControls.filter, { exact: true }).count()).toBe(0)
+    await wave.waitFor({ state: 'detached' })
+    await board.getByText(compareReviewControls.search, { exact: true }).waitFor()
+    await board.getByText(compareReviewControls.filter, { exact: true }).waitFor()
     await page.getByRole('heading', { name: '正在创建应用', exact: true }).waitFor()
     await page.getByText('正在编写应用源码', { exact: true }).waitFor()
+    await glow.waitFor()
     const codeStarted = Date.now()
     await page.locator('.af-generation-terminal code').filter({ hasText: compareDraftTitle }).waitFor()
-    await page.getByText('正在检查应用预览', { exact: true }).waitFor()
-    expect(Date.now() - codeStarted).toBeGreaterThanOrEqual(13_000)
+    await page.getByText('正在检查应用预览', { exact: true }).waitFor({ timeout: 30_000 })
+    expect(Date.now() - codeStarted).toBeGreaterThanOrEqual(20_000)
     const preview = page.frameLocator('.af-preview-frame iframe')
     await preview.getByRole('heading', { name: compareDraftTitle, exact: true }).waitFor()
     const initialSlot = await preview.locator('.file-slot').first().boundingBox()
     const initialToggle = preview.getByRole('button', { name: '差异列表', exact: true })
     expect(await initialToggle.getAttribute('aria-expanded')).toBe('false')
     expect(await preview.getByRole('complementary', { name: '差异列表' }).count()).toBe(0)
-    await page.getByRole('heading', { name: '正在修改应用', exact: true }).waitFor()
+    expect(await preview.getByRole('complementary', { name: '差异列表', includeHidden: true })
+      .getByRole('group', { name: '差异类型', includeHidden: true }).count()).toBe(1)
+    await wave.waitFor({ state: 'detached' })
+    await page.getByText('正在读取现有源码', { exact: true }).waitFor()
+    await glow.waitFor()
     await page.getByText('正在编写修改片段', { exact: true }).waitFor()
     await page.locator('.af-generation[data-over-workspace] .af-generation-inline-code').waitFor()
     await preview.getByRole('button', { name: '导出差异 CSV', exact: true }).waitFor()
@@ -119,6 +135,7 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     const revisedSlot = await preview.locator('.file-slot').first().boundingBox()
     expect(initialSlot!.height - revisedSlot!.height).toBeGreaterThan(20)
     expect(await preview.getByRole('button', { name: '审阅面板', exact: true }).getAttribute('aria-expanded')).toBe('true')
+    await wave.waitFor({ state: 'detached' })
     try {
       await expect.poll(() => ipcFiles.length, { timeout: 20_000 }).toBe(2)
     } catch (error) {
@@ -132,6 +149,7 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     await preview.getByRole('region', { name: '旧稿 PDF 原页' }).locator('.pdf-sheet canvas').first().waitFor()
     await preview.getByRole('region', { name: '新稿 PDF 原页' }).locator('.pdf-sheet canvas').first().waitFor()
     expect(await page.evaluate(() => Reflect.get(window, 'demoPrompts'))).toEqual(compareDemoTurns.map(turn => turn.prompt))
+    expect(reports).toEqual(compareDemoTurns.map(turn => turn.id))
     expect(await page.evaluate(() => Reflect.get(window, 'factoryWire').map((turn: { html: number }) => turn.html))).toEqual([0, 0, 0])
     const dialog = page.getByRole('dialog', { name: '发布应用', exact: true })
     await dialog.waitFor()
@@ -162,9 +180,10 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
       board: { items: { kind: string; text?: string; y?: number }[] }
     }
     expect(draft.board.items).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'text', text: compareDraftTitle })]))
-    const imports = draft.board.items.filter(item => item.kind === 'button')
-    expect(imports.map(item => item.text).sort()).toEqual(['选择新稿', '选择旧稿'])
-    expect(imports[0]!.y).toBeCloseTo(imports[1]!.y!, 0)
+    expect(draft.board.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'input', text: compareReviewControls.search }),
+      expect.objectContaining({ kind: 'button', text: compareReviewControls.filter }),
+    ]))
     expect(errors).toEqual([])
   } finally {
     store.close()
@@ -190,6 +209,8 @@ const FIXTURE = `
   import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
   import { mountHomeAppShortcuts } from './src/preload/home-app-shortcuts'
   import { KNOWLEDGE_FILE_DRAG_TYPE } from './src/shared/knowledge-drag'
+  import { mountWorkspaceDistortionWave } from './src/preload/workspace-distortion-wave'
+  import workspaceGlow from './src/preload/workspace-agent-activity.css'
 
   setFactoryProfile('demo-fixture')
   writeFactoryApp({ id: 'factory-app-0f412f5a-e180-48ee-b3a8-ec01bfe6c933', name: '先前的文档比对演示',
@@ -211,6 +232,8 @@ const FIXTURE = `
   }, true)
   const surfaces = new WorkspaceSurfaceHost(document)
   const factory = mountAppFactory(document, surfaces, () => '')
+  document.head.append(Object.assign(document.createElement('style'), { textContent: workspaceGlow }))
+  mountWorkspaceDistortionWave(document)
   const panel = document.querySelector('#odyssey-right-workspace-panel')
   const composer = panel.querySelector('.uV2eYG_root')
   const input = composer.querySelector('textarea')

@@ -1,4 +1,4 @@
-import { compareDemoName, compareDemoTurns, compareDraftTitle } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
+import { compareDemoTurns, compareDraftTitle, compareReviewControls } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 import { KNOWLEDGE_FILE_DRAG_TYPE } from '../../shared/knowledge-drag'
 import { createHomeGuidePointer, homeGuideTargetPoint } from '../home-guide-pointer'
 import { observeHomeGuideUserActions } from '../home-guide-user-actions'
@@ -38,15 +38,16 @@ export function documentComparePrototype(width: number): FactoryBoardData {
   const text = (id: string, value: string, x: number, y: number, width: number): FactoryBoardItem =>
     ({ id, kind: 'text', text: value, x, y, width, height: 40 })
   const items: FactoryBoardItem[] = [
-    text('title', compareDemoName, 20, 13, 180),
+    text('title', compareDraftTitle, 20, 13, 180),
     frame('old', '旧稿', 20, 77, 165, 236),
     frame('new', '新稿', 199, 77, 165, 236),
     frame('changes', '差异列表', 378, 77, 155, 236),
-    { id: 'old-import', kind: 'button', text: '导入旧稿', x: 42, y: 132, width: 122, height: 36 },
-    { id: 'new-import', kind: 'button', text: '导入新稿', x: 220, y: 176, width: 122, height: 36 },
+    { id: 'old-import', kind: 'button', text: '选择旧稿', x: 42, y: 132, width: 122, height: 36 },
+    { id: 'new-import', kind: 'button', text: '选择新稿', x: 220, y: 132, width: 122, height: 36 },
+    { id: 'search', kind: 'input', text: '搜索两篇文档', x: 390, y: 132, width: 131, height: 36 },
     text('old-content', '档案保留 30 天', 39, 196, 125),
     text('new-content', '档案保留 90 天', 218, 196, 125),
-    text('change-content', '修改 · 保留期限', 394, 135, 122),
+    text('change-content', '修改 · 保留期限', 394, 229, 122),
   ]
   const zoom = Math.min(1, Math.max(.42, (width - 24) / 550))
   const center = Math.max(0, (width - 550 * zoom) / 2)
@@ -56,7 +57,7 @@ export function documentComparePrototype(width: number): FactoryBoardData {
 
 type DemoDraft = {
   current(): boolean
-  apply(turn: string, wait: (ms: number) => Promise<void>): Promise<void>
+  apply(turn: (typeof compareDemoTurns)[number]['id'], wait: (ms: number) => Promise<void>, report: () => Promise<void>): Promise<void>
   observe(): Promise<AppFactoryObservation | undefined>
   sampleFiles(): Promise<{ fileId: string; name: string }[]>
   published(): boolean
@@ -153,14 +154,14 @@ export async function playDocumentCompareDemo(doc: Document, options: {
       'button.uV2eYG_primary:not(:disabled)') ?? undefined, '发送按钮尚未就绪。')
     await click(send)
     await rpc('accepted')
-    await draft!.apply(turn.id, wait)
+    await draft!.apply(turn.id, wait, () => rpc('report', { stage: turn.id }))
     await rpc('advance', { stage: turn.id })
     await rpc('flush')
   }
-  const boardItem = (kind: 'text' | 'button', label: string) => [...factory().querySelectorAll<HTMLElement>(
+  const boardItem = (kind: 'frame' | 'input' | 'button', label: string) => [...factory().querySelectorAll<HTMLElement>(
     '.af-board-stage [data-kind="' + kind + '"][data-item]',
   )].find(node => node.textContent?.trim() === label && node.getClientRects().length)
-  async function renamePrototypeItem(kind: 'text' | 'button', before: string, after: string) {
+  async function renamePrototypeItem(kind: 'input' | 'button', before: string, after: string) {
     const choice = await until(() => boardItem(kind, before), '原型里的「' + before + '」尚未就绪。')
     await click(choice, () => {
       const point = homeGuideTargetPoint(doc, choice, true)
@@ -170,36 +171,44 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     await type(input, after)
     await wait(180)
     input.dispatchEvent(new win.KeyboardEvent('keydown', {
-      bubbles: true, cancelable: true, key: 'Enter', metaKey: kind === 'text',
+      bubbles: true, cancelable: true, key: 'Enter',
     }))
     return until(() => boardItem(kind, after), '原型里的「' + after + '」未保存。')
   }
   async function adjustPrototype() {
-    await renamePrototypeItem('text', compareDemoName, compareDraftTitle)
-    const old = await renamePrototypeItem('button', '导入旧稿', '选择旧稿')
-    const newer = await renamePrototypeItem('button', '导入新稿', '选择新稿')
-    const stage = newer.closest<HTMLElement>('.af-board-stage')!
+    await renamePrototypeItem('input', '搜索两篇文档', compareReviewControls.search)
+    const components = visible('[data-action="components"]', factory())
+    if (components) await click(components)
+    else {
+      await click(await until(() => visible('[data-action="overflow"]', factory()), '原型画板工具尚未就绪。'))
+      await click(await until(() => visible('.af-board-menu [data-action="components"]', factory()), '原型组件菜单尚未就绪。'))
+    }
+    await click(await until(() => visible('.af-board-menu [data-action="button"]', factory()), '原型按钮工具尚未就绪。'))
+    const review = await until(() => boardItem('frame', '差异列表'), '差异列表原型尚未就绪。')
+    const stage = review.closest<HTMLElement>('.af-board-stage')!
     const fire = (target: HTMLElement, type: string, x: number, y: number, buttons: number) => {
       target.dispatchEvent(new win.PointerEvent(type, {
         bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true,
         clientX: x, clientY: y, button: type === 'pointermove' ? -1 : 0, buttons,
       }))
     }
-    const source = () => homeGuideTargetPoint(doc, newer, true)
-    const target = () => ({ x: source().x, y: homeGuideTargetPoint(doc, old, true).y })
+    const point = (x: number, y: number) => {
+      const bounds = review.getBoundingClientRect()
+      return { x: bounds.left + bounds.width * x, y: bounds.top + bounds.height * y }
+    }
     try {
-      await pointer.perform({ target: stage, fromTarget: newer, action: 'drag', hover: 'none',
-        canvasPoints: { from: source, to: target },
+      await pointer.perform({ target: stage, fromTarget: stage, action: 'drag', hover: 'none',
+        canvasPoints: { from: () => point(.08, .44), to: () => point(.92, .60) },
         onFrame({ x, y, phase }) {
-          if (phase === 'pressed') fire(newer, 'pointerdown', x, y, 1)
+          if (phase === 'pressed') fire(stage, 'pointerdown', x, y, 1)
           if (phase === 'dragging') fire(stage, 'pointermove', x, y, 1)
           if (phase === 'released') fire(stage, 'pointerup', x, y, 0)
         },
       })
     } finally {
-      if (stage.dataset.gesture === 'move') fire(stage, 'pointercancel', 0, 0, 0)
+      if (stage.dataset.gesture === 'draw') fire(stage, 'pointercancel', 0, 0, 0)
     }
-    await until(() => Math.abs(source().y - target().y) < 2 ? true : undefined, '原型里的导入按钮未对齐。')
+    await renamePrototypeItem('button', '按钮', compareReviewControls.filter)
   }
   async function inspectPreview(checkLabel: string) {
     return until(async () => {

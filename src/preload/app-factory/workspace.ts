@@ -5,7 +5,7 @@ import type { FactoryConversationLocation, FactoryConversationScope } from '../.
 import { workspaceBackButton } from '../workspace-topbar'
 import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots } from '../workspace-welcome'
 import { bindAppFactoryAgent, requestFactoryIcon, type AppFactoryArtifact, type AppFactoryContext, type AppFactoryPrototypeTurn } from './agent'
-import { compareDemoDescription, compareDemoName, compareDemoTurns, compareDraftTitle } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
+import { compareDemoDescription, compareDemoName, compareDemoTurns, compareDraftTitle, compareReviewControls } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 import { documentCompareDemoIcon, documentComparePrototype, generateDocumentCompareDemoIcon, playDocumentCompareDemo } from './document-compare-demo'
 import { recordSidebarSessionUse } from '../../../scripts/lib/sidebar-session-recency.mjs'
 import { emptyFactoryBoard, describeFactoryBoard, mountFactoryBoard } from './board'
@@ -935,60 +935,65 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         const draft = project
         if (!draft || !current(draft) || view !== 'home' || draft.revision)
           throw Error('请从首页的加号创建新的应用演示。')
-        documentCompareDemo = { draft, dispose: stop }
+        const clearActivity = () => { delete root.dataset.eworkDemoAgent }
+        documentCompareDemo = { draft, dispose() { clearActivity(); stop() } }
         const ensure = () => {
           if (!current(draft) || documentCompareDemo?.draft !== draft)
             throw new DOMException('应用项目已切换。', 'AbortError')
         }
         return {
           current: () => current(draft) && documentCompareDemo?.draft === draft,
-          async apply(turn, wait) {
+          async apply(turn, wait, reportProgress) {
             ensure()
-            if (turn === 'prototype') {
-              const board = clearBoard
-              if (!board || view !== 'board') throw Error('应用原型画板尚未打开。')
-              const changes = documentComparePrototype(content.clientWidth).items.map(({ id: _id, ...item }) => ({
-                action: 'add', ...item,
-              }))
-              const structure = await board.editPrototype(changes.slice(0, 4), board.prototypeRevision())
-              await wait(1100)
-              const inputs = await board.editPrototype(changes.slice(4, 6), structure.revision)
-              await wait(950)
-              await board.editPrototype(changes.slice(6), inputs.revision)
-              return
-            }
-            const editing = turn === 'revision'
-            const sessionId = doc.body.dataset.appFactoryChatSession
-            if (!sessionId) throw Error('右侧应用对话尚未就绪。')
-            const progress = generation.begin(editing, editing, { projectId: draft.id, sessionId }, false)
+            root.dataset.eworkDemoAgent = 'active'
+            let progress: FactoryGenerationTurn | undefined
             try {
+              if (turn === 'prototype') {
+                const board = clearBoard
+                if (!board || view !== 'board') throw Error('应用原型画板尚未打开。')
+                const changes = documentComparePrototype(content.clientWidth).items.map(({ id: _id, ...item }) => ({
+                  action: 'add', ...item,
+                }))
+                const structure = await board.editPrototype(changes.slice(0, 4), board.prototypeRevision())
+                await wait(1900)
+                await reportProgress()
+                const inputs = await board.editPrototype(changes.slice(4, 7), structure.revision)
+                await wait(2600)
+                await board.editPrototype(changes.slice(7), inputs.revision)
+                return
+              }
+              const editing = turn === 'revision'
+              const sessionId = doc.body.dataset.appFactoryChatSession
+              if (!sessionId) throw Error('右侧应用对话尚未就绪。')
+              progress = generation.begin(editing, editing, { projectId: draft.id, sessionId }, false)
               let html = draft.html
               if (editing) {
                 progress.activate({ phase: 'reading' })
-                await wait(950)
-                for (let index = 0; index < documentCompareRevision.length; index++) {
-                  const step = documentCompareRevision[index]!
+                await wait(1300)
+                for (const [index, step] of documentCompareRevision.entries()) {
                   html = reviseDocumentCompareDraft(html, step)
                   for (let end = 18; end < step.source.length + 18; end += 18) {
                     progress.update({ phase: 'patching', kind: 'patch', source: step.source.slice(0, end) })
-                    await wait(310)
+                    await wait(590)
                   }
-                  await wait(240)
+                  if (index === 1) await reportProgress()
                 }
               } else {
-                const labels = draft.board.items.flatMap(item => 'text' in item ? [item.text] : [])
-                if (![compareDraftTitle, '选择旧稿', '选择新稿'].every(label => labels.includes(label)))
+                const hasSearch = draft.board.items.some(item => item.kind === 'input' && item.text === compareReviewControls.search)
+                const hasFilter = draft.board.items.some(item => item.kind === 'button' && item.text === compareReviewControls.filter)
+                if (!hasSearch || !hasFilter)
                   throw Error('请先完成原型画板上的调整。')
                 html = buildDocumentCompareDraft(await readDocumentCompareTemplate())
                 ensure()
                 const lines = documentCompareDraftSource(html)
-                const frames = 28
+                const frames = 51
                 for (let index = 1; index <= frames; index++) {
                   const written = lines.slice(0, Math.ceil(lines.length * index / frames)).join('\n')
                   const update = { phase: 'writing', kind: 'html', source: written } as const
                   if (index === 1) progress.activate(update)
                   else progress.update(update)
-                  await wait(520)
+                  if (index === 10) await reportProgress()
+                  await wait(540)
                 }
               }
               ensure()
@@ -1002,7 +1007,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
                 throw Error('应用预览尚未显示文件导入控件。')
               await wait(500)
             } finally {
-              progress.end()
+              progress?.end()
+              if (documentCompareDemo?.draft === draft) clearActivity()
             }
           },
           async observe() { ensure(); await pendingPreview; return preview?.observe() },

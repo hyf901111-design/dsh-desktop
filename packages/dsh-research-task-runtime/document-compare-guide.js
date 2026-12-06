@@ -25,6 +25,7 @@ const spec = {
   initialReplyDelay(index) { return compareDemoTurns[index]?.initialReplyDelay },
   thinking(_locale, index) { return compareDemoTurns[index].thinking },
   intro(_locale, index) { return compareDemoTurns[index].intro },
+  progress(_locale, index) { return compareDemoTurns[index].progress },
   update(_input, _locale, index) { return compareDemoTurns[index].reply },
   textChunkSize: 3, textChunkMs: 48,
 }
