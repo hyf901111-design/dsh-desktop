@@ -114,17 +114,17 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "优化原型手动演示并恢复关于页的新功能介绍入口",
+        "featureName": "创建应用演示先用虚拟鼠标返回主界面",
         "branch": "codex/feat/document-compare-app-20261206",
-        "baseCommit": "f135fcc43cac63b5352f870d1c65fc6fa3997583",
-        "tipCommit": "83037d57d3e8eaa5af3070a618717138fb9f7912",
+        "baseCommit": "83037d57d3e8eaa5af3070a618717138fb9f7912",
+        "tipCommit": "63bbc4273780b4b124240f068576b61bf9896f67",
         "commits": [
           {
-            "commit": "83037d57d3e8eaa5af3070a618717138fb9f7912",
+            "commit": "63bbc4273780b4b124240f068576b61bf9896f67",
             "parents": [
-              "f135fcc43cac63b5352f870d1c65fc6fa3997583"
+              "83037d57d3e8eaa5af3070a618717138fb9f7912"
             ],
-            "subject": "演示原型先拖动文字再逐字改名，恢复创建应用介绍入口"
+            "subject": "从关于播放创建应用演示时由虚拟鼠标点击返回应用"
           }
         ],
         "files": [
@@ -134,7 +134,7 @@
           },
           {
             "status": "M",
-            "path": "src/preload/index.ts"
+            "path": "src/preload/post-update-intro.ts"
           },
           {
             "status": "M",
@@ -150,8 +150,8 @@
             ],
             "outcome": "passed",
             "summary": "类型检查",
-            "verifiedCommit": "83037d57d3e8eaa5af3070a618717138fb9f7912",
-            "completedAt": "2026-12-06T12:53:57.424Z",
+            "verifiedCommit": "63bbc4273780b4b124240f068576b61bf9896f67",
+            "completedAt": "2026-12-06T13:40:34.029Z",
             "timeoutMs": 160000
           },
           {
@@ -165,23 +165,23 @@
               "test/update-about-flow.test.js"
             ],
             "outcome": "passed",
-            "summary": "原型拖动、逐字改名、介绍入口和直达播放",
-            "verifiedCommit": "83037d57d3e8eaa5af3070a618717138fb9f7912",
-            "completedAt": "2026-12-06T12:53:57.424Z",
+            "summary": "介绍弹窗、设置返回和完整用例播放",
+            "verifiedCommit": "63bbc4273780b4b124240f068576b61bf9896f67",
+            "completedAt": "2026-12-06T13:40:34.029Z",
             "timeoutMs": 220000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器完整回放验证文字起始紧邻搜索框、拖动到按钮下方、按钮逐字键入并提交，且介绍弹窗直接走首页创建入口。"
+          "summary": "浏览器验证观看演示后设置仍然可见，虚拟鼠标依次点击返回应用和创建新应用，无设置的入口仍可正常播放。"
         },
         "acceptanceCriteria": [
-          "虚拟鼠标拖动示例差异文字给按钮腾出位置",
-          "插入后在按钮内逐字键入筛选差异类型",
-          "当前桌面版本可从关于页打开同一介绍并启动演示"
+          "从关于打开介绍后先显示设置页和返回应用按钮",
+          "鼠标通过正常轨迹点击返回应用",
+          "设置关闭后再移动鼠标点击创建新应用"
         ],
         "risks": [],
-        "generatedAt": "2026-12-06T12:53:57.424Z"
+        "generatedAt": "2026-12-06T13:40:34.029Z"
       }
     },
     {
