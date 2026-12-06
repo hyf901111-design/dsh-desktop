@@ -114,23 +114,99 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "应用工厂文档比对与账号额度",
+        "featureName": "文档比对导入及应用内额度调用",
         "branch": "codex/feat/document-compare-app-20261206",
-        "baseCommit": "36ca7eaec98436c3a461de69d1edaf8224460086",
-        "tipCommit": "ab82ff5857e1e6db068ebc858bb89ed00d0b05ee",
+        "baseCommit": "ab82ff5857e1e6db068ebc858bb89ed00d0b05ee",
+        "tipCommit": "accf683b5473ccd077cb1e4bc079975ec44cd959",
         "commits": [
           {
-            "commit": "ab82ff5857e1e6db068ebc858bb89ed00d0b05ee",
+            "commit": "accf683b5473ccd077cb1e4bc079975ec44cd959",
             "parents": [
-              "36ca7eaec98436c3a461de69d1edaf8224460086"
+              "ab82ff5857e1e6db068ebc858bb89ed00d0b05ee"
             ],
-            "subject": "覆盖创建应用草稿和发布版本的智能调用"
+            "subject": "支持文档双栏导入并取消应用智能调用确认弹窗"
           }
         ],
         "files": [
           {
             "status": "M",
+            "path": "packages/dsh-research-task-runtime/app-factory.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-factory-ai.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-factory-projects.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/knowledge/ipc.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/ai.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/document-compare/documents.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/document-compare/frame-drop.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/document-compare/host-drop.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/document-compare/index.html"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/document-compare/knowledge.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/document-compare/view.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/document-compare/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/preview-frame.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/runtime.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/document-compare-files.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-ai.test.ts"
+          },
+          {
+            "status": "M",
             "path": "test/app-factory-workspace-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/document-compare-import-browser.test.ts"
           }
         ],
         "checks": [
@@ -141,9 +217,9 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "ab82ff5857e1e6db068ebc858bb89ed00d0b05ee",
-            "completedAt": "2026-12-06T01:18:42.831Z",
+            "summary": "TypeScript 检查通过",
+            "verifiedCommit": "accf683b5473ccd077cb1e4bc079975ec44cd959",
+            "completedAt": "2026-12-06T03:10:49.168Z",
             "timeoutMs": 180000
           },
           {
@@ -152,24 +228,12 @@
               "test",
               "--",
               "test/app-factory-ai.test.ts",
-              "test/document-compare.test.ts",
-              "test/app-factory-bundles.test.ts"
+              "test/document-compare.test.ts"
             ],
             "outcome": "passed",
-            "summary": "11 项权限、输出流、文档比对和应用部署聚焦检查通过",
-            "verifiedCommit": "ab82ff5857e1e6db068ebc858bb89ed00d0b05ee",
-            "completedAt": "2026-12-06T01:18:42.831Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/build-document-compare.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "单文件 PDF 文档比对预览构建通过",
-            "verifiedCommit": "ab82ff5857e1e6db068ebc858bb89ed00d0b05ee",
-            "completedAt": "2026-12-06T01:18:42.831Z",
+            "summary": "应用智能请求和文档差异聚焦检查通过",
+            "verifiedCommit": "accf683b5473ccd077cb1e4bc079975ec44cd959",
+            "completedAt": "2026-12-06T03:10:49.168Z",
             "timeoutMs": 60000
           },
           {
@@ -178,76 +242,13 @@
               "test",
               "--",
               "test/app-factory-workspace-browser.test.ts",
-              "test/app-factory-preview-diagnostics-browser.test.ts"
+              "test/document-compare-import-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "实际 iframe 中的生成草稿和发布版本智能调用通过",
-            "verifiedCommit": "ab82ff5857e1e6db068ebc858bb89ed00d0b05ee",
-            "completedAt": "2026-12-06T01:18:42.831Z",
+            "summary": "左右知识库拖拽、本地导入、普通操作直接调用与应用加载时的调用限制通过",
+            "verifiedCommit": "accf683b5473ccd077cb1e4bc079975ec44cd959",
+            "completedAt": "2026-12-06T03:10:49.168Z",
             "timeoutMs": 120000
-          }
-        ],
-        "uiVerification": {
-          "outcome": "passed",
-          "summary": "签名本地包 a274c2a36 验证真实工作区及输入框。通过应用工厂创建文档比对、文本摘要和会议行动项；三份应用均完成宿主授权、返回模型结果，D1 精确核对三笔均由验收所有者结算。取消调用后无新增用量。验证 PDF 原页跨页定位且选中装饰竖线已去除。"
-        },
-        "acceptanceCriteria": [
-          "创建新应用可从模板创建真实项目并查看 PDF 对比",
-          "确认后使用当前登录账号的 EWork 托管模型并归入其额度账本",
-          "取消和退出登录拦截模型请求，应用不获得账号凭据"
-        ],
-        "risks": [
-          "客户端使用真实账号、网关和额度处理器的本地隔离实例，模型供应商回复使用合成夹具。"
-        ],
-        "generatedAt": "2026-12-06T01:18:42.831Z"
-      },
-      "merged": {
-        "mergeCommit": "4d8b085f3f0fb83632000da0764a168d42ec77d5",
-        "verificationCommit": "4d8b085f3f0fb83632000da0764a168d42ec77d5",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "4d8b085f3f0fb83632000da0764a168d42ec77d5",
-            "completedAt": "2026-12-06T01:25:37.913Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "test/explore-account-theme-browser.test.ts",
-              "test/explore-menu-browser.test.ts",
-              "-t",
-              "opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/explore-account-theme-browser.test.ts test/explore-menu-browser.test.ts -t opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login",
-            "verifiedCommit": "4d8b085f3f0fb83632000da0764a168d42ec77d5",
-            "completedAt": "2026-12-06T01:25:37.913Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/app-factory-ai.test.ts",
-              "test/document-compare.test.ts",
-              "test/app-factory-bundles.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/app-factory-ai.test.ts test/document-compare.test.ts test/app-factory-bundles.test.ts",
-            "verifiedCommit": "4d8b085f3f0fb83632000da0764a168d42ec77d5",
-            "completedAt": "2026-12-06T01:25:37.913Z",
-            "timeoutMs": 60000
           },
           {
             "argv": [
@@ -255,13 +256,25 @@
               "scripts/build-document-compare.mjs"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/build-document-compare.mjs",
-            "verifiedCommit": "4d8b085f3f0fb83632000da0764a168d42ec77d5",
-            "completedAt": "2026-12-06T01:25:37.913Z",
+            "summary": "文档比对单文件构建通过",
+            "verifiedCommit": "accf683b5473ccd077cb1e4bc079975ec44cd959",
+            "completedAt": "2026-12-06T03:10:49.168Z",
             "timeoutMs": 60000
           }
         ],
-        "recordedAt": "2026-12-06T01:25:37.913Z"
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "浏览器运行真实沙盒 iframe，验证右侧知识库拖拽入左右两栏、本地文件选择及正文区拖入、既有应用草稿和发布版本调用。已准备原生测试账号真实知识库 PDF。"
+        },
+        "acceptanceCriteria": [
+          "右侧知识库中的文档可以分别拖至旧稿和新稿，浏览器本地选择和拖入均可用",
+          "用户主动操作应用功能时直接使用当前账号的模型额度",
+          "完整保留两栏 PDF 原页和字词差异审阅"
+        ],
+        "risks": [
+          "签名客户端使用隔离测试账号验证，模型结果由本机验收服务提供。"
+        ],
+        "generatedAt": "2026-12-06T03:10:49.168Z"
       }
     }
   ],
