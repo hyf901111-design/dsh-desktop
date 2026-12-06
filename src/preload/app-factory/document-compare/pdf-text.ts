@@ -1,9 +1,9 @@
 import { getDocument } from 'pdfjs-dist'
-import type { TextItem } from 'pdfjs-dist/types/src/display/api'
+import type { PDFPageProxy, TextItem } from 'pdfjs-dist/types/src/display/api'
 import * as localWorker from 'pdfjs-dist/build/pdf.worker.mjs'
 import maps from 'document-compare-pdf-cmaps'
 import fonts from 'document-compare-pdf-fonts'
-import { makeDocument, type BlockDraft, type PdfBounds } from './compare'
+import { makeDocument, type BlockDraft, type PdfBounds, type PdfSource } from './compare'
 
 // Use the bundled PDF.js handler without fetching a script or creating a Worker.
 const runtime = globalThis as typeof globalThis & { pdfjsWorker?: typeof localWorker }
@@ -34,7 +34,9 @@ export function openPdf(data: Uint8Array) {
   })
 }
 
-function textBounds(item: TextItem): PdfBounds {
+type PdfCoordinates = [left: number, bottom: number, right: number, top: number]
+
+function textBounds(item: TextItem): PdfCoordinates {
   const [a, b, c, d, x, y] = item.transform as [number, number, number, number, number, number]
   const advance = Math.hypot(a, b) || 1
   const ascent = Math.hypot(c, d) || 1
@@ -50,13 +52,21 @@ function textBounds(item: TextItem): PdfBounds {
   ]
 }
 
-function pageLines(items: TextItem[], page: number) {
+function pageLines(items: TextItem[], page: number, viewport: ReturnType<PDFPageProxy['getViewport']>) {
   const blocks: BlockDraft[] = []
   let line = ''
-  let bounds: PdfBounds | undefined
+  let bounds: PdfCoordinates | undefined
   let previous: TextItem | undefined
   const flush = () => {
-    if (line.trim() && bounds) blocks.push({ text: line.trim(), location: `第 ${page} 页`, pdf: { page, bounds } })
+    if (line.trim() && bounds) {
+      const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(bounds) as [number, number, number, number]
+      const fraction = (value: number, total: number) => Math.max(0, Math.min(1, value / total))
+      const normalized: PdfBounds = [
+        fraction(Math.min(x1, x2) - 1, viewport.width), fraction(Math.min(y1, y2) - 1, viewport.height),
+        fraction(Math.max(x1, x2) + 1, viewport.width), fraction(Math.max(y1, y2) + 1, viewport.height)
+      ]
+      blocks.push({ text: line.trim(), location: `第 ${page} 页`, pdf: { page, bounds: normalized } })
+    }
     line = ''
     bounds = undefined
   }
@@ -83,19 +93,24 @@ export async function readPdf(data: Uint8Array, name: string) {
   const task = openPdf(data.slice())
   const blocks: BlockDraft[] = []
   const textlessPages: number[] = []
+  const pageSizes: PdfSource['pageSizes'] = []
   try {
     const document = await task.promise
     if (document.numPages > 120) throw Error('PDF 超出 120 页，请拆分后再试。')
     for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
       const page = await document.getPage(pageNumber)
       try {
+        const viewport = page.getViewport({ scale: 1 })
+        if (!Number.isFinite(viewport.width) || !Number.isFinite(viewport.height) || viewport.width <= 0 || viewport.height <= 0)
+          throw Error('PDF 的页面尺寸不可读取。')
+        pageSizes.push({ width: viewport.width, height: viewport.height })
         const { items } = await page.getTextContent()
-        const lines = pageLines(items.filter((item): item is TextItem => 'str' in item), pageNumber)
+        const lines = pageLines(items.filter((item): item is TextItem => 'str' in item), pageNumber, viewport)
         if (!lines.length) textlessPages.push(pageNumber)
         blocks.push(...lines)
       } finally { page.cleanup() }
     }
     if (!blocks.length) throw Error('PDF 没有可比较的文本。扫描件请先进行 OCR，再导入。')
-    return { ...makeDocument(name, blocks), pdf: { data, pages: document.numPages, textlessPages } }
+    return { ...makeDocument(name, blocks), pdf: { data, pages: document.numPages, pageSizes, textlessPages } }
   } finally { await task.destroy() }
 }

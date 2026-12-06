@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url'
 import { expect, it } from 'vitest'
 import { renderDocumentCompare } from '../scripts/build-document-compare.mjs'
 
-it('imports knowledge drags into either occupied pane and accepts local file selection and drop', async () => {
+it('shows continuous PDF pages at full width and accepts knowledge and local file imports in either pane', async () => {
   const playwright = await import(process.env.PLAYWRIGHT_MODULE_PATH
     ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const preview = await build({
@@ -27,6 +27,7 @@ it('imports knowledge drags into either occupied pane and accepts local file sel
   const browser = await playwright.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 760 } })
+    page.setDefaultTimeout(4500)
     await page.route('http://localhost/**', (route: { fulfill(value: { contentType: string; body: string }): Promise<void> }) => route.fulfill({
       contentType: 'text/html; charset=utf-8',
       body: `<style>main{width:960px;height:720px}aside{position:absolute;right:14px;top:12px;width:260px}
@@ -41,6 +42,31 @@ it('imports knowledge drags into either occupied pane and accepts local file sel
     await page.evaluate((html: string) => (window as unknown as { openPreview(source: string): void }).openPreview(html), await renderDocumentCompare())
     const app = page.frameLocator('iframe')
     await app.getByRole('heading', { name: '文档比对' }).waitFor()
+    await app.getByRole('button', { name: 'PDF 样例' }).click()
+    const oldPdf = app.getByRole('region', { name: '旧稿 PDF 原页' })
+    const newPdf = app.getByRole('region', { name: '新稿 PDF 原页' })
+    const oldScroll = oldPdf.locator('.pdf-scroll')
+    await oldPdf.locator('.pdf-sheet canvas').first().waitFor()
+    expect(await oldPdf.locator('.pdf-sheet').count()).toBe(2)
+    expect(await newPdf.locator('.pdf-sheet').count()).toBe(2)
+    expect(await app.getByRole('button', { name: /旧稿(上一页|下一页)/ }).count()).toBe(0)
+    const layout = await oldScroll.evaluate((scroller: HTMLElement) => {
+      const first = scroller.children[0]!.getBoundingClientRect()
+      const second = scroller.children[1]!.getBoundingClientRect()
+      return { horizontalGap: scroller.clientWidth - first.width, verticalGap: second.top - first.bottom,
+        content: scroller.scrollHeight, viewport: scroller.clientHeight }
+    })
+    expect(layout.horizontalGap).toBeCloseTo(0, 0)
+    expect(layout.verticalGap).toBeCloseTo(0, 0)
+    expect(layout.content).toBeGreaterThan(layout.viewport)
+    await oldScroll.press('End')
+    await oldPdf.getByText('2 / 2', { exact: true }).waitFor()
+    await oldScroll.press('Home')
+    await oldPdf.getByText('1 / 2', { exact: true }).waitFor()
+    await app.getByRole('button', { name: /180 → 365/ }).click()
+    await oldPdf.getByText('2 / 2', { exact: true }).waitFor()
+    await newPdf.getByText('2 / 2', { exact: true }).waitFor()
+    await oldPdf.getByRole('button', { name: '旧稿第 3 处差异', exact: true }).waitFor()
     const drag = async (source: string, side: 'left' | 'right') => {
       const row = await page.getByRole('button', { name: source }).boundingBox()
       const area = await app.locator('#comparison-drop-area').boundingBox()
