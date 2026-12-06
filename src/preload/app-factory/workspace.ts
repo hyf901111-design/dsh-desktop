@@ -5,7 +5,7 @@ import { workspaceBackButton } from '../workspace-topbar'
 import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots } from '../workspace-welcome'
 import { bindAppFactoryAgent, requestFactoryIcon, type AppFactoryArtifact, type AppFactoryContext, type AppFactoryPrototypeTurn } from './agent'
 import { compareDemoDescription, compareDemoName, compareDemoTurns } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
-import { documentComparePrototype, generateDocumentCompareDemoIcon, playDocumentCompareDemo } from './document-compare-demo'
+import { documentCompareDemoIcon, documentComparePrototype, generateDocumentCompareDemoIcon, playDocumentCompareDemo } from './document-compare-demo'
 import { recordSidebarSessionUse } from '../../../scripts/lib/sidebar-session-recency.mjs'
 import { emptyFactoryBoard, describeFactoryBoard, mountFactoryBoard } from './board'
 import { requestsFactoryAppFromPrototype, requestsFactoryPrototype } from './prototype-intent'
@@ -769,8 +769,10 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     }
 
     if (!existing) {
-      dismiss = showFactoryPublish(root, p, publish, (description, signal) => p === documentCompareDemo?.draft
-        ? generateDocumentCompareDemoIcon(root, p.id, description, signal) : requestFactoryIcon(doc, description, signal))
+      const replaying = p === documentCompareDemo?.draft
+      dismiss = showFactoryPublish(root, p, publish, (description, signal) => replaying
+        ? generateDocumentCompareDemoIcon(doc, description, signal) : requestFactoryIcon(doc, description, signal),
+      replaying ? documentCompareDemoIcon : undefined)
       return
     }
     confirmation = dialog('发布新版本', anchor)

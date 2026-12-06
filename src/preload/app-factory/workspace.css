@@ -129,8 +129,3 @@ body[data-workspace-surface="app-factory"]:has([data-dsh-panel-host][data-odysse
 .af-opening-hero i:last-child {grid-column:2;grid-row:1/-1;border-radius:12px}
 .af-opening-tiles {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
 .af-opening-tiles i {border-radius:9px}
-
-.af-publish .af-compare-demo-icon-note {
-  margin: 6px 0 0; color: var(--af-muted); font-size: 12px; line-height: 1.5;
-}
-.af-publish-generator[hidden] + .af-compare-demo-icon-note { display: none; }
