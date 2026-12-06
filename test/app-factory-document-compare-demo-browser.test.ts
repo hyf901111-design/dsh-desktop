@@ -262,15 +262,18 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     await page.addScriptTag({ content: script.outputFiles[0]!.text })
     await page.getByRole('button', { name: '创建新应用', exact: true }).waitFor()
     await page.evaluate(() => {
+      const sidebar = document.createElement('div')
+      sidebar.style.visibility = 'hidden'
       const settings = document.createElement('section')
       settings.className = 'VOzbGW_overlay'
-      settings.style.cssText = 'position:fixed;inset:0;z-index:1000;background:white;padding:96px 16px'
+      settings.style.cssText = 'position:fixed;inset:0;z-index:1000;background:white;padding:96px 16px;visibility:visible'
       const back = document.createElement('button')
       back.className = 'sherlock-settings-back'
       back.textContent = '返回应用'
-      back.onclick = () => window.setTimeout(() => settings.remove(), 500)
+      back.onclick = () => window.setTimeout(() => sidebar.remove(), 500)
       settings.append(back)
-      document.body.append(settings)
+      sidebar.append(settings)
+      document.body.append(sidebar)
       document.dispatchEvent(new Event('sherlock:replay-post-update-intro'))
     })
     await page.getByRole('button', { name: '观看演示', exact: true }).click()

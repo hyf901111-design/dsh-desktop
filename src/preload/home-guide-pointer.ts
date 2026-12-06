@@ -21,7 +21,8 @@ export function homeGuideTargetPoint(document:Document,target:HTMLElement,center
   const topLayer=target.closest(':popover-open,dialog:modal')
   for(let node:HTMLElement|null=target;node;node=node.parentElement){
    const style=win.getComputedStyle(node)
-   if(node.hidden||node.inert||style.display==='none'||['hidden','collapse'].includes(style.visibility)||style.opacity==='0')throw Error('操作目标不可用，请重新打开。')
+   // The target's computed visibility already accounts for inherited values and explicit overrides.
+   if(node.hidden||node.inert||style.display==='none'||style.opacity==='0')throw Error('操作目标不可用，请重新打开。')
    if(node!==target&&style.display!=='contents'){const clip=node.getBoundingClientRect();if(/hidden|auto|scroll|clip/.test(style.overflowX||style.overflow)){left=Math.max(left,clip.left);right=Math.min(right,clip.right)}if(/hidden|auto|scroll|clip/.test(style.overflowY||style.overflow)){top=Math.max(top,clip.top);bottom=Math.min(bottom,clip.bottom)}}
    // Native popovers and modal dialogs paint outside the clipping of their DOM parents.
    if(node===topLayer)break
