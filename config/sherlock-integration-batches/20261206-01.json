@@ -114,63 +114,35 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "文档比对导入及应用内额度调用",
+        "featureName": "文档比对双栏输入与连续 PDF",
         "branch": "codex/feat/document-compare-app-20261206",
-        "baseCommit": "ab82ff5857e1e6db068ebc858bb89ed00d0b05ee",
-        "tipCommit": "accf683b5473ccd077cb1e4bc079975ec44cd959",
+        "baseCommit": "accf683b5473ccd077cb1e4bc079975ec44cd959",
+        "tipCommit": "8651a9f8f276fc14fd15b34bf3f1b7a48b97d6e9",
         "commits": [
           {
-            "commit": "accf683b5473ccd077cb1e4bc079975ec44cd959",
+            "commit": "8651a9f8f276fc14fd15b34bf3f1b7a48b97d6e9",
             "parents": [
-              "ab82ff5857e1e6db068ebc858bb89ed00d0b05ee"
+              "accf683b5473ccd077cb1e4bc079975ec44cd959"
             ],
-            "subject": "支持文档双栏导入并取消应用智能调用确认弹窗"
+            "subject": "让左右 PDF 原页铺满栏宽并连续滚动"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/app-factory.js"
-          },
-          {
-            "status": "M",
-            "path": "src/main/app-factory-ai.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/app-factory-projects.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/index.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/knowledge/ipc.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/ai.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/document-compare/documents.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/preload/app-factory/document-compare/frame-drop.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/preload/app-factory/document-compare/host-drop.ts"
+            "path": "src/preload/app-factory/document-compare/compare.ts"
           },
           {
             "status": "M",
             "path": "src/preload/app-factory/document-compare/index.html"
           },
           {
-            "status": "A",
-            "path": "src/preload/app-factory/document-compare/knowledge.ts"
+            "status": "M",
+            "path": "src/preload/app-factory/document-compare/pdf-text.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/document-compare/pdf-view.ts"
           },
           {
             "status": "M",
@@ -178,34 +150,10 @@
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/document-compare/view.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/preview-frame.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/runtime.ts"
-          },
-          {
-            "status": "M",
             "path": "src/preload/app-factory/workspace.ts"
           },
           {
-            "status": "A",
-            "path": "src/shared/document-compare-files.ts"
-          },
-          {
             "status": "M",
-            "path": "test/app-factory-ai.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-workspace-browser.test.ts"
-          },
-          {
-            "status": "A",
             "path": "test/document-compare-import-browser.test.ts"
           }
         ],
@@ -218,8 +166,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 检查通过",
-            "verifiedCommit": "accf683b5473ccd077cb1e4bc079975ec44cd959",
-            "completedAt": "2026-12-06T03:10:49.168Z",
+            "verifiedCommit": "8651a9f8f276fc14fd15b34bf3f1b7a48b97d6e9",
+            "completedAt": "2026-12-06T03:23:05.909Z",
             "timeoutMs": 180000
           },
           {
@@ -232,8 +180,8 @@
             ],
             "outcome": "passed",
             "summary": "应用智能请求和文档差异聚焦检查通过",
-            "verifiedCommit": "accf683b5473ccd077cb1e4bc079975ec44cd959",
-            "completedAt": "2026-12-06T03:10:49.168Z",
+            "verifiedCommit": "8651a9f8f276fc14fd15b34bf3f1b7a48b97d6e9",
+            "completedAt": "2026-12-06T03:23:05.909Z",
             "timeoutMs": 60000
           },
           {
@@ -246,8 +194,8 @@
             ],
             "outcome": "passed",
             "summary": "左右知识库拖拽、本地导入、普通操作直接调用与应用加载时的调用限制通过",
-            "verifiedCommit": "accf683b5473ccd077cb1e4bc079975ec44cd959",
-            "completedAt": "2026-12-06T03:10:49.168Z",
+            "verifiedCommit": "8651a9f8f276fc14fd15b34bf3f1b7a48b97d6e9",
+            "completedAt": "2026-12-06T03:23:05.909Z",
             "timeoutMs": 120000
           },
           {
@@ -257,86 +205,25 @@
             ],
             "outcome": "passed",
             "summary": "文档比对单文件构建通过",
-            "verifiedCommit": "accf683b5473ccd077cb1e4bc079975ec44cd959",
-            "completedAt": "2026-12-06T03:10:49.168Z",
+            "verifiedCommit": "8651a9f8f276fc14fd15b34bf3f1b7a48b97d6e9",
+            "completedAt": "2026-12-06T03:23:05.909Z",
             "timeoutMs": 60000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器运行真实沙盒 iframe，验证右侧知识库拖拽入左右两栏、本地文件选择及正文区拖入、既有应用草稿和发布版本调用。已准备原生测试账号真实知识库 PDF。"
+          "summary": "自动化通过连续 PDF 满栏、贴边叠放、跨页滚动定位，以及双栏文件导入。真实 Electron 验证本地 PDF 导入、旧模板更新以及点击解读无弹窗返回模型结果。"
         },
         "acceptanceCriteria": [
           "右侧知识库中的文档可以分别拖至旧稿和新稿，浏览器本地选择和拖入均可用",
           "用户主动操作应用功能时直接使用当前账号的模型额度",
-          "完整保留两栏 PDF 原页和字词差异审阅"
+          "完整保留两栏 PDF 原页和字词差异审阅",
+          "PDF 在左右栏满宽无外边距、页与页接续；滚动时显示当前页，选差异定位到对应原文。"
         ],
         "risks": [
           "签名客户端使用隔离测试账号验证，模型结果由本机验收服务提供。"
         ],
-        "generatedAt": "2026-12-06T03:10:49.168Z"
-      },
-      "merged": {
-        "mergeCommit": "9c81910e6552f81d5905308d47c47eb15480b612",
-        "verificationCommit": "9c81910e6552f81d5905308d47c47eb15480b612",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "9c81910e6552f81d5905308d47c47eb15480b612",
-            "completedAt": "2026-12-06T03:11:02.415Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "test/explore-account-theme-browser.test.ts",
-              "test/explore-menu-browser.test.ts",
-              "-t",
-              "opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/explore-account-theme-browser.test.ts test/explore-menu-browser.test.ts -t opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login",
-            "verifiedCommit": "9c81910e6552f81d5905308d47c47eb15480b612",
-            "completedAt": "2026-12-06T03:11:02.415Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/app-factory-ai.test.ts",
-              "test/document-compare.test.ts",
-              "test/app-factory-bundles.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/app-factory-ai.test.ts test/document-compare.test.ts test/app-factory-bundles.test.ts",
-            "verifiedCommit": "9c81910e6552f81d5905308d47c47eb15480b612",
-            "completedAt": "2026-12-06T03:11:02.415Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/build-document-compare.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/build-document-compare.mjs",
-            "verifiedCommit": "9c81910e6552f81d5905308d47c47eb15480b612",
-            "completedAt": "2026-12-06T03:11:02.415Z",
-            "timeoutMs": 60000
-          }
-        ],
-        "recordedAt": "2026-12-06T03:11:02.415Z"
+        "generatedAt": "2026-12-06T03:23:05.909Z"
       }
     }
   ],
