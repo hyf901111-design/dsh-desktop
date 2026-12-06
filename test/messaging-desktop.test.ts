@@ -665,6 +665,8 @@ describe('desktop messaging', () => {
     expect(group).toMatchObject({ kind: 'group', title: '工作小组', memberIds: [identity.accountId, 'contact-b', 'contact-c'] })
     expect(await service.request({ action: 'directory', query: '小组' })).toMatchObject({ rooms: [room], contacts: [] })
     const direct = 'direct:contact-b'
+    await expect(service.request({ action: 'has-message', conversationId: direct, messageId: incoming.id })).resolves.toEqual({ exists: true })
+    await expect(service.request({ action: 'has-message', conversationId: group.id, messageId: incoming.id })).resolves.toEqual({ exists: false })
     await service.request({ action: 'save-draft', conversationId: direct, text: '收到。', replyTo: incoming.id, mentions: ['contact-b'] })
     await expect(service.request({ action: 'send', conversationId: group.id, text: '跨群回复', replyTo: incoming.id })).rejects.toThrow('当前会话')
     const reply = await service.request({ action: 'send', conversationId: direct, text: '收到。' }) as MessagingMessage
@@ -682,6 +684,7 @@ describe('desktop messaging', () => {
     expect(groupThread.draft.text).toBe('已有的群聊草稿。')
     const beforeLocalDelete = transport.mock.calls.length
     await service.request({ action: 'remove-message', messageId: incoming.id })
+    await expect(service.request({ action: 'has-message', conversationId: direct, messageId: incoming.id })).resolves.toEqual({ exists: false })
     expect(transport.mock.calls).toHaveLength(beforeLocalDelete)
     inbox = [incoming]
     await service.request({ action: 'refresh' })

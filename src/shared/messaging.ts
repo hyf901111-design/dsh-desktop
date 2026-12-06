@@ -115,6 +115,7 @@ export type MessagingRequests = {
   'create-group': [{ title: string; userIds: string[] }, MessagingConversation]
   'manage-group': [{ conversationId: string; change: MessagingGroupChange }, MessagingRoom | null]
   thread: [MessagingTarget & { before?: { createdAt: number; id: string }; reconcileSince?: number; reconcileIds?: string[] }, MessagingThread]
+  'has-message': [{ conversationId: string; messageId: string }, { exists: boolean }]
   'set-visible-thread': [{ conversationId: string | null }, { ok: true }]
   'mark-read': [{ conversationId: string }, MessagingSnapshot]
   'save-draft': [MessagingTarget & { text: string; replyTo?: string | null; mentions?: string[] }, MessagingDraft]

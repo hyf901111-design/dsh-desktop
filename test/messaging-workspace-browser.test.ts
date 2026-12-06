@@ -50,6 +50,74 @@ it('keeps the signed-out messaging login hover neutral in both themes and opens 
   }
 }, 15000)
 
+it('jumps to a quoted message, loads earlier pages when needed and handles a missing target', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
+    import {mountMessagingWorkspace} from './src/preload/messaging/workspace'
+    import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host'
+    const now = Date.now()
+    const id = 'direct:lin'
+    const messages = Array.from({length:202}, (_, index) => ({id:'message-'+index, conversationId:id, recipientId:'self',
+      senderId:'lin', senderName:'林知夏', status:'sent', text:'历史消息 '+index, createdAt:now+index*1000, attachments:[], mentions:[]}))
+    messages[199].replyTo = 'missing'
+    messages[200].replyTo = 'message-180'
+    messages[201].replyTo = 'message-0'
+    window.checkedTargets = []
+    window.earlierPages = []
+    const snapshot = {accountId:'self', status:'online', addedContactIds:[], unread:0, refreshedAt:now,
+      conversations:[{id, title:'林知夏', kind:'direct', memberIds:['self','lin'], lastMessage:messages.at(-1), updatedAt:now, unread:0}],
+      directory:{self:{id:'self',name:'自己'},organization:{id:'org',name:'测试组织'},contacts:[{id:'lin',name:'林知夏'}],rooms:[]}}
+    const app = mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
+      filePath:()=>'', copyText:async()=>{}, request:async command=>{
+        if (command.action==='set-visible-thread') return {ok:true}
+        if (command.action==='snapshot' || command.action==='refresh' || command.action==='mark-read') return snapshot
+        if (command.action==='has-message') {
+          window.checkedTargets.push(command.messageId)
+          return {exists:command.messageId==='message-0'}
+        }
+        if (command.action==='thread') {
+          if (command.before) window.earlierPages.push(command.before.id)
+          const end = command.before ? messages.findIndex(message=>message.id===command.before.id) : messages.length
+          return {conversationId:id, messages:messages.slice(Math.max(0,end-100),end), draft:{conversationId:id,text:'',mentions:[],attachments:[]}}
+        }
+        throw Error('Unexpected IPC '+command.action)
+      }
+    })
+    app.open()
+  ` }, bundle:true, format:'iife', write:false, loader:{'.css':'text','.svg':'dataurl'} })
+  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  try {
+    const page = await browser.newPage({ viewport:{width:900,height:525}, reducedMotion:'reduce' })
+    await page.setContent('<style>body{margin:0;display:flex;height:100vh}aside{width:245px}.pI_x6G_centerCol{flex:1;position:relative}</style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div data-srb-navigation-scroll></div></aside><main class="pI_x6G_centerCol" data-pane="conversation"></main>')
+    await page.addScriptTag({content:bundle.outputFiles[0]!.text})
+    await page.getByRole('button',{name:'林知夏',exact:true}).click()
+    const row = (index: number) => page.locator(`[data-message-id="message-${index}"]`)
+    const quote = (index: number) => row(index).getByRole('button',{name:/定位引用消息/})
+    const assertTarget = async (index: number) => {
+      const target = row(index)
+      await expect.poll(() => target.getAttribute('data-reply-highlight')).toBe('true')
+      expect(await target.evaluate((node: HTMLElement) => {
+        const row = node.getBoundingClientRect()
+        const port = node.closest('.im-messages-scroller')!.getBoundingClientRect()
+        return document.activeElement === node && row.top >= port.top && row.bottom <= port.bottom
+      })).toBe(true)
+    }
+    await quote(200).press('Enter')
+    await assertTarget(180)
+    expect(await page.evaluate(() => Reflect.get(window,'earlierPages'))).toEqual([])
+    await quote(199).click()
+    await page.getByText('这条引用消息已不在本机记录中。',{exact:true}).waitFor()
+    expect(await page.evaluate(() => Reflect.get(window,'earlierPages'))).toEqual([])
+    await quote(201).click()
+    await assertTarget(0)
+    expect(await page.evaluate(() => Reflect.get(window,'checkedTargets'))).toEqual(['missing','message-0'])
+    expect(await page.evaluate(() => Reflect.get(window,'earlierPages'))).toEqual(['message-102','message-2'])
+    expect(await row(100).count()).toBe(1)
+  } finally {
+    await browser.close()
+  }
+}, 20000)
+
 it('uses the native sidebar and routes files and fixed AI chat to the shared right screen', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const evidence = process.env.SHERLOCK_TEST_EVIDENCE_DIR

@@ -793,6 +793,10 @@ export class MessagingService {
         const reconcileIds = request.reconcileIds === undefined ? undefined : ids(request.reconcileIds, Number.MAX_SAFE_INTEGER)
         return store.thread(conversationId, before, reconcileSince, reconcileIds)
       }
+      case 'has-message': {
+        const message = store.message(requireId(request.messageId))
+        return { exists: !!conversationId && message?.conversationId === conversationId }
+      }
       case 'set-visible-thread':
         session.visibleThread = conversationId ?? undefined
         return { ok: true }

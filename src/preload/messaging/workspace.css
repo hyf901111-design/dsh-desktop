@@ -306,9 +306,14 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-forwarded-card-footer > :last-child { display: inline-flex; align-items: center; gap: 2px; color: var(--im-accent); }
 .im-forwarded-card-footer .im-icon { width: 12px; height: 12px; }
 .im-mentioned { color: var(--im-accent); font-weight: 550; }
-.im-quote {
-  max-width: 100%; min-width: 0; border-left: 2px solid var(--im-faint); padding: 1px 0 1px 8px;
-  margin-bottom: 5px; color: var(--im-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.im-workspace button.im-quote {
+  display: block; max-width: 100%; min-width: 0; border-inline-start: 2px solid var(--im-faint); border-radius: 0;
+  padding: 1px 4px 1px 8px; margin-bottom: 5px; color: var(--im-muted); font-size: 12px; text-align: start;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.im-workspace button.im-quote:hover:not(:disabled) { color: var(--im-ink); }
+.im-message[data-reply-highlight=true] .im-message-body, .im-message-recalled[data-reply-highlight=true] {
+  border-radius: 12px; outline: 2px solid var(--im-accent); outline-offset: 3px;
 }
 .im-message-status { font-size: 11px; color: var(--im-faint); }
 .im-message-status[data-failed=true] { color: var(--im-danger); }

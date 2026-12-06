@@ -177,15 +177,19 @@ function MessageProfile({ name, self, image, organization, username, anchor, dis
 }
 
 export function Messages({ messages, accountId, conversationId, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
-  selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier }: {
+  selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier, locateReply }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
   directory: MessagingDirectory | null; accountProfile?: MessageAccountProfile; active: boolean;
   canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
   selectedMessages?: ReadonlySet<string>; toggleMessage: (id: string) => void;
   preview: (file: MessagingAttachment) => void; menu: (message: MessagingMessage, event: MouseEvent<HTMLElement>) => void;
   perform: (message: MessagingMessage, action: MessageAction) => void; earlier: () => void
+  locateReply: (id: string) => Promise<boolean>
 }) {
   const view = useRef<HTMLDivElement>(null)
+  const [replyTarget, setReplyTarget] = useState<{ id: string }>()
+  const [replyHighlight, setReplyHighlight] = useState<{ id: string }>()
+  const replyRequest = useRef(0)
   const [forwardedId, setForwardedId] = useState<string>()
   const forwardedTrigger = useRef<HTMLButtonElement | null>(null)
   const [profile, setProfile] = useState<
@@ -221,6 +225,9 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     if (active && !selecting) return
     dismissProfile()
     setForwardedId(undefined)
+    replyRequest.current++
+    setReplyTarget(undefined)
+    setReplyHighlight(undefined)
   }, [active, dismissProfile, selecting])
 
   useLayoutEffect(() => {
@@ -245,6 +252,33 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     }
     previous.current = { conversationId, first, last, height: port.scrollHeight, top: port.scrollTop }
   }, [accountId, conversationId, first, last, lastMessage?.senderId, messages])
+
+  useLayoutEffect(() => {
+    const port = view.current
+    if (!replyTarget || !port || !active || selecting) return
+    const target = port.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(replyTarget.id)}"]`)
+    if (!target) return
+    const row = target.getBoundingClientRect()
+    const viewport = port.getBoundingClientRect()
+    target.focus({ preventScroll: true })
+    port.scrollTo({
+      top: port.scrollTop + row.top - viewport.top - Math.max(16, (viewport.height - row.height) / 2),
+      behavior: port.ownerDocument.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+    })
+    setReplyHighlight(replyTarget)
+    setReplyTarget(undefined)
+  }, [replyTarget, messages, active, selecting])
+
+  useEffect(() => {
+    if (!replyHighlight) return
+    const timeout = window.setTimeout(() => setReplyHighlight(undefined), 1600)
+    return () => window.clearTimeout(timeout)
+  }, [replyHighlight])
+
+  async function jumpToReply(id: string) {
+    const request = ++replyRequest.current
+    if ((byId.has(id) || await locateReply(id)) && request === replyRequest.current) setReplyTarget({ id })
+  }
 
   function onScroll(event: UIEvent<HTMLDivElement>) {
     previous.current.top = event.currentTarget.scrollTop
@@ -271,17 +305,21 @@ export function Messages({ messages, accountId, conversationId, group, people, d
       {messages.map((message, index) => {
         const mine = message.senderId === accountId
         const quote = message.replyTo ? byId.get(message.replyTo) : undefined
+        const quoteText = quote ? `${quote.senderName} · ${summary(quote)}` : '引用消息'
+        const highlighted = replyHighlight?.id === message.id
         const previousMessage = messages[index - 1]
         const showTime = timeSeparator(message, previousMessage)
         const continued = !showTime && previousMessage?.senderId === message.senderId && !previousMessage.recalled &&
           message.createdAt - previousMessage.createdAt <= consecutiveMessageGap
         const bubble = message.recalled ? <article className="im-message-recalled" data-message-id={message.id}
+            data-reply-highlight={highlighted} tabIndex={-1}
             onContextMenu={event => { event.preventDefault(); menu(message, event) }}>
             {mine ? '你' : message.senderName}撤回了一条消息
             <IconButton icon="more" label="更多消息操作" aria-haspopup="menu" aria-expanded={selectedMenu === message.id}
               onClick={event => menu(message, event)} />
           </article> :
           <article className="im-message" data-mine={mine} data-message-id={message.id} data-menu={selectedMenu === message.id}
+            data-reply-highlight={highlighted} tabIndex={-1}
             data-continued={continued} aria-label={continued ? `${mine ? '你' : message.senderName}的消息` : undefined}
             onContextMenu={event => {
               if (event.currentTarget.ownerDocument.getSelection()?.toString()) return
@@ -306,7 +344,9 @@ export function Messages({ messages, accountId, conversationId, group, people, d
                   : <>
                     {message.attachments.map(file => <AttachmentCard key={file.id} attachment={file} load={load} open={() => preview(file)} />)}
                     {(message.text || message.replyTo) && <div className="im-bubble">
-                      {message.replyTo && <div className="im-quote">{quote ? `${quote.senderName} · ${summary(quote)}` : '引用消息'}</div>}
+                      {message.replyTo && <button type="button" className="im-quote"
+                        aria-label={`定位引用消息：${quoteText}`} title={quoteText}
+                        disabled={loadingEarlier && !quote} onClick={() => void jumpToReply(message.replyTo!)}>{quoteText}</button>}
                       {message.text && <RenderText message={message} people={people} />}
                     </div>}
                   </>}

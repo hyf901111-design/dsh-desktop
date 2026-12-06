@@ -61,7 +61,8 @@ it('opens forwarded records from a compact message card and previews their origi
               ? <ConversationFiles messages={messages} load={load} preview={preview} save={() => {}} earlier={() => {}} canLoadEarlier={false} />
               : <Messages messages={messages} accountId="self" conversationId={message.conversationId}
                 group={false} people={[]} directory={null} active canSend canLoadEarlier={false} loadingEarlier={false}
-                toggleMessage={() => {}} load={load} preview={preview} menu={() => {}} perform={() => {}} earlier={() => {}} />}
+                toggleMessage={() => {}} load={load} preview={preview} menu={() => {}} perform={() => {}} earlier={() => {}}
+                locateReply={async () => false} />}
           </div>
         </main>
       }
