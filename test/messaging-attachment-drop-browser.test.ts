@@ -2,7 +2,7 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { expect, it } from 'vitest'
 
-it('stages Finder and right-panel knowledge drops as attachments without sending', async () => {
+it('stages drops from Finder and knowledge anywhere in the dialogue without sending', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: VIRTUAL_CLIENT },
     bundle: true, format: 'iife', write: false, loader: { '.css': 'text', '.svg': 'dataurl' } })
@@ -24,22 +24,39 @@ it('stages Finder and right-panel knowledge drops as attachments without sending
       data.items.add(new File(['本地正文'], '本地文件.txt', { type: 'text/plain' }))
       return data
     })
-    await input.dispatchEvent('dragover', { dataTransfer: transfer })
-    await page.getByText('松开鼠标添加附件').waitFor()
-    await input.dispatchEvent('drop', { dataTransfer: transfer })
+    const messages = page.getByRole('region', { name: '消息记录' })
+    const overlay = page.locator('.im-drop-hint')
+    await messages.dispatchEvent('dragover', { dataTransfer: transfer })
+    await overlay.waitFor()
+    expect(await overlay.evaluate((node: HTMLElement) => getComputedStyle(node).borderStyle)).toBe('dashed')
+    expect((await overlay.boundingBox())!.height).toBeGreaterThan((await messages.boundingBox())!.height)
+    const inputNode = await input.elementHandle()
+    await messages.dispatchEvent('dragleave', { dataTransfer: transfer, relatedTarget: inputNode })
+    expect(await overlay.isVisible()).toBe(true)
+    await input.dispatchEvent('dragleave', { dataTransfer: transfer })
+    await overlay.waitFor({ state: 'hidden' })
+    await messages.dispatchEvent('dragover', { dataTransfer: transfer })
+    await overlay.waitFor()
+    await messages.dispatchEvent('drop', { dataTransfer: transfer })
+    await overlay.waitFor({ state: 'hidden' })
     await page.getByRole('button', { name: '移除 本地文件.txt' }).waitFor()
     await expect.poll(() => input.inputValue()).toBe('请查收')
 
     const source = await page.getByText('项目计划.pptx', { exact: true }).boundingBox()
-    const target = await input.boundingBox()
+    const target = await messages.boundingBox()
     if (!source || !target) throw Error('The knowledge row and messaging composer must be visible.')
     await page.mouse.move(source.x + 25, source.y + source.height / 2)
     await page.mouse.down()
     await page.mouse.move(target.x + 24, target.y + target.height / 2, { steps: 12 })
     await page.getByText('松开鼠标添加附件').waitFor()
     await page.mouse.up()
+    await overlay.waitFor({ state: 'hidden' })
     await page.getByRole('button', { name: '移除 项目计划.pptx' }).waitFor()
     await expect.poll(() => input.inputValue()).toBe('请查收')
+    await page.getByRole('tab', { name: '文件' }).click()
+    await page.locator('.im-conversation-content').dispatchEvent('dragover', { dataTransfer: transfer })
+    await page.locator('.im-conversation-content').dispatchEvent('drop', { dataTransfer: transfer })
+    expect(await overlay.isVisible()).toBe(false)
     expect(await page.evaluate(() => Reflect.get(window, 'attachmentCalls'))).toEqual([
       ['attach-data', 'direct:lin', '本地文件.txt', '本地正文'],
       ['attach-knowledge-file', 'direct:lin', '19692fd1-954d-4b77-a558-6c491f098b42'],
