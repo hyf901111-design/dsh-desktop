@@ -67,7 +67,7 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
   layer.insertAdjacentHTML('beforeend',workspaceWelcomeDots)
   layer.append(body)
   const locale = () => doc.documentElement.dataset.odysseyLocale === 'en' ? 1 : 0
-  type State = {scope:GenerationScope;editing:boolean;overWorkspace:boolean; fromRightComposer:boolean; phase:keyof typeof phases; kind?:keyof typeof formats; source:string; mutating:boolean}
+  type State = {scope:GenerationScope;editing:boolean;overWorkspace:boolean; fromRightComposer:boolean; phase:keyof typeof phases; kind?:keyof typeof formats; source:string; mutating:boolean; previewSwap?:boolean}
   const turns = new Set<State>()
   let visibleProject:string|undefined,visibleSession:string|undefined
   let shown:State|undefined, frame=0
@@ -98,15 +98,25 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
     cancelFades()
     fades = elements.map((element,index) => element.animate(
       [{opacity:from[index]},{opacity:visible?1:0}],
-      {duration:visible?280:220,delay:visible&&index>0?55:0,easing:'ease-in-out',fill:'both'}
+      {duration:visible?280:300,delay:visible&&index>0?55:0,easing:'ease-in-out',fill:'both'}
     ))
     return fades[0]!
   }
   function syncWorkspaceMotion() {
-    if (!layer.hasAttribute('data-over-workspace') || !layer.isConnected) return
+    if (!layer.isConnected) return
     if (layer.hasAttribute('data-leaving')) {if(reducedMotion.matches)detach();return}
+    if (!layer.hasAttribute('data-over-workspace')) return
     if (!reducedMotion.matches) {fadeWorkspace(true);return}
     cancelFades()
+  }
+
+  function revealWorkspace() {
+    if (layer.hasAttribute('data-over-workspace')) return fadeWorkspace(false)
+    const from = opacity(layer)
+    cancelFades()
+    const exit = layer.animate([{opacity:from},{opacity:0}], {duration:300,easing:'ease-in-out',fill:'both'})
+    fades = [exit]
+    return exit
   }
   function followSource() {
     if (frame || (terminal.hidden && inlineCode.hidden)) return
@@ -126,11 +136,11 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
       if (frame) win.cancelAnimationFrame(frame)
       frame = 0; shown = undefined
       if (!layer.isConnected || layer.hasAttribute('data-leaving')) return
-      if (!layer.hasAttribute('data-over-workspace') || reducedMotion.matches) {detach();return}
+      if (reducedMotion.matches) {detach();return}
       layer.setAttribute('data-leaving','')
       if(doc.activeElement===layer)layer.blur()
       layer.setAttribute('aria-hidden','true')
-      const exit=fadeWorkspace(false)
+      const exit=revealWorkspace()
       void exit.finished.then(()=>{if(fades[0]===exit)detach()},()=>{})
       return
     }
@@ -140,6 +150,7 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
     layer.removeAttribute('data-leaving')
     layer.removeAttribute('aria-hidden')
     layer.toggleAttribute('data-over-workspace',next.overWorkspace)
+    layer.toggleAttribute('data-preview-swap',!!next.previewSwap)
     layer.toggleAttribute('data-factory-composer-operation',next.fromRightComposer)
     if (entering) {
       const focusInside = root.contains(doc.activeElement)
@@ -188,6 +199,11 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
   // Drops need explicit cancellation as Chromium also handles them as navigation.
   for (const name of ['dragover','drop','contextmenu']) layer.addEventListener(name,e=>{e.preventDefault();e.stopPropagation()})
   return {
+    coverPreviewSwap() {
+      if (!shown || !shown.overWorkspace || layer.hasAttribute('data-leaving')) return
+      shown.previewSwap = true
+      layer.setAttribute('data-preview-swap','')
+    },
     setScope(projectId?:string,sessionId?:string) {
       if(projectId===visibleProject && sessionId===visibleSession)return
       visibleProject=projectId;visibleSession=sessionId
