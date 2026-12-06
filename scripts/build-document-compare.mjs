@@ -8,7 +8,29 @@ const require = createRequire(import.meta.url)
 const root = fileURLToPath(new URL('..', import.meta.url))
 const source = join(root, 'src/preload/app-factory/document-compare')
 const destination = resolve(process.argv[2] ?? join(root, 'output/document-compare/index.html'))
-const cMapsPath = join(dirname(require.resolve('pdfjs-dist/package.json')), 'cmaps')
+const pdfRoot = dirname(require.resolve('pdfjs-dist/package.json'))
+const pdfAssets = {
+  cmaps: { directory: join(pdfRoot, 'cmaps'), extension: '.bcmap', keepExtension: false },
+  fonts: { directory: join(pdfRoot, 'standard_fonts'), extension: /\.(pfb|ttf)$/, keepExtension: true }
+}
+const iconFiles = {
+  file: 'browser/assets/file.svg',
+  folder: 'browser/assets/folder.svg',
+  download: 'browser/assets/download.svg',
+  search: 'browser/assets/search.svg',
+  external: 'browser/assets/external.svg',
+  down: 'browser/assets/chevron.svg',
+  sun: 'explore-assets/sun.svg',
+  moon: 'explore-assets/moon.svg'
+}
+
+async function clientIcon([name, file]) {
+  const svg = await readFile(join(root, 'src/preload', file), 'utf8')
+  const viewBox = svg.match(/viewBox="[^"]+"/)[0]
+  const content = svg.replace(/^<svg[^>]*>|<\/svg>\s*$/g, '')
+    .replace(/ id="[^"]*"/g, '').replaceAll('#AAAAAA', 'currentColor')
+  return `<symbol id="compare-icon-${name}" ${viewBox}>${content}</symbol>`
+}
 
 const { outputFiles } = await build({
   absWorkingDir: root,
@@ -19,27 +41,41 @@ const { outputFiles } = await build({
   minify: true,
   target: 'es2022',
   plugins: [{
-    name: 'embedded-pdf-cmaps',
+    name: 'embedded-document-compare-pdf-assets',
     setup(builder) {
-      builder.onResolve({ filter: /^document-compare-pdf-cmaps$/ }, () => ({ path: 'cmaps', namespace: 'pdf-assets' }))
-      builder.onLoad({ filter: /^cmaps$/, namespace: 'pdf-assets' }, async () => {
-        const names = (await readdir(cMapsPath)).filter(name => name.endsWith('.bcmap'))
+      builder.onResolve({ filter: /^document-compare-pdf-(cmaps|fonts|samples)$/ }, args => ({
+        path: args.path.split('-').at(-1), namespace: 'pdf-assets'
+      }))
+      builder.onLoad({ filter: /^(cmaps|fonts|samples)$/, namespace: 'pdf-assets' }, async ({ path }) => {
+        if (path === 'samples') {
+          const [left, right] = await Promise.all(['sample-old.pdf', 'sample-new.pdf'].map(async name =>
+            (await readFile(join(source, name))).toString('base64')
+          ))
+          return { contents: JSON.stringify({ left, right }), loader: 'json' }
+        }
+        const { directory, extension, keepExtension } = pdfAssets[path]
+        const names = (await readdir(directory)).filter(name =>
+          typeof extension === 'string' ? name.endsWith(extension) : extension.test(name)
+        )
         const entries = await Promise.all(names.map(async name => [
-          name.slice(0, -6), (await readFile(join(cMapsPath, name))).toString('base64')
+          keepExtension ? name : name.slice(0, name.lastIndexOf('.')),
+          (await readFile(join(directory, name))).toString('base64')
         ]))
         return { contents: JSON.stringify(Object.fromEntries(entries)), loader: 'json' }
       })
     }
   }]
 })
-const [template, native, segmented, styles] = await Promise.all([
+const [template, native, segmented, styles, icons] = await Promise.all([
   readFile(join(source, 'index.html'), 'utf8'),
   readFile(join(source, '../native-ui.css'), 'utf8'),
   readFile(join(source, '../../segmented-tabs.css'), 'utf8'),
-  readFile(join(source, 'view.css'), 'utf8')
+  readFile(join(source, 'view.css'), 'utf8'),
+  Promise.all(Object.entries(iconFiles).map(clientIcon))
 ])
 const script = outputFiles[0].text.replaceAll(/<\/script/giu, '<\\/script')
 const html = template
+  .replace('<!-- COMPARE_CLIENT_ICONS -->', () => icons.join('\n'))
   .replace('<!-- COMPARE_STYLE -->', () => `<style>${native}\n${segmented}\n${styles}</style>`)
   .replace('<!-- COMPARE_SCRIPT -->', () => `<script>${script}</script>`)
 await mkdir(dirname(destination), { recursive: true })

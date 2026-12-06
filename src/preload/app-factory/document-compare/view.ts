@@ -1,14 +1,17 @@
 import { compareDocuments, textDocument, type ChangeKind, type CompareDocument, type CompareRow } from './compare'
 import { readCompareFile } from './documents'
 import { exampleInsights, exampleLeft, exampleRight } from './example'
+import { icon } from './icons'
+import { createPdfPane, type PdfMark } from './pdf-view'
 
 type Side = 'left' | 'right'
 type Filter = 'all' | ChangeKind
 type Tab = 'diff' | 'ai'
+type ViewMode = 'text' | 'pdf'
 const sides = ['left', 'right'] as const
 const sideNames = { left: '旧稿', right: '新稿' }
 const labels: Record<Filter, string> = { all: '全部', added: '新增', removed: '删除', modified: '修改' }
-const query = <T extends HTMLElement>(selector: string, root: ParentNode = document) => root.querySelector<T>(selector)!
+const query = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document) => root.querySelector<T>(selector)!
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string) => {
   const element = document.createElement(tag)
   if (className) element.className = className
@@ -22,7 +25,16 @@ const button = (className: string, text: string, action: () => void) => {
   return element
 }
 
+for (const placeholder of document.querySelectorAll<HTMLElement>('[data-icon]'))
+  placeholder.append(icon(placeholder.dataset.icon!))
+
 const documents = query('#documents')
+const viewModeControl = query('#view-mode')
+const textOptions = query('#text-options')
+const pdfCoverage = query('#pdf-coverage')
+const pdfZoom = query<HTMLButtonElement>('#pdf-zoom')
+const viewModes = { text: query<HTMLButtonElement>('#text-mode'), pdf: query<HTMLButtonElement>('#pdf-mode') }
+const pdfExampleButton = query<HTMLButtonElement>('#pdf-example')
 const workspace = query('#workspace')
 const inspector = query('#inspector')
 const inspectorToggle = query<HTMLButtonElement>('#inspector-toggle')
@@ -55,6 +67,10 @@ let activeFilter: Filter = 'all'
 let activeTab: Tab = 'diff'
 let analysis: 'all' | 'selected' | undefined
 let notifyTimer: number | undefined
+let viewMode: ViewMode = 'text'
+let pdfExamples: Partial<Record<Side, CompareDocument>> = {}
+let pdfPanes: Partial<Record<Side, ReturnType<typeof createPdfPane>>> = {}
+let pdfExampleRequest = 0
 
 function showNotice(message = '', kind: 'info' | 'error' = 'info') {
   window.clearTimeout(notifyTimer)
@@ -113,7 +129,9 @@ function renderDifferenceList() {
     item.dataset.change = String(row.changeId)
     const content = make('span', 'difference-copy')
     content.append(make('strong', '', titleOf(row)), make('span', 'difference-summary', summaryOf(row)))
-    item.append(changeBadge(row), content, make('span', 'item-arrow', '›'))
+    const arrow = icon('right')
+    arrow.classList.add('item-arrow')
+    item.append(changeBadge(row), content, arrow)
     return item
   }))
   if (!shown.length) differenceList.append(make('p', 'no-results', changes.length ? '没有符合条件的差异。' : rows.length ? '两个版本的正文一致。' : '载入两个版本后，在这里逐项审阅。'))
@@ -150,7 +168,9 @@ function renderAi() {
     if (!insight) continue
     const article = make('article', 'insight')
     article.append(make('h3', '', titleOf(row)), make('p', '', insight))
-    article.append(button('evidence-link', `↗ 查看原文 · 差异 ${row.changeId}`, () => selectChange(row.changeId!, true)))
+    const evidence = button('evidence-link', `查看原文 · 差异 ${row.changeId}`, () => selectChange(row.changeId!, true))
+    evidence.prepend(icon('external'))
+    article.append(evidence)
     aiContent.append(article)
   }
 }
@@ -173,7 +193,9 @@ function documentCell(row: CompareRow, side: Side) {
   const cell = make('div', `document-cell side-${side}`)
   cell.dataset.kind = row.kind
   if (row.changeId) cell.dataset.change = String(row.changeId)
-  const line = make('span', 'line-number', block ? String(block.number) : '')
+  const pageStart = block?.pdf && (block.number === 1 || files[side]?.blocks[block.number - 2]?.pdf?.page !== block.pdf.page)
+  const line = make('span', 'line-number', block ? pageStart ? `P${block.pdf!.page}` : String(block.number) : '')
+  if (pageStart) line.classList.add('page-start')
   line.setAttribute('aria-hidden', 'true')
   if (block?.location) line.title = block.location
   const text = make('div', `document-text ${block?.style ?? 'placeholder'}`)
@@ -210,11 +232,33 @@ function visibleRows(): VisibleRow[] {
 }
 
 function renderDocuments() {
+  if (viewMode === 'pdf' && files.left?.pdf && files.right?.pdf) {
+    const panes = make('div', 'pdf-panes')
+    for (const side of sides) {
+      const byPage = new Map<number, PdfMark[]>()
+      for (const row of changes) {
+        const anchor = row[side]?.pdf
+        if (!anchor || row.kind === 'equal') continue
+        const mark = { id: row.changeId!, kind: row.kind, bounds: anchor.bounds }
+        const pageMarks = byPage.get(anchor.page)
+        if (pageMarks) pageMarks.push(mark)
+        else byPage.set(anchor.page, [mark])
+      }
+      const pane = createPdfPane(files[side]!.pdf!, sideNames[side], byPage, id => selectChange(id, true))
+      pdfPanes[side] = pane
+      panes.append(pane.element)
+    }
+    documents.replaceChildren(panes)
+    revealPdfPages()
+    return
+  }
   if (!rows.length) {
     const placeholder = make('div', 'empty-panes')
     for (const side of sides) {
       const pane = make('section', 'empty-document')
-      pane.append(make('span', 'empty-file-icon'), make('h2', '', files[side]?.name ?? `添加${sideNames[side]}`),
+      const fileIcon = icon(files[side]?.pdf ? 'pdf' : 'file')
+      fileIcon.classList.add('empty-file-icon')
+      pane.append(fileIcon, make('h2', '', files[side]?.name ?? `添加${sideNames[side]}`),
         make('p', '', files[side] ? '另一个版本就绪后会自动比对。' : '拖入 DOCX、文本 PDF 或纯文本。'))
       if (!files[side]) pane.append(button('button', '选择文件', () => query<HTMLInputElement>('input[type=file]', fileSlots[side]).click()))
       bindDrop(pane, side)
@@ -278,8 +322,53 @@ function paintSelection(reveal: boolean) {
   if (matchingEntry && !panels.diff.hidden) scrollIntoView(matchingEntry, differenceList)
 }
 
+function revealPdfPages() {
+  const current = changes.find(row => row.changeId === selected)
+  const index = current ? rows.indexOf(current) : -1
+  for (const side of sides) {
+    const pane = pdfPanes[side]
+    if (!pane) continue
+    let page = current?.[side]?.pdf?.page
+    if (!page && index >= 0) {
+      // Insertions and deletions have no highlight on the opposite side.
+      for (let distance = 1; distance <= rows.length && !page; distance++) {
+        page = rows[index - distance]?.[side]?.pdf?.page ?? rows[index + distance]?.[side]?.pdf?.page
+      }
+    }
+    pane.move(page ?? 1, selected, true)
+  }
+}
+
+function paintPdfZoom(actual: boolean) {
+  documents.classList.toggle('pdf-actual-size', actual)
+  pdfZoom.setAttribute('aria-pressed', String(actual))
+}
+
+function disposePdfPanes() {
+  for (const pane of Object.values(pdfPanes)) pane.dispose()
+  pdfPanes = {}
+}
+
+function switchView(mode: ViewMode, focus = false) {
+  disposePdfPanes()
+  viewMode = mode
+  viewModeControl.hidden = !(files.left?.pdf && files.right?.pdf)
+  for (const name of ['text', 'pdf'] as const) {
+    const current = name === mode
+    viewModes[name].tabIndex = current ? 0 : -1
+    viewModes[name].setAttribute('aria-selected', String(current))
+  }
+  textOptions.hidden = mode === 'pdf'
+  pdfZoom.hidden = mode !== 'pdf'
+  paintPdfZoom(false)
+  renderDocuments()
+  paintSelection(true)
+  if (focus) viewModes[mode].focus()
+}
+
 function selectChange(id: number, reveal: boolean) {
   selected = id
+  if (viewMode === 'pdf') revealPdfPages()
   paintSelection(reveal)
   if (activeTab === 'ai' && analysis === 'selected') renderAi()
 }
@@ -292,11 +381,28 @@ function renderFiles() {
     trigger.title = files[side] ? `${name} · 点击替换` : name
     trigger.setAttribute('aria-label', `${files[side] ? '替换' : '选择'}${sideNames[side]}`)
     query('.filename', slot).textContent = busy.has(side) ? '正在读取文档…' : name
-    query('.source-badge', slot).hidden = files[side] !== exampleLeft && files[side] !== exampleRight
+    const file = files[side]
+    query('.source-badge', slot).hidden = !file || ![exampleLeft, exampleRight, pdfExamples.left, pdfExamples.right].includes(file)
+    const type = query('.file-type', slot)
+    const format = file?.pdf ? 'pdf' : 'file'
+    if (type.dataset.icon !== format) {
+      type.dataset.icon = format
+      type.replaceChildren(icon(format))
+    }
+    const details = query('.file-details', slot)
+    details.hidden = !file?.pdf
+    details.textContent = file?.pdf ? `PDF · ${file.pdf.pages} 页` : ''
   }
+  const skipped = sides.flatMap(side => {
+    const pages = files[side]?.pdf?.textlessPages
+    if (!pages?.length) return []
+    return [`${sideNames[side]}第 ${pages.slice(0, 5).join('、')}${pages.length > 5 ? ' 等 ' : ' '}页`]
+  })
+  pdfCoverage.hidden = !skipped.length
+  pdfCoverage.textContent = skipped.length ? `${skipped.join('，')}无可比较文本。若为扫描页，请先进行 OCR。` : ''
 }
 
-function updateComparison() {
+function updateComparison(mode = viewMode) {
   analysis = undefined
   expanded.clear()
   activeFilter = 'all'
@@ -307,12 +413,13 @@ function updateComparison() {
   exportButton.disabled = !changes.length
   onlyChanges.disabled = !changes.length
   renderFiles()
-  renderDocuments()
+  switchView(files.left?.pdf && files.right?.pdf ? mode : 'text')
   renderDifferenceList()
   if (activeTab === 'ai') renderAi()
 }
 
 function loadExample() {
+  cancelPdfExample()
   sides.forEach(side => { inputVersion[side]++; busy.delete(side) })
   files.left = exampleLeft
   files.right = exampleRight
@@ -320,8 +427,40 @@ function loadExample() {
   updateComparison()
 }
 
+function cancelPdfExample() {
+  pdfExampleRequest++
+  pdfExampleButton.disabled = false
+}
+
+async function loadPdfExample() {
+  const request = ++pdfExampleRequest
+  pdfExampleButton.disabled = true
+  showNotice()
+  try {
+    if (!pdfExamples.left || !pdfExamples.right) {
+      const [{ default: sample }, { embeddedBytes, readPdf }] = await Promise.all([
+        import('document-compare-pdf-samples'), import('./pdf-text')
+      ])
+      const [left, right] = await Promise.all([
+        readPdf(embeddedBytes(sample.left), '数据留存与访问规范－旧稿.pdf'),
+        readPdf(embeddedBytes(sample.right), '数据留存与访问规范－新稿.pdf')
+      ])
+      pdfExamples = { left, right }
+    }
+    if (request !== pdfExampleRequest) return
+    sides.forEach(side => { inputVersion[side]++; busy.delete(side); files[side] = pdfExamples[side] })
+    openTab('diff')
+    updateComparison('pdf')
+  } catch {
+    if (request === pdfExampleRequest) showNotice('PDF 样例加载失败，请重试。', 'error')
+  } finally {
+    if (request === pdfExampleRequest) pdfExampleButton.disabled = false
+  }
+}
+
 async function importFile(side: Side, file?: File) {
   if (!file) return
+  cancelPdfExample()
   const version = ++inputVersion[side]
   busy.add(side)
   renderFiles()
@@ -379,6 +518,7 @@ query<HTMLFormElement>('#paste-form').onsubmit = event => {
   event.preventDefault()
   try {
     const parsed = textDocument(`粘贴的${sideNames[pasteSide]}`, pastedText.value)
+    cancelPdfExample()
     inputVersion[pasteSide]++
     busy.delete(pasteSide)
     files[pasteSide] = parsed
@@ -392,7 +532,22 @@ query<HTMLFormElement>('#paste-form').onsubmit = event => {
 }
 query<HTMLButtonElement>('#cancel-paste').onclick = () => pasteDialog.close()
 query<HTMLButtonElement>('#example').onclick = loadExample
+pdfExampleButton.onclick = () => void loadPdfExample()
+pdfZoom.onclick = () => {
+  paintPdfZoom(pdfZoom.getAttribute('aria-pressed') !== 'true')
+  for (const pane of Object.values(pdfPanes)) pane.reveal()
+}
+for (const mode of ['text', 'pdf'] as const) {
+  viewModes[mode].onclick = () => { if (viewMode !== mode) switchView(mode) }
+  viewModes[mode].onkeydown = event => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+    event.preventDefault()
+    const next = event.key === 'Home' ? 'text' : event.key === 'End' ? 'pdf' : mode === 'text' ? 'pdf' : 'text'
+    if (next !== mode) switchView(next, true)
+  }
+}
 query<HTMLButtonElement>('#swap').onclick = () => {
+  cancelPdfExample()
   sides.forEach(side => { inputVersion[side]++; busy.delete(side) })
   ;[files.left, files.right] = [files.right, files.left]
   showNotice()
@@ -448,8 +603,9 @@ function toggleTheme(light: boolean) {
   const label = light ? '切换为深色' : '切换为浅色'
   themeButton.title = label
   themeButton.setAttribute('aria-label', label)
-  themeButton.firstElementChild!.textContent = light ? '☾' : '☼'
+  themeButton.replaceChildren(icon(light ? 'moon' : 'sun'))
 }
 themeButton.onclick = () => toggleTheme(root.dataset.compareTheme !== 'light')
 toggleTheme(false)
 loadExample()
+if (location.hash === '#pdf') void loadPdfExample()

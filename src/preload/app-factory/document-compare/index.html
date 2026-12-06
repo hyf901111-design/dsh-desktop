@@ -7,51 +7,68 @@
   <!-- COMPARE_STYLE -->
 </head>
 <body>
+  <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <!-- COMPARE_CLIENT_ICONS -->
+    <symbol id="compare-icon-compare" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M4 3h6a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm1 5v2h3V8H5Zm0 4v2h3v-2H5Zm0 4v2h3v-2H5ZM14 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm2 5v2h3V8h-3Zm0 4v2h3v-2h-3Zm0 4v2h3v-2h-3Z"/></symbol>
+    <symbol id="compare-icon-pdf" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M5 2h9l6 6v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm8 1.7V8a1 1 0 0 0 1 1h4.3L13 3.7Zm-1.35 7.1a1 1 0 0 0-1.94.5c.2.77.46 1.52.77 2.21-.57.93-1.23 1.74-1.95 2.43-.83.17-1.63.44-2.36.83a1 1 0 0 0 .95 1.76c1.07-.57 2.36-.83 3.72-.89.95-.04 1.88.06 2.7.23a1 1 0 1 0 .41-1.96 13.6 13.6 0 0 0-2.69-.28c.19-.24.38-.5.56-.76.59.64 1.28 1.13 2.09 1.43a1 1 0 0 0 .7-1.88c-1.38-.51-2.45-1.98-2.96-3.62Z"/></symbol>
+    <symbol id="compare-icon-panel" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm0 2v12h11V6H4Zm13 2v2h3V8h-3Zm0 4v2h3v-2h-3Z"/></symbol>
+    <symbol id="compare-icon-swap" viewBox="0 0 24 24"><path fill="currentColor" d="M16.2 3.5a.8.8 0 0 1 1.36-.57l4.43 4.4a.95.95 0 0 1 0 1.34l-4.43 4.4a.8.8 0 0 1-1.36-.57v-3.2H3.45a1.3 1.3 0 1 1 0-2.6H16.2v-3.2ZM7.8 11.5a.8.8 0 0 0-1.36-.57l-4.43 4.4a.95.95 0 0 0 0 1.34l4.43 4.4a.8.8 0 0 0 1.36-.57v-3.2h12.75a1.3 1.3 0 1 0 0-2.6H7.8v-3.2Z"/></symbol>
+    <symbol id="compare-icon-zoom" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M10 2a8 8 0 1 0 4.7 14.48l4.83 4.83a1.25 1.25 0 0 0 1.77-1.77l-4.83-4.83A8 8 0 0 0 10 2Zm0 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM8.9 7v1.9H7v2.2h1.9V13h2.2v-1.9H13V8.9h-1.9V7H8.9Z"/></symbol>
+    <symbol id="compare-icon-sparkle" viewBox="0 0 24 24"><path fill="currentColor" d="M10.27 4.25a.78.78 0 0 1 1.46 0l1.6 4.22 4.42 1.8a.78.78 0 0 1 0 1.46l-4.42 1.8-1.6 4.22a.78.78 0 0 1-1.46 0l-1.6-4.22-4.42-1.8a.78.78 0 0 1 0-1.46l4.42-1.8 1.6-4.22ZM18.5 2l.86 2.14L21.5 5l-2.14.86L18.5 8l-.86-2.14L15.5 5l2.14-.86L18.5 2Zm.5 13 1.15 2.85L23 19l-2.85 1.15L19 23l-1.15-2.85L15 19l2.85-1.15L19 15Z"/></symbol>
+  </svg>
   <main class="compare-app">
     <header class="app-header">
-      <h1><span class="compare-icon" aria-hidden="true"></span>文档比对</h1>
+      <h1><span data-icon="compare" class="brand-icon"></span>文档比对</h1>
       <div class="header-actions">
-        <button id="theme" class="icon-button" type="button" aria-label="切换为浅色" title="切换为浅色"><span aria-hidden="true">☼</span></button>
-        <button id="example" class="button" type="button"><span class="file-icon" aria-hidden="true"></span>载入样例</button>
-        <button id="export" class="button" type="button"><span class="download-icon" aria-hidden="true"></span>导出差异</button>
+        <button id="theme" class="icon-button" type="button" aria-label="切换为浅色" title="切换为浅色"><span data-icon="sun"></span></button>
+        <button id="example" class="button" type="button"><span data-icon="file"></span>文本样例</button>
+        <button id="pdf-example" class="button" type="button"><span data-icon="pdf"></span>PDF 样例</button>
+        <button id="export" class="button" type="button"><span data-icon="download"></span>导出差异</button>
       </div>
     </header>
     <div id="workspace" class="workspace">
       <div class="document-review">
         <div class="review-toolbar" role="group" aria-label="审阅控制">
-          <div class="view-options">
+          <div id="view-mode" class="odyssey-segmented-tabs view-mode" role="tablist" aria-label="文档视图" hidden>
+            <span class="odyssey-segmented-thumb" aria-hidden="true"></span>
+            <button id="text-mode" type="button" role="tab" aria-controls="documents" aria-selected="true">对齐文本</button>
+            <button id="pdf-mode" type="button" role="tab" aria-controls="documents" aria-selected="false" tabindex="-1">PDF 原页</button>
+          </div>
+          <div id="text-options" class="view-options">
             <label class="switch">同步滚动<input id="sync" type="checkbox" checked><span aria-hidden="true"></span></label>
             <label class="switch">仅看差异<input id="changes-only" type="checkbox"><span aria-hidden="true"></span></label>
           </div>
           <div class="step-actions">
-            <button id="previous" class="icon-button step" type="button" aria-label="上一处差异" title="上一处差异"><span class="chevron up" aria-hidden="true"></span></button>
-            <button id="next" class="icon-button step" type="button" aria-label="下一处差异" title="下一处差异"><span class="chevron down" aria-hidden="true"></span></button>
+            <button id="previous" class="icon-button step" type="button" aria-label="上一处差异" title="上一处差异"><span data-icon="up"></span></button>
+            <button id="next" class="icon-button step" type="button" aria-label="下一处差异" title="下一处差异"><span data-icon="down"></span></button>
             <output id="position" aria-label="当前差异序号"></output>
           </div>
           <div class="review-actions">
-            <button type="button" id="swap" class="icon-button swap" aria-label="互换旧稿和新稿" title="互换旧稿和新稿">⇄</button>
-            <button id="inspector-toggle" class="icon-button inspector-toggle" type="button" aria-label="审阅面板" title="审阅面板" aria-controls="inspector" aria-expanded="true"><span class="inspector-icon" aria-hidden="true"></span></button>
+            <button id="pdf-zoom" class="button pdf-zoom" type="button" aria-pressed="false" hidden><span data-icon="zoom"></span>实际大小</button>
+            <button type="button" id="swap" class="icon-button swap" aria-label="互换旧稿和新稿" title="互换旧稿和新稿"><span data-icon="swap"></span></button>
+            <button id="inspector-toggle" class="icon-button inspector-toggle" type="button" aria-label="审阅面板" title="审阅面板" aria-controls="inspector" aria-expanded="true"><span data-icon="panel"></span></button>
           </div>
         </div>
         <div class="file-pair" role="group" aria-label="比较文档">
           <div class="file-slot" data-side="left">
-            <div class="file-caption"><span>旧稿</span><span class="source-badge" hidden>示例</span></div>
+            <div class="file-caption"><span>旧稿</span><span class="source-badge" hidden>示例</span><span class="file-details" hidden></span></div>
             <div class="file-actions">
-              <button type="button" class="file-name"><span class="file-icon" aria-hidden="true"></span><span class="filename"></span></button>
+              <button type="button" class="file-name"><span data-icon="file" class="file-type"></span><span class="filename"></span><span data-icon="folder" class="file-indicator"></span></button>
               <button type="button" class="plain-button paste-button">粘贴</button>
             </div>
             <input aria-label="选择旧稿" type="file" accept=".docx,.pdf,.txt,.md,.markdown" hidden>
           </div>
           <div class="file-slot" data-side="right">
-            <div class="file-caption"><span>新稿</span><span class="source-badge" hidden>示例</span></div>
+            <div class="file-caption"><span>新稿</span><span class="source-badge" hidden>示例</span><span class="file-details" hidden></span></div>
             <div class="file-actions">
-              <button type="button" class="file-name"><span class="file-icon" aria-hidden="true"></span><span class="filename"></span></button>
+              <button type="button" class="file-name"><span data-icon="file" class="file-type"></span><span class="filename"></span><span data-icon="folder" class="file-indicator"></span></button>
               <button type="button" class="plain-button paste-button">粘贴</button>
             </div>
             <input aria-label="选择新稿" type="file" accept=".docx,.pdf,.txt,.md,.markdown" hidden>
           </div>
         </div>
         <div id="notice" class="notice" role="status" hidden></div>
+        <div id="pdf-coverage" class="notice pdf-coverage" role="status" hidden></div>
         <section id="documents" class="documents" aria-label="旧稿和新稿"></section>
       </div>
       <aside id="inspector" class="inspector" aria-label="审阅面板">
@@ -63,10 +80,10 @@
           </div>
         </div>
         <section id="diff-panel" role="tabpanel" aria-labelledby="diff-tab">
-          <label class="search-box"><span class="search-icon" aria-hidden="true"></span><input id="search" type="search" aria-label="搜索差异内容" placeholder="搜索差异内容"></label>
+          <label class="search-box"><span data-icon="search" class="search-icon"></span><input id="search" type="search" aria-label="搜索差异内容" placeholder="搜索差异内容"></label>
           <div id="filters" class="filters" role="group" aria-label="差异类型"></div>
           <div id="difference-list" class="difference-list" aria-label="差异清单"></div>
-          <div class="inspector-footer"><button class="review-primary" id="analyse" type="button"><span aria-hidden="true">✧</span> AI 解读差异</button></div>
+          <div class="inspector-footer"><button class="review-primary" id="analyse" type="button"><span data-icon="sparkle"></span>AI 解读差异</button></div>
         </section>
         <section id="ai-panel" role="tabpanel" aria-labelledby="ai-tab" hidden>
           <div id="ai-content" class="ai-content"></div>

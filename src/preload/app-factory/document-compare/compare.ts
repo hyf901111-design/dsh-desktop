@@ -1,7 +1,15 @@
 export type BlockStyle = 'title' | 'heading' | 'paragraph' | 'table'
-export type BlockDraft = { text: string; style?: BlockStyle; location?: string; label?: string }
+export type PdfBounds = [left: number, bottom: number, right: number, top: number]
+export type BlockDraft = {
+  text: string
+  style?: BlockStyle
+  location?: string
+  label?: string
+  pdf?: { page: number; bounds: PdfBounds }
+}
 export type DocumentBlock = BlockDraft & { number: number; style: BlockStyle }
-export type CompareDocument = { name: string; blocks: DocumentBlock[] }
+export type PdfSource = { data: Uint8Array; pages: number; textlessPages: number[] }
+export type CompareDocument = { name: string; blocks: DocumentBlock[]; pdf?: PdfSource }
 export type ChangeKind = 'added' | 'removed' | 'modified'
 type Fragment = { text: string; changed: boolean }
 export type CompareRow = {
