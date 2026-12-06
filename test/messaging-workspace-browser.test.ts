@@ -333,7 +333,25 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await entry.hover()
     const quickGroup = quickSessions.getByRole('button', { name: '产品体验小组，1 条未读', exact: true })
     await quickGroup.hover()
-    expect(await quickGroup.locator('.ework-switcher-unread').textContent()).toBe('1')
+    const recentRow = (button: typeof quickGroup) => button.evaluate((node: HTMLElement) => ({
+      avatar: node.querySelector('.im-avatar')?.outerHTML,
+      name: node.querySelector('strong')?.textContent,
+      preview: node.querySelector('small')?.textContent,
+      time: node.querySelector('time')?.textContent,
+      unread: node.querySelector('.im-session-unread')?.textContent,
+    }))
+    const quickGroupRow = await recentRow(quickGroup)
+    const quickDirectRow = await recentRow(quickSessions.getByRole('button', { name: '林知夏', exact: true }))
+    expect(quickGroupRow).toMatchObject({ name: '产品体验小组', preview: '我：好，清单整理完我发你。', unread: '1' })
+    expect(quickDirectRow).toMatchObject({ name: '林知夏', preview: '开始沟通' })
+    for (const row of [quickGroupRow, quickDirectRow]) {
+      expect(row.avatar).toContain('im-avatar')
+      expect(row.time).toMatch(/^\d{2}:\d{2}$/)
+    }
+    if (evidence) {
+      await mkdir(evidence, { recursive: true })
+      await quickSessions.screenshot({ path: join(evidence, 'messaging-quick-sessions.png') })
+    }
     await page.mouse.move(920, 28)
     await quickSessions.waitFor({ state: 'detached' })
     await entry.press('ArrowDown')
@@ -358,6 +376,8 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const unreadGroup = page.getByRole('button', { name: '产品体验小组，1 条未读', exact: true })
     const groupBadge = unreadGroup.locator('.im-session-avatar .im-session-unread')
     expect(await groupBadge.textContent({ timeout: 2500 })).toBe('1')
+    expect(await recentRow(unreadGroup)).toEqual(quickGroupRow)
+    expect(await recentRow(page.getByRole('button', { name: '林知夏', exact: true }))).toEqual(quickDirectRow)
     expect(await unreadGroup.locator('.im-session-meta > :not(time)').count()).toBe(0)
     expect(await page.getByRole('button', { name: '林知夏', exact: true }).locator('.im-session-unread').count()).toBe(0)
     const welcomeLabel = page.getByText('选择会话开始沟通', { exact: true })
