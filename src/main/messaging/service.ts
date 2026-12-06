@@ -3,7 +3,8 @@ import { resolve } from 'node:path'
 import {
   canRecallMessagingMessage, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
   MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_TEXT_LIMIT,
-  type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingForwardedEntry, type MessagingGroupChange,
+  type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingForwardedChild,
+  type MessagingForwardedEntry, type MessagingForwardedRecord, type MessagingGroupChange,
   type MessagingMessage, type MessagingRequest, type MessagingRoom,
   type MessagingSnapshot, type MessagingWireMessage
 } from '../../shared/messaging'
@@ -607,45 +608,60 @@ export class MessagingService {
     return message
   }
 
+  private copyForForward(session: Session, original: MessagingMessage) {
+    const files = session.store.copyAttachments(original)
+    const attachments = files.map(file => file.attachment)
+    if (!original.forwarded) return { files, attachments }
+    const copies = new Map(original.attachments.map((attachment, index) => [attachment.id, attachments[index]!.id]))
+    const copyRecord = ({ forwarded, forwardedChildren }: MessagingForwardedRecord): MessagingForwardedRecord => ({
+      forwarded: {
+        title: forwarded.title,
+        messages: forwarded.messages.map(entry => ({
+          ...entry,
+          attachmentIds: entry.attachmentIds.map(id => {
+            const copyId = copies.get(id)
+            if (!copyId) throw Error('转发的消息附件不完整。')
+            return copyId
+          })
+        }))
+      },
+      ...(forwardedChildren && { forwardedChildren: forwardedChildren.map(child => ({ index: child.index, ...copyRecord(child) })) })
+    })
+    return { files, attachments, record: copyRecord({ forwarded: original.forwarded, forwardedChildren: original.forwardedChildren }) }
+  }
+
   private prepareMergedForward(session: Session, conversationId: string, title: string, originals: MessagingMessage[]) {
-    const entriesCount = originals.reduce((count, original) => count + (original.forwarded?.messages.length ?? 1), 0)
-    if (entriesCount > MESSAGING_FORWARD_LIMIT) throw Error(`合并转发最多支持 ${MESSAGING_FORWARD_LIMIT} 条消息。`)
     const attachmentCount = originals.reduce((count, original) => count + original.attachments.length, 0)
     if (attachmentCount > MESSAGING_ATTACHMENT_COUNT) throw Error(`合并转发最多支持 ${MESSAGING_ATTACHMENT_COUNT} 个附件。`)
     const files: StoredAttachment[] = []
     const entries: MessagingForwardedEntry[] = []
+    const forwardedChildren: MessagingForwardedChild[] = []
     for (const original of originals) {
-      const copies = session.store.copyAttachments(original)
-      files.push(...copies)
-      const copiedIds = new Map(original.attachments.map((attachment, index) => [attachment.id, copies[index]!.attachment.id]))
-      const sourceEntries = original.forwarded?.messages ?? [{
-        senderName: original.senderName, text: original.text, createdAt: original.createdAt,
-        attachmentIds: original.attachments.map(attachment => attachment.id)
-      }]
-      for (const { senderName, text, createdAt, attachmentIds } of sourceEntries) {
-        entries.push({ senderName, text, createdAt, attachmentIds: attachmentIds.map(id => {
-          const copyId = copiedIds.get(id)
-          if (!copyId) throw Error('转发的消息附件不完整。')
-          return copyId
-        }) })
-      }
+      const copy = this.copyForForward(session, original)
+      files.push(...copy.files)
+      if (copy.record) forwardedChildren.push({ index: entries.length, ...copy.record })
+      entries.push({
+        senderName: original.senderName,
+        text: copy.record ? `[聊天记录] ${copy.record.forwarded.title}` : original.text,
+        createdAt: original.createdAt,
+        attachmentIds: copy.attachments.map(file => file.id)
+      })
     }
-    if (originals.length > 1) entries.sort((left, right) => left.createdAt - right.createdAt)
     const message = {
       ...this.compose(session, conversationId, `聊天记录 · ${entries.length} 条消息`, files.map(file => file.attachment), [], undefined),
-      forwarded: { title, messages: entries }
+      forwarded: { title, messages: entries },
+      ...(forwardedChildren.length ? { forwardedChildren } : {})
     }
     validateMergedMessage(message)
     return { message, files }
   }
 
   private prepareForward(session: Session, conversationId: string, original: MessagingMessage) {
-    if (original.forwarded) return this.prepareMergedForward(session, conversationId, original.forwarded.title, [original])
-    const files = session.store.copyAttachments(original)
-    return {
-      message: this.compose(session, conversationId, original.text, files.map(file => file.attachment), [], undefined),
-      files
-    }
+    const { files, attachments, record } = this.copyForForward(session, original)
+    const text = record ? `聊天记录 · ${record.forwarded.messages.length} 条消息` : original.text
+    const message = { ...this.compose(session, conversationId, text, attachments, [], undefined), ...record }
+    if (record) validateMergedMessage(message)
+    return { message, files }
   }
 
   private async draftAttachments(session: Session, conversationId: string | null, paths: string[]) {

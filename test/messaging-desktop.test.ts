@@ -700,7 +700,7 @@ describe('desktop messaging', () => {
     }
   })
 
-  it('flattens merged forwards chronologically, recopies files and retries the durable card using its original send ID', async () => {
+  it('preserves the original cards inside a merged forward and retries with the same attachments and send ID', async () => {
     const identity = account()
     const root = makeRoot()
     const originalFile = packageAttachment('原始附件.png', png)
@@ -724,7 +724,7 @@ describe('desktop messaging', () => {
       if (route === '/directory') return Response.json(directory(identity.accountId))
       if (route === '/inbox') return Response.json({ messages: inbox, recalls })
       if (route === '/ack') { inbox = []; recalls = []; return Response.json({ ok: true }) }
-      if (route === '/messages/merged') {
+      if (route === '/messages/merged/nested') {
         const body = jsonRequest(init)
         sentBodies.push(body)
         if (sentBodies.length === 1) throw Error('Lost the receipt after the Worker committed')
@@ -751,13 +751,17 @@ describe('desktop messaging', () => {
     }) as MessagingMessage
     const copied = pending.attachments[0]!
     expect(copied.id).not.toBe(originalFile.attachment.id)
-    expect(pending).toMatchObject({ status: 'queued', text: '聊天记录 · 3 条消息', forwarded: {
+    expect(pending).toMatchObject({ status: 'queued', text: '聊天记录 · 2 条消息', forwarded: {
       title: '同事乙', messages: [
-        { senderName: '最早的发送者', text: '原始附件', createdAt: 100, attachmentIds: [copied.id] },
         { senderName: '同事乙', text: '中间一条', createdAt: 200, attachmentIds: [] },
+        { senderName: '同事乙', text: '[聊天记录] 旧会话', createdAt: 300, attachmentIds: [copied.id] }
+      ]
+    }, forwardedChildren: [{ index: 1, forwarded: {
+      title: '旧会话', messages: [
+        { senderName: '最早的发送者', text: '原始附件', createdAt: 100, attachmentIds: [copied.id] },
         { senderName: '第三位发送者', text: '第三条', createdAt: 250, attachmentIds: [] }
       ]
-    } })
+    } }] })
     await service.request({ action: 'refresh' })
     service.stop()
 
@@ -769,6 +773,7 @@ describe('desktop messaging', () => {
     await restarted.request({ action: 'refresh' })
     expect(sentBodies).toHaveLength(2)
     expect(sentBodies[1]).toEqual(sentBodies[0])
+    expect(sentBodies[0]!.forwardedChildren).toEqual(pending.forwardedChildren)
     expect(uploaded).toEqual([[copied.id, png]])
     expect(await restarted.request({ action: 'thread', conversationId })).toMatchObject({
       messages: [{ id: pending.id, forwarded: pending.forwarded, status: 'sent' }]
@@ -777,7 +782,10 @@ describe('desktop messaging', () => {
     const singleCopy = await restarted.request({ action: 'forward', messageId: pending.id, conversationId: 'direct:contact-b' }) as MessagingMessage
     const newId = singleCopy.attachments[0]!.id
     expect(newId).not.toBe(copied.id)
-    expect(singleCopy.forwarded).toMatchObject({ title: '同事乙', messages: [{ attachmentIds: [newId] }, { text: '中间一条' }, { text: '第三条' }] })
+    expect(singleCopy.forwarded).toMatchObject({ title: '同事乙', messages: [{ text: '中间一条' }, { attachmentIds: [newId] }] })
+    expect(singleCopy.forwardedChildren).toMatchObject([{ index: 1, forwarded: {
+      title: '旧会话', messages: [{ attachmentIds: [newId] }, { text: '第三条' }]
+    } }])
     await restarted.request({ action: 'refresh' })
     recalls = [nested.id]
     await restarted.request({ action: 'refresh' })
@@ -788,14 +796,18 @@ describe('desktop messaging', () => {
     expect(source.messages.find(message => message.id === singleCopy.id)?.forwarded).toEqual(singleCopy.forwarded)
   })
 
-  it('forwards each selected message separately in original order through a retry without changing the draft', async () => {
+  it('forwards a text and an existing nested card individually in order through a retry', async () => {
     vi.useFakeTimers()
     const identity = account()
+    const entry = { senderName: '同事甲', text: '旧记录', createdAt: 20, attachmentIds: [] }
+    const inside = { title: '里面的会话', messages: [entry, { ...entry, text: '旧记录二' }] }
+    const card = { title: '转发人的会话', messages: [entry, { ...entry, text: '[聊天记录] 里面的会话' }] }
+    const children = [{ index: 1, forwarded: inside }]
     const originals: MessagingWireMessage[] = [
       { id: 'source-first', senderId: 'contact-b', senderName: '同事乙', recipientId: identity.accountId,
         text: '第一条', createdAt: 100, mentions: [], attachments: [] },
       { id: 'source-later', senderId: 'contact-b', senderName: '同事乙', recipientId: identity.accountId,
-        text: '第二条', createdAt: 200, mentions: [], attachments: [] }
+        text: '聊天记录 · 2 条消息', createdAt: 200, mentions: [], attachments: [], forwarded: card, forwardedChildren: children }
     ]
     let inbox = originals
     const requests: Array<{ id: string; text: string }> = []
@@ -803,8 +815,9 @@ describe('desktop messaging', () => {
       if (route === '/directory') return Response.json(directory(identity.accountId))
       if (route === '/inbox') return Response.json({ messages: inbox })
       if (route === '/ack') { inbox = []; return Response.json({ ok: true }) }
-      if (route !== '/messages') throw Error('Unexpected route ' + route)
+      if (route !== '/messages' && route !== '/messages/merged/nested') throw Error('Unexpected route ' + route)
       const outgoing = jsonRequest(init)
+      expect(route).toBe(outgoing.forwardedChildren ? '/messages/merged/nested' : '/messages')
       requests.push(outgoing)
       if (requests.length === 1) throw Error('Temporary connection failure')
       return Response.json({ message: { ...outgoing, senderId: identity.accountId, senderName: '自己', createdAt: 1000 + requests.length } })
@@ -817,18 +830,19 @@ describe('desktop messaging', () => {
       accountId: identity.accountId, sourceConversationId: 'direct:contact-b', conversationId: target,
       messageIds: ['source-later', 'source-first']
     }) as MessagingMessage[]
-    expect(queued.map(message => message.text)).toEqual(['第一条', '第二条'])
-    expect(queued.every(message => message.forwarded === undefined)).toBe(true)
+    expect(queued.map(message => message.text)).toEqual(['第一条', '聊天记录 · 2 条消息'])
+    expect(queued[0]!.forwarded).toBeUndefined()
+    expect(queued[1]).toMatchObject({ forwarded: card, forwardedChildren: children })
     await service.request({ action: 'refresh' })
     await vi.advanceTimersByTimeAsync(1000)
     await service.request({ action: 'refresh' })
     expect(requests.map(message => message.text)).toEqual(['第一条'])
     await vi.advanceTimersByTimeAsync(2000)
     await service.request({ action: 'refresh' })
-    expect(requests.map(message => message.text)).toEqual(['第一条', '第一条', '第二条'])
+    expect(requests.map(message => message.text)).toEqual(['第一条', '第一条', '聊天记录 · 2 条消息'])
     expect(requests.map(message => message.id)).toEqual([queued[0]!.id, queued[0]!.id, queued[1]!.id])
     expect(await service.request({ action: 'thread', conversationId: target })).toMatchObject({
-      messages: [{ text: '第一条', status: 'sent' }, { text: '第二条', status: 'sent' }], draft: { text: '保留草稿' }
+      messages: [{ text: '第一条', status: 'sent' }, { forwarded: card, forwardedChildren: children, status: 'sent' }], draft: { text: '保留草稿' }
     })
   })
 

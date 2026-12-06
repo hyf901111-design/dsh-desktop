@@ -2,7 +2,7 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { expect, it } from 'vitest'
 
-it('shows each shared organization and opens contacts from a secondary organization', async () => {
+it('groups names by initial, independently collapses organizations and finds contacts in a collapsed organization', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
     import {mountMessagingWorkspace} from './src/preload/messaging/workspace'
@@ -11,7 +11,9 @@ it('shows each shared organization and opens contacts from a secondary organizat
     const primary = {id:'fund', name:'易方达基金管理有限公司'}
     const secondary = {id:'lab', name:'炸鸡汉堡研究所'}
     const people = [{id:'lin', name:'林知夏', organizationIds:['fund']},
-      {id:'chen', name:'陈予安', organizationIds:['lab']}, {id:'qi', name:'齐安', organizationIds:['fund','lab']}]
+      {id:'chen', name:'陈予安', organizationIds:['lab']}, {id:'qi', name:'齐安', organizationIds:['fund','lab']},
+      {id:'numeric', name:'42号', organizationIds:['fund']}, {id:'shan', name:'单小满', organizationIds:['fund']},
+      {id:'ling', name:'林知果', organizationIds:['fund']}, {id:'emile', name:'Émile', organizationIds:['fund']}]
     const now = Date.now()
     const conversation = {id:'direct:chen', title:'陈予安', kind:'direct', memberIds:['tester','chen'], updatedAt:now, unread:0}
     const snapshot = {status:'online', accountId:'tester', addedContactIds:[], conversations:[], refreshedAt:now, unread:0,
@@ -55,14 +57,32 @@ it('shows each shared organization and opens contacts from a secondary organizat
     const secondary = page.getByRole('region', { name: '炸鸡汉堡研究所', exact: true })
     expect(await primary.getByRole('button', { name: '林知夏', exact: true }).count()).toBe(1)
     expect(await primary.getByRole('button', { name: '齐安', exact: true }).count()).toBe(1)
-    expect(await primary.getByRole('button').count()).toBe(2)
     expect(await secondary.getByRole('button', { name: '陈予安', exact: true }).count()).toBe(1)
     expect(await secondary.getByRole('button', { name: '齐安', exact: true }).count()).toBe(1)
-    expect(await secondary.getByRole('button').count()).toBe(2)
+    expect(await primary.locator('.im-contact-letter').allTextContents()).toEqual(['E', 'L', 'Q', 'S', '#'])
+    expect(await secondary.locator('.im-contact-letter').allTextContents()).toEqual(['C', 'Q'])
+    expect(await primary.locator('.im-person-row > span:nth-child(2)').allTextContents()).toEqual([
+      'Émile', '林知果', '林知夏', '齐安', '单小满', '42号'
+    ])
+
+    const foldPrimary = primary.getByRole('button', { name: '易方达基金管理有限公司', exact: true })
+    const foldSecondary = secondary.getByRole('button', { name: '炸鸡汉堡研究所', exact: true })
+    await foldPrimary.press('Enter')
+    expect(await foldPrimary.getAttribute('aria-expanded')).toBe('false')
+    expect(await primary.locator('.im-person-row').count()).toBe(0)
+    expect(await secondary.locator('.im-person-row').count()).toBe(2)
+    await foldSecondary.click()
+    expect(await foldSecondary.getAttribute('aria-expanded')).toBe('false')
 
     await page.getByRole('button', { name: '搜索联系人', exact: true }).click()
     await page.getByRole('textbox', { name: '搜索联系人', exact: true }).fill('陈')
     expect(await primary.count()).toBe(0)
+    await secondary.getByRole('button', { name: '陈予安', exact: true }).waitFor()
+    await page.keyboard.press('Escape')
+    expect(await foldSecondary.getAttribute('aria-expanded')).toBe('false')
+    expect(await secondary.locator('.im-person-row').count()).toBe(0)
+    await page.getByRole('button', { name: '搜索联系人', exact: true }).click()
+    await page.getByRole('textbox', { name: '搜索联系人', exact: true }).fill('陈')
     await secondary.getByRole('button', { name: '陈予安', exact: true }).click()
     await page.getByRole('button', { name: '查看陈予安的资料', exact: true }).click()
     const profile = page.getByRole('dialog', { name: '用户资料' })
@@ -74,10 +94,10 @@ it('shows each shared organization and opens contacts from a secondary organizat
     await page.getByRole('tab', { name: '联系人', exact: true }).click()
     expect(await primary.isVisible()).toBe(true)
     expect(await secondary.isVisible()).toBe(true)
-    expect(await secondary.getByRole('button').count()).toBe(0)
+    expect(await secondary.locator('.im-person-row').count()).toBe(0)
     const ungrouped = page.getByRole('region', { name: '组织联系人', exact: true })
     await ungrouped.getByRole('button', { name: '陈予安', exact: true }).waitFor()
-    expect(await ungrouped.getByRole('button').count()).toBe(3)
+    expect(await ungrouped.getByRole('button').count()).toBe(7)
   } finally {
     await browser.close()
   }

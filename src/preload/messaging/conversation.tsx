@@ -1,6 +1,7 @@
 import React, { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type UIEvent } from 'react'
 import { canRecallMessagingMessage, messagingContactOrganizations, messagingOrganizations,
-  type MessagingAttachment, type MessagingDirectory, type MessagingForwardedBundle, type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
+  type MessagingAttachment, type MessagingDirectory, type MessagingForwardedBundle, type MessagingForwardedChild,
+  type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
 import { AttachmentCard, Avatar, IconButton, Modal, summary, timeLabel, type ReadAttachment } from './components'
 import { MessagingIcon, type IconName } from './icons'
 
@@ -66,16 +67,27 @@ function ForwardedCard({ bundle, attachments, opened, open }: {
   </button>
 }
 
-function ForwardedDetails({ bundle, attachments, load, preview, dismiss }: {
+function ForwardedDetails({ bundle, children, attachments, load, preview, dismiss }: {
   bundle: MessagingForwardedBundle; attachments: MessagingAttachment[]; load: ReadAttachment;
+  children?: MessagingForwardedChild[];
   preview: (file: MessagingAttachment) => void; dismiss: () => void
 }) {
+  const [opened, setOpened] = useState<number>()
+  const trigger = useRef<HTMLButtonElement | null>(null)
+  useLayoutEffect(() => {
+    if (opened !== undefined || !trigger.current) return
+    trigger.current.focus({ preventScroll: true })
+    trigger.current = null
+  }, [opened])
   const byId = new Map(attachments.map(file => [file.id, file]))
-  return <Modal name={bundle.title} className="im-forwarded-dialog" dismiss={dismiss}>
+  const childrenByIndex = new Map(children?.map(child => [child.index, child]))
+  const childRecord = opened === undefined ? undefined : childrenByIndex.get(opened)
+  return <><Modal name={bundle.title} className="im-forwarded-dialog" dismiss={dismiss}>
     <ol className="im-forwarded-entries" aria-label="原始聊天记录" tabIndex={0}>
       {bundle.messages.map((entry, index) => {
         const createdAt = new Date(entry.createdAt)
         const files = entry.attachmentIds.flatMap(id => byId.get(id) ?? [])
+        const child = childrenByIndex.get(index)
         return <li className="im-forwarded-entry" key={index}>
           <Avatar name={entry.senderName} />
           <div className="im-forwarded-detail">
@@ -83,15 +95,22 @@ function ForwardedDetails({ bundle, attachments, load, preview, dismiss }: {
               <strong>{entry.senderName}</strong>
               {Number.isFinite(createdAt.getTime()) && <time dateTime={createdAt.toISOString()}>{timeLabel(entry.createdAt, true)}</time>}
             </div>
-            {entry.text && <p className="im-forwarded-text">{entry.text}</p>}
-            {files.map(file => <AttachmentCard key={file.id} attachment={file} load={load} thumbnail={false}
-              open={() => { dismiss(); preview(file) }} />)}
-            {files.length < entry.attachmentIds.length && <small className="im-forwarded-unavailable">附件不可用</small>}
+            {child ? <ForwardedCard bundle={child.forwarded} attachments={files} opened={opened === index} open={event => {
+              trigger.current = event.currentTarget
+              setOpened(index)
+            }} /> : <>
+              {entry.text && <p className="im-forwarded-text">{entry.text}</p>}
+              {files.map(file => <AttachmentCard key={file.id} attachment={file} load={load} thumbnail={false} open={() => preview(file)} />)}
+              {files.length < entry.attachmentIds.length && <small className="im-forwarded-unavailable">附件不可用</small>}
+            </>}
           </div>
         </li>
       })}
     </ol>
   </Modal>
+    {childRecord && <ForwardedDetails bundle={childRecord.forwarded} children={childRecord.forwardedChildren}
+      attachments={attachments} load={load} preview={preview} dismiss={() => setOpened(undefined)} />}
+  </>
 }
 
 function MessageProfile({ name, self, image, organization, username, anchor, dismiss }: {
@@ -320,8 +339,9 @@ export function Messages({ messages, accountId, conversationId, group, people, d
         </Fragment>
       })}
     </div>
-    {openedForward?.forwarded && <ForwardedDetails bundle={openedForward.forwarded}
-      attachments={openedForward.attachments} load={load} preview={preview} dismiss={() => setForwardedId(undefined)} />}
+    {openedForward?.forwarded && <ForwardedDetails bundle={openedForward.forwarded} children={openedForward.forwardedChildren}
+      attachments={openedForward.attachments} load={load}
+      preview={file => { setForwardedId(undefined); preview(file) }} dismiss={() => setForwardedId(undefined)} />}
     {!selecting && activeProfile && profilePersonId && <MessageProfile key={profileMessage?.id ?? profilePersonId} anchor={activeProfile.anchor} dismiss={dismissProfile}
       self={profileIsMine} name={profileName} image={profileIsMine ? ownProfile?.image : undefined}
       organization={profileOrganization} username={username} />}

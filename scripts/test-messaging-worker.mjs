@@ -47,6 +47,7 @@ const put = async (...args) => (await expectJson(await raw(...args))).attachment
 const error = async (response, status, code) => assert.deepEqual(await expectJson(await response, status), { error: { code } })
 const send = (user, body) => post('/messages', user, body)
 const sendMerged = (user, body) => post('/messages/merged', user, body)
+const sendNested = (user, body) => post('/messages/merged/nested', user, body)
 const manage = (user, id, operation, fields = {}) => post('/rooms/manage', user, { id, operation, ...fields })
 const count = async (db, table) => (await db.prepare('SELECT COUNT(*) AS n FROM ' + table).first()).n
 
@@ -382,6 +383,31 @@ try {
   await error(request('/attachments/' + mergedFile.id, 'dave'), 404, 'ATTACHMENT_NOT_FOUND')
 
   const [forwardedFirst, forwardedSecond] = forwardedHistory.messages
+  const nestedFile = await put(randomUUID(), attachment.name, downloaded, 'bob')
+  const nestedForward = {
+    ...mergedForward, id: randomUUID(), attachments: [nestedFile],
+    forwarded: { title: '再转发的聊天记录', messages: [
+      { ...forwardedFirst, text: '[聊天记录] 设计评审的聊天记录', attachmentIds: [nestedFile.id] },
+      forwardedSecond
+    ] },
+    forwardedChildren: [{ index: 0, forwarded: { ...forwardedHistory, messages: [
+      { ...forwardedFirst, attachmentIds: [nestedFile.id] }, forwardedSecond
+    ] } }]
+  }
+  await error(sendMerged('bob', nestedForward), 400, 'INVALID_REQUEST')
+  await error(sendNested('bob', { ...nestedForward, forwardedChildren: [
+    { ...nestedForward.forwardedChildren[0], index: 1 }
+  ] }), 400, 'INVALID_REQUEST')
+  const nestedDelivery = (await expectJson(await sendNested('bob', nestedForward))).message
+  assert.deepEqual(nestedDelivery.forwarded, nestedForward.forwarded)
+  assert.deepEqual(nestedDelivery.forwardedChildren, nestedForward.forwardedChildren)
+  assert.deepEqual(await inbox('dave'), [nestedDelivery])
+  const nestedDownload = await request('/attachments/' + nestedFile.id, 'dave')
+  assert.equal(nestedDownload.status, 200)
+  assert.deepEqual(Buffer.from(await nestedDownload.arrayBuffer()), bytes)
+  await ack('dave', nestedDelivery.id)
+  await removeExpired(db, bucket, Date.now())
+
   const groupMerged = {
     ...mergedForward, id: randomUUID(), recipientId: undefined, roomId: room.id, attachments: [],
     forwarded: { ...forwardedHistory, messages: [{ ...forwardedFirst, attachmentIds: [] }, forwardedSecond] }

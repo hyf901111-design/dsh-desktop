@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { authenticate, authError, hash } from '../accounts/auth.js'
+import { readForwardedRecord } from '../../src/shared/messaging-forwarded.ts'
 import {
   accessibleAttachment, acknowledge, addContact, createRoom, findContact, finishAttachment, getMembership,
   manageRoom, messagingDisplayName, readDirectory, readInbox, readRecalls, recallMessage, removeExpired, reserveAttachment, sendMessage
@@ -11,7 +12,6 @@ const MAX_JSON_BYTES = 64 * 1024
 const MAX_INBOX_BYTES = 6 * 1024 * 1024
 const MAX_TEXT_LENGTH = 8000
 const MAX_ROOM_MEMBERS = 30
-const MAX_FORWARDED_MESSAGES = 30
 const MAX_ATTACHMENTS = 4
 const MAX_ACK_IDS = 100
 const isAccountId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value)
@@ -86,23 +86,8 @@ function readAttachment(value) {
   return { id: value.id, name: value.name, mime: value.mime, size: value.size }
 }
 
-function readForwarded(value, files) {
-  requireRequest(isObject(value) && isName(value.title) && Array.isArray(value.messages) &&
-    value.messages.length >= 2 && value.messages.length <= MAX_FORWARDED_MESSAGES)
-  const unusedAttachments = new Set(files.map(file => file.id))
-  const messages = value.messages.map(entry => {
-    requireRequest(isObject(entry) && isName(entry.senderName) && typeof entry.text === 'string' &&
-      entry.text.length <= MAX_TEXT_LENGTH && Number.isSafeInteger(entry.createdAt) && entry.createdAt >= 0 &&
-      Array.isArray(entry.attachmentIds) && entry.attachmentIds.length <= MAX_ATTACHMENTS &&
-      (entry.text.trim() || entry.attachmentIds.length) && entry.attachmentIds.every(id => unusedAttachments.delete(id)))
-    return { senderName: entry.senderName, text: entry.text, createdAt: entry.createdAt, attachmentIds: entry.attachmentIds }
-  })
-  requireRequest(unusedAttachments.size === 0)
-  return { title: value.title, messages }
-}
-
-async function postMessage(request, db, user, actor, merged) {
-  const { id, recipientId, roomId, text, replyTo, mentions = [], attachments = [], forwarded } = await readJson(request)
+async function postMessage(request, db, user, actor, path) {
+  const { id, recipientId, roomId, text, replyTo, mentions = [], attachments = [], forwarded, forwardedChildren } = await readJson(request)
   requireRequest(isId(id) && (isAccountId(recipientId) ? roomId === undefined : recipientId === undefined && isId(roomId)) &&
     recipientId !== user.id && (replyTo === undefined || isId(replyTo)) &&
     typeof text === 'string' && text.length <= MAX_TEXT_LENGTH &&
@@ -110,11 +95,15 @@ async function postMessage(request, db, user, actor, merged) {
   const files = attachments.map(readAttachment)
   requireRequest(new Set(files.map(file => file.id)).size === files.length && (text.trim() || files.length))
   const mentionIds = readIds(mentions, isAccountId, MAX_ROOM_MEMBERS)
+  const merged = path !== '/messages'
   requireRequest(merged ? text.trim() && replyTo === undefined && !mentionIds.length : forwarded === undefined)
+  requireRequest(path === '/messages/merged/nested' ? Array.isArray(forwardedChildren) : forwardedChildren === undefined)
+  const record = merged ? readForwardedRecord(forwarded, forwardedChildren, files.map(file => file.id)) : undefined
+  requireRequest(!merged || record)
   const content = {
     id, ...(recipientId ? { recipientId } : { roomId }), text,
     mentions: mentionIds, attachments: files, ...(replyTo ? { replyTo } : {}),
-    ...(merged && { forwarded: readForwarded(forwarded, files) })
+    ...record
   }
   const message = { ...content, senderId: user.id, senderName: messagingDisplayName(user), createdAt: Date.now() }
   const saved = await sendMessage(db, actor, message, hash(JSON.stringify(content)))
@@ -231,7 +220,7 @@ export async function handleMessaging(request, env) {
   const expectedMethod = ({
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST',
     '/rooms': 'POST', '/rooms/manage': 'POST', '/inbox': 'GET', '/ack': 'POST',
-    '/messages': 'POST', '/messages/merged': 'POST', '/messages/recall': 'POST'
+    '/messages': 'POST', '/messages/merged': 'POST', '/messages/merged/nested': 'POST', '/messages/recall': 'POST'
   })[path]
   if (!expectedMethod && !isId(attachmentId)) return authError('NOT_FOUND', 404)
   if (expectedMethod ? expectedMethod !== method : !['GET', 'PUT'].includes(method)) {
@@ -243,7 +232,7 @@ export async function handleMessaging(request, env) {
   if (!db || !bucket) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
   try {
     requireRequest(!url.search || (attachmentId && method === 'PUT'))
-    const user = await authenticate(request, env, path === '/directory' || path === '/messages' || path === '/messages/merged')
+    const user = await authenticate(request, env, ['/directory', '/messages', '/messages/merged', '/messages/merged/nested'].includes(path))
     if (!user) return authError('LOGIN_REQUIRED')
     if (path === '/directory') return json(await readDirectory(db, user))
     const actor = await getMembership(db, user.id)
@@ -265,7 +254,8 @@ export async function handleMessaging(request, env) {
         return await postRoomManagement(request, db, actor)
       case '/messages':
       case '/messages/merged':
-        return await postMessage(request, db, user, actor, path === '/messages/merged')
+      case '/messages/merged/nested':
+        return await postMessage(request, db, user, actor, path)
       case '/messages/recall': {
         const { id } = await readJson(request)
         requireRequest(isId(id))

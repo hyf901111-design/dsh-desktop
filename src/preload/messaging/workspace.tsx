@@ -10,7 +10,7 @@ import { reserveWorkspaceRightControl } from '../workspace-topbar'
 import { mountSidebarSessionSwitcher, type SwitcherRowSlot } from '../sidebar-session-switcher'
 import { Avatar, IconButton, Modal, PersonRow, summary, timeLabel } from './components'
 import { Composer } from './composer'
-import { AddContactDialog, SidebarAddMenu } from './contacts'
+import { AddContactDialog, OrganizationContacts, SidebarAddMenu } from './contacts'
 import { CreateGroupDialog, GroupDetailsDialog } from './groups'
 import { ConversationFiles, Messages, messageActions, type MessageAccountProfile, type MessageAction, type MessageMenu } from './conversation'
 import { canvasPng, DraftImageEditor, draftImagePng } from './image-editor'
@@ -162,6 +162,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const tabsId = useId()
   const contactSearchId = useId()
   const [contactQuery, setContactQuery] = useState<string | null>(null)
+  const [collapsedOrganizations, setCollapsedOrganizations] = useState<Set<string>>(() => new Set())
   const searchOpen = contactQuery !== null
   const contactInput = useRef<HTMLInputElement>(null)
   const [selection, setSelection] = useState<string | null>(null)
@@ -400,6 +401,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       setBusy(false); setLoadingEarlier(false); setExhausted(false); setStatus('')
       setSelection(null); applyThread(emptyThread(null)); setSnapshot(initialSnapshot)
       setDialog(undefined); setMenu(undefined); setSelectedMessages(undefined); selectView('recent'); setMode('dialogue')
+      setCollapsedOrganizations(new Set())
       doc.body.removeAttribute('data-messaging-unread')
       if (activeRef.current) void refresh(true)
     }
@@ -823,15 +825,17 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           {organizations.map(({ id, name }) => {
             const members = byOrganization.get(id) ?? []
             if (searchTerm && !members.length) return null
-            return <section key={id} className="im-organization-contacts" aria-label={name}>
-              <p className="im-org-label" title={name}>{name}</p>
-              {members.map(person => <PersonRow key={person.id} person={person} onClick={() => void createDirect(person.id)} />)}
-            </section>
+            return <OrganizationContacts key={id} name={name} people={members}
+              expanded={!!searchTerm || !collapsedOrganizations.has(id)}
+              toggle={searchTerm ? undefined : () => setCollapsedOrganizations(previous => {
+                const next = new Set(previous)
+                if (next.has(id)) next.delete(id)
+                else next.add(id)
+                return next
+              })} open={personId => void createDirect(personId)} />
           })}
-          {ungroupedContacts.length > 0 && <section className="im-organization-contacts" aria-label="组织联系人">
-            <p className="im-org-label">组织联系人</p>
-            {ungroupedContacts.map(person => <PersonRow key={person.id} person={person} onClick={() => void createDirect(person.id)} />)}
-          </section>}
+          {ungroupedContacts.length > 0 && <OrganizationContacts name="组织联系人" people={ungroupedContacts}
+            open={personId => void createDirect(personId)} />}
           {!addedContacts.length && !organizationContacts.length && <p className="im-sidebar-empty">{searchTerm ? '没有匹配的联系人' : '暂无联系人'}</p>}
         </div>
       </>}

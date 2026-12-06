@@ -127,6 +127,18 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-session-meta time { font-size: 11px; line-height: 14px; color: var(--im-faint); font-variant-numeric: tabular-nums; }
 .im-sidebar-empty,.im-org-label { margin: 7px 6px; font-size: 12px; color: var(--im-faint); }
 .im-org-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.im-organization-contacts > .im-org-label { margin: 0; font-weight: 500; }
+.im-organization-contacts > .im-org-label > span { display: block; margin: 7px 8px; overflow: hidden; text-overflow: ellipsis; }
+.im-sidebar .im-org-toggle {
+  justify-content: space-between; width: 100%; min-height: 30px; padding: 4px 8px; text-align: start;
+}
+.im-org-toggle span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.im-org-toggle .im-icon { width: 13px; height: 13px; }
+.im-org-toggle[aria-expanded=true] .im-icon { transform: rotate(90deg); }
+.im-organized-members,.im-contact-letter-group { display: grid; gap: 2px; min-width: 0; }
+.im-contact-letter {
+  margin: 3px 8px 0; color: var(--im-faint); font-size: 11px; font-weight: 600; line-height: 16px;
+}
 .im-avatar {
   display: inline-grid;
   width: 28px;
