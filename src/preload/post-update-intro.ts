@@ -69,7 +69,6 @@ function showPostUpdateIntro(doc: Document, watchDemo: WatchDemo): () => void {
   watch.addEventListener('click', () => {
     const bounds = watch.getBoundingClientRect()
     dismiss()
-    doc.querySelector<HTMLButtonElement>('.VOzbGW_overlay .sherlock-settings-back')?.click()
     watchDemo({ x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 })
   })
   dialog.querySelector('.ework-post-update-intro__announcement')!.textContent = copy.announce
