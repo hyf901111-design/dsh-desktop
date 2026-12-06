@@ -114,31 +114,54 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "修复虚拟鼠标误判实际客户端的设置返回按钮",
+        "featureName": "保持文档比对演示的三栏布局并在创建后收起左栏",
         "branch": "codex/feat/document-compare-app-20261206",
-        "baseCommit": "63bbc4273780b4b124240f068576b61bf9896f67",
-        "tipCommit": "f10c80c3ddc4e9b4a4d305903f122fac9c6b2fc3",
+        "baseCommit": "f10c80c3ddc4e9b4a4d305903f122fac9c6b2fc3",
+        "tipCommit": "fd6425995888082945b4079dae795ecfebebedf7",
         "commits": [
           {
-            "commit": "f10c80c3ddc4e9b4a4d305903f122fac9c6b2fc3",
+            "commit": "6d79fc58d3a3bc7e557de1978590e4bd47897387",
             "parents": [
-              "63bbc4273780b4b124240f068576b61bf9896f67"
+              "f10c80c3ddc4e9b4a4d305903f122fac9c6b2fc3"
             ],
-            "subject": "让虚拟鼠标识别隐藏侧栏中可见的设置按钮"
+            "subject": "覆盖应用创建演示在首页和其他页面的六种启动路径"
+          },
+          {
+            "commit": "fd6425995888082945b4079dae795ecfebebedf7",
+            "parents": [
+              "6d79fc58d3a3bc7e557de1978590e4bd47897387"
+            ],
+            "subject": "让文档比对演示保持三栏并在第二版加入 AI 分析"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "src/preload/home-guide-pointer.ts"
+            "path": "packages/dsh-research-task-runtime/document-compare-guide-copy.d.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/document-compare-guide-copy.js"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/document-compare-demo.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/document-compare/demo-draft.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/document-compare/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
           },
           {
             "status": "M",
             "path": "test/app-factory-document-compare-demo-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/home-guide-pointer.test.ts"
           }
         ],
         "checks": [
@@ -150,8 +173,8 @@
             ],
             "outcome": "passed",
             "summary": "类型检查",
-            "verifiedCommit": "f10c80c3ddc4e9b4a4d305903f122fac9c6b2fc3",
-            "completedAt": "2026-12-06T13:58:33.643Z",
+            "verifiedCommit": "fd6425995888082945b4079dae795ecfebebedf7",
+            "completedAt": "2026-12-06T14:26:27.060Z",
             "timeoutMs": 160000
           },
           {
@@ -160,28 +183,28 @@
               "run",
               "--maxWorkers",
               "1",
-              "test/home-guide-pointer.test.ts",
               "test/app-factory-document-compare-demo-browser.test.ts",
-              "test/post-update-intro-browser.test.ts"
+              "test/document-compare-import-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "鼠标可见性、设置返回和完整用例",
-            "verifiedCommit": "f10c80c3ddc4e9b4a4d305903f122fac9c6b2fc3",
-            "completedAt": "2026-12-06T13:58:33.643Z",
-            "timeoutMs": 220000
+            "summary": "三栏回放、模型链路、左栏状态与文档导入",
+            "verifiedCommit": "fd6425995888082945b4079dae795ecfebebedf7",
+            "completedAt": "2026-12-06T14:26:27.060Z",
+            "timeoutMs": 260000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "复现原生设置浮层在隐藏侧栏中显式恢复可见的布局，验证虚拟鼠标先点击返回应用再点击创建新应用。"
+          "summary": "窄窗口的完整浏览器回放验证首版与第二版使用同样的三栏位置和尺寸，第二版新增 AI 分析页签；各入口创建后会收起展开的左栏，已收起时无重复点击。"
         },
         "acceptanceCriteria": [
-          "设置按钮自身可见时可被虚拟鼠标定位",
-          "真的隐藏的按钮依然拒绝点击",
-          "关于里的观看演示先返回应用再开始创建"
+          "左栏旧稿、中栏新稿、右栏差异列表在两个版本中保持稳定",
+          "第二版通过右栏的 AI 分析页签访问当前账号模型",
+          "进入创建应用后收起展开的左栏",
+          "完整回放包含 PDF 比对、图标生成和发布"
         ],
         "risks": [],
-        "generatedAt": "2026-12-06T13:58:33.643Z"
+        "generatedAt": "2026-12-06T14:26:27.060Z"
       }
     },
     {
