@@ -287,6 +287,163 @@
         ],
         "recordedAt": "2026-12-06T03:23:19.581Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "易沟通悬停切换、消息操作、系统通知和多组织联系人",
+        "branch": "codex/feat/messaging-sidebar-polish-20261206",
+        "baseCommit": "8f941a0f910c4b9161294648c819a458f535a526",
+        "tipCommit": "dd0eefba0295af34a37d9b7e5362222d2a4dc2c5",
+        "commits": [
+          {
+            "commit": "dd0eefba0295af34a37d9b7e5362222d2a4dc2c5",
+            "parents": [
+              "8f941a0f910c4b9161294648c819a458f535a526"
+            ],
+            "subject": "完善易沟通会话切换、消息工具栏、通知和多组织通讯录"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/test-messaging-worker.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/repository.js"
+          },
+          {
+            "status": "A",
+            "path": "src/main/desktop-notifications.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/cloud.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/ipc.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/store.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/browser/native-menus.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/conversation.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/navigation-shortcuts.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-boards-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/sidebar-session-switcher.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/messaging.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/messaging-contact-organizations-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/messaging-desktop-notifications.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-desktop.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-workspace-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 检查通过",
+            "verifiedCommit": "dd0eefba0295af34a37d9b7e5362222d2a4dc2c5",
+            "completedAt": "2026-12-06T03:41:46.051Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/messaging-workspace-browser.test.ts",
+              "test/sidebar-session-switcher-browser.test.ts",
+              "test/messaging-contact-organizations-browser.test.ts",
+              "test/messaging-desktop.test.ts",
+              "test/messaging-desktop-notifications.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "42 项会话悬停、工具栏、组织目录、消息和通知聚焦检查通过",
+            "verifiedCommit": "dd0eefba0295af34a37d9b7e5362222d2a4dc2c5",
+            "completedAt": "2026-12-06T03:41:46.051Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "本地多组织成员及通讯录服务检查通过",
+            "verifiedCommit": "dd0eefba0295af34a37d9b7e5362222d2a4dc2c5",
+            "completedAt": "2026-12-06T03:41:46.051Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "浏览器使用客户端组件检查悬停、键盘切换、气泡定位和双组织通讯录。"
+        },
+        "acceptanceCriteria": [
+          "收起左栏可悬停易沟通并打开会话",
+          "收发气泡工具栏贴近对应消息上缘",
+          "系统通知和未读角标跟随当前登录账号",
+          "多组织目录显示全部组织并兼容旧服务响应"
+        ],
+        "risks": [
+          "系统横幅依赖操作系统授权，完全退出后需再次启动才能收取消息",
+          "精确分组依赖本地已验证的 Worker 字段"
+        ],
+        "generatedAt": "2026-12-06T03:41:46.051Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -328,6 +485,26 @@
         "scripts/build-document-compare.mjs"
       ],
       "timeoutMs": 60000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/messaging-workspace-browser.test.ts",
+        "test/sidebar-session-switcher-browser.test.ts",
+        "test/messaging-contact-organizations-browser.test.ts",
+        "test/messaging-desktop.test.ts",
+        "test/messaging-desktop-notifications.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-messaging-worker.mjs"
+      ],
+      "timeoutMs": 120000
     }
   ],
   "mainSynchronizations": []
