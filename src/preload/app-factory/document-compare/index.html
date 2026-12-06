@@ -16,43 +16,51 @@
         <button id="export" class="button" type="button"><span class="download-icon" aria-hidden="true"></span>导出差异</button>
       </div>
     </header>
-    <div class="file-pair" role="group" aria-label="比较文档">
-      <div class="file-slot" data-side="left">
-        <div class="file-caption"><span>左侧 · 旧稿</span><span class="source-badge" hidden>示例</span></div>
-        <div class="file-actions">
-          <button type="button" class="file-name"><span class="file-icon" aria-hidden="true"></span><span class="filename"></span></button>
-          <button type="button" class="plain-button paste-button">粘贴</button>
-        </div>
-        <input aria-label="选择旧稿" type="file" accept=".docx,.pdf,.txt,.md,.markdown" hidden>
-      </div>
-      <button type="button" id="swap" class="icon-button swap" aria-label="互换旧稿和新稿" title="互换旧稿和新稿">⇄</button>
-      <div class="file-slot" data-side="right">
-        <div class="file-caption"><span>右侧 · 新稿</span><span class="source-badge" hidden>示例</span></div>
-        <div class="file-actions">
-          <button type="button" class="file-name"><span class="file-icon" aria-hidden="true"></span><span class="filename"></span></button>
-          <button type="button" class="plain-button paste-button">粘贴</button>
-        </div>
-        <input aria-label="选择新稿" type="file" accept=".docx,.pdf,.txt,.md,.markdown" hidden>
-      </div>
-    </div>
-    <div class="review-toolbar" role="group" aria-label="审阅控制">
-      <label class="switch">同步滚动<input id="sync" type="checkbox" checked><span aria-hidden="true"></span></label>
-      <label class="switch">仅看差异<input id="changes-only" type="checkbox"><span aria-hidden="true"></span></label>
-      <span class="divider" aria-hidden="true"></span>
-      <div class="step-actions">
-        <button id="previous" class="button step" type="button" aria-label="上一处差异"><span aria-hidden="true">↑</span><span class="step-label">上一处</span></button>
-        <button id="next" class="button step" type="button" aria-label="下一处差异"><span aria-hidden="true">↓</span><span class="step-label">下一处</span></button>
-        <output id="position" aria-label="当前差异序号"></output>
-      </div>
-      <button id="inspector-toggle" class="plain-button inspector-toggle" type="button" aria-controls="inspector" aria-expanded="true">审阅面板</button>
-    </div>
-    <div id="notice" class="notice" role="status" hidden></div>
     <div id="workspace" class="workspace">
-      <section id="documents" class="documents" aria-label="旧稿和新稿"></section>
+      <div class="document-review">
+        <div class="review-toolbar" role="group" aria-label="审阅控制">
+          <div class="view-options">
+            <label class="switch">同步滚动<input id="sync" type="checkbox" checked><span aria-hidden="true"></span></label>
+            <label class="switch">仅看差异<input id="changes-only" type="checkbox"><span aria-hidden="true"></span></label>
+          </div>
+          <div class="step-actions">
+            <button id="previous" class="icon-button step" type="button" aria-label="上一处差异" title="上一处差异"><span class="chevron up" aria-hidden="true"></span></button>
+            <button id="next" class="icon-button step" type="button" aria-label="下一处差异" title="下一处差异"><span class="chevron down" aria-hidden="true"></span></button>
+            <output id="position" aria-label="当前差异序号"></output>
+          </div>
+          <div class="review-actions">
+            <button type="button" id="swap" class="icon-button swap" aria-label="互换旧稿和新稿" title="互换旧稿和新稿">⇄</button>
+            <button id="inspector-toggle" class="icon-button inspector-toggle" type="button" aria-label="审阅面板" title="审阅面板" aria-controls="inspector" aria-expanded="true"><span class="inspector-icon" aria-hidden="true"></span></button>
+          </div>
+        </div>
+        <div class="file-pair" role="group" aria-label="比较文档">
+          <div class="file-slot" data-side="left">
+            <div class="file-caption"><span>旧稿</span><span class="source-badge" hidden>示例</span></div>
+            <div class="file-actions">
+              <button type="button" class="file-name"><span class="file-icon" aria-hidden="true"></span><span class="filename"></span></button>
+              <button type="button" class="plain-button paste-button">粘贴</button>
+            </div>
+            <input aria-label="选择旧稿" type="file" accept=".docx,.pdf,.txt,.md,.markdown" hidden>
+          </div>
+          <div class="file-slot" data-side="right">
+            <div class="file-caption"><span>新稿</span><span class="source-badge" hidden>示例</span></div>
+            <div class="file-actions">
+              <button type="button" class="file-name"><span class="file-icon" aria-hidden="true"></span><span class="filename"></span></button>
+              <button type="button" class="plain-button paste-button">粘贴</button>
+            </div>
+            <input aria-label="选择新稿" type="file" accept=".docx,.pdf,.txt,.md,.markdown" hidden>
+          </div>
+        </div>
+        <div id="notice" class="notice" role="status" hidden></div>
+        <section id="documents" class="documents" aria-label="旧稿和新稿"></section>
+      </div>
       <aside id="inspector" class="inspector" aria-label="审阅面板">
-        <div class="inspector-tabs" role="tablist" aria-label="审阅方式">
-          <button class="tab" id="diff-tab" type="button" role="tab" aria-controls="diff-panel" aria-selected="true">差异</button>
-          <button class="tab" id="ai-tab" type="button" role="tab" aria-controls="ai-panel" aria-selected="false" tabindex="-1">AI 解读</button>
+        <div class="inspector-header">
+          <div class="inspector-tabs odyssey-segmented-tabs" role="tablist" aria-label="审阅方式">
+            <span class="odyssey-segmented-thumb" aria-hidden="true"></span>
+            <button id="diff-tab" type="button" role="tab" aria-controls="diff-panel" aria-selected="true">差异</button>
+            <button id="ai-tab" type="button" role="tab" aria-controls="ai-panel" aria-selected="false" tabindex="-1">AI 解读</button>
+          </div>
         </div>
         <section id="diff-panel" role="tabpanel" aria-labelledby="diff-tab">
           <label class="search-box"><span class="search-icon" aria-hidden="true"></span><input id="search" type="search" aria-label="搜索差异内容" placeholder="搜索差异内容"></label>

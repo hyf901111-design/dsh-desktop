@@ -32,14 +32,15 @@ const { outputFiles } = await build({
     }
   }]
 })
-const [template, native, styles] = await Promise.all([
+const [template, native, segmented, styles] = await Promise.all([
   readFile(join(source, 'index.html'), 'utf8'),
   readFile(join(source, '../native-ui.css'), 'utf8'),
+  readFile(join(source, '../../segmented-tabs.css'), 'utf8'),
   readFile(join(source, 'view.css'), 'utf8')
 ])
 const script = outputFiles[0].text.replaceAll(/<\/script/giu, '<\\/script')
 const html = template
-  .replace('<!-- COMPARE_STYLE -->', () => `<style>${native}\n${styles}</style>`)
+  .replace('<!-- COMPARE_STYLE -->', () => `<style>${native}\n${segmented}\n${styles}</style>`)
   .replace('<!-- COMPARE_SCRIPT -->', () => `<script>${script}</script>`)
 await mkdir(dirname(destination), { recursive: true })
 await writeFile(destination, html)
