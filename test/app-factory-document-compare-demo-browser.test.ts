@@ -7,7 +7,7 @@ import { expect, it } from 'vitest'
 import { renderDocumentCompare } from '../scripts/build-document-compare.mjs'
 import { FactoryProjectStore } from '../src/main/app-factory-projects'
 
-it('plays the ninth demo through a native prototype edit, AI icon choice and opening the released app', async () => {
+it.each([true, false])('plays the ninth demo through publication (live icon service available: %s)', async iconService => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const [template, script] = await Promise.all([renderDocumentCompare(), build({
     stdin: { resolveDir: process.cwd(), contents: FIXTURE },
@@ -47,10 +47,11 @@ it('plays the ninth demo through a native prototype edit, AI icon choice and ope
     })
     await page.route('http://localhost/sherlock/app-factory/icon', (route: {
       request(): { postDataJSON(): { description: string } }
-      fulfill(response: { json: { svg: string } }): Promise<void>
+      fulfill(response: { status?: number; json: { svg: string; error?: string } }): Promise<void>
     }) => {
       iconCalls.push(route.request().postDataJSON().description)
-      return route.fulfill({ json: { svg: icon } })
+      return iconService ? route.fulfill({ json: { svg: icon } }) :
+        route.fulfill({ status: 503, json: { svg: '', error: '图标生成服务暂时不可用。' } })
     })
     await page.route('http://localhost/', (route: {
       fulfill(response: { contentType: string; body: string }): Promise<void>
@@ -103,6 +104,7 @@ it('plays the ninth demo through a native prototype edit, AI icon choice and ope
     await dialog.getByRole('button', { name: '用 AI 重新绘制' }).waitFor()
     expect(iconCalls).toHaveLength(1)
     expect(iconCalls[0]).toContain('两个错开的文档轮廓')
+    expect(await dialog.getByText('本次演示使用预生成的 AI 图标', { exact: false }).count()).toBe(iconService ? 0 : 1)
     await page.clock.fastForward(10_000)
     await page.getByRole('button', { name: '打开应用', exact: true }).waitFor()
     await page.clock.fastForward(13_000)
@@ -114,7 +116,7 @@ it('plays the ninth demo through a native prototype edit, AI icon choice and ope
     expect(listing).toMatchObject({ name: '文档比对', releaseId: expect.any(String) })
     const snapshot = await store.request('version', 'demo-fixture', listing.id, listing.releaseId)
     expect(snapshot).toMatchObject({
-      name: '文档比对', icon: expect.stringContaining(encodeURIComponent('M3 4h12v15H3zM17 7h4v14H7v-1h10z')),
+      name: '文档比对', icon: expect.stringContaining(encodeURIComponent(iconService ? 'M3 4h12v15H3zM17 7h4v14H7v-1h10z' : 'M6 12h8v2H6z')),
     })
     expect((snapshot as { html: string }).html === template).toBe(true)
     expect(await store.request('load', 'demo-fixture', listing.id)).toMatchObject({
