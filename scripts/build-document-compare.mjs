@@ -13,10 +13,11 @@ const pdfAssets = {
   fonts: { directory: join(pdfRoot, 'standard_fonts'), extension: /\.(pfb|ttf)$/, keepExtension: true }
 }
 const iconFiles = {
+  compare: 'app-factory/document-compare/compare-brand.svg',
   file: 'browser/assets/file.svg',
   folder: 'browser/assets/folder.svg',
   close: 'browser/assets/close.svg',
-  download: 'browser/assets/download.svg',
+  export: 'browser/assets/external.svg',
   search: 'browser/assets/search.svg',
   down: 'browser/assets/chevron.svg',
   sun: 'explore-assets/sun.svg',

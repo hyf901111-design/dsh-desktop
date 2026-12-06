@@ -245,6 +245,11 @@
 }
 .odyssey-operations-title { display:flex; align-items:center; gap:12px; }
 .odyssey-operations-title > strong { font-weight:700; }
+.odyssey-operations-case-layer[data-case-kind="document-compare"] :where(.odyssey-operations-subtitle) {
+  font-size:24px;
+  white-space:normal;
+  text-wrap:balance;
+}
 .odyssey-operations-trend {
   position:absolute;
   display:block;

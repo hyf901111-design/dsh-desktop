@@ -7,11 +7,11 @@ import type { HomeOperationActionContext } from '../home-operations'
 import type { AppFactoryObservation } from './runtime'
 import type { FactoryBoardData, FactoryBoardItem } from './board'
 import { requestFactoryIcon } from './agent'
-import generatedIcon from './document-compare/demo-generated-icon.svg?raw'
+import compareBrand from './document-compare/compare-brand.svg?raw'
 
-const iconPrompt = '两个错开的文档轮廓，前页中间用一对短横线表现文本差异，圆角、单色、纯色填充，无文字、无渐变。'
-// This artwork is the result saved by the native AI generator for iconPrompt.
-export const documentCompareDemoIcon = 'data:image/svg+xml,' + encodeURIComponent(generatedIcon.trim())
+const iconPrompt = '两份并排的竖版文档，各有三条短横线。圆角实心，单色，无文字。'
+// Replay the approved artwork through the native icon generator during this demo.
+export const documentCompareDemoIcon = 'data:image/svg+xml,' + encodeURIComponent(compareBrand.trim())
 
 function delay(win: Window, milliseconds: number, signal: AbortSignal) {
   signal.throwIfAborted()
