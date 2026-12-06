@@ -45,11 +45,16 @@ it('plays the ninth demo through a native prototype edit, AI icon choice and ope
       if (channel === 'app-factory:project') return store.request(method, owner, id, value)
       throw Error('Unexpected desktop call: ' + channel)
     })
-    await page.route('http://localhost/sherlock/app-factory/icon', route => {
+    await page.route('http://localhost/sherlock/app-factory/icon', (route: {
+      request(): { postDataJSON(): { description: string } }
+      fulfill(response: { json: { svg: string } }): Promise<void>
+    }) => {
       iconCalls.push(route.request().postDataJSON().description)
       return route.fulfill({ json: { svg: icon } })
     })
-    await page.route('http://localhost/', route => route.fulfill({
+    await page.route('http://localhost/', (route: {
+      fulfill(response: { contentType: string; body: string }): Promise<void>
+    }) => route.fulfill({
       contentType: 'text/html; charset=utf-8',
       body: '<aside data-dsh-sidebar-root><button data-explore-trigger>探索</button></aside>' +
         '<main class="pI_x6G_centerCol" style="position:absolute;inset:10px 15px 10px 80px"><section class="wSkVaW_root" data-odyssey-page="home"><div class="wSkVaW_composerHero"></div></section></main>',
