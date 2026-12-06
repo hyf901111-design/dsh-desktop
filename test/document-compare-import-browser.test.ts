@@ -171,6 +171,7 @@ it('starts empty and compares files from the picker, knowledge panel, local drop
     expect(prompt).toContain('留存180天。')
 
     const exportButton = app.getByRole('button', { name: '导出差异' })
+    expect(await exportButton.locator('use').getAttribute('href')).toBe('#compare-icon-export')
     const syntheticDownload = page.waitForEvent('download', { timeout: 500 }).catch(() => null)
     await exportButton.evaluate((node: HTMLButtonElement) => node.click())
     expect(await syntheticDownload).toBeNull()

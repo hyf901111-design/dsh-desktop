@@ -37,7 +37,7 @@ export const HOME_OPERATIONS_COPY = {
       report: ['研究报告', '从问题到研报', '从检索资料到形成观点，\n回看研究过程，查看完整研报。'],
       workbench: ['自由搭建', '生成专属研究工作台', '描述研究需求，观看 AI 自由组合组件，\n生成可交互的研究工作台。'],
       spreadsheet: ['表格分析', '复杂表格简单处理', 'AI 整理财报，生成趋势图。\n拆解现金流，动手试算回款。'],
-      'document-compare': ['创建应用', '文档比对', '约两分钟，从提示词和原型修改，到为文档比对生成 AI 图标并发布。'],
+      'document-compare': ['创建应用', '从0开始构建一个文档对比应用', '用对话生成原型，动手调整审阅功能。\n比对两份 PDF，再发布自己的应用。'],
       'image-poster': ['图像编辑', '把模板改成基金产品海报', '选一张海报模板，用对话改写产品文案并更换主图。'],
       'presentation-edit': ['演示编辑', '把研究简报讲给投资委员会', '从知识库拖入简报，生成逐页演讲稿，\n再圈选图表、点选标题进行修改。']
     }
@@ -53,7 +53,7 @@ export const HOME_OPERATIONS_COPY = {
       report: ['Research reports', 'From question to report', 'Follow the research from sources to conclusions,\nthen revisit the process and read the full report.'],
       workbench: ['Build freely', 'Generate your research workbench', 'Describe your research needs and watch AI assemble\nan interactive research workbench.'],
       spreadsheet: ['Spreadsheet analysis', 'Simplify complex spreadsheets', 'Clean and chart financial data with AI.\nBreak down cash flow and test collections.'],
-      'document-compare': ['Create an app', 'Document Comparison', 'In about two minutes, prompt, refine a prototype, and publish with an AI-generated icon.'],
+      'document-compare': ['Create an app', 'Build a document comparison app from scratch', 'Create a prototype in chat, refine the review tools, compare two PDFs, and publish your app.'],
       'image-poster': ['Image editing', 'Adapt a template into a fund poster', 'Choose a poster template, then use chat to rewrite its copy and replace the main image.'],
       'presentation-edit': ['Slide editing', 'Brief the investment committee', 'Import a deck, prepare speaker notes,\nand revise a chart and a headline.']
     }

@@ -7,6 +7,15 @@ import { expect, it } from 'vitest'
 import { renderDocumentCompare } from '../scripts/build-document-compare.mjs'
 import { FactoryProjectStore } from '../src/main/app-factory-projects'
 import { compareDemoTurns, compareDraftTitle, compareReviewControls } from '../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
+import { documentCompareDraftIcon, documentComparePreviewIcons } from '../src/preload/app-factory/document-compare/preview-icons'
+
+it('updates the export mark in old document-compare previews only', () => {
+  const oldButton = '<button id="export" class="button" type="button" disabled><span data-icon="download"></span></button>'
+  expect(documentComparePreviewIcons(oldButton, false)).toBe(oldButton)
+  const preview = documentComparePreviewIcons('<!-- odyssey-document-compare-drop-v1 -->' + oldButton, false)
+  expect(preview).toContain('<svg class="icon" aria-hidden="true"')
+  expect(preview).not.toContain('data-icon="download"')
+})
 
 it('plays the ninth demo in the native creator, sends three prompts, drops two library PDFs, and publishes', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
@@ -42,6 +51,8 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
       fileId: ids[index], name: '文档比对演示－制度' + (index ? '新' : '旧') + '稿.pdf',
       bytes: [...await readFile('src/preload/app-factory/document-compare/sample-' + side + '.pdf')],
     })))
+    const brand = (await readFile('src/preload/app-factory/document-compare/compare-brand.svg', 'utf8')).trim()
+    const brandIcon = 'data:image/svg+xml,' + encodeURIComponent(brand)
     const errors: string[] = []
     const iconCalls: string[] = []
     const ipcFiles: string[] = []
@@ -87,8 +98,12 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     await page.getByRole('button', { name: '探索', exact: true }).click()
     const dots = page.locator('dialog.odyssey-explore .odyssey-operations-pagination > button')
     expect(await dots.count()).toBe(9)
-    expect(await dots.nth(8).getAttribute('aria-label')).toBe('文档比对')
+    expect(await dots.nth(8).getAttribute('aria-label')).toBe('从0开始构建一个文档对比应用')
     await dots.nth(8).click()
+    const card = page.locator('dialog.odyssey-explore .odyssey-operations-case-layer[data-case-kind="document-compare"]')
+    await card.getByText('从0开始构建一个文档对比应用', { exact: true }).waitFor()
+    expect(await card.locator('.odyssey-operations-title strong').textContent()).toBe('创建应用')
+    expect(await card.locator('.odyssey-operations-description').textContent()).toBe('用对话生成原型，动手调整审阅功能。\n比对两份 PDF，再发布自己的应用。')
     const sentAt = Date.now()
     await page.locator('dialog.odyssey-explore .odyssey-operations-example-open').click()
     await page.getByRole('heading', { name: '创建新应用', exact: true }).waitFor()
@@ -96,6 +111,8 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     expect(await page.getByRole('button', { name: '文档比对模板', exact: true }).count()).toBe(0)
     expect(await page.getByRole('region', { name: '文档比对演示' }).count()).toBe(0)
     await page.getByRole('tab', { name: '原型' }).waitFor()
+    const draftGlyph = page.locator('.af-project-switch .af-plus')
+    expect(await draftGlyph.getAttribute('style')).toContain(documentCompareDraftIcon)
     const board = page.locator('.af-editor-pane[aria-hidden="false"]')
     const glow = page.locator('.od-app-factory[data-workspace-distortion-wave=webgl] > [data-workspace-wave-layer]')
     const wave = page.locator('.od-app-factory > [data-workspace-wave-layer]')
@@ -118,6 +135,7 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     expect(Date.now() - codeStarted).toBeGreaterThanOrEqual(20_000)
     const preview = page.frameLocator('.af-preview-frame iframe')
     await preview.getByRole('heading', { name: compareDraftTitle, exact: true }).waitFor()
+    expect(await preview.locator('.brand-icon use').getAttribute('href')).toBe('#compare-icon-folder')
     const initialSlot = await preview.locator('.file-slot').first().boundingBox()
     const initialToggle = preview.getByRole('button', { name: '差异列表', exact: true })
     expect(await initialToggle.getAttribute('aria-expanded')).toBe('false')
@@ -130,6 +148,8 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     await page.getByText('正在编写修改片段', { exact: true }).waitFor()
     await page.locator('.af-generation[data-over-workspace] .af-generation-inline-code').waitFor()
     await preview.getByRole('button', { name: '导出差异 CSV', exact: true }).waitFor()
+    expect(await preview.locator('#export use').getAttribute('href')).toBe('#compare-icon-export')
+    expect(await preview.locator('.brand-icon use').getAttribute('href')).toBe('#compare-icon-folder')
     await preview.getByRole('complementary', { name: '变更审阅' }).waitFor()
     await preview.getByRole('tab', { name: '变更审阅' }).waitFor()
     const revisedSlot = await preview.locator('.file-slot').first().boundingBox()
@@ -153,15 +173,19 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     expect(await page.evaluate(() => Reflect.get(window, 'factoryWire').map((turn: { html: number }) => turn.html))).toEqual([0, 0, 0])
     const dialog = page.getByRole('dialog', { name: '发布应用', exact: true })
     await dialog.waitFor()
+    const iconPreview = dialog.locator('.af-publish-avatar i')
+    expect(await iconPreview.getAttribute('style')).toContain(documentCompareDraftIcon)
     await dialog.getByRole('button', { name: 'AI 生成', pressed: true }).waitFor()
     await dialog.getByRole('button', { name: '正在生成…' }).waitFor()
     expect(await dialog.getByRole('button', { name: '发布', exact: true }).isDisabled()).toBe(true)
     await dialog.getByRole('button', { name: '用 AI 重新绘制' }).waitFor()
+    expect(await iconPreview.getAttribute('style')).toContain(brandIcon)
     const iconElapsed = await page.evaluate(() => Reflect.get(window, 'demoIconElapsed'))
     expect(iconElapsed).toBeGreaterThanOrEqual(950)
     expect(iconElapsed).toBeLessThan(2800)
     expect(iconCalls).toHaveLength(0)
     await page.getByRole('button', { name: '打开应用', exact: true }).waitFor()
+    expect(await draftGlyph.getAttribute('style')).toContain(brandIcon)
     const elapsed = Date.now() - sentAt
     console.info('Ninth demo playback to publish:', elapsed, 'ms')
     expect(elapsed).toBeGreaterThanOrEqual(82_000)
@@ -170,11 +194,11 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     const released = page.frameLocator('.af-content iframe')
     await released.getByRole('heading', { name: '添加旧稿', exact: true }).waitFor()
     await released.getByRole('heading', { name: '添加新稿', exact: true }).waitFor()
+    expect(await released.locator('.brand-icon use').getAttribute('href')).toBe('#compare-icon-compare')
     const listing = await page.evaluate(() => Reflect.get(window, 'demoListing')())
     expect(listing).toMatchObject({ name: '文档比对', releaseId: expect.any(String) })
     const snapshot = await store.request('version', 'demo-fixture', listing.id, listing.releaseId)
-    const generatedIcon = (await readFile('src/preload/app-factory/document-compare/demo-generated-icon.svg', 'utf8')).trim()
-    expect(snapshot).toMatchObject({ name: '文档比对', icon: 'data:image/svg+xml,' + encodeURIComponent(generatedIcon) })
+    expect(snapshot).toMatchObject({ name: '文档比对', icon: brandIcon })
     expect((snapshot as { html: string }).html.includes('>导出差异 CSV</button>')).toBe(true)
     const draft = await store.request('load', 'demo-fixture', listing.id) as {
       board: { items: { kind: string; text?: string; y?: number }[] }

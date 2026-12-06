@@ -22,6 +22,7 @@ import { mountProjectDirectoryTopbar } from '../project-directory-topbar'
 import { completeFactoryAppAi } from './ai'
 import { buildDocumentCompareDraft, documentCompareDraftSource, documentCompareRevision, reviseDocumentCompareDraft } from './document-compare/demo-draft'
 import { ensureDocumentCompareDemoFiles, readCompareKnowledgeFile, readDocumentCompareTemplate } from './document-compare/knowledge'
+import { documentCompareDraftIcon, documentComparePreviewIcons } from './document-compare/preview-icons'
 import { appFactoryOpening, mountAppFactoryPreview, openAppFactoryVerificationPreview } from './runtime'
 import { factoryMarkButton, mountFactoryPreviewMarks } from './preview-marks'
 import { factoryPreviewKey, type FactoryPreviewMarkSubmission } from '../../shared/app-factory-preview-marks'
@@ -305,7 +306,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         html = p.html
       }
       if (mark !== epoch || !current(p)) return
-      preview=mountAppFactoryPreview(frameHost,html,{initial,apply:change=>{
+      const displayHtml = documentComparePreviewIcons(html, scope === 'draft' && p.icon === documentCompareDraftIcon)
+      preview=mountAppFactoryPreview(frameHost,displayHtml,{initial,apply:change=>{
         const write=storageQueue.then(()=>projects.updateData(p.owner,p.id,scope,change))
         storageQueue=write.catch(e=>{if(current(p))report(e)})
       }}, {owner:p.owner,projectId:p.id,scope,open:openFactoryBundle}, assetReader(p,scope), readFactoryPreviewLibrary, true,
@@ -332,7 +334,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     title.setAttribute('data-ui-preserve','')
     const chevron=el('i','af-project-chevron')
     chevron.innerHTML=sheetIcon('down',12)
-    switcher.append(plus(),title,chevron)
+    const demoIcon = p.icon === documentCompareDraftIcon || p.icon === documentCompareDemoIcon
+    switcher.append(plus(demoIcon ? displayFactoryIcon(p.icon) : undefined),title,chevron)
     configureFactoryMenuButton(switcher)
     const tabs=el('div','af-tabs'), tools=el('div','af-tools')
     const versions=button('',()=>history(p,versions),'af-history-button')
@@ -935,6 +938,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         const draft = project
         if (!draft || !current(draft) || view !== 'home' || draft.revision)
           throw Error('请从首页的加号创建新的应用演示。')
+        draft.icon = documentCompareDraftIcon
         const clearActivity = () => { delete root.dataset.eworkDemoAgent }
         documentCompareDemo = { draft, dispose() { clearActivity(); stop() } }
         const ensure = () => {
