@@ -224,6 +224,68 @@
           "签名客户端使用隔离测试账号验证，模型结果由本机验收服务提供。"
         ],
         "generatedAt": "2026-12-06T03:23:05.909Z"
+      },
+      "merged": {
+        "mergeCommit": "bde386453d096bf0045dd4e551ae19ad6d96d97d",
+        "verificationCommit": "bde386453d096bf0045dd4e551ae19ad6d96d97d",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "bde386453d096bf0045dd4e551ae19ad6d96d97d",
+            "completedAt": "2026-12-06T03:23:19.581Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/messaging-workspace-browser.test.ts",
+              "test/explore-account-theme-browser.test.ts",
+              "test/explore-menu-browser.test.ts",
+              "-t",
+              "opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/explore-account-theme-browser.test.ts test/explore-menu-browser.test.ts -t opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login",
+            "verifiedCommit": "bde386453d096bf0045dd4e551ae19ad6d96d97d",
+            "completedAt": "2026-12-06T03:23:19.581Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/app-factory-ai.test.ts",
+              "test/document-compare.test.ts",
+              "test/app-factory-bundles.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/app-factory-ai.test.ts test/document-compare.test.ts test/app-factory-bundles.test.ts",
+            "verifiedCommit": "bde386453d096bf0045dd4e551ae19ad6d96d97d",
+            "completedAt": "2026-12-06T03:23:19.581Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/build-document-compare.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/build-document-compare.mjs",
+            "verifiedCommit": "bde386453d096bf0045dd4e551ae19ad6d96d97d",
+            "completedAt": "2026-12-06T03:23:19.581Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "recordedAt": "2026-12-06T03:23:19.581Z"
       }
     }
   ],
