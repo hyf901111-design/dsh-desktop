@@ -66,7 +66,7 @@ it('creates a draft from chat, publishes an immutable version before the home pl
       context.onLoad({filter:/.*/,namespace:'raw'},async a=>({contents:await readFile(a.path,'utf8'),loader:'text'}))
       context.onLoad({filter:/.*/,namespace:'inline'},async a=>({contents:'data:image/svg+xml,'+encodeURIComponent(await readFile(a.path,'utf8')),loader:'text'}))
       context.onResolve({filter:/^electron$/},()=>({namespace:'ipc',path:'electron'}))
-      context.onLoad({filter:/.*/,namespace:'ipc'},()=>({contents:'export const ipcRenderer={invoke:(channel,...args)=>window.factoryRequest(...args)};'}))
+      context.onLoad({filter:/.*/,namespace:'ipc'},()=>({contents:'export const ipcRenderer={invoke:(channel,...args)=>channel==="app-factory:ai-complete"?window.factoryAiRequest(args[0]):window.factoryRequest(...args)};'}))
     }}]
   })
   const browser = await pw.chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH})
@@ -75,6 +75,12 @@ it('creates a draft from chat, publishes an immutable version before the home pl
   try {
     const page=await browser.newPage({viewport:{width:1400,height:850}})
     await page.exposeFunction('factoryRequest',(method:string,owner:string,id?:string,value?:unknown)=>store.request(method,owner,id,value))
+    const invocations: Array<{owner:string; projectId:string; releaseId?:string; prompt:string}> = []
+    await page.exposeFunction('factoryAiRequest', (request: typeof invocations[number]) => {
+      if (request.owner !== 'browser-fixture' || !store.hasProject(request.owner, request.projectId)) throw Error('The app does not own this project')
+      invocations.push(request)
+      return { text: '智能建议已生成', model: '验收模型', requestId: 'fixture-generated-app' }
+    })
     page.setDefaultTimeout(4500)
     page.on('pageerror',(error:Error)=>console.error(error.message))
     const html='<body><aside data-dsh-sidebar-root><button data-sidebar-home>首页</button></aside><main class="pI_x6G_centerCol" style="position:absolute;left:80px;top:10px;width:950px;height:800px"><div class="wSkVaW_root" data-odyssey-page="home"><div class="wSkVaW_composerHero"><div class="uV2eYG_card"></div></div></div></main></body>'
@@ -86,7 +92,7 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     await load()
     const plus=page.locator('[data-home-app="app-factory"]')
     const app=page.locator('button[data-home-app^="factory-app-"]')
-    const artifact=`<!doctype html><form id="timerForm"><label>备注<input></label><button id="timer" type="submit">开始</button></form><script>timer.textContent=localStorage.getItem('state') || '开始';timerForm.onsubmit=e=>{e.preventDefault();localStorage.setItem('state','运行中');timer.textContent='运行中'}<\/script>`
+    const artifact=`<!doctype html><form id="timerForm"><label>备注<input></label><button id="timer" type="submit">开始</button></form><script>timer.textContent=localStorage.getItem('state') || '开始';timerForm.onsubmit=e=>{e.preventDefault();localStorage.setItem('state','运行中');timer.textContent='运行中'}<\/script><button type="button" id="advice">智能建议</button><output id="reply"></output><script>advice.onclick=async()=>{reply.textContent=(await window.odysseyApp.ai.complete('如何安排下一次专注？')).text}<\/script>`
     await plus.click()
     await page.evaluate(() => { document.documentElement.dataset.odysseyLocale = 'en' })
     await page.getByRole('heading',{name:'Create new app'}).waitFor()
@@ -103,14 +109,14 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     expect(first.ids).toEqual([first.current]);expect(first.byId[first.current].title).toBe('新应用')
     await page.evaluate(()=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{create:true}})))
     expect(await page.evaluate(()=>(window as any).factoryNativeList().ids)).toEqual(first.ids)
-    expect(await page.locator('.af-welcome').getByRole('button').allTextContents()).toEqual(['生成随机灵感','绘制参考原型','最近项目'])
+    expect(await page.locator('.af-welcome').getByRole('button').allTextContents()).toEqual(['生成随机灵感','绘制参考原型','文档比对模板','最近项目'])
     const primary=page.locator('.af-welcome-primary')
     expect(await primary.locator('svg[aria-hidden=true][fill=currentColor]').count()).toBe(2)
     const boxes=await page.locator('.af-welcome button').evaluateAll((buttons:Element[])=>buttons.map(button=>{
       const {top,width,height}=button.getBoundingClientRect()
       return {top,width,height}
     }))
-    expect(boxes).toEqual(Array(3).fill({top:boxes[0].top,width:152,height:34}))
+    expect(boxes).toEqual(Array(4).fill({top:boxes[0].top,width:152,height:34}))
     for (const [theme,fill] of [['dark','rgb(255, 255, 255)'],['light','rgb(0, 0, 0)']]) {
       await page.evaluate((theme:string)=>{document.documentElement.dataset.odysseyTheme=theme},theme)
       await expect.poll(()=>primary.evaluateAll((buttons:Element[])=>buttons.map(b=>getComputedStyle(b).backgroundColor))).toEqual([fill,fill])
@@ -176,12 +182,19 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     expect(store.request('readData','browser-fixture',idBeforeTest!,{scope:'draft'})).toEqual({})
     await page.frameLocator('iframe').getByText('开始').click()
     await page.frameLocator('iframe').getByText('运行中').waitFor()
+    await page.frameLocator('iframe').getByRole('button',{name:'智能建议'}).click()
+    await page.frameLocator('iframe').getByText('智能建议已生成').waitFor()
+    expect(invocations.at(-1)).toMatchObject({owner:'browser-fixture',projectId:idBeforeTest,prompt:'如何安排下一次专注？'})
+    expect(invocations.at(-1)?.releaseId).toBeUndefined()
     await page.getByRole('button',{name:'发布应用'}).click()
     await page.locator('input[name=name]').fill('测试专注钟')
     await page.locator('textarea[name=description]').fill('点击开始计时')
     await page.getByRole('button',{name:'发布',exact:true}).click()
     await page.getByRole('button',{name:'打开应用',exact:true}).click()
     await page.frameLocator('iframe').getByText('开始').waitFor()
+    await page.frameLocator('iframe').getByRole('button',{name:'智能建议'}).click()
+    await page.frameLocator('iframe').getByText('智能建议已生成').waitFor()
+    expect(invocations.at(-1)).toMatchObject({owner:'browser-fixture',projectId:idBeforeTest,releaseId:expect.any(String)})
     await page.getByRole('button',{name:'首页',exact:true}).click()
     expect(await page.locator('button[data-home-app]').last().getAttribute('data-home-app')).toBe('app-factory')
     expect(await app.getAttribute('aria-label')).toBe('测试专注钟')
@@ -315,6 +328,6 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     expect(store.request('load','browser-fixture',id)).toBeUndefined()
     expect(store.request('readData','browser-fixture',id,{scope:'published'})).toEqual({})
     await page.getByRole('button',{name:'首页',exact:true}).click()
-    expect(await app.count()).toBe(0)
+    await expect.poll(()=>app.count()).toBe(0)
   } finally { await browser.close(); store.close(); await rm(dir,{recursive:true,force:true}) }
 }, 30000)
