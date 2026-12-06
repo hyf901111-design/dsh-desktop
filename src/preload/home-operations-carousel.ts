@@ -1,5 +1,5 @@
 const CASE_DURATION_MS = 6000
-export const HOME_OPERATIONS_CASE_COUNT = 8
+export const HOME_OPERATIONS_CASE_COUNT = 9
 const PROGRESS_PROPERTY = '--odyssey-operations-case-progress'
 
 export interface HomeOperationsCarousel {

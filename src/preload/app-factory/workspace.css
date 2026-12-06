@@ -129,3 +129,26 @@ body[data-workspace-surface="app-factory"]:has([data-dsh-panel-host][data-odysse
 .af-opening-hero i:last-child {grid-column:2;grid-row:1/-1;border-radius:12px}
 .af-opening-tiles {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
 .af-opening-tiles i {border-radius:9px}
+
+.od-app-factory .af-compare-demo {
+  flex: none; display: grid; gap: 6px; padding: 10px 14px 12px;
+  border-top: 1px solid var(--af-line); background: var(--af-header);
+}
+.af-compare-demo > header {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px;
+}
+.af-compare-demo strong { font-size: 13px; font-weight: 630; }
+.af-compare-demo p, .af-compare-demo blockquote {
+  margin: 0; font-size: 12px; line-height: 1.55; color: var(--af-muted);
+}
+.af-compare-demo blockquote {
+  border-radius: 6px; padding: 6px 9px; background: var(--af-control); color: var(--af-text);
+}
+.af-compare-demo-controls { display: flex; gap: 4px; }
+.af-compare-demo-controls button {
+  height: 26px; border: 0; padding: 0 8px; border-radius: 5px;
+  background: var(--af-control); color: var(--af-text); font: inherit; font-size: 12px; cursor: pointer;
+}
+.af-compare-demo-controls button:hover { background: var(--af-hover); }
+.af-compare-demo-controls button:focus-visible { outline: 2px solid var(--af-focus); outline-offset: 1px; }
+.af-compare-demo-controls button:disabled { opacity: .5; cursor: default; }

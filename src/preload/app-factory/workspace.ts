@@ -3,7 +3,8 @@ import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import type { FactoryConversationLocation, FactoryConversationScope } from '../../shared/app-factory-projects'
 import { workspaceBackButton } from '../workspace-topbar'
 import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots } from '../workspace-welcome'
-import { bindAppFactoryAgent, requestFactoryIcon, type AppFactoryContext, type AppFactoryPrototypeTurn } from './agent'
+import { bindAppFactoryAgent, requestFactoryIcon, type AppFactoryArtifact, type AppFactoryContext, type AppFactoryPrototypeTurn } from './agent'
+import { documentCompareDemoDescription, documentCompareDemoName, documentComparePrototype, mountDocumentCompareDemo } from './document-compare-demo'
 import { recordSidebarSessionUse } from '../../../scripts/lib/sidebar-session-recency.mjs'
 import { emptyFactoryBoard, describeFactoryBoard, mountFactoryBoard } from './board'
 import { requestsFactoryAppFromPrototype } from './prototype-intent'
@@ -67,6 +68,12 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   const generation = mountFactoryGeneration(root,header,content)
   host.register('app-factory', root)
   let project: ProjectDraft | undefined
+  let documentCompareDemo: { draft: ProjectDraft; dispose(): void } | undefined
+  function stopDocumentCompareDemo() {
+    const previous = documentCompareDemo
+    documentCompareDemo = undefined
+    previous?.dispose()
+  }
   let chatScope: {projectId:string|null;scope:FactoryConversationScope}|undefined
   let profile = getFactoryProfile()
   let view: EditorView = 'home'
@@ -304,7 +311,9 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         html = p.html
       }
       if (mark !== epoch || !current(p)) return
-      preview=mountAppFactoryPreview(frameHost,html,{initial,apply:change=>{
+      const previewHtml = scope === 'draft' && p === documentCompareDemo?.draft
+        ? html.replace('<head>', '<head><meta name="odyssey-document-compare-replay">') : html
+      preview=mountAppFactoryPreview(frameHost,previewHtml,{initial,apply:change=>{
         const write=storageQueue.then(()=>projects.updateData(p.owner,p.id,scope,change))
         storageQueue=write.catch(e=>{if(current(p))report(e)})
       }}, {owner:p.owner,projectId:p.id,scope,open:openFactoryBundle}, assetReader(p,scope), readFactoryPreviewLibrary, true,
@@ -393,6 +402,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     })
   }
   function change(next: EditorView, p?: ProjectDraft, keepCurrent = false, createSession = false, restoreSession?:string) {
+    if (documentCompareDemo && p !== documentCompareDemo.draft) stopDocumentCompareDemo()
     if(project!==p || view!==next)rememberConversationView()
     if(p && next!=='run')p=residentDraft(p.id)?.draft??p
     epoch++; clearWorkspace(); project=p; view=next
@@ -801,6 +811,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   }
 
   async function open(appId?: string, create = false) {
+    stopDocumentCompareDemo()
     if (!appId && create && view === 'home' && project && current(project)) {
       setChatScope(false,true)
       doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
@@ -898,6 +909,77 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       }
     }
   }
+  async function saveArtifact(p: ProjectDraft, artifact: AppFactoryArtifact) {
+    if(current(p))clearBoard?.finishDrawing()
+    const updated={...p, html:artifact.html, name:artifact.title?.trim() || p.name}
+    if(artifact.iconSvg)updated.icon=normalizeFactoryIcon('data:image/svg+xml,'+encodeURIComponent(artifact.iconSvg))||p.icon
+    const previous={html:p.html,name:p.name,icon:p.icon}
+    Object.assign(p,{html:updated.html,name:updated.name,icon:updated.icon})
+    try { await persist(p,'对话修改 · '+p.name) }
+    catch(e){Object.assign(p,previous);throw e}
+    if(!current(p))return
+    if(previous.html!==p.html)change('preview',p)
+    else {
+      updateDraftTitle(listingFor(p.id)?.name??p.name)
+      header.querySelector<HTMLButtonElement>('.af-tabs [aria-controls$="-preview-panel"]')?.click()
+    }
+  }
+
+  async function playDocumentCompareDemo(signal: AbortSignal) {
+    signal.throwIfAborted()
+    await open()
+    signal.throwIfAborted()
+    const draft = blank(documentCompareDemoName)
+    draft.description = documentCompareDemoDescription
+    startNewApp(draft)
+    const ensure = () => {
+      if (!current(draft) || documentCompareDemo?.draft !== draft)
+        throw new DOMException('应用项目已切换。', 'AbortError')
+    }
+    const dispose = mountDocumentCompareDemo(root, {
+      current: () => current(draft) && documentCompareDemo?.draft === draft,
+      async createPrototype() {
+        ensure()
+        draft.board = documentComparePrototype(content.clientWidth)
+        await persist(draft, '演示 · 生成文档比对原型')
+        ensure()
+        change('board', draft)
+      },
+      async editPrototype(changes) {
+        ensure()
+        const board = clearBoard
+        if (!board || view !== 'board') throw Error('请回到原型画板后重试。')
+        await board.editPrototype(changes, board.prototypeRevision())
+      },
+      async createApplication() {
+        ensure()
+        const html = await readDocumentCompareTemplate()
+        ensure()
+        await saveArtifact(draft, { html, title: documentCompareDemoName })
+        await pendingPreview
+      },
+      async reviewApplication() {
+        ensure()
+        const app = preview
+        const action = (await app?.observe())?.controls.find(control => control.label.includes('操作日志应保存'))
+        ensure()
+        if (!app || !action || app !== preview) return false
+        await app.control({ kind: 'click', ref: action.ref })
+        return true
+      },
+      async openPublish() {
+        ensure()
+        const button = header.querySelector<HTMLButtonElement>('.af-publish-action')
+        if (!button || view !== 'preview') throw Error('请回到应用预览后重试。')
+        await publication(draft, button)
+      },
+      isPublished: () => !!readFactoryReleaseListing(draft.id, draft.owner)?.releaseId,
+      openPublished: () => open(draft.id),
+      stop: () => { closeDialog(); stopDocumentCompareDemo() },
+    })
+    documentCompareDemo = { draft, dispose }
+  }
+
   const agent=bindAppFactoryAgent(doc,{
     getContext:(draftOnly,backgroundProject)=>{
       const p=backgroundProject?residentDraft(backgroundProject)?.draft:active()?project:undefined
@@ -932,19 +1014,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     onArtifact:async(id,artifact)=>{
       const p=workDraft(id)
       if(!p)throw Error('项目已切换。')
-      if(current(p))clearBoard?.finishDrawing()
-      const updated={...p, html:artifact.html, name:artifact.title?.trim() || p.name}
-      if(artifact.iconSvg)updated.icon=normalizeFactoryIcon('data:image/svg+xml,'+encodeURIComponent(artifact.iconSvg))||p.icon
-      const previous={html:p.html,name:p.name,icon:p.icon}
-      Object.assign(p,{html:updated.html,name:updated.name,icon:updated.icon})
-      try { await persist(p,'对话修改 · '+p.name) }
-      catch(e){Object.assign(p,previous);throw e}
-      if(!current(p))return
-      if(previous.html!==p.html)change('preview',p)
-      else {
-        updateDraftTitle(listingFor(p.id)?.name??p.name)
-        header.querySelector<HTMLButtonElement>('.af-tabs [aria-controls$="-preview-panel"]')?.click()
-      }
+      return saveArtifact(p, artifact)
     },
     openVerification:async(id,html)=>{
       const p=workDraft(id)
@@ -983,6 +1053,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       }
       return
     }
+    stopDocumentCompareDemo()
     rememberConversationView()
     epoch++;clearWorkspace();project=undefined;view='home'
     syncGeneration()
@@ -997,7 +1068,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   doc.addEventListener('sherlock:app-factory-session-change',generationSessionChanged)
   for(const name of selectionEvents)doc.addEventListener(name,invalidateHistory)
   return {
-    conversations, bindConversation, restoreConversation,
+    conversations, bindConversation, restoreConversation, playDocumentCompareDemo,
     conversationLocation:(id:string)=>{
       const owner=getFactoryProfile()
       return owner?projects.conversationLocation(owner,id):Promise.resolve(undefined)
@@ -1034,6 +1105,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     },
     cancel:agent.cancel,
     dispose(){
+      stopDocumentCompareDemo()
       epoch++; clearWorkspace();agent.dispose();win.removeEventListener('odyssey:open-app-factory',activate)
       win.removeEventListener(factoryCatalogChanged,identity);doc.removeEventListener('sherlock:workspace-surface-change',deactivate)
       doc.removeEventListener('sherlock:app-factory-session-change',generationSessionChanged)

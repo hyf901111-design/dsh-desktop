@@ -1,9 +1,11 @@
 import type {HomeOperationActionContext, HomeOperationExample} from './home-operations'
 
+type SessionExample = Exclude<HomeOperationExample, 'document-compare'>
+
 /** Let the guide show its owned close/navigation path before creating the demo. */
 export async function playHomeGuideFromExplore(
-  controller: {start(kind: HomeOperationExample, options: {replay: true; entry: HomeOperationActionContext}): Promise<void>},
-  kind: HomeOperationExample,
+  controller: {start(kind: SessionExample, options: {replay: true; entry: HomeOperationActionContext}): Promise<void>},
+  kind: SessionExample,
   context: HomeOperationActionContext
 ) {
   const current = () => {

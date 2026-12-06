@@ -388,22 +388,22 @@ it('updates all four illustrations when appearance changes without replacing the
   } finally { await page.close() }
 })
 
-it('pages through eight use cases and keeps quick-card clicks local to the homepage preview', async () => {
+it('pages through nine use cases and keeps quick-card clicks local to the homepage preview', async () => {
   const page = await fixture()
   try {
     await toggle(page).click()
     await waitState(page, 'operations')
     const dots = page.locator('.odyssey-operations-pagination button')
-    expect(await dots.count()).toBe(8)
+    expect(await dots.count()).toBe(9)
     const titles = []
-    for (let index = 0; index < 8; index++) {
+    for (let index = 0; index < 9; index++) {
       await dots.nth(index).click()
       expect(await page.locator('.odyssey-operations-usecase').getAttribute('data-case')).toBe(String(index))
       expect(await page.locator('.odyssey-operations-pagination [aria-pressed="true"]').count()).toBe(1)
       expect(await dots.nth(index).getAttribute('aria-pressed')).toBe('true')
       titles.push(await page.locator('.odyssey-operations-usecase .odyssey-operations-title').textContent())
     }
-    expect(titles).toEqual(['研究看板', '自由搭建', '表格分析', '笔记随航', '演示文稿', '演示编辑', '研究报告', '图像编辑'])
+    expect(titles).toEqual(['研究看板', '自由搭建', '表格分析', '笔记随航', '演示文稿', '演示编辑', '研究报告', '图像编辑', '创建应用'])
     const originalUrl = page.url()
     const cards = page.locator('.odyssey-operations-quick-card')
     expect(await cards.count()).toBe(4)
@@ -416,7 +416,7 @@ it('pages through eight use cases and keeps quick-card clicks local to the homep
   } finally { await page.close() }
 }, 15000)
 
-it('fills the active case track and automatically loops the eight examples on the browser clock', async () => {
+it('fills the active case track and automatically loops the nine examples on the browser clock', async () => {
   const page = await fixture({ reduced: false, clock: true })
   try {
     await toggle(page).click()
@@ -429,7 +429,7 @@ it('fills the active case track and automatically loops the eight examples on th
     const track = await page.locator('.odyssey-operations-pagination [aria-pressed="true"] i').evaluate(track => parseFloat(getComputedStyle(track, '::before').width) / track.clientWidth)
     expect(track).toBeGreaterThan(.4)
     expect(track).toBeLessThan(.6)
-    for (const nextCase of ['1', '2', '3', '4', '5', '6', '7', '0']) {
+    for (const nextCase of ['1', '2', '3', '4', '5', '6', '7', '8', '0']) {
       const elapsed = await page.locator('.odyssey-operations-usecase').evaluate(card => parseFloat(getComputedStyle(card).getPropertyValue('--odyssey-operations-case-progress')))
       await page.clock.runFor((1 - elapsed) * 6000 + 500)
       expect(await page.locator('.odyssey-operations-usecase').getAttribute('data-case')).toBe(nextCase)

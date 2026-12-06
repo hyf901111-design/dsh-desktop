@@ -748,4 +748,5 @@ function toggleTheme(light: boolean) {
 themeButton.onclick = () => toggleTheme(root.dataset.compareTheme !== 'light')
 toggleTheme(false)
 updateComparison()
-if (location.hash === '#pdf') void loadPdfExample()
+if (location.hash === '#pdf' || document.querySelector('meta[name="odyssey-document-compare-replay"]'))
+  void loadPdfExample()
