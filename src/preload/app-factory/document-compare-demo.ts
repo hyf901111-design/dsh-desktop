@@ -1,4 +1,4 @@
-import { compareDemoTurns } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
+import { compareDemoName, compareDemoTurns, compareDraftTitle } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 import { KNOWLEDGE_FILE_DRAG_TYPE } from '../../shared/knowledge-drag'
 import { createHomeGuidePointer, homeGuideTargetPoint } from '../home-guide-pointer'
 import { observeHomeGuideUserActions } from '../home-guide-user-actions'
@@ -38,12 +38,12 @@ export function documentComparePrototype(width: number): FactoryBoardData {
   const text = (id: string, value: string, x: number, y: number, width: number): FactoryBoardItem =>
     ({ id, kind: 'text', text: value, x, y, width, height: 40 })
   const items: FactoryBoardItem[] = [
-    text('title', '文档比对', 20, 13, 145),
+    text('title', compareDemoName, 20, 13, 180),
     frame('old', '旧稿', 20, 77, 165, 236),
     frame('new', '新稿', 199, 77, 165, 236),
     frame('changes', '差异列表', 378, 77, 155, 236),
     { id: 'old-import', kind: 'button', text: '导入旧稿', x: 42, y: 132, width: 122, height: 36 },
-    { id: 'new-import', kind: 'button', text: '导入新稿', x: 220, y: 132, width: 122, height: 36 },
+    { id: 'new-import', kind: 'button', text: '导入新稿', x: 220, y: 176, width: 122, height: 36 },
     text('old-content', '档案保留 30 天', 39, 196, 125),
     text('new-content', '档案保留 90 天', 218, 196, 125),
     text('change-content', '修改 · 保留期限', 394, 135, 122),
@@ -69,6 +69,10 @@ export async function playDocumentCompareDemo(doc: Document, options: {
   bind(stop: () => void): DemoDraft
 }) {
   const win = doc.defaultView!
+  const captureModel = Reflect.get(win, Symbol.for('sherlock:document-compare-capture-model')) as
+    (() => (sessionId: string) => () => void) | undefined
+  const showModel = captureModel?.()
+  let clearModel: (() => void) | undefined
   const controller = new win.AbortController()
   const signal = AbortSignal.any([options.entry.signal, controller.signal])
   const runId = win.crypto.randomUUID()
@@ -155,20 +159,49 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     await rpc('advance', { stage: turn.id })
     await rpc('flush')
   }
-  async function adjustPrototype() {
-    const choice = await until(() => visible<HTMLElement>('[data-item][data-kind="button"]', factory()),
-      '原型里的导入按钮尚未就绪。')
-    if (choice.textContent?.trim() !== '导入旧稿') throw Error('原型已变化，已停止演示。')
+  const boardItem = (kind: 'text' | 'button', label: string) => [...factory().querySelectorAll<HTMLElement>(
+    '.af-board-stage [data-kind="' + kind + '"][data-item]',
+  )].find(node => node.textContent?.trim() === label && node.getClientRects().length)
+  async function renamePrototypeItem(kind: 'text' | 'button', before: string, after: string) {
+    const choice = await until(() => boardItem(kind, before), '原型里的「' + before + '」尚未就绪。')
     await click(choice, () => {
       const point = homeGuideTargetPoint(doc, choice, true)
       choice.dispatchEvent(new win.MouseEvent('dblclick', { bubbles: true, clientX: point.x, clientY: point.y }))
     })
     const input = await until(() => visible<HTMLTextAreaElement>('.af-board-editor', factory()), '原型文字编辑器尚未就绪。')
-    await wait(350)
-    await type(input, '选择旧稿')
-    await wait(360)
-    input.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' }))
-    await until(() => choice.textContent?.trim() === '选择旧稿' ? true : undefined, '原型按钮未保存。')
+    await type(input, after)
+    await wait(180)
+    input.dispatchEvent(new win.KeyboardEvent('keydown', {
+      bubbles: true, cancelable: true, key: 'Enter', metaKey: kind === 'text',
+    }))
+    return until(() => boardItem(kind, after), '原型里的「' + after + '」未保存。')
+  }
+  async function adjustPrototype() {
+    await renamePrototypeItem('text', compareDemoName, compareDraftTitle)
+    const old = await renamePrototypeItem('button', '导入旧稿', '选择旧稿')
+    const newer = await renamePrototypeItem('button', '导入新稿', '选择新稿')
+    const stage = newer.closest<HTMLElement>('.af-board-stage')!
+    const fire = (target: HTMLElement, type: string, x: number, y: number, buttons: number) => {
+      target.dispatchEvent(new win.PointerEvent(type, {
+        bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true,
+        clientX: x, clientY: y, button: type === 'pointermove' ? -1 : 0, buttons,
+      }))
+    }
+    const source = () => homeGuideTargetPoint(doc, newer, true)
+    const target = () => ({ x: source().x, y: homeGuideTargetPoint(doc, old, true).y })
+    try {
+      await pointer.perform({ target: stage, fromTarget: newer, action: 'drag', hover: 'none',
+        canvasPoints: { from: source, to: target },
+        onFrame({ x, y, phase }) {
+          if (phase === 'pressed') fire(newer, 'pointerdown', x, y, 1)
+          if (phase === 'dragging') fire(stage, 'pointermove', x, y, 1)
+          if (phase === 'released') fire(stage, 'pointerup', x, y, 0)
+        },
+      })
+    } finally {
+      if (stage.dataset.gesture === 'move') fire(stage, 'pointercancel', 0, 0, 0)
+    }
+    await until(() => Math.abs(source().y - target().y) < 2 ? true : undefined, '原型里的导入按钮未对齐。')
   }
   async function inspectPreview(checkLabel: string) {
     return until(async () => {
@@ -229,15 +262,14 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     sessionId = await until(() => doc.body.dataset.workspaceSurface === 'app-factory'
       ? doc.body.dataset.appFactoryChatSession : undefined, '新应用的对话尚未就绪。', 15_000)
     draft = options.bind(stop)
+    clearModel = showModel?.(sessionId)
     await rpc('prepare', { fresh: true, locale: 'zh' })
     prepared = true
     await submit(compareDemoTurns[0]!)
-    await wait(1900)
     await adjustPrototype()
-    await wait(700)
     await submit(compareDemoTurns[1]!)
-    await inspectPreview('导出差异')
-    await wait(2800)
+    await inspectPreview(compareDraftTitle)
+    await wait(1650)
     await submit(compareDemoTurns[2]!)
     await inspectPreview('导出差异 CSV')
     const files = await draft.sampleFiles()
@@ -245,10 +277,10 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     const panel = await openKnowledge()
     await dropPdf(panel, files[0]!.fileId, 'left')
     await inspectPreview(files[0]!.name)
-    await wait(650)
+    await wait(320)
     await dropPdf(panel, files[1]!.fileId, 'right')
     await inspectPreview(files[1]!.name)
-    await wait(4500)
+    await wait(2300)
 
     await click(await until(() => visible<HTMLButtonElement>('.af-publish-action', factory()), '发布按钮尚未就绪。'))
     const publish = await until(() => visible<HTMLDialogElement>('dialog.af-publish[open]', factory()), '发布对话框尚未就绪。')
@@ -263,14 +295,15 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     await click(generate)
     await until(() => generate.textContent === '用 AI 重新绘制' && !generate.disabled ? true : undefined,
       '请确认图标生成结果后继续发布。', 24_000)
-    await wait(1350)
+    await wait(550)
     await click(publish.querySelector<HTMLButtonElement>('[type=submit]')!)
     await until(() => draft!.published() ? true : undefined, '暂时未确认发布成功。')
-    await wait(1800)
+    await wait(950)
   } finally {
     unregisterInteraction()
     pointer.dispose()
     if (prepared) await rpc('dispose').catch(() => {})
+    clearModel?.()
     draft?.close()
   }
 }

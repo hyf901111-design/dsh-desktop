@@ -1,11 +1,11 @@
 import { assertPrivateResearchSession } from './board-runtime.js'
-import { compareDemoName, compareDemoTurns } from './document-compare-guide-copy.js'
+import { compareDemoName, compareDemoReplayModel, compareDemoTurns } from './document-compare-guide-copy.js'
 import { createWorkspaceGuideChat, registerWorkspaceGuideChat } from './home-workspace-guide-chat.js'
 
 const factoryTurnMarker = /\n<odyssey-app-turn id="[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"\/>$/iu
 
 const spec = {
-  kind: 'document-compare', label: compareDemoName, provider: 'odyssey-document-compare-replay',
+  kind: 'document-compare', label: compareDemoName, provider: compareDemoReplayModel.provider,
   path: '/sherlock/home-guide/document-compare', stages: compareDemoTurns.map(turn => turn.id),
   replayTools: [],
   summary: '在应用工厂创建文档比对原型，生成并修改应用后发布。',
@@ -23,6 +23,7 @@ const spec = {
   },
   matches(_turn, text, _locale, index) { return text === compareDemoTurns[index]?.prompt },
   initialReplyDelay(index) { return compareDemoTurns[index]?.initialReplyDelay },
+  thinking(_locale, index) { return compareDemoTurns[index].thinking },
   intro(_locale, index) { return compareDemoTurns[index].intro },
   update(_input, _locale, index) { return compareDemoTurns[index].reply },
   textChunkSize: 3, textChunkMs: 48,

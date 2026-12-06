@@ -941,7 +941,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     }
     if (gesture) {
       pointer = event.pointerId
-      stage.setPointerCapture(event.pointerId)
+      if (event.isTrusted) stage.setPointerCapture(event.pointerId)
       stage.dataset.gesture = gesture.kind
     }
     event.preventDefault()

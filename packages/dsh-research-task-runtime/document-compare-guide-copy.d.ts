@@ -1,7 +1,11 @@
 export const compareDemoName: string
 export const compareDemoDescription: string
+export const compareDraftTitle: string
+export const compareDemoReplayModel: { provider: string; id: string; names: { zh: string; en: string } }
 export const compareDemoTurns: readonly {
   id: 'prototype' | 'build' | 'revision'
+  initialReplyDelay: number
+  thinking: string
   prompt: string
   intro: string
   reply: string
