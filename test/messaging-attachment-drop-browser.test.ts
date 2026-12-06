@@ -71,6 +71,10 @@ const VIRTUAL_CLIENT = `
   import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
   import { mountKnowledgePointerDrag } from './src/preload/knowledge/pointer-drag'
   import { KNOWLEDGE_FILE_DRAG_TYPE } from './src/shared/knowledge-drag'
+  import styles from './src/preload/knowledge/panel.css'
+  const style = document.createElement('style')
+  style.textContent = styles
+  document.head.append(style)
 
   const row = document.querySelector('[data-knowledge-file-id]')
   row.addEventListener('dragstart', event => event.dataTransfer.setData(KNOWLEDGE_FILE_DRAG_TYPE,
