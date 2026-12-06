@@ -114,39 +114,43 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "优化文档比对演示的回复、工作区光效与人工审阅调整",
+        "featureName": "优化文档比对演示卡片文案与发布、导出图标",
         "branch": "codex/feat/document-compare-app-20261206",
-        "baseCommit": "8ea1f81e422c3287e2f09c3e379dd296f760a233",
-        "tipCommit": "85583f251a5e7740917f986d32ef7314cf5f12ea",
+        "baseCommit": "85583f251a5e7740917f986d32ef7314cf5f12ea",
+        "tipCommit": "8e0b02e5714a851e3f9deddd26b6d3e90faf32f9",
         "commits": [
           {
-            "commit": "85583f251a5e7740917f986d32ef7314cf5f12ea",
+            "commit": "8e0b02e5714a851e3f9deddd26b6d3e90faf32f9",
             "parents": [
-              "8ea1f81e422c3287e2f09c3e379dd296f760a233"
+              "85583f251a5e7740917f986d32ef7314cf5f12ea"
             ],
-            "subject": "完善文档比对演示的回复、光效和审阅功能迭代"
+            "subject": "更新文档比对演示文案、发布图标和导出标识"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/document-compare-guide-copy.d.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/document-compare-guide-copy.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/document-compare-guide.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/home-workspace-guide-chat.js"
+            "path": "scripts/build-document-compare.mjs"
           },
           {
             "status": "M",
             "path": "src/preload/app-factory/document-compare-demo.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/document-compare/compare-brand.svg"
+          },
+          {
+            "status": "D",
+            "path": "src/preload/app-factory/document-compare/demo-generated-icon.svg"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/document-compare/index.html"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/document-compare/preview-icons.ts"
           },
           {
             "status": "M",
@@ -154,15 +158,19 @@
           },
           {
             "status": "M",
+            "path": "src/preload/home-operations.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-operations.ts"
+          },
+          {
+            "status": "M",
             "path": "test/app-factory-document-compare-demo-browser.test.ts"
           },
           {
             "status": "M",
-            "path": "test/app-factory-prototype-intent.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/home-spreadsheet-runtime.test.js"
+            "path": "test/document-compare-import-browser.test.ts"
           }
         ],
         "checks": [
@@ -174,24 +182,9 @@
             ],
             "outcome": "passed",
             "summary": "类型检查",
-            "verifiedCommit": "85583f251a5e7740917f986d32ef7314cf5f12ea",
-            "completedAt": "2026-12-06T11:00:42.421Z",
+            "verifiedCommit": "8e0b02e5714a851e3f9deddd26b6d3e90faf32f9",
+            "completedAt": "2026-12-06T11:07:29.976Z",
             "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/home-spreadsheet-runtime.test.js",
-              "test/workspace-agent-activity.test.js",
-              "test/app-factory-generation-stream.test.js",
-              "test/app-factory-prototype-intent.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "对话流、原型路由和工作区活动聚焦检查",
-            "verifiedCommit": "85583f251a5e7740917f986d32ef7314cf5f12ea",
-            "completedAt": "2026-12-06T11:00:42.421Z",
-            "timeoutMs": 90000
           },
           {
             "argv": [
@@ -200,23 +193,35 @@
               "test/app-factory-document-compare-demo-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "第九个演示的完整原生控件回放",
-            "verifiedCommit": "85583f251a5e7740917f986d32ef7314cf5f12ea",
-            "completedAt": "2026-12-06T11:00:42.421Z",
-            "timeoutMs": 165000
+            "summary": "文档比对用例完整回放",
+            "verifiedCommit": "8e0b02e5714a851e3f9deddd26b6d3e90faf32f9",
+            "completedAt": "2026-12-06T11:07:29.976Z",
+            "timeoutMs": 160000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/document-compare-import-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "导出图标和 CSV 实际下载",
+            "verifiedCommit": "8e0b02e5714a851e3f9deddd26b6d3e90faf32f9",
+            "completedAt": "2026-12-06T11:07:29.976Z",
+            "timeoutMs": 60000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "用完整浏览器回放验证原型审阅控件、三段工作区蓝色光效、代码流、修改蒙版、PDF 拖入和 AI 图标发布。"
+          "summary": "完整回放验证卡片标题与说明、草稿文件夹图标、AI 生成的双文档图标和应用发布。另行验证 CSV 图标及实际下载。"
         },
         "acceptanceCriteria": [
-          "三轮提问约两秒开始输出正文，实际工作阶段触发进度段落",
-          "画板上将全文搜索改成差异搜索，并用原生组件工具添加差异类型筛选",
-          "原型、源码生成和读写修改期间显示工作区蓝色效果，结束后渐隐"
+          "第九张卡片显示“从0开始构建一个文档对比应用”和简短用例说明",
+          "原型和草稿使用文件夹，发布时生成截图中的双文档图标",
+          "CSV 按钮使用向外的导出图标，原有下载流程可用"
         ],
         "risks": [],
-        "generatedAt": "2026-12-06T11:00:42.421Z"
+        "generatedAt": "2026-12-06T11:07:29.976Z"
       }
     },
     {
