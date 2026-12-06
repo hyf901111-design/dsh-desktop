@@ -704,7 +704,13 @@ function initializeUi(): void {
     onBeforeOpen: () => homeGuides.pause(),
     onToggleAppearance: () => toggleHomeAppearance(document),
     onAction: (card, context) => homeActions.run(card, context),
-    onExample: (kind, context) => playHomeGuideFromExplore(homeGuides, kind, context)
+    async onExample(kind, context) {
+      if (kind !== 'document-compare') return playHomeGuideFromExplore(homeGuides, kind, context)
+      context.signal.throwIfAborted()
+      if (!appFactory) throw Error('应用工厂尚未就绪。')
+      await context.revealComposer()
+      await appFactory.playDocumentCompareDemo(context.signal)
+    }
   }) : () => {}
   integrationView.mount()
   let navigationShortcuts: ReturnType<typeof mountNavigationShortcuts> | undefined
