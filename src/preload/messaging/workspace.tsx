@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
-import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, messagingConversationId, messagingDirectContacts, messagingGroupContacts, recalledMessagingMessage,
+import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, messagingContactOrganizations, messagingConversationId, messagingDirectContacts, messagingGroupContacts, messagingOrganizations, recalledMessagingMessage,
   type MessagingAction, type MessagingAttachment, type MessagingConversation, type MessagingDraft,
-  type MessagingGroupChange, type MessagingMessage, type MessagingNotificationTarget, type MessagingRequest, type MessagingResult, type MessagingSnapshot, type MessagingThread } from '../../shared/messaging'
+  type MessagingGroupChange, type MessagingMessage, type MessagingNotificationTarget, type MessagingPerson, type MessagingRequest, type MessagingResult, type MessagingSnapshot, type MessagingThread } from '../../shared/messaging'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import { handleSegmentedTabKey, mountSegmentedTabStyles } from '../segmented-tabs'
 import { reserveWorkspaceRightControl } from '../workspace-topbar'
+import { mountSidebarSessionSwitcher } from '../sidebar-session-switcher'
 import { Avatar, IconButton, Modal, PersonRow, summary, timeLabel } from './components'
 import { Composer } from './composer'
 import { AddContactDialog, SidebarAddMenu } from './contacts'
@@ -34,6 +35,12 @@ const emptyThread = (conversationId: string | null): MessagingThread => ({ conve
 const initialSnapshot: MessagingSnapshot = { status: 'connecting', conversations: [], directory: null, addedContactIds: [], unread: 0, refreshedAt: null, accountId: null }
 
 const messagePageSize = 100
+type QuickSessions = {
+  snapshot: MessagingSnapshot
+  current: string | null
+  select(id: string): Promise<void>
+}
+
 export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHost, bridge: MessagingBridge) {
   const win = doc.defaultView!
   const style = doc.createElement('style')
@@ -46,30 +53,63 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
   const sidebar = doc.createElement('div')
   sidebar.className = 'im-sidebar-root'
   sidebar.dataset.messagingSidebar = ''
+  const listeners = new Set<() => void>()
+  let recent: QuickSessions | undefined
+  let rail: HTMLElement | null = null
+  let disposeQuickSwitcher: (() => void) | undefined
+  const updateQuickSessions = (next: QuickSessions) => {
+    recent = next
+    listeners.forEach(listener => listener())
+  }
   const attachSidebar = () => {
     const scroll = doc.querySelector<HTMLElement>('[data-dsh-sidebar-root] [data-srb-navigation-scroll]')
     if (scroll && sidebar.parentElement !== scroll) scroll.prepend(sidebar)
+    const next = scroll?.closest<HTMLElement>('[data-dsh-sidebar-root]') ?? null
+    if (next !== rail) {
+      disposeQuickSwitcher?.()
+      rail = next
+      disposeQuickSwitcher = rail ? mountSidebarSessionSwitcher(rail, {
+        recentRows: () => (recent?.snapshot.conversations ?? []).map(item => ({
+          key: item.id, sessionId: item.id, title: item.title, unread: item.unread
+        })),
+        current: () => recent?.current,
+        empty: english => {
+          const status = recent?.snapshot.status ?? 'connecting'
+          if (status === 'connecting') return english ? 'Loading…' : '正在加载…'
+          if (status === 'signed-out') return english ? 'Sign in to use messaging' : '登录后使用易沟通'
+          return english ? 'No conversations yet' : '暂无会话'
+        },
+        subscribe(refresh) {
+          listeners.add(refresh)
+          return () => { listeners.delete(refresh) }
+        },
+        async open(item) {
+          if (!recent?.snapshot.conversations.some(conversation => conversation.id === item.sessionId)) return
+          show(false)
+          if (host.current()?.surface === 'messaging') await recent.select(item.sessionId)
+        }
+      }, 'messaging') : undefined
+    }
   }
   attachSidebar()
   const observer = new win.MutationObserver(() => { if (!sidebar.isConnected) attachSidebar() })
   observer.observe(doc.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-srb-navigation-scroll'] })
   host.register('messaging', scope)
   const root = createRoot(scope)
-  root.render(<Workspace bridge={bridge} sidebar={sidebar} doc={doc} />)
-  function open() {
+  root.render(<Workspace bridge={bridge} sidebar={sidebar} doc={doc} updateQuickSessions={updateQuickSessions} />)
+  function show(expandSidebar: boolean) {
     const entering = host.current()?.surface !== 'messaging'
     host.open('messaging')
     attachSidebar()
-    const rail = sidebar.closest<HTMLElement>('[data-dsh-sidebar-root]')
-    if (rail?.dataset.dshSidebarWide === 'false') rail.querySelector<HTMLButtonElement>('.hHd-Xa_toggle')?.click()
+    if (expandSidebar && rail?.dataset.dshSidebarWide === 'false') rail.querySelector<HTMLButtonElement>('.hHd-Xa_toggle')?.click()
     if (entering && host.current()?.surface === 'messaging') {
       doc.dispatchEvent(new win.CustomEvent('sherlock:messaging-show-chat', { detail: { ensureTab: true } }))
     }
   }
   return {
-    open,
+    open() { show(true) },
     openConversation(_event: unknown, target: MessagingNotificationTarget) {
-      open()
+      show(true)
       doc.dispatchEvent(new win.CustomEvent('sherlock:messaging-open-conversation', { detail: target }))
     },
     changed() { doc.dispatchEvent(new win.Event('sherlock:messaging-changed')) },
@@ -78,11 +118,13 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
         doc.dispatchEvent(new win.CustomEvent('sherlock:messaging-ai-draft-ready', { detail: value.conversationId }))
       }
     },
-    dispose() { observer.disconnect(); root.unmount(); scope.remove(); sidebar.remove(); style.remove() }
+    dispose() { observer.disconnect(); disposeQuickSwitcher?.(); root.unmount(); scope.remove(); sidebar.remove(); style.remove() }
   }
 }
 
-function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar: HTMLElement; doc: Document }) {
+function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
+  bridge: MessagingBridge; sidebar: HTMLElement; doc: Document; updateQuickSessions(next: QuickSessions): void
+}) {
   const win = doc.defaultView!
   const [active, setActive] = useState(doc.body.dataset.workspaceSurface === 'messaging')
   const [snapshot, setSnapshot] = useState(initialSnapshot)
@@ -125,6 +167,13 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   const operation = useRef(false)
 
   useLayoutEffect(() => {
+    updateQuickSessions({ snapshot, current: active ? selection : null, select: id => {
+      selectView('recent')
+      return select(id)
+    } })
+  }, [active, snapshot, selection, updateQuickSessions])
+
+  useLayoutEffect(() => {
     if (searchOpen) contactInput.current?.focus({ preventScroll: true })
   }, [searchOpen])
 
@@ -144,9 +193,10 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
 
   function publishThread(id: string | null) {
     if (doc.body.dataset.eworkMessagingConversation === (id ?? undefined)) return
-    if (id) doc.body.dataset.eworkMessagingConversation = id
+    if (id !== null) doc.body.dataset.eworkMessagingConversation = id
     else delete doc.body.dataset.eworkMessagingConversation
     doc.dispatchEvent(new win.Event('sherlock:messaging-context-change'))
+    void bridge.request({ action: 'set-visible-thread', conversationId: id }).catch(() => {})
   }
 
   function preview(attachment: MessagingAttachment) {
@@ -336,6 +386,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
     doc.addEventListener('focusout', flushDraftOnFocusChange)
     win.addEventListener('sherlock:account-state', onAccount)
     win.addEventListener('focus', changed)
+    void bridge.request({ action: 'set-visible-thread', conversationId: null }).catch(() => {})
     win.dispatchEvent(new win.Event('sherlock:account-state-request'))
     void refresh(activeRef.current)
     return () => {
@@ -592,6 +643,14 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   const addedIds = new Set([...snapshot.addedContactIds, ...externalContacts.filter(person => person.added).map(person => person.id)])
   const addedContacts = directContacts.filter(person => addedIds.has(person.id) && matchesSearch(person))
   const organizationContacts = contacts.filter(person => !addedIds.has(person.id) && matchesSearch(person))
+  const organizations = messagingOrganizations(directory)
+  const byOrganization = new Map(organizations.map(organization => [organization.id, [] as MessagingPerson[]]))
+  const ungroupedContacts: MessagingPerson[] = []
+  for (const contact of organizationContacts) {
+    const memberships = messagingContactOrganizations(contact, organizations)
+    if (!memberships.length) ungroupedContacts.push(contact)
+    for (const membership of memberships) byOrganization.get(membership.id)?.push(contact)
+  }
   const groupContacts = messagingGroupContacts(directory)
   const current = snapshot.conversations.find(item => item.id === selection)
   const conversationTitle = current?.title ?? '易沟通'
@@ -720,8 +779,18 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
             {addedContacts.map(person => <PersonRow key={person.id} person={person}
               detail={externalIds.has(person.id) ? '跨组织' : undefined} onClick={() => void createDirect(person.id)} />)}
           </section>}
-          {directory?.organization && (!addedContacts.length || organizationContacts.length > 0) && <p className="im-org-label">{directory.organization.name}</p>}
-          {organizationContacts.map(person => <PersonRow key={person.id} person={person} onClick={() => void createDirect(person.id)} />)}
+          {organizations.map(({ id, name }) => {
+            const members = byOrganization.get(id) ?? []
+            if (searchTerm && !members.length) return null
+            return <section key={id} className="im-organization-contacts" aria-label={name}>
+              <p className="im-org-label" title={name}>{name}</p>
+              {members.map(person => <PersonRow key={person.id} person={person} onClick={() => void createDirect(person.id)} />)}
+            </section>
+          })}
+          {ungroupedContacts.length > 0 && <section className="im-organization-contacts" aria-label="组织联系人">
+            <p className="im-org-label">组织联系人</p>
+            {ungroupedContacts.map(person => <PersonRow key={person.id} person={person} onClick={() => void createDirect(person.id)} />)}
+          </section>}
           {!addedContacts.length && !organizationContacts.length && <p className="im-sidebar-empty">{searchTerm ? '没有匹配的联系人' : '暂无联系人'}</p>}
         </div>
       </>}
@@ -765,7 +834,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
           aria-labelledby={current ? `${tabsId}-${mode}` : undefined}>
           {current && signedIn ? mode === 'dialogue' ? <>
             <Messages key={current.id} messages={displayedMessages} accountId={snapshot.accountId ?? directory?.self.id}
-              conversationId={current.id} group={current.kind === 'group'} people={allPeople} organization={directory?.organization?.name} organizationContacts={contacts}
+              conversationId={current.id} group={current.kind === 'group'} people={allPeople} directory={directory}
               accountProfile={accountProfile} active={active} canSend={canCompose}
               canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} selectedMenu={chosenMessage?.id} load={load}
               selectedMessages={selectedMessages} toggleMessage={toggleMessage}

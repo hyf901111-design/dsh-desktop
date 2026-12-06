@@ -132,6 +132,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
         window.calls.push(input)
         const id = input.conversationId
         switch(input.action) {
+          case 'set-visible-thread': return {ok:true}
           case 'snapshot': case 'refresh': return snapshot()
           case 'lookup-contact': case 'add-contact': {
             const external = input.publicId === '1000100001'
@@ -279,6 +280,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       <!doctype html><title>易沟通验收</title><link rel="icon" href="data:,">
       <style>body{margin:0;background:#121212;color:#eee;height:100vh;display:flex;gap:8px;padding:10px;box-sizing:border-box}
       [data-dsh-sidebar-root]{width:262px;flex:none}
+      [data-dsh-sidebar-wide=false]{width:58px}
       [data-srb-navigation-scroll]{width:100%}
       .hHd-Xa_newSessionGroup{display:flex;align-items:center;gap:8px;margin:52px 0 8px}
       .hHd-Xa_newSessionGroup>button{width:36px;height:36px;flex:none}
@@ -287,11 +289,11 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       [data-dsh-sidebar-wide=true] [data-sidebar-home],[data-dsh-sidebar-wide=false] [data-sidebar-chat-entry]{display:none}
       [data-dsh-sidebar-wide=false] .hHd-Xa_newSessionGroup{flex-direction:column;align-items:flex-start}
       </style>
-      <body data-ds-dark-theme><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true">
+      <body data-ds-dark-theme data-dsh-frame><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true">
         <div class="hHd-Xa_newSessionGroup">
           <button data-sidebar-home>主页</button><button data-sidebar-chat-entry>新建</button><div class="st-more-zone"></div>
         </div><div data-srb-navigation-scroll><div id="native-history">客户端原会话</div></div>
-      </aside><main class="pI_x6G_centerCol"><article class="wSkVaW_root" data-odyssey-page="home">现有客户端工作区</article></main><aside id="odyssey-right-workspace-panel" aria-label="客户端右侧屏" hidden></aside></body>` }))
+      </aside><main class="pI_x6G_centerCol" data-pane="conversation"><article class="wSkVaW_root" data-odyssey-page="home">现有客户端工作区</article></main><aside id="odyssey-right-workspace-panel" aria-label="客户端右侧屏" hidden></aside></body>` }))
     await page.goto('https://messaging.test/')
     await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
     const entry = page.locator('button[data-messaging-entry]')
@@ -304,9 +306,23 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     })
     const homeOffset = await toggleOffset(homeHeader)
     expect(await entry.evaluate((node: HTMLElement) => node.previousElementSibling?.hasAttribute('data-sidebar-chat-entry'))).toBe(true)
-    await page.locator('[data-dsh-sidebar-root]').evaluate((node: HTMLElement) => { node.dataset.dshSidebarWide = 'false' })
+    const sidebarRail = page.locator('[data-dsh-sidebar-root]')
+    const quickSessions = page.getByRole('navigation', { name: '切换易沟通会话' })
+    await sidebarRail.evaluate((node: HTMLElement) => { node.dataset.dshSidebarWide = 'false' })
     await expect.poll(() => entry.evaluate((node: HTMLElement) => node.previousElementSibling?.hasAttribute('data-sidebar-home'))).toBe(true)
-    await page.locator('[data-dsh-sidebar-root]').evaluate((node: HTMLElement) => { node.dataset.dshSidebarWide = 'true' })
+    await entry.hover()
+    const quickGroup = quickSessions.getByRole('button', { name: '产品体验小组，1 条未读', exact: true })
+    await quickGroup.hover()
+    expect(await quickGroup.locator('.ework-switcher-unread').textContent()).toBe('1')
+    await page.mouse.move(920, 28)
+    await quickSessions.waitFor({ state: 'detached' })
+    await entry.press('ArrowDown')
+    await quickGroup.waitFor()
+    expect(await quickGroup.evaluate((node: HTMLElement) => node === document.activeElement)).toBe(true)
+    await page.keyboard.press('Escape')
+    await quickSessions.waitFor({ state: 'detached' })
+    await sidebarRail.evaluate((node: HTMLElement) => { node.dataset.dshSidebarWide = 'true' })
+    await expect.poll(() => entry.getAttribute('aria-controls')).toBeNull()
     await page.evaluate(() => {
       const glyphs = new Set<string>()
       Reflect.set(window, 'welcomeOrbGlyphs', glyphs)
@@ -535,6 +551,21 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect((await incomingContinuation.locator('.im-bubble').boundingBox())!.x).toBeCloseTo(longBox.x)
     await alignedWithFirstBubble(incoming)
     await alignedWithFirstBubble(outgoing)
+    const actionsAboveMessage = async (message: typeof directMessage, side: 'left' | 'right') => {
+      const firstBubble = message.locator('.im-bubble-stack > :is(.im-file-card,.im-bubble)').first()
+      const actions = message.getByRole('group', { name: '消息操作', exact: true })
+      await firstBubble.hover()
+      await expect.poll(() => actions.evaluate((node: HTMLElement) => getComputedStyle(node).opacity)).toBe('1')
+      const [content, toolbar] = await Promise.all([firstBubble.boundingBox(), actions.boundingBox()])
+      const alignedEdge = ({ x, width }: { x: number; width: number }) => side === 'right' ? x + width : x
+      expect(alignedEdge(toolbar!)).toBeCloseTo(alignedEdge(content!), 1)
+      const gap = content!.y - toolbar!.y - toolbar!.height
+      expect(gap).toBeGreaterThan(0)
+      expect(gap).toBeLessThanOrEqual(6)
+    }
+    await actionsAboveMessage(incomingContinuation, 'left')
+    await actionsAboveMessage(incoming, 'left')
+    await actionsAboveMessage(outgoing, 'right')
     expect(await page.locator('.im-session').first().evaluate((node: HTMLElement) => node.offsetHeight)).toBe(56)
 
     const ownAvatar = outgoing.getByRole('button', { name: '查看我的资料' })
@@ -750,7 +781,9 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     })
     await page.getByRole('button', { name: '移除 粘贴图片.png' }).waitFor()
     await input.press('Enter')
-    await page.locator('[data-message-id=next]').getByText('🎉', { exact: true }).waitFor()
+    const outgoingContinuation = page.locator('[data-message-id=next]')
+    await outgoingContinuation.getByText('🎉', { exact: true }).waitFor()
+    await actionsAboveMessage(outgoingContinuation, 'right')
     for (const id of ['new', 'next']) {
       const continuation = page.locator('[data-message-id=' + id + ']')
       expect(await continuation.getAttribute('data-continued')).toBe('true')
@@ -939,5 +972,13 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await groupRow.waitFor({ state: 'detached' })
     await page.getByText('选择会话开始沟通', { exact: true }).waitFor()
     expect(await page.getByRole('button', { name: '陈予安', exact: true }).count()).toBe(1)
+    await sidebarRail.evaluate((node: HTMLElement) => { node.dataset.dshSidebarWide = 'false' })
+    await entry.hover()
+    await quickSessions.getByRole('button', { name: '林知夏', exact: true }).click()
+    await heading.getByText('林知夏', { exact: true }).waitFor()
+    await quickSessions.waitFor({ state: 'detached' })
+    expect(await sidebarRail.getAttribute('data-dsh-sidebar-wide')).toBe('false')
+    expect(await page.evaluate(() => Reflect.get(window, 'calls').some((call: {action: string; conversationId?: string}) =>
+      call.action === 'set-visible-thread' && call.conversationId === 'direct:lin'))).toBe(true)
   } finally { await browser.close() }
 }, 30000)

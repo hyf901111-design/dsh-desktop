@@ -7,6 +7,7 @@ export const MESSAGING_TEXT_LIMIT = 8000
 export const MESSAGING_GROUP_MEMBER_LIMIT = 30
 
 export type MessagingPerson = { id: string; name: string }
+export type MessagingOrganizationContact = MessagingPerson & { organizationIds?: string[] }
 export type MessagingContactMatch = { contact: MessagingPerson; external: boolean; added: boolean }
 export type MessagingExternalContact = MessagingPerson & { added: boolean }
 export type MessagingRoom = { id: string; name: string; memberIds: string[]; ownerId?: string; externalMembers?: MessagingPerson[] }
@@ -18,7 +19,8 @@ export type MessagingGroupChange =
 export type MessagingDirectory = {
   self: MessagingPerson
   organization: MessagingPerson | null
-  contacts: MessagingPerson[]
+  organizations?: MessagingPerson[]
+  contacts: MessagingOrganizationContact[]
   externalContacts?: MessagingExternalContact[]
   rooms: MessagingRoom[]
 }
@@ -94,6 +96,7 @@ export type MessagingRequests = {
   'create-group': [{ title: string; userIds: string[] }, MessagingConversation]
   'manage-group': [{ conversationId: string; change: MessagingGroupChange }, MessagingRoom | null]
   thread: [MessagingTarget & { before?: { createdAt: number; id: string }; reconcileSince?: number; reconcileIds?: string[] }, MessagingThread]
+  'set-visible-thread': [{ conversationId: string | null }, { ok: true }]
   'mark-read': [{ conversationId: string }, MessagingSnapshot]
   'save-draft': [MessagingTarget & { text: string; replyTo?: string | null; mentions?: string[] }, MessagingDraft]
   send: [{ conversationId: string; text: string; attachmentIds?: string[]; replyTo?: string | null; mentions?: string[] }, MessagingMessage]
@@ -122,6 +125,17 @@ export type MessagingRequest<Action extends MessagingAction = MessagingAction> =
   [Key in Action]: { action: Key } & MessagingRequests[Key][0]
 }[Action]
 export type MessagingResult<Action extends MessagingAction> = MessagingRequests[Action][1]
+
+export function messagingOrganizations(directory: MessagingDirectory | null): MessagingPerson[] {
+  if (directory?.organizations?.length) return directory.organizations
+  return directory?.organization ? [directory.organization] : []
+}
+
+export function messagingContactOrganizations(contact: MessagingOrganizationContact, organizations: MessagingPerson[]): MessagingPerson[] {
+  const { organizationIds } = contact
+  if (organizationIds) return organizations.filter(organization => organizationIds.includes(organization.id))
+  return organizations.length === 1 ? organizations : []
+}
 
 export function messagingDirectContacts(directory: MessagingDirectory | null): MessagingPerson[] {
   return directory ? [...directory.contacts, ...(directory.externalContacts ?? [])] : []

@@ -83,6 +83,7 @@ import { finishQuitCleanup } from './quit-cleanup'
 import { AccountService } from './account-service'
 import { AccountAvatars, isAccountAvatarAction } from './account-avatars'
 import { registerMessaging } from './messaging/ipc'
+import { DesktopNotifications } from './desktop-notifications'
 import { MESSAGING_OPEN_CONVERSATION, type MessagingNotificationTarget } from '../shared/messaging'
 import { CollaborationClient } from './collaboration-client'
 import { ResearchBoardsStore } from './state/research-boards-store'
@@ -407,6 +408,8 @@ function configureAppIdentity(): (windowsPreparation?: WindowsProfilePreparation
   const explicitUserDataPath = app.commandLine.getSwitchValue('sherlock-user-data-dir')
   const identity = resolveDesktopIdentity(appDataPath, desktopChannel, explicitUserDataPath)
   configureDesktopName(app, identity.name)
+  // Installed NSIS shortcuts use the packaged app ID. Match it to route native toasts.
+  if (process.platform === 'win32' && app.isPackaged) app.setAppUserModelId(desktopAppId)
   app.setPath('userData', identity.userData)
   // Resolve the shared lock directory first. Only its owning instance may
   // migrate data or replace plugins and skills used by a running renderer.
@@ -1715,20 +1718,23 @@ async function bootstrap(): Promise<void> {
   registerTrustedMainWindowHandler(ipcMain, 'history:open-source', () => mainWindow, (_event, id: unknown, seq: unknown) =>
     historySearch.open(id, seq))
   let messagingService: ReturnType<typeof registerMessaging>['service'] | undefined
-  const showDesktopNotification = (title: string, body: string, open?: (window: BrowserWindow) => void) => {
-    try {
-      if (!Notification.isSupported()) return
-      const notification = new Notification({ title, body })
-      notification.on('click', () => {
-        const window = mainWindow
-        if (!window || window.isDestroyed()) return
-        if (window.isMinimized()) window.restore()
-        window.show()
-        window.focus()
-        open?.(window)
-      })
-      notification.show()
-    } catch (error) { console.warn('[desktop-notification] unable to show notification', error) }
+  const sessionNotifications = new DesktopNotifications()
+  const messagingNotifications = new DesktopNotifications()
+  const revealNotificationWindow = async (): Promise<BrowserWindow | undefined> => {
+    if (quitting) return
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isLoadingMainFrame()) {
+      const snapshot = runtime?.snapshot()
+      if (snapshot?.phase !== 'ready' || !snapshot.url) return
+      // macOS continues checking messages after its last window was closed.
+      // The app's activate event can also be loading that window already.
+      await openHarness(snapshot.url)
+    }
+    const window = mainWindow
+    if (!window || window.isDestroyed() || quitting) return
+    if (window.isMinimized()) window.restore()
+    window.show()
+    window.focus()
+    return window
   }
   const clientCapabilities:ClientCapabilityService=new ClientCapabilityService({presentation,spreadsheet,messaging: id => messagingService?.capabilityScope(id),history: (query, sessionId, projectSessionId, scope, limit, signal) => {
     if (researchBoardsService?.isSharedSession(sessionId)) throw Error('共享会话无法读取个人聊天历史。')
@@ -1755,8 +1761,9 @@ async function bootstrap(): Promise<void> {
       notifiedSessionTurns.set(sessionId, seq)
       if (notifiedSessionTurns.size > 1000) notifiedSessionTurns.delete(notifiedSessionTurns.keys().next().value!)
       const english = harnessLocale() === 'en'
-      showDesktopNotification(title || (english ? 'Session task completed' : '会话任务已完成'),
-        preview || (english ? 'Task completed. Open EWork Odyssey to view the result.' : '任务已完成，打开 EWork Odyssey 查看结果。'))
+      sessionNotifications.show(title || (english ? 'Session task completed' : '会话任务已完成'),
+        preview || (english ? 'Task completed. Open EWork Odyssey to view the result.' : '任务已完成，打开 EWork Odyssey 查看结果。'),
+        async () => { await revealNotificationWindow() })
     },
     canvasAction: (value:any,signal) => {
       if(value?.method!=='data')return canvasActions.execute(value,signal)
@@ -1810,15 +1817,34 @@ async function bootstrap(): Promise<void> {
       const unread = count > 1 ? (english ? `${count} new messages · ` : `${count} 条新消息 · `) : ''
       const generation = accountService?.generation
       const target: MessagingNotificationTarget = { accountId, conversationId: message.conversationId }
-      showDesktopNotification(title || fallback, unread + sender + preview, window => {
-        if (accountService?.authenticated && accountService.accountId === accountId && accountService.generation === generation &&
-            !window.webContents.isDestroyed()) window.webContents.send(MESSAGING_OPEN_CONVERSATION, target)
+      const currentAccount = () => accountService?.authenticated && accountService.accountId === accountId && accountService.generation === generation
+      messagingNotifications.show(title || fallback, unread + sender + preview, async () => {
+        if (!currentAccount()) return
+        const window = await revealNotificationWindow()
+        if (currentAccount() && window && !window.isDestroyed() && !window.webContents.isDestroyed())
+          window.webContents.send(MESSAGING_OPEN_CONVERSATION, target)
       })
     }
   })
   messagingService = disposeMessaging.service
   messagingPreview = disposeMessaging.preview
-  app.once('before-quit', disposeMessaging)
+  const prepareMessagingNotifications = () => {
+    if (process.platform !== 'darwin' || !accountService?.authenticated) return
+    // Electron initializes the macOS permission request when it first creates
+    // the presenter. Do this at sign-in so the first message isn't racing it.
+    try { Notification.isSupported() }
+    catch (error) { console.warn('[desktop-notification] native initialization failed', error) }
+  }
+  prepareMessagingNotifications()
+  const unsubscribeMessagingNotifications = accountService.subscribeSessionChanged(() => {
+    messagingNotifications.clear()
+    prepareMessagingNotifications()
+  })
+  app.once('before-quit', () => {
+    unsubscribeMessagingNotifications()
+    messagingNotifications.clear()
+    disposeMessaging()
+  })
   const collaborationClient=new CollaborationClient(accountService, { origin: acceptanceOrigin })
   knowledgeShared = new KnowledgeSharing({ client: collaborationClient, authenticated: () => accountService?.authenticated === true })
   const knowledgePreviewCache = await mkdtemp(join(tmpdir(), 'ework-knowledge-preview-'))

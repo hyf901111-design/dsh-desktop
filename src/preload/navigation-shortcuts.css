@@ -273,9 +273,9 @@ body > [data-navigation-menu][role=menu] > [role=menuitem] > svg { width: 14px; 
 [data-navigation-status]:empty { display: none }
 
 [data-dsh-frame] > [data-pane="conversation"] { anchor-name: --ework-switcher-workspace }
-[data-dsh-sidebar-wide=false] [data-sidebar-home] { anchor-name: --ework-switcher-home }
+[data-dsh-sidebar-wide=false] :is([data-sidebar-home],[data-messaging-entry])[aria-expanded=true] { anchor-name: --ework-switcher-entry }
 
-#ework-sidebar-session-switcher {
+.ework-session-switcher {
   position: fixed;
   inset: anchor(--ework-switcher-workspace top) 8px 8px anchor(--ework-switcher-workspace left);
   margin: 0;
@@ -293,19 +293,19 @@ body > [data-navigation-menu][role=menu] > [role=menuitem] > svg { width: 14px; 
   font: 14px/20px var(--odyssey-font-ui, system-ui);
   -webkit-app-region: no-drag;
 }
-body[data-ds-dark-theme] #ework-sidebar-session-switcher {
+body[data-ds-dark-theme] .ework-session-switcher {
   --switcher-shell: var(--odyssey-shell, #090909);
   --switcher-highlight: rgb(255 255 255 / 11%);
   color: var(--odyssey-text, #e5e5e5);
 }
-/* Keep the short crossing from the Home button to the list hoverable. */
-#ework-sidebar-session-switcher::before {
+/* Keep the short crossing from the selected shortcut to the list hoverable. */
+.ework-session-switcher::before {
   content: '';
   position: fixed;
   inset: anchor(--ework-switcher-workspace top) anchor(--ework-switcher-workspace left)
-    8px anchor(--ework-switcher-home right);
+    8px anchor(--ework-switcher-entry right);
 }
-#ework-sidebar-session-switcher > nav {
+.ework-session-switcher > nav {
   box-sizing: border-box;
   width: 100%;
   height: 100%;
@@ -319,13 +319,13 @@ body[data-ds-dark-theme] #ework-sidebar-session-switcher {
   backdrop-filter: blur(32px);
   box-shadow: 0 8px 24px #0003;
 }
-#ework-sidebar-session-switcher > nav::-webkit-scrollbar { display: none }
-#ework-sidebar-session-switcher h3, #ework-sidebar-session-switcher p {
+.ework-session-switcher > nav::-webkit-scrollbar { display: none }
+.ework-session-switcher h3, .ework-session-switcher p {
   margin: 0;
   font: 500 13px/20px var(--odyssey-font-ui, system-ui);
 }
-#ework-sidebar-session-switcher p { padding: 6px 10px }
-#ework-sidebar-session-switcher h3 button {
+.ework-session-switcher p { padding: 6px 10px }
+.ework-session-switcher h3 button {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -333,7 +333,7 @@ body[data-ds-dark-theme] #ework-sidebar-session-switcher {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-#ework-sidebar-session-switcher h3 button::before {
+.ework-session-switcher h3 button::before {
   content: '';
   flex: none;
   width: 16px;
@@ -341,16 +341,16 @@ body[data-ds-dark-theme] #ework-sidebar-session-switcher {
   background: currentColor;
   mask: url('/odyssey-b-folder-open-18.svg') center/contain no-repeat;
 }
-#ework-sidebar-session-switcher h3 button[aria-expanded=false]::before {
+.ework-session-switcher h3 button[aria-expanded=false]::before {
   mask-image: url('/odyssey-b-folder-closed-18.svg');
 }
-#ework-sidebar-session-switcher h3 button[data-board-group]::before {
+.ework-session-switcher h3 button[data-board-group]::before {
   mask-image: url('/odyssey-board-folder-open-18.svg');
 }
-#ework-sidebar-session-switcher h3 button[data-board-group][aria-expanded=false]::before {
+.ework-session-switcher h3 button[data-board-group][aria-expanded=false]::before {
   mask-image: url('/odyssey-board-folder-closed-18.svg');
 }
-#ework-sidebar-session-switcher h3 button::after {
+.ework-session-switcher h3 button::after {
   content: '';
   flex: none;
   width: 12px;
@@ -359,9 +359,9 @@ body[data-ds-dark-theme] #ework-sidebar-session-switcher {
   background: currentColor;
   mask: url('/figma-sidebar-chevron.svg') center/contain no-repeat;
 }
-#ework-sidebar-session-switcher h3 button[aria-expanded=false]::after { transform: rotate(-90deg) }
-#ework-sidebar-session-switcher section + section { margin-top: 8px }
-#ework-sidebar-session-switcher button {
+.ework-session-switcher h3 button[aria-expanded=false]::after { transform: rotate(-90deg) }
+.ework-session-switcher section + section { margin-top: 8px }
+.ework-session-switcher button {
   position: relative;
   display: block;
   box-sizing: border-box;
@@ -379,7 +379,7 @@ body[data-ds-dark-theme] #ework-sidebar-session-switcher {
   white-space: nowrap;
   cursor: pointer;
 }
-#ework-sidebar-session-switcher .ework-switcher-activity {
+.ework-session-switcher .ework-switcher-activity {
   position: absolute;
   inset-inline-start: 10px;
   top: 0;
@@ -389,13 +389,28 @@ body[data-ds-dark-theme] #ework-sidebar-session-switcher {
   place-items: center;
   pointer-events: none;
 }
-#ework-sidebar-session-switcher .ework-switcher-activity svg { display: block }
-#ework-sidebar-session-switcher button:is(:hover,:focus-visible,[aria-current=true]) {
+.ework-session-switcher .ework-switcher-activity svg { display: block }
+.ework-session-switcher button:is(:hover,:focus-visible,[aria-current=true]) {
   background: var(--switcher-highlight);
 }
-#ework-sidebar-session-switcher button:focus-visible { text-decoration: underline }
-#ework-sidebar-session-switcher .ework-switcher-more { color: inherit; opacity: .8 }
-body:has(#ework-sidebar-session-switcher:popover-open) [data-navigation-tooltip] { display: none }
+.ework-session-switcher button:has(.ework-switcher-unread) { padding-inline-end: 50px }
+.ework-switcher-unread {
+  position: absolute;
+  inset-inline-end: 10px;
+  top: 50%;
+  translate: 0 -50%;
+  padding: 0 5px;
+  min-width: 16px;
+  border-radius: 10px;
+  box-sizing: border-box;
+  color: #fff;
+  background: var(--odyssey-danger, #e95257);
+  font: 600 11px/16px var(--odyssey-font-ui, system-ui);
+  text-align: center;
+}
+.ework-session-switcher button:focus-visible { text-decoration: underline }
+.ework-session-switcher .ework-switcher-more { color: inherit; opacity: .8 }
+body:has(.ework-session-switcher:popover-open) [data-navigation-tooltip] { display: none }
 
 /* Messaging has a permanent position outside the configurable shortcut rail. */
 body [data-dsh-sidebar-root] .hHd-Xa_newSessionGroup > button[data-messaging-entry] {

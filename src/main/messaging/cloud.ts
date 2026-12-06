@@ -1,6 +1,6 @@
 import {
   MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_TEXT_LIMIT,
-  type MessagingAttachment, type MessagingDirectory, type MessagingGroupChange, type MessagingPerson,
+  type MessagingAttachment, type MessagingDirectory, type MessagingGroupChange, type MessagingOrganizationContact, type MessagingPerson,
   type MessagingRoom, type MessagingWireMessage
 } from '../../shared/messaging'
 import { limitedResponse } from './attachments'
@@ -43,6 +43,11 @@ const validTime = (value: unknown): value is number =>
 const person = (value: unknown): value is MessagingPerson => {
   const item = value as Partial<MessagingPerson> | null
   return validIdentifier(item?.id) && bounded(item?.name, 160) && !!item.name
+}
+const organizationContact = (value: unknown): value is MessagingOrganizationContact => {
+  if (!person(value)) return false
+  const ids = (value as Partial<MessagingOrganizationContact>).organizationIds
+  return ids === undefined || (Array.isArray(ids) && ids.length > 0 && ids.every(validIdentifier))
 }
 const room = (value: unknown): value is MessagingRoom => {
   const item = value as Partial<MessagingRoom> | null
@@ -93,7 +98,8 @@ export class MessagingCloud {
   async directory(signal: AbortSignal) {
     const value = await this.json<MessagingDirectory>('/directory', signal)
     if (!person(value?.self) || !(value.organization === null || person(value.organization)) ||
-      !Array.isArray(value.contacts) || !value.contacts.every(person) ||
+      (value.organizations !== undefined && (!Array.isArray(value.organizations) || !value.organizations.every(person))) ||
+      !Array.isArray(value.contacts) || !value.contacts.every(organizationContact) ||
       (value.externalContacts !== undefined && (!Array.isArray(value.externalContacts) ||
         !value.externalContacts.every(contact => person(contact) && typeof contact.added === 'boolean'))) ||
       !Array.isArray(value.rooms) || !value.rooms.every(room)) throw Error('通讯录返回了无效数据。')

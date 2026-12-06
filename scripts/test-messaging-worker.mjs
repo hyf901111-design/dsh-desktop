@@ -521,8 +521,11 @@ try {
   await addAssignment('bob', 'B')
   const multiple = await getDirectory('dave')
   assert.deepEqual(multiple.organizations.map(org => org.id), ['A', 'B'])
-  assert.equal(multiple.contacts.filter(contact => contact.id === 'bob').length, 1)
-  assert.ok(multiple.contacts.some(contact => contact.id === 'neighbor'))
+  assert.deepEqual(multiple.contacts.filter(contact => contact.id === 'bob'), [
+    { id: 'bob', name: 'bob', organizationIds: ['A', 'B'] }
+  ])
+  assert.deepEqual(multiple.contacts.find(contact => contact.id === 'alice')?.organizationIds, ['A'])
+  assert.deepEqual(multiple.contacts.find(contact => contact.id === 'neighbor')?.organizationIds, ['B'])
   assert.ok((await getDirectory('neighbor')).contacts.some(contact => contact.id === 'dave'))
   assert.equal((await expectJson(await lookup('dave', '0000000008'))).external, false)
   const groupFromSecondOrg = (await expectJson(await post('/rooms', 'dave', {

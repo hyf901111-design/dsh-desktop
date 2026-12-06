@@ -1,5 +1,6 @@
 import React, { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type UIEvent } from 'react'
-import { canRecallMessagingMessage, type MessagingAttachment, type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
+import { canRecallMessagingMessage, messagingContactOrganizations, messagingOrganizations,
+  type MessagingAttachment, type MessagingDirectory, type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
 import { AttachmentCard, Avatar, IconButton, summary, timeLabel, type ReadAttachment } from './components'
 import { MessagingIcon, type IconName } from './icons'
 
@@ -106,10 +107,10 @@ function MessageProfile({ name, self, image, organization, username, anchor, dis
   </div>
 }
 
-export function Messages({ messages, accountId, conversationId, group, people, organization, organizationContacts, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
+export function Messages({ messages, accountId, conversationId, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
   selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
-  organization?: string; organizationContacts: MessagingPerson[]; accountProfile?: MessageAccountProfile; active: boolean;
+  directory: MessagingDirectory | null; accountProfile?: MessageAccountProfile; active: boolean;
   canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
   selectedMessages?: ReadonlySet<string>; toggleMessage: (id: string) => void;
   preview: (file: MessagingAttachment) => void; menu: (message: MessagingMessage, event: MouseEvent<HTMLElement>) => void;
@@ -134,6 +135,10 @@ export function Messages({ messages, accountId, conversationId, group, people, o
   const profileIsMine = !!profilePersonId && profilePersonId === accountId
   const profileName = (profileIsMine ? ownProfile?.displayName : undefined) || author?.name || profileMessage?.senderName || ''
   const username = profileIsMine && ownProfile?.username !== profileName ? ownProfile?.username : undefined
+  const organizations = messagingOrganizations(directory)
+  const profileContact = profilePersonId && directory?.contacts.find(person => person.id === profilePersonId)
+  const profileOrganizations = profileIsMine ? organizations : profileContact ? messagingContactOrganizations(profileContact, organizations) : []
+  const profileOrganization = profileOrganizations.map(organization => organization.name).join('、')
   const first = messages[0]?.id ?? ''
   const lastMessage = messages.at(-1)
   const last = lastMessage?.id ?? ''
@@ -245,7 +250,7 @@ export function Messages({ messages, accountId, conversationId, group, people, o
     </div>
     {!selecting && activeProfile && profilePersonId && <MessageProfile key={profileMessage?.id ?? profilePersonId} anchor={activeProfile.anchor} dismiss={dismissProfile}
       self={profileIsMine} name={profileName} image={profileIsMine ? ownProfile?.image : undefined}
-      organization={profileIsMine || organizationContacts.some(person => person.id === profilePersonId) ? organization : undefined} username={username} />}
+      organization={profileOrganization} username={username} />}
   </div>
 }
 
