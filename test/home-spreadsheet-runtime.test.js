@@ -236,7 +236,7 @@ it('replays three stamped application prompts in a freshly created native projec
   }, { isTrustedRequest: () => true, checkPrivate: () => {}, readBody: request => request.body })
   cleanups.push(remove)
   await f.runtime.prepare(input)
-  for (const turn of compareDemoTurns) {
+  for (const [index, turn] of compareDemoTurns.entries()) {
     let id
     const response = new EventEmitter()
     response.writeHead = (status, headers) => { expect(status).toBe(200); id = headers['x-app-turn'] }
@@ -253,8 +253,19 @@ it('replays three stamped application prompts in a freshly created native projec
     f.submit(turn.prompt + '\n<odyssey-app-turn id="' + id + '"/>')
     await f.runtime.accepted(input)
     expect(performance.now() - sentAt).toBeGreaterThanOrEqual(turn.initialReplyDelay - 150)
+    const answer = () => f.agent.session.events
+      .filter(event => event.type === 'assistant/chunk' && event.data.chunk.type === 'text-delta')
+      .map(event => event.data.chunk.text).join('')
+    await expect.poll(answer, { timeout: 2000 }).toContain(turn.intro)
+    expect(performance.now() - sentAt).toBeLessThan(4200)
+    expect(answer()).not.toContain(turn.progress)
+    await f.runtime.report({ ...input, stage: turn.id })
+    await expect.poll(answer, { timeout: 2000 }).toContain(turn.intro + '\n\n' + turn.progress)
+    expect(answer()).not.toContain(turn.reply)
+    expect(f.agent.session.events.filter(event => event.type === 'assistant/message')).toHaveLength(index)
     await f.runtime.advance({ ...input, stage: turn.id })
     expect(await f.runtime.flush(input)).toEqual({ saved: true })
+    expect(answer()).toContain(turn.progress + '\n\n' + turn.reply)
   }
   const deltas = f.agent.session.events
     .filter(event => event.type === 'assistant/chunk' && event.data.chunk.type === 'reasoning-delta')

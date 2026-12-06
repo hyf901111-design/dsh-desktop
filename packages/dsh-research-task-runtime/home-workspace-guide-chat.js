@@ -89,6 +89,7 @@ export function createWorkspaceGuideChat(ctx, spec, { env = process.env } = {}) 
     run.failure = error
     for (const turn of run.turns) {
       turn.acceptance.reject(error)
+      turn.progress?.reject(error)
       turn.saved.reject(error)
       turn.replied.reject(error)
     }
@@ -147,26 +148,25 @@ export function createWorkspaceGuideChat(ctx, spec, { env = process.env } = {}) 
         current(run)
       }
       turn.acceptance.resolve()
-      const intro = spec.intro(run.locale, index)
       yield { type: 'block-start', index: textIndex, blockType: 'text' }
-      const chunks = text => spec.textChunkSize ? text.match(new RegExp('.{1,' + spec.textChunkSize + '}', 'gsu')) ?? [] : [text]
-      for (const text of chunks(intro)) {
-        if (spec.textChunkMs) await delay(spec.textChunkMs, undefined, { signal: request.signal })
-        request.signal?.throwIfAborted()
-        current(run)
-        if (text) yield { type: 'text-delta', index: textIndex, text }
+      let answer = ''
+      async function* streamText(paragraph) {
+        const chunks = spec.textChunkSize ? paragraph.match(new RegExp('.{1,' + spec.textChunkSize + '}', 'gsu')) ?? [] : [paragraph]
+        for (const text of chunks) {
+          if (spec.textChunkMs) await delay(spec.textChunkMs, undefined, { signal: request.signal })
+          request.signal?.throwIfAborted()
+          current(run)
+          if (!text) continue
+          answer += text
+          yield { type: 'text-delta', index: textIndex, text }
+        }
       }
+      yield* streamText(spec.intro(run.locale, index))
+      if (turn.progress) yield* streamText('\n\n' + await waitFor(turn.progress.promise, request.signal))
       const update = await waitFor(turn.saved.promise, request.signal)
-      request.signal?.throwIfAborted()
-      current(run)
-      for (const text of chunks(update)) {
-        if (spec.textChunkMs) await delay(spec.textChunkMs, undefined, { signal: request.signal })
-        request.signal?.throwIfAborted()
-        current(run)
-        yield { type: 'text-delta', index: textIndex, text }
-      }
+      yield* streamText((turn.progress ? '\n\n' : '') + update)
       turn.replied.resolve()
-      yield { type: 'block-end', index: textIndex, block: { type: 'text', text: intro + update } }
+      yield { type: 'block-end', index: textIndex, block: { type: 'text', text: answer } }
       turn.finished = true
       yield { type: 'finish', reason: { kind: 'stop' } }
     }
@@ -236,7 +236,8 @@ export function createWorkspaceGuideChat(ctx, spec, { env = process.env } = {}) 
           ...(agent.options.maxTokens === undefined ? {} : { maxTokens: agent.options.maxTokens })
         } }
         const run = { ...input, agent, originalHeader, off: [], index: 0,
-          turns: stages.map(() => ({ acceptance: deferred(), saved: deferred(), replied: deferred() })) }
+          turns: stages.map(() => ({ acceptance: deferred(), progress: spec.progress ? deferred() : undefined,
+            saved: deferred(), replied: deferred() })) }
         runs.set(input.sessionId, run)
         if (spec.replayTools) run.off.push(registerHomeGuideReplayTools(agent, spec.replayTools))
         // Prevent hosted credential and quota routing from using an actual model.
@@ -278,11 +279,21 @@ export function createWorkspaceGuideChat(ctx, spec, { env = process.env } = {}) 
       return { accepted: true }
     },
 
+    async report(input) {
+      const run = current(input)
+      const turn = run.turns[run.index]
+      if (run.failure || !turn?.started || !turn.progress || input.stage !== stages[run.index])
+        throw Error('演示步骤顺序已变化。')
+      turn.progress.resolve(spec.progress(run.locale, run.index))
+      turn.reported = true
+      return { stage: input.stage }
+    },
+
     async advance(input) {
       const run = current(input)
       const turn = run.turns[run.index]
       if (run.failure) throw run.failure
-      if (!turn?.started || input.stage !== stages[run.index]) throw Error('演示步骤顺序已变化。')
+      if (!turn?.started || (turn.progress && !turn.reported) || input.stage !== stages[run.index]) throw Error('演示步骤顺序已变化。')
       turn.saved.resolve(spec.update(input, run.locale, run.index))
       await turn.replied.promise
       current(input)
@@ -317,6 +328,7 @@ export function createWorkspaceGuideChat(ctx, spec, { env = process.env } = {}) 
 export function registerWorkspaceGuideChat(ctx, spec, { isTrustedRequest, readJsonBody, env = process.env }) {
   const runtime = createWorkspaceGuideChat(ctx, spec, { env })
   const fieldsByAction = { prepare: ['cwd', 'fresh', 'locale'], arm: spec.armFields ?? [], accepted: [],
+    ...(spec.progress && { report: ['stage'] }),
     advance: ['stage', ...(spec.advanceFields ?? [])], flush: [], dispose: [] }
   const off = ctx.webServer.register({ kind: 'exact', path: spec.path, handler: async (req, res) => {
     let status = 200, result
