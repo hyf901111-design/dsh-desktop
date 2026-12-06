@@ -284,6 +284,10 @@ ins.inline-change { color: var(--ins-ink); background: var(--ins-bg); text-decor
 .ai-caption { color: var(--muted); font-size: 12px; }
 .ai-actions { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 8px; }
 .ai-actions button { flex: 1; min-width: 0; font-size: 12px; padding-inline: 6px; }
+.live-analysis { margin: 8px 4px 0; }
+.live-analysis h3 { margin: 0 0 4px; font-size: 13px; }
+.live-analysis p { margin: 6px 0; }
+.live-analysis .ai-response { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; font-size: 13px; }
 .ai-actions button[aria-pressed=true] { border-color: var(--focus); background: var(--selected); }
 .insight { margin: 0; padding: 12px 4px; border-top: 1px solid var(--line); }
 .insight h3 { font-size: 13px; margin: 0; }

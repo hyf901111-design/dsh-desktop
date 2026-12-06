@@ -186,6 +186,7 @@ import {
 import { isLastWorkspaceMode, lastWorkspaceModePrefix, ResearchCanvasStorage } from './state/research-canvas-storage'
 import { migrateLegacySidebarPanels } from './state/sidebar-panel-upgrade-migration'
 import { registerFactoryPreviewLibraries } from './app-factory-preview-libraries'
+import { registerFactoryAi } from './app-factory-ai'
 import { registerFactoryProjects } from './app-factory-projects'
 import { registerAppFactoryAssets } from './app-factory-assets'
 import { FACTORY_BUNDLE_SCHEME } from '../shared/app-factory-bundle'
@@ -905,6 +906,9 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
     return owner === null ? null : createHash('sha256').update(owner).digest('hex')
   }
   const factoryProjects = registerFactoryProjects(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
+  registerFactoryAi(ipcMain, () => mainWindow, () => accountService, factoryProjects.aiProjectName)
+  registerTrustedMainWindowHandler(ipcMain, 'app-factory:document-compare-template', () => mainWindow, () =>
+    readFile(join(__dirname, 'document-compare.html'), 'utf8'))
   ipcMain.removeAllListeners('history:workspace-mode')
   registerTrustedMainWindowListener(ipcMain, 'history:workspace-mode', () => mainWindow, (_event, id: unknown, mode?: unknown) => {
     const owner = factoryProfile()

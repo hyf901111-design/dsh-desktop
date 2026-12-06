@@ -1,3 +1,4 @@
+import { validFactoryAiPrompt, type FactoryAiResult } from '../../shared/app-factory-ai'
 import { workspaceColorScheme } from '../workspace-surface-host'
 import { factoryOpeningPreview } from '../workspace-opening-markup'
 import {installPreviewControls, installPreviewTheme,type FactoryPreviewDiagnostic} from './preview-frame'
@@ -21,6 +22,7 @@ export type AppFactoryVerificationPreview = {
   dispose():void
 }
 
+type CompleteAi = (prompt: string, signal: AbortSignal) => Promise<FactoryAiResult>
 type ReadLibrary = (id:string)=>Promise<string>
 type ReadAsset = (id:string)=>Promise<{bytes:ArrayBuffer;mimeType:string;name?:string}|ArrayBuffer>
 export function openAppFactoryVerificationPreview(view:HTMLElement, html:string, initial:Record<string,string>,readAsset?:ReadAsset,readLibrary?:ReadLibrary,viewport?:{width:number;height:number}):AppFactoryVerificationPreview {
@@ -48,7 +50,7 @@ export function appFactoryOpening(doc: Document): HTMLElement {
   return status
 }
 
-export function mountAppFactoryPreview(container: HTMLElement, html: string, storage?:AppFactoryStorage, bundleHost?:FactoryBundleHost,readAsset?:ReadAsset,readLibrary?:ReadLibrary,interactive=true) {
+export function mountAppFactoryPreview(container: HTMLElement, html: string, storage?:AppFactoryStorage, bundleHost?:FactoryBundleHost,readAsset?:ReadAsset,readLibrary?:ReadLibrary,interactive=true,completeAi?:CompleteAi) {
   const doc = container.ownerDocument, win = doc.defaultView!
   const frame = doc.createElement('iframe')
   const bundle=parseFactoryBundle(html)
@@ -75,7 +77,7 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
     const storageBootstrap='('+installAppFactoryStorage.toString()+')('+serialized+','+JSON.stringify(frameNonce)+','+applyAppFactoryStorageChange.toString()+');'
     const bootstrap = [
       storageBootstrap,
-      '(' + installPreviewControls.toString() + ')(' + JSON.stringify(frameNonce) + ',' + installPreviewMarkInspection.toString() + ',' + createPreviewLibraries.toString() + ')',
+      '(' + installPreviewControls.toString() + ')(' + JSON.stringify(frameNonce) + ',' + installPreviewMarkInspection.toString() + ',' + createPreviewLibraries.toString() + ',' + Boolean(completeAi && interactive) + ')',
       '(' + installFactoryLegacyColors.toString() + ')()',
       '(' + installPreviewTheme.toString() + ')(' + JSON.stringify(theme) + ')'
     ].join(';').replace(/<\/script/gi, '<\\/script')
@@ -105,8 +107,32 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   if(!bundle)frame.addEventListener('load', ready)
   let pendingAssetReads=0
   let readingLibrary=false
+  let aiAbort: AbortController | undefined
+  frame.addEventListener('load', () => aiAbort?.abort())
   function receive(event: MessageEvent) {
     if (disposed || event.source !== frame.contentWindow || event.origin !== expectedOrigin) return
+    if (event.data?.channel === 'odyssey:app-ai-complete') {
+      const { nonce, prompt } = event.data
+      const port = event.ports[0]
+      if (!event.isTrusted || !port || nonce !== frameNonce) return
+      const reply = async () => {
+        if (!completeAi || !interactive) throw Error('请在应用工厂中打开应用后使用 AI。')
+        if (!validFactoryAiPrompt(prompt)) throw Error('AI 调用需要 1 至 12000 字的文本。')
+        if (aiAbort) throw Error('当前 AI 请求尚未完成。')
+        const controller = new AbortController()
+        aiAbort = controller
+        try {
+          const result = await completeAi(prompt, controller.signal)
+          if (!disposed && !controller.signal.aborted) port.postMessage({ result })
+        } finally {
+          if (aiAbort === controller) aiAbort = undefined
+        }
+      }
+      void reply().catch(error => {
+        if (!disposed) port.postMessage({ error: error instanceof Error ? error.message.slice(0, 240) : '应用 AI 调用失败。' })
+      }).finally(() => port.close())
+      return
+    }
     if(event.data?.channel==='odyssey:app-library-read'){
       const {id,nonce}=event.data,port=event.ports[0]
       if(!event.isTrusted||!port||(nonce!==frameNonce&&!(bundle&&nonce==='')))return
@@ -237,6 +263,7 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   }
   return {get marks(){return marks??=createPreviewMarkInspector(frame,frameNonce,targetOrigin,loadedPromise)},observe:() => invoke(), control:(action:AppFactoryAction) => invoke(action), dispose(){
     disposed = true
+    aiAbort?.abort()
     marks?.dispose()
     themes.disconnect()
     frame.removeEventListener('load', sendTheme)

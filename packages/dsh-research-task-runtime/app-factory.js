@@ -343,7 +343,10 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     const previewLibraryGuide=operations?.includes('list_libraries')&&'当前客户端带有本地预览库。需要三维渲染或 GLB 解析时，调用 list_libraries 获取 Three.js 和 GLTFLoader 的离线用法，并通过 window.odysseyApp.libraries.load 加载。根据用户要求决定使用哪些能力。'
     const importAssetGuide=factoryAssetImportGuidance(operations)
     const lookupGuide=turn.assetRequest && !turn.offline && offeredWeb.length ? assetLookupGuidance(offeredWeb) : ''
-    const assetGuide=[lookupGuide,importAssetGuide].filter(Boolean).join('')
+    const modelGuide=appAuthor && !prototype
+      ? '用户要求应用提供大模型功能时，使用 await window.odysseyApp.ai.complete(prompt) 取得 {text, model, requestId}。仅由用户点击明确的 AI 操作触发；宿主确认后通过当前 EWork 登录账号的托管额度调用，只发送完成任务所需且不超过 12000 字的文本。用 textContent 渲染内容，并处理离线、登录、取消和额度不足。应用外预览可能没有此 API。'
+      : ''
+    const assetGuide=[lookupGuide,importAssetGuide,modelGuide].filter(Boolean).join('')
     const messages=history.map(m=>m!==message?m:{...m,content:[...m.content.map(block=>block.type==='text'?{...block,text:block.text.replace(marker,'')}:block),
       {type:'text',text:(prototype?'\n【当前原型资料】':'\n【当前应用资料】')+JSON.stringify({name:turn.context.title,description:turn.context.description,mode:turn.context.mode,surface:turn.context.surface,
         ...(appAuthor && {source:source.length>sourcePageLength?source.slice(0,8192):source,sourceLength:source.length,assets:turn.context.assets??[],models:turn.context.models??[]}),previousPublicReply:turn.previousReply,...(turn.previewMarks && {previewMarks:turn.previewMarks}),documents:turn.context.documents,images:turn.visuals.map((image,i)=>({index:i+1,name:image.name})),repositories:turn.repositories,

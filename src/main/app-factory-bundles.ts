@@ -55,7 +55,7 @@ function byteRange(header:string,size:number):[number,number]|undefined {
 }
 
 function withBridge(html:string,request:FactoryBundleRequest) {
-  const code='('+installPreviewControls.toString()+')("",'+installPreviewMarkInspection.toString()+','+createPreviewLibraries.toString()+');('+installPreviewTheme.toString()+')('+JSON.stringify(request.theme)+')'
+  const code='('+installPreviewControls.toString()+')("",'+installPreviewMarkInspection.toString()+','+createPreviewLibraries.toString()+',true);('+installPreviewTheme.toString()+')('+JSON.stringify(request.theme)+')'
   const edits=request.ref.edits
   const customization=edits?.length?';('+installFactoryBundleEdits.toString()+')('+JSON.stringify(edits).replace(/</g,'\\u003c')+')':''
   const tag='<script>'+(code+customization).replace(/<\/script/gi,'<\\/script')+'<\/script>'

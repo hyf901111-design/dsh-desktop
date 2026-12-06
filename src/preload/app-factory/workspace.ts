@@ -16,6 +16,7 @@ import { displayFactoryIcon } from './display-icon'
 import { createFactoryInspirationPicker } from './inspiration'
 import { factoryProjectSummary, mountFactoryProjectDirectory, type FactoryDirectoryTarget } from './project-directory'
 import { mountProjectDirectoryTopbar } from '../project-directory-topbar'
+import { completeFactoryAppAi, readDocumentCompareTemplate } from './ai'
 import { appFactoryOpening, mountAppFactoryPreview, openAppFactoryVerificationPreview } from './runtime'
 import { factoryMarkButton, mountFactoryPreviewMarks } from './preview-marks'
 import { factoryPreviewKey, type FactoryPreviewMarkSubmission } from '../../shared/app-factory-preview-marks'
@@ -244,6 +245,16 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       if(current(draft))doc.querySelector<HTMLTextAreaElement>('#odyssey-right-workspace-panel textarea, .sRp_composer textarea')?.focus({preventScroll:true})
     })
   }
+  async function startDocumentCompare() {
+    const startEpoch = epoch
+    const draft = blank('文档比对')
+    draft.description = '比较两份 PDF 或 Word 文档，并用当前 EWork 账号解读差异。'
+    draft.html = await readDocumentCompareTemplate()
+    if (startEpoch !== epoch || !active() || profile !== draft.owner) return
+    await persist(draft, '文档比对模板')
+    if (startEpoch !== epoch || !active() || profile !== draft.owner) return
+    change('preview', draft, false, true)
+  }
   async function startDraft() {
     const draft=view==='home' && project ? project : blank(untitled(true))
     change('board',draft,false,draft!==project)
@@ -274,7 +285,12 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       preview=mountAppFactoryPreview(frameHost,html,{initial,apply:change=>{
         const write=storageQueue.then(()=>projects.updateData(p.owner,p.id,scope,change))
         storageQueue=write.catch(e=>{if(current(p))report(e)})
-      }},{owner:p.owner,projectId:p.id,scope,open:openFactoryBundle},assetReader(p,scope),readFactoryPreviewLibrary)
+      }}, {owner:p.owner,projectId:p.id,scope,open:openFactoryBundle}, assetReader(p,scope), readFactoryPreviewLibrary, true,
+        (prompt, signal) => {
+          const releaseId = scope === 'published' ? (p as Partial<ProjectVersion>).versionId : undefined
+          if (!current(p) || (scope === 'published' && !releaseId)) throw Error('当前应用或版本已切换。')
+          return completeFactoryAppAi({ owner: p.owner, projectId: p.id, releaseId }, prompt, signal)
+        })
       if(stage && markButton) {
         const previewKey=await factoryPreviewKey(html)
         if(mark!==epoch || !current(p))return
@@ -385,7 +401,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       const sketch=button('绘制参考原型',startDraft,'af-welcome-primary')
       inspiration.insertAdjacentHTML('afterbegin',sheetIcon('dice',16))
       sketch.insertAdjacentHTML('afterbegin',sheetIcon('palette',16))
-      actions.append(inspiration,sketch,button('最近项目',openDirectory))
+      actions.append(inspiration,sketch,button('文档比对模板',startDocumentCompare),button('最近项目',openDirectory))
       welcome.append(actions);content.append(welcome)
     } else if(next==='run' && p) {
       doc.body.dataset.appFactoryAppId=p.id
