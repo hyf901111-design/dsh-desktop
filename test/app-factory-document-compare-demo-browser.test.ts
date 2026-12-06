@@ -95,6 +95,7 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     await preview.getByRole('heading', { name: '文档比对', exact: true }).waitFor()
     await preview.getByRole('button', { name: '导出差异 CSV', exact: true }).waitFor()
     await preview.getByRole('complementary', { name: '变更审阅' }).waitFor()
+    await preview.getByRole('tab', { name: '变更审阅' }).waitFor()
     try {
       await expect.poll(() => ipcFiles.length, { timeout: 20_000 }).toBe(2)
     } catch (error) {
@@ -108,9 +109,10 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     const selection = preview.locator('.document-cell.selected').first()
     expect(await selection.evaluate((el: HTMLElement) => getComputedStyle(el.querySelector('.document-text')!).borderLeftWidth)).toBe('0px')
     expect(await page.evaluate(() => Reflect.get(window, 'demoPrompts'))).toEqual(compareDemoTurns.map(turn => turn.prompt))
+    expect(await page.evaluate(() => Reflect.get(window, 'factoryWire').map((turn: { html: number }) => turn.html))).toEqual([0, 0, 0])
     const dialog = page.getByRole('dialog', { name: '发布应用', exact: true })
     await dialog.waitFor()
-    expect(await dialog.getByRole('button', { name: 'AI 生成' }).getAttribute('aria-pressed')).toBe('true')
+    await dialog.getByRole('button', { name: 'AI 生成', pressed: true }).waitFor()
     await dialog.getByText('本次演示使用预生成的 AI 图标', { exact: false }).waitFor()
     expect(iconCalls).toHaveLength(1)
     await page.getByRole('button', { name: '打开应用', exact: true }).click()
@@ -181,15 +183,22 @@ const FIXTURE = `
     panel.append(list)
   })
   const nativeFetch = window.fetch.bind(window)
+  window.factoryWire = []
   window.fetch = (url, init) => {
     if (url !== '/sherlock/app-factory/turn') return nativeFetch(url, init)
-    if (JSON.parse(init.body).op === 'open') return Promise.resolve(new Response('', { headers: { 'x-app-turn': crypto.randomUUID() } }))
+    const body = JSON.parse(init.body)
+    if (body.op === 'open') {
+      window.factoryWire.push({ html: body.context.html.length })
+      if (body.context.html.length > 260000) return Promise.resolve(Response.json({ error: '应用上下文无效或文件过大。' }, { status: 400 }))
+      return Promise.resolve(new Response('', { headers: { 'x-app-turn': crypto.randomUUID() } }))
+    }
     return Promise.resolve(Response.json({ ok: true }))
   }
   window.demoPrompts = []
   composer.querySelector('button').onclick = async () => {
     const prompt = input.value
-    await factory.prepare('session-c69d9ede-8294-41e6-8d56-a2acc7cf81a1', prompt)
+    try { await factory.prepare('session-c69d9ede-8294-41e6-8d56-a2acc7cf81a1', prompt) }
+    catch (error) { panel.querySelector('output').textContent = String(error); return }
     window.demoPrompts.push(prompt)
     panel.querySelector('output').append(document.createTextNode(prompt))
     input.value = ''

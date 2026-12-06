@@ -67,7 +67,7 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
   async function prepare(sessionId:string, prompt:string, admission: {
     ready?:Promise<unknown>; previewMarks?:FactoryPreviewMarkSubmission; goalScope?:()=>boolean
     generation?:(context:AppFactoryContext)=>FactoryGenerationTurn
-    prototype?:AppFactoryPrototypeTurn
+    prototype?:AppFactoryPrototypeTurn; omitSource?:boolean
   } = {}) {
     const {ready,previewMarks,goalScope,prototype}=admission
     const selection=options.getContext(!!goalScope || !!prototype)
@@ -116,9 +116,10 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
       if (!stillActive()) throw Error('应用画板已切换。')
       if (previewMarks && (options.getContext()?.html!==context.html || doc.body.dataset.appFactoryChatSession!==sessionId))
         throw Error('应用预览或会话已变化，请重新核对标记。')
+      const wireContext = admission.omitSource ? { ...context, html: '' } : context
       const dialTimeout=win.setTimeout(()=>abort.abort(),15000)
       const response=await win.fetch(endpoint,{method:'POST',signal:abort.signal,
-        headers:{'content-type':'application/json'},body:JSON.stringify({op:'open',sessionId,prompt,...(goalScope && {goal:true}),progress:!!generation,visuals:images,...(previewMarks && {previewMarks}),context:{...context,description:context.description.slice(0,24000),documents,...(libraries?.length&&{libraries}),...(assets?.length&&{assets}),...(models?.length&&{models})}})})
+        headers:{'content-type':'application/json'},body:JSON.stringify({op:'open',sessionId,prompt,...(goalScope && {goal:true}),progress:!!generation,visuals:images,...(previewMarks && {previewMarks}),context:{...wireContext,description:context.description.slice(0,24000),documents,...(libraries?.length&&{libraries}),...(assets?.length&&{assets}),...(models?.length&&{models})}})})
         .finally(()=>win.clearTimeout(dialTimeout))
       const id=response.headers.get('x-app-turn')
       if (!response.ok || !id || !/^[a-f0-9-]{36}$/.test(id) || !response.body) {

@@ -4,7 +4,7 @@ import type { FactoryConversationLocation, FactoryConversationScope } from '../.
 import { workspaceBackButton } from '../workspace-topbar'
 import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots } from '../workspace-welcome'
 import { bindAppFactoryAgent, requestFactoryIcon, type AppFactoryArtifact, type AppFactoryContext, type AppFactoryPrototypeTurn } from './agent'
-import { compareDemoDescription, compareDemoName } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
+import { compareDemoDescription, compareDemoName, compareDemoTurns } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 import { documentComparePrototype, generateDocumentCompareDemoIcon, playDocumentCompareDemo } from './document-compare-demo'
 import { recordSidebarSessionUse } from '../../../scripts/lib/sidebar-session-recency.mjs'
 import { emptyFactoryBoard, describeFactoryBoard, mountFactoryBoard } from './board'
@@ -942,6 +942,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
               const currentHtml = turn === 'build' ? await readDocumentCompareTemplate() : draft.html
               const html = turn === 'revision' ? currentHtml
                 .replace('>导出差异</button>', '>导出差异 CSV</button>')
+                .replace('aria-selected="true">差异</button>', 'aria-selected="true">变更审阅</button>')
                 .replace('id="inspector" class="inspector" aria-label="审阅面板"', 'id="inspector" class="inspector" aria-label="变更审阅"') : currentHtml
               ensure()
               if (turn === 'revision' && html === currentHtml) throw Error('本轮修改未能应用。')
@@ -951,7 +952,6 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
             }
           },
           async observe() { ensure(); await pendingPreview; return preview?.observe() },
-          async clickPreview(ref) { ensure(); await preview?.control({ kind: 'click', ref }) },
           sampleFiles: ensureDocumentCompareDemoFiles,
           published: () => !!readFactoryReleaseListing(draft.id, draft.owner)?.releaseId,
           close() { if (documentCompareDemo?.draft === draft) documentCompareDemo = undefined },
@@ -1085,8 +1085,11 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         await bindConversation(p.id,sessionId)
         if(current(p) && view==='home')await projects.rememberConversationView(p.owner,p.id,sessionId,'home').catch(()=>{})
       })
+      // The replay edits its own local draft, which embeds the full PDF renderer.
+      const omitSource = !marks && p === documentCompareDemo?.draft && view === 'preview' &&
+        compareDemoTurns.some(turn => turn.id === 'revision' && turn.prompt === prompt)
       return agent.prepare(sessionId,prompt,prototype?{ready,prototype}:
-        {ready,previewMarks:marks,generation:workspaceGeneration(p,sessionId,overWorkspace,true)})
+        {ready,previewMarks:marks,omitSource,generation:workspaceGeneration(p,sessionId,overWorkspace,true)})
     },
     cancel:agent.cancel,
     dispose(){
