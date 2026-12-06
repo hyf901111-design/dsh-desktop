@@ -1,8 +1,6 @@
 import { compareDemoName, compareDraftTitle } from '../../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 
 const draftStyles = `<style id="draft-import-layout">
-  .app-header { min-height: 54px; }
-  .app-header h1 { font-size: 17px; }
   #workspace { display: flex; flex-direction: column; }
   .document-review { flex: 1 1 0; }
   .file-pair { padding: 12px; gap: 10px; }
@@ -27,6 +25,10 @@ const inspector = '<aside id="inspector" class="inspector" aria-label="审阅面
 const closedInspector = '<aside id="inspector" class="inspector" aria-label="差异列表" hidden>'
 const reviewToggle = 'aria-controls="inspector" aria-expanded="true"><span data-icon="panel"></span>'
 const closedToggle = 'aria-controls="inspector" aria-expanded="false"><span data-icon="panel"></span>差异列表'
+const appName = `class="compare-app" aria-label="${compareDemoName}"`
+const draftName = `class="compare-app" aria-label="${compareDraftTitle}"`
+const exportCsv = 'aria-label="导出差异 CSV" title="导出差异 CSV" disabled><span data-icon="export"></span><span class="export-label">导出差异 CSV'
+const exportDraft = exportCsv.replaceAll('导出差异 CSV', '导出差异')
 
 function replaceMarkup(html: string, before: string, after: string) {
   if (!html.includes(before)) throw Error('文档比对演示的应用布局已变化。')
@@ -36,7 +38,8 @@ function replaceMarkup(html: string, before: string, after: string) {
 export function buildDocumentCompareDraft(template: string) {
   return [
     ['</head>', draftStyles + '\n</head>'],
-    [`</span>${compareDemoName}</h1>`, `</span>${compareDraftTitle}</h1>`],
+    [appName, draftName],
+    [exportCsv, exportDraft],
     [workspace, closedWorkspace],
     [inspector, closedInspector],
     ['aria-label="审阅面板" title="审阅面板"', 'aria-label="差异列表" title="差异列表"'],
@@ -45,14 +48,14 @@ export function buildDocumentCompareDraft(template: string) {
 }
 
 export const documentCompareRevision = [
-  { edits: [[draftStyles + '\n', ''], [`</span>${compareDraftTitle}</h1>`, `</span>${compareDemoName}</h1>`]],
+  { edits: [[draftStyles + '\n', ''], [draftName, appName]],
     source: '- .file-pair { padding: 12px; }\n- .file-slot { min-height: 86px; }' },
   { edits: [[closedWorkspace, workspace], [closedInspector, '<aside id="inspector" class="inspector" aria-label="变更审阅">']],
     source: '+ ' + workspace + '\n+ <aside id="inspector" class="inspector" aria-label="变更审阅">' },
   { edits: [['aria-label="差异列表" title="差异列表"', 'aria-label="审阅面板" title="审阅面板"'],
       [closedToggle, reviewToggle], ['aria-selected="true">差异</button>', 'aria-selected="true">变更审阅</button>']],
     source: '+ <button id="diff-tab" role="tab" aria-selected="true">变更审阅</button>' },
-  { edits: [['>导出差异</button>', '>导出差异 CSV</button>']],
+  { edits: [[exportDraft, exportCsv]],
     source: '+ <button id="export" type="button">导出差异 CSV</button>' },
 ] as const
 

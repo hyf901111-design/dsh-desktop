@@ -49,11 +49,12 @@ it('starts empty and compares files from the picker, knowledge panel, local drop
     const template = await renderDocumentCompare()
     await page.evaluate((html: string) => (window as unknown as { openPreview(source: string): void }).openPreview(html), template)
     const app = page.frameLocator('iframe')
-    await app.getByRole('heading', { name: '文档比对' }).waitFor()
-    expect(await app.locator('.app-header button').allTextContents()).toEqual(['', '导出差异'])
+    await app.getByRole('main', { name: '文档比对' }).waitFor()
+    expect(await app.locator('.app-header').count()).toBe(0)
+    expect(await app.locator('.review-toolbar').getByRole('button', { name: '导出差异 CSV' }).count()).toBe(1)
     await app.getByRole('heading', { name: '添加旧稿' }).waitFor()
     await app.getByRole('heading', { name: '添加新稿' }).waitFor()
-    expect(await app.getByRole('button', { name: '导出差异' }).isDisabled()).toBe(true)
+    expect(await app.getByRole('button', { name: '导出差异 CSV' }).isDisabled()).toBe(true)
     expect(await app.getByRole('button', { name: 'AI 解读差异' }).isDisabled()).toBe(true)
     expect(await app.getByRole('searchbox', { name: '搜索差异内容' }).isDisabled()).toBe(true)
     const backgroundDownload = page.waitForEvent('download', { timeout: 500 }).catch(() => null)
@@ -78,7 +79,7 @@ it('starts empty and compares files from the picker, knowledge panel, local drop
         await firstPdf.locator('.pdf-sheet canvas').first().waitFor()
         expect(await firstPdf.locator('.pdf-sheet').count()).toBe(2)
         await app.getByRole('heading', { name: '添加新稿' }).waitFor()
-        expect(await app.getByRole('button', { name: '导出差异' }).isDisabled()).toBe(true)
+        expect(await app.getByRole('button', { name: '导出差异 CSV' }).isDisabled()).toBe(true)
         expect(await app.locator('#difference-list .difference-item').count()).toBe(0)
       }
     }
@@ -170,7 +171,7 @@ it('starts empty and compares files from the picker, knowledge panel, local drop
     expect(prompt).toContain('留存60天。')
     expect(prompt).toContain('留存180天。')
 
-    const exportButton = app.getByRole('button', { name: '导出差异' })
+    const exportButton = app.getByRole('button', { name: '导出差异 CSV' })
     expect(await exportButton.locator('use').getAttribute('href')).toBe('#compare-icon-export')
     const syntheticDownload = page.waitForEvent('download', { timeout: 500 }).catch(() => null)
     await exportButton.evaluate((node: HTMLButtonElement) => node.click())
@@ -186,7 +187,7 @@ it('starts empty and compares files from the picker, knowledge panel, local drop
     await app.getByRole('heading', { name: '添加旧稿' }).waitFor()
     expect(await app.locator('[data-side=right] .filename').innerText()).toBe('粘贴的新稿')
     await app.locator('.document-scroll').getByText('留存180天。').waitFor()
-    expect(await app.getByRole('button', { name: '导出差异' }).isDisabled()).toBe(true)
+    expect(await app.getByRole('button', { name: '导出差异 CSV' }).isDisabled()).toBe(true)
 
     await page.route('http://localhost/compare-demo', (route: { fulfill(value: { contentType: string; body: string }): Promise<void> }) => route.fulfill({
       contentType: 'text/html; charset=utf-8', body: template

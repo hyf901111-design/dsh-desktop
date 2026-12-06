@@ -276,7 +276,7 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     await submit(compareDemoTurns[0]!)
     await adjustPrototype()
     await submit(compareDemoTurns[1]!)
-    await inspectPreview(compareDraftTitle)
+    await inspectPreview('差异列表')
     await wait(1650)
     await submit(compareDemoTurns[2]!)
     await inspectPreview('导出差异 CSV')

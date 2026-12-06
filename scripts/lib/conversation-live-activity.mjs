@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto'
 import {stripConversationResponseHistory} from './conversation-response-history.mjs'
 import {activityTickerCss,ConversationActivityTicker,ConversationOwnerActivityText} from './conversation-activity-ticker.mjs'
 import {conversationPublicReplies,ConversationActivityDetails,conversationActivityRecords,conversationToolFailureLabel,statusPresentationCss,transformStatusPresentation,transformWorkbenchConversationPresentation} from './conversation-status-presentation.mjs'
-const START='/* ework:conversation-live-activity:v16 */',V15='/* ework:conversation-live-activity:v15 */',V14='/* ework:conversation-live-activity:v14 */',V13='/* ework:conversation-live-activity:v13 */',V12='/* ework:conversation-live-activity:v12 */',V11='/* ework:conversation-live-activity:v11 */',V10='/* ework:conversation-live-activity:v10 */',V9='/* ework:conversation-live-activity:v9 */',V8='/* ework:conversation-live-activity:v8 */',V7='/* ework:conversation-live-activity:v7 */',V6='/* ework:conversation-live-activity:v6 */',V5='/* ework:conversation-live-activity:v5 */',V4='/* ework:conversation-live-activity:v4 */',V3='/* ework:conversation-live-activity:v3 */',PREVIOUS='/* ework:conversation-live-activity:v2 */',LEGACY='/* ework:conversation-live-activity:v1 */',END='/* ework:conversation-live-activity:end */'
+const START='/* ework:conversation-live-activity:v17 */',V16='/* ework:conversation-live-activity:v16 */',V15='/* ework:conversation-live-activity:v15 */',V14='/* ework:conversation-live-activity:v14 */',V13='/* ework:conversation-live-activity:v13 */',V12='/* ework:conversation-live-activity:v12 */',V11='/* ework:conversation-live-activity:v11 */',V10='/* ework:conversation-live-activity:v10 */',V9='/* ework:conversation-live-activity:v9 */',V8='/* ework:conversation-live-activity:v8 */',V7='/* ework:conversation-live-activity:v7 */',V6='/* ework:conversation-live-activity:v6 */',V5='/* ework:conversation-live-activity:v5 */',V4='/* ework:conversation-live-activity:v4 */',V3='/* ework:conversation-live-activity:v3 */',PREVIOUS='/* ework:conversation-live-activity:v2 */',LEGACY='/* ework:conversation-live-activity:v1 */',END='/* ework:conversation-live-activity:end */'
 
 /** Read the current run only. Completed tools and private reasoning are never
  * republished as a new action, and a queued message does not start a new run. */
@@ -113,7 +113,25 @@ export function conversationModelTicker({running,runningTurn,timeline,order=[],n
  return {detail:publicText.slice(-1200),streamKey:runningTurn+':'+step.step+':'+(hasSummary?'summary:'+summary.part:'text:'+index)}
 }
 
+export function factoryConversationActivity(doc, sessionId) {
+ if(!sessionId || doc.body?.dataset.workspaceSurface!=='app-factory' || doc.body.dataset.appFactoryChatSession!==sessionId)return ''
+ const surface=doc.querySelector('body > [data-workspace-surface="app-factory"]:not([hidden])')
+ return surface?.dataset.factoryActivitySession===sessionId ? surface.dataset.factoryActivity || '' : ''
+}
+
+function subscribeFactoryConversationActivity(notify) {
+ const observer=new MutationObserver(notify)
+ observer.observe(document.body,{subtree:true,attributes:true,attributeFilter:[
+  'data-workspace-surface','data-app-factory-chat-session','data-factory-activity','data-factory-activity-session','hidden'
+ ]})
+ return ()=>observer.disconnect()
+}
+
 function ConversationLiveActivity(props) {
+ const factoryStage=react.useSyncExternalStore(subscribeFactoryConversationActivity,()=>factoryConversationActivity(document,props.sessionId))
+ if(props.running && factoryStage && props.openState==='open') {
+  return react.createElement(ConversationActivityTicker,{kind:'app-factory',prefix:factoryStage})
+ }
  if(props.flow?.some(entry=>entry.kind==='execution'&&entry.running&&(entry.noteTask||entry.canvasTask) ||
   entry.kind==='note-conversation'&&['preparing','generating'].includes(entry.row?.phase) ||
   entry.kind==='canvas-task'&&entry.showExecution!==false&&['running','waiting'].includes(entry.task?.state)))return null
@@ -130,9 +148,10 @@ function ConversationLiveActivity(props) {
  return react.createElement(ConversationActivityTicker,{kind:state.kind,prefix:english?'Working…':'处理中…',...ticker})
 }
 const CSS=statusPresentationCss+activityTickerCss+'[data-chat-preparing-send]{font-size:13px;color:var(--dsw-alias-label-secondary,#626870);line-height:20px;padding-inline:4px}'
-const definition=()=>START+'\n'+[conversationToolOperation,conversationModelActivity,ConversationPreparingNotice,appendConversationSummary,conversationModelTicker,ConversationActivityTicker,ConversationOwnerActivityText,conversationLiveActivity,ConversationLiveActivity,conversationPublicReplies,ConversationActivityDetails,conversationActivityRecords,conversationToolFailureLabel].map(fn=>fn.toString()).join('\n')+'\nif(typeof document!=="undefined"){let style=document.getElementById("ework-live-activity-style");if(!style){style=document.createElement("style");style.id="ework-live-activity-style";document.head.appendChild(style)}style.textContent='+JSON.stringify(CSS)+';}\n'+END+'\n'
+const definition=()=>START+'\n'+[conversationToolOperation,conversationModelActivity,ConversationPreparingNotice,appendConversationSummary,conversationModelTicker,ConversationActivityTicker,ConversationOwnerActivityText,conversationLiveActivity,factoryConversationActivity,subscribeFactoryConversationActivity,ConversationLiveActivity,conversationPublicReplies,ConversationActivityDetails,conversationActivityRecords,conversationToolFailureLabel].map(fn=>fn.toString()).join('\n')+'\nif(typeof document!=="undefined"){let style=document.getElementById("ework-live-activity-style");if(!style){style=document.createElement("style");style.id="ework-live-activity-style";document.head.appendChild(style)}style.textContent='+JSON.stringify(CSS)+';}\n'+END+'\n'
 const CHAT_END='\n\t\t\t\t\t\t]\n\t\t\t\t\t}), (0, react_jsx_runtime.jsx)(OdysseyReadingStatus,'
 const CHAT_NEXT=',react.createElement(ConversationLiveActivity,{running,runningTurn:runningTurnNumber,order,nodeStore,flow:nativeSubmittedFlow,noteRows,canvasTasks,openState,t})'+CHAT_END
+const CHAT_WITH_SESSION=CHAT_NEXT.replace('ConversationLiveActivity,{running,','ConversationLiveActivity,{sessionId,running,')
 const SHARED_END="!ongoing&&continuations.length>0&&!tails.length&&react.createElement(MessageIconActions,{text:continuations.at(-1).reason??'',t}))"
 const SHARED_LEGACY=SHARED_END.slice(0,-1)+",react.createElement(ConversationLiveActivity,{running,runningTurn,order:slice.keys,nodeStore,canvasTasks:continuations,t}))"
 const SHARED_NEXT=SHARED_LEGACY.replace('nodeStore,canvasTasks','nodeStore,flow:body,canvasTasks')
@@ -192,13 +211,13 @@ export function tickerBindings(source,inverse){
 }
 export function stripConversationLiveActivity(source){
  source=stripConversationResponseHistory(source)
- const legacy=source.includes(LEGACY),previous=source.includes(PREVIOUS),v3=source.includes(V3),v4=source.includes(V4),v5=source.includes(V5),v6=source.includes(V6),v7=source.includes(V7),v8=source.includes(V8),v9=source.includes(V9),v10=source.includes(V10),v11=source.includes(V11),v12=source.includes(V12),v13=source.includes(V13),v14=source.includes(V14),marker=legacy?LEGACY:previous?PREVIOUS:v3?V3:v4?V4:v5?V5:v6?V6:v7?V7:v8?V8:v9?V9:v10?V10:v11?V11:v12?V12:v13?V13:v14?V14:source.includes(V15)?V15:START,a=source.indexOf(marker)
+ const legacy=source.includes(LEGACY),previous=source.includes(PREVIOUS),v3=source.includes(V3),v4=source.includes(V4),v5=source.includes(V5),v6=source.includes(V6),v7=source.includes(V7),v8=source.includes(V8),v9=source.includes(V9),v10=source.includes(V10),v11=source.includes(V11),v12=source.includes(V12),v13=source.includes(V13),v14=source.includes(V14),marker=legacy?LEGACY:previous?PREVIOUS:v3?V3:v4?V4:v5?V5:v6?V6:v7?V7:v8?V8:v9?V9:v10?V10:v11?V11:v12?V12:v13?V13:v14?V14:source.includes(V15)?V15:source.includes(V16)?V16:START,a=source.indexOf(marker)
  if(a<0){if(source.includes('function ConversationLiveActivity('))throw Error('Orphan live activity layer');return source}
  const end=source.indexOf(END,a),block=source.slice(a,end+END.length+1)
  const historicalHash=legacy?'6e06340806b231098fcb8bcb5757357f79e9c630457e56e07e67b8175c0b09cf':previous?'e7f1ff04a7719a5abde00da1bd1fe91f49b155f61e1b013f5f3a0d319084b7a3':v3?'d169fef72132cd6ce5cd77d8aa6145cdba0dc3dd7bbfdc86c63032189f6963ef':v4?'578940255480b5473821c0a226b95a1d7624ce5cd75b8f1197b9f8a7327f1f2c':null
  const digest=createHash('sha256').update(block).digest('hex')
  const previousV5=['51cc8be2cdf432f3a44bfbcac133c6c91a061030b0465832287b1f0c83faf605','555288281e837cee8d0067a9389a7993b4e4a37e08138bad65fe9dd39f8cf813']
- const priorDefinition = v14 ? 'f872312de7cdd229c82bd0a4d9d804d84eaae948769e5d956b5b5222448f4abc' : v13 ? '97aad1f5d3f724ef65a31315ed423f324942010456c2c62c501b00d4b383ba34' : v12 ? '175a95ab26b5ce8e4d126502aaaf16488d6bdd3b3e9f3d10ee00dee939976ebe' : v11 ? 'cbb68048d4e408e1062f3cbd783165031c43792ac70101358f2cd2ad1665bb86' : v8 ? '12d9afa15d1f08695143aadb6495f4ea412bf6a196f0e621bbd9ec19f28826e3' : v7 ? 'af63ec1fd79c2cb7c12b9ca5eb74e57d15ea632dce92c7f7b29afda3565e5d9f' :
+ const priorDefinition = marker===V16 ? '767dd68149e9eab346938c63f7cd3533a8e8428015688589327079ae6f4412b1' : v14 ? 'f872312de7cdd229c82bd0a4d9d804d84eaae948769e5d956b5b5222448f4abc' : v13 ? '97aad1f5d3f724ef65a31315ed423f324942010456c2c62c501b00d4b383ba34' : v12 ? '175a95ab26b5ce8e4d126502aaaf16488d6bdd3b3e9f3d10ee00dee939976ebe' : v11 ? 'cbb68048d4e408e1062f3cbd783165031c43792ac70101358f2cd2ad1665bb86' : v8 ? '12d9afa15d1f08695143aadb6495f4ea412bf6a196f0e621bbd9ec19f28826e3' : v7 ? 'af63ec1fd79c2cb7c12b9ca5eb74e57d15ea632dce92c7f7b29afda3565e5d9f' :
   v6 ? 'b6d3b84c7dac71733130add9aacac7cca15dd104037f40afc8b4d76747e50e8f' : historicalHash
  // v9 was installed with both shipped revisions of the shared workbench classifier.
  const previousV9=['c87623c1985c9006059264fcb21393529ff8b2082b412f4935f228a827153b3e','050873044e0ba02164c7d72b1342f8c3582a577b639271e23c6a215c8a3af89c']
@@ -221,20 +240,20 @@ export function stripConversationLiveActivity(source){
  const beforePlacement = ['78fac5ce01e669f0d69ceef6f20390193d03947c4acbfa13931e3ab87ff09f77',
   '3ec1800527f2b71ef4d37aea9980c1309abc44e9fca98d223764c3ba121b15d5'].includes(digest)
  if(source.split(marker).length!==2||source.split(END).length!==2||end<a||(!exactDefinition&&!installedClassifier&&!beforePlacement))throw Error('Live activity definition drifted')
- const tickerInstalled=marker===START||marker===V15
+ const tickerInstalled=marker===START||marker===V16||marker===V15
  if(tickerInstalled)source=tickerBindings(source,true)
  if(tickerInstalled||v14)source=ownerActivityBinding(source,true,v14)
  if(source.includes('react.createElement(ConversationPreparingNotice,{key:sessionId'))source=receiptBindings(source,true,!tickerInstalled&&!v14&&!v13)
  if(v4||!historicalHash)source=transformWorkbenchConversationPresentation(source,true,!tickerInstalled&&!v14&&!v13)
  if(!legacy)source=transformStatusPresentation(source,true)
- source=scope(source,'function ChatView(',CHAT_NEXT,CHAT_END)
+ source=scope(source,'function ChatView(',marker===START?CHAT_WITH_SESSION:CHAT_NEXT,CHAT_END)
  source=scope(source,'function SharedResearchRequest(',legacy?SHARED_LEGACY:SHARED_NEXT,SHARED_END)
  return source.replace(block,'')
 }
 
 export function patchConversationLiveActivity(source){
  source=transformWorkbenchConversationPresentation(transformStatusPresentation(stripConversationLiveActivity(source)),false,false)
- source=scope(source,'function ChatView(',CHAT_END,CHAT_NEXT)
+ source=scope(source,'function ChatView(',CHAT_END,CHAT_WITH_SESSION)
  source=scope(source,'function SharedResearchRequest(',SHARED_END,SHARED_NEXT)
  source=tickerBindings(ownerActivityBinding(receiptBindings(source,false),false),false)
  const anchor='function SharedResearchRequest(';return source.replace(anchor,definition()+anchor)

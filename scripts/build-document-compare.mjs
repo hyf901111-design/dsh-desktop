@@ -13,7 +13,6 @@ const pdfAssets = {
   fonts: { directory: join(pdfRoot, 'standard_fonts'), extension: /\.(pfb|ttf)$/, keepExtension: true }
 }
 const iconFiles = {
-  compare: 'app-factory/document-compare/compare-brand.svg',
   file: 'browser/assets/file.svg',
   folder: 'browser/assets/folder.svg',
   close: 'browser/assets/close.svg',
@@ -67,17 +66,18 @@ export async function renderDocumentCompare() {
       }
     }]
   })
-  const [template, native, segmented, styles, icons] = await Promise.all([
+  const [template, native, segmented, styles, exportToolbar, icons] = await Promise.all([
     readFile(join(source, 'index.html'), 'utf8'),
     readFile(join(source, '../native-ui.css'), 'utf8'),
     readFile(join(source, '../../segmented-tabs.css'), 'utf8'),
     readFile(join(source, 'view.css'), 'utf8'),
+    readFile(join(source, 'export-toolbar.css'), 'utf8'),
     Promise.all(Object.entries(iconFiles).map(clientIcon))
   ])
   const script = outputFiles[0].text.replaceAll(/<\/script/giu, '<\\/script')
   return template
     .replace('<!-- COMPARE_CLIENT_ICONS -->', () => icons.join('\n'))
-    .replace('<!-- COMPARE_STYLE -->', () => `<style>${native}\n${segmented}\n${styles}</style>`)
+    .replace('<!-- COMPARE_STYLE -->', () => `<style>${native}\n${segmented}\n${styles}\n${exportToolbar}</style>`)
     .replace('<!-- COMPARE_SCRIPT -->', () => `<script>${script}</script>`)
 }
 

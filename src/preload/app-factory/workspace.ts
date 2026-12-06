@@ -22,14 +22,14 @@ import { mountProjectDirectoryTopbar } from '../project-directory-topbar'
 import { completeFactoryAppAi } from './ai'
 import { buildDocumentCompareDraft, documentCompareDraftSource, documentCompareRevision, reviseDocumentCompareDraft } from './document-compare/demo-draft'
 import { ensureDocumentCompareDemoFiles, readCompareKnowledgeFile, readDocumentCompareTemplate } from './document-compare/knowledge'
-import { documentCompareDraftIcon, documentComparePreviewIcons } from './document-compare/preview-icons'
+import { documentCompareDraftIcon, documentComparePreviewLayout } from './document-compare/preview-layout'
 import { appFactoryOpening, mountAppFactoryPreview, openAppFactoryVerificationPreview } from './runtime'
 import { factoryMarkButton, mountFactoryPreviewMarks } from './preview-marks'
 import { factoryPreviewKey, type FactoryPreviewMarkSubmission } from '../../shared/app-factory-preview-marks'
 import previewMarkStyles from './preview-marks.css?raw'
 import { deployFactoryRepository, importFactoryAsset, listFactoryPreviewLibraries, openFactoryBundle, readFactoryPreviewLibrary } from './deployment'
 import { mountFactoryEditorTabs, type FactoryEditorView } from './editor-tabs'
-import { mountFactoryGeneration, type FactoryGenerationTurn } from './generation'
+import { mountFactoryGeneration, setFactoryChatActivity, type FactoryGenerationTurn } from './generation'
 import { factoryConversationMenu } from './conversation-menu'
 import generationStyles from './generation.css?raw'
 import { sheetIcon } from '../spreadsheet/icons'
@@ -306,7 +306,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         html = p.html
       }
       if (mark !== epoch || !current(p)) return
-      const displayHtml = documentComparePreviewIcons(html, scope === 'draft' && p.icon === documentCompareDraftIcon)
+      const displayHtml = documentComparePreviewLayout(html)
       preview=mountAppFactoryPreview(frameHost,displayHtml,{initial,apply:change=>{
         const write=storageQueue.then(()=>projects.updateData(p.owner,p.id,scope,change))
         storageQueue=write.catch(e=>{if(current(p))report(e)})
@@ -939,7 +939,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         if (!draft || !current(draft) || view !== 'home' || draft.revision)
           throw Error('请从首页的加号创建新的应用演示。')
         draft.icon = documentCompareDraftIcon
-        const clearActivity = () => { delete root.dataset.eworkDemoAgent }
+        const clearActivity = () => { delete root.dataset.eworkDemoAgent; setFactoryChatActivity(root) }
         documentCompareDemo = { draft, dispose() { clearActivity(); stop() } }
         const ensure = () => {
           if (!current(draft) || documentCompareDemo?.draft !== draft)
@@ -952,9 +952,12 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
             root.dataset.eworkDemoAgent = 'active'
             let progress: FactoryGenerationTurn | undefined
             try {
+              const sessionId = doc.body.dataset.appFactoryChatSession
+              if (!sessionId) throw Error('右侧应用对话尚未就绪。')
               if (turn === 'prototype') {
                 const board = clearBoard
                 if (!board || view !== 'board') throw Error('应用原型画板尚未打开。')
+                setFactoryChatActivity(root, sessionId, '正在绘制应用原型')
                 const changes = documentComparePrototype(content.clientWidth).items.map(({ id: _id, ...item }) => ({
                   action: 'add', ...item,
                 }))
@@ -967,9 +970,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
                 return
               }
               const editing = turn === 'revision'
-              const sessionId = doc.body.dataset.appFactoryChatSession
-              if (!sessionId) throw Error('右侧应用对话尚未就绪。')
-              progress = generation.begin(editing, editing, { projectId: draft.id, sessionId }, false)
+              progress = generation.begin(editing, editing, { projectId: draft.id, sessionId }, true)
               let html = draft.html
               if (editing) {
                 progress.activate({ phase: 'reading' })

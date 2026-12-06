@@ -1,0 +1,16 @@
+.review-actions #export {
+  min-height: 28px;
+  margin-inline-start: 4px;
+  padding-inline: 8px;
+  font-size: 12px;
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.review-actions #export:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 90%, var(--on-primary));
+}
+.review-actions #export .icon { width: 14px; height: 14px; }
+@media (max-width: 620px) {
+  .review-actions #export { width: 28px; padding-inline: 0; }
+  .review-actions #export .export-label { display: none; }
+}
