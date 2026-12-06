@@ -258,46 +258,69 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
       expect.objectContaining({ kind: 'button', text: compareReviewControls.filter }),
     ]))
     expect(errors).toEqual([])
-    await page.reload()
-    await page.addScriptTag({ content: script.outputFiles[0]!.text })
-    await page.getByRole('button', { name: '创建新应用', exact: true }).waitFor()
-    await page.evaluate(() => {
-      const sidebar = document.createElement('div')
-      sidebar.style.visibility = 'hidden'
-      const settings = document.createElement('section')
-      settings.className = 'VOzbGW_overlay'
-      settings.style.cssText = 'position:fixed;inset:0;z-index:1000;background:white;padding:96px 16px;visibility:visible'
-      const back = document.createElement('button')
-      back.className = 'sherlock-settings-back'
-      back.textContent = '返回应用'
-      back.onclick = () => window.setTimeout(() => sidebar.remove(), 500)
-      settings.append(back)
-      sidebar.append(settings)
-      document.body.append(sidebar)
-      document.dispatchEvent(new Event('sherlock:replay-post-update-intro'))
-    })
-    await page.getByRole('button', { name: '观看演示', exact: true }).click()
-    await page.getByRole('button', { name: '返回应用', exact: true }).waitFor()
-    expect(await page.evaluate(() => Reflect.get(window, 'demoEntryClicks'))).toEqual([])
-    await page.getByRole('heading', { name: '创建新应用', exact: true }).waitFor()
-    expect(await page.evaluate(() => Reflect.get(window, 'demoEntryClicks'))).toEqual(['settings:released', 'create:released'])
-    const [returnedAt, createAt] = await page.evaluate(() => Reflect.get(window, 'demoEntryTimes'))
-    expect(createAt - returnedAt).toBeGreaterThan(1600)
-    await page.reload()
-    await page.evaluate(() => {
-      document.querySelector<HTMLElement>('.wSkVaW_root')!.dataset.odysseyPage = 'chat'
-    })
-    await page.addScriptTag({ content: script.outputFiles[0]!.text })
-    await page.evaluate(() => document.dispatchEvent(new Event('sherlock:replay-post-update-intro')))
-    await page.getByRole('button', { name: '观看演示', exact: true }).click()
-    await page.getByRole('heading', { name: '创建新应用', exact: true }).waitFor()
-    expect(await page.evaluate(() => Reflect.get(window, 'demoEntryClicks'))).toEqual(['more:released', 'menu:released'])
+    const entries = [
+      { source: 'explore', home: false, clicks: ['close', 'more', 'menu'] },
+      { source: 'startup', home: true, clicks: ['create'] },
+      { source: 'startup', home: false, clicks: ['more', 'menu'] },
+      { source: 'about', home: true, clicks: ['settings', 'create'] },
+      { source: 'about', home: false, clicks: ['settings', 'more', 'menu'] },
+    ] as const
+    for (const entry of entries) {
+      await page.reload()
+      armed = 0
+      await page.evaluate(({ source, home }: { source: string; home: boolean }) => {
+        if (!home) document.querySelector<HTMLElement>('.wSkVaW_root')!.dataset.odysseyPage = 'chat'
+        Reflect.set(window, 'demoShowStartupIntro', source === 'startup')
+      }, entry)
+      await page.addScriptTag({ content: script.outputFiles[0]!.text })
+      if (entry.source === 'explore') {
+        await page.getByRole('button', { name: '探索', exact: true }).click()
+        await dots.nth(8).click()
+        await card.waitFor()
+        await page.locator('dialog.odyssey-explore .odyssey-operations-example-open').click()
+      } else {
+        if (entry.source === 'about') {
+          await page.evaluate(() => {
+            const sidebar = document.createElement('div')
+            sidebar.style.visibility = 'hidden'
+            const settings = document.createElement('section')
+            settings.className = 'VOzbGW_overlay'
+            settings.style.cssText = 'position:fixed;inset:0;z-index:1000;background:white;padding:96px 16px;visibility:visible'
+            const back = document.createElement('button')
+            back.className = 'sherlock-settings-back'
+            back.textContent = '返回应用'
+            back.onclick = () => window.setTimeout(() => sidebar.remove(), 500)
+            settings.append(back)
+            sidebar.append(settings)
+            document.body.append(sidebar)
+            document.dispatchEvent(new Event('sherlock:replay-post-update-intro'))
+          })
+        }
+        await page.getByRole('button', { name: '观看演示', exact: true }).click()
+        if (entry.source === 'about') {
+          await page.getByRole('button', { name: '返回应用', exact: true }).waitFor()
+          expect(await page.evaluate(() => Reflect.get(window, 'demoEntryClicks'))).toEqual([])
+        }
+      }
+      await page.getByRole('heading', { name: '创建新应用', exact: true }).waitFor()
+      expect(await page.evaluate(() => Reflect.get(window, 'demoEntryClicks')), entry.source)
+        .toEqual(entry.clicks.map(click => click + ':released'))
+      if (entry.source === 'about') {
+        const [returnedAt, nextAt] = await page.evaluate(() => Reflect.get(window, 'demoEntryTimes'))
+        expect(nextAt - returnedAt).toBeGreaterThan(1600)
+      }
+      await stage.locator('.af-tools').getByRole('button', { name: '暂停演示' }).waitFor()
+      await expect.poll(() => page.evaluate(() => Reflect.get(window, 'demoPrompts')), { timeout: 15_000 })
+        .toEqual([compareDemoTurns[0]!.prompt])
+      await expect.poll(() => stage.getAttribute('data-factory-activity'), { timeout: 15_000 }).toBe('正在绘制应用原型')
+    }
+    expect(errors).toEqual([])
   } finally {
-    store.close()
     await browser.close()
+    store.close()
     await rm(dir, { recursive: true, force: true })
   }
-}, 150_000)
+}, 190_000)
 
 const PAGE = '<style>body{margin:0}.pI_x6G_centerCol{position:absolute;inset:35px 350px 10px 80px}' +
   '#odyssey-right-workspace-panel{position:absolute;inset:35px 12px 10px auto;width:310px;background:white}' +
@@ -360,7 +383,7 @@ const FIXTURE = `
   }, true)
   const surfaces = new WorkspaceSurfaceHost(document)
   const factory = mountAppFactory(document, surfaces, () => '')
-  mountPostUpdateIntro(document, async () => false, origin => {
+  mountPostUpdateIntro(document, async () => window.demoShowStartupIntro === true, origin => {
     void factory.playDocumentCompareDemo({ signal: new AbortController().signal, origin, revealComposer: async () => {} }, async () => {})
   })
   const stage = document.querySelector('.od-app-factory')
@@ -373,10 +396,12 @@ const FIXTURE = `
   const panel = document.querySelector('#odyssey-right-workspace-panel')
   const composer = panel.querySelector('.uV2eYG_root')
   const input = composer.querySelector('textarea')
+  const guideSession = 'session-' + crypto.randomUUID()
+  input.dataset.odysseyFileReferenceSession = guideSession
   const setScope = () => {
     if (surfaces.current()?.surface !== 'app-factory') return
     panel.hidden = false
-    document.body.dataset.appFactoryChatSession = 'session-c69d9ede-8294-41e6-8d56-a2acc7cf81a1'
+    document.body.dataset.appFactoryChatSession = guideSession
   }
   document.addEventListener('sherlock:workspace-surface-change', setScope)
   document.addEventListener('sherlock:app-factory-chat-scope', setScope)
@@ -427,7 +452,7 @@ const FIXTURE = `
   window.demoPrompts = []
   composer.querySelector('button').onclick = async () => {
     const prompt = input.value
-    try { await factory.prepare('session-c69d9ede-8294-41e6-8d56-a2acc7cf81a1', prompt) }
+    try { await factory.prepare(guideSession, prompt) }
     catch (error) { panel.querySelector('output').textContent = String(error); return }
     window.demoPrompts.push(prompt)
     panel.querySelector('output').append(document.createTextNode(prompt))
