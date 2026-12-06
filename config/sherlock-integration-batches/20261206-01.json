@@ -114,17 +114,17 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "文档比对导入优先和文件导出",
+        "featureName": "文档比对 PDF 同步阅读和文件管理",
         "branch": "codex/feat/document-compare-app-20261206",
-        "baseCommit": "8651a9f8f276fc14fd15b34bf3f1b7a48b97d6e9",
-        "tipCommit": "764e716447dbfeffd26892165bf1cc3ef03f10ba",
+        "baseCommit": "764e716447dbfeffd26892165bf1cc3ef03f10ba",
+        "tipCommit": "623eba1cb8e43b999f5914153efd860d5db3d23e",
         "commits": [
           {
-            "commit": "764e716447dbfeffd26892165bf1cc3ef03f10ba",
+            "commit": "623eba1cb8e43b999f5914153efd860d5db3d23e",
             "parents": [
-              "8651a9f8f276fc14fd15b34bf3f1b7a48b97d6e9"
+              "764e716447dbfeffd26892165bf1cc3ef03f10ba"
             ],
-            "subject": "让文档比对直接从导入开始并完善差异导出"
+            "subject": "优化文档比对的 PDF 同步阅读和单侧文件管理"
           }
         ],
         "files": [
@@ -133,16 +133,12 @@
             "path": "scripts/build-document-compare.mjs"
           },
           {
-            "status": "A",
-            "path": "src/preload/app-factory/document-compare/csv-export.ts"
-          },
-          {
-            "status": "D",
-            "path": "src/preload/app-factory/document-compare/example.ts"
+            "status": "M",
+            "path": "src/preload/app-factory/document-compare/index.html"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/document-compare/index.html"
+            "path": "src/preload/app-factory/document-compare/pdf-view.ts"
           },
           {
             "status": "M",
@@ -151,10 +147,6 @@
           {
             "status": "M",
             "path": "src/preload/app-factory/document-compare/view.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/runtime.ts"
           },
           {
             "status": "M",
@@ -173,9 +165,9 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "TypeScript 检查通过",
-            "verifiedCommit": "764e716447dbfeffd26892165bf1cc3ef03f10ba",
-            "completedAt": "2026-12-06T04:21:47.597Z",
+            "summary": "类型检查通过",
+            "verifiedCommit": "623eba1cb8e43b999f5914153efd860d5db3d23e",
+            "completedAt": "2026-12-06T05:58:32.470Z",
             "timeoutMs": 180000
           },
           {
@@ -183,128 +175,32 @@
               "npm",
               "test",
               "--",
+              "--maxWorkers=1",
               "test/document-compare.test.ts",
               "test/document-compare-import-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts"
+              "test/app-factory-ai.test.ts",
+              "test/app-factory-bundles.test.ts"
             ],
             "outcome": "passed",
-            "summary": "5 项空白初始态、导入、PDF、导出及应用工厂聚焦检查通过",
-            "verifiedCommit": "764e716447dbfeffd26892165bf1cc3ef03f10ba",
-            "completedAt": "2026-12-06T04:21:47.597Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/build-document-compare.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "单文件构建通过",
-            "verifiedCommit": "764e716447dbfeffd26892165bf1cc3ef03f10ba",
-            "completedAt": "2026-12-06T04:21:47.597Z",
-            "timeoutMs": 60000
+            "summary": "十二项文档比对和应用工厂聚焦测试通过",
+            "verifiedCommit": "623eba1cb8e43b999f5914153efd860d5db3d23e",
+            "completedAt": "2026-12-06T05:58:32.470Z",
+            "timeoutMs": 180000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "真实客户端组件的浏览器测试验证空白初始态、正常导入、真实手势 CSV 和拒绝后台下载。"
+          "summary": "验证 PDF 连贯阅读、开关同步、差异定位、缩放保位、单侧移除和文档导入导出。"
         },
         "acceptanceCriteria": [
-          "顶部没有示例按钮，正常打开时旧稿和新稿为空",
-          "可导入真实文件并导出差异"
+          "两侧 PDF 可同步滚动或独立阅读",
+          "放大和恢复适应宽度时保留阅读位置",
+          "单侧替换及移除明确可用"
         ],
-        "risks": [],
-        "generatedAt": "2026-12-06T04:21:47.597Z"
-      },
-      "merged": {
-        "mergeCommit": "b0ee1a3a63381b387aa23a546456c77b75f6dfc9",
-        "verificationCommit": "b0ee1a3a63381b387aa23a546456c77b75f6dfc9",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "b0ee1a3a63381b387aa23a546456c77b75f6dfc9",
-            "completedAt": "2026-12-06T04:22:05.074Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "test/explore-account-theme-browser.test.ts",
-              "test/explore-menu-browser.test.ts",
-              "-t",
-              "opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/explore-account-theme-browser.test.ts test/explore-menu-browser.test.ts -t opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login",
-            "verifiedCommit": "b0ee1a3a63381b387aa23a546456c77b75f6dfc9",
-            "completedAt": "2026-12-06T04:22:05.074Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/app-factory-ai.test.ts",
-              "test/document-compare.test.ts",
-              "test/app-factory-bundles.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/app-factory-ai.test.ts test/document-compare.test.ts test/app-factory-bundles.test.ts",
-            "verifiedCommit": "b0ee1a3a63381b387aa23a546456c77b75f6dfc9",
-            "completedAt": "2026-12-06T04:22:05.074Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/build-document-compare.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/build-document-compare.mjs",
-            "verifiedCommit": "b0ee1a3a63381b387aa23a546456c77b75f6dfc9",
-            "completedAt": "2026-12-06T04:22:05.074Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "test/sidebar-session-switcher-browser.test.ts",
-              "test/messaging-contact-organizations-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/messaging-desktop-notifications.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/sidebar-session-switcher-browser.test.ts test/messaging-contact-organizations-browser.test.ts test/messaging-desktop.test.ts test/messaging-desktop-notifications.test.ts",
-            "verifiedCommit": "b0ee1a3a63381b387aa23a546456c77b75f6dfc9",
-            "completedAt": "2026-12-06T04:22:05.074Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "b0ee1a3a63381b387aa23a546456c77b75f6dfc9",
-            "completedAt": "2026-12-06T04:22:05.074Z",
-            "timeoutMs": 120000
-          }
+        "risks": [
+          "旧的未编辑内置模板草稿按实际内容校验升级。"
         ],
-        "recordedAt": "2026-12-06T04:22:05.074Z"
+        "generatedAt": "2026-12-06T05:58:32.470Z"
       }
     },
     {
