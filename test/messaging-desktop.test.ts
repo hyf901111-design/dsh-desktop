@@ -6,7 +6,7 @@ import type {
   MessagingConversation, MessagingDraft, MessagingGroupChange, MessagingMessage, MessagingRoom, MessagingSnapshot,
   MessagingThread, MessagingWireMessage
 } from '../src/shared/messaging'
-import { packageAttachment, canOpen, canPreview } from '../src/main/messaging/attachments'
+import { packageAttachment, canOpen, canPreview, readAttachment } from '../src/main/messaging/attachments'
 import { MessagingCloud, type MessagingTransport } from '../src/main/messaging/cloud'
 import { MessagingService } from '../src/main/messaging/service'
 import { MessagingStore, type StoredAttachment } from '../src/main/messaging/store'
@@ -54,7 +54,7 @@ function setup(
   root: string,
   identity: ReturnType<typeof account>,
   fetch: MessagingTransport,
-  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received' | 'foreground' | 'unreadChanged'>> = {}
+  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'readKnowledgeAttachment' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received' | 'foreground' | 'unreadChanged'>> = {}
 ) {
   const service = new MessagingService({
     root,
@@ -500,6 +500,56 @@ describe('desktop messaging', () => {
     const thread = await service.request({ action: 'thread', conversationId: 'direct:contact-b' }) as MessagingThread
     expect(thread.messages).toEqual([])
     await expect(service.request({ action: 'preview-attachment', attachmentId: file.attachment.id })).rejects.toThrow()
+  })
+
+  it('stages a knowledge file in its conversation and uploads it only when sent', async () => {
+    const identity = account()
+    const root = makeRoot()
+    const fileId = 'a'.repeat(32)
+    const source = join(root, 'storage-name.bin')
+    const bytes = Buffer.from([0x50, 0x4b, 3, 4, 0])
+    writeFileSync(source, bytes)
+    const readKnowledgeAttachment = vi.fn((id: string) => {
+      if (id !== fileId) throw Error('知识库文件不可用。')
+      return readAttachment(source, '项目计划.pptx')
+    })
+    const uploaded = vi.fn()
+    const service = setup(root, identity, async (route, init) => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/messages') return Response.json({ message: {
+        ...jsonRequest(init), senderId: identity.accountId, senderName: '本人', createdAt: 123
+      } })
+      if (route.startsWith('/attachments/')) {
+        const url = new URL('https://example.test' + route)
+        const body = init.body as Uint8Array
+        const attachment = { id: url.pathname.split('/').at(-1), name: url.searchParams.get('name'),
+          mime: new Headers(init.headers).get('content-type'), size: body.byteLength }
+        uploaded(Buffer.from(body), attachment.name)
+        return Response.json({ attachment })
+      }
+      throw Error('Unexpected route ' + route)
+    }, { readKnowledgeAttachment })
+    await service.request({ action: 'refresh' })
+    for (const userId of ['contact-b', 'contact-c']) await service.request({ action: 'create-direct', userId })
+    const conversationId = 'direct:contact-b'
+    await service.request({ action: 'save-draft', conversationId, text: '请查收' })
+    await expect(service.request({ action: 'attach-knowledge-file', conversationId, fileId: source })).rejects.toThrow('知识库文件')
+    const draft = await service.request({ action: 'attach-knowledge-file', conversationId, fileId }) as MessagingDraft
+    expect(readKnowledgeAttachment).toHaveBeenCalledTimes(1)
+    expect(draft).toMatchObject({ conversationId, text: '请查收', attachments: [
+      { name: '项目计划.pptx', size: 5, mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }
+    ] })
+    expect(await service.request({ action: 'thread', conversationId: 'direct:contact-c' })).toMatchObject({
+      draft: { attachments: [] }
+    })
+    expect(uploaded).not.toHaveBeenCalled()
+    await service.request({ action: 'send', conversationId, text: draft.text })
+    await service.request({ action: 'refresh' })
+    expect(uploaded).toHaveBeenCalledExactlyOnceWith(bytes, '项目计划.pptx')
+    expect(await service.request({ action: 'thread', conversationId })).toMatchObject({
+      messages: [{ status: 'sent', attachments: [{ name: '项目计划.pptx' }] }], draft: { attachments: [] }
+    })
   })
 
   it('durably restores the outbox, reuses the send ID and skips confirmed uploads after a lost response', async () => {

@@ -76,7 +76,7 @@ export function packageAttachment(originalName: string, bytes: Uint8Array): Stor
   return { attachment: { id: randomUUID(), name, mime, size: bytes.byteLength }, bytes }
 }
 
-export async function readAttachment(path: string): Promise<StoredAttachment> {
+export async function readAttachment(path: string, name = basename(path)): Promise<StoredAttachment> {
   if (!isAbsolute(path)) throw Error('请选择有效的附件文件。')
   const file = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0))
   try {
@@ -91,7 +91,7 @@ export async function readAttachment(path: string): Promise<StoredAttachment> {
       length += read.bytesRead
     }
     if ((await file.stat()).size !== bytes.byteLength) throw Error('附件在读取时发生变化，请重新添加。')
-    return packageAttachment(basename(path), bytes)
+    return packageAttachment(name, bytes)
   } finally {
     await file.close()
   }

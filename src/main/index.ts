@@ -83,6 +83,7 @@ import { finishQuitCleanup } from './quit-cleanup'
 import { AccountService } from './account-service'
 import { AccountAvatars, isAccountAvatarAction } from './account-avatars'
 import { registerMessaging } from './messaging/ipc'
+import { packageAttachment, readAttachment } from './messaging/attachments'
 import { DesktopNotifications } from './desktop-notifications'
 import { MESSAGING_OPEN_CONVERSATION, type MessagingNotificationTarget } from '../shared/messaging'
 import { CollaborationClient } from './collaboration-client'
@@ -1809,6 +1810,15 @@ async function bootstrap(): Promise<void> {
   const accountEndpoint = await accountService.start()
   const disposeMessaging = registerMessaging({
     ipcMain, account: accountService, root: join(app.getPath('userData'), 'messaging'), getWindow: () => mainWindow,
+    async readKnowledgeAttachment(id, signal) {
+      if (id.length === 32) {
+        const { document, data } = await knowledgeShared.read(id, AbortSignal.any([signal, AbortSignal.timeout(20_000)]))
+        return packageAttachment(document.name, data)
+      }
+      const { document, path } = await knowledge.file(id)
+      signal.throwIfAborted()
+      return readAttachment(path, document.name)
+    },
     received: ({ accountId, count, title, message }) => {
       const english = harnessLocale() === 'en'
       const fallback = english ? 'New message' : '新消息'
