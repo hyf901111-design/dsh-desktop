@@ -114,31 +114,31 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "创建应用演示先用虚拟鼠标返回主界面",
+        "featureName": "修复虚拟鼠标误判实际客户端的设置返回按钮",
         "branch": "codex/feat/document-compare-app-20261206",
-        "baseCommit": "83037d57d3e8eaa5af3070a618717138fb9f7912",
-        "tipCommit": "63bbc4273780b4b124240f068576b61bf9896f67",
+        "baseCommit": "63bbc4273780b4b124240f068576b61bf9896f67",
+        "tipCommit": "f10c80c3ddc4e9b4a4d305903f122fac9c6b2fc3",
         "commits": [
           {
-            "commit": "63bbc4273780b4b124240f068576b61bf9896f67",
+            "commit": "f10c80c3ddc4e9b4a4d305903f122fac9c6b2fc3",
             "parents": [
-              "83037d57d3e8eaa5af3070a618717138fb9f7912"
+              "63bbc4273780b4b124240f068576b61bf9896f67"
             ],
-            "subject": "从关于播放创建应用演示时由虚拟鼠标点击返回应用"
+            "subject": "让虚拟鼠标识别隐藏侧栏中可见的设置按钮"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "src/preload/app-factory/document-compare-demo.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/post-update-intro.ts"
+            "path": "src/preload/home-guide-pointer.ts"
           },
           {
             "status": "M",
             "path": "test/app-factory-document-compare-demo-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/home-guide-pointer.test.ts"
           }
         ],
         "checks": [
@@ -150,8 +150,8 @@
             ],
             "outcome": "passed",
             "summary": "类型检查",
-            "verifiedCommit": "63bbc4273780b4b124240f068576b61bf9896f67",
-            "completedAt": "2026-12-06T13:40:34.029Z",
+            "verifiedCommit": "f10c80c3ddc4e9b4a4d305903f122fac9c6b2fc3",
+            "completedAt": "2026-12-06T13:58:33.643Z",
             "timeoutMs": 160000
           },
           {
@@ -160,28 +160,28 @@
               "run",
               "--maxWorkers",
               "1",
+              "test/home-guide-pointer.test.ts",
               "test/app-factory-document-compare-demo-browser.test.ts",
-              "test/post-update-intro-browser.test.ts",
-              "test/update-about-flow.test.js"
+              "test/post-update-intro-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "介绍弹窗、设置返回和完整用例播放",
-            "verifiedCommit": "63bbc4273780b4b124240f068576b61bf9896f67",
-            "completedAt": "2026-12-06T13:40:34.029Z",
+            "summary": "鼠标可见性、设置返回和完整用例",
+            "verifiedCommit": "f10c80c3ddc4e9b4a4d305903f122fac9c6b2fc3",
+            "completedAt": "2026-12-06T13:58:33.643Z",
             "timeoutMs": 220000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器验证观看演示后设置仍然可见，虚拟鼠标依次点击返回应用和创建新应用，无设置的入口仍可正常播放。"
+          "summary": "复现原生设置浮层在隐藏侧栏中显式恢复可见的布局，验证虚拟鼠标先点击返回应用再点击创建新应用。"
         },
         "acceptanceCriteria": [
-          "从关于打开介绍后先显示设置页和返回应用按钮",
-          "鼠标通过正常轨迹点击返回应用",
-          "设置关闭后再移动鼠标点击创建新应用"
+          "设置按钮自身可见时可被虚拟鼠标定位",
+          "真的隐藏的按钮依然拒绝点击",
+          "关于里的观看演示先返回应用再开始创建"
         ],
         "risks": [],
-        "generatedAt": "2026-12-06T13:40:34.029Z"
+        "generatedAt": "2026-12-06T13:58:33.643Z"
       }
     },
     {
