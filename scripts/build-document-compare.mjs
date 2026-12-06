@@ -77,7 +77,7 @@ export async function renderDocumentCompare() {
   const script = outputFiles[0].text.replaceAll(/<\/script/giu, '<\\/script')
   return template
     .replace('<!-- COMPARE_CLIENT_ICONS -->', () => icons.join('\n'))
-    .replace('<!-- COMPARE_STYLE -->', () => `<style>${native}\n${segmented}\n${styles}\n${exportToolbar}</style>`)
+    .replace('<!-- COMPARE_STYLE -->', () => `<style>${native}\n${segmented}\n${styles}</style>\n<style id="document-compare-export-toolbar">${exportToolbar}</style>`)
     .replace('<!-- COMPARE_SCRIPT -->', () => `<script>${script}</script>`)
 }
 

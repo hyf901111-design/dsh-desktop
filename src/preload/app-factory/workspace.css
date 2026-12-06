@@ -55,6 +55,7 @@ html[data-odyssey-native-window-move] .af-header .workspace-app-title * { -webki
   --odyssey-segmented-ink:var(--af-text);
 }
 .af-editor-header .af-tools { justify-self:end; }
+.af-editor-header .af-tools > [data-compare-demo-playback] { order:0;margin-inline-start:0;width:30px;padding:0;color:var(--af-muted); }
 .af-editor-header .af-history-button { width:30px;padding:0;background:var(--odyssey-header-icon-bg,var(--af-control)); }
 .af-editor-header .af-header-glyph { width:16px;height:16px;background:currentColor;mask:center/contain no-repeat; }
 .af-editor-header .af-publish-action { padding:0 10px;color:var(--af-on-primary);background:var(--af-primary); }

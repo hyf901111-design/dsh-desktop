@@ -939,6 +939,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         if (!draft || !current(draft) || view !== 'home' || draft.revision)
           throw Error('请从首页的加号创建新的应用演示。')
         draft.icon = documentCompareDraftIcon
+        let prototypePart = 0
         const clearActivity = () => { delete root.dataset.eworkDemoAgent; setFactoryChatActivity(root) }
         documentCompareDemo = { draft, dispose() { clearActivity(); stop() } }
         const ensure = () => {
@@ -961,12 +962,18 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
                 const changes = documentComparePrototype(content.clientWidth).items.map(({ id: _id, ...item }) => ({
                   action: 'add', ...item,
                 }))
-                const structure = await board.editPrototype(changes.slice(0, 4), board.prototypeRevision())
-                await wait(1900)
+                if (prototypePart < 1) {
+                  await board.editPrototype(changes.slice(0, 4), board.prototypeRevision())
+                  prototypePart = 1
+                  await wait(1900)
+                }
                 await reportProgress()
-                const inputs = await board.editPrototype(changes.slice(4, 7), structure.revision)
-                await wait(2600)
-                await board.editPrototype(changes.slice(7), inputs.revision)
+                if (prototypePart < 2) {
+                  await board.editPrototype(changes.slice(4, 7), board.prototypeRevision())
+                  prototypePart = 2
+                  await wait(2600)
+                }
+                await board.editPrototype(changes.slice(7), board.prototypeRevision())
                 return
               }
               const editing = turn === 'revision'
@@ -1016,7 +1023,13 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
               if (documentCompareDemo?.draft === draft) clearActivity()
             }
           },
-          async observe() { ensure(); await pendingPreview; return preview?.observe() },
+          async observe() {
+            ensure()
+            if (view === 'board' && draft.html)
+              header.querySelector<HTMLButtonElement>('.af-tabs [aria-controls$="-preview-panel"]')?.click()
+            await pendingPreview
+            return preview?.observe()
+          },
           sampleFiles: ensureDocumentCompareDemoFiles,
           published: () => !!readFactoryReleaseListing(draft.id, draft.owner)?.releaseId,
           close() { if (documentCompareDemo?.draft === draft) documentCompareDemo = undefined },

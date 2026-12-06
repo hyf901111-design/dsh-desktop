@@ -1,16 +1,16 @@
 .review-actions #export {
+  flex: none;
+  width: auto;
   min-height: 28px;
-  margin-inline-start: 4px;
+  margin-inline-start: 0;
   padding-inline: 8px;
   font-size: 12px;
-  background: var(--primary);
-  color: var(--on-primary);
+  background: transparent;
+  color: var(--muted);
 }
 .review-actions #export:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--primary) 90%, var(--on-primary));
+  background: var(--hover);
+  color: var(--text);
 }
-.review-actions #export .icon { width: 14px; height: 14px; }
-@media (max-width: 620px) {
-  .review-actions #export { width: 28px; padding-inline: 0; }
-  .review-actions #export .export-label { display: none; }
-}
+.review-actions #export .icon { width: 16px; height: 16px; }
+.review-actions #export .export-label { display: inline; }
