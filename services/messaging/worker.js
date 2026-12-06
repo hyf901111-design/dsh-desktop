@@ -8,8 +8,10 @@ import {
 const PREFIX = '/v1/messaging'
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 const MAX_JSON_BYTES = 64 * 1024
+const MAX_INBOX_BYTES = 6 * 1024 * 1024
 const MAX_TEXT_LENGTH = 8000
 const MAX_ROOM_MEMBERS = 30
+const MAX_FORWARDED_MESSAGES = 30
 const MAX_ATTACHMENTS = 4
 const MAX_ACK_IDS = 100
 const isAccountId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value)
@@ -84,18 +86,35 @@ function readAttachment(value) {
   return { id: value.id, name: value.name, mime: value.mime, size: value.size }
 }
 
-async function postMessage(request, db, user, actor) {
-  const { id, recipientId, roomId, text, replyTo, mentions = [], attachments = [] } = await readJson(request)
+function readForwarded(value, files) {
+  requireRequest(isObject(value) && isName(value.title) && Array.isArray(value.messages) &&
+    value.messages.length >= 2 && value.messages.length <= MAX_FORWARDED_MESSAGES)
+  const unusedAttachments = new Set(files.map(file => file.id))
+  const messages = value.messages.map(entry => {
+    requireRequest(isObject(entry) && isName(entry.senderName) && typeof entry.text === 'string' &&
+      entry.text.length <= MAX_TEXT_LENGTH && Number.isSafeInteger(entry.createdAt) && entry.createdAt >= 0 &&
+      Array.isArray(entry.attachmentIds) && entry.attachmentIds.length <= MAX_ATTACHMENTS &&
+      (entry.text.trim() || entry.attachmentIds.length) && entry.attachmentIds.every(id => unusedAttachments.delete(id)))
+    return { senderName: entry.senderName, text: entry.text, createdAt: entry.createdAt, attachmentIds: entry.attachmentIds }
+  })
+  requireRequest(unusedAttachments.size === 0)
+  return { title: value.title, messages }
+}
+
+async function postMessage(request, db, user, actor, merged) {
+  const { id, recipientId, roomId, text, replyTo, mentions = [], attachments = [], forwarded } = await readJson(request)
   requireRequest(isId(id) && (isAccountId(recipientId) ? roomId === undefined : recipientId === undefined && isId(roomId)) &&
     recipientId !== user.id && (replyTo === undefined || isId(replyTo)) &&
     typeof text === 'string' && text.length <= MAX_TEXT_LENGTH &&
     Array.isArray(attachments) && attachments.length <= MAX_ATTACHMENTS)
   const files = attachments.map(readAttachment)
   requireRequest(new Set(files.map(file => file.id)).size === files.length && (text.trim() || files.length))
+  const mentionIds = readIds(mentions, isAccountId, MAX_ROOM_MEMBERS)
+  requireRequest(merged ? text.trim() && replyTo === undefined && !mentionIds.length : forwarded === undefined)
   const content = {
     id, ...(recipientId ? { recipientId } : { roomId }), text,
-    mentions: readIds(mentions, isAccountId, MAX_ROOM_MEMBERS),
-    attachments: files, ...(replyTo ? { replyTo } : {})
+    mentions: mentionIds, attachments: files, ...(replyTo ? { replyTo } : {}),
+    ...(merged && { forwarded: readForwarded(forwarded, files) })
   }
   const message = { ...content, senderId: user.id, senderName: messagingDisplayName(user), createdAt: Date.now() }
   const saved = await sendMessage(db, actor, message, hash(JSON.stringify(content)))
@@ -103,6 +122,21 @@ async function postMessage(request, db, user, actor) {
   if (saved.result === 'unavailable') return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
   if (saved.result === 'recalled') return authError('MESSAGE_RECALLED', 409)
   return json({ message: { ...message, createdAt: saved.createdAt, recallUntil: saved.recallUntil } })
+}
+
+function inboxResponse(messages, recalls) {
+  const opening = '{"messages":['
+  const closing = `],"recalls":${JSON.stringify(recalls)}}`
+  let remaining = MAX_INBOX_BYTES - Buffer.byteLength(opening) - Buffer.byteLength(closing)
+  const page = []
+  // Keep older clients below their response limit. Unacknowledged messages stay in order for the next poll.
+  for (const message of messages) {
+    const item = JSON.stringify(message)
+    remaining -= Buffer.byteLength(item) + Number(page.length > 0)
+    if (remaining < 0) break
+    page.push(item)
+  }
+  return new Response(opening + page.join(',') + closing, { headers: { ...privateHeaders, 'content-type': 'application/json' } })
 }
 
 async function postRoom(request, db, user, actor) {
@@ -196,7 +230,8 @@ export async function handleMessaging(request, env) {
   const method = request.method
   const expectedMethod = ({
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST',
-    '/rooms': 'POST', '/rooms/manage': 'POST', '/inbox': 'GET', '/ack': 'POST', '/messages': 'POST', '/messages/recall': 'POST'
+    '/rooms': 'POST', '/rooms/manage': 'POST', '/inbox': 'GET', '/ack': 'POST',
+    '/messages': 'POST', '/messages/merged': 'POST', '/messages/recall': 'POST'
   })[path]
   if (!expectedMethod && !isId(attachmentId)) return authError('NOT_FOUND', 404)
   if (expectedMethod ? expectedMethod !== method : !['GET', 'PUT'].includes(method)) {
@@ -208,7 +243,7 @@ export async function handleMessaging(request, env) {
   if (!db || !bucket) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
   try {
     requireRequest(!url.search || (attachmentId && method === 'PUT'))
-    const user = await authenticate(request, env, path === '/directory' || path === '/messages')
+    const user = await authenticate(request, env, path === '/directory' || path === '/messages' || path === '/messages/merged')
     if (!user) return authError('LOGIN_REQUIRED')
     if (path === '/directory') return json(await readDirectory(db, user))
     const actor = await getMembership(db, user.id)
@@ -229,7 +264,8 @@ export async function handleMessaging(request, env) {
       case '/rooms/manage':
         return await postRoomManagement(request, db, actor)
       case '/messages':
-        return await postMessage(request, db, user, actor)
+      case '/messages/merged':
+        return await postMessage(request, db, user, actor, path === '/messages/merged')
       case '/messages/recall': {
         const { id } = await readJson(request)
         requireRequest(isId(id))
@@ -238,7 +274,7 @@ export async function handleMessaging(request, env) {
       case '/inbox': {
         const now = Date.now()
         const [messages, recalls] = await Promise.all([readInbox(db, actor, now), readRecalls(db, actor, now)])
-        return json({ messages, recalls })
+        return inboxResponse(messages, recalls)
       }
       case '/ack': {
         const { ids, recalls = [] } = await readJson(request)

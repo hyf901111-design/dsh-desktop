@@ -5,6 +5,8 @@ export const MESSAGING_ATTACHMENT_LIMIT = 20 * 1024 * 1024
 export const MESSAGING_ATTACHMENT_COUNT = 4
 export const MESSAGING_TEXT_LIMIT = 8000
 export const MESSAGING_GROUP_MEMBER_LIMIT = 30
+export const MESSAGING_FORWARD_LIMIT = 30
+export const MESSAGING_FORWARD_BYTES = 64 * 1024
 
 export type MessagingPerson = { id: string; name: string }
 export type MessagingOrganizationContact = MessagingPerson & { organizationIds?: string[] }
@@ -26,6 +28,13 @@ export type MessagingDirectory = {
 }
 
 export type MessagingAttachment = { id: string; name: string; mime: string; size: number }
+export type MessagingForwardedEntry = {
+  senderName: string
+  text: string
+  createdAt: number
+  attachmentIds: string[]
+}
+export type MessagingForwardedBundle = { title: string; messages: MessagingForwardedEntry[] }
 export type MessagingWireMessage = {
   id: string
   senderId: string
@@ -36,6 +45,7 @@ export type MessagingWireMessage = {
   mentions: string[]
   attachments: MessagingAttachment[]
   replyTo?: string
+  forwarded?: MessagingForwardedBundle
   createdAt: number
   recallUntil?: number
 }
@@ -101,6 +111,7 @@ export type MessagingRequests = {
   'save-draft': [MessagingTarget & { text: string; replyTo?: string | null; mentions?: string[] }, MessagingDraft]
   send: [{ conversationId: string; text: string; attachmentIds?: string[]; replyTo?: string | null; mentions?: string[] }, MessagingMessage]
   forward: [{ conversationId: string; messageId: string }, MessagingMessage]
+  'forward-many': [{ accountId: string; sourceConversationId: string; conversationId: string; messageIds: string[] }, MessagingMessage]
   retry: [{ messageId: string }, MessagingMessage]
   'recall-message': [{ messageId: string }, MessagingSnapshot]
   'remove-message': [{ messageId: string }, MessagingSnapshot]
@@ -159,6 +170,6 @@ export function canRecallMessagingMessage(message: MessagingMessage, accountId: 
 }
 
 export function recalledMessagingMessage(message: MessagingMessage): MessagingMessage {
-  return { ...message, text: '', mentions: [], attachments: [], replyTo: undefined, recallUntil: undefined,
+  return { ...message, text: '', mentions: [], attachments: [], replyTo: undefined, forwarded: undefined, recallUntil: undefined,
     recalled: true, status: 'sent', error: undefined }
 }
