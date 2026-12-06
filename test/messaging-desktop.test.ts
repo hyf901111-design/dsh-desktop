@@ -788,6 +788,50 @@ describe('desktop messaging', () => {
     expect(source.messages.find(message => message.id === singleCopy.id)?.forwarded).toEqual(singleCopy.forwarded)
   })
 
+  it('forwards each selected message separately in original order through a retry without changing the draft', async () => {
+    vi.useFakeTimers()
+    const identity = account()
+    const originals: MessagingWireMessage[] = [
+      { id: 'source-first', senderId: 'contact-b', senderName: '同事乙', recipientId: identity.accountId,
+        text: '第一条', createdAt: 100, mentions: [], attachments: [] },
+      { id: 'source-later', senderId: 'contact-b', senderName: '同事乙', recipientId: identity.accountId,
+        text: '第二条', createdAt: 200, mentions: [], attachments: [] }
+    ]
+    let inbox = originals
+    const requests: Array<{ id: string; text: string }> = []
+    const service = setup(makeRoot(), identity, async (route, init) => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: inbox })
+      if (route === '/ack') { inbox = []; return Response.json({ ok: true }) }
+      if (route !== '/messages') throw Error('Unexpected route ' + route)
+      const outgoing = jsonRequest(init)
+      requests.push(outgoing)
+      if (requests.length === 1) throw Error('Temporary connection failure')
+      return Response.json({ message: { ...outgoing, senderId: identity.accountId, senderName: '自己', createdAt: 1000 + requests.length } })
+    })
+    await service.request({ action: 'refresh' })
+    const target = 'direct:contact-c'
+    await service.request({ action: 'create-direct', userId: 'contact-c' })
+    await service.request({ action: 'save-draft', conversationId: target, text: '保留草稿' })
+    const queued = await service.request({ action: 'forward-each',
+      accountId: identity.accountId, sourceConversationId: 'direct:contact-b', conversationId: target,
+      messageIds: ['source-later', 'source-first']
+    }) as MessagingMessage[]
+    expect(queued.map(message => message.text)).toEqual(['第一条', '第二条'])
+    expect(queued.every(message => message.forwarded === undefined)).toBe(true)
+    await service.request({ action: 'refresh' })
+    await vi.advanceTimersByTimeAsync(1000)
+    await service.request({ action: 'refresh' })
+    expect(requests.map(message => message.text)).toEqual(['第一条'])
+    await vi.advanceTimersByTimeAsync(2000)
+    await service.request({ action: 'refresh' })
+    expect(requests.map(message => message.text)).toEqual(['第一条', '第一条', '第二条'])
+    expect(requests.map(message => message.id)).toEqual([queued[0]!.id, queued[0]!.id, queued[1]!.id])
+    expect(await service.request({ action: 'thread', conversationId: target })).toMatchObject({
+      messages: [{ text: '第一条', status: 'sent' }, { text: '第二条', status: 'sent' }], draft: { text: '保留草稿' }
+    })
+  })
+
   it('rejects cross-conversation, oversized, and recalled selections before queuing a merged forward', async () => {
     const identity = account()
     const base: MessagingWireMessage = {

@@ -29,6 +29,7 @@ type DeleteTarget = { type: 'remove-conversation'; conversation: MessagingConver
   | { type: 'remove-messages'; conversationId: string; messageIds: string[]; batch: boolean }
 type ForwardTarget = { type: 'forward'; message: MessagingMessage }
   | { type: 'forward-many'; sourceConversationId: string; messages: MessagingMessage[] }
+type ForwardMode = 'merged' | 'separate'
 type Dialog = { type: 'annotate'; file: MessagingAttachment } | { type: 'create-group' | 'add-contact' }
   | { type: 'group-details'; conversationId: string } | { type: 'reveal'; message: MessagingMessage }
   | DeleteTarget | ForwardTarget
@@ -620,7 +621,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     setSelectedMessages(undefined)
     chatScope.current?.querySelector<HTMLElement>('.im-messages-scroller')?.focus({ preventScroll: true })
   }
-  async function forward(target: ForwardTarget, destination: { direct: boolean; id: string }) {
+  async function forward(target: ForwardTarget, destination: { direct: boolean; id: string }, mode: ForwardMode) {
     const epoch = accountEpoch.current
     const accountId = snapshot.accountId
     if (!accountId) throw Error('请先登录 EWork。')
@@ -629,7 +630,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       : destination.id
     if (epoch !== accountEpoch.current) return
     if (target.type === 'forward-many') {
-      await bridge.request({ action: 'forward-many', accountId, conversationId,
+      await bridge.request({ action: mode === 'separate' ? 'forward-each' : 'forward-many', accountId, conversationId,
         sourceConversationId: target.sourceConversationId, messageIds: target.messages.map(message => message.id) })
     } else {
       await bridge.request({ action: 'forward', conversationId, messageId: target.message.id })
@@ -657,7 +658,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   }), [namesById, thread.messages])
   const selectedRows = selectedMessages ? displayedMessages.filter(message => selectedMessages.has(message.id)) : []
   const forwardDisabled = selectedRows.length < 2 ? '请至少选择两条消息' :
-    selectedRows.length > MESSAGING_FORWARD_LIMIT ? `一次最多合并 ${MESSAGING_FORWARD_LIMIT} 条消息` :
+    selectedRows.length > MESSAGING_FORWARD_LIMIT ? `一次最多转发 ${MESSAGING_FORWARD_LIMIT} 条消息` :
       selectedRows.some(message => message.status !== 'sent' || message.recalled) ? '只能转发已发送且未撤回的消息' : undefined
   const externalIds = new Set(externalContacts.map(person => person.id))
   const searchTerm = contactQuery?.trim().toLowerCase() ?? ''
@@ -866,7 +867,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
               <button type="button" className="im-secondary" onClick={endMessageSelection}>取消多选</button>
               <button type="button" className="im-secondary im-forward-selection" disabled={!!forwardDisabled}
                 title={forwardDisabled} onClick={() => setDialog({ type: 'forward-many', sourceConversationId: current.id, messages: selectedRows })}>
-                <MessagingIcon name="forward" />合并转发
+                <MessagingIcon name="forward" />转发
               </button>
               <button type="button" className="im-secondary im-delete-selection" disabled={!selectedMessages.size}
                 onClick={() => setDialog({ type: 'remove-messages', conversationId: current.id, messageIds: [...selectedMessages], batch: true })}>
@@ -960,7 +961,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
         errorText={error => errorMessage(error, '暂时无法更新群组，请重试。')} dismiss={() => setDialog(undefined)} />}
     {(dialog?.type === 'forward' || dialog?.type === 'forward-many') && <ForwardDialog conversations={recent.filter(item => !item.readOnly)}
       additional={directContacts.filter(person => !recent.some(item => item.id === messagingConversationId('direct', person.id)))}
-      target={dialog} forward={destination => forward(dialog, destination)}
+      target={dialog} forward={(destination, mode) => forward(dialog, destination, mode)}
       errorText={error => errorMessage(error, '暂时无法转发，请重试。')} dismiss={() => setDialog(undefined)} />}
     {(dialog?.type === 'remove-conversation' || dialog?.type === 'remove-messages') &&
       <DeleteDialog target={dialog} dismiss={() => setDialog(undefined)} confirm={deleteLocal}
@@ -992,16 +993,25 @@ function DeleteDialog({ target, dismiss, confirm, errorText }: {
 
 function ForwardDialog({ conversations, additional, target, forward, dismiss, errorText }: {
   conversations: MessagingConversation[]; additional: { id: string; name: string }[];
-  target: ForwardTarget; forward: (destination: { direct: boolean; id: string }) => Promise<void>;
+  target: ForwardTarget; forward: (destination: { direct: boolean; id: string }, mode: ForwardMode) => Promise<void>;
   dismiss: () => void; errorText: (error: unknown) => string
 }) {
   const [query, setQuery] = useState('')
   const [choice, setChoice] = useState<{ direct: boolean; id: string }>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [mode, setMode] = useState<ForwardMode>('merged')
+  const modeGroup = useId()
   const messages = target.type === 'forward-many' ? target.messages : undefined
   const close = () => { if (!busy) dismiss() }
-  return <Modal name={messages ? '合并转发' : '转发消息'} dismiss={close}>
+  return <Modal name="转发消息" dismiss={close}>
+    {messages && <fieldset className="im-forward-mode" disabled={busy}>
+      <legend>转发方式</legend>
+      <div>
+        <label><input type="radio" name={modeGroup} checked={mode === 'merged'} onChange={() => { setMode('merged'); setError('') }} />合并转发</label>
+        <label><input type="radio" name={modeGroup} checked={mode === 'separate'} onChange={() => { setMode('separate'); setError('') }} />逐条转发</label>
+      </div>
+    </fieldset>}
     {messages && <section className="im-forward-review" aria-label="转发预览">
       <strong>{messages.length} 条聊天记录</strong>
       {messages.slice(0, 3).map(message => <p title={summary(message)} key={message.id}>
@@ -1021,7 +1031,7 @@ function ForwardDialog({ conversations, additional, target, forward, dismiss, er
       <button type="button" className="im-primary" disabled={!choice || busy} onClick={() => {
         if (!choice || busy) return
         setBusy(true); setError('')
-        void forward(choice).catch(failure => setError(errorText(failure))).finally(() => setBusy(false))
+        void forward(choice, mode).catch(failure => setError(errorText(failure))).finally(() => setBusy(false))
       }}>{busy ? '正在转发…' : messages ? '发送' : '转发'}</button></footer>
   </Modal>
 }

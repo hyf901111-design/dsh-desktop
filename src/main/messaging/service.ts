@@ -607,7 +607,7 @@ export class MessagingService {
     return message
   }
 
-  private forwardMerged(session: Session, conversationId: string, title: string, originals: MessagingMessage[]) {
+  private prepareMergedForward(session: Session, conversationId: string, title: string, originals: MessagingMessage[]) {
     const entriesCount = originals.reduce((count, original) => count + (original.forwarded?.messages.length ?? 1), 0)
     if (entriesCount > MESSAGING_FORWARD_LIMIT) throw Error(`合并转发最多支持 ${MESSAGING_FORWARD_LIMIT} 条消息。`)
     const attachmentCount = originals.reduce((count, original) => count + original.attachments.length, 0)
@@ -636,7 +636,16 @@ export class MessagingService {
       forwarded: { title, messages: entries }
     }
     validateMergedMessage(message)
-    return this.queue(session, message, false, files)
+    return { message, files }
+  }
+
+  private prepareForward(session: Session, conversationId: string, original: MessagingMessage) {
+    if (original.forwarded) return this.prepareMergedForward(session, conversationId, original.forwarded.title, [original])
+    const files = session.store.copyAttachments(original)
+    return {
+      message: this.compose(session, conversationId, original.text, files.map(file => file.attachment), [], undefined),
+      files
+    }
   }
 
   private async draftAttachments(session: Session, conversationId: string | null, paths: string[]) {
@@ -799,10 +808,10 @@ export class MessagingService {
         const id = this.requireConversation(session, conversationId)
         const original = store.message(requireId(request.messageId))
         if (!original || original.recalled) throw Error('找不到要转发的消息。')
-        if (original.forwarded) return this.forwardMerged(session, id, original.forwarded.title, [original])
-        const files = store.copyAttachments(original)
-        return this.queue(session, this.compose(session, id, original.text, files.map(file => file.attachment), [], undefined), false, files)
+        const { message, files } = this.prepareForward(session, id, original)
+        return this.queue(session, message, false, files)
       }
+      case 'forward-each':
       case 'forward-many': {
         if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新选择会话。')
         const id = this.requireConversation(session, conversationId)
@@ -810,16 +819,28 @@ export class MessagingService {
         const source = sourceId && store.conversation(sourceId)
         if (!source) throw Error('找不到要转发的源会话。')
         if (!Array.isArray(request.messageIds) || request.messageIds.length > MESSAGING_FORWARD_LIMIT)
-          throw Error(`合并转发最多支持 ${MESSAGING_FORWARD_LIMIT} 条消息。`)
+          throw Error(`一次最多转发 ${MESSAGING_FORWARD_LIMIT} 条消息。`)
         const selected = ids(request.messageIds, MESSAGING_FORWARD_LIMIT)
-        if (selected.length < 2) throw Error('请选择至少两条消息合并转发。')
+        if (selected.length < 2) throw Error('请选择至少两条消息批量转发。')
         const originals = selected.map(messageId => {
           const original = store.message(messageId)
-          if (!original || original.conversationId !== sourceId) throw Error('只能合并转发同一源会话中的消息。')
-          if (original.status !== 'sent' || original.recalled) throw Error('只能合并转发已发送且未撤回的消息。')
+          if (!original || original.conversationId !== sourceId) throw Error('只能批量转发同一源会话中的消息。')
+          if (original.status !== 'sent' || original.recalled) throw Error('只能转发已发送且未撤回的消息。')
           return original
         }).sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id))
-        return this.forwardMerged(session, id, source.title, originals)
+        if (request.action === 'forward-many') {
+          const { message, files } = this.prepareMergedForward(session, id, source.title, originals)
+          return this.queue(session, message, false, files)
+        }
+        const forwardBatchId = randomUUID()
+        const createdAt = Date.now()
+        const messages = store.enqueueForwards(originals, (original, index) => {
+          const { message, files } = this.prepareForward(session, id, original)
+          return { message: { ...message, createdAt: createdAt + index, forwardBatchId }, files }
+        })
+        this.options.changed()
+        void this.synchronize(session, !!messages[0]?.roomId)
+        return messages
       }
       case 'retry': {
         const message = store.message(requireId(request.messageId))

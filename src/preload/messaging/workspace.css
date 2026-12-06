@@ -513,6 +513,14 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-forwarded-meta > strong { overflow-wrap: anywhere; font-size: 13px; font-weight: 560; }
 .im-forwarded-meta > time,.im-forwarded-unavailable { color: var(--im-muted); font-size: 12px; }
 .im-forwarded-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.im-forward-mode { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.im-forward-mode legend { padding: 0 2px 5px; color: var(--im-muted); font-size: 12px; }
+.im-forward-mode > div { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; border-radius: 8px; padding: 3px; background: var(--im-control); }
+.im-forward-mode label { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 5px 8px; border-radius: 5px; cursor: pointer; color: var(--im-muted); }
+.im-forward-mode label:has(:checked) { background: var(--im-popup); color: var(--im-ink); box-shadow: 0 1px 4px #0002; }
+.im-forward-mode label:has(:focus-visible) { outline: 2px solid var(--im-accent); outline-offset: -2px; }
+.im-forward-mode input { position: absolute; inline-size: 1px; block-size: 1px; margin: 0; opacity: 0; }
+.im-forward-mode:disabled { opacity: .65; }
 .im-forward-review { min-width: 0; display: grid; gap: 3px; padding: 9px 10px; border: 1px solid var(--im-line); border-radius: 8px; background: var(--im-control); }
 .im-forward-review strong { margin-bottom: 2px; font-size: 13px; font-weight: 600; }
 .im-forward-review p { margin: 0; color: var(--im-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
