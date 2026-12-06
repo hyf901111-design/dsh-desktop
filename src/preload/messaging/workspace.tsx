@@ -179,6 +179,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const snapshotSerial = useRef(0)
   const threadSerial = useRef(0)
   const historyRevision = useRef(0)
+  const earlierOperation = useRef<{ revision: number }>()
   const selected = useRef(selection)
   const rendered = useRef(thread)
   const edits = useRef(new Map<string, MessagingDraft>())
@@ -507,21 +508,55 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     if (epoch === accountEpoch.current && change.operation === 'leave') tell('已退出群组')
   }
 
-  async function earlier() {
+  async function earlier(targetId?: string): Promise<boolean> {
     const id = selected.current
-    const first = rendered.current.messages[0]
-    if (!id || !first || loadingEarlier || exhausted) return
+    if (!id || !rendered.current.messages.length) return false
+    if (targetId && rendered.current.messages.some(message => message.id === targetId)) return true
     const revision = historyRevision.current
+    if (earlierOperation.current?.revision === revision) return false
+    if (exhausted) {
+      if (targetId) tell('这条引用消息已不在本机记录中。')
+      return false
+    }
+    const epoch = accountEpoch.current
+    const operation = { revision }
+    const currentHistory = () => selected.current === id && historyRevision.current === revision && accountEpoch.current === epoch
+    earlierOperation.current = operation
     setLoadingEarlier(true)
-    const result = await run(() => bridge.request({ action: 'thread', conversationId: id,
-      before: { createdAt: first.createdAt, id: first.id } }), '暂时无法查看更早的消息')
-    if (selected.current !== id || revision !== historyRevision.current) return
-    setLoadingEarlier(false)
-    if (!result) return
-    if (result.messages.length < messagePageSize) setExhausted(true)
-    const current = rendered.current
-    const present = new Set(current.messages.map(message => message.id))
-    applyThread({ ...current, messages: [...result.messages.filter(message => !present.has(message.id)), ...current.messages] })
+    try {
+      if (targetId) {
+        const { exists } = await bridge.request({ action: 'has-message', conversationId: id, messageId: targetId })
+        if (!currentHistory()) return false
+        if (!exists) {
+          tell('这条引用消息已不在本机记录中。')
+          return false
+        }
+      }
+      do {
+        const first = rendered.current.messages[0]
+        if (!first) break
+        const result = await bridge.request({ action: 'thread', conversationId: id,
+          before: { createdAt: first.createdAt, id: first.id } })
+        if (!currentHistory()) return false
+        const current = rendered.current
+        const present = new Set(current.messages.map(message => message.id))
+        const older = result.messages.filter(message => !present.has(message.id))
+        if (older.length) applyThread({ ...current, messages: [...older, ...current.messages] })
+        const reachedStart = result.messages.length < messagePageSize
+        if (reachedStart) setExhausted(true)
+        if (targetId && rendered.current.messages.some(message => message.id === targetId)) return true
+        if (reachedStart || !older.length) break
+      } while (targetId)
+      if (targetId) tell('这条引用消息已不在本机记录中。')
+    } catch (error) {
+      if (currentHistory()) tell(errorMessage(error, targetId ? '暂时无法定位引用消息' : '暂时无法查看更早的消息'))
+    } finally {
+      if (earlierOperation.current === operation) {
+        earlierOperation.current = undefined
+        if (currentHistory()) setLoadingEarlier(false)
+      }
+    }
+    return false
   }
 
   async function draftWork(work: (id: string) => Promise<MessagingDraft>, fallback: string): Promise<boolean> {
@@ -883,7 +918,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
               accountProfile={accountProfile} active={active} canSend={canCompose}
               canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} selectedMenu={chosenMessage?.id} load={load}
               selectedMessages={selectedMessages} toggleMessage={toggleMessage}
-              preview={preview} menu={showMenu} perform={perform} earlier={() => void earlier()} />
+              preview={preview} menu={showMenu} perform={perform} earlier={() => void earlier()} locateReply={earlier} />
             {selectedMessages ? <div className="im-selection-bar im-reading" role="group" aria-label="批量消息操作">
               <span role="status">已选 {selectedMessages.size} 条消息</span>
               <button type="button" className="im-secondary" onClick={endMessageSelection}>取消多选</button>
