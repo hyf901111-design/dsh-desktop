@@ -35,6 +35,13 @@ export type MessagingForwardedEntry = {
   attachmentIds: string[]
 }
 export type MessagingForwardedBundle = { title: string; messages: MessagingForwardedEntry[] }
+// Keep each bundle readable by existing clients. New clients use the children
+// to open the original records behind those entries.
+export type MessagingForwardedRecord = {
+  forwarded: MessagingForwardedBundle
+  forwardedChildren?: MessagingForwardedChild[]
+}
+export type MessagingForwardedChild = MessagingForwardedRecord & { index: number }
 export type MessagingWireMessage = {
   id: string
   senderId: string
@@ -46,6 +53,7 @@ export type MessagingWireMessage = {
   attachments: MessagingAttachment[]
   replyTo?: string
   forwarded?: MessagingForwardedBundle
+  forwardedChildren?: MessagingForwardedChild[]
   createdAt: number
   recallUntil?: number
 }
@@ -172,6 +180,6 @@ export function canRecallMessagingMessage(message: MessagingMessage, accountId: 
 }
 
 export function recalledMessagingMessage(message: MessagingMessage): MessagingMessage {
-  return { ...message, text: '', mentions: [], attachments: [], replyTo: undefined, forwarded: undefined, recallUntil: undefined,
+  return { ...message, text: '', mentions: [], attachments: [], replyTo: undefined, forwarded: undefined, forwardedChildren: undefined, recallUntil: undefined,
     recalled: true, status: 'sent', error: undefined }
 }
