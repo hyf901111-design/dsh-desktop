@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>文档比对 · Odyssey</title>
+  <!-- COMPARE_STYLE -->
+</head>
+<body>
+  <main class="compare-app">
+    <header class="app-header">
+      <h1><span class="compare-icon" aria-hidden="true"></span>文档比对</h1>
+      <div class="header-actions">
+        <button id="theme" class="icon-button" type="button" aria-label="切换为浅色" title="切换为浅色"><span aria-hidden="true">☼</span></button>
+        <button id="example" class="button" type="button"><span class="file-icon" aria-hidden="true"></span>载入样例</button>
+        <button id="export" class="button" type="button"><span class="download-icon" aria-hidden="true"></span>导出差异</button>
+      </div>
+    </header>
+    <div class="file-pair" role="group" aria-label="比较文档">
+      <div class="file-slot" data-side="left">
+        <div class="file-caption"><span>左侧 · 旧稿</span><span class="source-badge" hidden>示例</span></div>
+        <div class="file-actions">
+          <button type="button" class="file-name"><span class="file-icon" aria-hidden="true"></span><span class="filename"></span></button>
+          <button type="button" class="plain-button paste-button">粘贴</button>
+        </div>
+        <input aria-label="选择旧稿" type="file" accept=".docx,.pdf,.txt,.md,.markdown" hidden>
+      </div>
+      <button type="button" id="swap" class="icon-button swap" aria-label="互换旧稿和新稿" title="互换旧稿和新稿">⇄</button>
+      <div class="file-slot" data-side="right">
+        <div class="file-caption"><span>右侧 · 新稿</span><span class="source-badge" hidden>示例</span></div>
+        <div class="file-actions">
+          <button type="button" class="file-name"><span class="file-icon" aria-hidden="true"></span><span class="filename"></span></button>
+          <button type="button" class="plain-button paste-button">粘贴</button>
+        </div>
+        <input aria-label="选择新稿" type="file" accept=".docx,.pdf,.txt,.md,.markdown" hidden>
+      </div>
+    </div>
+    <div class="review-toolbar" role="group" aria-label="审阅控制">
+      <label class="switch">同步滚动<input id="sync" type="checkbox" checked><span aria-hidden="true"></span></label>
+      <label class="switch">仅看差异<input id="changes-only" type="checkbox"><span aria-hidden="true"></span></label>
+      <span class="divider" aria-hidden="true"></span>
+      <div class="step-actions">
+        <button id="previous" class="button step" type="button" aria-label="上一处差异"><span aria-hidden="true">↑</span><span class="step-label">上一处</span></button>
+        <button id="next" class="button step" type="button" aria-label="下一处差异"><span aria-hidden="true">↓</span><span class="step-label">下一处</span></button>
+        <output id="position" aria-label="当前差异序号"></output>
+      </div>
+      <button id="inspector-toggle" class="plain-button inspector-toggle" type="button" aria-controls="inspector" aria-expanded="true">审阅面板</button>
+    </div>
+    <div id="notice" class="notice" role="status" hidden></div>
+    <div id="workspace" class="workspace">
+      <section id="documents" class="documents" aria-label="旧稿和新稿"></section>
+      <aside id="inspector" class="inspector" aria-label="审阅面板">
+        <div class="inspector-tabs" role="tablist" aria-label="审阅方式">
+          <button class="tab" id="diff-tab" type="button" role="tab" aria-controls="diff-panel" aria-selected="true">差异</button>
+          <button class="tab" id="ai-tab" type="button" role="tab" aria-controls="ai-panel" aria-selected="false" tabindex="-1">AI 解读</button>
+        </div>
+        <section id="diff-panel" role="tabpanel" aria-labelledby="diff-tab">
+          <label class="search-box"><span class="search-icon" aria-hidden="true"></span><input id="search" type="search" aria-label="搜索差异内容" placeholder="搜索差异内容"></label>
+          <div id="filters" class="filters" role="group" aria-label="差异类型"></div>
+          <div id="difference-list" class="difference-list" aria-label="差异清单"></div>
+          <div class="inspector-footer"><button class="review-primary" id="analyse" type="button"><span aria-hidden="true">✧</span> AI 解读差异</button></div>
+        </section>
+        <section id="ai-panel" role="tabpanel" aria-labelledby="ai-tab" hidden>
+          <div id="ai-content" class="ai-content"></div>
+        </section>
+      </aside>
+    </div>
+    <dialog id="paste-dialog" aria-labelledby="paste-title">
+      <form id="paste-form">
+        <h2 id="paste-title"></h2>
+        <label for="pasted-text">文档正文</label>
+        <textarea id="pasted-text" rows="11" placeholder="从剪贴板粘贴文本…" required></textarea>
+        <div class="dialog-actions"><button id="cancel-paste" class="button" type="button">取消</button><button class="review-primary" type="submit">应用文档</button></div>
+      </form>
+    </dialog>
+  </main>
+  <!-- COMPARE_SCRIPT -->
+</body>
+</html>
