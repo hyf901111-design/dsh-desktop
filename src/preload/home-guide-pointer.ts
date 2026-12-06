@@ -5,6 +5,7 @@ export type HomeGuidePointerAction={
  target:HTMLElement;action?:'move'|'click'|'drag';fromTarget?:HTMLElement
  canvasPoints?:{from():Point;to():Point}
  targetPoint?():Point
+ approachMs?:number
  hover?:'target'|'none'
  onClick?():void
  onFrame?(frame:HomeGuidePointerFrame):void
@@ -166,7 +167,7 @@ export function createHomeGuidePointer(document:Document,options:Options){
      await wait(reduced()?0:208)
     }else{
      const distance=position?Math.hypot(target.x-position.x,target.y-position.y):120
-     await travel(readTarget,Math.max(280,Math.min(620,230+distance*.4)))
+     await travel(readTarget,action.approachMs??Math.max(280,Math.min(620,230+distance*.4)))
      if(action.action!=='move'){
       paint(await settlePoint(readTarget),'pressed');await wait(reduced()?0:104)
       const releasedAt=await settlePoint(readTarget)

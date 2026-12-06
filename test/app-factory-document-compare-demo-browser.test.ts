@@ -34,7 +34,9 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
         }))
         context.onLoad({ filter: /.*/, namespace: 'raw' }, async args => ({ contents: await readFile(args.path, 'utf8'), loader: 'text' }))
         context.onLoad({ filter: /.*/, namespace: 'inline' }, async args => ({
-          contents: 'data:image/svg+xml,' + encodeURIComponent(await readFile(args.path, 'utf8')), loader: 'text',
+          contents: args.path.endsWith('.webp')
+            ? 'data:image/webp;base64,' + (await readFile(args.path)).toString('base64')
+            : 'data:image/svg+xml,' + encodeURIComponent(await readFile(args.path, 'utf8')), loader: 'text',
         }))
         context.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'ipc' }))
         context.onLoad({ filter: /.*/, namespace: 'ipc' }, () => ({
@@ -112,6 +114,8 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     await page.locator('dialog.odyssey-explore .odyssey-operations-example-open').click()
     await page.getByRole('heading', { name: '创建新应用', exact: true }).waitFor()
     expect(await page.evaluate(() => Reflect.get(window, 'demoEntryClicks'))).toEqual(['close:released', 'create:released'])
+    const [closedAt, createdAt] = await page.evaluate(() => Reflect.get(window, 'demoEntryTimes'))
+    expect(createdAt - closedAt).toBeGreaterThan(1100)
     expect(await page.getByRole('button', { name: '文档比对模板', exact: true }).count()).toBe(0)
     expect(await page.getByRole('region', { name: '文档比对演示' }).count()).toBe(0)
     await page.getByRole('tab', { name: '原型' }).waitFor()
@@ -123,6 +127,10 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     const stage = page.locator('.od-app-factory')
     await glow.waitFor()
     expect(await stage.getAttribute('data-factory-activity')).toBe('正在绘制应用原型')
+    await stage.locator('.af-tools').getByRole('button', { name: '暂停演示' }).click()
+    const resume = stage.locator('.af-tools').getByRole('button', { name: '继续播放演示' })
+    await resume.waitFor()
+    await resume.click()
     await board.getByText(compareDraftTitle, { exact: true }).waitFor()
     await board.getByText('选择旧稿', { exact: true }).waitFor()
     await board.getByText('选择新稿', { exact: true }).waitFor()
@@ -134,6 +142,9 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     await board.getByText(compareReviewControls.filter, { exact: true }).waitFor()
     await page.getByRole('heading', { name: '正在创建应用', exact: true }).waitFor()
     await page.getByText('正在编写应用源码', { exact: true }).waitFor()
+    const generation = stage.locator('.af-generation')
+    await generation.getByRole('button', { name: '暂停演示' }).click()
+    await generation.getByRole('button', { name: '继续播放演示' }).click()
     expect(await stage.getAttribute('data-factory-activity')).toBe('正在编写应用源码')
     await glow.waitFor()
     const codeStarted = Date.now()
@@ -162,7 +173,8 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     await glow.waitFor()
     await page.locator('.af-generation[data-over-workspace] .af-generation-inline-code').waitFor()
     await preview.getByRole('button', { name: '导出差异 CSV', exact: true }).waitFor()
-    expect(await preview.locator('#export .export-label').isVisible()).toBe(false)
+    expect(await preview.locator('#export .export-label').innerText()).toBe('导出差异 CSV')
+    expect(await preview.locator('#export .export-label').isVisible()).toBe(true)
     expect(await preview.locator('#export use').getAttribute('href')).toBe('#compare-icon-export')
     expect(await preview.locator('.review-toolbar #export').count()).toBe(1)
     await preview.getByRole('complementary', { name: '变更审阅' }).waitFor()
@@ -172,6 +184,10 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     expect(await preview.getByRole('button', { name: '审阅面板', exact: true }).getAttribute('aria-expanded')).toBe('true')
     await wave.waitFor({ state: 'detached' })
     expect(await stage.getAttribute('data-factory-activity')).toBeNull()
+    await stage.getByRole('status').getByText('文档比对文件放置区尚未就绪。', { exact: true }).waitFor()
+    expect(await page.locator('[data-document-compare-drop]').count()).toBe(0)
+    expect(await page.evaluate(() => Reflect.get(window, 'demoPrompts').length)).toBe(3)
+    await resume.click()
     try {
       await expect.poll(() => ipcFiles.length, { timeout: 20_000 }).toBe(2)
     } catch (error) {
@@ -205,7 +221,7 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     const elapsed = Date.now() - sentAt
     console.info('Ninth demo playback to publish:', elapsed, 'ms')
     expect(elapsed).toBeGreaterThanOrEqual(82_000)
-    expect(elapsed).toBeLessThan(102_000)
+    expect(elapsed).toBeLessThan(110_000)
     await page.getByRole('button', { name: '打开应用', exact: true }).click()
     const released = page.frameLocator('.af-content iframe')
     await released.getByRole('heading', { name: '添加旧稿', exact: true }).waitFor()
@@ -226,17 +242,26 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
       expect.objectContaining({ kind: 'button', text: compareReviewControls.filter }),
     ]))
     expect(errors).toEqual([])
+    await page.reload()
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>('.wSkVaW_root')!.dataset.odysseyPage = 'chat'
+    })
+    await page.addScriptTag({ content: script.outputFiles[0]!.text })
+    await page.evaluate(() => document.dispatchEvent(new Event('sherlock:replay-post-update-intro')))
+    await page.getByRole('button', { name: '观看演示', exact: true }).click()
+    await page.getByRole('heading', { name: '创建新应用', exact: true }).waitFor()
+    expect(await page.evaluate(() => Reflect.get(window, 'demoEntryClicks'))).toEqual(['more:released', 'menu:released'])
   } finally {
     store.close()
     await browser.close()
     await rm(dir, { recursive: true, force: true })
   }
-}, 130_000)
+}, 145_000)
 
 const PAGE = '<style>body{margin:0}.pI_x6G_centerCol{position:absolute;inset:35px 350px 10px 80px}' +
   '#odyssey-right-workspace-panel{position:absolute;inset:35px 12px 10px auto;width:310px;background:white}' +
   '.odyssey-home-guide-pointer{pointer-events:none;position:fixed;z-index:9900}.knowledge-app-drop{position:fixed;z-index:9890}[data-knowledge-file-id]{padding:12px}</style>' +
-  '<aside data-dsh-sidebar-root><button data-explore-trigger>探索</button></aside>' +
+  '<aside data-dsh-sidebar-root><button data-explore-trigger>探索</button><button class="st-more" aria-label="更多">…</button></aside>' +
   '<main class="pI_x6G_centerCol"><section class="wSkVaW_root" data-odyssey-page="home"><div class="wSkVaW_composerHero"><div class="uV2eYG_card"></div></div></section></main>' +
   '<aside id="odyssey-right-workspace-panel" hidden><div class="uV2eYG_root"><textarea data-odyssey-file-reference-session="session-c69d9ede-8294-41e6-8d56-a2acc7cf81a1"></textarea><button class="uV2eYG_primary">发送</button></div>' +
   '<output aria-label="应用对话记录"></output></aside>'
@@ -251,16 +276,24 @@ const FIXTURE = `
   import { mountHomeAppShortcuts } from './src/preload/home-app-shortcuts'
   import { KNOWLEDGE_FILE_DRAG_TYPE } from './src/shared/knowledge-drag'
   import { mountWorkspaceDistortionWave } from './src/preload/workspace-distortion-wave'
+  import { mountPostUpdateIntro } from './src/preload/post-update-intro'
+  import guideStyles from './src/preload/home-guides.css'
   import workspaceGlow from './src/preload/workspace-agent-activity.css'
 
   setFactoryProfile('demo-fixture')
   writeFactoryApp({ id: 'factory-app-0f412f5a-e180-48ee-b3a8-ec01bfe6c933', name: '先前的文档比对演示',
     description: '此前已发布的演示', icon: documentCompareDemoIcon })
   window.demoEntryClicks = []
+  window.demoEntryTimes = []
   document.addEventListener('click', event => {
     const entry = event.target.closest('[data-explore-close]') ? 'close' :
-      event.target.closest('[data-home-app="app-factory"]') ? 'create' : ''
-    if (entry) window.demoEntryClicks.push(entry + ':' + document.querySelector('[data-home-guide-pointer]')?.dataset.state)
+      event.target.closest('[data-home-app="app-factory"]') ? 'create' :
+      event.target.closest('button.st-more') ? 'more' :
+      event.target.closest('[data-st-create-app]') ? 'menu' : ''
+    if (entry) {
+      window.demoEntryClicks.push(entry + ':' + document.querySelector('[data-home-guide-pointer]')?.dataset.state)
+      window.demoEntryTimes.push(performance.now())
+    }
     const button = event.target.closest('.af-publish [data-action="generate"]')
     if (!button) return
     const start = performance.now()
@@ -273,12 +306,15 @@ const FIXTURE = `
   }, true)
   const surfaces = new WorkspaceSurfaceHost(document)
   const factory = mountAppFactory(document, surfaces, () => '')
+  mountPostUpdateIntro(document, async () => false, origin => {
+    void factory.playDocumentCompareDemo({ signal: new AbortController().signal, origin, revealComposer: async () => {} }, async () => {})
+  })
   const stage = document.querySelector('.od-app-factory')
   window.demoStages = []
   new MutationObserver(() => {
     window.demoStages.push(stage.dataset.factoryActivity || '')
   }).observe(stage, { attributes: true, attributeFilter: ['data-factory-activity'] })
-  document.head.append(Object.assign(document.createElement('style'), { textContent: workspaceGlow }))
+  document.head.append(Object.assign(document.createElement('style'), { textContent: workspaceGlow + guideStyles }))
   mountWorkspaceDistortionWave(document)
   const panel = document.querySelector('#odyssey-right-workspace-panel')
   const composer = panel.querySelector('.uV2eYG_root')
@@ -293,6 +329,18 @@ const FIXTURE = `
   mountHomeAppShortcuts(document, app => window.dispatchEvent(new CustomEvent('odyssey:open-app-factory', {
     detail: { create: app === 'app-factory', appId: app === 'app-factory' ? undefined : app },
   })))
+  document.querySelector('button.st-more').onclick = () => {
+    const menu = document.createElement('div')
+    menu.className = 'st-menu'
+    menu.dataset.sidebarMore = 'true'
+    menu.innerHTML = '<button role="menuitem" data-st-create-app>创建新应用</button>'
+    menu.querySelector('button').onclick = () => {
+      menu.remove()
+      window.dispatchEvent(new CustomEvent('odyssey:open-app-factory', { detail: { create: true } }))
+    }
+    document.querySelector('[data-dsh-sidebar-root]').append(menu)
+  }
+  let interruptFirstDrag = true
   document.addEventListener('sherlock:knowledge-library-open-tab', () => {
     composer.hidden = true
     const list = document.createElement('section')
@@ -302,7 +350,10 @@ const FIXTURE = `
       row.draggable = true
       row.dataset.knowledgeFileId = fileId
       row.textContent = name
-      row.addEventListener('dragstart', event => event.dataTransfer.setData(KNOWLEDGE_FILE_DRAG_TYPE, JSON.stringify({ id: fileId, label: name })))
+      row.addEventListener('dragstart', event => {
+        event.dataTransfer.setData(KNOWLEDGE_FILE_DRAG_TYPE, JSON.stringify({ id: fileId, label: name }))
+        if (interruptFirstDrag) { interruptFirstDrag = false; event.stopPropagation() }
+      })
       list.append(row)
     }
     panel.append(list)

@@ -852,9 +852,19 @@ function initializeUi(): void {
   const disposeSessionWorkspaceViews = mountSessionWorkspaceViewShortcuts(document,
     () => workspaceSurfaceHost.revealConversation(), (app, signal, sessionId) => openNavigationApp(app, signal, 'top', sessionId))
   const disposeHomeAppShortcuts = mountHomeAppShortcuts(document, (app, signal) => openNavigationApp(app, signal, 'home'))
+  let introDemo: AbortController | undefined
   const disposePostUpdateIntro = mountPostUpdateIntro(document,
-    () => ipcRenderer.invoke(POST_UPDATE_INTRO_CLAIM_CHANNEL))
-  window.addEventListener('unload', disposePostUpdateIntro, { once: true })
+    () => ipcRenderer.invoke(POST_UPDATE_INTRO_CLAIM_CHANNEL), origin => {
+      if (introDemo || !appFactory) return
+      const controller = new AbortController()
+      introDemo = controller
+      void appFactory.playDocumentCompareDemo({
+        signal: controller.signal, origin, revealComposer: async () => {},
+      }, signal => openNavigationApp('new-chat', signal, 'top')).catch(error => {
+        if (!controller.signal.aborted) console.warn('[desktop] could not start the application demo', error)
+      }).finally(() => { introDemo = undefined })
+    })
+  window.addEventListener('unload', () => { introDemo?.abort(); disposePostUpdateIntro() }, { once: true })
   const disposeWorkspaceContent = mountWorkspaceContentIndicators(document,
     (sessionId, views) => ipcRenderer.invoke('workspace-views:content', sessionId, views))
   setFactoryCatalogStorage({

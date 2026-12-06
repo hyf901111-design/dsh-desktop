@@ -10,6 +10,7 @@ it('starts empty and compares files from the picker, knowledge panel, local drop
   const preview = await build({
     stdin: { resolveDir: process.cwd(), contents: `
       import { mountAppFactoryPreview } from './src/preload/app-factory/runtime'
+      import { documentComparePreviewLayout } from './src/preload/app-factory/document-compare/preview-layout'
       import { mountKnowledgePointerDrag } from './src/preload/knowledge/pointer-drag'
       import { KNOWLEDGE_FILE_DRAG_TYPE } from './src/shared/knowledge-drag'
       mountKnowledgePointerDrag(document)
@@ -17,7 +18,7 @@ it('starts empty and compares files from the picker, knowledge panel, local drop
         row.ondragstart = event => event.dataTransfer.setData(KNOWLEDGE_FILE_DRAG_TYPE,
           JSON.stringify({ id: row.dataset.knowledgeFileId, label: row.querySelector('span').title }))
       })
-      window.openPreview = html => mountAppFactoryPreview(document.querySelector('main'), html,
+      window.openPreview = html => mountAppFactoryPreview(document.querySelector('main'), documentComparePreviewLayout(html),
         undefined, undefined, undefined, undefined, true, {
           async completeAi(prompt) {
             window.lastComparePrompt = prompt
@@ -29,7 +30,7 @@ it('starts empty and compares files from the picker, knowledge panel, local drop
             return { name: row.querySelector('span').title, bytes: new TextEncoder().encode(row.dataset.text) }
           }
         })
-    ` }, bundle: true, write: false, format: 'iife', loader: { '.css': 'text' }
+    ` }, bundle: true, write: false, format: 'iife', loader: { '.css': 'text', '.svg': 'text' }
   })
   const browser = await playwright.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   try {
@@ -47,11 +48,47 @@ it('starts empty and compares files from the picker, knowledge panel, local drop
     await page.goto('http://localhost/')
     await page.addScriptTag({ content: preview.outputFiles[0]!.text })
     const template = await renderDocumentCompare()
-    await page.evaluate((html: string) => (window as unknown as { openPreview(source: string): void }).openPreview(html), template)
+    const published = template.replace(/<style id="document-compare-export-toolbar">[^]*?<\/style>/u, `<style>
+      .review-actions #export { background: var(--primary); color: var(--on-primary); margin-inline-start: 4px; }
+      .review-actions #export .icon { width: 14px; height: 14px; }
+      @media (max-width: 620px) {
+        .review-actions #export { width: 28px; padding-inline: 0; }
+        .review-actions #export .export-label { display: none; }
+      }
+    </style>`)
+    await page.evaluate((html: string) => {
+      document.querySelector('main')!.style.width = '470px'
+      Reflect.get(window, 'openPreview')(html)
+    }, published)
     const app = page.frameLocator('iframe')
     await app.getByRole('main', { name: '文档比对' }).waitFor()
     expect(await app.locator('.app-header').count()).toBe(0)
-    expect(await app.locator('.review-toolbar').getByRole('button', { name: '导出差异 CSV' }).count()).toBe(1)
+    const toolbar = app.locator('.review-toolbar')
+    const exportButton = toolbar.getByRole('button', { name: '导出差异 CSV' })
+    const label = exportButton.locator('.export-label')
+    await label.waitFor()
+    expect(await label.innerText()).toBe('导出差异 CSV')
+    const measureButtons = () => toolbar.evaluate((node: HTMLElement) => {
+      const view = node.ownerDocument.defaultView!
+      const measure = (selector: string) => {
+        const button = node.querySelector(selector)!
+        const style = view.getComputedStyle(button)
+        return {
+          height: button.getBoundingClientRect().height,
+          radius: style.borderRadius,
+          background: style.backgroundColor,
+          color: style.color,
+          iconWidth: button.querySelector('svg')!.getBoundingClientRect().width,
+        }
+      }
+      return { export: measure('#export'), swap: measure('#swap'), overflow: node.scrollWidth > node.clientWidth }
+    })
+    const narrow = await measureButtons()
+    expect(narrow.export).toEqual(narrow.swap)
+    expect(narrow.export.height).toBe(28)
+    expect(narrow.overflow).toBe(false)
+    await page.locator('main').evaluate((main: HTMLElement) => main.style.removeProperty('width'))
+    expect(await label.isVisible()).toBe(true)
     await app.getByRole('heading', { name: '添加旧稿' }).waitFor()
     await app.getByRole('heading', { name: '添加新稿' }).waitFor()
     expect(await app.getByRole('button', { name: '导出差异 CSV' }).isDisabled()).toBe(true)
@@ -134,9 +171,23 @@ it('starts empty and compares files from the picker, knowledge panel, local drop
       await page.mouse.move(row!.x + 7, row!.y + 9)
       await page.mouse.down()
       await page.mouse.move(row!.x + 37, row!.y + 9, { steps: 4 })
+      const other = side === 'left' ? 'right' : 'left'
+      await page.mouse.move(area!.x + area!.width * (side === 'left' ? .75 : .25), y)
+      await page.locator(`[data-document-compare-drop=${other}][data-over]`).waitFor({ timeout: 3000 })
+      if (side === 'left') {
+        const hit = page.locator('[data-document-compare-drop=right]')
+        const before = (await hit.boundingBox())!.width
+        await page.locator('main').evaluate((main: HTMLElement) => { main.style.width = '950px' })
+        await expect.poll(async () => (await hit.boundingBox())?.width ?? before).toBeLessThan(before)
+      }
       await page.mouse.move(x, y, { steps: 12 })
       await page.locator(`[data-document-compare-drop=${side}][data-over]`).waitFor({ timeout: 3000 })
+      expect(await page.locator('[data-document-compare-drop][data-over]').count()).toBe(1)
+      await page.mouse.move(row!.x + 7, row!.y + 9)
+      expect(await page.locator('[data-document-compare-drop][data-over]').count()).toBe(0)
+      await page.mouse.move(x, y, { steps: 5 })
       await page.mouse.up()
+      await page.locator('main').evaluate((main: HTMLElement) => main.style.removeProperty('width'))
     }
     await drag('知识库旧稿', 'left')
     await app.locator('[data-side=left] .filename').getByText('知识库旧稿.txt').waitFor()
@@ -171,7 +222,6 @@ it('starts empty and compares files from the picker, knowledge panel, local drop
     expect(prompt).toContain('留存60天。')
     expect(prompt).toContain('留存180天。')
 
-    const exportButton = app.getByRole('button', { name: '导出差异 CSV' })
     expect(await exportButton.locator('use').getAttribute('href')).toBe('#compare-icon-export')
     const syntheticDownload = page.waitForEvent('download', { timeout: 500 }).catch(() => null)
     await exportButton.evaluate((node: HTMLButtonElement) => node.click())

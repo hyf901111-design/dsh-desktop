@@ -183,13 +183,35 @@ body[data-ds-dark-theme] .ework-post-update-intro {
   line-height: 24px;
 }
 
-.ework-post-update-intro .ework-post-update-intro__start {
-  width: 100%;
-  height: 44px;
+.ework-post-update-intro__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
   margin-top: 16px;
+}
+
+.ework-post-update-intro .ework-post-update-intro__actions button {
+  min-height: 44px;
+  padding: 0 8px;
   border-radius: 999px;
-  background: var(--intro-button);
-  color: var(--intro-button-ink);
   font-size: 14px;
   font-weight: 500;
+}
+
+.ework-post-update-intro .ework-post-update-intro__dismiss {
+  background: color-mix(in srgb, var(--intro-ink) 8%, var(--intro-surface));
+  color: var(--intro-ink);
+}
+
+.ework-post-update-intro .ework-post-update-intro__dismiss:hover {
+  background: color-mix(in srgb, var(--intro-ink) 13%, var(--intro-surface));
+}
+
+.ework-post-update-intro .ework-post-update-intro__watch {
+  background: var(--intro-button);
+  color: var(--intro-button-ink);
+}
+
+.ework-post-update-intro .ework-post-update-intro__watch:hover {
+  background: color-mix(in srgb, var(--intro-button) 87%, var(--intro-button-ink));
 }

@@ -16,14 +16,20 @@ const exportIcon = filledClientIcon(external).replace('<svg ', '<svg class="icon
 export function documentComparePreviewLayout(html: string) {
   if (!html.includes(documentCompareDropMarker)) return html
   // Keep already-published source and version metadata intact.
-  const preview = html.replace(legacyExport, () => '<button id="export" class="button" type="button" disabled>' + exportIcon)
+  let preview = html.replace(legacyExport, () => '<button id="export" class="button" type="button" disabled>' + exportIcon)
   const header = /<header class="app-header">\s*<h1>[^]*?<\/h1>\s*<div class="header-actions">([^]*?)<\/div>\s*<\/header>/u.exec(preview)
   const toolbar = /<div class="review-actions">([^]*?)<\/div>/u.exec(preview)
-  if (!header || !toolbar) return preview
-  const controls = header[1]!.replace(/(<button id="export" class="button" type="button") disabled>([^]*?)(导出差异(?: CSV)?)<\/button>/u,
-    '$1 aria-label="$3" title="$3" disabled>$2<span class="export-label">$3</span></button>')
-  return preview.replace(header[0], '')
-    .replace('<main class="compare-app">', '<main class="compare-app" aria-label="文档比对">')
-    .replace(toolbar[0], () => '<div class="review-actions">' + toolbar[1] + controls + '</div>')
-    .replace('</head>', () => '<style>' + exportToolbar + '</style></head>')
+  if (!toolbar) return preview
+  if (header) {
+    const controls = header[1]!.replace(/(<button id="export" class="button" type="button") disabled>([^]*?)(导出差异(?: CSV)?)<\/button>/u,
+      '$1 aria-label="$3" title="$3" disabled>$2<span class="export-label">$3</span></button>')
+    preview = preview.replace(header[0], '')
+      .replace('<main class="compare-app">', '<main class="compare-app" aria-label="文档比对">')
+      .replace(toolbar[0], () => '<div class="review-actions">' + toolbar[1] + controls + '</div>')
+  } else if (!toolbar[1]!.includes('id="export"')) {
+    return preview
+  }
+  const style = '<style id="document-compare-export-toolbar">' + exportToolbar + '</style>'
+  return preview.replace(/<style id="document-compare-export-toolbar">[^]*?<\/style>|<\/head>/u,
+    match => match === '</head>' ? style + match : style)
 }

@@ -9,7 +9,10 @@ it('waits for the client shell and active startup dialog, then shows the update 
     stdin: { resolveDir: process.cwd(), contents: `
       import { mountPostUpdateIntro } from './src/preload/post-update-intro'
       window.claimCount = 0
-      mountPostUpdateIntro(document, () => Promise.resolve(++window.claimCount === 1))
+      window.watchOrigins = []
+      mountPostUpdateIntro(document, () => Promise.resolve(++window.claimCount === 1), point => {
+        window.watchOrigins.push(point)
+      })
     ` },
     bundle: true,
     write: false,
@@ -37,8 +40,14 @@ it('waits for the client shell and active startup dialog, then shows the update 
     const startingImage = await scene.evaluate((node: HTMLImageElement) => node.currentSrc)
     expect(startingImage).toMatch(/^data:image\/webp/)
     expect((await intro.boundingBox())?.width).toBe(608)
-    const button = intro.getByRole('button', { name: '开始使用' })
-    expect((await button.boundingBox())?.width).toBe(560)
+    const acknowledge = intro.getByRole('button', { name: '我知道了' })
+    const watch = intro.getByRole('button', { name: '观看演示' })
+    const left = (await acknowledge.boundingBox())!
+    const right = (await watch.boundingBox())!
+    expect(left.y).toBe(right.y)
+    expect(left.width).toBe(right.width)
+    expect(left.height).toBe(right.height)
+    expect(right.x).toBeGreaterThan(left.x + left.width)
     const seek = (milliseconds: number) => intro.evaluate((dialog: HTMLDialogElement, time: number) => {
       for (const animation of dialog.getAnimations({ subtree: true })) {
         animation.pause()
@@ -67,7 +76,7 @@ it('waits for the client shell and active startup dialog, then shows the update 
     expect(await intro.evaluate((node: HTMLDialogElement) => node.getAnimations({ subtree: true }).length)).toBe(0)
     expect(await cueOpacity()).toBe('1')
     if (evidence) await page.screenshot({ path: join(evidence, 'update-intro-dark.png') })
-    await button.click()
+    await acknowledge.click()
     await intro.waitFor({ state: 'detached' })
     await page.evaluate(() => document.body.append(document.createElement('div')))
     await page.evaluate(() => {
@@ -94,6 +103,15 @@ it('waits for the client shell and active startup dialog, then shows the update 
     expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('重看介绍')
     await page.keyboard.press('Escape')
     expect(await page.locator('#settings').count()).toBe(0)
+    expect(await page.evaluate(() => Reflect.get(window, 'watchOrigins'))).toEqual([])
+    await page.evaluate(() => document.dispatchEvent(new Event('sherlock:replay-post-update-intro')))
+    await watch.waitFor()
+    const bounds = (await watch.boundingBox())!
+    await watch.click()
+    await intro.waitFor({ state: 'detached' })
+    expect(await page.evaluate(() => Reflect.get(window, 'watchOrigins'))).toEqual([
+      { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 },
+    ])
     expect(await page.evaluate(() => (window as unknown as { claimCount: number }).claimCount)).toBe(1)
   } finally {
     await browser.close()

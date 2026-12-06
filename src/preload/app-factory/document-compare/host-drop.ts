@@ -10,13 +10,38 @@ export function mountCompareKnowledgeDrop(frame: HTMLIFrameElement, nonce: strin
   const win = doc.defaultView!
   let bounds: [number, number, number, number] | undefined
   let zones: HTMLElement[] = []
+  let dragPoint: { x: number; y: number } | undefined
   let disposed = false
 
   const clear = () => {
     zones.forEach(zone => zone.remove())
     zones = []
+    dragPoint = undefined
   }
-  const visible = () => !disposed && frame.isConnected && frame.getClientRects().length > 0
+  const showTarget = (active?: HTMLElement) => {
+    for (const zone of zones) zone.toggleAttribute('data-over', zone === active)
+  }
+  const visible = () => !disposed && frame.isConnected && frame.getClientRects().length > 0 &&
+    !frame.closest('[hidden],[inert],[aria-hidden=true]')
+  const updateZones = () => {
+    if (!bounds || !zones.length) return
+    if (!visible()) { clear(); return }
+    const frameBounds = frame.getBoundingClientRect()
+    const [left, top, right, bottom] = bounds
+    const width = frameBounds.width * (right - left) / 2
+    const height = frameBounds.height * (bottom - top)
+    zones.forEach((zone, index) => {
+      zone.style.left = `${frameBounds.left + frameBounds.width * left + index * width}px`
+      zone.style.top = `${frameBounds.top + frameBounds.height * top}px`
+      zone.style.width = `${width}px`
+      zone.style.height = `${height}px`
+      zone.style.removeProperty('visibility')
+    })
+    if (dragPoint) {
+      const hit = doc.elementFromPoint(dragPoint.x, dragPoint.y)
+      showTarget(zones.find(zone => zone.contains(hit)))
+    }
+  }
   const layout = (event: MessageEvent) => {
     if (event.source !== frame.contentWindow || event.origin !== 'null' || !event.isTrusted ||
         event.data?.channel !== 'odyssey:compare-drop-layout' || event.data.nonce !== nonce) return
@@ -24,7 +49,7 @@ export function mountCompareKnowledgeDrop(frame: HTMLIFrameElement, nonce: strin
     if (!Array.isArray(rect) || rect.length !== 4 || rect.some(value => !Number.isFinite(value) || value < 0 || value > 1) ||
         rect[0] >= rect[2] || rect[1] >= rect[3]) return
     bounds = [rect[0], rect[1], rect[2], rect[3]]
-    clear()
+    updateZones()
   }
   const deliver = async (side: DocumentCompareSide, id: string, supported: boolean) => {
     const target = frame.contentWindow
@@ -46,27 +71,20 @@ export function mountCompareKnowledgeDrop(frame: HTMLIFrameElement, nonce: strin
   }
   const start = (event: DragEvent) => {
     clear()
-    if (!visible() || !bounds) return
+    if (!visible()) return
     const file = readKnowledgeDrag(event.dataTransfer)
     const row = event.target instanceof win.Element ? event.target.closest('[data-knowledge-file-id]') : null
     if (!file || !row || !isKnowledgeDragSource(row, file)) return
     const session = row.closest<HTMLElement>('[data-knowledge-panel-host]')?.dataset.knowledgePanelSession
     const current = () => visible() && isKnowledgeDragSource(row, file, session) &&
       row.closest<HTMLElement>('[data-knowledge-panel-host]')?.dataset.knowledgePanelSession === session
-    const frameBounds = frame.getBoundingClientRect()
-    const [left, top, right, bottom] = bounds
-    const width = frameBounds.width * (right - left) / 2
-    const height = frameBounds.height * (bottom - top)
     const supported = !!documentCompareExtension(file.label)
-    for (const [index, side] of (['left', 'right'] as const).entries()) {
+    for (const side of ['left', 'right'] as const) {
       const zone = doc.createElement('div')
       zone.className = 'knowledge-app-drop'
+      zone.style.visibility = 'hidden'
       zone.dataset.documentCompareDrop = side
       zone.setAttribute('role', 'status')
-      zone.style.left = `${frameBounds.left + frameBounds.width * left + index * width}px`
-      zone.style.top = `${frameBounds.top + frameBounds.height * top}px`
-      zone.style.width = `${width}px`
-      zone.style.height = `${height}px`
       const cue = doc.createElement('span')
       cue.textContent = supported ? side === 'left' ? '松开以导入旧稿' : '松开以导入新稿' : '不支持此格式'
       zone.append(cue)
@@ -74,9 +92,14 @@ export function mountCompareKnowledgeDrop(frame: HTMLIFrameElement, nonce: strin
         if (!over.dataTransfer || !current()) return
         over.preventDefault()
         over.dataTransfer.dropEffect = 'copy'
-        zone.dataset.over = ''
+        dragPoint = { x: over.clientX, y: over.clientY }
+        showTarget(zone)
       }
-      zone.ondragleave = () => { delete zone.dataset.over }
+      zone.ondragleave = () => {
+        if (!zone.hasAttribute('data-over')) return
+        dragPoint = undefined
+        showTarget()
+      }
       zone.ondrop = drop => {
         const received = readKnowledgeDrag(drop.dataTransfer)
         const accepted = current() && received?.id === file.id && received.label === file.label
@@ -89,10 +112,11 @@ export function mountCompareKnowledgeDrop(frame: HTMLIFrameElement, nonce: strin
       zones.push(zone)
       doc.body.append(zone)
     }
+    updateZones()
   }
 
   win.addEventListener('message', layout)
-  win.addEventListener('resize', clear)
+  win.addEventListener('resize', updateZones)
   doc.addEventListener('dragstart', start)
   doc.addEventListener('dragend', clear, true)
   doc.addEventListener('drop', clear)
@@ -101,7 +125,7 @@ export function mountCompareKnowledgeDrop(frame: HTMLIFrameElement, nonce: strin
     disposed = true
     clear()
     win.removeEventListener('message', layout)
-    win.removeEventListener('resize', clear)
+    win.removeEventListener('resize', updateZones)
     doc.removeEventListener('dragstart', start)
     doc.removeEventListener('dragend', clear, true)
     doc.removeEventListener('drop', clear)
