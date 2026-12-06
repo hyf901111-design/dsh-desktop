@@ -2715,7 +2715,9 @@ export function SidebarSessionSearch({ page, buttonClass }: { page: ResearchBoar
   React.useEffect(() => {
     const root = search.current?.closest<HTMLElement>('[data-dsh-sidebar-root]')
     if (root) return mountSidebarSessionSwitcher(root, {
-      recentRows: english => root.dataset.sidebarSessionOrder === 'recent' ? page.recentSessions(english) : undefined,
+      recentRows: english => root.dataset.sidebarSessionOrder === 'recent'
+        ? page.recentSessions(english).map(row => ({ ...row, running: row.status?.state === 'ongoing' }))
+        : undefined,
       groups: page.switcherGroups, subscribe: refresh => {
         const off = page.subscribeSearch(refresh), offUsage = subscribeSidebarUsage(refresh)
         window.addEventListener('sherlock-sidebar-skin', refresh)

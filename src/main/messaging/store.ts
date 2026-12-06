@@ -44,6 +44,7 @@ export class MessagingStore {
         retry_at INTEGER NOT NULL DEFAULT 0, uploaded INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS message_thread ON messages(conversation, created_at DESC, id DESC);
+      CREATE INDEX IF NOT EXISTS message_unread ON messages(conversation) WHERE unread=1;
       CREATE INDEX IF NOT EXISTS message_outbox ON messages(retry_at, created_at, id) WHERE status='queued';
       CREATE TABLE IF NOT EXISTS removed_messages(id TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS removed_conversations(id TEXT PRIMARY KEY);
@@ -151,6 +152,10 @@ export class MessagingStore {
     `).all()
     const directory = this.directory()
     return rows.map(row => this.summarize({ ...this.unpack<StoredConversation>(row)!, updatedAt: Number(row.updated_at) }, Number(row.unread), directory))
+  }
+
+  unreadCount(): number {
+    return Number(this.db.prepare('SELECT count(*) AS total FROM messages WHERE unread=1').get()!.total)
   }
 
   markRead(conversation: string) {

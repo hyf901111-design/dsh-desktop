@@ -93,7 +93,7 @@ function collectRooms(rows) {
 }
 
 export async function readDirectory(db, user) {
-  const [organization, contacts, externalContacts, rooms] = await db.batch([
+  const [organizations, contacts, externalContacts, rooms] = await db.batch([
     db.prepare(`
       SELECT o.id, o.name FROM (${memberScope}) actor
       JOIN yigoutong_org_assignments assignment ON assignment.user_id = actor.user_id
@@ -101,11 +101,13 @@ export async function readDirectory(db, user) {
       ORDER BY (o.id = actor.organization_id) DESC, o.name COLLATE NOCASE, o.id
     `).bind(user.id),
     db.prepare(`
-      SELECT DISTINCT u.id, ${displayNameColumn('u')} AS name FROM (${memberScope}) actor
+      SELECT u.id, ${displayNameColumn('u')} AS name, JSON_GROUP_ARRAY(peer.organization_id) AS organizationIds
+      FROM (${memberScope}) actor
       JOIN yigoutong_org_assignments own ON own.user_id = actor.user_id
       JOIN yigoutong_org_assignments peer ON peer.organization_id = own.organization_id
       JOIN users u ON u.id = peer.user_id
-      WHERE u.disabled = 0 AND u.id <> actor.user_id ORDER BY name COLLATE NOCASE, u.id
+      WHERE u.disabled = 0 AND u.id <> actor.user_id
+      GROUP BY u.id ORDER BY name COLLATE NOCASE, u.id
     `).bind(user.id),
     db.prepare(`
       WITH actor AS (${memberScope}), neighbors AS (
@@ -124,11 +126,14 @@ export async function readDirectory(db, user) {
     `).bind(user.id),
     db.prepare(`${roomRows} ORDER BY r.created_at, r.id, u.id`).bind(user.id)
   ])
+  const hasMultipleOrganizations = organizations.results.length > 1
   return {
     self: { id: user.id, name: messagingDisplayName(user) },
-    organization: organization.results[0] ?? null,
-    ...(organization.results.length > 1 ? { organizations: organization.results } : {}),
-    contacts: contacts.results,
+    organization: organizations.results[0] ?? null,
+    ...(hasMultipleOrganizations && { organizations: organizations.results }),
+    contacts: contacts.results.map(({ id, name, organizationIds }) => ({
+      id, name, ...(hasMultipleOrganizations && { organizationIds: JSON.parse(organizationIds).sort() })
+    })),
     externalContacts: externalContacts.results.map(contact => ({ ...contact, added: Boolean(contact.added) })),
     rooms: collectRooms(rooms.results)
   }

@@ -58,6 +58,11 @@ export function registerMessaging(options: {
     received: options.received,
     cloud: new MessagingCloud((route, init, signal) => account.messagingRequest(route, init, signal)),
     changed,
+    unreadChanged(count) {
+      if (process.platform !== 'darwin' && process.platform !== 'linux') return
+      try { app.setBadgeCount(count) }
+      catch (error) { console.warn('[messaging] unable to update system badge', error) }
+    },
     aiDraftReady(conversationId) {
       const window = getWindow()
       if (window && !window.isDestroyed() && !window.webContents.isDestroyed())

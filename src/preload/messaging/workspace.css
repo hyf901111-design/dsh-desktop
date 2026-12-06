@@ -80,8 +80,8 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-sidebar-add { position: relative; }
 .im-context.im-add-menu { position: absolute; z-index: 10; inset-block-start: calc(100% + 5px); inset-inline-end: 0; width: 148px; }
 .im-recent,.im-contacts { display: grid; gap: 4px; animation: im-fade-in 130ms ease-out; }
-.im-added-contacts { display: grid; gap: 4px; }
-.im-added-contacts + .im-org-label { padding-block-start: 8px; border-block-start: 1px solid var(--im-line); }
+.im-added-contacts,.im-organization-contacts { display: grid; gap: 4px; min-width: 0; }
+.im-added-contacts + .im-organization-contacts > .im-org-label { padding-block-start: 8px; border-block-start: 1px solid var(--im-line); }
 .im-sidebar .im-session {
   display: grid;
   grid-template-columns: auto minmax(0,1fr) auto;
@@ -223,10 +223,12 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-message {
   --im-sender-line: 16px;
   --im-sender-gap: 4px;
+  --im-sender-offset: 0px;
   --im-avatar-inset: 36px;
   position: relative; display: flex; align-items: flex-start; width: 100%; gap: 8px; margin: 0 0 20px;
 }
 .im-message[data-mine=true] { flex-direction: row-reverse; }
+.im-message:has(.im-sender) { --im-sender-offset: calc(var(--im-sender-line) + var(--im-sender-gap)); }
 .im-message:has(+ .im-message[data-continued=true]) { margin-block-end: 6px; }
 .im-message[data-continued=true]::before { content: ''; flex: 0 0 calc(var(--im-avatar-inset) - 8px); }
 .im-selection-row {
@@ -251,8 +253,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-selection-bar .im-delete-selection { display: inline-flex; align-items: center; gap: 5px; }
 .im-selection-bar .im-delete-selection:not(:disabled) { color: var(--im-danger); }
 .im-selection-bar .im-delete-selection .im-icon { width: 15px; height: 15px; }
-.im-message > .im-message-avatar { flex: none; border-radius: 50%; outline-offset: 2px; }
-.im-message:has(.im-sender) > .im-message-avatar { margin-block-start: calc(var(--im-sender-line) + var(--im-sender-gap)); }
+.im-message > .im-message-avatar { flex: none; margin-block-start: var(--im-sender-offset); border-radius: 50%; outline-offset: 2px; }
 .im-message-avatar:is(:hover,[aria-expanded=true]) .im-avatar { box-shadow: 0 0 0 2px var(--im-line); }
 .im-message-body { min-width: 0; max-width: min(520px,calc(100% - var(--im-avatar-inset)),80%); }
 .im-sender {
@@ -276,7 +277,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-message-status[data-failed=true] { color: var(--im-danger); }
 .im-message-status button { padding: 1px 4px; }
 .im-hover-actions {
-  position: absolute; z-index: 2; inset-block-end: calc(100% + 3px); inset-inline-start: var(--im-avatar-inset);
+  position: absolute; z-index: 2; inset-block-end: calc(100% - var(--im-sender-offset) + 3px); inset-inline-start: var(--im-avatar-inset);
   display: flex; flex-wrap: wrap; gap: 2px; width: max-content; max-width: calc(100% - var(--im-avatar-inset)); padding: 2px;
   border: 1px solid var(--im-line); border-radius: 8px; background: var(--im-popup);
   opacity: 0; pointer-events: none; transform: translateY(3px); box-shadow: 0 3px 10px #0002;
@@ -284,14 +285,14 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 .im-hover-actions::after { position: absolute; content: ''; top: 100%; height: 8px; left: 0; right: 0; }
 .im-message[data-mine=true] .im-hover-actions { inset-inline-start: auto; inset-inline-end: var(--im-avatar-inset); }
-.im-message[data-continued=true] .im-hover-actions { inset-block: 0 auto; inset-inline: auto 0; }
-.im-message[data-continued=true][data-mine=true] .im-hover-actions { inset-inline: 0 auto; }
 .im-workspace .im-hover-actions .im-icon-button {
   width: auto; height: 26px; padding-inline: 6px; gap: 4px; color: var(--im-ink); font-size: 12px; border-radius: 5px;
 }
 .im-hover-actions .im-icon { width: 14px; height: 14px; color: var(--im-muted); }
 .im-hover-actions button:is(:hover,:focus-visible) .im-icon { color: var(--im-ink); }
-.im-message:is(:hover,:focus-within,[data-menu=true]) .im-hover-actions { opacity: 1; transform: none; pointer-events: auto; }
+.im-message:is(:focus-within,[data-menu=true],:has(> :is(.im-message-avatar,.im-message-body,.im-hover-actions):hover)) .im-hover-actions {
+  opacity: 1; transform: none; pointer-events: auto;
+}
 .im-message-empty { margin: 36px auto; text-align: center; color: var(--im-faint); font-size: 13px; }
 .im-workspace .im-message-empty .im-join-person {
   display: inline; max-width: 100%; padding-inline: 2px; border-radius: 3px; color: var(--im-accent);

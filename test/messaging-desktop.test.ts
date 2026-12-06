@@ -54,7 +54,7 @@ function setup(
   root: string,
   identity: ReturnType<typeof account>,
   fetch: MessagingTransport,
-  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received' | 'foreground'>> = {}
+  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received' | 'foreground' | 'unreadChanged'>> = {}
 ) {
   const service = new MessagingService({
     root,
@@ -113,6 +113,78 @@ describe('desktop messaging', () => {
     expect(directoryReads()).toBe(2)
     await service.request({ action: 'refresh' })
     expect(directoryReads()).toBe(3)
+  })
+
+  it('publishes the durable unread total through receipt, read, history removal, recall and sign-out', async () => {
+    const identity = account()
+    const unreadChanged = vi.fn()
+    const second = { id: 'new-direct-c', senderId: 'contact-c', senderName: '同事丙', recipientId: 'account-a',
+      text: '消息丙', createdAt: 2, mentions: [], attachments: [] }
+    let messages: MessagingWireMessage[] = [
+      { ...second, id: 'new-direct-b', senderId: 'contact-b', senderName: '同事乙', createdAt: 1 }, second
+    ]
+    let recalls: string[] = []
+    const transport: MessagingTransport = async route => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages, recalls })
+      if (route === '/ack') { messages = []; recalls = []; return Response.json({ ok: true }) }
+      throw Error('Unexpected route ' + route)
+    }
+    const root = makeRoot()
+    const service = setup(root, identity, transport, { unreadChanged })
+    await service.request({ action: 'refresh' })
+    await service.request({ action: 'mark-read', conversationId: 'direct:contact-b' })
+    await service.request({ action: 'remove-conversation', accountId: 'account-a', conversationId: 'direct:contact-c' })
+    messages = [{ ...second, id: 'reopened-message' }]
+    await service.request({ action: 'refresh' })
+    recalls = ['reopened-message']
+    await service.request({ action: 'refresh' })
+    messages = [{ ...second, id: 'persisted-message' }]
+    await service.request({ action: 'refresh' })
+    expect(unreadChanged.mock.calls.flat()).toEqual([0, 2, 1, 0, 1, 0, 1])
+
+    service.stop()
+    expect(unreadChanged).toHaveBeenLastCalledWith(0)
+    const persistedUnread = vi.fn()
+    const reopened = setup(root, identity, transport, { unreadChanged: persistedUnread })
+    await reopened.request({ action: 'snapshot' })
+    expect(persistedUnread.mock.calls.flat()).toEqual([0, 1])
+    identity.authenticated = false
+    identity.switchTo('')
+    expect(persistedUnread.mock.calls.flat()).toEqual([0, 1, 0])
+  })
+
+  it('only suppresses a native alert for the same visible thread while the main window is focused', async () => {
+    const identity = account()
+    const received = vi.fn()
+    let focused = true
+    const base = { senderId: 'contact-b', senderName: '同事乙', recipientId: 'account-a',
+      text: '新的消息', createdAt: 1, mentions: [], attachments: [] }
+    let messages: MessagingWireMessage[] = []
+    const service = setup(makeRoot(), identity, async route => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages })
+      if (route === '/ack') { messages = []; return Response.json({ ok: true }) }
+      throw Error('Unexpected route ' + route)
+    }, { foreground: () => focused, received })
+    await service.request({ action: 'refresh' })
+    await service.request({ action: 'create-direct', userId: 'contact-b' })
+    await service.request({ action: 'set-visible-thread', conversationId: 'direct:contact-b' })
+    messages = [
+      { ...base, id: 'while-reading' },
+      { ...base, id: 'other-thread', senderId: 'contact-c', senderName: '同事丙' },
+      { ...base, id: 'own-message', senderId: 'account-a', recipientId: 'contact-c' }
+    ]
+    await expect(service.request({ action: 'refresh' })).resolves.toMatchObject({ unread: 2 })
+    expect(received.mock.calls.map(([notice]) => notice.message.id)).toEqual(['other-thread'])
+    focused = false
+    messages = [{ ...base, id: 'after-blur' }]
+    await service.request({ action: 'refresh' })
+    focused = true
+    await service.request({ action: 'set-visible-thread', conversationId: null })
+    messages = [{ ...base, id: 'after-leaving' }]
+    await service.request({ action: 'refresh' })
+    expect(received.mock.calls.map(([notice]) => notice.message.id)).toEqual(['other-thread', 'after-blur', 'after-leaving'])
   })
 
   it('loads a newly joined group on its first delivery before the routine directory refresh', async () => {

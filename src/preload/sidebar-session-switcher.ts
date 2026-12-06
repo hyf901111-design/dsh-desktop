@@ -1,22 +1,26 @@
-import type { RecentSession } from './sidebar-recent-sessions'
 import type { SidebarSearchResult } from './sidebar-session-search'
 
-export type SwitcherGroup = { key: string; title: string; rows: (SidebarSearchResult & { running?: boolean })[] }
+type SwitcherRow = Pick<SidebarSearchResult, 'key' | 'title' | 'sessionId'> &
+  Partial<Pick<SidebarSearchResult, 'area' | 'boardId'>> & { running?: boolean; unread?: number }
+export type SwitcherGroup<Row extends SwitcherRow = SidebarSearchResult & { running?: boolean }> = { key: string; title: string; rows: Row[] }
 export type SwitcherActivitySlot = { host: HTMLElement; key: string; boardSessionId?: string }
-type SwitcherSource = {
-  recentRows?(english: boolean): RecentSession[] | undefined
-  groups(english: boolean): SwitcherGroup[]
+type SwitcherSource<Row extends SwitcherRow> = {
+  recentRows?(english: boolean): Row[] | undefined
+  groups?(english: boolean): SwitcherGroup<Row>[]
   current(): string | null | undefined
-  setActivitySlots(slots: SwitcherActivitySlot[]): void
+  setActivitySlots?(slots: SwitcherActivitySlot[]): void
   subscribe(refresh: () => void): () => void
-  open(result: SidebarSearchResult): Promise<void>
-  showError(error: unknown): void
+  open(result: Row): Promise<void>
+  showError?(error: unknown): void
+  empty?(english: boolean): string
 }
 
-export function mountSidebarSessionSwitcher(sidebar: HTMLElement, source: SwitcherSource) {
+export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HTMLElement, source: SwitcherSource<Row>, kind: 'home' | 'messaging' = 'home') {
   const doc = sidebar.ownerDocument, win = doc.defaultView!
   const panel = doc.createElement('div'), list = doc.createElement('nav')
-  panel.id = 'ework-sidebar-session-switcher'
+  const messaging = kind === 'messaging'
+  panel.id = messaging ? 'ework-messaging-session-switcher' : 'ework-sidebar-session-switcher'
+  panel.className = 'ework-session-switcher'
   panel.popover = 'manual'
   panel.append(list)
   let home: HTMLButtonElement | null = null
@@ -37,7 +41,7 @@ export function mountSidebarSessionSwitcher(sidebar: HTMLElement, source: Switch
   function close() {
     cancelTimers()
     off?.(); off = undefined
-    if (panel.isConnected) source.setActivitySlots([])
+    if (panel.isConnected) source.setActivitySlots?.([])
     panel.remove()
     if (home?.getAttribute('aria-expanded') === 'true') home.setAttribute('aria-expanded', 'false')
     showAllRows.clear()
@@ -46,22 +50,23 @@ export function mountSidebarSessionSwitcher(sidebar: HTMLElement, source: Switch
   function render() {
     const en = english(), current = source.current()
     const recent = source.recentRows?.(en)
-    const groups: SwitcherGroup[] = recent === undefined ? source.groups(en) : recent.length ? [{
-      key: 'recent', title: '', rows: recent.map(row => ({ ...row, running: row.status?.state === 'ongoing' }))
+    const groups: SwitcherGroup<Row>[] = recent === undefined ? source.groups?.(en) ?? [] : recent.length ? [{
+      key: 'recent', title: '', rows: recent
     }] : []
     const selectedGroup = current && groups.find(group => group.rows.some(row => row.sessionId === current))
     const selection = selectedGroup ? JSON.stringify([current, selectedGroup.key]) : ''
     if (selection !== revealedSelection && selectedGroup) collapsedGroups.delete(selectedGroup.key)
     revealedSelection = selection
     const next = JSON.stringify([en, current, groups.map(group => [
-      group.key, group.title, group.rows.map(row => [row.key, row.title, row.sessionId, row.boardId, row.running])
-    ]), [...collapsedGroups], [...showAllRows]])
+      group.key, group.title, group.rows.map(row => [row.key, row.title, row.sessionId, row.boardId, row.running, row.unread])
+    ]), source.empty?.(en), [...collapsedGroups], [...showAllRows]])
     if (signature === next) return
     signature = next
     const focused = list.contains(doc.activeElement) && doc.activeElement instanceof win.HTMLElement ? doc.activeElement.dataset.key : undefined
     const top = list.scrollTop, fragment = doc.createDocumentFragment()
     const activitySlots: SwitcherActivitySlot[] = []
-    list.setAttribute('aria-label', en ? 'Switch conversation' : '切换会话')
+    list.setAttribute('aria-label', messaging ? (en ? 'Switch messaging conversation' : '切换易沟通会话') :
+      (en ? 'Switch conversation' : '切换会话'))
     for (const group of groups) {
       const section = doc.createElement('section'), rows = doc.createElement('div')
       const boardGroup = group.key === 'private' || group.key === 'shared'
@@ -95,6 +100,14 @@ export function mountSidebarSessionSwitcher(sidebar: HTMLElement, source: Switch
       for (const row of shown) {
         const item = button(row.title, row.key)
         item.dataset.uiPreserve = ''; item.title = row.title
+        if (row.unread) {
+          const badge = doc.createElement('span')
+          badge.className = 'ework-switcher-unread'
+          badge.textContent = row.unread > 99 ? '99+' : String(row.unread)
+          badge.setAttribute('aria-hidden', 'true')
+          item.setAttribute('aria-label', en ? `${row.title}, ${row.unread} unread` : `${row.title}，${row.unread} 条未读`)
+          item.append(badge)
+        }
         if (row.sessionId && (row.area === 'boards' || row.running)) {
           const host = doc.createElement('span')
           host.className = 'ework-switcher-activity'
@@ -109,8 +122,10 @@ export function mountSidebarSessionSwitcher(sidebar: HTMLElement, source: Switch
           if (event.detail === 0) home?.focus({ preventScroll: true })
           try {
             await source.open(row)
-            doc.dispatchEvent(new win.CustomEvent('sherlock:search-session-opened', { detail: { sessionId: row.area === 'workspaces' ? row.sessionId : undefined } }))
-          } catch (error) { source.showError(error) }
+            if (!messaging) {
+              doc.dispatchEvent(new win.CustomEvent('sherlock:search-session-opened', { detail: { sessionId: row.area === 'workspaces' ? row.sessionId : undefined } }))
+            }
+          } catch (error) { source.showError?.(error) }
           finally { opening = false }
         }
         rows.append(item)
@@ -130,11 +145,11 @@ export function mountSidebarSessionSwitcher(sidebar: HTMLElement, source: Switch
     }
     if (!groups.length) {
       const empty = doc.createElement('p')
-      empty.textContent = en ? 'No conversations yet' : '暂无会话'
+      empty.textContent = source.empty?.(en) ?? (en ? 'No conversations yet' : '暂无会话')
       fragment.append(empty)
     }
     list.replaceChildren(fragment)
-    source.setActivitySlots(activitySlots)
+    source.setActivitySlots?.(activitySlots)
     if (focused) (controls().find(el => el.dataset.key === focused) ?? list).focus({ preventScroll: true })
     list.scrollTop = top
   }
@@ -143,6 +158,7 @@ export function mountSidebarSessionSwitcher(sidebar: HTMLElement, source: Switch
     if (!home?.isConnected || sidebar.dataset.dshSidebarWide !== 'false' || opening ||
         doc.body.hasAttribute('data-navigation-editing') || doc.querySelector('dialog:modal')) return
     if (!panel.isConnected) {
+      doc.dispatchEvent(new win.CustomEvent('sherlock:sidebar-switcher-opening', { detail: panel }))
       render()
       doc.body.append(panel)
       panel.showPopover()
@@ -193,7 +209,9 @@ export function mountSidebarSessionSwitcher(sidebar: HTMLElement, source: Switch
     }
   }
   function bind() {
-    const next = sidebar.dataset.dshSidebarWide === 'false' ? sidebar.querySelector<HTMLButtonElement>('button[data-sidebar-home]') : null
+    const next = sidebar.dataset.dshSidebarWide === 'false'
+      ? sidebar.querySelector<HTMLButtonElement>(messaging ? 'button[data-messaging-entry]' : 'button[data-sidebar-home]')
+      : null
     if (next) {
       const hint = english() ? 'Press Down Arrow to switch conversations' : '按向下方向键切换会话'
       if (next.getAttribute('aria-description') !== hint) next.setAttribute('aria-description', hint)
@@ -222,6 +240,9 @@ export function mountSidebarSessionSwitcher(sidebar: HTMLElement, source: Switch
   panel.addEventListener('pointerenter', cancelTimers)
   panel.addEventListener('pointerleave', leave)
   const lifetime = new win.AbortController(), options = { capture: true, signal: lifetime.signal }
+  doc.addEventListener('sherlock:sidebar-switcher-opening', event => {
+    if ((event as CustomEvent<HTMLElement>).detail !== panel) close()
+  }, options)
   doc.addEventListener('pointerdown', event => { if (!inside(event.target)) close() }, options)
   doc.addEventListener('focusin', event => { if (!inside(event.target)) close() }, options)
   doc.addEventListener('keydown', keydown, options)

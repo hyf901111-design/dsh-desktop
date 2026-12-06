@@ -6,7 +6,7 @@ type Projected={element:HTMLElement;aria:string|null;inert:boolean}
 const hoverCardSelector='[data-odyssey-hover-card]'
 const notificationCenterSelector='.srb-notifications'
 const sidebarNoticeSelector='.ework-sidebar-notice:not([data-closing=true])'
-const switcherSelector='#ework-sidebar-session-switcher'
+const switcherSelector='.ework-session-switcher'
 const sidebarActionMenuSelector='[role=menu]:has([data-odyssey-board-entry-action],[data-odyssey-workspace-folder-action],[data-odyssey-session-entry-action])'
 const glassMenuSelector=['.st-menu','.rScV5Q_contextMenu[data-browser-page-context-menu]',sidebarActionMenuSelector,switcherSelector].join(',')
 const composerMenuSelector='._3e4SsG_menu,.mufS8W_card,[data-ework-expanded-command],[data-ework-command-surface]'
@@ -144,12 +144,12 @@ export class NativeBrowserMenuProjection{
   // Keep them in a mouse-transparent window so the gap between surfaces stays clickable.
   const table=this.document.querySelector<HTMLDialogElement>(fullTableDialogSelector)
   if(table&&this.noticesOnly){this.reset();return}
-  const homeMenu=menus.find(root=>root.matches(switcherSelector)&&intersectsPage(root))
-  const roots=table?[table]:this.noticesOnly ? outer.filter(passiveSurface).filter(intersectsPage) : homeMenu?[homeMenu]:menus.some(intersectsPage) ? menus : hoverCards
+  const sessionMenu=menus.find(root=>root.matches(switcherSelector)&&intersectsPage(root))
+  const roots=table?[table]:this.noticesOnly ? outer.filter(passiveSurface).filter(intersectsPage) : sessionMenu?[sessionMenu]:menus.some(intersectsPage) ? menus : hoverCards
   if(!table&&!roots.some(intersectsPage)){this.reset();return}
   const hoverCard=!table&&!this.noticesOnly&&hoverCards.length>0&&!menus.some(intersectsPage)
   const switcher=roots.length===1&&roots[0]!.matches(switcherSelector)
-  const anchor=switcher?this.document.querySelector('[data-dsh-sidebar-wide=false] [data-sidebar-home]')?.getBoundingClientRect():undefined
+  const anchor=switcher?this.document.querySelector(`[data-dsh-sidebar-wide=false] [aria-controls="${roots[0]!.id}"][aria-expanded=true]`)?.getBoundingClientRect():undefined
   const passive=roots.every(passiveSurface)
   const group=roots.map(element=>element.closest('.eb-root')?'browser:'+(element.getAttribute('data-browser-panel')||element.className):this.documentRootId(element)).join(',')
   if(group!==this.group){this.reset();this.group=group;this.id=crypto.randomUUID();this.revision++;this.ids.clear()}

@@ -23,6 +23,7 @@ type Session = {
   directoryRefreshedAt: number
   directoryRevision: number
   roomOperations: Map<string, Promise<MessagingRoom | null>>
+  visibleThread?: string
   error?: string
   pending?: { done: Promise<void>; refreshesDirectory: boolean }
 }
@@ -44,6 +45,7 @@ type Options = {
   }
   cloud: MessagingCloud
   changed(): void
+  unreadChanged?(count: number): void
   received?(notice: MessagingIncomingNotice): void
   aiDraftReady?(conversationId: string): void
   foreground(): boolean
@@ -122,6 +124,7 @@ export class MessagingService {
   private session?: Session
   private timer?: NodeJS.Timeout
   private stopped = false
+  private publishedUnread?: number
   private readonly unsubscribe: () => void
 
   constructor(private readonly options: Options) {
@@ -152,6 +155,7 @@ export class MessagingService {
     this.unsubscribe()
     clearTimeout(this.timer)
     this.closeSession()
+    this.publishUnread()
   }
 
   checkNow() {
@@ -210,10 +214,24 @@ export class MessagingService {
     session?.store.close()
   }
 
+  private publishUnread(session?: Session) {
+    if (!this.options.unreadChanged) return
+    const count = session?.store.unreadCount() ?? 0
+    if (count === this.publishedUnread) return
+    this.publishedUnread = count
+    this.options.unreadChanged(count)
+  }
+
+  private unreadStateChanged(session: Session) {
+    this.publishUnread(session)
+    this.options.changed()
+  }
+
   private reconcile() {
     if (this.stopped) return
     clearTimeout(this.timer)
     this.closeSession()
+    this.publishUnread()
     this.options.changed()
     this.schedule(150)
   }
@@ -224,7 +242,7 @@ export class MessagingService {
     if (this.session && this.session.accountId === account.accountId && this.session.generation === account.generation)
       return this.session
     this.closeSession()
-    return this.session = {
+    const session: Session = this.session = {
       accountId: account.accountId,
       generation: account.generation,
       store: new MessagingStore(this.options.root, account.accountId),
@@ -236,6 +254,8 @@ export class MessagingService {
       directoryRevision: 0,
       roomOperations: new Map()
     }
+    this.publishUnread(session)
+    return session
   }
 
   private current(session: Session) {
@@ -411,8 +431,11 @@ export class MessagingService {
           failed ??= error
         }
       }
-      if (changed) this.options.changed()
+      if (changed) this.unreadStateChanged(session)
       for (const notice of incoming.values()) {
+        // Keep unread until the renderer actually confirms reading. Only the
+        // banner is suppressed for the thread currently on screen and focused.
+        if (session.visibleThread === notice.message.conversationId && this.options.foreground()) continue
         try { this.options.received?.(notice) }
         catch (error) { console.warn('[messaging] unable to show desktop notification', error) }
       }
@@ -651,6 +674,7 @@ export class MessagingService {
       return this.snapshot(session)
     }
     if (request.action === 'directory' && !session) return null
+    if (request.action === 'set-visible-thread' && request.conversationId === null && !session) return { ok: true }
     if (!session) throw Error('请先登录 EWork。')
     this.current(session)
     const store = session.store
@@ -712,8 +736,11 @@ export class MessagingService {
         const reconcileIds = request.reconcileIds === undefined ? undefined : ids(request.reconcileIds, Number.MAX_SAFE_INTEGER)
         return store.thread(conversationId, before, reconcileSince, reconcileIds)
       }
+      case 'set-visible-thread':
+        session.visibleThread = conversationId ?? undefined
+        return { ok: true }
       case 'mark-read':
-        if (store.markRead(this.requireConversation(session, conversationId))) this.options.changed()
+        if (store.markRead(this.requireConversation(session, conversationId))) this.unreadStateChanged(session)
         return this.snapshot(session)
       case 'save-draft': {
         const draft = store.draft(conversationId)
@@ -754,7 +781,7 @@ export class MessagingService {
         return queued
       }
       case 'remove-message':
-        if (store.removeMessage(requireId(request.messageId))) this.options.changed()
+        if (store.removeMessage(requireId(request.messageId))) this.unreadStateChanged(session)
         return this.snapshot(session)
       case 'remove-messages':
       case 'remove-conversation': {
@@ -763,7 +790,7 @@ export class MessagingService {
         const changed = request.action === 'remove-messages'
           ? store.removeMessages(conversationId, ids(request.messageIds, Number.MAX_SAFE_INTEGER))
           : store.removeConversation(conversationId)
-        if (changed) this.options.changed()
+        if (changed) this.unreadStateChanged(session)
         return this.snapshot(session)
       }
       case 'recall-message': {
@@ -771,7 +798,7 @@ export class MessagingService {
         if (!message || !canRecallMessagingMessage(message, session.accountId)) throw Error('这条消息已无法撤回。')
         await this.options.cloud.recall(message.id, session.abort.signal)
         this.current(session)
-        if (store.recallMessage(message.id)) this.options.changed()
+        if (store.recallMessage(message.id)) this.unreadStateChanged(session)
         return this.snapshot(session)
       }
       case 'choose-files': {
