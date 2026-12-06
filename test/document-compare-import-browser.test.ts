@@ -73,6 +73,14 @@ it('starts empty and compares files from the picker, knowledge panel, local drop
       const pdf = fileURLToPath(new URL(`../src/preload/app-factory/document-compare/sample-${version}.pdf`, import.meta.url))
       await (await chosen).setFiles(pdf)
       await app.locator(`[data-side=${side}] .filename`).getByText(`sample-${version}.pdf`).waitFor()
+      if (side === 'left') {
+        const firstPdf = app.getByRole('region', { name: '旧稿 PDF 原页' })
+        await firstPdf.locator('.pdf-sheet canvas').first().waitFor()
+        expect(await firstPdf.locator('.pdf-sheet').count()).toBe(2)
+        await app.getByRole('heading', { name: '添加新稿' }).waitFor()
+        expect(await app.getByRole('button', { name: '导出差异' }).isDisabled()).toBe(true)
+        expect(await app.locator('#difference-list .difference-item').count()).toBe(0)
+      }
     }
     await app.getByRole('tab', { name: 'PDF 原页' }).click()
     const oldPdf = app.getByRole('region', { name: '旧稿 PDF 原页' })
@@ -133,6 +141,8 @@ it('starts empty and compares files from the picker, knowledge panel, local drop
     await app.locator('[data-side=left] .filename').getByText('知识库旧稿.txt').waitFor()
     await drag('知识库新稿', 'right')
     await app.locator('#difference-list').getByText('30 → 90').waitFor()
+    const selectedText = app.locator('.document-cell.selected .document-text').first()
+    expect(await selectedText.evaluate((el: HTMLElement) => getComputedStyle(el).borderLeftWidth)).toBe('0px')
     const chosen = page.waitForEvent('filechooser')
     await app.getByRole('button', { name: '替换新稿' }).click()
     await (await chosen).setFiles({ name: '本地新稿.txt', mimeType: 'text/plain', buffer: Buffer.from('留存120天。') })
@@ -174,6 +184,7 @@ it('starts empty and compares files from the picker, knowledge panel, local drop
     await app.getByRole('button', { name: '移除旧稿', exact: true }).click()
     await app.getByRole('heading', { name: '添加旧稿' }).waitFor()
     expect(await app.locator('[data-side=right] .filename').innerText()).toBe('粘贴的新稿')
+    await app.locator('.document-scroll').getByText('留存180天。').waitFor()
     expect(await app.getByRole('button', { name: '导出差异' }).isDisabled()).toBe(true)
 
     await page.route('http://localhost/compare-demo', (route: { fulfill(value: { contentType: string; body: string }): Promise<void> }) => route.fulfill({

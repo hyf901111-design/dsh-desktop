@@ -113,8 +113,8 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     }
     expect(ipcFiles).toEqual(ids)
     await preview.getByRole('tab', { name: 'PDF 原页' }).waitFor()
-    const selection = preview.locator('.document-cell.selected').first()
-    expect(await selection.evaluate((el: HTMLElement) => getComputedStyle(el.querySelector('.document-text')!).borderLeftWidth)).toBe('0px')
+    await preview.getByRole('region', { name: '旧稿 PDF 原页' }).locator('.pdf-sheet canvas').first().waitFor()
+    await preview.getByRole('region', { name: '新稿 PDF 原页' }).locator('.pdf-sheet canvas').first().waitFor()
     expect(await page.evaluate(() => Reflect.get(window, 'demoPrompts'))).toEqual(compareDemoTurns.map(turn => turn.prompt))
     expect(await page.evaluate(() => Reflect.get(window, 'factoryWire').map((turn: { html: number }) => turn.html))).toEqual([0, 0, 0])
     const dialog = page.getByRole('dialog', { name: '发布应用', exact: true })
