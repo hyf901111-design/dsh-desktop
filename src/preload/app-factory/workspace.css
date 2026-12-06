@@ -152,3 +152,8 @@ body[data-workspace-surface="app-factory"]:has([data-dsh-panel-host][data-odysse
 .af-compare-demo-controls button:hover { background: var(--af-hover); }
 .af-compare-demo-controls button:focus-visible { outline: 2px solid var(--af-focus); outline-offset: 1px; }
 .af-compare-demo-controls button:disabled { opacity: .5; cursor: default; }
+
+.af-publish .af-compare-demo-icon-note {
+  margin: 6px 0 0; color: var(--af-muted); font-size: 12px; line-height: 1.5;
+}
+.af-publish-generator[hidden] + .af-compare-demo-icon-note { display: none; }

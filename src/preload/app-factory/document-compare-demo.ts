@@ -1,9 +1,43 @@
 import { createHomeGuideTimeline } from '../home-guide-timeline'
 import type { FactoryBoardData, FactoryBoardItem } from './board'
+import { requestFactoryIcon } from './agent'
+import { getFactoryIconAssignments } from './catalog'
 
 export const documentCompareDemoName = '文档比对'
 export const documentCompareDemoDescription = '并排比较 PDF、Word 和文本，定位新增、删除与修改，并使用当前账号的模型解读差异。'
 const iconPrompt = '两个错开的文档轮廓，前页中间用一对短横线表现文本差异，圆角、单色、纯色填充，无文字、无渐变。'
+const preparedIconMarks = [
+  'M6 12h8v2H6zM6 17h5v2H6z',
+  'M6 12h7v2H6zM8.5 16h2v2H13v2h-2.5v2h-2v-2H6v-2h2.5z',
+  'M6 14h4v-2l4 3-4 3v-2H6zM6 20h8v2H6z',
+]
+const preparedIcon = (mark: string) => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28">' +
+  '<path fill="#000" d="M11 2h9l5 5v12a3 3 0 0 1-3 3h-2v-3h2V8l-3-3h-8z"/>' +
+  '<path fill="#000" fill-rule="evenodd" d="M5 6h10a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3z' +
+  mark + '"/></svg>'
+
+export async function generateDocumentCompareDemoIcon(
+  host: HTMLElement, projectId: string, description: string, signal: AbortSignal,
+) {
+  const generator = host.querySelector('.af-publish-generator')
+  generator?.parentElement?.querySelector('.af-compare-demo-icon-note')?.remove()
+  if (description !== iconPrompt) return requestFactoryIcon(host.ownerDocument, description, signal)
+  try {
+    return await requestFactoryIcon(host.ownerDocument, description, AbortSignal.any([signal, AbortSignal.timeout(18_000)]))
+  } catch (error) {
+    signal.throwIfAborted()
+    const { otherIcons } = getFactoryIconAssignments(projectId)
+    const svg = preparedIconMarks.map(preparedIcon).find(value => !otherIcons.has('data:image/svg+xml,' + encodeURIComponent(value)))
+    if (!svg) throw error
+    const notice = host.ownerDocument.createElement('p')
+    notice.className = 'af-compare-demo-icon-note'
+    notice.setAttribute('role', 'status')
+    notice.textContent = '当前生成服务不可用或响应较慢，本次演示使用预生成的 AI 图标。'
+    generator?.after(notice)
+    return svg
+  }
+}
+
 export const documentCompareDemoSteps = [
   { id: 'prompt', title: '输入需求', detail: '同一份制度的两个版本，先查清具体改了什么。', hold: 11_000,
     prompt: '为我创建一个叫「文档比对」的应用。左边放旧稿，右边放新稿，支持导入 PDF、Word 和文本。用颜色标出新增、删除和修改，点击右侧的差异就定位到原文。先生成可编辑的原型。' },
