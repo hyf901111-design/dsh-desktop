@@ -5,7 +5,7 @@ import type { FactoryConversationLocation, FactoryConversationScope } from '../.
 import { workspaceBackButton } from '../workspace-topbar'
 import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots } from '../workspace-welcome'
 import { bindAppFactoryAgent, requestFactoryIcon, type AppFactoryArtifact, type AppFactoryContext, type AppFactoryPrototypeTurn } from './agent'
-import { compareDemoDescription, compareDemoName, compareDemoTurns } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
+import { compareDemoDescription, compareDemoName, compareDemoTurns, compareDraftTitle } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 import { documentCompareDemoIcon, documentComparePrototype, generateDocumentCompareDemoIcon, playDocumentCompareDemo } from './document-compare-demo'
 import { recordSidebarSessionUse } from '../../../scripts/lib/sidebar-session-recency.mjs'
 import { emptyFactoryBoard, describeFactoryBoard, mountFactoryBoard } from './board'
@@ -20,6 +20,7 @@ import { createFactoryInspirationPicker } from './inspiration'
 import { factoryProjectSummary, mountFactoryProjectDirectory, type FactoryDirectoryTarget } from './project-directory'
 import { mountProjectDirectoryTopbar } from '../project-directory-topbar'
 import { completeFactoryAppAi } from './ai'
+import { buildDocumentCompareDraft, documentCompareDraftSource, documentCompareRevision, reviseDocumentCompareDraft } from './document-compare/demo-draft'
 import { ensureDocumentCompareDemoFiles, readCompareKnowledgeFile, readDocumentCompareTemplate } from './document-compare/knowledge'
 import { appFactoryOpening, mountAppFactoryPreview, openAppFactoryVerificationPreview } from './runtime'
 import { factoryMarkButton, mountFactoryPreviewMarks } from './preview-marks'
@@ -950,8 +951,10 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
                 action: 'add', ...item,
               }))
               const structure = await board.editPrototype(changes.slice(0, 4), board.prototypeRevision())
-              await wait(850)
-              await board.editPrototype(changes.slice(4), structure.revision)
+              await wait(1100)
+              const inputs = await board.editPrototype(changes.slice(4, 6), structure.revision)
+              await wait(950)
+              await board.editPrototype(changes.slice(6), inputs.revision)
               return
             }
             const editing = turn === 'revision'
@@ -962,29 +965,31 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
               let html = draft.html
               if (editing) {
                 progress.activate({ phase: 'reading' })
-                await wait(600)
-                const edits = [
-                  ['>导出差异</button>', '>导出差异 CSV</button>'],
-                  ['aria-selected="true">差异</button>', 'aria-selected="true">变更审阅</button>'],
-                  ['id="inspector" class="inspector" aria-label="审阅面板"', 'id="inspector" class="inspector" aria-label="变更审阅"'],
-                ] as const
-                for (const [before, after] of edits) {
-                  if (!html.includes(before)) throw Error('本轮修改未能应用。')
-                  html = html.replace(before, after)
-                  progress.update({ phase: 'patching', kind: 'patch', source: after })
-                  await wait(560)
+                await wait(950)
+                for (let index = 0; index < documentCompareRevision.length; index++) {
+                  const step = documentCompareRevision[index]!
+                  html = reviseDocumentCompareDraft(html, step)
+                  for (let end = 18; end < step.source.length + 18; end += 18) {
+                    progress.update({ phase: 'patching', kind: 'patch', source: step.source.slice(0, end) })
+                    await wait(310)
+                  }
+                  await wait(240)
                 }
               } else {
-                html = await readDocumentCompareTemplate()
+                const labels = draft.board.items.flatMap(item => 'text' in item ? [item.text] : [])
+                if (![compareDraftTitle, '选择旧稿', '选择新稿'].every(label => labels.includes(label)))
+                  throw Error('请先完成原型画板上的调整。')
+                html = buildDocumentCompareDraft(await readDocumentCompareTemplate())
                 ensure()
-                const start = Math.max(0, html.indexOf('<main'))
-                const code = html.slice(start, start + 2800)
-                progress.activate({ phase: 'writing', kind: 'html', source: code.slice(0, 240) })
-                for (let length = 480; length < code.length + 240; length += 240) {
-                  await wait(290)
-                  progress.update({ phase: 'writing', kind: 'html', source: code.slice(0, length) })
+                const lines = documentCompareDraftSource(html)
+                const frames = 28
+                for (let index = 1; index <= frames; index++) {
+                  const written = lines.slice(0, Math.ceil(lines.length * index / frames)).join('\n')
+                  const update = { phase: 'writing', kind: 'html', source: written } as const
+                  if (index === 1) progress.activate(update)
+                  else progress.update(update)
+                  await wait(520)
                 }
-                await wait(290)
               }
               ensure()
               draft.description = compareDemoDescription
@@ -995,7 +1000,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
               const observation = await preview?.observe()
               if (!observation?.controls.some(control => control.label.includes('选择旧稿')))
                 throw Error('应用预览尚未显示文件导入控件。')
-              await wait(700)
+              await wait(500)
             } finally {
               progress.end()
             }

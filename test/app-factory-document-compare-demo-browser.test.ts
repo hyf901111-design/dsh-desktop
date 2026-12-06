@@ -6,7 +6,7 @@ import { build } from 'esbuild'
 import { expect, it } from 'vitest'
 import { renderDocumentCompare } from '../scripts/build-document-compare.mjs'
 import { FactoryProjectStore } from '../src/main/app-factory-projects'
-import { compareDemoTurns } from '../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
+import { compareDemoTurns, compareDraftTitle } from '../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 
 it('plays the ninth demo in the native creator, sends three prompts, drops two library PDFs, and publishes', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
@@ -34,7 +34,7 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
   const dir = await mkdtemp(resolve(tmpdir(), 'ework-compare-demo-'))
   const store = new FactoryProjectStore(dir)
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 850 }, reducedMotion: 'reduce' })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 850 }, reducedMotion: 'no-preference' })
     page.setDefaultTimeout(23_000)
     const ids = ['19692fd1-954d-4b77-a558-6c491f098b42', '19692fd1-954d-4b77-a558-6c491f098b43']
     const sources = await Promise.all(['old', 'new'].map(async (side, index) => ({
@@ -62,7 +62,10 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     }) => {
       const { action } = route.request().postDataJSON()
       if (action === 'arm') armed++
-      if (action === 'accepted') await page.waitForFunction((count: number) => Reflect.get(window, 'demoPrompts').length === count, armed)
+      if (action === 'accepted') {
+        await page.waitForFunction((count: number) => Reflect.get(window, 'demoPrompts').length === count, armed)
+        await new Promise(resolve => setTimeout(resolve, compareDemoTurns[armed - 1]!.initialReplyDelay))
+      }
       await route.fulfill({ json: { ok: true } })
     })
     await page.route('http://localhost/sherlock/app-factory/icon', (route: {
@@ -83,6 +86,7 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     expect(await dots.count()).toBe(9)
     expect(await dots.nth(8).getAttribute('aria-label')).toBe('文档比对')
     await dots.nth(8).click()
+    const sentAt = Date.now()
     await page.locator('dialog.odyssey-explore .odyssey-operations-example-open').click()
     await page.getByRole('heading', { name: '创建新应用', exact: true }).waitFor()
     expect(await page.evaluate(() => Reflect.get(window, 'demoEntryClicks'))).toEqual(['close:released', 'create:released'])
@@ -90,20 +94,31 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     expect(await page.getByRole('region', { name: '文档比对演示' }).count()).toBe(0)
     await page.getByRole('tab', { name: '原型' }).waitFor()
     const board = page.locator('.af-editor-pane[aria-hidden="false"]')
+    await board.getByText(compareDraftTitle, { exact: true }).waitFor()
     await board.getByText('选择旧稿', { exact: true }).waitFor()
+    await board.getByText('选择新稿', { exact: true }).waitFor()
     await board.getByText('差异列表', { exact: true }).waitFor()
     await page.getByRole('heading', { name: '正在创建应用', exact: true }).waitFor()
     await page.getByText('正在编写应用源码', { exact: true }).waitFor()
-    await page.locator('.af-generation-terminal code').filter({ hasText: '文档比对' }).waitFor()
+    const codeStarted = Date.now()
+    await page.locator('.af-generation-terminal code').filter({ hasText: compareDraftTitle }).waitFor()
     await page.getByText('正在检查应用预览', { exact: true }).waitFor()
+    expect(Date.now() - codeStarted).toBeGreaterThanOrEqual(13_000)
     const preview = page.frameLocator('.af-preview-frame iframe')
-    await preview.getByRole('heading', { name: '文档比对', exact: true }).waitFor()
+    await preview.getByRole('heading', { name: compareDraftTitle, exact: true }).waitFor()
+    const initialSlot = await preview.locator('.file-slot').first().boundingBox()
+    const initialToggle = preview.getByRole('button', { name: '差异列表', exact: true })
+    expect(await initialToggle.getAttribute('aria-expanded')).toBe('false')
+    expect(await preview.getByRole('complementary', { name: '差异列表' }).count()).toBe(0)
     await page.getByRole('heading', { name: '正在修改应用', exact: true }).waitFor()
     await page.getByText('正在编写修改片段', { exact: true }).waitFor()
     await page.locator('.af-generation[data-over-workspace] .af-generation-inline-code').waitFor()
     await preview.getByRole('button', { name: '导出差异 CSV', exact: true }).waitFor()
     await preview.getByRole('complementary', { name: '变更审阅' }).waitFor()
     await preview.getByRole('tab', { name: '变更审阅' }).waitFor()
+    const revisedSlot = await preview.locator('.file-slot').first().boundingBox()
+    expect(initialSlot!.height - revisedSlot!.height).toBeGreaterThan(20)
+    expect(await preview.getByRole('button', { name: '审阅面板', exact: true }).getAttribute('aria-expanded')).toBe('true')
     try {
       await expect.poll(() => ipcFiles.length, { timeout: 20_000 }).toBe(2)
     } catch (error) {
@@ -128,6 +143,11 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     expect(iconElapsed).toBeGreaterThanOrEqual(950)
     expect(iconElapsed).toBeLessThan(2800)
     expect(iconCalls).toHaveLength(0)
+    await page.getByRole('button', { name: '打开应用', exact: true }).waitFor()
+    const elapsed = Date.now() - sentAt
+    console.info('Ninth demo playback to publish:', elapsed, 'ms')
+    expect(elapsed).toBeGreaterThanOrEqual(82_000)
+    expect(elapsed).toBeLessThan(102_000)
     await page.getByRole('button', { name: '打开应用', exact: true }).click()
     const released = page.frameLocator('.af-content iframe')
     await released.getByRole('heading', { name: '添加旧稿', exact: true }).waitFor()
@@ -138,16 +158,20 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     const generatedIcon = (await readFile('src/preload/app-factory/document-compare/demo-generated-icon.svg', 'utf8')).trim()
     expect(snapshot).toMatchObject({ name: '文档比对', icon: 'data:image/svg+xml,' + encodeURIComponent(generatedIcon) })
     expect((snapshot as { html: string }).html.includes('>导出差异 CSV</button>')).toBe(true)
-    expect(await store.request('load', 'demo-fixture', listing.id)).toMatchObject({
-      board: { items: expect.arrayContaining([expect.objectContaining({ kind: 'button', text: '选择旧稿' })]) },
-    })
+    const draft = await store.request('load', 'demo-fixture', listing.id) as {
+      board: { items: { kind: string; text?: string; y?: number }[] }
+    }
+    expect(draft.board.items).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'text', text: compareDraftTitle })]))
+    const imports = draft.board.items.filter(item => item.kind === 'button')
+    expect(imports.map(item => item.text).sort()).toEqual(['选择新稿', '选择旧稿'])
+    expect(imports[0]!.y).toBeCloseTo(imports[1]!.y!, 0)
     expect(errors).toEqual([])
   } finally {
     store.close()
     await browser.close()
     await rm(dir, { recursive: true, force: true })
   }
-}, 125_000)
+}, 130_000)
 
 const PAGE = '<style>body{margin:0}.pI_x6G_centerCol{position:absolute;inset:35px 350px 10px 80px}' +
   '#odyssey-right-workspace-panel{position:absolute;inset:35px 12px 10px auto;width:310px;background:white}' +

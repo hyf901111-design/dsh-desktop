@@ -126,32 +126,47 @@ export function createWorkspaceGuideChat(ctx, spec, { env = process.env } = {}) 
       }
 
       turn.started = true
-      const initialReplyDelay = spec.initialReplyDelay?.(index)
-      if (initialReplyDelay) {
+      const initialReplyDelay = spec.initialReplyDelay?.(index) ?? 0
+      const thinking = spec.thinking?.(run.locale, index)
+      let textIndex = 0
+      if (thinking) {
+        // These are authored walkthrough summaries. Use the native thinking
+        // block so the demo has the same progression as a normal chat.
+        const sentences = thinking.match(/[^。]+。?/gu) ?? [thinking]
+        const chunks = sentences.flatMap(sentence => sentence.match(/.{1,5}/gsu) ?? [])
+        yield { type: 'block-start', index: 0, blockType: 'reasoning' }
+        for (const text of chunks) {
+          await delay(initialReplyDelay / chunks.length, undefined, { signal: request.signal })
+          current(run)
+          yield { type: 'reasoning-delta', index: 0, text }
+        }
+        yield { type: 'block-end', index: 0, block: { type: 'reasoning', text: thinking } }
+        textIndex = 1
+      } else if (initialReplyDelay) {
         await delay(initialReplyDelay, undefined, { signal: request.signal })
         current(run)
       }
       turn.acceptance.resolve()
       const intro = spec.intro(run.locale, index)
-      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'block-start', index: textIndex, blockType: 'text' }
       const chunks = text => spec.textChunkSize ? text.match(new RegExp('.{1,' + spec.textChunkSize + '}', 'gsu')) ?? [] : [text]
       for (const text of chunks(intro)) {
-        if (spec.textChunkMs) await waitFor(new Promise(resolve => setTimeout(resolve, spec.textChunkMs)), request.signal)
+        if (spec.textChunkMs) await delay(spec.textChunkMs, undefined, { signal: request.signal })
         request.signal?.throwIfAborted()
         current(run)
-        if (text) yield { type: 'text-delta', index: 0, text }
+        if (text) yield { type: 'text-delta', index: textIndex, text }
       }
       const update = await waitFor(turn.saved.promise, request.signal)
       request.signal?.throwIfAborted()
       current(run)
       for (const text of chunks(update)) {
-        if (spec.textChunkMs) await waitFor(new Promise(resolve => setTimeout(resolve, spec.textChunkMs)), request.signal)
+        if (spec.textChunkMs) await delay(spec.textChunkMs, undefined, { signal: request.signal })
         request.signal?.throwIfAborted()
         current(run)
-        yield { type: 'text-delta', index: 0, text }
+        yield { type: 'text-delta', index: textIndex, text }
       }
       turn.replied.resolve()
-      yield { type: 'block-end', index: 0, block: { type: 'text', text: intro + update } }
+      yield { type: 'block-end', index: textIndex, block: { type: 'text', text: intro + update } }
       turn.finished = true
       yield { type: 'finish', reason: { kind: 'stop' } }
     }

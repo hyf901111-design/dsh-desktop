@@ -13,6 +13,7 @@ import {waitForMemorySource} from './memory/source'
 import {homeGuideMode,installHomeGuideEntryNative,type HomeGuideEntryKind} from './home-guide-entry-native'
 import {emitHomeGuideEntryDiagnostic,type HomeGuideEntryDenial} from '../shared/home-guide-entry-diagnostics'
 import {homeGuideSessionTitle,isHomeGuideSessionTitle} from '../../packages/dsh-research-task-runtime/home-guide-session-titles.js'
+import { compareDemoReplayModel } from '../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 import { imagePosterReplayModel } from '../../packages/dsh-research-task-runtime/image-poster-guide-copy.js'
 import { researchBoardRunning } from './research-board-activity'
 import { orderBoardConversationGroups } from './research-board-conversation-order'
@@ -976,7 +977,11 @@ export function createResearchBoardsPage(deps: PageDependencies) {
   // Pre-recorded chat demonstrations borrow the visible picker state only.
   // Do not select a model on the Host or change the user's default.
   const guideModelKey = Symbol.for('sherlock:home-guide-model')
-  const pageWindow = win as Window & { [guideModelKey]?: (id: string) => ComposerModelSnapshot | undefined }
+  const captureFactoryGuideModelKey = Symbol.for('sherlock:document-compare-capture-model')
+  const pageWindow = win as Window & {
+    [guideModelKey]?: (id: string) => ComposerModelSnapshot | undefined
+    [captureFactoryGuideModelKey]?: () => (sessionId: string) => () => void
+  }
   let guideModel: { sessionId: string; snapshot: ComposerModelSnapshot } | undefined
   const readGuideModel = (id: string) => guideModel?.sessionId === id ? guideModel.snapshot : undefined
   const copySelectedGuideModel = (snapshot?: ComposerModelSnapshot): ComposerModelSnapshot | undefined => {
@@ -985,6 +990,15 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     if (groups.some(group => group.id === current.provider && group.models.some(model => model.id === current.model)))
       return { current: { ...current }, groups }
   }
+  const currentGuideModel = () => {
+    const source = current()
+    return copySelectedGuideModel((source ? readGuideModel(source) : undefined) ?? deps.composerModel?.(source)) ??
+      (source ? copySelectedGuideModel(deps.composerModel?.()) : undefined)
+  }
+  const replayModelSnapshot = ({ provider, id, names }: typeof compareDemoReplayModel): ComposerModelSnapshot => ({
+    current: { provider, model: id },
+    groups: [{ id: provider, models: [{ id, name: names[doc.documentElement.dataset.odysseyLocale === 'en' ? 'en' : 'zh'] }] }]
+  })
   const setGuideModel = (value?: typeof guideModel) => {
     if (guideModel === value) return
     guideModel = value
@@ -995,11 +1009,21 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     const detail = (event as CustomEvent).detail
     if (detail?.ending === true && detail.sessionId === guideModel?.sessionId) clearGuideModel()
   }
+  const captureFactoryGuideModel = () => {
+    const snapshot = currentGuideModel() ?? replayModelSnapshot(compareDemoReplayModel)
+    return (sessionId: string) => {
+      const entry = { sessionId, snapshot }
+      setGuideModel(entry)
+      return () => { if (guideModel === entry) clearGuideModel() }
+    }
+  }
+  pageWindow[captureFactoryGuideModelKey] = captureFactoryGuideModel
   pageWindow[guideModelKey] = readGuideModel
   win.addEventListener('sherlock:home-guide-playback', endGuideModel)
   cleanups.push(() => {
     win.removeEventListener('sherlock:home-guide-playback', endGuideModel)
     if (pageWindow[guideModelKey] === readGuideModel) delete pageWindow[guideModelKey]
+    if (pageWindow[captureFactoryGuideModelKey] === captureFactoryGuideModel) delete pageWindow[captureFactoryGuideModelKey]
     clearGuideModel()
   })
   const guideWorkspaceFlights = new Map<string, { guards: Set<() => void>; promise?: Promise<void> }>()
@@ -1174,19 +1198,10 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     if (!flight) {
       flight = (async () => {
         if (previous) { await ensureGuideWorkspace(previous, valid); return previous }
-        const sourceSession = current()
         let sourceModel: ComposerModelSnapshot | undefined
-        if (kind === 'ppt' || kind === 'report' || kind === 'presentation-edit' || kind === 'workbench' || kind === 'image-poster') {
-          sourceModel = copySelectedGuideModel((sourceSession ? readGuideModel(sourceSession) : undefined) ?? deps.composerModel?.(sourceSession))
-          if (sourceSession && !sourceModel) sourceModel = copySelectedGuideModel(deps.composerModel?.())
-        }
-        if (kind === 'image-poster' && !sourceModel) {
-          const { provider, id, names } = imagePosterReplayModel
-          sourceModel = {
-            current: { provider, model: id },
-            groups: [{ id: provider, models: [{ id, name: names[doc.documentElement.dataset.odysseyLocale === 'en' ? 'en' : 'zh'] }] }]
-          }
-        }
+        if (kind === 'ppt' || kind === 'report' || kind === 'presentation-edit' || kind === 'workbench' || kind === 'image-poster')
+          sourceModel = currentGuideModel()
+        if (kind === 'image-poster' && !sourceModel) sourceModel = replayModelSnapshot(imagePosterReplayModel)
         const title = homeGuideSessionTitle(kind,replay)
         const basePath = await defaultDirectory(); valid()
         const directory = await call<{ directoryId: string; path: string }>('local.directory', { mode: 'reserve', title, basePath }); valid()

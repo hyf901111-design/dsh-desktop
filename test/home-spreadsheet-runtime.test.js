@@ -256,6 +256,11 @@ it('replays three stamped application prompts in a freshly created native projec
     await f.runtime.advance({ ...input, stage: turn.id })
     expect(await f.runtime.flush(input)).toEqual({ saved: true })
   }
+  const deltas = f.agent.session.events
+    .filter(event => event.type === 'assistant/chunk' && event.data.chunk.type === 'reasoning-delta')
+    .map(event => event.data.chunk.text)
+  expect(deltas.length).toBeGreaterThan(compareDemoTurns.length)
+  expect(deltas.join('')).toBe(compareDemoTurns.map(turn => turn.thinking).join(''))
   expect(f.agent.session.events.filter(event => event.type === 'assistant/message')).toHaveLength(3)
   expect(f.agent.session.requestHeader().config).toMatchObject({ provider: 'outside', model: 'normal' })
   expect(f.outside).toEqual([])

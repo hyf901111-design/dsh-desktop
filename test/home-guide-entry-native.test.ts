@@ -156,6 +156,20 @@ it.each(['ppt','report','workbench'] as const)('keeps the source model and effor
  expect(modelFor(entry.sessionId)).toBeUndefined()
  client.dispose()
 })
+it('keeps the model picked before starting the factory demo on its new session only', async () => {
+ const snapshot = { current: { provider: 'custom', model: 'model-x', reasoningEffort: 'high' },
+  groups: [{ id: 'custom', models: [{ id: 'model-x', name: 'Model X' }] }] }
+ const f = await fixture({ composerModel: id => id === 'A' ? snapshot : undefined })
+ const target = f.win as any
+ const attach = target[Symbol.for('sherlock:document-compare-capture-model')]()
+ snapshot.current.reasoningEffort = 'low'
+ const clear = attach('factory-demo')
+ const read = target[Symbol.for('sherlock:home-guide-model')]
+ expect(read('factory-demo').current).toEqual({ provider: 'custom', model: 'model-x', reasoningEffort: 'high' })
+ expect(read('A')).toBeUndefined()
+ clear()
+ expect(read('factory-demo')).toBeUndefined()
+})
 it('uses the Home model for the workbench demonstration when the source session has no available model',async ()=>{
  const snapshot = { current: { provider: 'custom', model: 'model-x' },
   groups: [{ id: 'custom', models: [{ id: 'model-x', name: 'Model X' }] }] }
