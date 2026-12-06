@@ -374,6 +374,96 @@
         ],
         "risks": [],
         "generatedAt": "2026-12-06T04:17:27.812Z"
+      },
+      "merged": {
+        "mergeCommit": "ffd0151c96dd2d8d5532025b253dc22e9ecb6ab1",
+        "verificationCommit": "ffd0151c96dd2d8d5532025b253dc22e9ecb6ab1",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "ffd0151c96dd2d8d5532025b253dc22e9ecb6ab1",
+            "completedAt": "2026-12-06T04:17:44.236Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/messaging-workspace-browser.test.ts",
+              "test/explore-account-theme-browser.test.ts",
+              "test/explore-menu-browser.test.ts",
+              "-t",
+              "opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/explore-account-theme-browser.test.ts test/explore-menu-browser.test.ts -t opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login",
+            "verifiedCommit": "ffd0151c96dd2d8d5532025b253dc22e9ecb6ab1",
+            "completedAt": "2026-12-06T04:17:44.236Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/app-factory-ai.test.ts",
+              "test/document-compare.test.ts",
+              "test/app-factory-bundles.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/app-factory-ai.test.ts test/document-compare.test.ts test/app-factory-bundles.test.ts",
+            "verifiedCommit": "ffd0151c96dd2d8d5532025b253dc22e9ecb6ab1",
+            "completedAt": "2026-12-06T04:17:44.236Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/build-document-compare.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/build-document-compare.mjs",
+            "verifiedCommit": "ffd0151c96dd2d8d5532025b253dc22e9ecb6ab1",
+            "completedAt": "2026-12-06T04:17:44.236Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/messaging-workspace-browser.test.ts",
+              "test/sidebar-session-switcher-browser.test.ts",
+              "test/messaging-contact-organizations-browser.test.ts",
+              "test/messaging-desktop.test.ts",
+              "test/messaging-desktop-notifications.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/sidebar-session-switcher-browser.test.ts test/messaging-contact-organizations-browser.test.ts test/messaging-desktop.test.ts test/messaging-desktop-notifications.test.ts",
+            "verifiedCommit": "ffd0151c96dd2d8d5532025b253dc22e9ecb6ab1",
+            "completedAt": "2026-12-06T04:17:44.236Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
+            "verifiedCommit": "ffd0151c96dd2d8d5532025b253dc22e9ecb6ab1",
+            "completedAt": "2026-12-06T04:17:44.236Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-06T04:17:44.236Z"
       }
     }
   ],
