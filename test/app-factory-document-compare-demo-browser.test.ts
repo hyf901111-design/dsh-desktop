@@ -48,7 +48,7 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
   const dir = await mkdtemp(resolve(tmpdir(), 'ework-compare-demo-'))
   const store = new FactoryProjectStore(dir)
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 850 }, reducedMotion: 'no-preference' })
+    const page = await browser.newPage({ viewport: { width: 1030, height: 850 }, reducedMotion: 'no-preference' })
     page.setDefaultTimeout(23_000)
     const ids = ['19692fd1-954d-4b77-a558-6c491f098b42', '19692fd1-954d-4b77-a558-6c491f098b43']
     const sources = await Promise.all(['old', 'new'].map(async (side, index) => ({
@@ -162,6 +162,7 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     await glow.waitFor()
     await page.locator('.af-generation[data-over-workspace] .af-generation-inline-code').waitFor()
     await preview.getByRole('button', { name: '导出差异 CSV', exact: true }).waitFor()
+    expect(await preview.locator('#export .export-label').isVisible()).toBe(false)
     expect(await preview.locator('#export use').getAttribute('href')).toBe('#compare-icon-export')
     expect(await preview.locator('.review-toolbar #export').count()).toBe(1)
     await preview.getByRole('complementary', { name: '变更审阅' }).waitFor()
