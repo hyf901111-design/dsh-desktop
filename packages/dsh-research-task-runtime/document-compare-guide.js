@@ -7,6 +7,7 @@ const factoryTurnMarker = /\n<odyssey-app-turn id="[a-f0-9]{8}(?:-[a-f0-9]{4}){3
 const spec = {
   kind: 'document-compare', label: compareDemoName, provider: 'odyssey-document-compare-replay',
   path: '/sherlock/home-guide/document-compare', stages: compareDemoTurns.map(turn => turn.id),
+  replayTools: [],
   summary: '在应用工厂创建文档比对原型，生成并修改应用后发布。',
   sessionTitle: () => compareDemoName + '（演示案例）',
   async checkNativeSession(session) {

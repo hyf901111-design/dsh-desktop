@@ -1,4 +1,5 @@
 import { afterEach, expect, it } from 'vitest'
+import { EventEmitter } from 'node:events'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,6 +14,7 @@ import JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { createHomeSpreadsheetRuntime } from '../packages/dsh-research-task-runtime/home-spreadsheet-runtime.js'
 import { createDocumentCompareGuideChat } from '../packages/dsh-research-task-runtime/document-compare-guide.js'
+import { registerAppFactory } from '../packages/dsh-research-task-runtime/app-factory.js'
 import { compareDemoTurns } from '../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 import { createImagePosterGuideChat } from '../packages/dsh-research-task-runtime/image-poster-guide.js'
 import { imagePosterGuideCopy, imagePosterLayerPlan, imagePosterTemplate, imagePosterText } from '../packages/dsh-research-task-runtime/image-poster-guide-copy.js'
@@ -228,10 +230,26 @@ it('replays three stamped application prompts in a freshly created native projec
   const { cwd: _unused, ...input } = f.input
   await expect(f.runtime.prepare(input)).rejects.toThrow('从首页的加号')
   f.agent.session.append('session/title', { title: '新应用', messageSeqs: [], source: { kind: 'fallback' } })
+  const routes = new Map()
+  const remove = registerAppFactory({ on: f.ctx.on.bind(f.ctx), tools: f.ctx.tools,
+    webServer: { register({ path, handler }) { routes.set(path, handler); return () => routes.delete(path) } },
+  }, { isTrustedRequest: () => true, checkPrivate: () => {}, readBody: request => request.body })
+  cleanups.push(remove)
   await f.runtime.prepare(input)
   for (const turn of compareDemoTurns) {
+    let id
+    const response = new EventEmitter()
+    response.writeHead = (status, headers) => { expect(status).toBe(200); id = headers['x-app-turn'] }
+    response.write = () => {}
+    response.end = () => {}
+    await routes.get('/sherlock/app-factory/turn')({ method: 'POST', body: {
+      op: 'open', sessionId: input.sessionId, prompt: turn.prompt,
+      context: { id: 'demo-app', title: '文档比对', description: '', html: '', mode: 'author',
+        ...(turn.id === 'prototype' && { surface: 'prototype' }) },
+    } }, response)
+    expect(id).toBeTruthy()
     await f.runtime.arm(input)
-    f.submit(turn.prompt + '\n<odyssey-app-turn id="0f412f5a-e180-48ee-b3a8-ec01bfe6c933"/>')
+    f.submit(turn.prompt + '\n<odyssey-app-turn id="' + id + '"/>')
     await f.runtime.accepted(input)
     await f.runtime.advance({ ...input, stage: turn.id })
     expect(await f.runtime.flush(input)).toEqual({ saved: true })

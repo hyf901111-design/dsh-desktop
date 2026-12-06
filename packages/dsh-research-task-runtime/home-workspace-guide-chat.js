@@ -1,4 +1,4 @@
-import { notifyModelDirectory, presentHomeGuideReplayRoute } from './home-guide-replay-route.js'
+import { notifyModelDirectory, presentHomeGuideReplayRoute, registerHomeGuideReplayTools } from './home-guide-replay-route.js'
 import { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { lstat, readFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
@@ -217,6 +217,7 @@ export function createWorkspaceGuideChat(ctx, spec, { env = process.env } = {}) 
         const run = { ...input, agent, originalHeader, off: [], index: 0,
           turns: stages.map(() => ({ acceptance: deferred(), saved: deferred(), replied: deferred() })) }
         runs.set(input.sessionId, run)
+        if (spec.replayTools) run.off.push(registerHomeGuideReplayTools(agent, spec.replayTools))
         // Prevent hosted credential and quota routing from using an actual model.
         run.off.push(agent.ctx.on('agent/request', () => {
           current(run)
