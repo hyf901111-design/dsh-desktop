@@ -10,6 +10,10 @@ export default defineConfig({
       name: 'app-factory-document-compare',
       async generateBundle() {
         this.emitFile({ type: 'asset', fileName: 'document-compare.html', source: await renderDocumentCompare() })
+        for (const side of ['old', 'new']) {
+          this.emitFile({ type: 'asset', fileName: 'document-compare-guide-' + side + '.pdf',
+            source: readFileSync(new URL('./src/preload/app-factory/document-compare/sample-' + side + '.pdf', import.meta.url)) })
+        }
       }
     }]
   },

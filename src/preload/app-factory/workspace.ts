@@ -4,10 +4,11 @@ import type { FactoryConversationLocation, FactoryConversationScope } from '../.
 import { workspaceBackButton } from '../workspace-topbar'
 import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots } from '../workspace-welcome'
 import { bindAppFactoryAgent, requestFactoryIcon, type AppFactoryArtifact, type AppFactoryContext, type AppFactoryPrototypeTurn } from './agent'
-import { documentCompareDemoDescription, documentCompareDemoName, documentComparePrototype, generateDocumentCompareDemoIcon, mountDocumentCompareDemo } from './document-compare-demo'
+import { compareDemoDescription, compareDemoName } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
+import { documentComparePrototype, generateDocumentCompareDemoIcon, playDocumentCompareDemo } from './document-compare-demo'
 import { recordSidebarSessionUse } from '../../../scripts/lib/sidebar-session-recency.mjs'
 import { emptyFactoryBoard, describeFactoryBoard, mountFactoryBoard } from './board'
-import { requestsFactoryAppFromPrototype } from './prototype-intent'
+import { requestsFactoryAppFromPrototype, requestsFactoryPrototype } from './prototype-intent'
 import { readFactoryDocument } from './attachments'
 import { factoryPlusIcon, factoryManagementIcon, factoryCatalogChanged, getFactoryProfile, getFactoryApp, getFactoryAppListing, readFactoryReleaseListing, saveFactoryAppListing, removeFactoryAppListing, publishFactoryRelease, unpublishFactoryApp, normalizeFactoryIcon } from './catalog'
 import { isFactoryAppId } from '../../shared/navigation-shortcuts'
@@ -18,7 +19,7 @@ import { createFactoryInspirationPicker } from './inspiration'
 import { factoryProjectSummary, mountFactoryProjectDirectory, type FactoryDirectoryTarget } from './project-directory'
 import { mountProjectDirectoryTopbar } from '../project-directory-topbar'
 import { completeFactoryAppAi } from './ai'
-import { readCompareKnowledgeFile, readDocumentCompareTemplate } from './document-compare/knowledge'
+import { ensureDocumentCompareDemoFiles, readCompareKnowledgeFile, readDocumentCompareTemplate } from './document-compare/knowledge'
 import { appFactoryOpening, mountAppFactoryPreview, openAppFactoryVerificationPreview } from './runtime'
 import { factoryMarkButton, mountFactoryPreviewMarks } from './preview-marks'
 import { factoryPreviewKey, type FactoryPreviewMarkSubmission } from '../../shared/app-factory-preview-marks'
@@ -260,16 +261,6 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       if(current(draft))doc.querySelector<HTMLTextAreaElement>('#odyssey-right-workspace-panel textarea, .sRp_composer textarea')?.focus({preventScroll:true})
     })
   }
-  async function startDocumentCompare() {
-    const startEpoch = epoch
-    const draft = blank('文档比对')
-    draft.description = '比较两份 PDF 或 Word 文档，并用当前 EWork 账号解读差异。'
-    draft.html = await readDocumentCompareTemplate()
-    if (startEpoch !== epoch || !active() || profile !== draft.owner) return
-    await persist(draft, '文档比对模板')
-    if (startEpoch !== epoch || !active() || profile !== draft.owner) return
-    change('preview', draft, false, true)
-  }
   async function startDraft() {
     const draft=view==='home' && project ? project : blank(untitled(true))
     change('board',draft,false,draft!==project)
@@ -311,9 +302,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         html = p.html
       }
       if (mark !== epoch || !current(p)) return
-      const previewHtml = scope === 'draft' && p === documentCompareDemo?.draft
-        ? html.replace('<head>', '<head><meta name="odyssey-document-compare-replay">') : html
-      preview=mountAppFactoryPreview(frameHost,previewHtml,{initial,apply:change=>{
+      preview=mountAppFactoryPreview(frameHost,html,{initial,apply:change=>{
         const write=storageQueue.then(()=>projects.updateData(p.owner,p.id,scope,change))
         storageQueue=write.catch(e=>{if(current(p))report(e)})
       }}, {owner:p.owner,projectId:p.id,scope,open:openFactoryBundle}, assetReader(p,scope), readFactoryPreviewLibrary, true,
@@ -433,7 +422,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       const sketch=button('绘制参考原型',startDraft,'af-welcome-primary')
       inspiration.insertAdjacentHTML('afterbegin',sheetIcon('dice',16))
       sketch.insertAdjacentHTML('afterbegin',sheetIcon('palette',16))
-      actions.append(inspiration,sketch,button('文档比对模板',startDocumentCompare),button('最近项目',openDirectory))
+      actions.append(inspiration,sketch,button('最近项目',openDirectory))
       welcome.append(actions);content.append(welcome)
     } else if(next==='run' && p) {
       doc.body.dataset.appFactoryAppId=p.id
@@ -926,59 +915,53 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     }
   }
 
-  async function playDocumentCompareDemo(signal: AbortSignal) {
-    signal.throwIfAborted()
-    await open()
-    signal.throwIfAborted()
-    const draft = blank(documentCompareDemoName)
-    draft.description = documentCompareDemoDescription
-    startNewApp(draft)
-    const ensure = () => {
-      if (!current(draft) || documentCompareDemo?.draft !== draft)
-        throw new DOMException('应用项目已切换。', 'AbortError')
-    }
-    const dispose = mountDocumentCompareDemo(root, {
-      current: () => current(draft) && documentCompareDemo?.draft === draft,
-      async createPrototype() {
-        ensure()
-        draft.board = documentComparePrototype(content.clientWidth)
-        await persist(draft, '演示 · 生成文档比对原型')
-        ensure()
-        change('board', draft)
+  function runDocumentCompareDemo(signal: AbortSignal, home: (signal: AbortSignal) => Promise<void>) {
+    return playDocumentCompareDemo(doc, {
+      signal, home,
+      bind(stop) {
+        const draft = project
+        if (!draft || !current(draft) || view !== 'home' || draft.revision)
+          throw Error('请从首页的加号创建新的应用演示。')
+        documentCompareDemo = { draft, dispose: stop }
+        const ensure = () => {
+          if (!current(draft) || documentCompareDemo?.draft !== draft)
+            throw new DOMException('应用项目已切换。', 'AbortError')
+        }
+        return {
+          current: () => current(draft) && documentCompareDemo?.draft === draft,
+          async apply(turn) {
+            ensure()
+            if (turn === 'prototype') {
+              const board = clearBoard
+              if (!board || view !== 'board') throw Error('应用原型画板尚未打开。')
+              const changes = documentComparePrototype(content.clientWidth).items.map(({ id: _id, ...item }) => ({
+                action: 'add', ...item,
+              }))
+              await board.editPrototype(changes, board.prototypeRevision())
+            } else {
+              const currentHtml = turn === 'build' ? await readDocumentCompareTemplate() : draft.html
+              const html = turn === 'revision' ? currentHtml
+                .replace('>导出差异</button>', '>导出差异 CSV</button>')
+                .replace('id="inspector" class="inspector" aria-label="审阅面板"', 'id="inspector" class="inspector" aria-label="变更审阅"') : currentHtml
+              ensure()
+              if (turn === 'revision' && html === currentHtml) throw Error('本轮修改未能应用。')
+              draft.description = compareDemoDescription
+              await saveArtifact(draft, { html, title: compareDemoName })
+              await pendingPreview
+            }
+          },
+          async observe() { ensure(); await pendingPreview; return preview?.observe() },
+          async clickPreview(ref) { ensure(); await preview?.control({ kind: 'click', ref }) },
+          sampleFiles: ensureDocumentCompareDemoFiles,
+          published: () => !!readFactoryReleaseListing(draft.id, draft.owner)?.releaseId,
+          close() { if (documentCompareDemo?.draft === draft) documentCompareDemo = undefined },
+        }
       },
-      async editPrototype(changes) {
-        ensure()
-        const board = clearBoard
-        if (!board || view !== 'board') throw Error('请回到原型画板后重试。')
-        await board.editPrototype(changes, board.prototypeRevision())
-      },
-      async createApplication() {
-        ensure()
-        const html = await readDocumentCompareTemplate()
-        ensure()
-        await saveArtifact(draft, { html, title: documentCompareDemoName })
-        await pendingPreview
-      },
-      async reviewApplication() {
-        ensure()
-        const app = preview
-        const action = (await app?.observe())?.controls.find(control => control.label.includes('操作日志应保存'))
-        ensure()
-        if (!app || !action || app !== preview) return false
-        await app.control({ kind: 'click', ref: action.ref })
-        return true
-      },
-      async openPublish() {
-        ensure()
-        const button = header.querySelector<HTMLButtonElement>('.af-publish-action')
-        if (!button || view !== 'preview') throw Error('请回到应用预览后重试。')
-        await publication(draft, button)
-      },
-      isPublished: () => !!readFactoryReleaseListing(draft.id, draft.owner)?.releaseId,
-      openPublished: () => open(draft.id),
-      stop: () => { closeDialog(); stopDocumentCompareDemo() },
+    }).catch(error => {
+      if (error?.name === 'AbortError') return
+      if (!active()) throw error
+      report(error)
     })
-    documentCompareDemo = { draft, dispose }
   }
 
   const agent=bindAppFactoryAgent(doc,{
@@ -1069,7 +1052,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   doc.addEventListener('sherlock:app-factory-session-change',generationSessionChanged)
   for(const name of selectionEvents)doc.addEventListener(name,invalidateHistory)
   return {
-    conversations, bindConversation, restoreConversation, playDocumentCompareDemo,
+    conversations, bindConversation, restoreConversation, playDocumentCompareDemo: runDocumentCompareDemo,
     conversationLocation:(id:string)=>{
       const owner=getFactoryProfile()
       return owner?projects.conversationLocation(owner,id):Promise.resolve(undefined)
@@ -1089,7 +1072,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       let saved:Promise<unknown>|undefined
       if(view==='home' || view==='directory'){
         const p=project??blank(untitled())
-        if(view!=='home'||p!==project)change('home',p,true)
+        if (view === 'home' && !marks && requestsFactoryPrototype(prompt)) change('board', p, true)
+        else if(view!=='home'||p!==project)change('home',p,true)
         if(!p.revision)saved=persist(p)
       }
       const p=project

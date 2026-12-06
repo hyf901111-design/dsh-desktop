@@ -21,6 +21,7 @@ import { registerHomeNotesRuntime } from './home-notes-runtime.js'
 import { registerHomeBoardSmartRuntime } from './home-board-smart-runtime.js'
 import { registerHomeWorkbenchRuntime } from './home-workbench-runtime.js'
 import { registerImagePosterGuideChat } from './image-poster-guide.js'
+import { registerDocumentCompareGuideChat } from './document-compare-guide.js'
 import { registerPresentationEditGuideChat } from './presentation-edit-guide-chat.js'
 import { registerHomeSpreadsheetRuntime } from './home-spreadsheet-runtime.js'
 import {registerSpreadsheetSessions,registerDocumentSessions} from './spreadsheet-sessions.js'
@@ -3787,6 +3788,7 @@ export async function apply(ctx) {
     const disposeHomeBoardSmart = registerHomeBoardSmartRuntime(ctx, runtime, {isTrustedRequest, readJsonBody})
     const disposeHomeWorkbench = registerHomeWorkbenchRuntime(ctx, runtime, {isTrustedRequest, readJsonBody})
     const disposeImagePosterGuideChat = registerImagePosterGuideChat(ctx, {isTrustedRequest, readJsonBody})
+    const disposeDocumentCompareGuideChat = registerDocumentCompareGuideChat(ctx, {isTrustedRequest, readJsonBody})
     const disposePresentationEditGuideChat = registerPresentationEditGuideChat(ctx, {isTrustedRequest, readJsonBody})
     const disposeHomeSpreadsheet = registerHomeSpreadsheetRuntime(ctx, {isTrustedRequest, readJsonBody})
     const disposeCanvasTools = registerCanvasTools(ctx)
@@ -3838,6 +3840,7 @@ export async function apply(ctx) {
       disposeHomeBoardSmart()
       void disposeHomeWorkbench()
       void disposeImagePosterGuideChat()
+      void disposeDocumentCompareGuideChat()
       void disposePresentationEditGuideChat()
       void disposeHomeSpreadsheet()
       throw error
@@ -3881,6 +3884,7 @@ export async function apply(ctx) {
       disposeHomeBoardSmart()
       await disposeHomeWorkbench()
       await disposeImagePosterGuideChat()
+      await disposeDocumentCompareGuideChat()
       await disposePresentationEditGuideChat()
       await disposeHomeSpreadsheet()
       await runtime.dispose()
