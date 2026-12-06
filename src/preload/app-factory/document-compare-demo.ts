@@ -7,9 +7,16 @@ import { createHomeGuideTimeline, type GuideTimeline } from '../home-guide-timel
 import type { HomeOperationActionContext } from '../home-operations'
 import type { AppFactoryObservation } from './runtime'
 import type { FactoryBoardData, FactoryBoardItem } from './board'
+import type { FactoryAiResult } from '../../shared/app-factory-ai'
 import compareBrand from './document-compare/compare-brand.svg?raw'
 
 const exampleChange = '修改 · 保留期限'
+const analysisRecommendation = '执行建议：更新文档和日志的清理周期，核对临时权限到期设置，并将导出审批编号纳入审计记录。'
+const sampleAnalysis = [
+  '留存与权限：文档归档由 30 天延长至 90 天，操作日志由 180 天延长至 365 天，临时访问权限由 14 天缩短至 7 天。',
+  '审计与应急：新稿要求批量导出记录用途和审批编号，同时删除了按季度汇总应急演练记录的要求。',
+  analysisRecommendation,
+].join('\n\n')
 export const documentCompareDemoIconSvg = compareBrand.trim()
 export const documentCompareDemoIcon = 'data:image/svg+xml,' + encodeURIComponent(documentCompareDemoIconSvg)
 
@@ -49,7 +56,8 @@ export function documentComparePrototype(width: number): FactoryBoardData {
 type DemoDraft = {
   current(): boolean
   apply(turn: (typeof compareDemoTurns)[number]['id'], wait: (ms: number) => Promise<void>, report: () => Promise<void>): Promise<void>
-  observe(): Promise<AppFactoryObservation | undefined>
+  observe(includeControlPoints?: boolean): Promise<AppFactoryObservation | undefined>
+  clickPreview(ref: string, analysis?: (signal: AbortSignal) => Promise<FactoryAiResult>): Promise<void>
   sampleFiles(): Promise<{ fileId: string; name: string }[]>
   published(): boolean
   close(): void
@@ -343,21 +351,39 @@ export async function playDocumentCompareDemo(doc: Document, options: {
       fire(row, 'dragend')
     }
   }
+  async function clickPreview(label: string, analysis?: (signal: AbortSignal) => Promise<FactoryAiResult>) {
+    const control = await until(async () => (await draft!.observe(true))?.controls.find(item => item.label === label && item.point),
+      '应用预览尚未显示「' + label + '」。')
+    const frame = await until(() => visible<HTMLIFrameElement>('.af-preview-frame iframe', factory()), '文档比对预览尚未就绪。')
+    const { x, y } = control.point!
+    let activated: Promise<void> | undefined
+    await pointer.perform({ target: frame, hover: 'none', action: 'click', targetPoint: () => {
+      const bounds = frame.getBoundingClientRect()
+      return { x: bounds.left + x * bounds.width, y: bounds.top + y * bounds.height }
+    }, onClick() {
+      activated = draft!.clickPreview(control.ref, analysis)
+      void activated.catch(() => {})
+    } })
+    await activated
+  }
+  async function showAnalysis() {
+    const snapshot = await draft!.observe()
+    if (snapshot?.text.includes(analysisRecommendation)) return
+    if (!snapshot?.controls.some(item => item.label === '总结全部差异')) await clickPreview(compareAnalysisTab)
+    if (!(await draft!.observe())?.text.includes('正在解读差异…')) await clickPreview('总结全部差异', async analysisSignal => {
+      await wait(1700)
+      analysisSignal.throwIfAborted()
+      return { text: sampleAnalysis, model: '文档比对演示', requestId: runId }
+    })
+    await until(async () => (await draft!.observe())?.text.includes(analysisRecommendation) ? true : undefined, '演示分析结果尚未显示。')
+  }
   const publication = () => visible<HTMLDialogElement>('dialog.af-publish[open]', factory())
-  let enteredPublishName = false
   async function publishApp() {
     if (draft!.published()) return
     if (!publication()) {
       await click(await until(() => visible<HTMLButtonElement>('.af-publish-action', factory()), '发布按钮尚未就绪。'))
-      enteredPublishName = false
     }
     const publish = await until(publication, '发布对话框尚未就绪。')
-    const name = publish.querySelector<HTMLInputElement>('input[name=name]')!
-    if (!enteredPublishName || name.value !== '文档比对') {
-      await click(name, () => { name.focus(); name.select() })
-      await type(name, '文档比对')
-      enteredPublishName = true
-    }
     await until(() => visible('.af-publish-avatar i', publish)?.style.maskImage.includes(documentCompareDemoIcon) ? true : undefined,
       '应用图标尚未就绪。')
     await wait(550)
@@ -394,7 +420,8 @@ export async function playDocumentCompareDemo(doc: Document, options: {
       { id: 'revise', hold: 0, run: submission(compareDemoTurns[2]!) },
       { id: 'old-pdf', hold: 320, run: () => importSample(0, 'left') },
       { id: 'new-pdf', hold: 0, run: () => importSample(1, 'right') },
-      { id: 'compare', hold: 2300, run: async () => { await inspectPreview('导出差异 CSV', true) } },
+      { id: 'compare', hold: 650, run: async () => { await inspectPreview('导出差异 CSV', true) } },
+      { id: 'analyse', hold: 3100, run: showAnalysis },
       { id: 'publish', hold: 0, run: publishApp },
     ]
     const root = factory()
@@ -422,7 +449,7 @@ export async function playDocumentCompareDemo(doc: Document, options: {
         timeline = createHomeGuideTimeline({
           steps: scenes,
           run: id => scenes.find(scene => scene.id === id)!.run(),
-          canRetryInterruptedStep: id => ['adjust', 'review', 'old-pdf', 'new-pdf', 'compare', 'publish'].includes(id),
+          canRetryInterruptedStep: id => ['adjust', 'review', 'old-pdf', 'new-pdf', 'compare', 'analyse', 'publish'].includes(id),
           onChange({ phase }) {
             if (phase === 'completed') {
               signal.removeEventListener('abort', abort)

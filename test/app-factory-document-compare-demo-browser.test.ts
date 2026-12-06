@@ -234,16 +234,34 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     await preview.getByRole('region', { name: '新稿 PDF 原页' }).locator('.pdf-sheet canvas').first().waitFor()
     expect(await page.evaluate(() => Reflect.get(window, 'demoPrompts'))).toEqual(compareDemoTurns.map(turn => turn.prompt))
     expect(reports).toEqual(compareDemoTurns.map(turn => turn.id))
+    const summary = preview.getByRole('tabpanel', { name: compareAnalysisTab })
+    await preview.getByRole('tab', { name: compareAnalysisTab, selected: true }).waitFor()
+    try {
+      await summary.getByText('文档归档由 30 天延长至 90 天', { exact: false }).waitFor()
+    } catch (error) {
+      console.error('分析面板', await preview.locator('#ai-panel').textContent(),
+        '工作区提示', await page.locator('.af-status').textContent())
+      throw error
+    }
+    expect(await page.evaluate(() => Reflect.get(window, 'demoAnalysisPending'))).toBe(true)
+    const analysis = await summary.locator('.ai-response').innerText()
+    expect(analysis).toContain('操作日志由 180 天延长至 365 天')
+    expect(analysis).toContain('临时访问权限由 14 天缩短至 7 天')
+    expect(analysis).toContain('批量导出记录用途和审批编号')
+    expect(analysis).toContain('删除了按季度汇总应急演练记录的要求')
     expect(analysisCalls).toHaveLength(0)
     expect(await page.evaluate(() => Reflect.get(window, 'factoryWire').map((turn: { html: number }) => turn.html))).toEqual([0, 0, 0])
     const dialog = page.getByRole('dialog', { name: '发布应用', exact: true })
+    expect(await dialog.isVisible()).toBe(false)
     await dialog.waitFor()
+    expect(await dialog.getByRole('textbox', { name: '应用名称' }).inputValue()).toBe('文档比对')
     const iconPreview = dialog.locator('.af-publish-avatar i')
     expect(await iconPreview.getAttribute('style')).toContain(brandIcon)
     expect(await dialog.getByRole('button', { name: 'AI 生成', pressed: false }).isVisible()).toBe(true)
     expect(await dialog.getByRole('button', { name: '图标库', pressed: true }).isVisible()).toBe(true)
     expect(iconCalls).toHaveLength(0)
     await page.getByRole('button', { name: '打开应用', exact: true }).waitFor()
+    expect(await page.evaluate(() => Reflect.get(window, 'demoPublishNameEdits'))).toEqual([])
     expect(await draftGlyph.getAttribute('style')).toContain(brandIcon)
     const elapsed = Date.now() - sentAt
     console.info('Ninth demo playback to publish:', elapsed, 'ms')
@@ -389,7 +407,15 @@ const FIXTURE = `
       window.demoBoardEdits.push({ kind: 'move', value: text.textContent.trim(), time: performance.now() })
     }
   }, true)
+  window.demoPublishNameEdits = []
+  window.demoAnalysisPending = false
+  window.addEventListener('message', event => {
+    if (event.data?.channel === 'odyssey:app-preview-result' && event.data.observation?.text.includes('正在解读差异…'))
+      window.demoAnalysisPending = true
+  })
   document.addEventListener('input', event => {
+    if (event.target.matches('dialog.af-publish input[name=name]'))
+      window.demoPublishNameEdits.push(event.target.value)
     if (event.target.matches('.af-board-editor[data-kind=button]')) {
       window.demoBoardEdits.push({ kind: 'type', value: event.target.value, time: performance.now() })
     }

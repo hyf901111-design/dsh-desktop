@@ -80,6 +80,7 @@ export function installPreviewControls(nonce: string, installMarks?:typeof insta
     return name ? new File([bytes],name,{type:mimeType}) : new Blob([bytes],{type:mimeType})
   }
   let aiGestureUntil = 0
+  let demoAnalysisClick = false
   if (aiEnabled) {
     const activateAi = (event: Event) => {
       if (event.isTrusted && navigator.userActivation.isActive) aiGestureUntil = performance.now() + 4_000
@@ -96,11 +97,15 @@ export function installPreviewControls(nonce: string, installMarks?:typeof insta
       reject(Error('AI 调用需要 1 至 12000 字的文本。'))
       return
     }
-    if (performance.now() >= aiGestureUntil) {
-      reject(Error('请在应用中操作后再试。'))
-      return
+    const demoAnalysis = demoAnalysisClick
+    demoAnalysisClick = false
+    if (!demoAnalysis) {
+      if (performance.now() >= aiGestureUntil) {
+        reject(Error('请在应用中操作后再试。'))
+        return
+      }
+      aiGestureUntil = 0
     }
-    aiGestureUntil = 0
     const { port1, port2 } = new MessageChannel()
     const timeout = setTimeout(() => {
       port1.close()
@@ -112,7 +117,7 @@ export function installPreviewControls(nonce: string, installMarks?:typeof insta
       if (typeof data?.result?.text === 'string') resolve(data.result)
       else reject(Error(typeof data?.error === 'string' ? data.error : '应用 AI 调用失败。'))
     }
-    post({ channel: 'odyssey:app-ai-complete', nonce, prompt }, '*', [port2])
+    post({ channel: 'odyssey:app-ai-complete', nonce, prompt, demoAnalysis }, '*', [port2])
   })
   Object.defineProperty(window, 'odysseyApp', { value: Object.freeze({
     assets: Object.freeze({ readAsset, readModel }),
@@ -210,12 +215,20 @@ export function installPreviewControls(nonce: string, installMarks?:typeof insta
     if (!id) refs.set(el, id = 'c' + (++serial))
     return id
   }
-  function observe() {
+  function controlPoint(el: HTMLElement) {
+    const rect = el.getBoundingClientRect()
+    const left = Math.max(0, rect.left), right = Math.min(window.innerWidth, rect.right)
+    const top = Math.max(0, rect.top), bottom = Math.min(window.innerHeight, rect.bottom)
+    if (right <= left || bottom <= top) return
+    return { x: (left + right) / (2 * window.innerWidth), y: (top + bottom) / (2 * window.innerHeight) }
+  }
+  function observe(includeControlPoints: boolean) {
     return { text: (document.body?.innerText || '').slice(0, 6000),
       viewport:{width:window.innerWidth,height:window.innerHeight,fullscreenEnabled:document.fullscreenEnabled===true,fullscreen:document.fullscreenElement!=null},
       controls: visible().map(el => ({
       ref: ref(el), kind: el.getAttribute('type') || el.localName,
       label: (el.getAttribute('aria-label') || ('labels' in el && (el as HTMLInputElement).labels?.[0]?.textContent) || el.innerText || el.getAttribute('placeholder') || el.title || '').trim().slice(0, 140),
+      ...(includeControlPoints && { point: controlPoint(el) }),
       ...('value' in el ? {value:String(el.value).slice(0, 400)} : {}),
       ...(el instanceof HTMLInputElement && ['radio','checkbox'].includes(el.type) ? {checked:el.checked} : {}),
       ...(el instanceof HTMLSelectElement ? {options:[...el.options].filter(o=>!o.disabled).slice(0,40).map(o=>({value:o.value.slice(0,120),label:o.label.slice(0,120)}))} : {})
@@ -230,8 +243,11 @@ export function installPreviewControls(nonce: string, installMarks?:typeof insta
         const {kind, ref: target, value} = data.action
         const el = visible().find(item => ref(item) === target)
         if (!el) throw Error('界面已变化，请重新查看控件。')
-        if (kind === 'click') el.click()
-        else if (typeof value === 'string' && value.length <= 4000 && (
+        if (kind === 'click') {
+          demoAnalysisClick = event.isTrusted && data.demoAnalysis === true
+          try { el.click() }
+          finally { demoAnalysisClick = false }
+        } else if (typeof value === 'string' && value.length <= 4000 && (
           kind === 'select' && el instanceof HTMLSelectElement && [...el.options].some(o => o.value === value) ||
           kind === 'input' && (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement && !['checkbox','radio','submit','button','reset','image','color','range'].includes(el.type))
         )) {
@@ -245,7 +261,7 @@ export function installPreviewControls(nonce: string, installMarks?:typeof insta
           el.dispatchEvent(new InputEvent('input', {bubbles:true, inputType:'insertText', data:value}))
         } else throw Error('此控件不支持该操作。')
       }
-      queueMicrotask(() => reply({observation: observe()}))
+      queueMicrotask(() => reply({observation: observe(data.includeControlPoints === true)}))
     } catch (e) { reply({error: e instanceof Error ? e.message : '操作失败。'}) }
   })
 }

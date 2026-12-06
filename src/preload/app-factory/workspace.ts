@@ -22,6 +22,7 @@ import { createFactoryInspirationPicker } from './inspiration'
 import { factoryProjectSummary, mountFactoryProjectDirectory, type FactoryDirectoryTarget } from './project-directory'
 import { mountProjectDirectoryTopbar } from '../project-directory-topbar'
 import { completeFactoryAppAi } from './ai'
+import type { FactoryAiResult } from '../../shared/app-factory-ai'
 import { buildDocumentCompareDraft, documentCompareDraftSource, documentCompareRevision, reviseDocumentCompareDraft } from './document-compare/demo-draft'
 import { ensureDocumentCompareDemoFiles, readCompareKnowledgeFile, readDocumentCompareTemplate } from './document-compare/knowledge'
 import { documentCompareDraftIcon, documentComparePreviewLayout } from './document-compare/preview-layout'
@@ -75,7 +76,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   const generation = mountFactoryGeneration(root,header,content)
   host.register('app-factory', root)
   let project: ProjectDraft | undefined
-  let documentCompareDemo: { draft: ProjectDraft; dispose(): void } | undefined
+  let documentCompareDemo: { draft: ProjectDraft; dispose(): void; analysis?: (signal: AbortSignal) => Promise<FactoryAiResult> } | undefined
   function stopDocumentCompareDemo() {
     const previous = documentCompareDemo
     documentCompareDemo = undefined
@@ -314,11 +315,19 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         const write=storageQueue.then(()=>projects.updateData(p.owner,p.id,scope,change))
         storageQueue=write.catch(e=>{if(current(p))report(e)})
       }}, {owner:p.owner,projectId:p.id,scope,open:openFactoryBundle}, assetReader(p,scope), readFactoryPreviewLibrary, true,
-        { readCompareKnowledgeFile, completeAi(prompt, signal) {
-          const releaseId = scope === 'published' ? (p as Partial<ProjectVersion>).versionId : undefined
-          if (!current(p) || (scope === 'published' && !releaseId)) throw Error('当前应用或版本已切换。')
-          return completeFactoryAppAi({ owner: p.owner, projectId: p.id, releaseId }, prompt, signal)
-        } })
+        { readCompareKnowledgeFile,
+          takeDemoAnalysis() {
+            const demo = documentCompareDemo
+            if (scope !== 'draft' || demo?.draft !== p || !current(p)) return
+            const analysis = demo.analysis
+            delete demo.analysis
+            return analysis
+          },
+          completeAi(prompt, signal) {
+            const releaseId = scope === 'published' ? (p as Partial<ProjectVersion>).versionId : undefined
+            if (!current(p) || (scope === 'published' && !releaseId)) throw Error('当前应用或版本已切换。')
+            return completeFactoryAppAi({ owner: p.owner, projectId: p.id, releaseId }, prompt, signal)
+          } })
       if(stage && markButton) {
         const previewKey=await factoryPreviewKey(html)
         if(mark!==epoch || !current(p))return
@@ -1062,12 +1071,22 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
               if (documentCompareDemo?.draft === draft) clearActivity()
             }
           },
-          async observe() {
+          async observe(includeControlPoints) {
             ensure()
             if (view === 'board' && draft.html)
               header.querySelector<HTMLButtonElement>('.af-tabs [aria-controls$="-preview-panel"]')?.click()
             await pendingPreview
-            return preview?.observe()
+            ensure()
+            return preview?.observe(includeControlPoints)
+          },
+          async clickPreview(ref, analysis) {
+            await pendingPreview
+            ensure()
+            if (!preview) throw Error('应用预览尚未打开。')
+            const demo = documentCompareDemo!
+            if (analysis) demo.analysis = analysis
+            try { await preview.control({ kind: 'click', ref }, !!analysis) }
+            catch (error) { if (demo.analysis === analysis) delete demo.analysis; throw error }
           },
           sampleFiles: ensureDocumentCompareDemoFiles,
           published: () => !!readFactoryReleaseListing(draft.id, draft.owner)?.releaseId,
