@@ -1062,6 +1062,27 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await page.evaluate(() => (window as any).previewIncomingNotification(120))
     await expect.poll(() => entry.getAttribute('data-messaging-count')).toBe('99+')
     expect(await entry.getAttribute('aria-label')).toContain('120 条未读')
+    const navigationBadge = entry.locator('[data-messaging-badge]')
+    await expect.poll(() => navigationBadge.count()).toBe(1)
+    expect(await navigationBadge.textContent()).toBe('99+')
+    expect(await navigationBadge.evaluate((badge: HTMLElement) => {
+      const glyph = badge.parentElement!
+      const button = glyph.parentElement!
+      const scales = ['0.8', '1', '1.25', '1.5', '2']
+      const original = button.style.zoom
+      try {
+        return scales.map(scale => {
+          button.style.zoom = scale
+          const range = document.createRange()
+          range.selectNodeContents(badge)
+          const text = range.getBoundingClientRect()
+          const circle = badge.getBoundingClientRect(), icon = glyph.getBoundingClientRect(), hit = button.getBoundingClientRect()
+          return circle.right > icon.right && circle.right <= hit.right && circle.top >= hit.top - 1 &&
+            Math.abs((text.left + text.right - circle.left - circle.right) / 2) < 1 &&
+            Math.abs((text.top + text.bottom - circle.top - circle.bottom) / 2) < 2
+        })
+      } finally { button.style.zoom = original }
+    })).toEqual([true, true, true, true, true])
     const directBadge = page.getByRole('button', { name: '林知夏，120 条未读', exact: true })
       .locator('.im-session-avatar .im-session-unread')
     expect(await directBadge.textContent()).toBe('99+')

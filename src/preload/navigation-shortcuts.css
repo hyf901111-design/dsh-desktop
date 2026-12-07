@@ -434,30 +434,35 @@ body [data-dsh-sidebar-root] .hHd-Xa_newSessionGroup > button[data-messaging-ent
   background-color: var(--dsw-alias-interactive-bg-hover,color-mix(in srgb,currentColor 13%,transparent));
   color: var(--dsw-alias-label-primary,#292b2e);
 }
-body [data-dsh-sidebar-root] .hHd-Xa_newSessionGroup > button[data-messaging-entry]::before {
-  content: '';
-  width: 21px;
-  height: 21px;
-  background: currentColor;
-  mask: var(--navigation-glyph) center / contain no-repeat;
+button[data-messaging-entry] > [data-messaging-glyph] {
+  position: relative;
+  display: block;
+  inline-size: 22px;
+  block-size: 22px;
+  pointer-events: none;
 }
-body button[data-messaging-entry][data-messaging-count]::after {
-  content: attr(data-messaging-count);
+[data-messaging-glyph]::before {
+  content: '';
   position: absolute;
-  top: 0;
-  right: 0;
-  display: grid;
-  place-items: center;
+  inset: 0;
+  background: currentColor;
+  mask: var(--navigation-glyph) center / 21px 21px no-repeat;
+}
+[data-messaging-glyph] > [data-messaging-badge]:not([hidden]) {
+  position: absolute;
+  inset-block-start: -6px;
+  inset-inline-end: -6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   box-sizing: border-box;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 3px;
+  min-inline-size: 16px;
+  block-size: 16px;
+  padding-inline: 3px;
   background: #d83c46;
   color: #fff;
   border-radius: 999px;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1;
+  font: 600 10px/1 Arial, var(--odyssey-font-ui, system-ui), sans-serif;
   font-variant-numeric: tabular-nums;
-  pointer-events: none;
+  white-space: nowrap;
 }

@@ -193,6 +193,8 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   locateReply: (id: string) => Promise<boolean>
 }) {
   const view = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
+  const followLatest = useRef(true)
   const [replyTarget, setReplyTarget] = useState<{ id: string }>()
   const [replyHighlight, setReplyHighlight] = useState<{ id: string }>()
   const replyRequest = useRef(0)
@@ -208,7 +210,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     { messageId: string; anchor: HTMLButtonElement } | { personId: string; anchor: HTMLButtonElement }
   >()
   const dismissProfile = React.useCallback(() => setProfile(undefined), [])
-  const previous = useRef({ conversationId: '', first: '', last: '', height: 0, top: 0, athenaPending: false })
+  const previous = useRef({ conversationId: '', first: '', last: '', height: 0, viewport: 0, top: 0, athenaPending: false, active: false })
   const byId = new Map(messages.map(message => [message.id, message]))
   const emptyMessage = !canSend ? '暂无本机消息记录' : group ? '暂无消息' : '发一条消息，开始沟通'
   const joinedPeople = group && canSend && !messages.length ? people.filter(person => person.id !== accountId) : []
@@ -282,16 +284,38 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     const port = view.current
     if (!port) return
     const old = previous.current
-    const nearEnd = old.height - old.top - port.clientHeight < 120
+    if (!active) {
+      old.active = false
+      return
+    }
+    const nearEnd = old.height - old.top - old.viewport < 120
     const newMessage = old.last !== last
-    if (old.conversationId !== conversationId || (newMessage && lastMessage?.senderId === accountId) ||
+    if (!old.active || old.conversationId !== conversationId || (newMessage && lastMessage?.senderId === accountId) ||
         (nearEnd && (newMessage || old.athenaPending !== athenaPending))) {
+      followLatest.current = true
       port.scrollTop = port.scrollHeight
     } else if (old.first && old.first !== first && old.last === last && messages.some(message => message.id === old.first)) {
       port.scrollTop = old.top + port.scrollHeight - old.height
     }
-    previous.current = { conversationId, first, last, height: port.scrollHeight, top: port.scrollTop, athenaPending }
-  }, [accountId, athenaPending, conversationId, first, last, lastMessage?.senderId, messages])
+    previous.current = { conversationId, first, last, height: port.scrollHeight, viewport: port.clientHeight,
+      top: port.scrollTop, athenaPending, active }
+  }, [accountId, active, athenaPending, conversationId, first, last, lastMessage?.senderId, messages])
+
+  useLayoutEffect(() => {
+    const port = view.current, inner = content.current
+    const Observer = port?.ownerDocument.defaultView?.ResizeObserver
+    if (!active || !port || !inner || !Observer) return
+    const observer = new Observer(() => {
+      // Thumbnails and the surrounding panes can lay out after the message list commits.
+      if (followLatest.current) port.scrollTop = port.scrollHeight
+      previous.current.height = port.scrollHeight
+      previous.current.viewport = port.clientHeight
+      previous.current.top = port.scrollTop
+    })
+    observer.observe(port)
+    observer.observe(inner)
+    return () => observer.disconnect()
+  }, [active, conversationId])
 
   useLayoutEffect(() => {
     const port = view.current
@@ -300,6 +324,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     if (!target) return
     const row = target.getBoundingClientRect()
     const viewport = port.getBoundingClientRect()
+    followLatest.current = false
     target.focus({ preventScroll: true })
     port.scrollTo({
       top: port.scrollTop + row.top - viewport.top - Math.max(16, (viewport.height - row.height) / 2),
@@ -321,12 +346,16 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   }
 
   function onScroll(event: UIEvent<HTMLDivElement>) {
-    previous.current.top = event.currentTarget.scrollTop
-    previous.current.height = event.currentTarget.scrollHeight
+    if (!active) return
+    const port = event.currentTarget, old = previous.current
+    if (old.height === port.scrollHeight && old.viewport === port.clientHeight) {
+      followLatest.current = port.scrollHeight - port.clientHeight - port.scrollTop < 3
+    }
+    old.top = port.scrollTop
   }
 
   return <div className="im-messages-scroller" ref={view} onScroll={onScroll} role="region" aria-label="消息记录" tabIndex={0}>
-    <div className="im-reading">
+    <div className="im-reading" ref={content}>
       {canLoadEarlier && <button type="button" className="im-more-messages" onClick={earlier} disabled={loadingEarlier}>
         {loadingEarlier ? '正在加载…' : '查看更早的消息'}
       </button>}

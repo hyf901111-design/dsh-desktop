@@ -60,6 +60,14 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   messaging.dataset.messagingEntry = ''
   messaging.setAttribute('aria-label', '易沟通')
   messaging.style.setProperty('--navigation-glyph', navigationAppIcon('messaging'))
+  const messagingGlyph = doc.createElement('span')
+  messagingGlyph.dataset.messagingGlyph = ''
+  messagingGlyph.setAttribute('aria-hidden', 'true')
+  const messagingBadge = doc.createElement('span')
+  messagingBadge.dataset.messagingBadge = ''
+  messagingBadge.hidden = true
+  messagingGlyph.append(messagingBadge)
+  messaging.append(messagingGlyph)
   messaging.addEventListener('click', () => {
     if (editing) setEditing(false)
     openSidebar('messaging')
@@ -184,8 +192,11 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       else if (!fixedFirst && messaging.nextElementSibling !== rail) rail.before(messaging)
       setAttribute(messaging, 'aria-pressed', String(active === 'messaging'))
       const unread = Number(doc.body.dataset.messagingUnread ?? 0)
-      if (unread > 0) setAttribute(messaging, 'data-messaging-count', unread > 99 ? '99+' : String(unread))
+      const count = unread > 0 ? (unread > 99 ? '99+' : String(unread)) : ''
+      if (count) setAttribute(messaging, 'data-messaging-count', count)
       else messaging.removeAttribute('data-messaging-count')
+      if (messagingBadge.textContent !== count) messagingBadge.textContent = count
+      if (messagingBadge.hidden !== !count) messagingBadge.hidden = !count
       setAttribute(messaging, 'aria-label', unread > 0
         ? (english() ? `易沟通, ${unread} unread messages` : `易沟通，${unread} 条未读消息`)
         : '易沟通')
