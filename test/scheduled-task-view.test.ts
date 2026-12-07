@@ -25,6 +25,36 @@ it('shows and edits interval reminders without replacing the structured rule wit
  expect(save.mock.calls[0]?.[0]).toMatchObject({watch:task.watch,schedule:{frequency:'interval',intervalMinutes:10}})
  view.close()
 })
+it('edits the message and schedule of a server-delivered group reminder', async () => {
+  const w = new Window()
+  windows.push(w)
+  vi.stubGlobal('MutationObserver', w.MutationObserver)
+  vi.stubGlobal('CustomEvent', w.CustomEvent)
+  const doc = w.document as unknown as Document
+  doc.body.innerHTML = '<main class="pI_x6G_centerCol"></main><div data-scheduled-panel-slot></div>'
+  const task: import('../src/shared/scheduled-tasks').ScheduledTask = {
+    id: 'news', title: '读新闻', prompt: '提醒大家，记得看新闻。', workspaceId: '', notification: 'never',
+    schedule: { frequency: 'daily', time: '20:00', timezone: 'Asia/Shanghai', date: '', weekday: 1 },
+    state: 'enabled', nextRun: Date.now() + 300000, createdAt: Date.now(), runs: [], cloudGroupReminder: true
+  }
+  const save = vi.fn(async input => ({ ...task, ...input }))
+  const view = new ScheduledTaskView(doc, { list: async () => [task], workspaces: async () => [], save, action: vi.fn() })
+  view.mount()
+  await view.open(task.id)
+  try {
+    expect(doc.querySelector('.st-task-kind')?.textContent).toBe('群聊提醒')
+    expect(doc.querySelector('.st-component-target')?.textContent).toContain('创建提醒的群聊')
+    expect(doc.querySelector('.st-notification')).toBeNull()
+    expect(doc.querySelector('.st-workspace')).toBeNull()
+    const field = doc.querySelector<HTMLTextAreaElement>('.st-prompt')!
+    field.value = '提醒大家查看晚间新闻。'
+    field.dispatchEvent(new w.Event('input', { bubbles: true }) as unknown as Event)
+    doc.querySelector<HTMLButtonElement>('.st-save')!.click()
+    await vi.waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
+      prompt: field.value, cloudGroupReminder: true, schedule: task.schedule
+    }), task.id))
+  } finally { view.close() }
+})
 it('localizes the real scheduled form and permission status live while preserving authored fields', async () => {
  const w = new Window()
  windows.push(w)

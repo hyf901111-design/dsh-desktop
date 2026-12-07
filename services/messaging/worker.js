@@ -8,6 +8,8 @@ import {
   manageRoom, messagingDisplayName, ownedRoomAssistant, readAccountAvatar, readAssistantTyping, readDirectory, readInbox, readMessageReactions, readRecalls, recallMessage, removeExpired, reserveAttachment, sendMessage, setAssistantTyping, setMessageReaction, writeAccountAvatar
 } from './repository.js'
 
+import { groupReminderRequest, sendDueGroupReminders } from './group-reminders.js'
+
 const PREFIX = '/v1/messaging'
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 const MAX_AVATAR_BYTES = 512 * 1024
@@ -278,7 +280,7 @@ export async function handleMessaging(request, env) {
   const method = request.method
   const expectedMethod = ({
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST',
-    '/rooms': 'POST', '/rooms/with-assistants': 'POST', '/rooms/manage': 'POST', '/rooms/assistant-typing': 'POST', '/inbox': 'GET', '/ack': 'POST',
+    '/rooms': 'POST', '/rooms/with-assistants': 'POST', '/rooms/manage': 'POST', '/rooms/assistant-reminders': method === 'GET' ? 'GET' : 'POST', '/rooms/assistant-typing': 'POST', '/inbox': 'GET', '/ack': 'POST',
     '/messages': 'POST', '/messages/merged': 'POST', '/messages/merged/nested': 'POST', '/messages/recall': 'POST',
     '/messages/react': 'POST', '/messages/reactions': 'POST'
   })[path]
@@ -314,6 +316,10 @@ export async function handleMessaging(request, env) {
         return await postRoom(request, db, user, actor, path === '/rooms/with-assistants')
       case '/rooms/manage':
         return await postRoomManagement(request, db, actor)
+      case '/rooms/assistant-reminders': {
+        const result = await groupReminderRequest(db, actor, method === 'GET' ? { action: 'list' } : await readJson(request), Date.now())
+        return result.error ? authError(result.error, result.status) : json(result)
+      }
       case '/rooms/assistant-typing': {
         const { roomId, assistantId, messageId, active } = await readJson(request)
         requireRequest(isId(roomId) && isAssistantId(assistantId) && isId(messageId) && typeof active === 'boolean')
@@ -367,7 +373,9 @@ export async function handleMessaging(request, env) {
 
 export default {
   fetch: handleMessaging,
-  scheduled(_controller, env, ctx) {
-    ctx.waitUntil(removeExpired(env.ACCOUNTS_DB, env.MESSAGING_ATTACHMENTS, Date.now()))
+  scheduled(controller, env, ctx) {
+    const now = Date.now()
+    if (controller.cron === '*/5 * * * *') ctx.waitUntil(removeExpired(env.ACCOUNTS_DB, env.MESSAGING_ATTACHMENTS, now))
+    else ctx.waitUntil(sendDueGroupReminders(env.ACCOUNTS_DB, now))
   }
 }

@@ -42,7 +42,7 @@ type Turn = {
   isCurrent(): boolean
   isVisible(): boolean
   signal: AbortSignal
-} & ({ group: true; knowledgeQuery?: string; collaborationRequested?: true; roundPhase?: 'working' | 'closing'; groupTools?: GroupActionTool[]; groupRequestId?: string } | {
+} & ({ group: true; knowledgeQuery?: string; collaborationRequested?: true; roundPhase?: 'working' | 'closing'; groupTools?: GroupActionTool[]; groupRequestId?: string; groupRoom?: { roomId: string; assistantId: string } } | {
   group?: undefined
   messages: MessagingStore['searchMessages']
   searchHistory: MessagingStore['athenaHistory']
@@ -51,9 +51,14 @@ type Turn = {
 })
 type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?: string; inserted: Map<string, unknown>;
   receipts: Map<string, { fingerprint: string; receipt: unknown }>
-  groupSchedule?: { taskId: string; nextRun: number; timezone: string }
+  groupSchedule?: { taskId: string; nextRun: number; timezone: string; groupReminder?: true }
   groupDeviceStarted?: boolean
   groupBrowser?: (input: unknown, signal: AbortSignal) => Promise<unknown>
+}
+
+function asksForGroupReminder(text: string) {
+  if (/(?:只|仅|单独|私下|私聊).{0,10}(?:提醒我|通知我|发给我)|\b(?:only|privately) remind me\b/iu.test(text)) return false
+  return /(?:群聊|群里|群内|本群|这个群|这群|咱们群|群消息|提醒大家|通知大家|告诉大家|提醒群成员|通知群成员)|\b(?:in (?:this|the) group|remind everyone|notify the group)\b/iu.test(text)
 }
 
 export class AthenaService {
@@ -72,7 +77,7 @@ export class AthenaService {
     isWorkspaceCurrent(view: AthenaView, owner: string): boolean
     workspace(view: AthenaView, action: AthenaWorkspaceAction, turn: Turn, signal: AbortSignal): Promise<unknown>
     insertImage(view: AthenaView, file: StoredAttachment, page: number, turn: Turn, signal: AbortSignal): Promise<unknown>
-    groupSchedule?(input: { owner: string; messageId: string; text: string; schedule: Schedule; title: unknown },
+    groupSchedule?(input: { owner: string; messageId: string; text: string; schedule: Schedule; title: unknown; groupReminder?: { roomId: string; assistantId: string; body: string } },
       assertCurrent: () => void, signal: AbortSignal): Promise<NonNullable<ActiveTurn['groupSchedule']>>
     finish?(turn: Turn): void
   }) {}
@@ -144,9 +149,15 @@ export class AthenaService {
       const assertCurrent = () => { signal.throwIfAborted(); this.groupAction(active, 'athena_group_schedule') }
       assertCurrent()
       if (active.groupSchedule) return active.groupSchedule
-      const scheduled = (args ?? {}) as Schedule
+      const { groupMessage, ...schedule } = (args ?? {}) as Schedule & { groupMessage?: unknown }
+      let groupReminder: { roomId: string; assistantId: string; body: string } | undefined
+      if (asksForGroupReminder(turn.text)) {
+        if (!turn.groupRoom || typeof groupMessage !== 'string' || !groupMessage.trim() || groupMessage.length > 1000)
+          throw Error('请提供发到本群的提醒正文。')
+        groupReminder = { ...turn.groupRoom, body: groupMessage.trim() }
+      }
       return active.groupSchedule = await this.options.groupSchedule({
-        owner: turn.owner, messageId: turn.groupRequestId, text: turn.text, title, schedule: scheduled
+        owner: turn.owner, messageId: turn.groupRequestId, text: turn.text, title, schedule, groupReminder
       }, assertCurrent, signal)
     }
     if (operation === 'images') return { items: turn.images() }
@@ -257,18 +268,23 @@ export class AthenaService {
         method: 'POST', redirect: 'error', signal: turn.signal,
         headers: { authorization: 'Bearer ' + this.options.token, 'content-type': 'application/json' },
         body: JSON.stringify({ sessionId, cwd, transfer, id: turn.id, text: turn.text, profile: turn.profile, model: turn.model,
-          group: turn.group, groupTools: turn.group ? turn.groupTools : undefined, knowledgeScoped: !!turn.knowledgeFolderId || undefined, knowledge,
+          group: turn.group, groupTools: turn.group ? turn.groupTools : undefined,
+          groupReminder: turn.group && turn.groupTools?.includes('athena_group_schedule') && asksForGroupReminder(turn.text) || undefined,
+          knowledgeScoped: !!turn.knowledgeFolderId || undefined, knowledge,
           collaborationRequested: turn.group ? turn.collaborationRequested : undefined,
           roundPhase: turn.group ? turn.roundPhase : undefined,
           source: turn.source, history: turn.history, input })
       })
       if (active.groupSchedule) {
         await response.body?.cancel()
-        const { nextRun, timezone } = active.groupSchedule
+        const { nextRun, timezone, groupReminder } = active.groupSchedule
         const time = new Intl.DateTimeFormat('zh-CN', {
           dateStyle: 'medium', timeStyle: 'short', timeZone: timezone
         }).format(nextRun)
-        return { text: `已创建定时任务。下次运行 ${time}（${timezone}），可在本机「定时任务」查看和管理。`, files: [] }
+        const text = groupReminder
+          ? `已设置本群定时提醒。下次会在 ${time}（${timezone}）由我发到这里，可以在「定时任务」中管理。`
+          : `已创建定时任务。下次运行 ${time}（${timezone}），可在本机「定时任务」查看和管理。`
+        return { text, files: [] }
       }
       if (!response.ok) {
         if (response.status === 409) {

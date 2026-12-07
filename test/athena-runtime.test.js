@@ -119,9 +119,11 @@ it.each([
   { title: 'default vision model', selected: undefined, inputModalities: ['text', 'image'] },
   { title: 'configured text-only model', selected: { provider: 'custom/provider', model: 'text/assistant-v2' }, inputModalities: ['text'] },
   { title: 'group model with the current room context', selected: undefined, inputModalities: ['text'], group: true },
+  { title: 'authorized daily reminder sent to the original group', group: true, groupTool: 'athena_group_schedule',
+    groupReminder: true, inputModalities: ['text', 'image'] },
   ...['athena_group_schedule', 'browser_use', 'computer_use'].map(groupTool =>
     ({ title: 'authorized group ' + groupTool, group: true, groupTool, inputModalities: ['text', 'image'] }))
-])('routes Athena through the $title', async ({ selected, inputModalities, group, groupTool }) => {
+])('routes Athena through the $title', async ({ selected, inputModalities, group, groupTool, groupReminder }) => {
   const root = await mkdtemp(join(tmpdir(), 'athena-runtime-test-'))
   const hooks = new Map()
   const tools = new Map()
@@ -130,8 +132,10 @@ it.each([
   let current = true
   const groupSchedule = vi.fn(async (value, assertCurrent) => {
     assertCurrent()
-    expect(value).toMatchObject({ owner: 'test', text: '每天九点提醒我喝水', schedule: { frequency: 'daily', time: '09:00' } })
-    return { taskId: 'saved-task', nextRun: Date.parse('2029-01-02T09:00:00Z'), timezone: 'UTC' }
+    expect(value).toMatchObject({ owner: 'test', text: groupReminder ? '每天在群里晚上8点提醒大家看新闻' : '每天九点提醒我喝水',
+      schedule: { frequency: 'daily', time: groupReminder ? '20:00' : '09:00' } })
+    expect(value.groupReminder).toEqual(groupReminder ? { roomId: 'source-room', assistantId: 'own-agent', body: '记得看新闻。' } : undefined)
+    return { taskId: 'saved-task', nextRun: Date.parse('2029-01-02T09:00:00Z'), timezone: 'UTC', groupReminder }
   })
   const browserAgent = vi.fn(async request => ({ observation: { url: request.url } }))
   const browser = { bindGroupBrowser: vi.fn(async assertCurrent => (request, signal) => {
@@ -182,7 +186,8 @@ it.each([
               expect(disallowedModeTool(turn, 'bash', {})).toBeTruthy()
               expect(guard({ agent: this, name: groupTool })).toBeUndefined()
               if (groupTool === 'athena_group_schedule') {
-                const args = { title: '喝水提醒', frequency: 'daily', time: '09:00' }
+                const args = groupReminder ? { title: '看新闻', frequency: 'daily', time: '20:00', groupMessage: '记得看新闻。' }
+                  : { title: '喝水提醒', frequency: 'daily', time: '09:00' }
                 await expect(tools.get(groupTool).execute(args, { agent: this })).resolves.toMatchObject({ taskId: 'saved-task' })
                 await expect(tools.get(groupTool).execute(args, { agent: this })).resolves.toMatchObject({ taskId: 'saved-task' })
                 expect(groupSchedule).toHaveBeenCalledTimes(1)
@@ -266,15 +271,16 @@ it.each([
         knowledgeFolderId: 'room-library', knowledgeQuery: '航标编号', roundPhase: 'closing' }),
       ...(groupTool && {
         groupTools: [groupTool], groupRequestId: '12345678-1234-1234-1234-123456789abd', knowledgeFolderId: undefined, source: undefined,
-        isCurrent: () => current,
-        text: groupTool === 'athena_group_schedule' ? '每天九点提醒我喝水' : '打开我这台电脑上的页面。'
+        isCurrent: () => current, groupRoom: { roomId: 'source-room', assistantId: 'own-agent' },
+        text: groupReminder ? '每天在群里晚上8点提醒大家看新闻' :
+          groupTool === 'athena_group_schedule' ? '每天九点提醒我喝水' : '打开我这台电脑上的页面。'
       })
     }
     await expect(service.run({ ...turn, model: { provider: 'custom/provider', model: 'unavailable' } })).rejects.toBeInstanceOf(AthenaModelUnavailable)
     expect(agent).toBeUndefined()
     const result = await service.run(turn)
     if (groupTool) {
-      expect(result.text).toContain(groupTool === 'athena_group_schedule' ? '已创建定时任务' : '已完成本机')
+      expect(result.text).toContain(groupReminder ? '已设置本群定时提醒' : groupTool === 'athena_group_schedule' ? '已创建定时任务' : '已完成本机')
       expect(result.text).not.toContain('本机私有内容')
       expect(captured.messages).toHaveLength(1)
       expect(captured.messages[0].content).toEqual([{ type: 'text', text: turn.text }])

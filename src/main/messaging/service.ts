@@ -308,6 +308,15 @@ export class MessagingService {
     return session
   }
 
+  async groupReminder(input: Record<string, unknown>, owner: string, requestSignal?: AbortSignal) {
+    const session = this.ensureSession()
+    if (!session || session.accountId !== owner) throw Error('EWork 账号已切换，本次操作已取消。')
+    const signal = AbortSignal.any([session.abort.signal, ...(requestSignal ? [requestSignal] : []), AbortSignal.timeout(10_000)])
+    const result = await this.options.cloud.groupReminder(input, signal)
+    this.current(session)
+    return result
+  }
+
   private current(session: Session) {
     if (session !== this.session || session.abort.signal.aborted ||
         session.accountId !== this.options.account.accountId || session.generation !== this.options.account.generation)
@@ -633,6 +642,7 @@ export class MessagingService {
           group: true, sessionId, id: replyId, owner: accountId, text: groupAction?.task ?? instruction, source: groupAction ? undefined : source, files: [],
           groupTools: groupAction?.tools,
           groupRequestId: groupAction ? id : undefined,
+          groupRoom: groupAction ? { roomId, assistantId } : undefined,
           collaborationRequested: !groupAction && !!requested && eligible.size > 0 || undefined,
           roundPhase: groupAction ? undefined : roundPhase,
           profile: { name: profile.name, persona: '' }, model: profile.model, signal: active,

@@ -8,7 +8,7 @@
 - 表情回应 · 从消息工具栏快速添加或撤销表情回应，单聊和群聊中的其他成员可同步看到。更新默认表情，新增「狮零闪耀」「猿力觉醒」和自定义表情页签。
 - 聊天体验 · 支持给自己发消息和文件、复制图片、按比例缩放并拖动查看图片。切回会话时保留原来的阅读位置，群成员加入记录持续可见，上传的新头像同步到联系人和最近会话。智能体会话可单独删除，子智能体可从设置中删除。
 - 消息通知 · 管理员可发送全员通知，消息中心的新通知支持系统横幅。macOS 菜单栏可查看最近和进行中的任务，以及未读消息数。
-- 群聊中的本机操作 · 在发出消息的客户端 @ 自己的智能体，可创建本机定时任务，也可按本机权限操作电脑和易工浏览器。定时任务可在客户端查看和管理。
+- 群聊定时提醒和本机操作 · @ 自己的智能体可设置群聊定时提醒，到点由智能体发到原群，客户端退出后仍可送达。也可创建个人定时任务、操作发出指令的电脑和易工浏览器。
 - 文档比对 · 应用欢迎页随右侧面板自适应，打开后可直接向智能体询问用途和当前可用操作。
 
 ## English
@@ -19,7 +19,7 @@
 - Emoji reactions · Add or remove a reaction from the message toolbar. Participants see the change in direct and group chats. The emoji picker has a new default set, the Lion and Ape sticker packs, and a custom tab.
 - Chat experience · Send yourself messages and files, copy images, or zoom and pan in the preview. Chats remember your reading position. Group join notices stay visible, and new profile photos sync to Contacts and Recent Chats. Delete an agent chat separately, or remove a secondary agent from its settings.
 - Notifications · Administrators can broadcast announcements. New Notification Center items support system banners. On macOS, the menu bar shows recent and running tasks and your unread message count.
-- Local actions from group chats · Mention your own agent from the desktop you want to use. The agent can create a local scheduled task or operate that desktop and the EWork browser using your device permissions. Manage schedules in the desktop app.
+- Group reminders and local actions · Mention your own agent to schedule a reminder in the same group. Group reminders still go out when your desktop app is closed. You can also create personal schedules or ask the agent to operate your desktop and EWork browser.
 - Document Compare · The welcome screen fits the right pane. Ask the agent what the open app does or which controls are available.
 
 ## 发布范围

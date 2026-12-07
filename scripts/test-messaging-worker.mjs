@@ -5,6 +5,7 @@ import { crc32, deflateSync } from 'node:zlib'
 import { build } from 'esbuild'
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import { hash } from '../services/accounts/auth.js'
+import { sendDueGroupReminders } from '../services/messaging/group-reminders.js'
 import { removeExpired } from '../services/messaging/repository.js'
 
 const testWriteLimit = 60
@@ -123,6 +124,7 @@ try {
   await applyMigration('0020_yigoutong_group_assistants.sql')
   await applyMigration('0021_yigoutong_assistant_typing.sql')
   await applyMigration('0022_yigoutong_reactions.sql')
+  await applyMigration('0023_yigoutong_group_reminders.sql')
   const legacyOwner = await db.prepare(`
     SELECT member.user_id FROM yigoutong_rooms room
     JOIN yigoutong_organization_members member ON member.membership_id = room.owner_membership_id
@@ -831,12 +833,82 @@ try {
   await expectJson(await send('dave', soloMention))
   await expectJson(await send('dave', { ...reply, id: randomUUID(), roomId: alone.id, replyTo: soloMention.id, mentions: [] }))
   await error(send('dave', { ...reply, id: randomUUID(), roomId: alone.id }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  const reminders = (user, action, fields = {}) => action === 'list'
+    ? request('/rooms/assistant-reminders', user) : post('/rooms/assistant-reminders', user, { action, ...fields })
+  const instruction = {
+    id: randomUUID(), roomId: newGroup.id,
+    text: '@验收群主的Apollo 每天晚上8点在群里提醒大家看新闻', mentions: [member.id]
+  }
+  const reminderInput = {
+    id: instruction.id, roomId: newGroup.id, assistantId: member.id, title: '晚上八点看新闻',
+    body: '提醒大家，记得看新闻。',
+    schedule: { frequency: 'daily', time: '20:00', timezone: 'Asia/Shanghai', weekday: 1, date: '' }
+  }
+  await expectJson(await send('dave', instruction))
+  await error(await reminders('neighbor', 'create', reminderInput), 403, 'GROUP_REMINDER_UNAVAILABLE')
+  await error(await reminders('dave', 'create', { ...reminderInput, id: mentioned.id }), 403, 'GROUP_REMINDER_UNAVAILABLE')
+  await error(await reminders('dave', 'create', { ...reminderInput, id: reply.id, assistantId: peer.id }), 403, 'GROUP_REMINDER_UNAVAILABLE')
+  await error(await reminders('dave', 'create', { ...reminderInput, roomId: alone.id }), 403, 'GROUP_REMINDER_UNAVAILABLE')
+  await error(await reminders('dave', 'create', { ...reminderInput, schedule: { ...reminderInput.schedule, time: '30:00' } }), 400, 'INVALID_GROUP_REMINDER')
+  const planned = (await expectJson(await reminders('dave', 'create', reminderInput))).task
+  assert.equal(new Date(planned.nextRun).toISOString().slice(11, 16), '12:00')
+  assert.deepEqual((await expectJson(await reminders('dave', 'create', reminderInput))).task, planned)
+  assert.deepEqual((await expectJson(await reminders('neighbor', 'list'))).tasks, [])
+  await error(await reminders('neighbor', 'pause', { id: planned.id }), 403, 'GROUP_REMINDER_UNAVAILABLE')
+  const reminderInbox = async user => (await inbox(user)).filter(message => message.text === reminderInput.body)
+  await sendDueGroupReminders(db, planned.nextRun - 1)
+  assert.deepEqual(await reminderInbox('neighbor'), [])
+  await Promise.all([sendDueGroupReminders(db, planned.nextRun), sendDueGroupReminders(db, planned.nextRun)])
+  const [newsReminder] = await reminderInbox('neighbor')
+  assert.equal(newsReminder.senderId, member.id)
+  assert.equal(newsReminder.senderName, '验收群主的Apollo')
+  assert.equal(newsReminder.replyTo, undefined)
+  assert.deepEqual(newsReminder.mentions, [])
+  assert.deepEqual(await reminderInbox('neighbor'), [newsReminder])
+  assert.deepEqual(await reminderInbox('dave'), [newsReminder])
+  assert.deepEqual(await reminderInbox('outsider'), [])
+  await ack('neighbor', newsReminder.id)
+  await ack('dave', newsReminder.id)
+  const advanced = (await expectJson(await reminders('dave', 'list'))).tasks.find(task => task.id === planned.id)
+  assert.equal(advanced.nextRun, planned.nextRun + 86400000)
+  await sendDueGroupReminders(db, advanced.nextRun)
+  assert.equal((await reminderInbox('neighbor')).length, 1)
+  for (const user of ['dave', 'neighbor']) await ack(user, ...(await reminderInbox(user)).map(message => message.id))
+  await expectJson(await reminders('dave', 'pause', { id: planned.id }))
+  await sendDueGroupReminders(db, advanced.nextRun + 86400000)
+  assert.deepEqual(await reminderInbox('neighbor'), [])
+  await expectJson(await reminders('dave', 'resume', { id: planned.id }))
+  const requestId = randomUUID()
+  await expectJson(await reminders('dave', 'run', { id: planned.id, requestId }))
+  await expectJson(await reminders('dave', 'run', { id: planned.id, requestId }))
+  assert.equal((await reminderInbox('neighbor')).length, 1)
+  for (const user of ['dave', 'neighbor']) await ack(user, ...(await reminderInbox(user)).map(message => message.id))
+  await expectJson(await post('/messages/recall', 'dave', { id: instruction.id }))
+  assert.deepEqual((await expectJson(await reminders('dave', 'list'))).tasks, [])
+  await sendDueGroupReminders(db, advanced.nextRun + 86400000)
+  assert.deepEqual(await reminderInbox('neighbor'), [])
+
+  const once = { ...instruction, id: randomUUID(), text: '@验收群主的Apollo 明天早上9点在本群提醒交周报' }
+  await expectJson(await send('dave', once))
+  const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+  const oncePlan = (await expectJson(await reminders('dave', 'create', {
+    ...reminderInput, id: once.id, title: '提交周报提醒', body: '请提交周报。',
+    schedule: { ...reminderInput.schedule, frequency: 'once', time: '09:00', date: tomorrow }
+  }))).task
+  await sendDueGroupReminders(db, oncePlan.nextRun)
+  await sendDueGroupReminders(db, oncePlan.nextRun + 86400000)
+  const reportMessages = (await inbox('neighbor')).filter(message => message.text === '请提交周报。')
+  assert.equal(reportMessages.length, 1)
+  assert.equal(reportMessages[0].senderId, member.id)
+  assert.equal((await expectJson(await reminders('dave', 'list'))).tasks[0].state, 'completed')
+
   const removedAgent = (await expectJson(await manage('dave', newGroup.id, 'remove', { memberId: member.id }))).room
   assert.deepEqual(removedAgent.assistants.map(seat => seat.id), [peer.id])
+  assert.deepEqual((await expectJson(await reminders('dave', 'list'))).tasks, [])
   await error(send('neighbor', { ...mentioned, id: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
   await error(send('dave', { ...reply, id: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
 
-  console.log('Messaging Worker passed display names, organization membership, group and contact authorization, direct delivery, merged forwarding and attachment access, inbox sizing, rate limiting, retries, recall, ACK, and expiry.')
+  console.log('Messaging Worker passed display names, organization membership, group and contact authorization, direct delivery, merged forwarding and attachment access, inbox sizing, rate limiting, retries, recall, ACK, expiry, and cross-account scheduled group reminders.')
 } finally {
   await mf.dispose()
 }

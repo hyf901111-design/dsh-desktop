@@ -560,12 +560,14 @@ describe('desktop messaging', () => {
     }
     for (const [task, tool] of [
       ['每天九点提醒我喝水', 'athena_group_schedule'],
+      ['每天在群里晚上8点提醒大家看新闻', 'athena_group_schedule'],
       ['帮我在浏览器打开 https://example.com', 'browser_use'],
       ['请在我的电脑上打开访达', 'computer_use']
     ]) {
       const { turn, sentMessage } = await checkTurn(`@${agent.name} ${task}`)
       expect(turn).toMatchObject({
         group: true, groupTools: [tool], groupRequestId: sentMessage.id, text: task,
+        groupRoom: { roomId: room!.id, assistantId: agent.id },
         source: undefined, knowledgeFolderId: undefined
       })
       expect(turn.isCurrent()).toBe(true)

@@ -433,7 +433,7 @@ const audience = `
   )
 `
 
-export async function sendMessage(db, actor, message, fingerprint) {
+export async function sendMessage(db, actor, message, fingerprint, reminder) {
   const attempt = crypto.randomUUID()
   const now = message.createdAt
   const expires = now + MAIL_TTL_MS
@@ -450,7 +450,14 @@ export async function sendMessage(db, actor, message, fingerprint) {
       WHERE (EXISTS (SELECT 1 FROM audience) OR EXISTS (
         SELECT 1 FROM yigoutong_room_assistants WHERE room_id=?3 AND owner_membership_id=actor.membership_id
       ))
-      AND (?11 IS NULL OR EXISTS (
+      AND (?11 IS NULL OR ${reminder ? `EXISTS (
+        SELECT 1 FROM yigoutong_group_reminders task
+        JOIN yigoutong_room_assistants agent ON agent.room_id=task.room_id AND agent.id=task.assistant_id
+        WHERE task.id=?13 AND task.room_id=?3 AND task.assistant_id=?11 AND task.owner_membership_id=actor.membership_id
+          AND agent.owner_membership_id=actor.membership_id
+          AND task.revision=?14 AND task.body=?16 AND task.state<>'deleted'
+          AND (?15 IS NULL OR task.state='enabled' AND task.next_run=?15 AND task.next_run<=?7)
+      )` : `EXISTS (
         SELECT 1 FROM yigoutong_room_assistants a
         JOIN yigoutong_room_assistant_mentions mention ON mention.room_id=a.room_id AND mention.assistant_id=a.id
         JOIN yigoutong_send_receipts source ON source.id=mention.message_id AND source.expires_at>?7 AND source.recalled_at IS NULL
@@ -458,7 +465,7 @@ export async function sendMessage(db, actor, message, fingerprint) {
           AND root.expires_at>?7 AND root.recalled_at IS NULL
         WHERE a.room_id=?3 AND a.id=?11 AND a.owner_membership_id=actor.membership_id
           AND mention.message_id=?12 AND mention.reply_id IS NULL
-      ))
+      )`})
       AND (?11 IS NOT NULL OR NOT EXISTS (
         SELECT 1 FROM json_each(?9) mention
         WHERE mention.value <> actor.user_id AND NOT EXISTS (
@@ -480,7 +487,7 @@ export async function sendMessage(db, actor, message, fingerprint) {
         )
       )
     `).bind(...route, message.id, attempt, fingerprint, now, expires, mentions, attachments,
-      assistantId, message.replyTo ?? null),
+      assistantId, message.replyTo ?? null, ...(reminder ? [reminder.id, reminder.revision, reminder.dueAt, message.text] : [])),
     ...(message.roomId && message.mentions.length ? [db.prepare(`
       INSERT OR IGNORE INTO yigoutong_room_assistant_mentions (message_id, room_id, assistant_id, root_message_id)
       SELECT receipt.id, a.room_id, a.id, COALESCE(parent.root_message_id, parent.message_id)
@@ -499,7 +506,7 @@ export async function sendMessage(db, actor, message, fingerprint) {
         )
       ) WHERE id=?1 AND attempt_id=?2
     `).bind(message.id, attempt)] : []),
-    ...(assistantId ? [db.prepare(`
+    ...(assistantId && !reminder ? [db.prepare(`
       UPDATE yigoutong_room_assistant_mentions SET reply_id=?1, typing_until=NULL
       WHERE room_id=?3 AND assistant_id=?4 AND message_id=?5
         AND EXISTS (SELECT 1 FROM yigoutong_send_receipts WHERE id=?1 AND attempt_id=?2)
@@ -517,6 +524,13 @@ export async function sendMessage(db, actor, message, fingerprint) {
       FROM audience CROSS JOIN yigoutong_send_receipts receipt
       WHERE receipt.id = ?4 AND receipt.attempt_id = ?5
     `).bind(...route, message.id, attempt),
+    // Automated messages have no local outbox for their owner, so include them
+    // in the inbox as well as the rest of the room.
+    ...(reminder ? [db.prepare(`
+      INSERT OR IGNORE INTO yigoutong_deliveries (message_id, membership_id, created_at)
+      SELECT id, sender_membership_id, created_at FROM yigoutong_send_receipts
+      WHERE id=?1 AND attempt_id=?2
+    `).bind(message.id, attempt)] : []),
     db.prepare(`
       UPDATE yigoutong_attachments SET message_id = ?1, expires_at = ?2
       WHERE id IN (SELECT json_extract(value, '$.id') FROM json_each(?3))

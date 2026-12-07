@@ -20,6 +20,7 @@ export type MarketWatchResult = {
 export type GroupTaskOrigin = { ownerAccountId: string; messageId: string }
 export type TaskInput = {
   groupOrigin?: GroupTaskOrigin
+  cloudGroupReminder?: true
   integrationBindings?: IntegrationBinding[]
   component?: ComponentTarget
   watch?: MarketWatch

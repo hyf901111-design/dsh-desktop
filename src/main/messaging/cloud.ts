@@ -1,3 +1,4 @@
+import { validateSchedule, type ScheduledTask } from '../../shared/scheduled-tasks'
 import { isDeepStrictEqual } from 'node:util'
 import { createHash } from 'node:crypto'
 import {
@@ -12,7 +13,7 @@ import { readForwardedRecord } from '../../shared/messaging-forwarded'
 import { limitedResponse } from './attachments'
 import type { StoredAttachment } from './store'
 
-export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/assistant-typing' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/messages/react' | '/messages/reactions' | '/avatar' | `/avatars/${string}` | `/attachments/${string}`
+export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/assistant-typing' | '/rooms/assistant-reminders' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/messages/react' | '/messages/reactions' | '/avatar' | `/avatars/${string}` | `/attachments/${string}`
 export type MessagingTransport = (route: MessagingCloudRoute, init: RequestInit, signal: AbortSignal) => Promise<Response>
 
 export class MessagingCloudError extends Error {
@@ -25,6 +26,9 @@ export class MessagingCloudError extends Error {
       ROOM_MANAGEMENT_FORBIDDEN: '只有群主可以管理群聊。',
       ROOM_MEMBER_LIMIT_REACHED: '群聊人数已达上限，最多 30 人。',
       ROOM_NOT_FOUND: '当前群聊已不可用。',
+      GROUP_REMINDERS_NOT_AVAILABLE: '当前易沟通服务尚未提供群聊定时提醒。',
+      INVALID_GROUP_REMINDER: '提醒内容或执行时间无效，请检查执行时间和提醒正文。',
+      GROUP_REMINDER_UNAVAILABLE: '群聊或智能体已不可用，或这条消息未授权设置群提醒。',
       ROOM_ASSISTANTS_UNAVAILABLE: '当前易沟通服务还未开通群聊智能体。',
       MESSAGE_TARGET_UNAVAILABLE: '会话成员或消息附件已不可用。',
       MESSAGE_RECALL_UNAVAILABLE: '这条消息已无法撤回。',
@@ -234,6 +238,30 @@ export class MessagingCloud {
       !Array.isArray(assistantTyping) || assistantTyping.length >= MESSAGING_GROUP_MEMBER_LIMIT || !assistantTyping.every(isMessagingGroupAssistant))
       throw Error('收件箱返回了无效数据。')
     return { messages: result.messages, recalls: [...new Set(recalls)], assistantTyping: [...new Set(assistantTyping)] }
+  }
+
+  async groupReminder(value: Record<string, unknown>, signal: AbortSignal) {
+    const result = await this.json<{ task?: unknown; tasks?: unknown[]; ok?: boolean }>(
+      '/rooms/assistant-reminders', signal, value.action === 'list' ? undefined : value
+    ).catch(error => {
+      if (error instanceof MessagingCloudError && error.status === 404)
+        throw new MessagingCloudError(404, 'GROUP_REMINDERS_NOT_AVAILABLE')
+      throw error
+    })
+    const taskFrom = (raw: unknown): ScheduledTask => {
+      const task = raw as Pick<ScheduledTask, 'id' | 'title' | 'prompt' | 'schedule' | 'state' | 'nextRun' | 'createdAt'> & { lastSentAt?: number }
+      if (!validIdentifier(task?.id) || !bounded(task.title, 120) || !task.title.trim() || !bounded(task.prompt, 1000) ||
+          !['paused', 'enabled', 'completed'].includes(task.state) || !validTime(task.createdAt) ||
+          task.nextRun !== null && !validTime(task.nextRun)) throw Error('群聊提醒数据无效。')
+      validateSchedule(task.schedule)
+      return { id: task.id, title: task.title, prompt: task.prompt, schedule: task.schedule, state: task.state,
+        createdAt: task.createdAt, nextRun: task.nextRun, workspaceId: '', notification: 'never', cloudGroupReminder: true,
+        runs: validTime(task.lastSentAt) ? [{ id: task.id, startedAt: task.lastSentAt, finishedAt: task.lastSentAt, status: 'success' }] : [] }
+    }
+    if (value.action === 'list' && Array.isArray(result?.tasks)) return { tasks: result.tasks.map(taskFrom) }
+    if ((value.action === 'create' || value.action === 'save') && result?.task) return { task: taskFrom(result.task) }
+    if (result?.ok === true) return { ok: true }
+    throw Error('群聊提醒服务没有返回操作结果。')
   }
 
   async assistantTyping(roomId: string, assistantId: string, messageId: string, active: boolean, signal: AbortSignal) {

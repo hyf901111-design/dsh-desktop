@@ -2544,6 +2544,17 @@ async function bootstrap(): Promise<void> {
     authorized()
     if (scheduledLoadError) throw Error('定时任务数据读取失败。')
     const input = groupScheduledInput(value, 'pending')
+    if (value.groupReminder) {
+      const result = await messagingService?.groupReminder({
+        action: 'create', id: value.messageId, roomId: value.groupReminder.roomId,
+        assistantId: value.groupReminder.assistantId, title: input.title,
+        body: value.groupReminder.body, schedule: input.schedule
+      }, value.owner, signal)
+      authorized()
+      const task = result?.task
+      if (!task || task.nextRun === null) throw Error('群聊提醒未能确认保存。')
+      return { taskId: task.id, nextRun: task.nextRun, timezone: task.schedule.timezone, groupReminder: true }
+    }
     const path = join(app.getPath('userData'), 'scheduled-workspaces', createHash('sha256').update(value.owner).digest('hex'))
     await mkdir(path, { recursive: true, mode: 0o700 })
     authorized()
@@ -2663,11 +2674,27 @@ async function bootstrap(): Promise<void> {
     assertTrustedMainWindowEvent(event, mainWindow)
     if (scheduledLoadError) throw new Error('定时任务数据读取失败，原数据已保留，请检查日志')
     const owner = integrationOwner() || 'local'
-    if (method === 'list') return scheduledStore.list().filter(task => taskVisible(task, owner))
+    const requestGroupReminder = async (input: Record<string, unknown>) => {
+      if (!messagingService || !accountService?.authenticated) throw Error('请先登录易沟通。')
+      return messagingService.groupReminder(input, owner, input.action === 'list' ? AbortSignal.timeout(2500) : undefined)
+    }
+    if (method === 'list') {
+      const local = scheduledStore.list().filter(task => taskVisible(task, owner))
+      const remote = await requestGroupReminder({ action: 'list' }).catch(() => undefined)
+      if (owner !== (integrationOwner() || 'local')) return []
+      return [...local, ...(remote?.tasks ?? [])].sort((a, b) => b.createdAt - a.createdAt)
+    }
     if (method === 'workspaces') return (await taskRpc('workspace.list', {})).items
     if (method === 'save') {
       const target = typeof payload?.id === 'string' ? scheduledStore.list().find(task => task.id === payload.id) : undefined
       if (target && !taskVisible(target, owner)) throw Error('任务不存在或没有管理权限')
+      if (!target && typeof payload?.id === 'string' && payload?.input?.cloudGroupReminder === true) {
+        const result = await requestGroupReminder({
+          action: 'save', id: payload.id, title: payload.input.title, body: payload.input.prompt, schedule: payload.input.schedule
+        })
+        if (!result.task) throw Error('群聊提醒未能确认保存。')
+        return result.task
+      }
       const input = validateTask({ ...payload?.input, groupOrigin: target?.groupOrigin })
       if (input.watch) {
         if (typeof payload.id !== 'string' || !scheduledStore.list().some(task => task.id === payload.id && task.watch?.ownerAccountId === owner)) throw Error('行情提醒请通过原会话创建或编辑')
@@ -2684,6 +2711,10 @@ async function bootstrap(): Promise<void> {
     if (typeof payload?.id !== 'string') throw new Error('任务标识无效')
     const targetTask = scheduledStore.list().find(task => task.id === payload.id)
     if (targetTask && !taskVisible(targetTask, owner)) throw Error('任务不存在或没有管理权限')
+    if (!targetTask && ['run', 'pause', 'resume', 'delete'].includes(String(method))) {
+      await requestGroupReminder({ action: method, id: payload.id, requestId: method === 'run' ? randomUUID() : undefined })
+      return
+    }
     if (method === 'run') return scheduledRunner!.run(payload.id)
     if (method === 'pause' || method === 'resume' || method === 'delete') {
       const component=scheduledStore.list().find(t=>t.id===payload.id)?.component
