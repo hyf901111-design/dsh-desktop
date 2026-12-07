@@ -105,6 +105,10 @@ export function assignedGroupTask(text: string, name: string) {
   return text.split('\n').reverse().find(line => line.startsWith(prefix))?.slice(prefix.length).trim()
 }
 
+export function isGroupSummaryTask(task: string | undefined) {
+  return !!task && /(?:汇总|综合|整合)(?:本轮|最后|最终|大家|各方|所有|其他|同伴|结果|结论|排版)|(?:讨论|意见|结果|结论|排版)(?:的)?(?:汇总|综合|整合)|(?:负责收口|给出最终结论)/u.test(task)
+}
+
 export function groupAssistantReply(output: string, participants: Participant[], eligible: ReadonlySet<string>,
   requested?: 'everyone' | Handoffs) {
   const raw = output.trim()

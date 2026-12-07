@@ -4,11 +4,12 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { DEFAULT_ATHENA_PROFILE, type AthenaProfile } from '../../shared/athena-profile'
 import {
-  messagingConversationId, messagingDirectContacts, messagingRoomAssistantPeople, recalledMessagingMessage, isMessagingAssistant, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT, MESSAGING_GROUP_MEMBER_LIMIT,
+  messagingConversationId, messagingDirectContacts, messagingRoomAssistantPeople, recalledMessagingMessage, isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT, MESSAGING_GROUP_MEMBER_LIMIT,
   type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft,
   MESSAGING_STICKER_COUNT, type MessagingMessage, type MessagingPerson, type MessagingRoom, type MessagingSticker,
   type MessagingStickerImage, type MessagingThread, type MessagingWireMessage
 } from '../../shared/messaging'
+import { assignedGroupTask, isGroupSummaryTask } from './group-assistant-turn'
 
 export type StoredAttachment = { attachment: MessagingAttachment; bytes: Uint8Array; sourcePath?: string }
 type StoredConversation = Omit<MessagingConversation, 'unread' | 'lastMessage' | 'readOnly'>
@@ -476,7 +477,10 @@ export class MessagingStore {
   acknowledgeOutgoing(local: MessagingMessage, wire: MessagingWireMessage, replies: Array<{ assistantId: string; replyId: string }> = []) {
     this.transaction(() => {
       if (this.message(local.id)?.status === 'queued') {
-        this.writeMessage({ ...wire, status: 'sent', conversationId: local.conversationId }, false)
+        // Older Workers still acknowledge the accepted @ recipients.
+        const assignments = wire.groupAssignments ?? local.groupAssignments?.filter(item => wire.mentions.includes(item.assistantId))
+        this.writeMessage({ ...wire, ...(assignments?.length && { groupAssignments: assignments }),
+          status: 'sent', conversationId: local.conversationId }, false)
         this.rememberGroupAssistantRequests(local.id, replies)
       }
     })
@@ -490,9 +494,32 @@ export class MessagingStore {
   }
 
   nextGroupAssistantRequest() {
-    const row = this.db.prepare(`SELECT job.assistant_id, job.reply_id, message.payload FROM group_assistant_requests job
-      JOIN messages message ON message.id=job.message_id ORDER BY message.created_at, job.message_id, job.assistant_id LIMIT 1`).get()
-    return row && { assistantId: String(row.assistant_id), replyId: String(row.reply_id), message: this.unpack<MessagingMessage>(row)! }
+    const rows = this.db.prepare(`
+      WITH next_message AS (
+        SELECT message.id FROM group_assistant_requests job JOIN messages message ON message.id=job.message_id
+        ORDER BY message.created_at, message.id LIMIT 1
+      )
+      SELECT job.assistant_id, job.reply_id, message.payload FROM next_message
+      JOIN messages message ON message.id=next_message.id
+      JOIN group_assistant_requests job ON job.message_id=message.id
+      ORDER BY job.assistant_id
+    `).all()
+    const first = rows[0]
+    if (!first) return
+    const message = this.unpack<MessagingMessage>(first)!
+    let next = first
+    if (rows.length > 1 && isMessagingGroupAssistant(message.senderId)) {
+      const room = this.activeRoom(message.conversationId)
+      // Let contributors deliver their part before a designated summarizer runs.
+      next = rows.find(row => {
+        const id = row.assistant_id
+        const name = room?.assistants?.find(assistant => assistant.id === id)?.name
+        const task = message.groupAssignments?.find(item => item.assistantId === id)?.task ??
+          (name && assignedGroupTask(message.text, name))
+        return !isGroupSummaryTask(task)
+      }) ?? first
+    }
+    return { assistantId: String(next.assistant_id), replyId: String(next.reply_id), message }
   }
 
   groupAssistantRoundReplies(conversationId: string, requestId: string) {

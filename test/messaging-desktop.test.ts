@@ -304,7 +304,7 @@ describe('desktop messaging', () => {
     } finally { store.close() }
   })
 
-  it('adds owned assistants to groups and replies to each group mention using only the group context', async () => {
+  it.each([true, false])('replies to group mentions using only group context (Worker assignment metadata: %s)', async workerAssignments => {
     const root = makeRoot()
     const identity = account()
     const knowledgeFolderId = '33333333-3333-4333-8333-333333333333'
@@ -335,7 +335,8 @@ describe('desktop messaging', () => {
         const payload = jsonRequest(init)
         sent.push(payload)
         const seat = room?.assistants?.find(item => item.id === payload.assistantId)
-        return Response.json({ message: { ...payload, senderId: payload.assistantId ?? accountId,
+        const { groupAssignments, ...wire } = payload
+        return Response.json({ message: { ...wire, ...(workerAssignments && { groupAssignments }), senderId: payload.assistantId ?? accountId,
           senderName: seat?.name ?? '群主', createdAt: Date.now() } })
       }
       throw Error('Unexpected route ' + route)
@@ -450,8 +451,12 @@ describe('desktop messaging', () => {
     }
     expect(run).toHaveBeenCalledTimes(9)
 
+    // Force the designated summarizer to sort before the contributing agents.
+    const [summarizer, firstContributor, secondContributor] = [peer, third, other]
+      .sort((left, right) => left.id.localeCompare(right.id)) as [typeof peer, typeof peer, typeof peer]
+    const shortName = (seat: typeof peer) => seat.name.slice('群主的'.length)
     run.mockResolvedValueOnce({ text: JSON.stringify({ status: 'needs_input', handoffs: [],
-      reply: '1. 附件：请 Artemis 和 Persephone 补附件清单，写出文件名和口径。\n2. Athena 负责汇总排版和一致性检查。\n\n还缺汇报的时间范围。' }), files: [] })
+      reply: `1. 附件：请 ${shortName(firstContributor)} 和 ${shortName(secondContributor)} 补附件清单，写出文件名和口径。\n2. ${shortName(summarizer)} 负责汇总排版和一致性检查。\n\n还缺汇报的时间范围。` }), files: [] })
     const roleResult = ({ profile }: Parameters<typeof athena.run>[0]) => Promise.resolve({ text: `已完成${profile!.name}的子任务。`, files: [] })
     run.mockImplementationOnce(roleResult).mockImplementationOnce(roleResult).mockImplementationOnce(async () => ({
       text: JSON.stringify({ status: 'resolved', reply: '汇总结论：附件和排版任务已完成，需用户补充时间范围。', handoffs: [] }), files: []
@@ -462,16 +467,18 @@ describe('desktop messaging', () => {
       await service.request({ action: 'refresh' })
       const assignment = sent.find(item => item.assistantId === agent.id && item.replyTo === screenshotRequest.id)
       expect(new Set(assignment?.mentions as string[] | undefined)).toEqual(new Set([peer.id, third.id, other.id]))
-      expect(assignment?.text).toContain(`@${third.name} 补附件清单，写出文件名和口径`)
-      expect(assignment?.text).toContain(`@${other.name} 补附件清单，写出文件名和口径`)
-      expect(assignment?.text).toContain(`@${peer.name} 负责汇总排版和一致性检查`)
+      expect(assignment?.text).toContain(`@${firstContributor.name} 补附件清单，写出文件名和口径`)
+      expect(assignment?.text).toContain(`@${secondContributor.name} 补附件清单，写出文件名和口径`)
+      expect(assignment?.text).toContain(`@${summarizer.name} 负责汇总排版和一致性检查`)
       expect(assignment?.groupAssignments).toEqual(expect.arrayContaining([
-        { assistantId: third.id, task: '补附件清单，写出文件名和口径' },
-        { assistantId: other.id, task: '补附件清单，写出文件名和口径' },
-        { assistantId: peer.id, task: '负责汇总排版和一致性检查' }
+        { assistantId: firstContributor.id, task: '补附件清单，写出文件名和口径' },
+        { assistantId: secondContributor.id, task: '补附件清单，写出文件名和口径' },
+        { assistantId: summarizer.id, task: '负责汇总排版和一致性检查' }
       ]))
       expect(sent.filter(item => item.assistantId && item.replyTo === assignment?.id)).toHaveLength(3)
+      expect((await thread()).messages.find(message => message.id === assignment?.id)?.groupAssignments).toEqual(assignment?.groupAssignments)
       expect(sent.at(-1)?.text).toContain('汇总结论')
+      expect(sent.at(-1)?.assistantId).toBe(summarizer.id)
     })
     expect(run.mock.calls[9]![0]).toMatchObject({ collaborationRequested: true })
     const delegated = run.mock.calls.slice(10).map(([turn]) => turn)
