@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
 import { authenticate, authError, hash } from '../accounts/auth.js'
 import { readForwardedRecord } from '../../src/shared/messaging-forwarded.ts'
-import { MESSAGING_GROUP_TASK_LIMIT } from '../../src/shared/messaging.ts'
+import { MESSAGING_GROUP_TASK_LIMIT, MESSAGING_REACTION_BATCH, MESSAGING_REACTION_LIMIT } from '../../src/shared/messaging.ts'
+import { isMessagingEmoji } from '../../src/shared/messaging-emoji.ts'
 import {
   accessibleAttachment, acknowledge, addContact, addPersonalContact, createRoom, findContact, findPersonalContact, finishAttachment, getMembership,
-  manageRoom, messagingDisplayName, ownedRoomAssistant, readAccountAvatar, readAssistantTyping, readDirectory, readInbox, readRecalls, recallMessage, removeExpired, reserveAttachment, sendMessage, setAssistantTyping, writeAccountAvatar
+  manageRoom, messagingDisplayName, ownedRoomAssistant, readAccountAvatar, readAssistantTyping, readDirectory, readInbox, readMessageReactions, readRecalls, recallMessage, removeExpired, reserveAttachment, sendMessage, setAssistantTyping, setMessageReaction, writeAccountAvatar
 } from './repository.js'
 
 const PREFIX = '/v1/messaging'
@@ -278,7 +279,8 @@ export async function handleMessaging(request, env) {
   const expectedMethod = ({
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST',
     '/rooms': 'POST', '/rooms/with-assistants': 'POST', '/rooms/manage': 'POST', '/rooms/assistant-typing': 'POST', '/inbox': 'GET', '/ack': 'POST',
-    '/messages': 'POST', '/messages/merged': 'POST', '/messages/merged/nested': 'POST', '/messages/recall': 'POST'
+    '/messages': 'POST', '/messages/merged': 'POST', '/messages/merged/nested': 'POST', '/messages/recall': 'POST',
+    '/messages/react': 'POST', '/messages/reactions': 'POST'
   })[path]
   const avatarRequest = path === '/avatar' || isAccountId(avatarOwner)
   if (!expectedMethod && !avatarRequest && !isId(attachmentId)) return authError('NOT_FOUND', 404)
@@ -300,7 +302,7 @@ export async function handleMessaging(request, env) {
     const contactRequest = path === '/contacts/lookup' || path === '/contacts/add'
     if (!actor && !contactRequest) return authError('MESSAGING_ORGANIZATION_REQUIRED', 403)
     if (contactRequest && !env.MESSAGING_WRITE_LIMITER) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
-    if ((method === 'POST' && path !== '/ack' || method === 'PUT') && env.MESSAGING_WRITE_LIMITER) {
+    if ((method === 'POST' && path !== '/ack' && path !== '/messages/reactions' || method === 'PUT') && env.MESSAGING_WRITE_LIMITER) {
       const key = contactRequest ? `contacts:${user.id}` : path === '/rooms/assistant-typing' ? `typing:${user.id}` : user.id
       const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key })
       if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
@@ -326,6 +328,19 @@ export async function handleMessaging(request, env) {
         const { id } = await readJson(request)
         requireRequest(isId(id))
         return await recallMessage(db, actor, id, Date.now()) ? json({ ok: true }) : authError('MESSAGE_RECALL_UNAVAILABLE', 404)
+      }
+      case '/messages/react': {
+        const { messageId, emoji, active } = await readJson(request)
+        requireRequest(isId(messageId) && isMessagingEmoji(emoji) && typeof active === 'boolean')
+        const reactions = await setMessageReaction(db, actor, messageId, emoji, active, Date.now(), MESSAGING_REACTION_LIMIT)
+        if (!reactions) return authError('MESSAGE_REACTION_UNAVAILABLE', 404)
+        if (active && !reactions.some(item => item.emoji === emoji && item.userId === user.id))
+          return authError('MESSAGE_REACTION_LIMIT', 409)
+        return json({ reactions })
+      }
+      case '/messages/reactions': {
+        const { messageIds } = await readJson(request)
+        return json({ messages: await readMessageReactions(db, actor, readIds(messageIds, isId, MESSAGING_REACTION_BATCH), Date.now()) })
       }
       case '/inbox': {
         const now = Date.now()

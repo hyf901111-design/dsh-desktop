@@ -8,6 +8,7 @@ import { canRecallMessagingMessage, messagingContactOrganizations, messagingOrga
   type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
 import { AttachmentCard, Avatar, IconButton, imageMime, messageText, Modal, summary, timeLabel, type ReadAttachment, type ThumbnailSizes } from './components'
 import { MessagingIcon, type IconName } from './icons'
+import { MessageReactionPicker, ReactionChips, useMessageReactions, type MessageReactionApi } from './reactions'
 
 export type MessageAction = 'reply' | 'copy' | 'copy-image' | 'forward' | 'retry' | 'recall' | 'remove' | 'reveal' | 'select'
 export type MessageMenu = 'context' | 'more'
@@ -218,7 +219,7 @@ function MessageProfile({ name, self, image, athena, character, personId, organi
 
 export function Messages({ messages, accountId, conversationId, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
   athenaPending = false, groupAssistantTyping, assistant = DEFAULT_ATHENA_PROFILE, joinNotice, selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier, locateReply,
-  loading = false, readingPosition, onReadingPosition, thumbnailSizes }: {
+  loading = false, readingPosition, onReadingPosition, thumbnailSizes, reactionApi, report }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
   directory: MessagingDirectory | null; accountProfile?: MessageAccountProfile; active: boolean;
   athenaPending?: boolean; canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
@@ -230,7 +231,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   perform: (message: MessagingMessage, action: MessageAction) => void; earlier: () => void
   locateReply: (id: string) => Promise<boolean>
   loading?: boolean; readingPosition?: MessageReadingPosition; onReadingPosition?: (position: MessageReadingPosition | undefined) => void;
-  thumbnailSizes?: ThumbnailSizes
+  thumbnailSizes?: ThumbnailSizes; reactionApi?: MessageReactionApi; report?: (error: string) => void
 }) {
   const view = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
@@ -240,6 +241,9 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   const [replyHighlight, setReplyHighlight] = useState<{ id: string }>()
   const replyRequest = useRef(0)
   const [forwardedId, setForwardedId] = useState<string>()
+  const [reactionAnchor, setReactionAnchor] = useState<{ id: string; button: HTMLButtonElement }>()
+  const dismissReactions = useCallback(() => setReactionAnchor(undefined), [])
+  const reaction = useMessageReactions(reactionApi, messages, active, accountId, view, report)
   const forwardedTrigger = useRef<HTMLButtonElement | null>(null)
   const [imagePreview, setImagePreview] = useState<{ messageId: string; images: MessagingAttachment[]; index: number }>()
   const loadImage = useCallback(async (file: MessagingAttachment) => {
@@ -277,6 +281,9 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   const lastMessage = messages.at(-1)
   const last = lastMessage?.id ?? ''
   const selecting = selectedMessages !== undefined
+  const reactionMessage = reactionAnchor && byId.get(reactionAnchor.id)
+  const openReactions = active && canSend && !selecting && !selectedMenu && reactionAnchor?.button.isConnected &&
+    reactionMessage && !reactionMessage.recalled ? reactionAnchor : undefined
   const forwardedMessage = forwardedId ? byId.get(forwardedId) : undefined
   const openedForward = active && !selecting && forwardedMessage?.forwarded && !forwardedMessage.recalled ? forwardedMessage : undefined
   const previewMessage = imagePreview && byId.get(imagePreview.messageId)
@@ -430,6 +437,8 @@ export function Messages({ messages, accountId, conversationId, group, people, d
       </p> : !loading && !messages.length && !typing && <p className="im-message-empty">{emptyMessage}</p>}
       {messages.map((message, index) => {
         const mine = message.senderId === accountId
+        const messageReactions = reaction.rows.get(message.id)
+        const canReact = !!reactionApi && canSend && message.status === 'sent'
         const quote = message.replyTo ? byId.get(message.replyTo) : undefined
         const quoteText = quote ? `${quote.senderName} · ${summary(quote)}` : '引用消息'
         const highlighted = replyHighlight?.id === message.id
@@ -444,7 +453,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
             <IconButton icon="more" label="更多消息操作" aria-haspopup="menu" aria-expanded={selectedMenu === message.id}
               onClick={event => menu(message, event)} />
           </article> :
-          <article className="im-message" data-mine={mine} data-message-id={message.id} data-menu={selectedMenu === message.id}
+          <article className="im-message" data-mine={mine} data-message-id={message.id} data-menu={selectedMenu === message.id || openReactions?.id === message.id}
             data-reply-highlight={highlighted} tabIndex={-1}
             data-continued={continued} aria-label={continued ? `${mine ? '你' : message.senderName}的消息` : undefined}
             onContextMenu={event => {
@@ -485,14 +494,18 @@ export function Messages({ messages, accountId, conversationId, group, people, d
                   {message.status === 'queued' ? '发送中…' : canSend
                     ? <button type="button" onClick={() => perform(message, 'retry')}>发送失败 · 重试</button> : '发送失败'}
                 </div>}
+                {!!messageReactions?.length && <ReactionChips reactions={messageReactions} accountId={accountId}
+                  toggle={canReact ? emoji => void reaction.toggle(message.id, emoji) : undefined} />}
               </div>
             </div>
             <div className="im-hover-actions" role="group" aria-label="消息操作">
-              {canSend && <IconButton icon="reply" label="回复" onClick={() => perform(message, 'reply')}>回复</IconButton>}
-              {message.text && <IconButton icon="copy" label="复制文字" onClick={() => perform(message, 'copy')}>复制</IconButton>}
-              {message.status === 'sent' && <IconButton icon="forward" label="转发" onClick={() => perform(message, 'forward')}>转发</IconButton>}
+              {canReact && <IconButton icon="smile" label="表情回应" aria-haspopup="dialog" aria-expanded={openReactions?.id === message.id}
+                onClick={event => setReactionAnchor(openReactions?.id === message.id ? undefined : { id: message.id, button: event.currentTarget })} />}
+              {canSend && <IconButton icon="reply" label="回复" onClick={() => perform(message, 'reply')} />}
+              {message.text && <IconButton icon="copy" label="复制文字" onClick={() => perform(message, 'copy')} />}
+              {message.status === 'sent' && <IconButton icon="forward" label="转发" onClick={() => perform(message, 'forward')} />}
               <IconButton icon="more" label="更多消息操作" aria-haspopup="menu"
-                aria-expanded={selectedMenu === message.id} onClick={event => menu(message, event)}>更多</IconButton>
+                aria-expanded={selectedMenu === message.id} onClick={event => menu(message, event)} />
             </div>
           </article>
         return <Fragment key={message.id}>
@@ -517,6 +530,8 @@ export function Messages({ messages, accountId, conversationId, group, people, d
         </div>
       </div>)}
     </div>
+    {openReactions && <MessageReactionPicker anchor={openReactions.button} recent={reaction.recent} dismiss={dismissReactions}
+      select={emoji => { dismissReactions(); void reaction.toggle(openReactions.id, emoji) }} />}
     {openedForward?.forwarded && <ForwardedDetails bundle={openedForward.forwarded} children={openedForward.forwardedChildren}
       attachments={openedForward.attachments} load={load}
       preview={(file, files) => { setForwardedId(undefined); openAttachment(file, files, openedForward.id) }}

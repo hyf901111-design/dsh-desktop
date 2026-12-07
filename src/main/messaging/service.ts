@@ -2,9 +2,10 @@ import { createHash, randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { isKnowledgeFileId } from '../../shared/knowledge-drag'
 import { normalizeAthenaProfile } from '../../shared/athena-profile'
+import { isMessagingEmoji } from '../../shared/messaging-emoji'
 import {
   ATHENA_PERSON, MESSAGING_ATHENA, canRecallMessagingMessage, isMessagingAssistant, isMessagingGroupAssistant, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
-  MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_STICKER_BYTES, MESSAGING_TEXT_LIMIT,
+  MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_REACTION_BATCH, MESSAGING_REACTION_LIMIT, MESSAGING_STICKER_BYTES, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingForwardedChild,
   type MessagingForwardedEntry, type MessagingForwardedRecord, type MessagingGroupChange,
   type MessagingMessage, type MessagingRequest, type MessagingRoom,
@@ -34,6 +35,8 @@ type Session = {
   localGroupTyping?: { conversationId: string; assistantId: string; messageId: string }
   remoteGroupTyping?: { conversationId: string; assistantIds: string[] }
   groupTypingUnsupported?: true
+  reactionRevision?: number
+  reactionUnavailableUntil?: number
   assistantTurns: Map<string, { abort: AbortController; tail: Promise<void> }>
   error?: string
   pending?: { done: Promise<void>; refreshesDirectory: boolean }
@@ -146,6 +149,10 @@ function messageConversation(message: MessagingWireMessage, accountId: string) {
 function groupAssistantReplyId(assistantId: string, messageId: string) {
   const hex = createHash('sha256').update(`${assistantId}:${messageId}`).digest('hex')
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20, 32)].join('-')
+}
+
+function localReactionConversation(session: Session, conversationId: string) {
+  return isMessagingAssistant(conversationId) || conversationId === messagingConversationId('direct', session.accountId)
 }
 
 export class MessagingService {
@@ -1264,6 +1271,50 @@ export class MessagingService {
       case 'has-message': {
         const message = store.message(requireId(request.messageId))
         return { exists: !!conversationId && message?.conversationId === conversationId }
+      }
+      case 'list-reactions': {
+        if (request.accountId !== session.accountId) throw Error('登录账号已切换。')
+        const id = this.requireConversation(session, conversationId)
+        const targets = ids(request.messageIds, MESSAGING_REACTION_BATCH).flatMap(messageId => {
+          const message = store.message(messageId)
+          return message?.conversationId === id && message.status === 'sent' && !message.recalled ? [message] : []
+        })
+        const remote = targets.filter(message => message.recallUntil === undefined || message.recallUntil > Date.now())
+        if (remote.length && !localReactionConversation(session, id) && !store.conversation(id)?.readOnly &&
+          (session.reactionUnavailableUntil ?? 0) < Date.now() && session.status === 'online') {
+          const revision = session.reactionRevision
+          const states = await this.options.cloud.listReactions(remote.map(message => message.id),
+            AbortSignal.any([session.abort.signal, AbortSignal.timeout(4000)])).catch(() => null)
+          this.current(session)
+          if (states === undefined) session.reactionUnavailableUntil = Date.now() + 60_000
+          if (states && revision === session.reactionRevision && !store.conversation(id)?.readOnly) store.saveReactions(states)
+        }
+        return { messages: targets.map(({ id }) => ({ id, reactions: store.reactions(id) })), recent: store.recentReactions() }
+      }
+      case 'set-reaction': {
+        if (request.accountId !== session.accountId) throw Error('登录账号已切换。')
+        const id = this.requireConversation(session, conversationId)
+        const { emoji, active } = request
+        if (!isMessagingEmoji(emoji) || typeof active !== 'boolean') throw Error('表情回应无效。')
+        const message = store.message(requireId(request.messageId))
+        if (message?.conversationId !== id || message.status !== 'sent' || message.recalled || store.conversation(id)?.readOnly)
+          throw Error('这条消息已无法添加表情回应。')
+        let reactions
+        if (localReactionConversation(session, id)) {
+          reactions = store.reactions(message.id).filter(item => item.userId !== session.accountId || item.emoji !== emoji)
+          if (active) {
+            if (reactions.length >= MESSAGING_REACTION_LIMIT) throw new MessagingCloudError(409, 'MESSAGE_REACTION_LIMIT')
+            reactions.push({ emoji, userId: session.accountId, name: store.directory()?.self.name ?? '我' })
+          }
+        } else {
+          session.reactionRevision = (session.reactionRevision ?? 0) + 1
+          reactions = await this.options.cloud.setReaction(message.id, emoji, active,
+            AbortSignal.any([session.abort.signal, AbortSignal.timeout(8000)]))
+          this.current(session)
+          session.reactionRevision++
+        }
+        store.saveReactions([{ id: message.id, reactions }])
+        return { reactions, recent: store.recentReactions(active ? emoji : undefined) }
       }
       case 'set-visible-thread':
         if ((conversationId ?? undefined) !== session.visibleThread) session.remoteGroupTyping = undefined

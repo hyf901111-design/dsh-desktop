@@ -20,6 +20,8 @@ export const MESSAGING_ATTACHMENT_COUNT = 4
 export const MESSAGING_TEXT_LIMIT = 8000
 export const MESSAGING_GROUP_MEMBER_LIMIT = 30
 export const MESSAGING_GROUP_TASK_LIMIT = 600
+export const MESSAGING_REACTION_LIMIT = 8
+export const MESSAGING_REACTION_BATCH = 100
 export const MESSAGING_FORWARD_LIMIT = 30
 export const MESSAGING_FORWARD_BYTES = 64 * 1024
 
@@ -64,6 +66,8 @@ export type MessagingForwardedRecord = {
 }
 export type MessagingForwardedChild = MessagingForwardedRecord & { index: number }
 export type MessagingGroupAssignment = { assistantId: string; task: string }
+export type MessagingReaction = { emoji: string; userId: string; name: string }
+export type MessagingReactionState = { id: string; reactions: MessagingReaction[] }
 export type MessagingWireMessage = {
   id: string
   senderId: string
@@ -157,6 +161,8 @@ export type MessagingRequests = {
   'manage-group': [{ conversationId: string; change: MessagingGroupChange }, MessagingRoom | null]
   thread: [MessagingTarget & { before?: { createdAt: number; id: string }; reconcileSince?: number; reconcileIds?: string[] }, MessagingThread]
   'has-message': [{ conversationId: string; messageId: string }, { exists: boolean }]
+  'list-reactions': [{ accountId: string; conversationId: string; messageIds: string[] }, { messages: MessagingReactionState[]; recent: string[] }]
+  'set-reaction': [{ accountId: string; conversationId: string; messageId: string; emoji: string; active: boolean }, { reactions: MessagingReaction[]; recent: string[] }]
   'set-visible-thread': [{ conversationId: string | null }, { ok: true }]
   'mark-read': [{ conversationId: string }, MessagingSnapshot]
   'save-draft': [MessagingTarget & { text: string; replyTo?: string | null; mentions?: string[] }, MessagingDraft]

@@ -122,6 +122,7 @@ try {
   await applyMigration('0019_yigoutong_account_avatars.sql')
   await applyMigration('0020_yigoutong_group_assistants.sql')
   await applyMigration('0021_yigoutong_assistant_typing.sql')
+  await applyMigration('0022_yigoutong_reactions.sql')
   const legacyOwner = await db.prepare(`
     SELECT member.user_id FROM yigoutong_rooms room
     JOIN yigoutong_organization_members member ON member.membership_id = room.owner_membership_id
@@ -285,6 +286,19 @@ try {
   await error(request('/attachments/' + mixedFile.id, 'neighbor'), 404, 'ATTACHMENT_NOT_FOUND')
   await ack('outsider', mixedMessage.id)
   await ack('bob', mixedMessage.id)
+  const setReaction = (user, messageId, emoji, active) => post('/messages/react', user, { messageId, emoji, active })
+  const readReactions = (user, ...messageIds) => post('/messages/reactions', user, { messageIds })
+  const thumbsUp = { emoji: '👍', userId: 'bob', name: 'bob' }
+  assert.deepEqual(await expectJson(await setReaction('bob', mixedMessage.id, '👍', true)), { reactions: [thumbsUp] })
+  assert.deepEqual(await expectJson(await setReaction('bob', mixedMessage.id, '👍', true)), { reactions: [thumbsUp] })
+  assert.deepEqual(await expectJson(await readReactions('outsider', mixedMessage.id)), { messages: [{ id: mixedMessage.id, reactions: [thumbsUp] }] })
+  const sameEmoji = { emoji: '👍', userId: 'outsider', name: 'outsider' }
+  assert.deepEqual(await expectJson(await setReaction('outsider', mixedMessage.id, '👍', true)), { reactions: [thumbsUp, sameEmoji] })
+  assert.deepEqual(await expectJson(await readReactions('neighbor', mixedMessage.id)), { messages: [] })
+  await error(setReaction('neighbor', mixedMessage.id, '👍', true), 404, 'MESSAGE_REACTION_UNAVAILABLE')
+  await error(setReaction('bob', mixedMessage.id, '任意字符串', true), 400, 'INVALID_REQUEST')
+  assert.deepEqual(await expectJson(await setReaction('bob', mixedMessage.id, '👍', false)), { reactions: [sameEmoji] })
+  assert.deepEqual(await expectJson(await readReactions('alice', mixedMessage.id)), { messages: [{ id: mixedMessage.id, reactions: [sameEmoji] }] })
   const mixedReply = (await expectJson(await send('outsider', {
     id: randomUUID(), text: '@alice 群内回复', roomId: cross.id, mentions: ['alice'], replyTo: mixedMessage.id
   }))).message
@@ -294,6 +308,8 @@ try {
   assert.ok(mixedMessage.recallUntil > mixedMessage.createdAt)
   await error(recall('outsider', mixedMessage.id), 404, 'MESSAGE_RECALL_UNAVAILABLE')
   assert.deepEqual(await expectJson(await recall('alice', mixedMessage.id)), { ok: true })
+  assert.deepEqual(await expectJson(await readReactions('bob', mixedMessage.id)), { messages: [] })
+  await error(setReaction('bob', mixedMessage.id, '👍', false), 404, 'MESSAGE_REACTION_UNAVAILABLE')
   assert.deepEqual(await expectJson(await recall('alice', mixedMessage.id)), { ok: true })
   assert.deepEqual(await listRecalls('outsider'), [mixedMessage.id])
   assert.deepEqual(await listRecalls('bob'), [mixedMessage.id])

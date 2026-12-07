@@ -445,8 +445,8 @@ export async function sendMessage(db, actor, message, fingerprint) {
     db.prepare(`
       WITH ${audience}
       INSERT OR IGNORE INTO yigoutong_send_receipts
-        (id, sender_membership_id, attempt_id, fingerprint, created_at, expires_at)
-      SELECT ?4, actor.membership_id, ?5, ?6, ?7, ?8 FROM actor
+        (id, sender_membership_id, attempt_id, fingerprint, created_at, expires_at, reaction_room)
+      SELECT ?4, actor.membership_id, ?5, ?6, ?7, ?8, coalesce(?3, '') FROM actor
       WHERE (EXISTS (SELECT 1 FROM audience) OR EXISTS (
         SELECT 1 FROM yigoutong_room_assistants WHERE room_id=?3 AND owner_membership_id=actor.membership_id
       ))
@@ -565,6 +565,59 @@ export async function readRecalls(db, actor, now) {
     ORDER BY receipt.recalled_at, receipt.id LIMIT 100
   `).bind(actor.membership_id, now).all()
   return rows.results.map(row => row.id)
+}
+
+const reactionTargets = `WITH targets AS (
+  SELECT receipt.id FROM json_each(?2) input
+  JOIN yigoutong_send_receipts receipt ON receipt.id = input.value
+  JOIN yigoutong_recall_audience audience ON audience.message_id = receipt.id AND audience.membership_id = ?1
+  JOIN yigoutong_organization_members viewer ON viewer.membership_id = audience.membership_id
+  JOIN users viewer_user ON viewer_user.id = viewer.user_id AND viewer_user.disabled = 0
+  WHERE receipt.expires_at > ?3 AND receipt.recalled_at IS NULL AND (
+    EXISTS (SELECT 1 FROM yigoutong_room_members seat
+      WHERE seat.room_id = receipt.reaction_room AND seat.membership_id = viewer.membership_id)
+    OR (receipt.reaction_room = '' AND EXISTS (
+      SELECT 1 FROM yigoutong_recall_audience peer
+      JOIN yigoutong_organization_members member ON member.membership_id = peer.membership_id
+      JOIN users peer_user ON peer_user.id = member.user_id AND peer_user.disabled = 0
+      WHERE peer.message_id = receipt.id AND peer.membership_id <> viewer.membership_id
+        AND (${sharesOrganization('viewer', 'member')} OR ${hasExternalContact('viewer', 'member')})
+    ))
+  )
+)`
+
+const readReactionRows = `${reactionTargets}
+  SELECT targets.id, reactions.emoji, reactors.user_id, ${displayNameColumn('reactor_user')} AS name FROM targets
+  LEFT JOIN yigoutong_message_reactions reactions ON reactions.message_id = targets.id
+  LEFT JOIN yigoutong_organization_members reactors ON reactors.membership_id = reactions.membership_id
+  LEFT JOIN users reactor_user ON reactor_user.id = reactors.user_id AND reactor_user.disabled = 0
+  ORDER BY targets.id, reactions.created_at, reactors.user_id, reactions.emoji`
+
+function collectReactions(rows) {
+  const messages = new Map()
+  for (const row of rows.results) {
+    if (!messages.has(row.id)) messages.set(row.id, { id: row.id, reactions: [] })
+    if (row.name && row.emoji) messages.get(row.id).reactions.push({ emoji: row.emoji, userId: row.user_id, name: row.name })
+  }
+  return [...messages.values()]
+}
+
+export async function readMessageReactions(db, actor, ids, now) {
+  return collectReactions(await db.prepare(readReactionRows).bind(actor.membership_id, JSON.stringify(ids), now).all())
+}
+
+export async function setMessageReaction(db, actor, id, emoji, active, now, limit) {
+  const base = [actor.membership_id, JSON.stringify([id]), now]
+  const mutation = active ? `
+    INSERT OR IGNORE INTO yigoutong_message_reactions (message_id, membership_id, emoji, created_at)
+    SELECT targets.id, ?1, ?4, ?3 FROM targets
+    WHERE (SELECT count(*) FROM yigoutong_message_reactions WHERE message_id = targets.id AND membership_id = ?1) < ?5`
+    : `DELETE FROM yigoutong_message_reactions WHERE membership_id = ?1 AND emoji = ?4 AND message_id IN (SELECT id FROM targets)`
+  const [, state] = await db.batch([
+    db.prepare(`${reactionTargets} ${mutation}`).bind(...base, emoji, ...(active ? [limit] : [])),
+    db.prepare(readReactionRows).bind(...base)
+  ])
+  return collectReactions(state)[0]?.reactions
 }
 
 export async function readInbox(db, actor, now) {

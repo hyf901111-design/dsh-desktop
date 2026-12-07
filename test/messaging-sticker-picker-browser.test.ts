@@ -40,7 +40,7 @@ it('opens both named packs and compresses an uploaded sticker for repeated sendi
     const activePanel = page.getByRole('tabpanel')
     const menuBounds = () => page.locator('.im-emojis').boundingBox()
     const bounds = await menuBounds()
-    await activePanel.getByRole('button', { name: '😀', exact: true }).waitFor()
+    await activePanel.getByRole('button', { name: '🫡 收到', exact: true }).waitFor()
     for (const tab of [lion, ape]) {
       await tab.locator('img').evaluate((image: HTMLImageElement) => image.decode())
       await tab.click()

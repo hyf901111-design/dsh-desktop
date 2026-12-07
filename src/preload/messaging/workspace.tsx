@@ -846,6 +846,15 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   }
   const groupContacts = messagingGroupContacts(directory)
   const current = snapshot.conversations.find(item => item.id === selection)
+  const reactionApi = useMemo(() => {
+    const id = current?.id
+    if (!accountId || !id) return undefined
+    return {
+      list: (messageIds: string[]) => bridge.request({ action: 'list-reactions', accountId, conversationId: id, messageIds }),
+      set: (messageId: string, emoji: string, active: boolean) =>
+        bridge.request({ action: 'set-reaction', accountId, conversationId: id, messageId, emoji, active })
+    }
+  }, [accountId, bridge, current?.id])
   const conversationTitle = current?.id === selfId ? self?.name ?? current.title : current?.title ?? '易沟通'
   const groupRoom = current?.kind === 'group'
     ? directory?.rooms.find(room => messagingConversationId('group', room.id) === current.id) : undefined
@@ -1121,10 +1130,11 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
             <MessagingIcon name="clip" />松开鼠标添加附件
           </div>}
           {current && signedIn ? mode === 'dialogue' ? <>
-            <Messages key={current.id} messages={displayedMessages} accountId={snapshot.accountId ?? directory?.self.id}
+            <Messages key={`${accountId}:${current.id}`} messages={displayedMessages} accountId={snapshot.accountId ?? directory?.self.id}
               conversationId={current.id} group={current.kind === 'group'} people={allPeople} directory={directory}
               joinNotice={thread.joinNotice}
               groupAssistantTyping={thread.groupAssistantTyping}
+              reactionApi={reactionApi} report={tell}
               accountProfile={accountProfile} active={active} canSend={canCompose} athenaPending={thread.athenaPending} assistant={assistant}
               canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} loading={loadingThread} selectedMenu={chosenMessage?.id} load={load}
               selectedMessages={selectedMessages} toggleMessage={toggleMessage}

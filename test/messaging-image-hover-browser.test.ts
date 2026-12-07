@@ -43,6 +43,15 @@ it('fits image message buttons and hover actions to the thumbnails, including in
       const revoke = URL.revokeObjectURL.bind(URL)
       window.revokedPreviewUrls = []
       URL.revokeObjectURL = url => { window.revokedPreviewUrls.push(url); revoke(url) }
+      const reactionState = new Map()
+      const reactions = {
+        list: async ids => ({ messages: ids.map(id => ({id, reactions: reactionState.get(id) ?? []})), recent: [] }),
+        set: async (id, emoji, active) => {
+          const current = active ? [{emoji, userId: 'self', name: '我'}] : []
+          reactionState.set(id, current)
+          return {reactions: current, recent: [emoji]}
+        }
+      }
       function Fixture() {
         const [selectedMenu, setMenu] = React.useState(undefined)
         return <main className="im-workspace" data-dark="true" style={{inset: 0}}>
@@ -50,6 +59,7 @@ it('fits image message buttons and hover actions to the thumbnails, including in
             <Messages messages={messages} accountId="self" conversationId="direct:other" group={false}
               people={[]} directory={null} active canSend canLoadEarlier={false} loadingEarlier={false}
               selectedMenu={selectedMenu} toggleMessage={() => {}} load={load} preview={file => { window.previewed = file.id }}
+              reactionApi={reactions}
               menu={message => setMenu(message.id)} perform={(message, action) => { window.performed = [message.id, action] }}
               earlier={() => {}} locateReply={async () => false} />
           </div>
@@ -108,6 +118,23 @@ it('fits image message buttons and hover actions to the thumbnails, including in
 
     await thumbnail('landscape').hover()
     await expect.poll(() => opacity('landscape')).toBe('1')
+    const react = actions('landscape').getByRole('button', { name: '表情回应', exact: true })
+    await react.waitFor({ timeout: 3000 })
+    expect(await actions('landscape').textContent()).toBe('')
+    expect(await react.getAttribute('title')).toBe('表情回应')
+    await react.click()
+    const emojis = page.getByRole('dialog', { name: '表情回应' })
+    await emojis.getByRole('button', { name: '👍 点赞', exact: true }).click()
+    const reaction = row('landscape').getByRole('button', { name: /点赞.*我/ })
+    await expect.poll(() => reaction.getAttribute('aria-pressed')).toBe('true')
+    await reaction.click()
+    await expect.poll(() => reaction.count()).toBe(0)
+    await thumbnail('landscape').hover()
+    await react.click()
+    await emojis.getByRole('region', { name: '最近使用' }).getByRole('button', { name: '👍 点赞', exact: true }).waitFor()
+    await page.keyboard.press('Escape')
+    await expect.poll(() => emojis.count()).toBe(0)
+    await thumbnail('landscape').hover()
     const evidence = process.env.SHERLOCK_TEST_EVIDENCE_DIR
     if (evidence) await page.screenshot({ path: join(evidence, 'messaging-image-hover.png') })
     await actions('landscape').getByRole('button', { name: '回复', exact: true }).click()

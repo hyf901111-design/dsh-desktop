@@ -123,8 +123,11 @@ describe('desktop messaging', () => {
     expect({ title, memberIds }).toEqual({ title: '验收用户', memberIds: [identity.accountId] })
     const draft = await service.request({ action: 'attach-data', conversationId, files: [{ name: '验收图.png', bytes: png }] }) as MessagingDraft
     const attachment = draft.attachments[0]!
-    await expect(service.request({ action: 'send', conversationId, text: '发给自己的验收消息' })).resolves.toMatchObject({
-      status: 'sent', senderId: identity.accountId, attachments: [attachment]
+    const message = await service.request({ action: 'send', conversationId, text: '发给自己的验收消息' }) as MessagingMessage
+    expect(message).toMatchObject({ status: 'sent', senderId: identity.accountId, attachments: [attachment] })
+    const setOwnReaction = { action: 'set-reaction', accountId: identity.accountId, conversationId, messageId: message.id, emoji: '👍' }
+    await expect(service.request({ ...setOwnReaction, active: true })).resolves.toMatchObject({
+      reactions: [{ userId: identity.accountId, emoji: '👍', name: '验收用户' }], recent: ['👍']
     })
     const checkSelfChat = async (session: MessagingService) => {
       const thread = await session.request({ action: 'thread', conversationId }) as MessagingThread
@@ -138,6 +141,9 @@ describe('desktop messaging', () => {
     service.stop()
     const reopened = setup(root, identity, transport)
     await checkSelfChat(reopened)
+    await expect(reopened.request({ action: 'list-reactions', accountId: identity.accountId, conversationId, messageIds: [message.id] }))
+      .resolves.toMatchObject({ messages: [{ id: message.id, reactions: [{ emoji: '👍' }] }], recent: ['👍'] })
+    await expect(reopened.request({ ...setOwnReaction, active: false })).resolves.toEqual({ reactions: [], recent: ['👍'] })
     identity.switchTo('account-b')
     await expect(reopened.request({ action: 'thread', conversationId })).rejects.toThrow('请先打开一个有效会话。')
     expect(transport.mock.calls.map(([route]) => route)).toEqual(['/directory'])

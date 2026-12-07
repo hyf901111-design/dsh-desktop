@@ -2,9 +2,9 @@ import React, { useEffect, useId, useRef, useState } from 'react'
 import { MESSAGING_ATTACHMENT_LIMIT, MESSAGING_STICKER_COUNT, MESSAGING_STICKER_SIZE,
   type MessagingSticker, type MessagingStickerImage } from '../../shared/messaging'
 import { MessagingIcon } from './icons'
+import { EmojiChoices } from './emoji-choices'
 import { stickerPacks } from './sticker-packs'
 
-const emoji = ['😀', '😊', '😂', '👍', '🙏', '🎉', '❤️', '👏', '🙌', '👌', '🤔', '👀', '💪', '✨', '✅', '🚀', '📌', '💡', '👋', '🙇']
 const tabs = [{ id: 'emoji', name: '常用' }, ...stickerPacks, { id: 'custom', name: '自定义' }] as const
 type Tab = typeof tabs[number]['id']
 const tabIds = tabs.map(item => item.id)
@@ -130,9 +130,7 @@ export function StickerPicker({ library, insertEmoji, report, dismiss, busy }: {
       </button>)}
     </div>
     <div key={tab} role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`} className="im-sticker-scroll" data-slide={slide}>
-      {tab === 'emoji' ? <div className="im-emoji-grid">
-        {emoji.map(item => <button key={item} type="button" aria-label={item} disabled={busy} onClick={() => insertEmoji(item)}>{item}</button>)}
-      </div> : <div className="im-sticker-grid">
+      {tab === 'emoji' ? <EmojiChoices select={insertEmoji} disabled={busy} /> : <div className="im-sticker-grid">
         {pack?.items.map(item => <StickerTile key={item.name} {...item} disabled={busy || working}
           send={() => sendPackItem(item.name, item.src)} />)}
         {tab === 'custom' && <>

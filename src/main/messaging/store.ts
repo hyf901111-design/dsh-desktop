@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { DEFAULT_ATHENA_PROFILE, type AthenaProfile } from '../../shared/athena-profile'
 import {
   messagingConversationId, messagingDirectContacts, messagingRoomAssistantPeople, recalledMessagingMessage, isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT, MESSAGING_GROUP_MEMBER_LIMIT,
-  type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft,
+  type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft, type MessagingReaction, type MessagingReactionState,
   MESSAGING_STICKER_COUNT, type MessagingMessage, type MessagingPerson, type MessagingRoom, type MessagingSticker,
   type MessagingStickerImage, type MessagingThread, type MessagingWireMessage
 } from '../../shared/messaging'
@@ -55,6 +55,9 @@ export class MessagingStore {
       CREATE INDEX IF NOT EXISTS message_thread ON messages(conversation, created_at DESC, id DESC);
       CREATE INDEX IF NOT EXISTS message_unread ON messages(conversation) WHERE unread=1;
       CREATE INDEX IF NOT EXISTS message_outbox ON messages(retry_at, created_at, id) WHERE status='queued';
+      CREATE TABLE IF NOT EXISTS message_reactions(
+        message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, payload TEXT NOT NULL
+      );
       CREATE INDEX IF NOT EXISTS group_assistant_reply ON messages(conversation, json_extract(payload, '$.replyTo'))
         WHERE json_extract(payload, '$.senderId') GLOB 'assistant-*';
       CREATE TABLE IF NOT EXISTS group_assistant_requests(
@@ -135,6 +138,31 @@ export class MessagingStore {
 
   removeSticker(id: string) {
     this.db.prepare('DELETE FROM stickers WHERE id=?').run(id)
+  }
+
+  reactions(messageId: string): MessagingReaction[] {
+    return this.unpack<MessagingReaction[]>(this.db.prepare('SELECT payload FROM message_reactions WHERE message_id=?').get(messageId)) ?? []
+  }
+
+  saveReactions(states: MessagingReactionState[]) {
+    this.transaction(() => {
+      const save = this.db.prepare(`INSERT INTO message_reactions VALUES(?, ?) ON CONFLICT(message_id)
+        DO UPDATE SET payload=excluded.payload WHERE payload<>excluded.payload`)
+      const clear = this.db.prepare('DELETE FROM message_reactions WHERE message_id=?')
+      for (const state of states) {
+        const message = state.reactions.length && this.message(state.id)
+        if (state.reactions.length && message && !message.recalled) save.run(state.id, JSON.stringify(state.reactions))
+        else clear.run(state.id)
+      }
+    })
+  }
+
+  recentReactions(emoji?: string): string[] {
+    const recent = this.unpack<string[]>(this.db.prepare("SELECT payload FROM settings WHERE key='recent-reactions'").get()) ?? []
+    if (!emoji) return recent
+    const next = [emoji, ...recent.filter(item => item !== emoji)].slice(0, 14)
+    this.db.prepare("INSERT OR REPLACE INTO settings VALUES('recent-reactions', ?)").run(JSON.stringify(next))
+    return next
   }
 
   addedContactIds(directory: MessagingDirectory | null): string[] {
@@ -589,6 +617,7 @@ export class MessagingStore {
       if (message.recalled) return false
       const recalled = recalledMessagingMessage(message)
       this.db.prepare("UPDATE messages SET payload=?, status='sent', unread=0 WHERE id=?").run(JSON.stringify(recalled), id)
+      this.db.prepare('DELETE FROM message_reactions WHERE message_id=?').run(id)
       this.removeUnreferencedAttachments(message.attachments.map(attachment => attachment.id))
       const draft = this.draft(message.conversationId)
       if (draft.replyTo === id) this.saveDraft({ ...draft, replyTo: undefined })

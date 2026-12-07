@@ -2,16 +2,17 @@ import { isDeepStrictEqual } from 'node:util'
 import { createHash } from 'node:crypto'
 import {
   isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_FORWARD_BYTES,
-  MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_GROUP_TASK_LIMIT, MESSAGING_TEXT_LIMIT,
+  MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_GROUP_TASK_LIMIT, MESSAGING_REACTION_LIMIT, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDirectory,
   type MessagingGroupChange, type MessagingOrganizationContact, type MessagingPerson,
-  type MessagingRoom, type MessagingRoomAssistantInput, type MessagingWireMessage
+  type MessagingReaction, type MessagingReactionState, type MessagingRoom, type MessagingRoomAssistantInput, type MessagingWireMessage
 } from '../../shared/messaging'
+import { isMessagingEmoji } from '../../shared/messaging-emoji'
 import { readForwardedRecord } from '../../shared/messaging-forwarded'
 import { limitedResponse } from './attachments'
 import type { StoredAttachment } from './store'
 
-export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/assistant-typing' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/avatar' | `/avatars/${string}` | `/attachments/${string}`
+export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/assistant-typing' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/messages/react' | '/messages/reactions' | '/avatar' | `/avatars/${string}` | `/attachments/${string}`
 export type MessagingTransport = (route: MessagingCloudRoute, init: RequestInit, signal: AbortSignal) => Promise<Response>
 
 export class MessagingCloudError extends Error {
@@ -27,6 +28,9 @@ export class MessagingCloudError extends Error {
       ROOM_ASSISTANTS_UNAVAILABLE: '当前易沟通服务还未开通群聊智能体。',
       MESSAGE_TARGET_UNAVAILABLE: '会话成员或消息附件已不可用。',
       MESSAGE_RECALL_UNAVAILABLE: '这条消息已无法撤回。',
+      MESSAGE_REACTION_UNAVAILABLE: '这条消息已无法添加表情回应。',
+      MESSAGE_REACTION_LIMIT: '同一条消息最多添加 8 种表情回应。',
+      MESSAGING_REACTIONS_UNAVAILABLE: '当前易沟通服务尚未开通表情回应。',
       MESSAGE_RECALLED: '这条消息已撤回。',
       MESSAGING_MERGED_UNAVAILABLE: '当前易沟通服务尚不支持合并转发。',
       MESSAGING_NESTED_FORWARD_UNAVAILABLE: '当前易沟通服务尚不支持转发嵌套聊天记录。',
@@ -244,6 +248,34 @@ export class MessagingCloud {
   async recall(id: string, signal: AbortSignal) {
     const response = await this.json<{ ok: boolean }>('/messages/recall', signal, { id })
     if (response?.ok !== true) throw Error('撤回确认返回了无效数据。')
+  }
+
+  private readReactionItems(value: unknown): MessagingReaction[] {
+    if (!Array.isArray(value) || value.length > MESSAGING_REACTION_LIMIT * MESSAGING_GROUP_MEMBER_LIMIT ||
+      !value.every(item => item && isMessagingEmoji(item.emoji) && validIdentifier(item.userId) && bounded(item.name, 180)))
+      throw Error('表情回应返回了无效数据。')
+    return value
+  }
+
+  async listReactions(messageIds: string[], signal: AbortSignal): Promise<MessagingReactionState[] | undefined> {
+    const result = await this.json<{ messages: Array<{ id: string; reactions: unknown }> }>('/messages/reactions', signal, { messageIds })
+      .catch(error => {
+        if (error instanceof MessagingCloudError && error.status === 404 && error.code === 'NOT_FOUND') return undefined
+        throw error
+      })
+    if (!result) return undefined
+    if (!Array.isArray(result.messages) || result.messages.length > messageIds.length ||
+      !result.messages.every(item => item && messageIds.includes(item.id))) throw Error('表情回应返回了无效数据。')
+    return result.messages.map(({ id, reactions }) => ({ id, reactions: this.readReactionItems(reactions) }))
+  }
+
+  async setReaction(messageId: string, emoji: string, active: boolean, signal: AbortSignal) {
+    const result = await this.json<{ reactions: unknown }>('/messages/react', signal, { messageId, emoji, active }).catch(error => {
+      if (error instanceof MessagingCloudError && error.status === 404 && error.code === 'NOT_FOUND')
+        throw new MessagingCloudError(404, 'MESSAGING_REACTIONS_UNAVAILABLE')
+      throw error
+    })
+    return this.readReactionItems(result?.reactions)
   }
 
   async send(message: MessagingWireMessage, signal: AbortSignal) {
