@@ -1908,7 +1908,10 @@ async function bootstrap(): Promise<void> {
         if (!view.generation) throw Error('项目编辑器尚未就绪。')
       }
       signal.throwIfAborted()
-      if (integrationOwner() !== owner || mainWindow !== window) throw Error('EWork 账号或窗口已切换。')
+      if (!owner || integrationOwner() !== owner || mainWindow !== window) throw Error('EWork 账号或窗口已切换。')
+      if (command.operation === 'create' && command.app === 'presentation' && command.title && view.sessionId && view.generation) {
+        presentation.createAthenaPresentation(view.sessionId, view.generation, owner, command.title, signal)
+      }
       athenaView = view
       athenaWindow = window
       return view
@@ -1998,7 +2001,9 @@ async function bootstrap(): Promise<void> {
       if (!view.sessionId || !view.generation) throw Error('请先打开或新建演示文稿。')
       await athenaNavigate({ operation: 'flush', app: 'presentation', from: view }, AbortSignal.any([signal, AbortSignal.timeout(7000)]))
       if (!visibleAthenaView(view, turn.owner)) throw Error('当前演示文稿已切换。')
-      return presentation.insertAthenaImage(view.sessionId, view.generation, turn.owner, { mime: file.attachment.mime, bytes: file.bytes }, page, signal)
+      const receipt = presentation.insertAthenaImage(view.sessionId, view.generation, turn.owner, { mime: file.attachment.mime, bytes: file.bytes }, page, signal)
+      clientCapabilities.refreshAthenaPresentation(view, turn, receipt.data.documentId)
+      return receipt
     },
     finish(turn) { clientCapabilities.finishAthenaTurn(turn.id, turn.owner) }
   })

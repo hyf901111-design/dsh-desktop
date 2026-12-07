@@ -13,6 +13,7 @@ const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'
 const clientToolNames = ['athena_context', 'athena_client']
 const compactAt = 60_000
 const rotateAt = 180_000
+const rotateAfterEvents = 3500
 const retainedHistoryBudget = 96_000
 
 function messageWeight(message) {
@@ -35,18 +36,22 @@ export function boundedAthenaHistory(messages, turnId) {
   return messages.slice(start)
 }
 
+function athenaHistoryWeight(session) {
+  return (session.deriveMessages?.() ?? []).reduce((sum, message) => sum + messageWeight(message), 0)
+}
+
 async function prepareAthenaHistory(ctx, agent, signal) {
-  const measure = () => (agent.session.deriveMessages?.() ?? []).reduce((sum, message) => sum + messageWeight(message), 0)
-  let weight = measure()
+  if (agent.session.events.length >= rotateAfterEvents) return true
+  const weight = athenaHistoryWeight(agent.session)
   if (weight >= compactAt) {
     const engine = agent.ctx?.compaction ?? ctx.compaction
     if (engine?.compactNow) {
       try { await engine.compactNow(agent, AbortSignal.any([signal, AbortSignal.timeout(9000)])) }
-      catch { signal.throwIfAborted() }
-      weight = measure()
+      catch { signal.throwIfAborted(); return true }
+      return agent.session.events.length >= rotateAfterEvents || athenaHistoryWeight(agent.session) >= rotateAt
     }
   }
-  return weight >= rotateAt || agent.session.events.length >= 3500
+  return weight >= rotateAt
 }
 
 function generatedImages(events) {
@@ -192,7 +197,7 @@ export function registerAthenaRuntime(ctx, { isTrustedRequest, readJsonBody, loa
     parameters: {
       operation: { type: 'string', enum: ['open', 'create', 'use', 'catalog', 'execute', 'images', 'insert_image'], required: true },
       app: { type: 'string', enum: ['browser', 'knowledge', 'image-factory', 'research', 'note', 'spreadsheet', 'presentation', 'scheduled', 'app-factory', 'plugin'], description: 'open、create、use 时必填。' },
-      title: { type: 'string', description: 'use 时可填写用户明确指定的完整项目标题，省略则沿用当前项目。' },
+      title: { type: 'string', description: 'create presentation 和 use 可填写用户明确给出的完整标题。create 为新演示保存此名称；use 省略时沿用当前项目。' },
       capability: { type: 'string', description: 'execute 使用当前 catalog 返回的能力 ID。' },
       requestId: { type: 'string', description: 'execute 使用本轮唯一的请求标识，重试同一操作复用原值。' },
       arguments: { type: 'object', additionalProperties: true, description: 'execute 的能力参数，按 catalog 的 schema 提交。' },
@@ -239,6 +244,8 @@ export function registerAthenaRuntime(ctx, { isTrustedRequest, readJsonBody, loa
       let input
       let turn
       let offModel
+      const renewSession = () => res.writeHead(409, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+        .end(JSON.stringify({ code: 'athena-session-renewal' }))
       try {
         input = await readJsonBody(req)
         if (!sessionPattern.test(input?.sessionId ?? '') || !requestPattern.test(input?.id ?? '') ||
@@ -256,13 +263,23 @@ export function registerAthenaRuntime(ctx, { isTrustedRequest, readJsonBody, loa
         turn = { id: input.id, text: input.text, signal, transfer: input.transfer, stagedImages: new Set() }
         active.set(input.sessionId, turn)
         const cwd = await realpath(input.cwd)
-        const { result } = await ctx.apiProxy.sessions.create({ rpcId: randomUUID(), payload: { sessionId: input.sessionId, cwd } })
-        const agent = ctx.agents.get(input.sessionId)
+        let agent = ctx.agents.get(input.sessionId)
+        if (!agent) {
+          const { result } = await ctx.apiProxy.sessions.create({ rpcId: randomUUID(), payload: { sessionId: input.sessionId, cwd } })
+          signal.throwIfAborted()
+          if (!result.ok) return renewSession()
+          agent = ctx.agents.get(input.sessionId)
+        }
         signal.throwIfAborted()
-        if (!result.ok || !agent || agent.session.header.cwd !== cwd || agent.status !== 'idle') throw Error('Athena 会话尚未就绪。')
+        if (!agent || agent.session.header.cwd !== cwd || agent.status !== 'idle') return renewSession()
         turn.agent = agent
         offModel = agent.ctx.on('agent/request', () => route, { prepend: true })
-        const rotate = await prepareAthenaHistory(ctx, agent, signal)
+        // Renewal is only signalled before sending. A running turn may already have saved documents.
+        const renew = await prepareAthenaHistory(ctx, agent, signal).catch(() => {
+          signal.throwIfAborted()
+          return true
+        })
+        if (renew) return renewSession()
         const { content, evidence } = await messageContent(ctx, input, signal, loadFileText)
         turn.evidence = evidence
         signal.throwIfAborted()
@@ -281,6 +298,9 @@ export function registerAthenaRuntime(ctx, { isTrustedRequest, readJsonBody, loa
           const media = await mediaFrom(ctx, events, input, cwd, signal)
           if (!['completed', 'max-tokens'].includes(complete) && !media.length) throw Error('Athena 回复中断。')
           if (!text.trim() && !media.length) throw Error('Athena 回复为空。')
+          let rotate = true
+          try { rotate = agent.session.events.length >= rotateAfterEvents || athenaHistoryWeight(agent.session) >= rotateAt }
+          catch { /* Keep the completed reply and renew the backend session. */ }
           res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ text, media, rotate }))
         } finally { signal.removeEventListener('abort', cancel) }
       } catch {

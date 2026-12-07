@@ -17,6 +17,8 @@ export type AthenaWorkspaceAction = { operation: 'catalog' } | {
   operation: 'execute'; capability: string; requestId: string; arguments: Record<string, unknown>
 }
 
+export class AthenaSessionRenewal extends Error {}
+
 type Turn = {
   sessionId: string
   id: string
@@ -70,14 +72,16 @@ export class AthenaService {
           if (!ATHENA_APPS.some(item => item === app) || operation !== 'open' && !documentApps.some(item => item === app) ||
               !allowsAthenaApp(turn.text, app as AthenaApp, operation === 'create' ? 'write' : 'read'))
             throw Error('当前消息未明确要求打开或编辑此应用。')
-          if (title !== undefined && (operation !== 'use' || typeof title !== 'string' || !title.trim() || title.length > 180 ||
+          const acceptsTitle = operation === 'use' || (operation === 'create' && app === 'presentation')
+          if (title !== undefined && (!acceptsTitle || typeof title !== 'string' || !title.trim() || title.length > 180 ||
               !turn.text.normalize('NFKC').toLowerCase().includes(title.trim().normalize('NFKC').toLowerCase())))
             throw Error('请使用当前用户明确指定的完整项目标题。')
-          const view = await this.options.navigate({ operation, app: app as AthenaApp, from, ...(typeof title === 'string' && { title: title.trim() }) }, signal)
+          const named = typeof title === 'string' ? { title: title.trim() } : undefined
+          const view = await this.options.navigate({ operation, app: app as AthenaApp, from, ...named }, signal)
           signal.throwIfAborted()
           if (!turn.isCurrent() || !this.options.isWorkspaceCurrent(view, turn.owner)) throw Error('工作区切换未确认。')
           active.view = view
-          return { status: 'succeeded', app: view.app, project: !!view.sessionId }
+          return { status: 'succeeded', app: view.app, project: !!view.sessionId, ...named }
         }
         if (!from || !allowsAthenaApp(turn.text, from.app, 'read')) throw Error('请先进入本轮任务指定的应用。')
         if (operation === 'catalog') return await this.options.workspace(from, { operation }, turn, signal)
@@ -153,7 +157,10 @@ export class AthenaService {
         body: JSON.stringify({ sessionId, cwd, transfer, id: turn.id, text: turn.text, source: turn.source, history: turn.history, input })
       })
       if (!response.ok) {
-        await response.body?.cancel()
+        if (response.status === 409) {
+          const detail = await response.json().catch(() => undefined)
+          if (detail?.code === 'athena-session-renewal') throw new AthenaSessionRenewal('Athena 需要在新的后台会话中续接。')
+        } else await response.body?.cancel()
         throw Error('Athena 暂时无法完成回复。')
       }
       const result = await response.json() as { text?: string; media?: { name: string; file: string }[]; rotate?: boolean }

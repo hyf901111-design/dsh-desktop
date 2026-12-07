@@ -8,7 +8,7 @@ import type {
 } from '../src/shared/messaging'
 import { packageAttachment, canOpen, canPreview, readAttachment } from '../src/main/messaging/attachments'
 import { MessagingCloud, type MessagingTransport } from '../src/main/messaging/cloud'
-import { AthenaService } from '../src/main/messaging/athena'
+import { AthenaService, AthenaSessionRenewal } from '../src/main/messaging/athena'
 import { MESSAGING_ATHENA } from '../src/shared/messaging'
 import { MessagingService } from '../src/main/messaging/service'
 import { MessagingStore, type StoredAttachment } from '../src/main/messaging/store'
@@ -80,6 +80,35 @@ function jsonRequest(init: RequestInit) {
 }
 
 describe('desktop messaging', () => {
+  it('renews Athena before dispatch and keeps the same message and earlier history', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test',
+      retrieve: async () => ({}), navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false,
+      workspace: async () => ({}), insertImage: async () => ({}) })
+    const run = vi.spyOn(athena, 'run')
+      .mockResolvedValueOnce({ text: '已经保存验收演示与表格', files: [] })
+      .mockRejectedValueOnce(new AthenaSessionRenewal())
+      .mockResolvedValueOnce({ text: '记得上一轮的演示与表格', files: [] })
+      .mockRejectedValueOnce(new Error('执行后的回执丢失'))
+    const transport = vi.fn<MessagingTransport>(async () => Response.json(directory(identity.accountId)))
+    const service = setup(root, identity, transport, { athena })
+    const send = (text: string) => service.request({ action: 'send', conversationId: MESSAGING_ATHENA, text })
+    const messages = async () => (await service.request({ action: 'thread', conversationId: MESSAGING_ATHENA }) as MessagingThread).messages.map(item => item.text)
+    await send('创建演示并写入表格')
+    await vi.waitFor(async () => expect(await messages()).toContain('已经保存验收演示与表格'))
+    await send('刚才保存了什么？')
+    await vi.waitFor(async () => expect(await messages()).toEqual(['创建演示并写入表格', '已经保存验收演示与表格', '刚才保存了什么？', '记得上一轮的演示与表格']))
+    const [original, before, renewed] = run.mock.calls.map(([turn]) => turn)
+    expect(before!.sessionId).toBe(original!.sessionId)
+    expect(renewed!.sessionId).not.toBe(before!.sessionId)
+    expect(renewed!.id).toBe(before!.id)
+    expect(renewed!.history?.map(item => item.text)).toEqual(['创建演示并写入表格', '已经保存验收演示与表格'])
+    await send('写入验收笔记')
+    await vi.waitFor(async () => expect(await messages()).toContain('这次没能完成回复。请稍后重新发送。'))
+    expect(run).toHaveBeenCalledTimes(4)
+  })
+
   it('keeps Athena local, sends without an organization, and drops a reply from a signed-out account', async () => {
     const root = makeRoot()
     const identity = account()

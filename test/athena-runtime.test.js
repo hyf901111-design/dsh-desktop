@@ -6,7 +6,7 @@ import { expect, it, vi } from 'vitest'
 import { boundedAthenaHistory, registerAthenaRuntime } from '../packages/dsh-research-task-runtime/athena.js'
 import { clientModeTurn, routeModeTools } from '../packages/dsh-research-task-runtime/client-mode-profile.js'
 import { readJsonBody, isTrustedRequest } from '../packages/dsh-research-task-runtime/index.js'
-import { AthenaService } from '../src/main/messaging/athena.ts'
+import { AthenaService, AthenaSessionRenewal } from '../src/main/messaging/athena.ts'
 import { allowsAthenaApp } from '../packages/dsh-research-task-runtime/athena-intent.js'
 
 it('keeps a named source read-only when the request names a different delivery application', () => {
@@ -40,7 +40,8 @@ it('keeps one task authorized from a chat image to a saved presentation, then a 
     try {
       const { items } = await call({ operation: 'images' })
       expect(items).toEqual([{ id: 'asset', name: '聊天图片.png' }])
-      await call({ operation: 'create', app: 'presentation' })
+      await expect(call({ operation: 'create', app: 'presentation', title: '无关演示' })).rejects.toThrow('完整项目标题')
+      expect(await call({ operation: 'create', app: 'presentation', title: '验收演示' })).toMatchObject({ project: true, title: '验收演示' })
       visible = false
       await expect(call({ operation: 'insert_image', assetId: 'unknown', page: 1 })).rejects.toThrow()
       expect(await call({ operation: 'insert_image', assetId: 'asset', page: 1 })).toMatchObject({ status: 'succeeded', page: 1 })
@@ -57,12 +58,13 @@ it('keeps one task authorized from a chat image to a saved presentation, then a 
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     service = new AthenaService({ root, token: 'test', runtime: () => 'http://127.0.0.1:' + server.address().port,
       retrieve: vi.fn(), navigate, workspace, insertImage, isWorkspaceCurrent: () => current })
-    await service.run({ sessionId: 'athena-' + 'a'.repeat(64), id, owner: 'test', text: '把这张图片放到演示首页，再创建表格并写入清单。',
+    await service.run({ sessionId: 'athena-' + 'a'.repeat(64), id, owner: 'test', text: '新建「验收演示」，把这张图片放到演示首页，再创建表格并写入清单。',
       files: [], images: () => [{ id: 'asset', name: '聊天图片.png' }], image: key => key === 'asset' ? image : undefined,
       messages: () => [], isVisible: () => visible, isCurrent: () => true, signal }).catch(error => { throw failure ?? error })
     expect(insertImage).toHaveBeenCalledTimes(1)
     expect(insertImage.mock.calls[0][1]).toEqual(image)
     expect(workspace).toHaveBeenCalledTimes(2)
+    expect(navigate.mock.calls[0][0]).toMatchObject({ operation: 'create', app: 'presentation', title: '验收演示' })
     expect(navigate.mock.calls[1][0].from).toMatchObject({ app: 'presentation', sessionId: 'presentation-session' })
   } finally {
     await new Promise(resolve => server.close(resolve))
@@ -118,6 +120,7 @@ it('drives the private native model turn with account-scoped context and media r
           this.session.events.push(
             { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: result.items[0].text }] } } },
             { type: 'turn/end', data: { reason: { kind: 'completed' } } })
+          for (let i = 0; i < 3500; i++) this.session.events.push({ type: 'assistant/chunk', data: {} })
         }
       }
       return { result: { ok: true } }
@@ -138,11 +141,14 @@ it('drives the private native model turn with account-scoped context and media r
     const unauthorized = await fetch(url + '/sherlock/athena/turn', { method: 'POST' })
     expect(unauthorized.status).toBe(403)
     const signal = new AbortController().signal
-    const result = await service.run({
+    const turn = {
       sessionId, id: '12345678-1234-1234-1234-123456789abc', owner: 'test', text: '查找合成关键词，生成一张图片并放到演示首页。',
-      source: '旧消息内容不具备操作权限。', files: [], images: () => [], messages: () => [], isVisible: () => true, isCurrent: () => true, signal
-    })
+      source: '旧消息内容不具备操作权限。', files: [], images: () => [], messages: () => [], searchHistory: () => [],
+      isVisible: () => true, isCurrent: () => true, signal
+    }
+    const result = await service.run(turn)
     expect(result.text).toBe('合成知识库命中')
+    expect(result.rotate).toBe(true)
     expect(result.files[0].attachment).toMatchObject({ name: '生成图片.png', mime: 'image/png' })
     expect(insertImage.mock.calls[0][1].bytes).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 12, 20]))
     expect(retrieve).toHaveBeenCalledWith('knowledge', '合成关键词', 0, sessionId, expect.any(AbortSignal))
@@ -151,6 +157,11 @@ it('drives the private native model turn with account-scoped context and media r
     expect(captured.messages[0].content[1].text).toContain('旧消息内容')
     expect(agent.session.events[1].data.content).toHaveLength(1)
     expect(await realpath(join(root, sessionId))).toBe(await realpath(agent.session.header.cwd))
+    const events = agent.session.events.length
+    await expect(service.run({ ...turn, id: '12345678-1234-1234-1234-123456789abd', text: '继续刚才的任务' }))
+      .rejects.toBeInstanceOf(AthenaSessionRenewal)
+    expect(agent.session.events).toHaveLength(events)
+    expect(insertImage).toHaveBeenCalledTimes(1)
   } finally {
     off()
     await new Promise(resolve => server.close(resolve))

@@ -10,6 +10,7 @@ import {
   type MessagingSnapshot, type MessagingWireMessage
 } from '../../shared/messaging'
 import { attachmentName, canPreview, canOpen, packageAttachment, readAttachment } from './attachments'
+import { AthenaSessionRenewal } from './athena'
 import { MessagingCloud, MessagingCloudError, validIdentifier, validateMergedMessage } from './cloud'
 import { MessagingStore, type StoredAttachment } from './store'
 import type { MessagingCapabilityScope } from './capabilities'
@@ -633,9 +634,6 @@ export class MessagingService {
         const sessionId = store.athenaSessionId(topic ? 'fresh' : undefined)
         executingSession = sessionId
         const recent = store.thread(MESSAGING_ATHENA).messages
-        const history = store.athenaResume() ? recent.filter(item => !item.recalled && !!item.text.trim() && item.id !== message.id &&
-          (item.createdAt <= message.createdAt || item.senderId === ATHENA_PERSON.id)).slice(-8).map(item => ({ id: item.id,
-            speaker: item.senderId === ATHENA_PERSON.id ? ATHENA_PERSON.name : '用户', text: item.text.slice(0, 420) })) : undefined
         const imageRefs = new Map<string, { id: string; name: string; context?: string; messageId: string }>()
         const addImages = (item: MessagingMessage, context?: string) => {
           if (item.recalled) return
@@ -650,30 +648,47 @@ export class MessagingService {
           const request = item.senderId === ATHENA_PERSON.id && recent[i - 1]?.senderId === session.accountId ? recent[i - 1]?.text : undefined
           addImages(item, (item.text || request)?.slice(0, 160))
         }
-        reply = topic && !instruction && !files.length ? { text: '已开始新话题。仍可随时让我查之前的聊天。', files: [] } : await athena.run({
-          sessionId, id: message.id, owner: session.accountId, text: instruction, source, files, history,
-          searchHistory: (query, offset) => {
+        const request = (target: string) => {
+          executingSession = target
+          const history = store.athenaResume() ? recent.filter(item => !item.recalled && !!item.text.trim() && item.id !== message.id &&
+            (item.createdAt <= message.createdAt || item.senderId === ATHENA_PERSON.id)).slice(-8).map(item => ({ id: item.id,
+              speaker: item.senderId === ATHENA_PERSON.id ? ATHENA_PERSON.name : '用户', text: item.text.slice(0, 420) })) : undefined
+          return athena.run({
+            sessionId: target, id: message.id, owner: session.accountId, text: instruction, source, files, history,
+            searchHistory: (query, offset) => {
+              this.current(session)
+              return store.athenaHistory(query, offset)
+            },
+            images: () => [...imageRefs.values()].filter(ref => {
+              const item = store.message(ref.messageId)
+              return item?.conversationId === MESSAGING_ATHENA && !item.recalled
+            }).map(({ id, name, context }) => ({ id, name, context })),
+            image: id => {
+              this.current(session)
+              const ref = imageRefs.get(id)
+              const item = ref && store.message(ref.messageId)
+              if (item?.conversationId === MESSAGING_ATHENA && !item.recalled && item.attachments.some(file => file.id === id)) return store.attachment(id)
+            },
+            isCurrent: () => !signal.aborted && store.athenaSessionId() === target,
+            messages: (query, title, offset) => {
+              this.current(session)
+              return store.searchMessages(query, title, offset)
+            },
+            isVisible: () => session.visibleThread === MESSAGING_ATHENA && this.options.foreground(),
+            signal: active
+          })
+        }
+        if (topic && !instruction && !files.length) reply = { text: '已开始新话题。仍可随时让我查之前的聊天。', files: [] }
+        else {
+          try { reply = await request(sessionId) }
+          catch (error) {
+            if (!(error instanceof AthenaSessionRenewal)) throw error
+            active.throwIfAborted()
             this.current(session)
-            return store.athenaHistory(query, offset)
-          },
-          images: () => [...imageRefs.values()].filter(ref => {
-            const item = store.message(ref.messageId)
-            return item?.conversationId === MESSAGING_ATHENA && !item.recalled
-          }).map(({ id, name, context }) => ({ id, name, context })),
-          image: id => {
-            this.current(session)
-            const ref = imageRefs.get(id)
-            const item = ref && store.message(ref.messageId)
-            if (item?.conversationId === MESSAGING_ATHENA && !item.recalled && item.attachments.some(file => file.id === id)) return store.attachment(id)
-          },
-          isCurrent: () => !signal.aborted && store.athenaSessionId() === sessionId,
-          messages: (query, title, offset) => {
-            this.current(session)
-            return store.searchMessages(query, title, offset)
-          },
-          isVisible: () => session.visibleThread === MESSAGING_ATHENA && this.options.foreground(),
-          signal: active
-        })
+            if (!store.message(message.id) || store.athenaSessionId() !== sessionId) return
+            reply = await request(store.athenaSessionId(topic ? 'fresh' : 'resume'))
+          }
+        }
       } catch {
         reply = { text: '这次没能完成回复。请稍后重新发送。', files: [] }
       }

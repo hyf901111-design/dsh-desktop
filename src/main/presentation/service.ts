@@ -330,6 +330,17 @@ export function installPresentation(options: {
   const admissionFor = (key: Key, instruction: string, digest?: string) =>
     admissions.get(who(key))?.get(digest ?? hash(canvasHumanText(instruction) ?? instruction))
   return {
+    createAthenaPresentation(sessionId: string, generation: string, owner: string, title: string, signal: AbortSignal) {
+      signal.throwIfAborted()
+      const { key } = scope(sessionId, generation, true)
+      if (key.owner !== owner) throw Error('演示文稿不属于当前账号。')
+      const current = store.read(key)
+      if (current.deck) throw Error('新建演示的工作区已有文稿。')
+      const deck = blankDeck(title)
+      store.save(key, current.revision, deck, true)
+      retain(key, deck.title)
+      notify(key, deck.slides[0]?.id)
+    },
     insertAthenaImage(sessionId: string, generation: string, owner: string, file: { mime: string; bytes: Uint8Array }, page: number, signal: AbortSignal) {
       signal.throwIfAborted()
       const { key } = scope(sessionId, generation, true)
@@ -573,6 +584,10 @@ export function installPresentation(options: {
       return {
         inspectPresentation,
         applyPresentation,
+        acceptAthenaImageDocument(id: string) {
+          // An Athena image can create the first deck after the catalog opened on a blank workspace.
+          if (!admitted && !documentId && !createdId && current() && store.read(key).deck?.id === id) createdId = id
+        },
         ...(options.knowledgeSource ? { composePresentation } : {}),
         ...(options.workspaceRoot ? { openPresentation } : {})
       }

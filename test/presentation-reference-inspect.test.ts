@@ -4,8 +4,50 @@ import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { installPresentation } from '../src/main/presentation/service'
 import { blankDeck, PresentationStore } from '../src/main/presentation/store'
+import { ClientCapabilityService } from '../src/main/state/client-capability-service'
 
-vi.mock('electron', () => ({ dialog: {} }))
+vi.mock('electron', () => ({ dialog: {}, nativeImage: {
+  createFromBuffer: () => ({ isEmpty: () => false, getSize: () => ({ width: 320, height: 240 }) })
+} }))
+
+it.each(['named', 'blank'])('reads the first image immediately after insertion into a %s Athena presentation', async mode => {
+  const directory = mkdtempSync(join(tmpdir(), 'athena-presentation-inspect-'))
+  const store = new PresentationStore(directory)
+  const key = { owner: 'reviewer', sessionId: 'review' }
+  try {
+    const options = { owner: () => key.owner, canRead: () => true, scheduled: () => false, canvasAvailable: () => false,
+      canvas: vi.fn(), window: vi.fn(), send: vi.fn(), presentation: undefined as ReturnType<typeof installPresentation> | undefined }
+    const service = new ClientCapabilityService(options)
+    const presentation = installPresentation({ store, canWrite: () => true, getWindow: () => undefined,
+      ipcMain: { handle: vi.fn() } as any, visible: () => service.currentVisibleContext('document') })
+    options.presentation = presentation
+    service.bind({ sessionId: key.sessionId, mode: 'presentation', active: true })
+    const { generation } = service.currentVisibleContext('document')!
+    const view = { app: 'presentation' as const, sessionId: key.sessionId, generation }
+    const authority = { id: 'athena-test', owner: key.owner, text: '新建验收演示，将原图插入演示首页并读取。' }
+    const signal = new AbortController().signal
+    if (mode === 'named') {
+      presentation.createAthenaPresentation(key.sessionId, generation, key.owner, '验收演示', signal)
+      expect(store.activeTitle(key)).toBe('验收演示')
+      expect(() => presentation.createAthenaPresentation(key.sessionId, generation, key.owner, '重复新建', signal)).toThrow('已有文稿')
+    }
+    await service.athenaWorkspace(view, { operation: 'catalog' }, authority, signal)
+    const receipt = presentation.insertAthenaImage(key.sessionId, generation, key.owner, { mime: 'image/png', bytes: Uint8Array.of(1) }, 1, signal)
+    service.refreshAthenaPresentation(view, authority, receipt.data.documentId)
+    const result = await service.athenaWorkspace(view, { operation: 'execute', capability: 'presentation.inspect', requestId: 'read-after-insert',
+      arguments: { startPage: 1 } }, authority, signal)
+    expect(result).toMatchObject({ status: 'succeeded', data: { title: mode === 'named' ? '验收演示' : '未命名演示文稿',
+      revision: receipt.data.revision, currentSlide: { elements: [expect.objectContaining({ id: receipt.data.elementId, type: 'image' })] } } })
+    expect(store.read(key).deck?.slides[0]?.elements[0]?.id).toBe(receipt.data.elementId)
+    store.save(key, receipt.data.revision, blankDeck('用户后来切换的文稿'), true)
+    const switched = await service.athenaWorkspace(view, { operation: 'execute', capability: 'presentation.inspect', requestId: 'read-after-switch',
+      arguments: { startPage: 1 } }, authority, signal)
+    expect(switched).toMatchObject({ status: 'failed', message: '演示文稿已切换，请重新读取。' })
+  } finally {
+    store.close()
+    rmSync(directory, { force: true, recursive: true })
+  }
+})
 
 it('inspects only admitted notes, elements and marked chart values from their real slides', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'odyssey-reference-inspect-'))
