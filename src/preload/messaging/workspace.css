@@ -240,7 +240,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   flex: 1 1 auto; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain;
 }
 .im-reading { width: min(780px,calc(100% - 48px)); margin-inline: auto; }
-.im-messages-scroller .im-reading { padding: 20px 0 26px; }
+.im-messages-scroller .im-reading { padding: 20px 0 26px; container-type: inline-size; }
 .im-time-divider { display: block; margin: 8px 0 23px; text-align: center; color: var(--im-faint); font-size: 12px; }
 .im-message {
   --im-sender-line: 16px;
@@ -337,7 +337,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 .im-hover-actions .im-icon { width: 14px; height: 14px; color: var(--im-muted); }
 .im-hover-actions button:is(:hover,:focus-visible) .im-icon { color: var(--im-ink); }
-.im-message:is(:focus-within,[data-menu=true],:has(> :is(.im-message-avatar,.im-message-body,.im-hover-actions):hover)) .im-hover-actions {
+.im-message:is(:focus-within,[data-menu=true],:has(> :is(.im-message-avatar,.im-hover-actions):hover, .im-bubble-stack > :hover)) .im-hover-actions {
   opacity: 1; transform: none; pointer-events: auto;
 }
 .im-message-empty { margin: 36px auto; text-align: center; color: var(--im-faint); font-size: 13px; }
@@ -371,6 +371,12 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   width: fit-content; padding: 0; overflow: hidden; min-height: 0; line-height: 0;
 }
 .im-file-card img { max-width: min(100%,360px); max-height: 230px; height: auto; width: auto; object-fit: contain; border-radius: inherit; }
+.im-workspace .im-message .im-file-card[data-image=true] { background: transparent; box-shadow: none; }
+.im-message .im-file-card[data-image=true] img {
+  display: block;
+  /* Resolve the cap against the reading column so intrinsic card sizing includes it. */
+  max-width: min(360px,80cqi,calc(100cqi - var(--im-avatar-inset)));
+}
 .im-files { padding-block: 22px; }
 .im-files-header,.im-file-row {
   display: grid; grid-template-columns: minmax(0,1fr) minmax(64px,19%) minmax(78px,20%) 28px; align-items: center; gap: 10px;

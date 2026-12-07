@@ -1,0 +1,115 @@
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { build } from 'esbuild'
+import { expect, it } from 'vitest'
+
+it('fits image message buttons and hover actions to the thumbnails, including in narrow panes', async () => {
+  const playwright = await import(process.env.PLAYWRIGHT_MODULE_PATH
+    ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const bundle = await build({
+    stdin: { loader: 'tsx', resolveDir: process.cwd(), contents: `
+      import React from 'react'
+      import { createRoot } from 'react-dom/client'
+      import { Messages } from './src/preload/messaging/conversation'
+      import css from './src/preload/messaging/workspace.css'
+
+      const style = document.createElement('style')
+      style.textContent = css
+      document.head.append(style)
+      const sources = [
+        { id: 'landscape', width: 1280, height: 480, senderId: 'self', text: '' },
+        { id: 'portrait', width: 420, height: 1250, senderId: 'other', text: '这是一条比竖图更宽的附图说明，用来检查图片旁边的空白。' },
+        { id: 'small', width: 90, height: 52, senderId: 'self', text: '' }
+      ]
+      const assets = new Map(sources.map(({id, width, height}) => {
+        const canvas = document.createElement('canvas')
+        canvas.width = width
+        canvas.height = height
+        const ctx = canvas.getContext('2d')
+        ctx.fillStyle = '#41688c'
+        ctx.fillRect(0, 0, width, height)
+        ctx.fillStyle = '#d6e2ef'
+        ctx.fillRect(width / 14, height / 5, width / 2, height / 9)
+        return [id, canvas.toDataURL('image/png')]
+      }))
+      const messages = sources.map(({id, senderId, text}, index) => ({
+        id, senderId, text, senderName: senderId === 'self' ? '我' : '林知夏',
+        conversationId: 'direct:other', createdAt: 1765000000000 + index * 3500,
+        status: 'sent', mentions: [], attachments: [{id, name: id + '.png', mime: 'image/png', size: 1024}]
+      }))
+      const load = async id => ({bytes: new Uint8Array(await (await fetch(assets.get(id))).arrayBuffer())})
+      function Fixture() {
+        const [selectedMenu, setMenu] = React.useState(undefined)
+        return <main className="im-workspace" data-dark="true" style={{inset: 0}}>
+          <div className="im-conversation-content" style={{height: '100%'}}>
+            <Messages messages={messages} accountId="self" conversationId="direct:other" group={false}
+              people={[]} directory={null} active canSend canLoadEarlier={false} loadingEarlier={false}
+              selectedMenu={selectedMenu} toggleMessage={() => {}} load={load} preview={file => { window.previewed = file.id }}
+              menu={message => setMenu(message.id)} perform={(message, action) => { window.performed = [message.id, action] }}
+              earlier={() => {}} locateReply={async () => false} />
+          </div>
+        </main>
+      }
+      createRoot(document.getElementById('app')).render(<Fixture />)
+    ` },
+    bundle: true, format: 'iife', write: false, loader: { '.css': 'text' }
+  })
+  const browser = await playwright.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  try {
+    const page = await browser.newPage({ viewport: { width: 900, height: 760 }, reducedMotion: 'reduce' })
+    await page.setContent('<!doctype html><div id="app"></div>')
+    await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
+    const row = (id: string) => page.locator(`[data-message-id="${id}"]`)
+    const thumbnail = (id: string) => row(id).locator('.im-file-card img')
+    const actions = (id: string) => row(id).getByRole('group', { name: '消息操作', exact: true })
+    const opacity = async (id: string) => actions(id).evaluate((node: HTMLElement) => getComputedStyle(node).opacity)
+    const measurements = (id: string) => thumbnail(id).evaluate((image: HTMLImageElement) => {
+      const card = image.closest('button')!
+      const img = image.getBoundingClientRect()
+      const hit = card.getBoundingClientRect()
+      const style = getComputedStyle(card)
+      return { image: { x: img.x, y: img.y, width: img.width, height: img.height },
+        card: { x: hit.x, y: hit.y, width: hit.width, height: hit.height },
+        background: style.backgroundColor, shadow: style.boxShadow, aspect: image.naturalWidth / image.naturalHeight }
+    })
+    for (const width of [900, 345]) {
+      await page.setViewportSize({ width, height: 760 })
+      for (const id of ['landscape', 'portrait', 'small']) {
+        await thumbnail(id).waitFor()
+        await thumbnail(id).evaluate((image: HTMLImageElement) => image.decode())
+        await thumbnail(id).hover()
+        await expect.poll(() => opacity(id)).toBe('1')
+        const { image, card, aspect, background, shadow } = await measurements(id)
+        expect(card, id + ' thumbnail click and hover area').toEqual(image)
+        expect(image.width / image.height).toBeCloseTo(aspect, 2)
+        expect(image.width).toBeLessThanOrEqual(360)
+        expect(image.height).toBeLessThanOrEqual(230)
+        expect(background).toBe('rgba(0, 0, 0, 0)')
+        expect(shadow).toBe('none')
+        const toolbar = (await actions(id).boundingBox())!
+        if (id === 'portrait') expect(toolbar.x).toBeCloseTo(image.x, 1)
+        else expect(toolbar.x + toolbar.width).toBeCloseTo(image.x + image.width, 1)
+        expect(image.y - toolbar.y - toolbar.height).toBeCloseTo(3, 1)
+      }
+    }
+    await page.setViewportSize({ width: 900, height: 760 })
+    await thumbnail('portrait').hover()
+    await expect.poll(() => opacity('portrait')).toBe('1')
+    const portrait = (await measurements('portrait')).image
+    const mixedBody = (await row('portrait').locator('.im-message-body').boundingBox())!
+    expect(mixedBody.x + mixedBody.width).toBeGreaterThan(portrait.x + portrait.width + 16)
+    await page.mouse.move(portrait.x + portrait.width + 12, portrait.y + portrait.height / 2)
+    await expect.poll(() => opacity('portrait')).toBe('0')
+
+    await thumbnail('landscape').hover()
+    await expect.poll(() => opacity('landscape')).toBe('1')
+    const evidence = process.env.SHERLOCK_TEST_EVIDENCE_DIR
+    if (evidence) await page.screenshot({ path: join(evidence, 'messaging-image-hover.png') })
+    await actions('landscape').getByRole('button', { name: '回复', exact: true }).click()
+    expect(await page.evaluate(() => Reflect.get(window, 'performed'))).toEqual(['landscape', 'reply'])
+    await thumbnail('portrait').click()
+    expect(await page.evaluate(() => Reflect.get(window, 'previewed'))).toBe('portrait')
+  } finally {
+    await browser.close()
+  }
+}, 15000)
