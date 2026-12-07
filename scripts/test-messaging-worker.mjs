@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { crc32, deflateSync } from 'node:zlib'
 import { build } from 'esbuild'
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import { hash } from '../services/accounts/auth.js'
@@ -33,8 +34,9 @@ const post = (path, user, body) => request(path, user, {
   method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
 })
 const expectJson = async (response, status = 200) => {
+  if (response.status !== status)
+    assert.equal(response.status, status, response.headers.get('content-type') === 'image/png' ? 'Unexpected avatar image' : await response.text())
   const body = await response.json()
-  assert.equal(response.status, status, JSON.stringify(body))
   return body
 }
 const getDirectory = async user => expectJson(await request('/directory', user))
@@ -50,6 +52,24 @@ const sendMerged = (user, body) => post('/messages/merged', user, body)
 const sendNested = (user, body) => post('/messages/merged/nested', user, body)
 const manage = (user, id, operation, fields = {}) => post('/rooms/manage', user, { id, operation, ...fields })
 const count = async (db, table) => (await db.prepare('SELECT COUNT(*) AS n FROM ' + table).first()).n
+function avatarPng(shade) {
+  const chunk = (name, bytes) => {
+    const length = Buffer.alloc(4)
+    length.writeUInt32BE(bytes.length)
+    const body = Buffer.concat([Buffer.from(name), bytes])
+    const crc = Buffer.alloc(4)
+    crc.writeUInt32BE(crc32(body))
+    return Buffer.concat([length, body, crc])
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(256)
+  header.writeUInt32BE(256, 4)
+  header[8] = 8
+  const row = Buffer.alloc(257, shade)
+  row[0] = 0
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Buffer.concat(Array(256).fill(row)))), chunk('IEND', Buffer.alloc(0))])
+}
 
 try {
   const db = await mf.getD1Database('ACCOUNTS_DB')
@@ -99,6 +119,7 @@ try {
   await applyMigration('0015_yigoutong_message_recall.sql')
   await applyMigration('0016_yigoutong_multiple_organizations.sql')
   await applyMigration('0017_yigoutong_personal_contacts.sql')
+  await applyMigration('0019_yigoutong_account_avatars.sql')
   const legacyOwner = await db.prepare(`
     SELECT member.user_id FROM yigoutong_rooms room
     JOIN yigoutong_organization_members member ON member.membership_id = room.owner_membership_id
@@ -121,6 +142,30 @@ try {
   const directory = await getDirectory('alice')
   assert.deepEqual(directory.organization, { id: 'A', name: '同一组织' })
   assert.deepEqual(directory.contacts.map(contact => contact.id), ['bob', 'carla', 'dave'])
+  const uploadAvatar = (user, bytes, headers = {}) => request('/avatar', user, {
+    method: 'PUT', headers: { 'content-type': 'image/png', ...headers }, body: bytes
+  })
+  const firstPortrait = avatarPng(70), nextPortrait = avatarPng(180)
+  await error(uploadAvatar('alice', Buffer.from('invalid PNG')), 400, 'INVALID_AVATAR')
+  assert.equal((await uploadAvatar('alice', firstPortrait)).status, 204)
+  assert.equal((await getDirectory('bob')).contacts.find(contact => contact.id === 'alice').avatarRevision, hash(firstPortrait))
+  const remotePortrait = await request('/avatars/alice', 'bob')
+  assert.equal(remotePortrait.status, 200)
+  assert.equal(remotePortrait.headers.get('etag'), '"' + hash(firstPortrait) + '"')
+  assert.equal(remotePortrait.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(Buffer.from(await remotePortrait.arrayBuffer()), firstPortrait)
+  await error(request('/avatars/alice'), 401, 'LOGIN_REQUIRED')
+  await error(request('/avatars/alice', 'outsider'), 404, 'AVATAR_NOT_FOUND')
+  await error(request('/avatars/alice', 'bob', { method: 'DELETE' }), 405, 'METHOD_NOT_ALLOWED')
+  assert.equal((await uploadAvatar('alice', nextPortrait)).status, 204)
+  assert.equal((await getDirectory('bob')).contacts.find(contact => contact.id === 'alice').avatarRevision, hash(nextPortrait))
+  assert.deepEqual(Buffer.from(await (await request('/avatars/alice', 'bob')).arrayBuffer()), nextPortrait)
+  await error(uploadAvatar('alice', firstPortrait, { 'if-none-match': '*' }), 412, 'AVATAR_ALREADY_CONFIGURED')
+  assert.equal((await request('/avatar', 'alice', { method: 'DELETE' })).status, 204)
+  assert.equal((await request('/avatar', 'alice')).status, 204)
+  assert.equal((await getDirectory('bob')).contacts.find(contact => contact.id === 'alice').avatarRevision, undefined)
+  await error(request('/avatars/alice', 'bob'), 404, 'AVATAR_NOT_FOUND')
+  await error(uploadAvatar('alice', firstPortrait, { 'if-none-match': '*' }), 412, 'AVATAR_ALREADY_CONFIGURED')
   const lookup = (user, publicId) => post('/contacts/lookup', user, { publicId })
   const addContact = (user, publicId, contactId) => post('/contacts/add', user, { publicId, contactId })
   const externalMatch = {

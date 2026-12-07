@@ -790,6 +790,7 @@ export function mountAccountUi(
               const revision=++avatarRevision
               const reply=await invoke(action,{accountId,...(png?{png}:{})})
               if(quotaDisposed||user!==owner||revision!==avatarRevision)return
+              if(reply.error?.code==='AVATAR_SYNC_ERROR')throw Error('暂时无法同步头像，请稍后重试。')
               if(reply.error||reply.avatar===undefined)throw Error('头像保存失败，请重试。')
               rememberAvatar(owner,revision,reply.avatar)
             }

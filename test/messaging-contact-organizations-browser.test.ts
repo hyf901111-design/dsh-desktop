@@ -23,6 +23,7 @@ it('groups names by initial, independently collapses organizations and finds con
     const conversation = {id:'direct:chen', title:'陈予安', kind:'direct', memberIds:['tester','chen'], updatedAt:now, unread:0}
     const selfChat = {id:'direct:tester', title:'本地测试账号', kind:'direct', memberIds:['tester'], updatedAt:now, unread:0}
     const selfMessages = []
+    let contactPicture
     const snapshot = {status:'online', accountId:'tester', addedContactIds:[], conversations:[athena], refreshedAt:now, unread:0,
       directory:{self:{id:'tester', name:'本地测试账号'}, organization:primary, organizations:[primary, secondary],
         contacts:people, externalContacts:[], rooms:[]}}
@@ -41,6 +42,9 @@ it('groups names by initial, independently collapses organizations and finds con
             athena.title = assistantProfile.name
             snapshot.assistant = { character: assistantProfile.character, name: assistantProfile.name }
             return assistantProfile
+          case 'contact-avatar':
+            if (request.accountId !== 'tester' || request.personId !== 'chen' || request.revision !== people[1].avatarRevision) return {}
+            return { image: contactPicture }
           case 'create-direct':
             const direct = { chen: conversation, tester: selfChat }[request.userId]
             if (!direct) throw Error('Unexpected contact '+request.userId)
@@ -89,6 +93,12 @@ it('groups names by initial, independently collapses organizations and finds con
       }
     })
     window.finishAthenaReply = () => finishAthenaReply()
+    window.setContactPortrait = (revision, image) => {
+      people[1].avatarRevision = revision
+      contactPicture = image
+      snapshot.directory = { ...snapshot.directory, contacts: [...people] }
+      app.changed()
+    }
     window.previewLegacyOrganizationDirectory = () => {
       snapshot.directory.contacts = people.map(({id, name}) => ({id, name}))
       app.changed()
@@ -245,6 +255,12 @@ it('groups names by initial, independently collapses organizations and finds con
     await settings.getByRole('button', { name: '取消', exact: true }).click()
     const primary = page.getByRole('region', { name: '易方达基金管理有限公司', exact: true })
     const secondary = page.getByRole('region', { name: '炸鸡汉堡研究所', exact: true })
+    const peer = secondary.getByRole('button', { name: '陈予安', exact: true })
+    const setContactPortrait = (revision?: string, image?: string | null) => page.evaluate(({ revision, image }: { revision?: string; image?: string | null }) => {
+      Reflect.get(window, 'setContactPortrait')(revision, image)
+    }, { revision, image })
+    await setContactPortrait('a'.repeat(64), firstAvatar)
+    await expect.poll(() => peer.locator('img').getAttribute('src')).toBe(firstAvatar)
     expect(await primary.getByRole('button', { name: '林知夏', exact: true }).count()).toBe(1)
     expect(await primary.getByRole('button', { name: '齐安', exact: true }).count()).toBe(1)
     expect(await secondary.getByRole('button', { name: '陈予安', exact: true }).count()).toBe(1)
@@ -278,7 +294,17 @@ it('groups names by initial, independently collapses organizations and finds con
     const profile = page.getByRole('dialog', { name: '用户资料' })
     expect(await profile.getByText('炸鸡汉堡研究所', { exact: true }).isVisible()).toBe(true)
     expect(await profile.getByText('易方达基金管理有限公司', { exact: true }).count()).toBe(0)
-
+    const recentPeer = page.locator('.im-recent').getByRole('button', { name: '陈予安', exact: true }).locator('img')
+    const replyPeer = page.getByRole('button', { name: '查看陈予安的资料', exact: true }).locator('img')
+    expect(await recentPeer.getAttribute('src')).toBe(firstAvatar)
+    expect(await replyPeer.getAttribute('src')).toBe(firstAvatar)
+    expect(await profile.locator('img').getAttribute('src')).toBe(firstAvatar)
+    await setContactPortrait('b'.repeat(64), changedAvatar)
+    await expect.poll(() => recentPeer.getAttribute('src')).toBe(changedAvatar)
+    expect(await replyPeer.getAttribute('src')).toBe(changedAvatar)
+    await setContactPortrait()
+    await expect.poll(() => recentPeer.count()).toBe(0)
+    expect(await replyPeer.count()).toBe(0)
     await page.keyboard.press('Escape')
     await page.evaluate(() => (window as any).previewLegacyOrganizationDirectory())
     await page.getByRole('tab', { name: '联系人', exact: true }).click()

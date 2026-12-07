@@ -103,26 +103,59 @@ const canAddRoomMember = (actor, member) =>
 
 const roomRows = `
   SELECT r.id, r.name, u.id AS memberId, owner.user_id AS ownerId,
-    CASE WHEN NOT ${sharesOrganization('actor', 'm')} THEN ${displayNameColumn('u')} END AS externalMemberName
+    CASE WHEN NOT ${sharesOrganization('actor', 'm')} THEN ${displayNameColumn('u')} END AS externalMemberName,
+    avatar.revision AS avatarRevision
   FROM (${memberScope}) actor
   JOIN yigoutong_room_members own ON own.membership_id = actor.membership_id
   JOIN yigoutong_rooms r ON r.id = own.room_id
   JOIN yigoutong_room_members room_member ON room_member.room_id = r.id
   JOIN yigoutong_organization_members m ON m.membership_id = room_member.membership_id
   JOIN users u ON u.id = m.user_id AND u.disabled = 0
+  LEFT JOIN yigoutong_account_avatars avatar ON avatar.user_id = u.id
   LEFT JOIN yigoutong_room_owners owners ON owners.room_id = r.id
   LEFT JOIN yigoutong_organization_members owner ON owner.membership_id = owners.membership_id
 `
 
 function collectRooms(rows) {
   const roomById = new Map()
-  for (const { id, name, memberId, ownerId, externalMemberName } of rows) {
+  for (const { id, name, memberId, ownerId, externalMemberName, avatarRevision } of rows) {
     if (!roomById.has(id)) roomById.set(id, { id, name, memberIds: [], ...(ownerId ? { ownerId } : {}) })
     const room = roomById.get(id)
     room.memberIds.push(memberId)
-    if (externalMemberName) (room.externalMembers ??= []).push({ id: memberId, name: externalMemberName })
+    if (externalMemberName) (room.externalMembers ??= []).push({ id: memberId, name: externalMemberName, ...withAvatar(avatarRevision) })
   }
   return Array.from(roomById.values())
+}
+
+const withAvatar = revision => revision ? { avatarRevision: revision } : {}
+
+export function readAccountAvatar(db, viewer, owner) {
+  return db.prepare(`
+    SELECT profile.revision, profile.png
+    FROM users u JOIN yigoutong_account_avatars profile ON profile.user_id = u.id
+    LEFT JOIN yigoutong_organization_members target_member ON target_member.user_id = u.id
+    LEFT JOIN yigoutong_organization_members actor ON actor.user_id = ?1
+    WHERE u.id = ?2 AND u.disabled = 0 AND (
+      u.id = ?1 OR ${sharesOrganization('actor', 'target_member')} OR
+      ${addedExternalContact('actor', 'target_member')} OR ${addedExternalContact('target_member', 'actor')} OR
+      EXISTS (
+        SELECT 1 FROM yigoutong_room_members mine
+        JOIN yigoutong_room_members theirs ON theirs.room_id = mine.room_id
+        WHERE mine.membership_id = actor.membership_id AND theirs.membership_id = target_member.membership_id
+      ) OR EXISTS (
+        SELECT 1 FROM yigoutong_personal_contacts WHERE owner_user_id = ?1 AND contact_user_id = ?2
+      )
+    )
+  `).bind(viewer, owner).first()
+}
+
+export async function writeAccountAvatar(db, owner, revision, png, ifMissing = false) {
+  const bytes = png ? png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) : null
+  const result = await db.prepare(`
+    INSERT INTO yigoutong_account_avatars(user_id, revision, png) VALUES (?1, ?2, ?3)
+    ON CONFLICT(user_id) DO UPDATE SET revision = excluded.revision, png = excluded.png WHERE NOT ?4
+  `).bind(owner, revision, bytes, Number(ifMissing)).run()
+  return result.meta.changes > 0
 }
 
 export async function readDirectory(db, user) {
@@ -134,11 +167,13 @@ export async function readDirectory(db, user) {
       ORDER BY (o.id = actor.organization_id) DESC, o.name COLLATE NOCASE, o.id
     `).bind(user.id),
     db.prepare(`
-      SELECT u.id, ${displayNameColumn('u')} AS name, JSON_GROUP_ARRAY(peer.organization_id) AS organizationIds
+      SELECT u.id, ${displayNameColumn('u')} AS name, JSON_GROUP_ARRAY(peer.organization_id) AS organizationIds,
+        avatar.revision AS avatarRevision
       FROM (${memberScope}) actor
       JOIN yigoutong_org_assignments own ON own.user_id = actor.user_id
       JOIN yigoutong_org_assignments peer ON peer.organization_id = own.organization_id
       JOIN users u ON u.id = peer.user_id
+      LEFT JOIN yigoutong_account_avatars avatar ON avatar.user_id = u.id
       WHERE u.disabled = 0 AND u.id <> actor.user_id
       GROUP BY u.id ORDER BY name COLLATE NOCASE, u.id
     `).bind(user.id),
@@ -150,18 +185,20 @@ export async function readDirectory(db, user) {
         SELECT contact.owner_membership_id, 0 AS added
         FROM actor JOIN yigoutong_external_contacts contact ON contact.contact_membership_id = actor.membership_id
       )
-      SELECT u.id, ${displayNameColumn('u')} AS name, MAX(neighbors.added) AS added
+      SELECT u.id, ${displayNameColumn('u')} AS name, MAX(neighbors.added) AS added, avatar.revision AS avatarRevision
       FROM actor CROSS JOIN neighbors
       JOIN yigoutong_organization_members m ON m.membership_id = neighbors.membership_id
         AND NOT ${sharesOrganization('actor', 'm')}
       JOIN users u ON u.id = m.user_id AND u.disabled = 0
+      LEFT JOIN yigoutong_account_avatars avatar ON avatar.user_id = u.id
       GROUP BY u.id ORDER BY name COLLATE NOCASE, u.id
     `).bind(user.id),
     db.prepare(`${roomRows} ORDER BY r.created_at, r.id, u.id`).bind(user.id),
     db.prepare(`
-      SELECT target.id, ${displayNameColumn('target')} AS name
+      SELECT target.id, ${displayNameColumn('target')} AS name, avatar.revision AS avatarRevision
       FROM yigoutong_personal_contacts contact
       JOIN users target ON target.id = contact.contact_user_id AND target.disabled = 0
+      LEFT JOIN yigoutong_account_avatars avatar ON avatar.user_id = target.id
       WHERE contact.owner_user_id = ?1 ORDER BY name COLLATE NOCASE, target.id
     `).bind(user.id)
   ])
@@ -170,11 +207,15 @@ export async function readDirectory(db, user) {
     self: { id: user.id, name: messagingDisplayName(user) },
     organization: organizations.results[0] ?? null,
     ...(hasMultipleOrganizations && { organizations: organizations.results }),
-    contacts: contacts.results.map(({ id, name, organizationIds }) => ({
-      id, name, ...(hasMultipleOrganizations && { organizationIds: JSON.parse(organizationIds).sort() })
+    contacts: contacts.results.map(({ id, name, organizationIds, avatarRevision }) => ({
+      id, name, ...withAvatar(avatarRevision), ...(hasMultipleOrganizations && { organizationIds: JSON.parse(organizationIds).sort() })
     })),
-    externalContacts: externalContacts.results.map(contact => ({ ...contact, added: Boolean(contact.added) })),
-    ...(personalContacts.results.length && { personalContacts: personalContacts.results }),
+    externalContacts: externalContacts.results.map(({ avatarRevision, ...contact }) => ({
+      ...contact, added: Boolean(contact.added), ...withAvatar(avatarRevision)
+    })),
+    ...(personalContacts.results.length && { personalContacts: personalContacts.results.map(({ avatarRevision, ...contact }) => ({
+      ...contact, ...withAvatar(avatarRevision)
+    })) }),
     rooms: collectRooms(rooms.results)
   }
 }

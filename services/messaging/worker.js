@@ -3,11 +3,12 @@ import { authenticate, authError, hash } from '../accounts/auth.js'
 import { readForwardedRecord } from '../../src/shared/messaging-forwarded.ts'
 import {
   accessibleAttachment, acknowledge, addContact, addPersonalContact, createRoom, findContact, findPersonalContact, finishAttachment, getMembership,
-  manageRoom, messagingDisplayName, readDirectory, readInbox, readRecalls, recallMessage, removeExpired, reserveAttachment, sendMessage
+  manageRoom, messagingDisplayName, readAccountAvatar, readDirectory, readInbox, readRecalls, recallMessage, removeExpired, reserveAttachment, sendMessage, writeAccountAvatar
 } from './repository.js'
 
 const PREFIX = '/v1/messaging'
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+const MAX_AVATAR_BYTES = 512 * 1024
 const MAX_JSON_BYTES = 64 * 1024
 const MAX_INBOX_BYTES = 6 * 1024 * 1024
 const MAX_TEXT_LENGTH = 8000
@@ -214,18 +215,47 @@ async function download(db, bucket, actor, id) {
   } })
 }
 
+async function accountAvatar(request, db, user, owner, headers, limiter) {
+  if (request.method === 'GET') {
+    const avatar = await readAccountAvatar(db, user.id, owner)
+    if (!avatar || (!avatar.revision && user.id !== owner)) return authError('AVATAR_NOT_FOUND', 404)
+    if (!avatar.revision) return new Response(null, { status: 204, headers })
+    const png = Uint8Array.from(avatar.png)
+    return new Response(png, { headers: { ...headers, 'content-type': 'image/png', 'content-length': String(png.byteLength), etag: '"' + avatar.revision + '"' } })
+  }
+  if (limiter && !(await limiter.limit({ key: 'account-avatar:' + user.id })).success)
+    return authError('MESSAGING_SERVICE_BUSY', 429)
+  if (request.method === 'DELETE') {
+    await writeAccountAvatar(db, user.id, null, null)
+    return new Response(null, { status: 204, headers })
+  }
+  requireRequest(request.headers.get('content-type') === 'image/png', 'INVALID_CONTENT_TYPE', 415)
+  const png = await readBody(request, MAX_AVATAR_BYTES, 5000)
+  requireRequest(png.length >= 45 && png.readBigUInt64BE(0) === 0x89504e470d0a1a0an &&
+    png.readUInt32BE(8) === 13 && png.toString('ascii', 12, 16) === 'IHDR' &&
+    png.readUInt32BE(16) === 256 && png.readUInt32BE(20) === 256 &&
+    png.subarray(-12).toString('hex') === '0000000049454e44ae426082', 'INVALID_AVATAR')
+  const revision = hash(png)
+  const saved = await writeAccountAvatar(db, user.id, revision, png, request.headers.get('if-none-match') === '*')
+  if (!saved) return authError('AVATAR_ALREADY_CONFIGURED', 412)
+  return new Response(null, { status: 204, headers })
+}
+
 export async function handleMessaging(request, env) {
   const url = new URL(request.url)
   const path = url.pathname.startsWith(PREFIX + '/') ? url.pathname.slice(PREFIX.length) : ''
   const attachmentId = path.startsWith('/attachments/') ? path.slice('/attachments/'.length) : null
+  const avatarOwner = path.startsWith('/avatars/') ? path.slice('/avatars/'.length) : null
   const method = request.method
   const expectedMethod = ({
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST',
     '/rooms': 'POST', '/rooms/manage': 'POST', '/inbox': 'GET', '/ack': 'POST',
     '/messages': 'POST', '/messages/merged': 'POST', '/messages/merged/nested': 'POST', '/messages/recall': 'POST'
   })[path]
-  if (!expectedMethod && !isId(attachmentId)) return authError('NOT_FOUND', 404)
-  if (expectedMethod ? expectedMethod !== method : !['GET', 'PUT'].includes(method)) {
+  const avatarRequest = path === '/avatar' || isAccountId(avatarOwner)
+  if (!expectedMethod && !avatarRequest && !isId(attachmentId)) return authError('NOT_FOUND', 404)
+  if (expectedMethod ? expectedMethod !== method : avatarRequest
+    ? method !== 'GET' && (path !== '/avatar' || !['PUT', 'DELETE'].includes(method)) : !['GET', 'PUT'].includes(method)) {
     return authError('METHOD_NOT_ALLOWED', 405)
   }
 
@@ -236,6 +266,7 @@ export async function handleMessaging(request, env) {
     requireRequest(!url.search || (attachmentId && method === 'PUT'))
     const user = await authenticate(request, env, ['/directory', '/messages', '/messages/merged', '/messages/merged/nested'].includes(path))
     if (!user) return authError('LOGIN_REQUIRED')
+    if (avatarRequest) return await accountAvatar(request, db, user, avatarOwner ?? user.id, privateHeaders, env.MESSAGING_WRITE_LIMITER)
     if (path === '/directory') return json(await readDirectory(db, user))
     const actor = await getMembership(db, user.id)
     const contactRequest = path === '/contacts/lookup' || path === '/contacts/add'

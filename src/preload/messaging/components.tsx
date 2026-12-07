@@ -3,6 +3,7 @@ import type { MessagingAttachment, MessagingMessage, MessagingPerson, MessagingP
 import { MESSAGING_ATHENA } from '../../shared/messaging'
 import { ATHENA_CHARACTERS, DEFAULT_ATHENA_PROFILE } from '../../shared/athena-profile'
 import { assistantImages } from './assistant-images'
+import { useContactAvatar } from './contact-avatar'
 import { MessagingIcon, type IconName } from './icons'
 
 export type ReadAttachment = (id: string) => Promise<MessagingPreview>
@@ -50,9 +51,10 @@ export function IconButton({ icon, label, children, className = '', ...props }: 
 
 const assistantMotion = new Map(ATHENA_CHARACTERS.map(({ key }, index) => [key, ['look', 'nod', 'tilt', 'lift'][index % 4]]))
 
-export function Avatar({ name, group = false, self = false, image, athena = false, character = DEFAULT_ATHENA_PROFILE.character }: {
-  name: string; group?: boolean; self?: boolean; image?: string; athena?: boolean; character?: string
+export function Avatar({ name, group = false, self = false, image, athena = false, character = DEFAULT_ATHENA_PROFILE.character, personId }: {
+  name: string; group?: boolean; self?: boolean; image?: string; athena?: boolean; character?: string; personId?: string
 }) {
+  const remote = useContactAvatar(!group && !athena && !self && !image ? personId : undefined)
   if (athena) {
     const artwork = assistantImages[character]
     const original = character === 'athena' || !artwork
@@ -71,10 +73,11 @@ export function Avatar({ name, group = false, self = false, image, athena = fals
   }
   const swatch = ['#5170a9', '#51866e', '#9c5887', '#976e51', '#6e62a0', '#527b97']
   const index = Array.from(name).reduce((value, char) => value + (char.codePointAt(0) ?? 0), 0) % swatch.length
-  return <span className="im-avatar" data-group={group} data-self={self}
+  const artwork = image ?? remote.image
+  return <span ref={remote.target} className="im-avatar" data-group={group} data-self={self}
     style={{ backgroundColor: swatch[index] }} aria-hidden="true">
     {group ? <MessagingIcon name="people" />
-      : image ? <img src={image} alt="" draggable={false} /> : Array.from(name.trim())[0]?.toUpperCase() || '·'}
+      : artwork ? <img src={artwork} alt="" draggable={false} /> : Array.from(name.trim())[0]?.toUpperCase() || '·'}
   </span>
 }
 
@@ -152,7 +155,7 @@ export function PersonRow({ person, detail, selected, disabled, onClick }: {
   person: MessagingPerson; detail?: string; selected?: boolean; disabled?: boolean; onClick: () => void
 }) {
   return <button type="button" className="im-person-row" onClick={onClick} aria-pressed={selected} disabled={disabled}>
-    <Avatar name={person.name} athena={person.id === MESSAGING_ATHENA} /><span>{person.name}</span>
+    <Avatar name={person.name} personId={person.id} athena={person.id === MESSAGING_ATHENA} /><span>{person.name}</span>
     {detail && <small className="im-person-detail">{detail}</small>}
     {selected !== undefined && <span className="im-check">{selected && <MessagingIcon name="check" />}</span>}
   </button>

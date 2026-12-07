@@ -122,7 +122,7 @@ export function GroupDetailsDialog({ room, self, people, contacts, externalIds, 
       <MemberSearch query={query} change={setQuery} label="搜索群成员" />
       <div className="im-dialog-list" aria-label="群成员">
         {members.map(person => <div key={person.id} className="im-member">
-          <Avatar name={person.name} self={person.id === self.id} />
+          <Avatar name={person.name} personId={person.id} self={person.id === self.id} />
           <span className="im-member-name">{person.name}</span>
           {person.id === self.id && <small>我</small>}
           {externalIds.has(person.id) && <small>跨组织</small>}

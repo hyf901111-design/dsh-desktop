@@ -14,7 +14,7 @@ export const MESSAGING_GROUP_MEMBER_LIMIT = 30
 export const MESSAGING_FORWARD_LIMIT = 30
 export const MESSAGING_FORWARD_BYTES = 64 * 1024
 
-export type MessagingPerson = { id: string; name: string }
+export type MessagingPerson = { id: string; name: string; avatarRevision?: string }
 export type MessagingOrganizationContact = MessagingPerson & { organizationIds?: string[] }
 export type MessagingContactMatch = { contact: MessagingPerson; external: boolean; added: boolean }
 export type MessagingExternalContact = MessagingPerson & { added: boolean }
@@ -126,6 +126,7 @@ export type MessagingRequests = {
   'athena-profile': [{ accountId: string }, AthenaProfile]
   'save-athena-profile': [{ accountId: string; profile: AthenaProfile }, AthenaProfile]
   directory: [{ query?: string }, MessagingDirectory | null]
+  'contact-avatar': [{ accountId: string; personId: string; revision: string }, { image?: string }]
   'lookup-contact': [{ publicId: string }, MessagingContactMatch]
   'add-contact': [{ publicId: string; contactId: string }, MessagingContactMatch]
   'create-direct': [{ userId: string }, MessagingConversation]

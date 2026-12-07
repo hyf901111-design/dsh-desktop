@@ -87,6 +87,7 @@ import { AccountService } from './account-service'
 import { AccountAvatars, isAccountAvatarAction } from './account-avatars'
 import { registerMessaging } from './messaging/ipc'
 import { packageAttachment, readAttachment } from './messaging/attachments'
+import { MessagingCloud } from './messaging/cloud'
 import { DesktopNotifications } from './desktop-notifications'
 import { MESSAGING_ATHENA, MESSAGING_OPEN_CONVERSATION, type MessagingNotificationTarget } from '../shared/messaging'
 import { MENU_BAR_OPEN, MENU_BAR_RECENCY, type MenuBarTarget } from '../shared/menu-bar-tasks'
@@ -2132,7 +2133,8 @@ async function bootstrap(): Promise<void> {
   void researchBoardsService.start().catch(error =>
     console.warn('[research-boards] unable to start collaboration', error)
   )
-  const accountAvatars = new AccountAvatars(join(app.getPath('userData'), 'accounts', 'avatars'), accountService)
+  const accountAvatars = new AccountAvatars(join(app.getPath('userData'), 'accounts', 'avatars'), accountService,
+    new MessagingCloud(accountService.messagingRequest.bind(accountService)))
   registerTrustedMainWindowHandler(ipcMain, 'account:invoke', () => mainWindow, async (_event, action: string, input: unknown) => {
     if (isAccountAvatarAction(action)) return accountAvatars.invoke(action, input)
     const account = accountService!

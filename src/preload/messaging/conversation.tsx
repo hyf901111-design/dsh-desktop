@@ -138,8 +138,8 @@ function ForwardedDetails({ bundle, children, attachments, load, preview, dismis
   </>
 }
 
-function MessageProfile({ name, self, image, athena, character, organization, username, anchor, dismiss }: {
-  character?: string
+function MessageProfile({ name, self, image, athena, character, personId, organization, username, anchor, dismiss }: {
+  character?: string; personId: string;
   name: string; self: boolean; image?: string; athena: boolean; organization?: string; username?: string;
   anchor: HTMLButtonElement; dismiss: () => void
 }) {
@@ -193,7 +193,7 @@ function MessageProfile({ name, self, image, athena, character, organization, us
     <button type="button" className="im-profile-close" ref={close} aria-label="关闭用户资料" title="关闭" onClick={closeCard}>
       <MessagingIcon name="close" />
     </button>
-    <Avatar name={name} self={self} image={image} athena={athena} character={character} />
+    <Avatar name={name} self={self} image={image} athena={athena} character={character} personId={personId} />
     <div className="im-profile-person"><strong>{name}</strong>{self && <span>你</span>}</div>
     {athena && <p className="im-athena-description">检索知识库、记忆和聊天记录，生成图片或视频，打开应用或新建文档。</p>}
     {(organization || username) && <dl>
@@ -438,7 +438,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
               aria-expanded={profileMessage?.id === message.id}
               aria-label={mine ? '查看我的资料' : `查看${message.senderName}的资料`}
               onClick={event => setProfile(profileMessage?.id === message.id ? undefined : { messageId: message.id, anchor: event.currentTarget })}>
-              <Avatar name={message.senderName} athena={message.senderId === MESSAGING_ATHENA} character={assistant.character}
+              <Avatar name={message.senderName} athena={message.senderId === MESSAGING_ATHENA} character={assistant.character} personId={message.senderId}
                 self={mine} image={mine ? ownProfile?.image : undefined} />
             </button>}
             <div className="im-message-body">
@@ -507,7 +507,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     </EworkImageLightbox>}
     {!selecting && activeProfile && profilePersonId && <MessageProfile key={profileMessage?.id ?? profilePersonId} anchor={activeProfile.anchor} dismiss={dismissProfile}
       self={profileIsMine} athena={profilePersonId === MESSAGING_ATHENA} name={profileName} image={profileIsMine ? ownProfile?.image : undefined}
-      character={assistant.character}
+      character={assistant.character} personId={profilePersonId}
       organization={profileOrganization} username={username} />}
   </div>
 }

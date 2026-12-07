@@ -4,9 +4,10 @@ import { mkdir, open, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { nativeImage } from 'electron'
 import type { AccountService } from './account-service'
+import { MessagingCloudError, type MessagingCloud } from './messaging/cloud'
 
 export type AccountAvatarAction = 'avatar' | 'avatar-set' | 'avatar-reset'
-type AvatarError = 'SESSION_CHANGED' | 'INVALID_AVATAR' | 'AVATAR_STORAGE_ERROR'
+type AvatarError = 'SESSION_CHANGED' | 'INVALID_AVATAR' | 'AVATAR_STORAGE_ERROR' | 'AVATAR_SYNC_ERROR'
 type AvatarResult = { avatar: string | null } | { error: { code: AvatarError } }
 
 const avatarSize = 256
@@ -67,7 +68,8 @@ export class AccountAvatars {
 
   constructor(
     private readonly directory: string,
-    private readonly account: Pick<AccountService, 'accountId' | 'generation'>
+    private readonly account: Pick<AccountService, 'accountId' | 'generation'>,
+    private readonly cloud?: Pick<MessagingCloud, 'avatar' | 'updateAvatar'>
   ) {}
 
   invoke(action: AccountAvatarAction, input: unknown): Promise<AvatarResult> {
@@ -81,23 +83,61 @@ export class AccountAvatars {
       if (!current()) return error('SESSION_CHANGED')
       const key = createHash('sha256').update(accountId).digest('hex')
       const target = join(this.directory, key + '.png')
+      const signal = AbortSignal.timeout(25_000)
       if (action === 'avatar') {
         const bytes = await readAvatar(target)
-        return current() ? portrait(bytes) : error('SESSION_CHANGED')
+        if (!current()) return error('SESSION_CHANGED')
+        return this.readSyncedAvatar(target, bytes, current, signal)
       }
+      const png = action === 'avatar-reset' ? null
+        : normalAvatar(input && typeof input === 'object' && 'png' in input ? input.png : undefined)
+      if (action === 'avatar-set' && !png) return error('INVALID_AVATAR')
+      if (!current()) return error('SESSION_CHANGED')
+      try { await this.cloud?.updateAvatar(png, signal) }
+      catch { return current() ? error('AVATAR_SYNC_ERROR') : error('SESSION_CHANGED') }
+      if (!current()) return error('SESSION_CHANGED')
       if (action === 'avatar-reset') {
         rmSync(target, { force: true })
         return portrait(null)
       }
-      const png = normalAvatar(input && typeof input === 'object' && 'png' in input ? input.png : undefined)
-      if (!png) return error('INVALID_AVATAR')
-      return this.save(target, png, current)
+      const saved = this.save(target, png!, current)
+      return this.cloud ? saved.catch(() => current() ? portrait(png) : error('SESSION_CHANGED')) : saved
     }).catch(() => current() ? error('AVATAR_STORAGE_ERROR') : error('SESSION_CHANGED'))
     this.pending.set(accountId, operation)
     void operation.finally(() => {
       if (this.pending.get(accountId) === operation) this.pending.delete(accountId)
     })
     return operation
+  }
+
+  private async readSyncedAvatar(target: string, local: Buffer | null, current: () => boolean, signal: AbortSignal) {
+    if (!this.cloud) return portrait(local)
+    try {
+      let remote = await this.cloud.avatar(signal)
+      if (!current()) return error('SESSION_CHANGED')
+      // Import an existing local portrait only if the account has never saved or reset its cloud portrait.
+      if (remote === undefined && local) {
+        try {
+          await this.cloud.updateAvatar(local, signal, true)
+          remote = local
+        } catch (cause) {
+          if (!(cause instanceof MessagingCloudError) || cause.status !== 412) throw cause
+          if (!current()) return error('SESSION_CHANGED')
+          remote = await this.cloud.avatar(signal)
+        }
+      }
+      if (!current()) return error('SESSION_CHANGED')
+      if (remote === undefined) return portrait(local)
+      if (remote === null) {
+        rmSync(target, { force: true })
+        return portrait(null)
+      }
+      if (!avatarHeader(remote)) return portrait(local)
+      if (!local?.equals(remote)) await this.save(target, remote, current).catch(() => {})
+      return current() ? portrait(remote) : error('SESSION_CHANGED')
+    } catch {
+      return current() ? portrait(local) : error('SESSION_CHANGED')
+    }
   }
 
   private async save(target: string, png: Buffer, current: () => boolean) {

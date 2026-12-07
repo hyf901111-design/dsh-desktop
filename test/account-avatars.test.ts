@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
 import { afterEach, expect, it, vi } from 'vitest'
 import { AccountAvatars, isAccountAvatarAction } from '../src/main/account-avatars'
+import { MessagingCloud, MessagingCloudError } from '../src/main/messaging/cloud'
 
 const { decode } = vi.hoisted(() => ({ decode: vi.fn() }))
 vi.mock('electron', () => ({ nativeImage: { createFromBuffer: decode } }))
@@ -105,7 +106,7 @@ it('rejects stale account generations before rename and preserves concurrent act
     return image(bytes)
   }).mockReturnValue(image(bytes))
   expect(await avatars.invoke('avatar-set', { accountId: 'account-a', png: bytes })).toEqual(sessionChanged)
-  expect(readdirSync(directory)).toEqual([])
+  expect(existsSync(directory)).toBe(false)
   expect(await avatars.invoke('avatar', { accountId: 'account-a' })).toEqual({ avatar: null })
   const write = avatars.invoke('avatar-set', { accountId: 'account-a', png: bytes })
   const reset = avatars.invoke('avatar-reset', { accountId: 'account-a' })
@@ -129,4 +130,45 @@ it('returns typed storage failures and limits local dispatch to the avatar actio
   expect(await avatars.invoke('avatar-set', { accountId: 'account-a', png: valid })).toEqual({ error: { code: 'AVATAR_STORAGE_ERROR' } })
   expect(['avatar', 'avatar-set', 'avatar-reset'].every(isAccountAvatarAction)).toBe(true)
   expect(isAccountAvatarAction('login')).toBe(false)
+})
+
+it('imports the local portrait once, publishes replacements through the cloud and respects a reset from another device', async () => {
+  const { directory, identity, avatars } = fixture()
+  const initial = png(80)
+  const replacement = png(160)
+  decode.mockReturnValueOnce(image(initial)).mockReturnValueOnce(image(replacement))
+  const input = { accountId: 'account-a' }
+  await avatars.invoke('avatar-set', { ...input, png: initial })
+  let remote: Buffer | null | undefined
+  const transport = vi.fn(async (_path, init) => {
+    if (init.method === 'PUT') {
+      if (new Headers(init.headers).get('if-none-match') === '*' && remote !== undefined)
+        return Response.json({ error: { code: 'AVATAR_ALREADY_CONFIGURED' } }, { status: 412 })
+      remote = Buffer.from(init.body)
+    } else if (init.method === 'DELETE') remote = null
+    else {
+      if (remote === undefined) return Response.json({ error: { code: 'AVATAR_NOT_FOUND' } }, { status: 404 })
+      if (remote) return new Response(new Uint8Array(remote), { headers: {
+        'content-type': 'image/png', etag: '"' + createHash('sha256').update(remote).digest('hex') + '"'
+      } })
+    }
+    return new Response(null, { status: 204 })
+  })
+  const cloud = new MessagingCloud(transport)
+  const synced = new AccountAvatars(directory, identity, cloud)
+  expect(await synced.invoke('avatar', input)).toEqual({ avatar: dataUrl(initial) })
+  expect(remote).toEqual(initial)
+  expect(transport.mock.calls[1]?.[1].headers['if-none-match']).toBe('*')
+  expect(await synced.invoke('avatar-set', { ...input, png: replacement })).toEqual({ avatar: dataUrl(replacement) })
+  expect(remote).toEqual(replacement)
+  const other = fixture()
+  const secondDevice = new AccountAvatars(other.directory, other.identity, cloud)
+  expect(await secondDevice.invoke('avatar', input)).toEqual({ avatar: dataUrl(replacement) })
+  expect(await secondDevice.invoke('avatar-reset', input)).toEqual({ avatar: null })
+  expect(await synced.invoke('avatar', input)).toEqual({ avatar: null })
+  expect(remote).toBeNull()
+  decode.mockReturnValueOnce(image(initial))
+  transport.mockRejectedValueOnce(new MessagingCloudError(503, 'MESSAGING_SERVICE_UNAVAILABLE'))
+  expect(await synced.invoke('avatar-set', { ...input, png: initial })).toEqual({ error: { code: 'AVATAR_SYNC_ERROR' } })
+  expect(remote).toBeNull()
 })

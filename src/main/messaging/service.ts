@@ -12,7 +12,7 @@ import {
 } from '../../shared/messaging'
 import { attachmentName, canPreview, canOpen, packageAttachment, readAttachment } from './attachments'
 import { AthenaSessionRenewal } from './athena'
-import { MessagingCloud, MessagingCloudError, validIdentifier, validateMergedMessage } from './cloud'
+import { MessagingCloud, MessagingCloudError, validAvatarRevision, validIdentifier, validateMergedMessage } from './cloud'
 import { MessagingStore, type StoredAttachment } from './store'
 import type { MessagingCapabilityScope } from './capabilities'
 
@@ -886,6 +886,21 @@ export class MessagingService {
       request.action === 'send-sticker') && request.accountId !== session.accountId) throw Error('登录账号已切换，请重新打开表情面板。')
 
     switch (request.action) {
+      case 'contact-avatar': {
+        if (request.accountId !== session.accountId) throw Error('登录账号已切换。')
+        const { personId, revision } = request
+        if (!validIdentifier(personId) || !validAvatarRevision(revision)) throw Error('联系人头像请求无效。')
+        const visible = () => {
+          const directory = store.directory()
+          return directory && [...messagingDirectContacts(directory), ...(directory.personalContacts ?? []),
+            ...directory.rooms.flatMap(room => room.externalMembers ?? [])].some(person =>
+            person.id === personId && person.avatarRevision === revision)
+        }
+        if (!visible()) return {}
+        const bytes = await this.options.cloud.avatar(session.abort.signal, personId, revision)
+        this.current(session)
+        return bytes && visible() ? { image: 'data:image/png;base64,' + bytes.toString('base64') } : {}
+      }
       case 'athena-profile':
       case 'save-athena-profile': {
         if (!this.options.athena) throw Error('个人助手当前不可用。')

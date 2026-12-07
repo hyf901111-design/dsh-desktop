@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { createHash } from 'node:crypto'
 import {
   MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_FORWARD_BYTES,
   MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_TEXT_LIMIT,
@@ -10,7 +11,7 @@ import { readForwardedRecord } from '../../shared/messaging-forwarded'
 import { limitedResponse } from './attachments'
 import type { StoredAttachment } from './store'
 
-export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/manage' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | `/attachments/${string}`
+export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/manage' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/avatar' | `/avatars/${string}` | `/attachments/${string}`
 export type MessagingTransport = (route: MessagingCloudRoute, init: RequestInit, signal: AbortSignal) => Promise<Response>
 
 export class MessagingCloudError extends Error {
@@ -43,6 +44,7 @@ export class MessagingCloudError extends Error {
 
 export const validIdentifier = (id: unknown): id is string =>
   typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)
+export const validAvatarRevision = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/u.test(value)
 const bounded = (value: unknown, max: number): value is string =>
   typeof value === 'string' && value.length <= max
 const validTime = (value: unknown): value is number =>
@@ -50,7 +52,8 @@ const validTime = (value: unknown): value is number =>
 
 const person = (value: unknown): value is MessagingPerson => {
   const item = value as Partial<MessagingPerson> | null
-  return validIdentifier(item?.id) && bounded(item?.name, 160) && !!item.name
+  return validIdentifier(item?.id) && bounded(item?.name, 160) && !!item.name &&
+    (item.avatarRevision === undefined || validAvatarRevision(item.avatarRevision))
 }
 const organizationContact = (value: unknown): value is MessagingOrganizationContact => {
   if (!person(value)) return false
@@ -122,6 +125,30 @@ export class MessagingCloud {
       method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' }
     }, signal)
     return JSON.parse((await limitedResponse(response, 6 * 1024 * 1024)).toString('utf8')) as T
+  }
+
+  async avatar(signal: AbortSignal, personId?: string, revision?: string) {
+    const response = await this.request(personId ? `/avatars/${personId}` : '/avatar', { cache: 'no-store' }, signal).catch(error => {
+      if (error instanceof MessagingCloudError && error.status === 404) return undefined
+      throw error
+    })
+    if (!response) return undefined
+    if (response.status === 204) return null
+    const tag = response.headers.get('etag')?.match(/^"([a-f0-9]{64})"$/u)?.[1]
+    if (!tag || (revision && revision !== tag) || response.headers.get('content-type') !== 'image/png') {
+      await response.body?.cancel()
+      return undefined
+    }
+    const bytes = await limitedResponse(response, 512 * 1024)
+    if (createHash('sha256').update(bytes).digest('hex') !== tag) throw Error('头像校验失败。')
+    return bytes
+  }
+
+  async updateAvatar(bytes: Buffer | null, signal: AbortSignal, ifMissing = false) {
+    const response = await this.request('/avatar', bytes ? {
+      method: 'PUT', body: new Uint8Array(bytes), headers: { 'content-type': 'image/png', ...(ifMissing ? { 'if-none-match': '*' } : {}) }
+    } : { method: 'DELETE' }, signal)
+    await response.body?.cancel()
   }
 
   async directory(signal: AbortSignal) {

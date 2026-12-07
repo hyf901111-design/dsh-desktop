@@ -6,6 +6,7 @@
 - **个人联系人。** 已登录但未加入组织的账号可通过公开用户 ID 查找并保存联系人。保存关系属于账号，私聊和群聊仍校验组织成员身份和原有权限。
 - **群组管理。** 创建者和群主可以选择同组织有效成员，以及自己已通过用户 ID 添加的跨组织联系人。群主可以改名、邀请和移除成员，群组最多 30 人。群消息与群附件只发给该群成员。任何成员都可以退群。群主退出后，群主身份交给群内加入组织最早的有效成员。被移除或退群时，该成员尚未确认的群消息和附件会从待投递队列中清除。
 - **本机历史。** 每个 EWork 账号使用独立 SQLite，保存消息、附件、未读、草稿和待发队列。收件端写入本机后才确认。确认绑定到账号，另一台设备登录同一账号不会同步已确认的历史。
+- **账号头像。** 客户端通过易沟通服务同步头像。本人、同组织联系人、已建立联系的跨组织联系人、共同群成员及已保存该用户的个人联系人可读取图片。通讯录返回图片版本，客户端在刷新后加载新图。恢复默认时清除云端图片，并记录重置状态，避免旧设备上的头像被重新导入。
 - **云端投递。** D1 暂存未确认的消息，私有 R2 暂存附件。离线投递最长 7 天，未发送附件暂存 24 小时。最后一个收件人确认后即清除正文，定时任务回收过期记录和无待领用的附件。
 - **消息撤回。** 新消息沿用 7 天的投递凭据有效期。发送者在有效期内可以撤回，原收件人同步撤回提示，未投递的正文和附件从队列移除。升级前发送的消息不会回填撤回权限。用户主动保存到磁盘的附件副本仍归用户管理。
 - **投递状态。** “发送”表示消息已入队或已被服务端接收。客户端重试沿用原消息 ID，不是已读回执。
@@ -21,4 +22,4 @@ node scripts/start-native-acceptance-services.mjs --messaging
 
 ## 上线依赖
 
-部署 Worker 前，先对账号 D1 按编号应用尚未执行的迁移，包括 `0010_yigoutong.sql`、`0012_yigoutong_external_contacts.sql`、`0013_yigoutong_room_management.sql`、`0014_yigoutong_cross_org_rooms.sql` 、`0015_yigoutong_message_recall.sql`、`0016_yigoutong_multiple_organizations.sql` 和 `0017_yigoutong_personal_contacts.sql`。Worker 需绑定私有 `sherlock-messaging-attachments` R2 桶以及 `MESSAGING_WRITE_LIMITER`。R2 保持无公开域名，可设置 9 天生命周期作为回收补充。部署后使用两个组织中的验收账号验证添加、双向投递、撤回、附件、群组隔离及成员关系变更后的权限。
+部署 Worker 前，先对账号 D1 按编号应用尚未执行的迁移，包括 `0010_yigoutong.sql`、`0012_yigoutong_external_contacts.sql`、`0013_yigoutong_room_management.sql`、`0014_yigoutong_cross_org_rooms.sql`、`0015_yigoutong_message_recall.sql`、`0016_yigoutong_multiple_organizations.sql`、`0017_yigoutong_personal_contacts.sql` 和 `0019_yigoutong_account_avatars.sql`。Worker 需绑定私有 `sherlock-messaging-attachments` R2 桶以及 `MESSAGING_WRITE_LIMITER`。R2 保持无公开域名，可设置 9 天生命周期作为回收补充。部署后使用两个组织中的验收账号验证添加、双向投递、撤回、附件、群组隔离及成员关系变更后的权限，并核对头像上传、替换、恢复默认和访问范围。

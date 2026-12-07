@@ -14,6 +14,7 @@ import { reserveWorkspaceRightControl } from '../workspace-topbar'
 import { mountSidebarSessionSwitcher, type SwitcherRowSlot } from '../sidebar-session-switcher'
 import { Avatar, IconButton, Modal, PersonRow, summary, timeLabel, type ThumbnailSizes } from './components'
 import { AssistantSettings } from './assistant-settings'
+import { ContactAvatars } from './contact-avatar'
 import { Composer } from './composer'
 import { AddContactDialog, OrganizationContacts, SidebarAddMenu } from './contacts'
 import { CreateGroupDialog, GroupDetailsDialog } from './groups'
@@ -61,6 +62,7 @@ function SessionRowContent({ conversation, namesById, selfAvatar, assistant }: {
   return <span className="im-session-content">
     <span className="im-session-avatar" aria-hidden="true">
       <Avatar name={title} group={kind === 'group'} athena={conversation.id === MESSAGING_ATHENA}
+        personId={conversation.id.startsWith('direct:') ? conversation.id.slice('direct:'.length) : undefined}
         character={assistant.character} self={self} image={self ? selfAvatar.image : undefined} />
       {unread > 0 && <span className="im-session-unread">{unread > 99 ? '99+' : unread}</span>}
     </span>
@@ -756,6 +758,32 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const searchTerm = contactQuery?.trim().toLowerCase() ?? ''
   const matchesSearch = (person: { name: string }) => person.name.toLowerCase().includes(searchTerm)
   const accountId = snapshot.accountId
+  const contactAvatarRevisions = useMemo(() => {
+    const revisions = new Map<string, string>()
+    for (const person of [...messagingDirectContacts(directory), ...(directory?.personalContacts ?? []),
+      ...(directory?.rooms.flatMap(room => room.externalMembers ?? []) ?? [])]) {
+      if (person.avatarRevision) revisions.set(person.id, person.avatarRevision)
+    }
+    return revisions
+  }, [directory])
+  const loadContactAvatar = useMemo(() => {
+    const requests = new Map<string, Promise<string | undefined>>()
+    return (personId: string, revision: string) => {
+      const key = personId + '/' + revision
+      const started = requests.get(key)
+      if (started) return started
+      const request = accountId ? bridge.request({ action: 'contact-avatar', accountId, personId, revision })
+        .then(({ image }) => image) : Promise.resolve(undefined)
+      requests.set(key, request)
+      if (requests.size > 128) {
+        const oldest = requests.keys().next().value
+        if (oldest) requests.delete(oldest)
+      }
+      void request.then(image => { if (!image && requests.get(key) === request) requests.delete(key) },
+        () => { if (requests.get(key) === request) requests.delete(key) })
+      return request
+    }
+  }, [accountId, bridge])
   const selfId = accountId ? messagingConversationId('direct', accountId) : null
   const selfAvatar = { conversationId: selfId, image: accountProfile?.id === accountId ? accountProfile.image : undefined }
   const self = snapshot.accountId ? { id: snapshot.accountId, name: directory?.self.name ||
@@ -887,7 +915,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       y: Math.max(8, Math.min(point?.y ?? anchor.bottom, win.innerHeight - 56)) })
   }
 
-  return <>
+  return <ContactAvatars.Provider value={accountId ? { accountId, revisions: contactAvatarRevisions, load: loadContactAvatar } : null}>
     {quickRows.map(({ host, key }) => {
       const item = quickConversations?.get(key)
       return item && createPortal(<SessionRowContent conversation={item} namesById={namesById} selfAvatar={selfAvatar} assistant={assistant} />, host, key)
@@ -1152,7 +1180,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     {(dialog?.type === 'remove-conversation' || dialog?.type === 'remove-messages') &&
       <DeleteDialog target={dialog} dismiss={() => setDialog(undefined)} confirm={deleteLocal}
         errorText={error => errorMessage(error, '暂时无法删除，请重试。')} />}
-  </>
+  </ContactAvatars.Provider>
 }
 
 function DeleteDialog({ target, dismiss, confirm, errorText }: {
