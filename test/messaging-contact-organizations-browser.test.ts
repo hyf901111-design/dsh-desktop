@@ -251,11 +251,53 @@ it('groups names by initial, independently collapses organizations and finds con
     const settings = page.getByRole('dialog', { name: '助手设置' })
     const roles = settings.getByRole('group', { name: '角色头像' })
     await expect.poll(() => roles.getByRole('button').count()).toBe(30)
+    const expressionCoverage = await roles.locator('[data-character]').evaluateAll((avatars: HTMLElement[]) =>
+      avatars.map(avatar => ({ role: avatar.dataset.character, eyes: avatar.querySelectorAll('.im-assistant-eye, .im-athena-gaze').length })))
+    expect(expressionCoverage).toHaveLength(30)
+    for (const { role, eyes } of expressionCoverage) expect(eyes).toBe(role === 'polyphemus' || role === 'trojan-horse' ? 1 : 2)
     const achilles = roles.getByRole('button', { name: 'Achilles', exact: true })
     await achilles.click()
     expect(await settings.getByLabel('助手名称').inputValue()).toBe('Achilles')
     await page.emulateMedia({ reducedMotion: 'no-preference' })
-    expect(await achilles.locator('.im-assistant-face').evaluate((node: HTMLElement) => getComputedStyle(node).animationName)).toBe('im-assistant-pose')
+    const animatedFace = achilles.locator('.im-assistant-face')
+    const motion = await animatedFace.evaluate((face: HTMLElement) => {
+      const parts = face.getAnimations({ subtree: true })
+      const reading = (selector: string) => getComputedStyle(face.querySelector<HTMLElement>(selector)!)
+      const first = (name: string) => '[data-eye="first"] ' + name
+      const second = (name: string) => '[data-eye="second"] ' + name
+      const matrix = (style: CSSStyleDeclaration) => new DOMMatrixReadOnly(style.transform)
+      const sample = (progress: number) => {
+        for (const part of parts) {
+          part.pause()
+          part.currentTime = Number(part.effect!.getComputedTiming().duration) * progress
+        }
+        const head = matrix(getComputedStyle(face))
+        const pupil = matrix(reading(first('.im-assistant-pupil')))
+        return {
+          yaw: head.m13, pitch: head.m23, gazeX: pupil.m41, gazeY: pupil.m42,
+          blink: matrix(reading(first('.im-assistant-eye-opening'))).m22,
+          wink: matrix(reading(second('.im-assistant-eye-opening'))).m22,
+          mouth: Number(reading('.im-assistant-mouth').opacity)
+        }
+      }
+      return {
+        left: sample(.22), right: sample(.85), up: sample(.52), blink: sample(.39), smile: sample(.67),
+        loops: parts.length > 5 && parts.every(part => part.effect?.getComputedTiming().iterations === Infinity)
+      }
+    })
+    expect(motion.loops).toBe(true)
+    expect(motion.left.yaw * motion.right.yaw).toBeLessThan(0)
+    expect(motion.left.gazeX).toBeLessThan(0)
+    expect(motion.right.gazeX).toBeGreaterThan(0)
+    expect(motion.up.pitch).toBeGreaterThan(.1)
+    expect(motion.up.gazeY).toBeLessThan(motion.left.gazeY)
+    expect(motion.blink.blink).toBeLessThan(.1)
+    expect(motion.smile.blink).toBeGreaterThan(.8)
+    expect(motion.smile.wink).toBeLessThan(.1)
+    expect(motion.smile.mouth).toBeGreaterThan(.8)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    expect(await animatedFace.evaluate((face: HTMLElement) => face.getAnimations({ subtree: true }).length)).toBe(0)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
     await settings.getByLabel('助手名称').fill('我的研究助理')
     await settings.getByLabel('角色设定').fill('先给结论，再列证据。')
     await settings.getByRole('button', { name: '保存', exact: true }).click()

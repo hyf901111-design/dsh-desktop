@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { MessagingAttachment, MessagingMessage, MessagingPerson, MessagingPreview } from '../../shared/messaging'
 import { MESSAGING_ATHENA } from '../../shared/messaging'
-import { ATHENA_CHARACTERS, DEFAULT_ATHENA_PROFILE } from '../../shared/athena-profile'
+import { DEFAULT_ATHENA_PROFILE } from '../../shared/athena-profile'
+import { AssistantFace } from './assistant-face'
 import { assistantImages } from './assistant-images'
 import { useContactAvatar } from './contact-avatar'
 import { MessagingIcon, type IconName } from './icons'
@@ -49,8 +50,6 @@ export function IconButton({ icon, label, children, className = '', ...props }: 
   </button>
 }
 
-const assistantMotion = new Map(ATHENA_CHARACTERS.map(({ key }, index) => [key, ['look', 'nod', 'tilt', 'lift'][index % 4]]))
-
 export function Avatar({ name, group = false, self = false, image, athena = false, character = DEFAULT_ATHENA_PROFILE.character, personId }: {
   name: string; group?: boolean; self?: boolean; image?: string; athena?: boolean; character?: string; personId?: string
 }) {
@@ -59,16 +58,14 @@ export function Avatar({ name, group = false, self = false, image, athena = fals
     const artwork = assistantImages[character]
     const original = character === 'athena' || !artwork
     return <span className="im-avatar im-athena-avatar" aria-hidden="true" data-character={original ? 'athena' : character}>
-      <span className={original ? 'im-athena-face' : 'im-assistant-face'} data-motion={assistantMotion.get(character)}>
-        <img src={artwork ?? assistantImages.athena} alt="" draggable={false} />
-        {original && <>
-          <span className="im-athena-gaze im-athena-eye-left" />
-          <span className="im-athena-gaze im-athena-eye-right" />
-          <span className="im-athena-lid im-athena-eye-left" />
-          <span className="im-athena-lid im-athena-eye-right" />
-          <span className="im-athena-smile" />
-        </>}
-      </span>
+      {original ? <span className="im-athena-face">
+        <img src={assistantImages.athena} alt="" draggable={false} />
+        <span className="im-athena-gaze im-athena-eye-left" />
+        <span className="im-athena-gaze im-athena-eye-right" />
+        <span className="im-athena-lid im-athena-eye-left" />
+        <span className="im-athena-lid im-athena-eye-right" />
+        <span className="im-athena-smile" />
+      </span> : <AssistantFace character={character} artwork={artwork} />}
     </span>
   }
   const swatch = ['#5170a9', '#51866e', '#9c5887', '#976e51', '#6e62a0', '#527b97']

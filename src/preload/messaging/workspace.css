@@ -677,21 +677,94 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 .im-athena-face > img, .im-assistant-face > img { display: block; width: 100%; height: 100%; }
 .im-assistant-face {
-  --im-look: 14deg;
-  --im-nod: 9deg;
-  --im-tilt: 3deg;
-  --im-lift: -3%;
-  animation: im-assistant-pose 9.2s ease-in-out infinite;
+  --im-face-cycle: 9.2s;
+  --im-look: 23deg;
+  --im-nod: 15deg;
+  --im-tilt: 4deg;
+  --im-lift: -4%;
+  --im-expression-eye: .68;
+  --im-expression-lash: 0;
+  --im-mouth-shape: scale(1);
+  animation: im-assistant-pose var(--im-face-cycle) ease-in-out infinite;
 }
-.im-assistant-face[data-motion=nod] { --im-look: 10deg; --im-nod: 16deg; animation-duration: 10.6s; }
-.im-assistant-face[data-motion=tilt] { --im-tilt: 5deg; --im-nod: 11deg; animation-duration: 8.7s; }
-.im-assistant-face[data-motion=lift] { --im-lift: -5%; --im-look: 11deg; animation-duration: 10s; }
+.im-assistant-face[data-motion=ponder] { --im-look: 17deg; --im-nod: 23deg; --im-face-cycle: 10.8s; }
+.im-assistant-face[data-motion=tilt] { --im-look: 20deg; --im-tilt: 8deg; --im-face-cycle: 8.8s; }
+.im-assistant-face[data-motion=lift] { --im-lift: -6%; --im-look: 19deg; --im-face-cycle: 10s; }
+.im-assistant-face[data-expression=curious] { --im-expression-eye: 1.18; --im-mouth-shape: scaleX(.55); }
+.im-assistant-face[data-expression=grin] { --im-expression-eye: .55; --im-expression-lash: .25; }
+.im-assistant-face[data-expression=wink] { --im-expression-eye: .92; --im-mouth-shape: rotate(-11deg); }
+.im-assistant-face[data-expression=wink] .im-assistant-eye[data-eye=second] {
+  --im-expression-eye: .05;
+  --im-expression-lash: .95;
+}
 @keyframes im-assistant-pose {
-  0%, 14%, 42%, 60%, 95%, 100% { transform: none; }
-  21%, 28% { transform: perspective(130px) translateX(-2%) rotateY(calc(-1 * var(--im-look))) rotateZ(calc(-1 * var(--im-tilt))); }
-  49%, 53% { transform: perspective(130px) translateY(var(--im-lift)) rotateX(var(--im-nod)); }
-  70%, 78% { transform: perspective(130px) translateX(2%) rotateY(var(--im-look)) rotateZ(var(--im-tilt)); }
-  87% { transform: scale(1.025,.97); }
+  0%, 10%, 33%, 45%, 59%, 75%, 96%, 100% { transform: none; }
+  18%, 26% { transform: perspective(105px) translateX(-2%) rotateY(calc(-1 * var(--im-look))) rotateZ(calc(-1 * var(--im-tilt))); }
+  39% { transform: perspective(105px) rotateX(-7deg); }
+  49%, 55% { transform: perspective(105px) translateY(var(--im-lift)) rotateX(var(--im-nod)) rotateZ(-3deg); }
+  64%, 70% { transform: perspective(105px) translateY(-2%) rotateZ(var(--im-tilt)) scale(1.025,.98); }
+  81%, 89% { transform: perspective(105px) translateX(2%) rotateY(var(--im-look)) rotateZ(calc(var(--im-tilt) * .4)); }
+}
+.im-assistant-eye { position: absolute; }
+.im-assistant-eye-layer {
+  position: absolute; inset: -22% -13% -25%; opacity: 0;
+  border-radius: 22% 22% 44% 44%;
+  background: linear-gradient(var(--im-lid-top), var(--im-lid-bottom));
+  animation: im-assistant-eyes var(--im-face-cycle) ease-in-out infinite;
+}
+.im-assistant-eye-opening {
+  position: absolute; inset: 15% 9% 18%; overflow: hidden;
+  border-radius: 20% 20% 52% 52% / 20% 20% 83% 83%;
+  background: linear-gradient(#dcd5ee 2%, #fffefb 65%);
+  animation: im-assistant-opening var(--im-face-cycle) ease-in-out infinite;
+}
+.im-assistant-pupil {
+  position: absolute; top: -9%; left: 30%; width: 40%; height: 108%; border-radius: 50%;
+  background: radial-gradient(circle at 35% 37%, #62586d, #282334 49%);
+  animation: im-assistant-gaze var(--im-face-cycle) ease-in-out infinite;
+}
+.im-assistant-eyelash {
+  position: absolute; inset: 25% 12% 42%; opacity: 0;
+  border-radius: 0 0 55% 55%;
+  background: color-mix(in srgb, var(--im-lid-top) 55%, #1b102b);
+  mask-image: radial-gradient(ellipse 63% 118% at 50% -16%, transparent 69%, #000 75% 95%, transparent 100%);
+  animation: im-assistant-lash var(--im-face-cycle) linear infinite;
+}
+.im-assistant-mouth {
+  position: absolute; opacity: 0; background: var(--im-mouth-ink);
+  mask-image: radial-gradient(ellipse 59% 108% at 50% -10%, transparent 65%, #000 71% 93%, transparent 99%);
+  animation: im-assistant-expression var(--im-face-cycle) ease-in-out infinite;
+}
+.im-assistant-face[data-expression=grin] .im-assistant-mouth {
+  mask-image: none; border-radius: 32% 32% 52% 52% / 15% 15% 87% 87%;
+  background: linear-gradient(#fff4dc 14%, var(--im-mouth-ink) 27% 67%, color-mix(in srgb, var(--im-mouth-ink), #f99aa3 48%) 93%);
+}
+.im-assistant-face[data-expression=curious] .im-assistant-mouth { mask-image: none; border-radius: 50%; }
+@keyframes im-assistant-eyes {
+  0%, 9%, 32%, 35%, 44%, 59%, 75%, 96%, 100% { opacity: 0; }
+  15%, 27%, 37%, 42%, 48%, 55%, 63%, 71%, 80%, 90% { opacity: 1; }
+}
+@keyframes im-assistant-opening {
+  0%, 35%, 37%, 42%, 44%, 59%, 75%, 100% { transform: scaleY(1); }
+  38.5%, 40.5% { transform: scaleY(.025); }
+  49%, 55% { transform: scaleY(1.12); }
+  63%, 71% { transform: scaleY(var(--im-expression-eye)); }
+}
+@keyframes im-assistant-gaze {
+  0%, 9%, 32%, 44%, 60%, 75%, 99%, 100% { transform: translate(17%,-7%); }
+  16%, 26% { transform: translate(-59%, 0); }
+  48%, 55% { transform: translate(2%,-38%); }
+  64%, 70% { transform: translate(0,8%); }
+  81%, 90% { transform: translate(58%, 0); }
+}
+@keyframes im-assistant-lash {
+  0%, 37%, 42%, 60%, 74%, 100% { opacity: 0; }
+  38.5%, 40.5% { opacity: .95; }
+  63%, 71% { opacity: var(--im-expression-lash); }
+}
+@keyframes im-assistant-expression {
+  0%, 59%, 75%, 100% { opacity: 0; transform: scale(.72); }
+  64%, 70% { opacity: .9; transform: var(--im-mouth-shape); }
 }
 .im-athena-gaze,.im-athena-lid {
   position: absolute;
@@ -802,8 +875,9 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-assistant-characters button > span:last-child { max-width: 100%; overflow-wrap: anywhere; text-align: center; line-height: 1.15; }
 .im-workspace .im-assistant-characters button[aria-pressed=true] { border-color: var(--im-muted); background: var(--im-active); }
 .im-assistant-characters button:not(:is(:hover,:focus-visible,[aria-pressed=true])) :is(
-  .im-athena-face, .im-assistant-face, .im-athena-gaze, .im-athena-gaze::after, .im-athena-lid, .im-athena-smile
+  .im-athena-face, .im-assistant-face, .im-assistant-feature, .im-athena-gaze, .im-athena-lid, .im-athena-smile
 ) { animation: none; }
+.im-assistant-characters button:not(:is(:hover,:focus-visible,[aria-pressed=true])) .im-athena-gaze::after { animation: none; }
 .im-assistant-settings label { display: grid; gap: 6px; }
 .im-assistant-settings :is(input,textarea) {
   box-sizing: border-box; width: 100%; padding: 8px 9px; color: inherit; font: inherit;
@@ -833,6 +907,6 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   30% { opacity: 1; transform: translateY(-2px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .im-athena-face, .im-assistant-face, .im-athena-gaze, .im-athena-gaze::after, .im-athena-lid, .im-athena-smile,
+  .im-athena-face, .im-assistant-face, .im-assistant-feature, .im-athena-gaze, .im-athena-gaze::after, .im-athena-lid, .im-athena-smile,
   .im-athena-typing .im-bubble > span { animation: none; }
 }
