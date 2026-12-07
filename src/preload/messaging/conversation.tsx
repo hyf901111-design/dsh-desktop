@@ -170,6 +170,7 @@ function MessageProfile({ name, self, image, athena, organization, username, anc
     </button>
     <Avatar name={name} self={self} image={image} athena={athena} />
     <div className="im-profile-person"><strong>{name}</strong>{self && <span>你</span>}</div>
+    {athena && <p className="im-athena-description">检索知识库、记忆和聊天记录，生成图片或视频，打开应用或新建文档。</p>}
     {(organization || username) && <dl>
       {organization && <div><dt>所属组织</dt><dd>{organization}</dd></div>}
       {username && <div><dt>用户名</dt><dd>{username}</dd></div>}

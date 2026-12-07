@@ -48,7 +48,12 @@ export function IconButton({ icon, label, children, className = '', ...props }: 
 
 export function Avatar({ name, group = false, self = false, image, athena = false }: { name: string; group?: boolean; self?: boolean; image?: string; athena?: boolean }) {
   if (athena) return <span className="im-avatar im-athena-avatar" aria-hidden="true">
-    <img src={athenaAvatar} alt="" draggable={false} />
+    <span className="im-athena-face">
+      <img src={athenaAvatar} alt="" draggable={false} />
+      <span className="im-athena-lid im-athena-lid-left" />
+      <span className="im-athena-lid im-athena-lid-right" />
+      <span className="im-athena-smile" />
+    </span>
   </span>
   const swatch = ['#5170a9', '#51866e', '#9c5887', '#976e51', '#6e62a0', '#527b97']
   const index = Array.from(name).reduce((value, char) => value + (char.codePointAt(0) ?? 0), 0) % swatch.length

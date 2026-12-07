@@ -106,7 +106,7 @@ it('groups names by initial, independently collapses organizations and finds con
       canvas.height = img.naturalHeight
       const ctx = canvas.getContext('2d')!
       ctx.drawImage(img, 0, 0)
-      const style = getComputedStyle(img.parentElement!)
+      const style = getComputedStyle(img.closest('.im-athena-avatar')!)
       return { alpha: ctx.getImageData(0, 0, 1, 1).data[3], background: style.backgroundColor, radius: style.borderRadius }
     })
     expect(transparentAvatar).toEqual({ alpha: 0, background: 'rgba(0, 0, 0, 0)', radius: '0px' })
@@ -114,6 +114,28 @@ it('groups names by initial, independently collapses organizations and finds con
     await messages.getByText('找到了合成资料。', { exact: true }).waitFor()
     expect(await pending.count()).toBe(0)
     expect(await messages.locator('.im-message .im-athena-avatar img').count()).toBe(1)
+    await messages.getByRole('button', { name: '查看Athena的资料', exact: true }).click()
+    const athenaProfile = page.getByRole('dialog', { name: '用户资料' })
+    await expect.poll(() => athenaProfile.getByText('检索知识库、记忆和聊天记录，生成图片或视频，打开应用或新建文档。').count()).toBe(1)
+    const expressions = athenaProfile.locator('.im-athena-face')
+    const frames = await expressions.evaluate((face: HTMLElement) => {
+      const sample = (selector: string, progress: number) => {
+        const part = face.querySelector<HTMLElement>(selector)!
+        const [loop] = part.getAnimations()
+        if (!loop?.effect) throw new Error('Athena expression loop is missing')
+        loop.pause()
+        const timing = loop.effect.getComputedTiming()
+        loop.currentTime = Number(timing.duration) * progress
+        return { opacity: Number(getComputedStyle(part).opacity), loops: timing.iterations }
+      }
+      return { open: sample('.im-athena-lid', 0), blink: sample('.im-athena-lid', .145), smile: sample('.im-athena-smile', .57) }
+    })
+    expect(frames).toEqual({
+      open: { opacity: 0, loops: Infinity }, blink: { opacity: 1, loops: Infinity }, smile: { opacity: 1, loops: Infinity }
+    })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    expect(await expressions.evaluate((face: HTMLElement) => face.getAnimations({ subtree: true }).length)).toBe(0)
+    await page.keyboard.press('Escape')
     const primary = page.getByRole('region', { name: '易方达基金管理有限公司', exact: true })
     const secondary = page.getByRole('region', { name: '炸鸡汉堡研究所', exact: true })
     expect(await primary.getByRole('button', { name: '林知夏', exact: true }).count()).toBe(1)

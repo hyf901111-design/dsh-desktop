@@ -480,6 +480,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-profile > .im-profile-close { position: absolute; inset: 8px 8px auto auto; width: 25px; height: 25px; color: var(--im-muted); }
 .im-profile-close .im-icon { width: 14px; height: 14px; }
 .im-profile-person { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.im-athena-description { margin: 0; color: var(--im-muted); font-size: 12px; line-height: 1.65; }
 .im-profile-person strong { font-size: 15px; font-weight: 600; }
 .im-profile-person > span { color: var(--im-muted); font-size: 12px; flex: none; }
 .im-profile dl { display: grid; gap: 5px; margin: 0; border-top: 1px solid var(--im-line); padding-top: 8px; font-size: 12px; }
@@ -627,14 +628,55 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   position: relative;
   border-radius: 0;
 }
-.im-athena-avatar > img {
+.im-athena-face {
+  --im-athena-cycle: 7.2s;
   position: absolute;
-  width: 160%;
-  height: 160%;
-  max-width: none;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
+  inset: -30%;
+  pointer-events: none;
+  transform-origin: 50% 65%;
+  animation: im-athena-idle var(--im-athena-cycle) ease-in-out infinite;
+}
+.im-athena-face > img { display: block; width: 100%; height: 100%; }
+.im-athena-lid {
+  position: absolute;
+  top: 52%;
+  width: 12.5%;
+  height: 7.5%;
+  opacity: 0;
+  clip-path: polygon(0 0, 100% 0, 100% 66%, 78% 100%, 22% 100%, 0 66%);
+  animation: im-athena-blink var(--im-athena-cycle) ease-in-out infinite;
+}
+.im-athena-lid-left { left: 35.5%; background: linear-gradient(#6c5bf2, #707af8); }
+.im-athena-lid-right { left: 52.5%; background: linear-gradient(#9053f3, #a163f6); }
+.im-athena-lid::after {
+  content: '';
+  position: absolute;
+  inset: 15% 12% 26%;
+  border-bottom: 1px solid #4e36a9;
+  border-radius: 0 0 50% 50%;
+}
+.im-athena-smile {
+  position: absolute;
+  top: 62.5%;
+  left: 44.5%;
+  width: 11%;
+  height: 6%;
+  opacity: 0;
+  background: #5c3aaf;
+  mask-image: radial-gradient(ellipse 58% 110% at 50% -5%, transparent 68%, #000 72% 93%, transparent 98%);
+  animation: im-athena-smile var(--im-athena-cycle) ease-in-out infinite;
+}
+@keyframes im-athena-idle {
+  0%, 44%, 74%, 100% { transform: none; }
+  51%, 65% { transform: translateY(-2%) rotate(-3deg); }
+}
+@keyframes im-athena-blink {
+  0%, 12%, 17%, 46%, 53%, 100% { opacity: 0; }
+  14%, 15%, 48%, 50% { opacity: 1; }
+}
+@keyframes im-athena-smile {
+  0%, 47%, 72%, 100% { opacity: 0; transform: scale(.75); }
+  51%, 65% { opacity: 1; transform: none; }
 }
 .im-workspace .im-message > .im-message-avatar:has(.im-athena-avatar) {
   border-radius: 4px;
@@ -663,5 +705,5 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   30% { opacity: 1; transform: translateY(-2px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .im-athena-typing .im-bubble > span { animation: none; }
+  .im-athena-face, .im-athena-lid, .im-athena-smile, .im-athena-typing .im-bubble > span { animation: none; }
 }
