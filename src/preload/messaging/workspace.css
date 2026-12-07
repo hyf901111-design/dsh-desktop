@@ -349,6 +349,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-more-messages { display: flex !important; margin: 2px auto 12px; padding: 5px 10px !important; font-size: 12px !important; color: var(--im-accent) !important; }
 
 .im-workspace .im-file-card {
+  --im-thumbnail-max-height: 230px;
   display: flex; justify-content: flex-start; gap: 10px; width: min(250px,100%); max-width: 100%; min-height: 56px;
   padding: 7px 9px; border-radius: 8px; background: var(--im-active); text-align: start;
   transition: background-color var(--im-motion), box-shadow var(--im-motion);
@@ -370,13 +371,18 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-workspace .im-file-card[data-image=true] {
   width: fit-content; padding: 0; overflow: hidden; min-height: 0; line-height: 0;
 }
-.im-file-card img { max-width: min(100%,360px); max-height: 230px; height: auto; width: auto; object-fit: contain; border-radius: inherit; }
+.im-file-card img { max-width: min(100%,360px); max-height: var(--im-thumbnail-max-height); height: auto; width: auto; object-fit: contain; border-radius: inherit; }
 .im-workspace .im-message .im-file-card[data-image=true] { background: transparent; box-shadow: none; }
-.im-message .im-file-card[data-image=true] img {
+.im-message .im-file-card[data-image=true] :is(img,.im-thumbnail-placeholder) {
   display: block;
   /* Resolve the cap against the reading column so intrinsic card sizing includes it. */
   max-width: min(360px,80cqi,calc(100cqi - var(--im-avatar-inset)));
 }
+.im-message .im-file-card[data-image=true] .im-thumbnail-placeholder {
+  display: grid; place-items: center; flex: none; border-radius: inherit;
+  background: var(--im-active); color: var(--im-faint);
+}
+.im-thumbnail-placeholder .im-icon { width: 18px; height: 18px; }
 .im-files { padding-block: 22px; }
 .im-files-header,.im-file-row {
   display: grid; grid-template-columns: minmax(0,1fr) minmax(64px,19%) minmax(78px,20%) 28px; align-items: center; gap: 10px;

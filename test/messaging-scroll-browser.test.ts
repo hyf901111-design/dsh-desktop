@@ -14,13 +14,18 @@ it('follows late image layout at the bottom and restores each chat’s manual re
       const message = n => ({ id: 'message-' + n, text: '消息 ' + n, status: 'sent', conversationId: 'direct:test',
         attachments: n === 20 ? [{ id: 'tall', mime: 'image/png', name: '长图.png', size: 1000 }] : [],
         senderName: '测试', senderId: 'test', createdAt: 1765000000000 + n * 67000, mentions: [] })
-      const image = new Promise(resolve => window.finishImage = () => {
-        const canvas = document.createElement('canvas')
-        canvas.width = 300; canvas.height = 430
-        canvas.toBlob(async blob => resolve({bytes: new Uint8Array(await blob.arrayBuffer())}))
-      })
+      let image
+      window.delayImage = () => {
+        image = new Promise(resolve => window.finishImage = () => {
+          const canvas = document.createElement('canvas')
+          canvas.width = 300; canvas.height = 430
+          canvas.toBlob(async blob => resolve({bytes: new Uint8Array(await blob.arrayBuffer())}))
+        })
+      }
+      window.delayImage()
       const load = () => image
       const positions = new Map()
+      const thumbnailSizes = new Map()
       function Fixture() {
         const [messages, setMessages] = useState(Array.from({length:20}, (_, i) => message(i+1)))
         const [active, setActive] = useState(true)
@@ -32,10 +37,11 @@ it('follows late image layout at the bottom and restores each chat’s manual re
         window.pushMessage = () => setMessages(current => [...current, message(21)])
         return <main className="im-workspace" style={{inset:0}}>
           <div className="im-conversation-content" style={{height: '100%', display: active ? 'flex' : 'none'}}>
-            {files ? null : <Messages key={conversation} messages={messages} accountId="self" conversationId={conversation} active={active} group={false}
+            {files ? null : <Messages key={conversation} messages={conversation === 'direct:test' ? messages : messages.map(message => ({ ...message, attachments: [] }))}
+              accountId="self" conversationId={conversation} active={active} group={false}
               people={[]} directory={null} canSend canLoadEarlier loadingEarlier={false} toggleMessage={() => {}} load={load}
               preview={() => {}} menu={() => {}} perform={() => {}} locateReply={async () => false}
-              readingPosition={positions.get(conversation)} onReadingPosition={position => positions.set(conversation, position)}
+              readingPosition={positions.get(conversation)} onReadingPosition={position => positions.set(conversation, position)} thumbnailSizes={thumbnailSizes}
               earlier={() => setMessages(current => [message(-1), message(0), ...current])}/>}
           </div>
         </main>
@@ -83,9 +89,17 @@ it('follows late image layout at the bottom and restores each chat’s manual re
     await pane.hover()
     await page.mouse.wheel(0, 1400)
     await expect.poll(gap).toBeLessThan(2)
-    await page.evaluate(() => { (window as any).switchChat() })
+    const latestPosition = await top()
+    await page.evaluate(() => { (window as any).delayImage(); (window as any).switchChat() })
+    const imageCard = pane.getByRole('button', { name: '预览 长图.png' })
+    await imageCard.waitFor({ state: 'detached', timeout: 3000 })
     await expect.poll(gap).toBeLessThan(2)
-    await page.evaluate(() => { (window as any).switchChat() })
+    await page.evaluate(() => (window as any).switchChat())
+    await imageCard.waitFor({ timeout: 3000 })
+    await expect.poll(top).toBe(latestPosition)
+    await page.evaluate(() => (window as any).finishImage())
+    await pane.getByRole('img', { name: '长图.png' }).evaluate((image: HTMLImageElement) => image.decode())
+    expect(await top()).toBe(latestPosition)
     await expect.poll(gap).toBeLessThan(2)
   } finally { await browser.close() }
 }, 15000)

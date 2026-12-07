@@ -10,7 +10,7 @@ import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import { handleSegmentedTabKey, mountSegmentedTabStyles } from '../segmented-tabs'
 import { reserveWorkspaceRightControl } from '../workspace-topbar'
 import { mountSidebarSessionSwitcher, type SwitcherRowSlot } from '../sidebar-session-switcher'
-import { Avatar, IconButton, Modal, PersonRow, summary, timeLabel } from './components'
+import { Avatar, IconButton, Modal, PersonRow, summary, timeLabel, type ThumbnailSizes } from './components'
 import { Composer } from './composer'
 import { AddContactDialog, OrganizationContacts, SidebarAddMenu } from './contacts'
 import { CreateGroupDialog, GroupDetailsDialog } from './groups'
@@ -169,6 +169,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const contactInput = useRef<HTMLInputElement>(null)
   const [selection, setSelection] = useState<string | null>(null)
   const [thread, setThread] = useState(emptyThread(null))
+  const [loadingThread, setLoadingThread] = useState(false)
   const [selectedMessages, setSelectedMessages] = useState<Set<string>>()
   const [menu, setMenu] = useState<MenuLocation>()
   const [dialog, setDialog] = useState<Dialog>()
@@ -186,6 +187,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const selected = useRef(selection)
   const rendered = useRef(thread)
   const readingPositions = useRef(new Map<string, { position: MessageReadingPosition; messages: MessagingMessage[] }>())
+  const thumbnailSizes = useRef<ThumbnailSizes>(new Map())
   const edits = useRef(new Map<string, MessagingDraft>())
   const timers = useRef(new Map<string, number>())
   const saves = useRef(new Map<string, Promise<unknown>>())
@@ -267,7 +269,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     historyRevision.current++
     publishThread(null)
     setSelection(null); setMenu(undefined); setSelectedMessages(undefined)
-    setLoadingEarlier(false); setExhausted(false)
+    setLoadingThread(false); setLoadingEarlier(false); setExhausted(false)
     applyThread(emptyThread(null))
   }
 
@@ -332,6 +334,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       if (pending) edits.current.set(id, draft)
     }
     applyThread({ ...result, messages: [...merged.values()], draft })
+    setLoadingThread(false)
     if (removed.size) setSelectedMessages(previous => previous && new Set([...previous].filter(message => !removed.has(message))))
   }
 
@@ -408,11 +411,12 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       accountEpoch.current++
       selected.current = null
       readingPositions.current.clear()
+      thumbnailSizes.current = new Map()
       publishThread(null)
       operation.current = false
       timers.current.forEach(timer => win.clearTimeout(timer))
       timers.current.clear(); edits.current.clear(); saves.current.clear()
-      setBusy(false); setLoadingEarlier(false); setExhausted(false); setStatus('')
+      setBusy(false); setLoadingThread(false); setLoadingEarlier(false); setExhausted(false); setStatus('')
       setSelection(null); applyThread(emptyThread(null)); setSnapshot(initialSnapshot)
       setDialog(undefined); setMenu(undefined); setSelectedMessages(undefined); selectView('recent'); setMode('dialogue')
       setCollapsedOrganizations(new Set())
@@ -467,7 +471,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       selected.current = id
       publishThread(activeRef.current ? id : null)
       setSelection(id); setMenu(undefined); setSelectedMessages(undefined)
-      setExhausted(false); setLoadingEarlier(false)
+      setLoadingThread(!reading); setExhausted(false); setLoadingEarlier(false)
       const local = edits.current.get(id)
       applyThread({ ...emptyThread(id), ...(local ? { draft: local } : {}), ...(reading ? { messages: reading.messages } : {}) })
     }
@@ -482,7 +486,10 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
         }
       }
     } catch (error) {
-      if (selected.current === id) tell(errorMessage(error, '暂时无法打开此会话'))
+      if (epoch === accountEpoch.current && selected.current === id) {
+        setLoadingThread(false)
+        tell(errorMessage(error, '暂时无法打开此会话'))
+      }
     }
   }
 
@@ -994,9 +1001,9 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
             <Messages key={current.id} messages={displayedMessages} accountId={snapshot.accountId ?? directory?.self.id}
               conversationId={current.id} group={current.kind === 'group'} people={allPeople} directory={directory}
               accountProfile={accountProfile} active={active} canSend={canCompose} athenaPending={thread.athenaPending}
-              canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} selectedMenu={chosenMessage?.id} load={load}
+              canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} loading={loadingThread} selectedMenu={chosenMessage?.id} load={load}
               selectedMessages={selectedMessages} toggleMessage={toggleMessage}
-              readingPosition={readingPositions.current.get(current.id)?.position} onReadingPosition={rememberReadingPosition}
+              readingPosition={readingPositions.current.get(current.id)?.position} onReadingPosition={rememberReadingPosition} thumbnailSizes={thumbnailSizes.current}
               preview={preview} menu={showMenu} perform={perform} earlier={() => void earlier()} locateReply={earlier} />
             {selectedMessages ? <div className="im-selection-bar im-reading" role="group" aria-label="批量消息操作">
               <span role="status">已选 {selectedMessages.size} 条消息</span>

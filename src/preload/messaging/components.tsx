@@ -5,6 +5,7 @@ import athenaAvatar from '../../../build/brand/subagent-avatars/athena.png?inlin
 import { MessagingIcon, type IconName } from './icons'
 
 export type ReadAttachment = (id: string) => Promise<MessagingPreview>
+export type ThumbnailSizes = Map<string, { width: number; height: number }>
 
 export function timeLabel(value: number, date = false) {
   if (!value) return ''
@@ -92,8 +93,8 @@ function FileArtwork({ attachment }: { attachment: MessagingAttachment }) {
   </span>
 }
 
-export function AttachmentCard({ attachment, load, open, thumbnail = true, compact = false }: {
-  attachment: MessagingAttachment; load: ReadAttachment; open: () => void; thumbnail?: boolean; compact?: boolean
+export function AttachmentCard({ attachment, load, open, thumbnail = true, compact = false, thumbnailSizes }: {
+  attachment: MessagingAttachment; load: ReadAttachment; open: () => void; thumbnail?: boolean; compact?: boolean; thumbnailSizes?: ThumbnailSizes
 }) {
   const target = useRef<HTMLButtonElement>(null)
   const [seen, setSeen] = useState(false)
@@ -108,10 +109,25 @@ export function AttachmentCard({ attachment, load, open, thumbnail = true, compa
     return () => observer.disconnect()
   }, [seen, wantsImage])
   const media = useMediaUrl(attachment, load, attachment.mime, wantsImage && seen)
+  const size = wantsImage ? thumbnailSizes?.get(attachment.id) : undefined
+  const imageStyle = size && {
+    width: `min(${size.width}px, calc(var(--im-thumbnail-max-height) * ${size.width / size.height}))`,
+    aspectRatio: `${size.width} / ${size.height}`
+  }
+  const showsThumbnail = wantsImage && (!!media?.url || !!size)
   return <button type="button" ref={target} className="im-file-card" title={attachment.name}
-    aria-label={`预览 ${attachment.name}`} data-image={wantsImage && !!media?.url} data-compact={compact} onClick={open}>
-    {wantsImage && media?.url
-      ? <img src={media.url} alt={attachment.name} draggable={false} />
+    aria-label={`预览 ${attachment.name}`} data-image={showsThumbnail} data-compact={compact} onClick={open}>
+    {showsThumbnail
+      ? media?.url ? <img src={media.url} alt={attachment.name} style={imageStyle} draggable={false} onLoad={event => {
+          const { naturalWidth: width, naturalHeight: height } = event.currentTarget
+          if (!thumbnailSizes || !width || !height || size) return
+          // Keep geometry for recent images without retaining their decoded bytes.
+          const oldest = thumbnailSizes.keys().next().value
+          if (oldest && thumbnailSizes.size >= 1024) thumbnailSizes.delete(oldest)
+          thumbnailSizes.set(attachment.id, { width, height })
+        }} /> : <span className="im-thumbnail-placeholder" style={imageStyle} aria-hidden="true">
+          <MessagingIcon name="image" />
+        </span>
       : <><FileArtwork attachment={attachment} />
         <span className="im-file-label">
           <strong>{attachment.name}</strong>

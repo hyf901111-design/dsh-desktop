@@ -65,6 +65,9 @@ it('jumps to a quoted message, loads earlier pages when needed and handles a mis
     window.checkedTargets = []
     window.earlierPages = []
     const otherId = 'direct:zhou'
+    const otherThread = new Promise(resolve => window.finishOtherThread = () => resolve({
+      conversationId:otherId, messages:[], draft:{conversationId:otherId,text:'',mentions:[],attachments:[]}
+    }))
     const snapshot = {accountId:'self', status:'online', addedContactIds:[], unread:0, refreshedAt:now,
       conversations:[{id, title:'林知夏', kind:'direct', memberIds:['self','lin'], lastMessage:messages.at(-1), updatedAt:now, unread:0},
         {id:otherId, title:'周宁', kind:'direct', memberIds:['self','zhou'], updatedAt:now, unread:0}],
@@ -78,7 +81,7 @@ it('jumps to a quoted message, loads earlier pages when needed and handles a mis
           return {exists:command.messageId==='message-0'}
         }
         if (command.action==='thread') {
-          if (command.conversationId===otherId) return {conversationId:otherId, messages:[], draft:{conversationId:otherId,text:'',mentions:[],attachments:[]}}
+          if (command.conversationId===otherId) return otherThread
           if (command.before) window.earlierPages.push(command.before.id)
           const end = command.before ? messages.findIndex(message=>message.id===command.before.id) : messages.length
           return {conversationId:id, messages:messages.slice(Math.max(0,end-100),end), draft:{conversationId:id,text:'',mentions:[],attachments:[]}}
@@ -120,12 +123,16 @@ it('jumps to a quoted message, loads earlier pages when needed and handles a mis
     const scroller = page.getByRole('region', { name:'消息记录' })
     await scroller.hover()
     await page.mouse.wheel(0, 150)
-    await expect.poll(() => scroller.evaluate(node => node.scrollTop)).toBeGreaterThan(100)
-    const offsetOf = (index: number) => row(index).evaluate(node =>
+    await expect.poll(() => scroller.evaluate((node: HTMLElement) => node.scrollTop)).toBeGreaterThan(100)
+    const offsetOf = (index: number) => row(index).evaluate((node: HTMLElement) =>
       node.getBoundingClientRect().top - node.closest('.im-messages-scroller')!.getBoundingClientRect().top)
     const offset = await offsetOf(8)
     await page.getByRole('button',{name:'周宁',exact:true}).click()
     await row(8).waitFor({ state:'detached' })
+    await expect.poll(() => scroller.getAttribute('aria-busy')).toBe('true')
+    expect(await scroller.getByText('发一条消息，开始沟通').count()).toBe(0)
+    await page.evaluate(() => (window as any).finishOtherThread())
+    await scroller.getByText('发一条消息，开始沟通').waitFor()
     await page.getByRole('button',{name:'林知夏',exact:true}).click()
     await expect.poll(() => offsetOf(8)).toBeCloseTo(offset, 0)
     expect(await page.evaluate(() => Reflect.get(window,'earlierPages'))).toEqual(['message-102','message-2'])

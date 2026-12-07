@@ -5,7 +5,7 @@ import { EworkGalleryImage, EworkImageLightbox, IMAGE_PREVIEW_CSS } from '../../
 import { canRecallMessagingMessage, messagingContactOrganizations, messagingOrganizations,
   type MessagingAttachment, type MessagingDirectory, type MessagingForwardedBundle, type MessagingForwardedChild,
   type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
-import { AttachmentCard, Avatar, IconButton, imageMime, Modal, summary, timeLabel, type ReadAttachment } from './components'
+import { AttachmentCard, Avatar, IconButton, imageMime, Modal, summary, timeLabel, type ReadAttachment, type ThumbnailSizes } from './components'
 import { MessagingIcon, type IconName } from './icons'
 
 export type MessageAction = 'reply' | 'copy' | 'forward' | 'retry' | 'recall' | 'remove' | 'reveal' | 'select'
@@ -55,7 +55,8 @@ function readingPositionAt(port: HTMLElement): MessageReadingPosition {
 
 function restoreReadingPosition(port: HTMLElement, position: MessageReadingPosition) {
   const row = position.messageId && port.querySelector(`[data-message-id="${CSS.escape(position.messageId)}"]`)
-  port.scrollTop = row ? port.scrollTop + row.getBoundingClientRect().top - port.getBoundingClientRect().top - position.offset : position.top
+  const top = row ? port.scrollTop + row.getBoundingClientRect().top - port.getBoundingClientRect().top - position.offset : position.top
+  port.scrollTo({ top, behavior: 'instant' })
 }
 
 function RenderText({ message, people }: { message: MessagingMessage; people: MessagingPerson[] }) {
@@ -202,7 +203,7 @@ function MessageProfile({ name, self, image, athena, organization, username, anc
 
 export function Messages({ messages, accountId, conversationId, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
   athenaPending = false, selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier, locateReply,
-  readingPosition, onReadingPosition }: {
+  loading = false, readingPosition, onReadingPosition, thumbnailSizes }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
   directory: MessagingDirectory | null; accountProfile?: MessageAccountProfile; active: boolean;
   athenaPending?: boolean; canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
@@ -210,7 +211,8 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   preview: (file: MessagingAttachment) => void; menu: (message: MessagingMessage, event: MouseEvent<HTMLElement>) => void;
   perform: (message: MessagingMessage, action: MessageAction) => void; earlier: () => void
   locateReply: (id: string) => Promise<boolean>
-  readingPosition?: MessageReadingPosition; onReadingPosition?: (position: MessageReadingPosition | undefined) => void
+  loading?: boolean; readingPosition?: MessageReadingPosition; onReadingPosition?: (position: MessageReadingPosition | undefined) => void;
+  thumbnailSizes?: ThumbnailSizes
 }) {
   const view = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
@@ -316,17 +318,17 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     if (reopening || (saved && !old.first && first)) {
       followLatest.current = !saved
       if (saved) restoreReadingPosition(port, saved)
-      else port.scrollTop = port.scrollHeight
+      else port.scrollTo({ top: port.scrollHeight, behavior: 'instant' })
     } else if (newMessage && lastMessage?.senderId === accountId) {
       followLatest.current = true
       preservedReading.current = undefined
       if (saved) onReadingPosition?.(undefined)
-      port.scrollTop = port.scrollHeight
+      port.scrollTo({ top: port.scrollHeight, behavior: 'instant' })
     } else if (followLatest.current && (newMessage || old.athenaPending !== athenaPending)) {
-      port.scrollTop = port.scrollHeight
+      port.scrollTo({ top: port.scrollHeight, behavior: 'instant' })
     } else if (old.first && old.first !== first && old.last === last && messages.some(message => message.id === old.first)) {
       if (saved) restoreReadingPosition(port, saved)
-      else port.scrollTop = old.top + port.scrollHeight - old.height
+      else port.scrollTo({ top: old.top + port.scrollHeight - old.height, behavior: 'instant' })
     }
     previous.current = { conversationId, first, last, height: port.scrollHeight, viewport: port.clientHeight,
       top: port.scrollTop, athenaPending, active }
@@ -338,7 +340,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     if (!active || !port || !inner || !Observer) return
     const observer = new Observer(() => {
       // Thumbnails and the surrounding panes can lay out after the message list commits.
-      if (followLatest.current) port.scrollTop = port.scrollHeight
+      if (followLatest.current) port.scrollTo({ top: port.scrollHeight, behavior: 'instant' })
       else if (preservedReading.current) restoreReadingPosition(port, preservedReading.current)
       previous.current.height = port.scrollHeight
       previous.current.viewport = port.clientHeight
@@ -389,12 +391,12 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     old.top = port.scrollTop
   }
 
-  return <div className="im-messages-scroller" ref={view} onScroll={onScroll} role="region" aria-label="消息记录" tabIndex={0}>
+  return <div className="im-messages-scroller" ref={view} onScroll={onScroll} role="region" aria-label="消息记录" aria-busy={loading || undefined} tabIndex={0}>
     <div className="im-reading" ref={content}>
       {canLoadEarlier && <button type="button" className="im-more-messages" onClick={earlier} disabled={loadingEarlier}>
         {loadingEarlier ? '正在加载…' : '查看更早的消息'}
       </button>}
-      {!messages.length && !athenaPending && <p className="im-message-empty">
+      {!loading && !messages.length && !athenaPending && <p className="im-message-empty">
         {joinedPeople.length > 0 ? <>
           {joinedPeople.map((person, index) => <Fragment key={person.id}>
             {index > 0 && '、'}
@@ -446,7 +448,8 @@ export function Messages({ messages, accountId, conversationId, group, people, d
                       setForwardedId(message.id)
                     }} />
                   : <>
-                    {message.attachments.map(file => <AttachmentCard key={file.id} attachment={file} load={load} open={() => openAttachment(file, message.attachments, message.id)} />)}
+                    {message.attachments.map(file => <AttachmentCard key={file.id} attachment={file} load={load} thumbnailSizes={thumbnailSizes}
+                      open={() => openAttachment(file, message.attachments, message.id)} />)}
                     {(message.text || message.replyTo) && <div className="im-bubble">
                       {message.replyTo && <button type="button" className="im-quote"
                         aria-label={`定位引用消息：${quoteText}`} title={quoteText}
