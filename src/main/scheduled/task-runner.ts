@@ -48,6 +48,7 @@ export class TaskRunner {
     private componentExecutor?: ComponentExecutor,
     private integrationPreflight?: TaskIntegrationPreflight,
     private watchExecutor?: MarketWatchExecutor,
+    private groupTaskOwner?: () => string | undefined,
   ) {}
   start() {
     this.timer = setInterval(() => void this.tick().catch(console.error), 15000)
@@ -56,11 +57,15 @@ export class TaskRunner {
   stop() {
     clearInterval(this.timer)
   }
+  private canRun(task: ScheduledTask) {
+    return !task.groupOrigin || task.groupOrigin.ownerAccountId === this.groupTaskOwner?.()
+  }
   async tick() {
     if (this.ticking || !this.ready()) return
     this.ticking = true
     try {
       for (const t of this.store.list(true)) {
+        if (!this.canRun(t)) continue
         const running = t.runs.find((r) => r.status === 'running')
         if (running) {
           if (!this.active.has(t.id)) {
@@ -86,6 +91,11 @@ export class TaskRunner {
   }
   async run(id: string, automatic = false): Promise<void> {
     if (!this.ready()) throw new Error('执行服务未就绪')
+    const target = this.store.list().find(task => task.id === id)
+    if (target && !this.canRun(target)) {
+      if (automatic) return
+      throw Error('请切回创建此定时任务的账户。')
+    }
     if (this.active.has(id)) throw new Error('任务正在运行')
     this.active.add(id)
     try {
@@ -127,10 +137,15 @@ export class TaskRunner {
           await this.componentExecutor.start(task, run)
           return
         }
+        const assertOwner = () => {
+          if (!this.canRun(task)) throw Error('账户已切换，定时任务已停止。')
+        }
+        assertOwner()
         const sessionId =
           task.sessionId ||
           (await this.rpc('session.create', { workspaceId: task.workspaceId }))
             .sessionId
+        assertOwner()
         if (typeof sessionId !== 'string') throw new Error('未能创建专属对话')
         const rpcId = scheduledRunId(randomUUID(), task.notification)
         await this.store.updateRun(id, run.id, { sessionId, rpcId }, sessionId)
@@ -152,6 +167,7 @@ export class TaskRunner {
         const models = await this.rpc('session.models', { sessionId })
         if (!models.current)
           throw new Error('专属对话尚未选择模型，请打开对话选择模型后重试')
+        assertOwner()
         dispatching = true
         await this.rpc(
           'session.prompt',
@@ -283,7 +299,7 @@ export class TaskRunner {
       ...(task.watch&&run.watchResult&&this.watchExecutor?.isOwner(task)?{watchResult:run.watchResult}:{}),
     }
     await this.store.updateRun(task.id, run.id, patch)
-    if(run.watchResult?.waitingForQuote)return
+    if (!this.canRun(task) || run.watchResult?.waitingForQuote) return
     if(task.watch&&(!this.watchExecutor?.isOwner(task)||!this.store.list().some(t=>t.id===task.id&&t.state!=='paused')))return
     if (
       !task.deletedAt &&

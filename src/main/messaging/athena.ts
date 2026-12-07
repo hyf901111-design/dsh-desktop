@@ -10,6 +10,8 @@ import { label as workbookName } from '../../shared/spreadsheet/workbook'
 import { allowsAthenaApp } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
 import { packageAttachment } from './attachments'
 import { harnessRpc } from '../scheduled/task-runner'
+import type { Schedule } from '../../shared/scheduled-tasks'
+import type { GroupActionTool } from './group-assistant-turn'
 import type { MessagingStore, StoredAttachment } from './store'
 
 const outputLimit = 64 * 1024 * 1024
@@ -40,7 +42,7 @@ type Turn = {
   isCurrent(): boolean
   isVisible(): boolean
   signal: AbortSignal
-} & ({ group: true; knowledgeQuery?: string; collaborationRequested?: true; roundPhase?: 'working' | 'closing' } | {
+} & ({ group: true; knowledgeQuery?: string; collaborationRequested?: true; roundPhase?: 'working' | 'closing'; groupTools?: GroupActionTool[]; groupRequestId?: string } | {
   group?: undefined
   messages: MessagingStore['searchMessages']
   searchHistory: MessagingStore['athenaHistory']
@@ -48,7 +50,10 @@ type Turn = {
   image(id: string): StoredAttachment | undefined
 })
 type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?: string; inserted: Map<string, unknown>;
-  receipts: Map<string, { fingerprint: string; receipt: unknown }> }
+  receipts: Map<string, { fingerprint: string; receipt: unknown }>
+  groupSchedule?: { taskId: string; nextRun: number; timezone: string }
+  groupDeviceStarted?: boolean
+}
 
 export class AthenaService {
   private readonly active = new Map<string, ActiveTurn>()
@@ -66,6 +71,8 @@ export class AthenaService {
     isWorkspaceCurrent(view: AthenaView, owner: string): boolean
     workspace(view: AthenaView, action: AthenaWorkspaceAction, turn: Turn, signal: AbortSignal): Promise<unknown>
     insertImage(view: AthenaView, file: StoredAttachment, page: number, turn: Turn, signal: AbortSignal): Promise<unknown>
+    groupSchedule?(input: { owner: string; messageId: string; text: string; schedule: Schedule; title: unknown },
+      assertCurrent: () => void, signal: AbortSignal): Promise<NonNullable<ActiveTurn['groupSchedule']>>
     finish?(turn: Turn): void
   }) {}
 
@@ -79,13 +86,66 @@ export class AthenaService {
     return await this.options.knowledgeFolders?.(owner, signal) ?? []
   }
 
+  private groupAction(active: ActiveTurn | undefined, tool: unknown) {
+    if (!active?.turn.group || !active.turn.groupTools?.some(name => name === tool) || !active.turn.isCurrent())
+      throw Error('当前群聊消息未授权此操作，或操作已结束。')
+    active.turn.signal.throwIfAborted()
+    return active
+  }
+
+  groupComputerSignal(input: unknown, signal: AbortSignal) {
+    const request = input as { agentSessionId?: unknown; op?: unknown }
+    if (request?.op === 'release' || typeof request?.agentSessionId !== 'string' || !request.agentSessionId.startsWith('athena-'))
+      return signal
+    const active = this.groupAction([...this.active.values()].find(item => item.turn.sessionId === request.agentSessionId), 'computer_use')
+    if (!active.groupDeviceStarted && !active.turn.isVisible()) throw Error('请在此电脑上保持群聊打开，再发起桌面操作。')
+    active.groupDeviceStarted = true
+    return AbortSignal.any([signal, active.turn.signal])
+  }
+
+  async groupBrowser(input: unknown, signal: AbortSignal, browser: {
+    ownsSession(id: unknown): boolean
+    agent(input: unknown, signal: AbortSignal): Promise<unknown>
+  }) {
+    const payload = input as { sessionId?: unknown }
+    const active = this.groupAction([...this.active.values()].find(item => item.turn.sessionId === payload?.sessionId), 'browser_use')
+    const scope = AbortSignal.any([signal, active.turn.signal])
+    scope.throwIfAborted()
+    if (active.operation) throw Error('请等待当前浏览器操作完成。')
+    active.operation = 'group-browser'
+    try {
+      if (!active.view) {
+        if (!active.turn.isVisible()) throw Error('请在此电脑上保持群聊打开，再发起浏览器操作。')
+        active.view = await this.options.navigate({ operation: 'open', app: 'browser' }, scope)
+      }
+      const { sessionId } = active.view
+      this.groupAction(active, 'browser_use')
+      if (!sessionId || !browser.ownsSession(sessionId) || !this.options.isWorkspaceCurrent(active.view, active.turn.owner))
+        throw Error('当前浏览器已切换，请回到群聊后重试。')
+      return await browser.agent({ ...payload, sessionId }, scope)
+    } finally {
+      active.operation = undefined
+    }
+  }
+
   async action(value: unknown, requestSignal: AbortSignal) {
     const { turnId, operation, source, query, title, offset = 0, app, capability, arguments: args, requestId, assetId, page = 1 } = (value ?? {}) as Record<string, unknown>
     const active = typeof turnId === 'string' && this.active.get(turnId)
-    if (!active || active.turn.group || !active.turn.isCurrent()) throw Error('Athena 会话已结束。')
+    if (!active || !active.turn.isCurrent()) throw Error('Athena 会话已结束。')
     const { turn } = active
     const signal = AbortSignal.any([requestSignal, turn.signal])
     signal.throwIfAborted()
+    if (turn.group) {
+      if (operation !== 'group-schedule' || !turn.groupRequestId || !this.options.groupSchedule)
+        throw Error('群聊的这项能力不可用。')
+      const assertCurrent = () => { signal.throwIfAborted(); this.groupAction(active, 'athena_group_schedule') }
+      assertCurrent()
+      if (active.groupSchedule) return active.groupSchedule
+      const scheduled = (args ?? {}) as Schedule
+      return active.groupSchedule = await this.options.groupSchedule({
+        owner: turn.owner, messageId: turn.groupRequestId, text: turn.text, title, schedule: scheduled
+      }, assertCurrent, signal)
+    }
     if (operation === 'images') return { items: turn.images() }
     if (operation === 'open' || operation === 'create' || operation === 'use' || operation === 'catalog' || operation === 'execute' || operation === 'insert_image') {
       if (active.operation) throw Error('请等待上一项客户端操作完成，再继续下一步。')
@@ -180,7 +240,8 @@ export class AthenaService {
     const sessionId = turn.sessionId
     const cwd = join(this.options.root, sessionId)
     const transfer = await mkdtemp(join(tmpdir(), 'ework-athena-'))
-    this.active.set(turn.id, { turn, transfer, inserted: new Map(), receipts: new Map() })
+    const active: ActiveTurn = { turn, transfer, inserted: new Map(), receipts: new Map() }
+    this.active.set(turn.id, active)
     try {
       const knowledge = turn.group && turn.knowledgeFolderId ? await this.groupKnowledge(turn, turn.knowledgeFolderId) : undefined
       await mkdir(cwd, { recursive: true, mode: 0o700 })
@@ -193,11 +254,19 @@ export class AthenaService {
         method: 'POST', redirect: 'error', signal: turn.signal,
         headers: { authorization: 'Bearer ' + this.options.token, 'content-type': 'application/json' },
         body: JSON.stringify({ sessionId, cwd, transfer, id: turn.id, text: turn.text, profile: turn.profile, model: turn.model,
-          group: turn.group, knowledgeScoped: !!turn.knowledgeFolderId || undefined, knowledge,
+          group: turn.group, groupTools: turn.group ? turn.groupTools : undefined, knowledgeScoped: !!turn.knowledgeFolderId || undefined, knowledge,
           collaborationRequested: turn.group ? turn.collaborationRequested : undefined,
           roundPhase: turn.group ? turn.roundPhase : undefined,
           source: turn.source, history: turn.history, input })
       })
+      if (active.groupSchedule) {
+        await response.body?.cancel()
+        const { nextRun, timezone } = active.groupSchedule
+        const time = new Intl.DateTimeFormat('zh-CN', {
+          dateStyle: 'medium', timeStyle: 'short', timeZone: timezone
+        }).format(nextRun)
+        return { text: `已创建定时任务。下次运行 ${time}（${timezone}），可在本机「定时任务」查看和管理。`, files: [] }
+      }
       if (!response.ok) {
         if (response.status === 409) {
           const detail = await response.json().catch(() => undefined)

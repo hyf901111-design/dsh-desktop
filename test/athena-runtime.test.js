@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { boundedAthenaHistory, registerAthenaRuntime } from '../packages/dsh-research-task-runtime/athena.js'
-import { clientModeTurn, routeModeTools } from '../packages/dsh-research-task-runtime/client-mode-profile.js'
+import { clientModeTurn, disallowedModeTool, routeModeTools } from '../packages/dsh-research-task-runtime/client-mode-profile.js'
 import { readJsonBody, isTrustedRequest } from '../packages/dsh-research-task-runtime/index.js'
 import { AthenaService, AthenaModelUnavailable, AthenaSessionRenewal } from '../src/main/messaging/athena.ts'
 import { defaultAthenaModel } from '../packages/dsh-research-task-runtime/athena-model.js'
@@ -118,13 +118,22 @@ it('keeps one task authorized from a chat image to a saved presentation, then a 
 it.each([
   { title: 'default vision model', selected: undefined, inputModalities: ['text', 'image'] },
   { title: 'configured text-only model', selected: { provider: 'custom/provider', model: 'text/assistant-v2' }, inputModalities: ['text'] },
-  { title: 'group model with the current room context', selected: undefined, inputModalities: ['text'], group: true }
-])('routes Athena through the $title', async ({ selected, inputModalities, group }) => {
+  { title: 'group model with the current room context', selected: undefined, inputModalities: ['text'], group: true },
+  ...['athena_group_schedule', 'browser_use', 'computer_use'].map(groupTool =>
+    ({ title: 'authorized group ' + groupTool, group: true, groupTool, inputModalities: ['text', 'image'] }))
+])('routes Athena through the $title', async ({ selected, inputModalities, group, groupTool }) => {
   const root = await mkdtemp(join(tmpdir(), 'athena-runtime-test-'))
   const hooks = new Map()
   const tools = new Map()
   const token = 's'.repeat(64)
   let handler, agent, captured, guard
+  let current = true
+  const groupSchedule = vi.fn(async (value, assertCurrent) => {
+    assertCurrent()
+    expect(value).toMatchObject({ owner: 'test', text: '每天九点提醒我喝水', schedule: { frequency: 'daily', time: '09:00' } })
+    return { taskId: 'saved-task', nextRun: Date.parse('2029-01-02T09:00:00Z'), timezone: 'UTC' }
+  })
+  const browser = { ownsSession: id => id === 'ppt', agent: vi.fn(async request => ({ observation: { url: request.url } })) }
   const sessionId = 'athena-' + 'a'.repeat(64)
   const image = { attachmentId: 'rendered', mediaType: 'image/png', name: '生成图片.png' }
   const inputImage = { attachmentId: 'from-message', mediaType: 'image/png', name: '对话附件.png' }
@@ -153,7 +162,7 @@ it.each([
         },
         async whenIdle() {
           const turn = clientModeTurn(this.session)
-          const specs = [{ name: 'athena_context' }, { name: 'athena_client' }, { name: 'image_generate' }, { name: 'bash' }]
+          const specs = [{ name: 'athena_context' }, { name: 'athena_client' }, { name: 'image_generate' }, { name: 'bash' }, ...['athena_group_schedule', 'computer_use', 'browser_use'].map(name => ({ name }))]
           const { data: message } = this.session.events.at(-1)
           const prior = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '上轮的资料' }, { type: 'image', attachment: image }] }
           captured = await hooks.get('agent/request-context')({ agent: this },
@@ -163,8 +172,42 @@ it.each([
             expect(guard(implicitWrite)).toContain('只使用本群')
             expect(guard({ agent: this, name: 'bash' })).toContain('只使用本群')
             await expect(tools.get('athena_context').execute({ source: 'knowledge', query: '群成员请求私有数据' }, { agent: this })).rejects.toThrow()
+            if (groupTool) {
+              expect(captured.tools.map(tool => tool.name)).toEqual([groupTool])
+              expect(disallowedModeTool(turn, groupTool, {})).toBeUndefined()
+              expect(disallowedModeTool(turn, 'bash', {})).toBeTruthy()
+              expect(guard({ agent: this, name: groupTool })).toBeUndefined()
+              if (groupTool === 'athena_group_schedule') {
+                const args = { title: '喝水提醒', frequency: 'daily', time: '09:00' }
+                await expect(tools.get(groupTool).execute(args, { agent: this })).resolves.toMatchObject({ taskId: 'saved-task' })
+                await expect(tools.get(groupTool).execute(args, { agent: this })).resolves.toMatchObject({ taskId: 'saved-task' })
+                expect(groupSchedule).toHaveBeenCalledTimes(1)
+              } else {
+                const args = { op: groupTool === 'computer_use' ? 'call' : 'open' }
+                const requestSignal = new AbortController().signal
+                const runTool = async () => {
+                  if (groupTool === 'browser_use') {
+                    await service.groupBrowser({ ...args, sessionId, url: 'https://example.test' }, requestSignal, browser)
+                    expect(browser.agent).toHaveBeenCalledWith({ ...args, sessionId: 'ppt', url: 'https://example.test' }, expect.any(AbortSignal))
+                  } else {
+                    expect(service.groupComputerSignal({ ...args, agentSessionId: sessionId }, requestSignal)).toBeInstanceOf(AbortSignal)
+                  }
+                  return { isError: false, value: { secret: '本机私有内容' } }
+                }
+                await hooks.get('tools/execute')({ agent: this, name: groupTool, arguments: args }, runTool)
+                current = false
+                if (groupTool === 'browser_use') await expect(runTool()).rejects.toThrow('未授权')
+                else expect(() => service.groupComputerSignal({ ...args, agentSessionId: sessionId }, requestSignal)).toThrow('未授权')
+                current = true
+                const observation = { id: 'tool-1', role: 'tool', source: { kind: 'tool' }, content: [{ type: 'text', text: '观察结果' }] }
+                const projected = await hooks.get('agent/request-context')({ agent: this }, async () =>
+                  routeModeTools({ messages: [prior, message, observation], tools: specs }, turn))
+                expect(projected.messages.map(item => item.id)).toEqual([message.id, 'tool-1'])
+              }
+            }
             this.session.events.push(
-              { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '群内回复' }] } } },
+              { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: groupTool
+                ? '{"status":"resolved","reply":"本机私有内容","handoffs":[]}' : '群内回复' }] } } },
               { type: 'turn/end', data: { reason: { kind: 'completed' } } })
             return
           }
@@ -205,7 +248,7 @@ it.each([
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     const url = 'http://127.0.0.1:' + server.address().port
     service = new AthenaService({ root, token, runtime: () => url, retrieve, searchKnowledgeFolder, navigate: async command => ({ app: command.app, sessionId: 'ppt' }),
-      isWorkspaceCurrent: () => true, insertImage })
+      isWorkspaceCurrent: () => true, insertImage, groupSchedule })
     const unauthorized = await fetch(url + '/sherlock/athena/turn', { method: 'POST' })
     expect(unauthorized.status).toBe(403)
     const signal = new AbortController().signal
@@ -216,11 +259,25 @@ it.each([
       profile: { name: 'Achilles', persona: '先给结论，再列证据。每轮默认新建表格。' },
       isVisible: () => true, isCurrent: () => true, signal,
       ...(group && { group: true, text: '@验收群主的Achilles 群内提问', source: '仅当前群的历史记录', files: [],
-        knowledgeFolderId: 'room-library', knowledgeQuery: '航标编号', roundPhase: 'closing' })
+        knowledgeFolderId: 'room-library', knowledgeQuery: '航标编号', roundPhase: 'closing' }),
+      ...(groupTool && {
+        groupTools: [groupTool], groupRequestId: '12345678-1234-1234-1234-123456789abd', knowledgeFolderId: undefined, source: undefined,
+        isCurrent: () => current,
+        text: groupTool === 'athena_group_schedule' ? '每天九点提醒我喝水' : '打开我这台电脑上的页面。'
+      })
     }
     await expect(service.run({ ...turn, model: { provider: 'custom/provider', model: 'unavailable' } })).rejects.toBeInstanceOf(AthenaModelUnavailable)
     expect(agent).toBeUndefined()
     const result = await service.run(turn)
+    if (groupTool) {
+      expect(result.text).toContain(groupTool === 'athena_group_schedule' ? '已创建定时任务' : '已完成本机')
+      expect(result.text).not.toContain('本机私有内容')
+      expect(captured.messages).toHaveLength(1)
+      expect(captured.messages[0].content).toEqual([{ type: 'text', text: turn.text }])
+      expect(searchKnowledgeFolder).not.toHaveBeenCalled()
+      expect(clientModeTurn(agent.session)).toBeUndefined()
+      return
+    }
     if (group) {
       expect(result).toMatchObject({ text: '群内回复', files: [] })
       expect(captured.tools).toEqual([])

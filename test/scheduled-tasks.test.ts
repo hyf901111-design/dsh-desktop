@@ -300,3 +300,30 @@ describe('component task identity', () => {
     expect(() => validateTask({ ...input, component: { ...component, nodeId: '' } })).toThrow()
   })
 })
+
+it('saves a group schedule once and dispatches it only for the originating account', async () => {
+  const { store, file } = await fixture()
+  const groupOrigin = { ownerAccountId: 'owner-a', messageId: '12345678-1234-1234-1234-123456789abc' }
+  const schedule = { ...input.schedule, frequency: 'interval' as const, intervalMinutes: 5 }
+  const [saved, duplicate] = await Promise.all([
+    store.save({ ...input, schedule, groupOrigin }),
+    store.save({ ...input, schedule, groupOrigin })
+  ])
+  expect(saved.id).toBe(duplicate.id)
+  const reloaded = new TaskStore(file, () => now + 10 * 60_000)
+  await reloaded.load()
+  let owner = 'owner-b'
+  const rpc = vi.fn(async (method: string) => {
+    if (method === 'session.create') return { sessionId: 'scheduled-session' }
+    if (method === 'session.models') return { current: { provider: 'test', model: 'test' } }
+    return {}
+  })
+  const runner = new TaskRunner(reloaded, rpc as Rpc, () => true, vi.fn(), () => now + 10 * 60_000,
+    undefined, undefined, undefined, () => owner)
+  await runner.tick()
+  await expect(runner.run(saved.id)).rejects.toThrow('创建此定时任务的账户')
+  expect(rpc).not.toHaveBeenCalled()
+  owner = 'owner-a'
+  await runner.tick()
+  expect(rpc.mock.calls.map(([method]) => method)).toContain('session.prompt')
+})

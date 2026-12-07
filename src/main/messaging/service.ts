@@ -15,7 +15,7 @@ import { attachmentName, canPreview, canOpen, packageAttachment, readAttachment 
 import { AthenaModelUnavailable, AthenaSessionRenewal } from './athena'
 import { MessagingCloud, MessagingCloudError, validAvatarRevision, validIdentifier, validateMergedMessage } from './cloud'
 import { MessagingStore, type StoredAttachment } from './store'
-import { assignedGroupTask, groupAssistantReply, groupParticipants, normalizeGroupMentions, requestedGroupCollaboration } from './group-assistant-turn'
+import { assignedGroupTask, groupActionRequest, groupAssistantReply, groupParticipants, normalizeGroupMentions, requestedGroupCollaboration } from './group-assistant-turn'
 import type { MessagingCapabilityScope } from './capabilities'
 
 type Session = {
@@ -31,6 +31,7 @@ type Session = {
   roomOperations: Map<string, Promise<MessagingRoom | null>>
   visibleThread?: string
   athenaQueue?: Promise<void>
+  localGroupActions: Map<string, NonNullable<ReturnType<typeof groupActionRequest>> & { expiresAt: number }>
   groupAssistantQueue?: Promise<void>
   localGroupTyping?: { conversationId: string; assistantId: string; messageId: string }
   remoteGroupTyping?: { conversationId: string; assistantIds: string[] }
@@ -297,6 +298,7 @@ export class MessagingService {
       directoryRefreshedAt: 0,
       directoryRevision: 0,
       roomOperations: new Map(),
+      localGroupActions: new Map(),
       assistantTurns: new Map()
     }
     if (this.options.athena) session.store.openConversation({
@@ -595,6 +597,10 @@ export class MessagingService {
         for (const mention of message.mentions) alreadyAsked.add(mention)
         const canParticipate = (item: NonNullable<MessagingRoom['assistants']>[number]) =>
           item.ownerId !== accountId || !!store.athenaProfile(item.profileId)
+        const local = session.localGroupActions.get(id)
+        const groupAction = local?.assistantId === assistantId && message.senderId === accountId &&
+          message.mentions.includes(assistantId) && Date.now() <= local.expiresAt ? local : undefined
+        if (local?.assistantId === assistantId) session.localGroupActions.delete(id)
         const room = groupRoom()!
         const activeSeats = new Set(room.assistants?.filter(canParticipate).map(item => item.id))
         const participants = groupParticipants(room, store.directory()).filter(participant => activeSeats.has(participant.id))
@@ -624,12 +630,19 @@ export class MessagingService {
           return !!latest && latest.knowledgeFolderId === profile.knowledgeFolderId
         }
         const request = (sessionId: string) => athena.run({
-          group: true, sessionId, id: replyId, owner: accountId, text: instruction, source, files: [],
-          collaborationRequested: !!requested && eligible.size > 0 || undefined,
-          roundPhase,
-          profile: { name: profile.name, persona: '' }, model: profile.model, signal: active, isVisible: () => false,
-          knowledgeFolderId: profile.knowledgeFolderId, knowledgeQuery: instruction.replaceAll(`@${assistant.name}`, '').trim(),
-          isCurrent: () => !signal.aborted && !!member() && scopeCurrent()
+          group: true, sessionId, id: replyId, owner: accountId, text: groupAction?.task ?? instruction, source: groupAction ? undefined : source, files: [],
+          groupTools: groupAction?.tools,
+          groupRequestId: groupAction ? id : undefined,
+          collaborationRequested: !groupAction && !!requested && eligible.size > 0 || undefined,
+          roundPhase: groupAction ? undefined : roundPhase,
+          profile: { name: profile.name, persona: '' }, model: profile.model, signal: active,
+          isVisible: () => session.visibleThread === conversationId && this.options.foreground(),
+          knowledgeFolderId: groupAction ? undefined : profile.knowledgeFolderId, knowledgeQuery: instruction.replaceAll(`@${assistant.name}`, '').trim(),
+          isCurrent: () => {
+            if (signal.aborted || !member() || !scopeCurrent()) return false
+            const current = store.message(id)
+            return !!current && !current.recalled
+          }
         })
         const stopTyping = this.beginGroupTyping(session, roomId, conversationId, assistantId, id)
         let reply: MessagingMessage | undefined
@@ -642,9 +655,9 @@ export class MessagingService {
               if (!(error instanceof AthenaSessionRenewal) || active.aborted) throw error
               result = await request(store.athenaSessionId('fresh', assistantId))
             }
-            response = groupAssistantReply(result.text, participants, eligibleIds(), requested)
+            response = groupAssistantReply(result.text, participants, groupAction ? new Set() : eligibleIds(), groupAction ? undefined : requested)
           } catch {
-            response = groupAssistantReply('暂时无法回复，请稍后再试。', participants, eligibleIds(), requested)
+            response = groupAssistantReply('暂时无法回复，请稍后再试。', participants, groupAction ? new Set() : eligibleIds(), groupAction ? undefined : requested)
           }
           this.current(session)
           const available = member()
@@ -652,7 +665,7 @@ export class MessagingService {
           reply = response.text && available && original && !original.recalled && scopeCurrent() ? {
             id: replyId, senderId: assistantId, senderName: available.name, roomId, conversationId, replyTo: id,
             ...response, attachments: [], createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'queued',
-            ...(profile.knowledgeFolderId && { groupKnowledgeScope: profile.knowledgeFolderId })
+            ...(!groupAction && profile.knowledgeFolderId && { groupKnowledgeScope: profile.knowledgeFolderId })
           } : undefined
           store.finishGroupAssistantRequest(id, assistantId, reply)
         } finally {
@@ -964,6 +977,15 @@ export class MessagingService {
 
   private queue(session: Session, message: MessagingMessage, consumeDraft: boolean, files?: StoredAttachment[]) {
     session.store.enqueue(message, consumeDraft, files)
+    if (consumeDraft && message.roomId && message.mentions.length && session.visibleThread === message.conversationId && this.options.foreground()) {
+      const action = groupActionRequest(message.text, groupParticipants(session.store.activeRoom(message.conversationId), session.store.directory()))
+      const owner = session.store.activeRoom(message.conversationId)?.assistants?.find(assistant => assistant.id === action?.assistantId)?.ownerId
+      if (action && owner === session.accountId && message.mentions.includes(action.assistantId)) {
+        const local = session.localGroupActions
+        if (local.size >= 64) local.delete(local.keys().next().value!)
+        local.set(message.id, { ...action, expiresAt: Date.now() + 5 * 60_000 })
+      }
+    }
     this.options.changed()
     if (message.status === 'queued') void this.synchronize(session, !!message.roomId)
     return message

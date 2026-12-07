@@ -17,7 +17,9 @@ export type MarketWatchResult = {
   alertKeys: string[]; noChange: boolean
   waitingForQuote?: boolean
 }
+export type GroupTaskOrigin = { ownerAccountId: string; messageId: string }
 export type TaskInput = {
+  groupOrigin?: GroupTaskOrigin
   integrationBindings?: IntegrationBinding[]
   component?: ComponentTarget
   watch?: MarketWatch
@@ -96,6 +98,11 @@ export function validateTask(value: unknown): TaskInput {
       || [w.ownerAccountId, w.originSessionId, w.requestId].some(s => typeof s !== 'string' || !s.trim() || s.length > 256)
       || typeof w.requestDigest !== 'string' || !/^[a-f0-9]{64}$/.test(w.requestDigest)) throw Error('行情提醒规则无效（支持 1–12 个沪深标的）')
   }
+  const origin = v.groupOrigin
+  if (origin !== undefined && (!origin || v.watch || v.component ||
+      typeof origin.ownerAccountId !== 'string' || !origin.ownerAccountId || origin.ownerAccountId.length > 256 ||
+      typeof origin.messageId !== 'string' || !/^[a-f0-9-]{36}$/u.test(origin.messageId)))
+    throw Error('群聊定时任务来源无效')
   validateSchedule(v.schedule)
   return {
     integrationBindings: validateIntegrationBindings(v.integrationBindings),
@@ -106,6 +113,7 @@ export function validateTask(value: unknown): TaskInput {
     notification: v.notification,
     ...(v.component ? { component: { sessionId: v.component.sessionId, nodeId: v.component.nodeId, title: v.component.title, boardTitle: v.component.boardTitle } } : {}),
     ...(v.watch ? { watch: structuredClone(v.watch) } : {}),
+    ...(origin ? { groupOrigin: { ownerAccountId: origin.ownerAccountId, messageId: origin.messageId } } : {}),
   }
 }
 

@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto'
 import type {TaskStore} from './task-store'
 import type {TaskRunner} from './task-runner'
-import {scheduleLabel,validateTask} from '../../shared/scheduled-tasks'
+import {scheduleLabel,validateTask,type Schedule} from '../../shared/scheduled-tasks'
 import {scheduledTaskRequest} from '../../../packages/dsh-research-task-runtime/canvas-task-routing.js'
 
 type Options={store:TaskStore;runner:TaskRunner;owner:()=>string;readCanvas:(sessionId:string)=>any|Promise<any>;isShared:(sessionId:string)=>boolean;now?:()=>number}
@@ -49,4 +49,22 @@ export function createScheduledTaskService(options:Options){
     return result(task)
   }
   return {request}
+}
+
+export function groupScheduledInput(value: { owner: string; messageId: string; text: string; title: unknown; schedule: Schedule }, workspaceId: string) {
+  const { schedule } = value
+  if (schedule?.frequency === 'weekly' && schedule.weekday === undefined)
+    throw Error('请指定每周的星期几。')
+  return validateTask({
+    title: value.title, prompt: value.text, workspaceId, notification: 'always',
+    groupOrigin: { ownerAccountId: value.owner, messageId: value.messageId },
+    schedule: {
+      frequency: schedule?.frequency,
+      time: schedule?.time ?? (schedule?.frequency === 'interval' ? '00:00' : ''),
+      timezone: schedule?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+      date: schedule?.date ?? '',
+      weekday: schedule?.weekday ?? 1,
+      ...(schedule?.frequency === 'interval' && { intervalMinutes: schedule.intervalMinutes })
+    }
+  })
 }

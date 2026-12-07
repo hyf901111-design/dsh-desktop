@@ -14,12 +14,13 @@ import SkillRegistry from '@deepseek-ai/dsh-skill'
 import { DEFAULT_COMPUTER_USE_PLUGIN_ID } from '../src/main/integrations/bundled-computer-use'
 import { IntegrationService } from '../src/main/integrations/service'
 import { startIntegrationBridge } from '../src/main/integrations/runtime-bridge'
+import { bindGroupComputerUse } from '../packages/dsh-integration-runtime/computer-use-tools.js'
 import { createIntegrationRuntime, inject } from '../packages/dsh-integration-runtime/index.js'
 
 const cleanups = []
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close() })
 const bundle = resolve('packages/dsh-integration-runtime')
-async function fixture(binary = process.execPath) {
+async function fixture(binary = process.execPath, hasWorkspace = true) {
   const requests = []
   const data = Buffer.from([1, 2, 3])
   const screenshot = { dataBase64: data.toString('base64'), mimeType: 'image/png' }
@@ -42,7 +43,7 @@ async function fixture(binary = process.execPath) {
   const resolveModelInfo = vi.spyOn(llm, 'resolveModelInfo').mockResolvedValue({ inputModalities: ['image'] })
   ctx.provide('attachments', { saveImage })
   new AgentLoop(ctx, { agents: [], maxParallelToolCalls: 1 })
-  ctx.provide('workspaceRegistry', { resolveByPath: async () => ({ id: 'owned', path: '/tmp/computer-plugin-test' }) })
+  ctx.provide('workspaceRegistry', { resolveByPath: async () => hasWorkspace ? { id: 'owned', path: '/tmp/computer-plugin-test' } : undefined })
   const agent = (await ctx.agents.create({ sessionId: 'computer-plugin-test', meta: { cwd: '/tmp/computer-plugin-test' }, agentOptions: { provider: 'test-vision-provider', model: 'test-vision-model' } })).agent
   let runtime
   cleanups.push(async () => { await runtime?.dispose(); await ctx.fiber.dispose(); await bridge.dispose(); await service.dispose(); await rm(root, { recursive: true, force: true }) })
@@ -59,7 +60,7 @@ async function fixture(binary = process.execPath) {
     await service.operations.wait(result.operation.id)
   }
   const invoke = (op = 'tools') => ctx.tools.execute({ name: 'computer_use', arguments: { op, name: 'get_window_state', arguments_json: '{}' }, callId: op, agent, signal: new AbortController().signal })
-  return { service, runtime, ctx, row, toggle, invoke, requests, data, saveImage, resolveModelInfo, revoked: () => revoked, owner: (value) => { owner = value; service.rotateIdentity() } }
+  return { service, runtime, ctx, agent, row, toggle, invoke, requests, data, saveImage, resolveModelInfo, revoked: () => revoked, owner: (value) => { owner = value; service.rotateIdentity() } }
 }
 
 it('loads the recommended native tool and releases its session through the persisted plugin switch', async () => {
@@ -81,6 +82,23 @@ it('loads the recommended native tool and releases its session through the persi
   expect((await f.invoke()).isError).toBe(false)
   expect(f.requests.at(-1).sessionId).not.toBe(f.requests[0].sessionId)
   await expect(f.service.request({ type: 'uninstall', kind: 'plugin', id: DEFAULT_COMPUTER_USE_PLUGIN_ID, meta: { requestId: 'remove', expectedRevision: (await f.row()).revision } })).rejects.toMatchObject({ code: 'ACCESS_DENIED' })
+})
+
+it('exposes the active group desktop tool without adding workspace rights while retaining the plugin switch', async () => {
+  const f = await fixture(process.execPath, false)
+  expect((await f.invoke()).isError).toBe(true)
+  const release = bindGroupComputerUse(f.agent)
+  try {
+    // Refresh managed tool masks on the same hook used by the model request.
+    await f.ctx.parallel('tools/change')
+    expect((await f.invoke()).isError).toBe(false)
+    expect(f.requests.at(-1)).toMatchObject({ op: 'tools', agentSessionId: f.agent.id })
+    await f.toggle(false)
+    expect((await f.invoke()).isError).toBe(true)
+  } finally { release() }
+  await f.toggle(true)
+  await f.runtime.sync()
+  expect((await f.invoke()).isError).toBe(true)
 })
 
 it('publishes a screenshot attachment through the plugin context for the active vision route', async () => {

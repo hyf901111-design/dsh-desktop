@@ -36,6 +36,21 @@ const welcomeHelpQuestion = /^(?:(?:请问|请介绍一下|介绍一下|请解�
 const projections = new WeakMap()
 let catalog
 
+const athenaGroupScopes = new WeakMap()
+
+export function bindAthenaGroupTools(session, messageId, tools) {
+  const scope = { messageId, tools }
+  athenaGroupScopes.set(session, scope)
+  return () => {
+    if (athenaGroupScopes.get(session) === scope) athenaGroupScopes.delete(session)
+  }
+}
+
+function groupToolsFor(session, messageId) {
+  const scope = athenaGroupScopes.get(session)
+  return scope?.messageId === messageId ? scope?.tools : undefined
+}
+
 const textBlocks = message => (message.content ?? []).filter(block => block.type === 'text')
 const modeFor = stamp => Object.hasOwn(welcomePages, stamp) ? 'conversation' : stamp
 
@@ -124,6 +139,7 @@ export function clientModeTurn(session) {
     ? previousVideoBrief(events, message, mode) : undefined
   state.profile = {...describeTurn(mode, text, factory, videoRevision), workspaceTagged:text!==(recovered?.text ?? authored), messageId:message.id,
     ...(videoRevision && {videoRevision}),
+    ...(mode === 'athena' && { athenaGroupTools: groupToolsFor(session, message.id) }),
     ...(welcome ? {welcome, welcomeHelp:welcomeHelpQuestion.test(text.trim())} : {}),
     ...(mode==='conversation' && appFactoryTurnId(message) ? {appFactory:true} : {})}
   return state.profile
@@ -418,6 +434,8 @@ export function routeModeTools(request, turn) {
     const tools = turn.offline || turn.localOnly ? [] : request.tools.filter(tool => tool.name === 'video_generate')
     return { ...request, tools }
   }
+  if (turn.mode === 'athena' && turn.athenaGroupTools)
+    return { ...request, tools: request.tools.filter(tool => turn.athenaGroupTools.includes(tool.name)) }
   if (turn.mode === 'athena') return { ...request, tools: request.tools.flatMap(tool => {
     if (tool.name === 'athena_context' || tool.name === 'athena_client') return [tool]
     if (tool.name === 'video_generate' && turn.video && !turn.offline && !turn.localOnly) return [tool]
@@ -483,6 +501,8 @@ export function disallowedModeTool(turn, name, args) {
     if (name === 'client_capabilities' && entries.length || name === 'client_action' && entries.some(item => item.id === args?.capability)) return
     return '本轮易沟通协作仅可使用当前会话的授权能力。'
   }
+  if (turn.mode === 'athena' && turn.athenaGroupTools)
+    return turn.athenaGroupTools.includes(name) ? undefined : '此工具不在当前群聊消息的授权范围内。'
   if (turn.mode === 'athena' && !['athena_context', 'athena_client', 'image_generate', 'video_generate', ...publicWebTools].includes(name))
     return '此工具不在 Athena 当前会话的权限内。'
   if (turn.mode !== 'athena' && turn.video && name !== 'video_generate') return '本轮使用 EWork 内置视频生成，请按实际回执汇报结果。'

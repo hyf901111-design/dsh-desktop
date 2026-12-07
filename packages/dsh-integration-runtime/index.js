@@ -1,5 +1,5 @@
 import { COMPUTER_USE_TOOL, createComputerUseController } from './computer-use.js'
-import { COMPUTER_USE_GUIDANCE } from './computer-use-tools.js'
+import { COMPUTER_USE_GUIDANCE, hasGroupComputerUse } from './computer-use-tools.js'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { connectionAllows, isLiveAgent, resolveCapabilityContext } from './context.js'
 import { createToolProxy, toolRegistrationName, validateToolBinding } from './tool-proxy.js'
@@ -106,7 +106,8 @@ export function createIntegrationRuntime(ctx, { env = process.env, fetch: fetchR
 
   const allowsComputerUse = agent => {
     const context = agents.get(agent)?.context
-    return available && isLiveAgent(ctx, agent) && context?.runtimeEpoch === snapshot.runtimeEpoch && context?.ownerAccountId === snapshot.ownerAccountId
+    return available && isLiveAgent(ctx, agent) && (hasGroupComputerUse(agent) ||
+      context?.runtimeEpoch === snapshot.runtimeEpoch && context?.ownerAccountId === snapshot.ownerAccountId)
   }
   const refreshRestrictions = () => {
     if (refreshingRestrictions || disposed) return

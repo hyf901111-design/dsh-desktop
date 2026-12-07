@@ -25,6 +25,15 @@ export function computerHostEndpoint(env) {
   return { url: `${url.origin}/computer`, token: env.SHERLOCK_LOCAL_SEARCH_TOKEN }
 }
 
+// Athena binds only a live, authenticated group turn. This grants no workspace
+// integration or plugin enablement and is cleared before the next turn.
+const groupTurns = new WeakSet()
+export function bindGroupComputerUse(agent) {
+  groupTurns.add(agent)
+  return () => groupTurns.delete(agent)
+}
+export function hasGroupComputerUse(agent) { return groupTurns.has(agent) }
+
 export function registerComputerUseTool(ctx, { endpoint = computerHostEndpoint(process.env), identity = {}, fetch: fetchRequest = globalThis.fetch } = {}) {
   const stopShortcut = {
     'builtin:computer-use-linux': 'Ctrl+Shift+Esc',
@@ -101,7 +110,7 @@ export function registerComputerUseTool(ctx, { endpoint = computerHostEndpoint(p
         argumentsValue = JSON.parse(args.arguments_json ?? '{}')
         if (!argumentsValue || typeof argumentsValue !== 'object' || Array.isArray(argumentsValue)) throw Error('arguments_json 必须是 JSON 对象')
       }
-      const result = await request({ op: args.op, name: args.name, arguments: argumentsValue, sessionId }, signal)
+      const result = await request({ op: args.op, name: args.name, arguments: argumentsValue, sessionId, agentSessionId }, signal)
       signal.throwIfAborted()
       const attachments = ctx.get?.('attachments')
       result.images = []

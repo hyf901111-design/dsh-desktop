@@ -548,6 +548,43 @@ describe('desktop messaging', () => {
     const lastTurn = run.mock.calls.at(-1)![0]
     expect(lastTurn.group && lastTurn.roundPhase).toBeUndefined()
     expect(lastTurn.source).not.toContain('本轮协作结果')
+
+    await service.request({ action: 'set-visible-thread', conversationId: group.id })
+    const checkTurn = async (text: string, replyTo?: string) => {
+      const sentMessage = await service.request({ action: 'send', conversationId: group.id, text, replyTo }) as MessagingMessage
+      await vi.waitFor(async () => {
+        await service.request({ action: 'refresh' })
+        expect(sent.some(item => item.assistantId === agent.id && item.replyTo === sentMessage.id)).toBe(true)
+      })
+      return { turn: run.mock.lastCall![0], sentMessage }
+    }
+    for (const [task, tool] of [
+      ['每天九点提醒我喝水', 'athena_group_schedule'],
+      ['帮我在浏览器打开 https://example.com', 'browser_use'],
+      ['请在我的电脑上打开访达', 'computer_use']
+    ]) {
+      const { turn, sentMessage } = await checkTurn(`@${agent.name} ${task}`)
+      expect(turn).toMatchObject({
+        group: true, groupTools: [tool], groupRequestId: sentMessage.id, text: task,
+        source: undefined, knowledgeFolderId: undefined
+      })
+      expect(turn.isCurrent()).toBe(true)
+    }
+    const quoteOnly = await checkTurn('在我的浏览器打开 https://example.com', originalReply.id)
+    expect(quoteOnly.turn.group && quoteOnly.turn.groupTools).toBeUndefined()
+    for (const senderId of ['contact-b', accountId, peer.id]) {
+      const mirrored = { ...mention, id: `from-${senderId}`, senderId, createdAt: Date.now(),
+        text: `@${agent.name} 请在我的电脑上打开访达` }
+      inbox = [mirrored]
+      await service.request({ action: 'refresh' })
+      await vi.waitFor(async () => {
+        await service.request({ action: 'refresh' })
+        expect(sent.some(item => item.assistantId === agent.id && item.replyTo === mirrored.id)).toBe(true)
+      })
+      const turn = run.mock.lastCall![0]
+      expect(turn.group && turn.groupTools).toBeUndefined()
+    }
+
   })
 
   it('reads group assistant typing for the visible room and clears it when the remote turn ends', async () => {

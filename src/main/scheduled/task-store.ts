@@ -61,19 +61,28 @@ export class TaskStore {
     this.queue = pending.catch(() => {})
     return pending
   }
-  async save(value: unknown, id?: string): Promise<ScheduledTask> {
+  async save(value: unknown, id?: string, assertCurrent?: () => void): Promise<ScheduledTask> {
     const input = validateTask(value)
     const previous = id ? this.tasks.find(task => task.id === id && !task.deletedAt) : undefined
-    const needsTitle = !input.watch && !!this.summarizeTitle && (!previous || previous.prompt !== input.prompt || previous.title === previous.prompt)
+    const needsTitle = !input.watch && !input.groupOrigin && !!this.summarizeTitle && (!previous || previous.prompt !== input.prompt || previous.title === previous.prompt)
     if (needsTitle) input.title = fallbackTaskTitle(input.prompt)
     else if (previous && this.summarizeTitle) input.title = previous.title
     const saved = await this.change((tasks) => {
+      assertCurrent?.()
+      if (!id && input.groupOrigin) {
+        const { ownerAccountId, messageId } = input.groupOrigin
+        const previous = tasks.find(t => t.groupOrigin?.ownerAccountId === ownerAccountId && t.groupOrigin.messageId === messageId)
+        if (previous?.deletedAt) throw Error('此请求对应的定时任务已删除，请重新发送设置指令。')
+        if (previous) return previous
+      }
       if(input.watch&&!id){
         const replay=tasks.find(t=>t.watch?.ownerAccountId===input.watch!.ownerAccountId&&t.watch.originSessionId===input.watch!.originSessionId&&t.watch.requestId===input.watch!.requestId)
         if(replay){if(replay.watch!.requestDigest!==input.watch.requestDigest)throw Error('相同创建请求不能以不同参数重放');if(replay.deletedAt)throw Error('该创建请求对应任务已删除，请重新发起设置');return replay}
       }
       let task = id ? tasks.find((t) => t.id === id && !t.deletedAt) : undefined
       if (id && !task) throw new Error('任务不存在')
+      if (task?.groupOrigin && task.workspaceId !== input.workspaceId) throw Error('群聊定时任务使用专属工作区。')
+      if (task?.groupOrigin) input.groupOrigin = task.groupOrigin
       if (task && (task.component?.sessionId !== input.component?.sessionId || task.component?.nodeId !== input.component?.nodeId)) throw new Error('不能更改任务的组件绑定')
       if(task&&JSON.stringify(task.watch??null)!==JSON.stringify(input.watch??null))throw Error('不能在任务编辑中更改行情提醒规则，请通过原会话重新设置')
       if (input.component && tasks.some(t => !t.deletedAt && t.id !== id && t.component?.sessionId === input.component!.sessionId && t.component?.nodeId === input.component!.nodeId)) throw new Error('该组件已设有定时任务，请编辑已有任务')

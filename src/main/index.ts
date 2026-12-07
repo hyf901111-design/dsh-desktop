@@ -55,12 +55,12 @@ import { GoogleCalendarAdapter } from './integrations/adapters/google-calendar'
 import { NotionAdapter } from './integrations/adapters/notion'
 import { IntegrationError } from '../shared/integrations'
 import { ScheduledComponentExecutor } from './scheduled/component-executor'
-import { validateTask } from '../shared/scheduled-tasks'
+import { validateTask, type ScheduledTask } from '../shared/scheduled-tasks'
 import { generateTaskTitle } from './scheduled/task-title'
 import { TaskStore } from './scheduled/task-store'
 import { TaskRunner, harnessRpc } from './scheduled/task-runner'
 import { ScheduledMarketWatchExecutor } from './scheduled/market-watch-executor'
-import { createScheduledTaskService } from './scheduled/task-service'
+import { createScheduledTaskService, groupScheduledInput } from './scheduled/task-service'
 import { createPublicDataClient } from '../../packages/dsh-research-task-runtime/public-data-client.js'
 import { computerUseExecutableMap, createComputerCandidates } from './computer/candidates'
 import { registerConversationBrowser } from './search/conversation-browser'
@@ -1905,6 +1905,8 @@ async function bootstrap(): Promise<void> {
     check()
     return check
   }
+  let saveGroupSchedule: ConstructorParameters<typeof AthenaService>[0]['groupSchedule']
+  let isGroupScheduledSession = (_id: unknown) => false
   athena = new AthenaService({
     root: join(app.getPath('userData'), 'athena'),
     runtime: () => runtime?.snapshot().url,
@@ -1985,6 +1987,10 @@ async function bootstrap(): Promise<void> {
       return view
     },
     isWorkspaceCurrent: visibleAthenaView,
+    groupSchedule(input, assertCurrent, signal) {
+      if (!saveGroupSchedule) throw Error('定时任务服务尚未就绪。')
+      return saveGroupSchedule(input, assertCurrent, signal)
+    },
     async workspace(view, action, turn, signal) {
       if (view.app === 'presentation' && view.generation) {
         await athenaNavigate({ operation: 'flush', app: 'presentation', from: view }, AbortSignal.any([signal, AbortSignal.timeout(7000)]))
@@ -2208,11 +2214,19 @@ async function bootstrap(): Promise<void> {
     createWindow: createLocalSearchWindow,
     searchHosted: (query, maxResults, signal) => accountService!.searchHosted(query, maxResults, signal),
     readPage: readBrowserPage,
-    browserUse: (input,signal)=>routeBrowserUse(input,signal,browserApp,(value,abort)=>conversationBrowser.run(value,abort)),
+    browserUse: (input, signal) => {
+      const { sessionId } = input as { sessionId?: unknown }
+      if (typeof sessionId === 'string' && sessionId.startsWith('athena-'))
+        return athena!.groupBrowser(input, signal, browserApp)
+      return routeBrowserUse(input, signal, browserApp, (value, abort) => conversationBrowser.run(value, abort))
+    },
     computerUse: (input, signal) => {
-      if (!integrationService) throw Error('Computer Use 插件服务不可用');
-      integrationService.assertComputerUseAccess(input);
-      return desktopComputer!.run(input, signal);
+      if (!integrationService) throw Error('Computer Use 插件服务不可用')
+      integrationService.assertComputerUseAccess(input)
+      const { agentSessionId, op } = input as { agentSessionId?: unknown; op?: string }
+      if (op !== 'release' && isGroupScheduledSession(agentSessionId))
+        throw Error('定时任务需要本机前台操作时，请在群聊里重新 @ 自己的智能体。')
+      return desktopComputer!.run(input, athena!.groupComputerSignal(input, signal))
     }
   })
   // Integrations are isolated from core startup: a damaged registry must never hide conversations.
@@ -2518,6 +2532,26 @@ async function bootstrap(): Promise<void> {
   let scheduledLoadError: unknown
   try { await scheduledStore.load() } catch (error) { scheduledLoadError = error; console.error('[scheduled-tasks]', error) }
   scheduledStoreForIntegrations = scheduledStore
+  const taskVisible = (task: ScheduledTask, owner: string) =>
+    (!task.watch || task.watch.ownerAccountId === owner) && (!task.groupOrigin || task.groupOrigin.ownerAccountId === owner)
+  isGroupScheduledSession = id => typeof id === 'string' && scheduledStore.list(true).some(task =>
+    task.groupOrigin && (task.sessionId === id || task.runs.some(run => run.sessionId === id)))
+  saveGroupSchedule = async (value, assertCurrent, signal) => {
+    const authorized = () => {
+      assertCurrent()
+      if (!accountService?.authenticated || integrationOwner() !== value.owner) throw Error('账户已切换。')
+    }
+    authorized()
+    if (scheduledLoadError) throw Error('定时任务数据读取失败。')
+    const input = groupScheduledInput(value, 'pending')
+    const path = join(app.getPath('userData'), 'scheduled-workspaces', createHash('sha256').update(value.owner).digest('hex'))
+    await mkdir(path, { recursive: true, mode: 0o700 })
+    authorized()
+    const { workspace } = await taskRpc<{ workspace: { workspaceId: string } }>('workspace.create', { path }, undefined, signal)
+    const task = await scheduledStore.save({ ...input, workspaceId: workspace.workspaceId }, undefined, authorized)
+    if (task.nextRun === null) throw Error('此请求已保存，可在本机定时任务中查看。')
+    return { taskId: task.id, nextRun: task.nextRun, timezone: task.schedule.timezone }
+  }
   for (const task of scheduledStore.list()) {
     if (task.deletedAt) await dependencyIndex?.removeTask(task.id)
     else try{await dependencyIndex?.syncBindings(task.id, task.integrationBindings ?? [])}catch{console.warn('[integrations] task dependency index update unavailable')}
@@ -2577,7 +2611,7 @@ async function bootstrap(): Promise<void> {
       return { ready: false, issues: [{ message: '部分工具未获当前账户或任务工作区授权，请重新选择连接范围' }] }
     }
     return dependencyIndex.preflight(task.id, task.integrationBindings)
-  }, watchExecutor)
+  }, watchExecutor, integrationOwner)
   const scheduledTaskService = createScheduledTaskService({store: scheduledStore, runner: scheduledRunner, owner: () => integrationOwner() || 'local', readCanvas: id => readStoredResearchCanvas(researchCanvasStorage, id), isShared: id => researchBoardsService?.isSharedSession(id) === true})
   if (process.platform === 'darwin') {
     const recency = new Map<string, number>()
@@ -2607,7 +2641,7 @@ async function bootstrap(): Promise<void> {
         async tasks() {
           const owner = integrationOwner() || 'local'
           const generation = accountService?.generation
-          const scheduled = scheduledStore.list().filter(task => !task.watch || task.watch.ownerAccountId === owner)
+          const scheduled = scheduledStore.list().filter(task => taskVisible(task, owner))
           const signal = AbortSignal.timeout(4500)
           const [catalog, workspaces] = await Promise.all([
             taskRpc<{ items: SessionSummary[] }>('session.list', {}, undefined, signal),
@@ -2629,10 +2663,12 @@ async function bootstrap(): Promise<void> {
     assertTrustedMainWindowEvent(event, mainWindow)
     if (scheduledLoadError) throw new Error('定时任务数据读取失败，原数据已保留，请检查日志')
     const owner = integrationOwner() || 'local'
-    if (method === 'list') return scheduledStore.list().filter(task => !task.watch || task.watch.ownerAccountId === owner)
+    if (method === 'list') return scheduledStore.list().filter(task => taskVisible(task, owner))
     if (method === 'workspaces') return (await taskRpc('workspace.list', {})).items
     if (method === 'save') {
-      const input = validateTask(payload?.input)
+      const target = typeof payload?.id === 'string' ? scheduledStore.list().find(task => task.id === payload.id) : undefined
+      if (target && !taskVisible(target, owner)) throw Error('任务不存在或没有管理权限')
+      const input = validateTask({ ...payload?.input, groupOrigin: target?.groupOrigin })
       if (input.watch) {
         if (typeof payload.id !== 'string' || !scheduledStore.list().some(task => task.id === payload.id && task.watch?.ownerAccountId === owner)) throw Error('行情提醒请通过原会话创建或编辑')
       } else if (input.component) await componentExecutor.target(input.component)
@@ -2647,7 +2683,7 @@ async function bootstrap(): Promise<void> {
     }
     if (typeof payload?.id !== 'string') throw new Error('任务标识无效')
     const targetTask = scheduledStore.list().find(task => task.id === payload.id)
-    if (targetTask?.watch && targetTask.watch.ownerAccountId !== owner) throw Error('任务不存在或没有管理权限')
+    if (targetTask && !taskVisible(targetTask, owner)) throw Error('任务不存在或没有管理权限')
     if (method === 'run') return scheduledRunner!.run(payload.id)
     if (method === 'pause' || method === 'resume' || method === 'delete') {
       const component=scheduledStore.list().find(t=>t.id===payload.id)?.component
