@@ -1912,6 +1912,9 @@ async function bootstrap(): Promise<void> {
       if (command.operation === 'create' && command.app === 'presentation' && command.title && view.sessionId && view.generation) {
         presentation.createAthenaPresentation(view.sessionId, view.generation, owner, command.title, signal)
       }
+      if (command.operation === 'create' && command.app === 'spreadsheet' && command.title && view.sessionId && view.generation) {
+        spreadsheet.createAthenaWorkbook(view.sessionId, view.generation, owner, command.title, signal)
+      }
       athenaView = view
       athenaWindow = window
       return view

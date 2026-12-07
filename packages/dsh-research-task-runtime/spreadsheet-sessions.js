@@ -22,17 +22,17 @@ export function registerDocumentSessions(ctx,{isTrustedRequest,readJsonBody},kin
       if(input.action==='retain'){
         const previous = session.events.findLast(event => event.type === editedType)
         const title = input.title
-        if (presentation && title !== undefined && (typeof title !== 'string' || title.length > 256))
-          throw Error('演示名称无效。')
+        if (title !== undefined && (typeof title !== 'string' || title.length > (presentation ? 256 : 120)))
+          throw Error(noun+'名称无效。')
         if (!previous) session.append(editedType, officeSessionOwner(input.officeOwner))
-        if (presentation && title?.trim()) {
+        if (title?.trim()) {
           const current = session.events.findLast(event => event.type === 'session/title')
           const created = session.events.find(event => event.type === createdType)
           const lastAutoSeq = previous?.data.titleSeq ?? created?.data.titleSeq
           // A manual sidebar rename takes ownership, even if it used the same text.
           const wanted = Array.from(title.trim().replace(/\s+/g, ' ')).slice(0, 120).join('')
           if ((!current || current.seq === lastAutoSeq) && wanted !== current?.data.title &&
-              (wanted !== '未命名演示文稿' || previous?.data.titleSeq !== undefined)) {
+              (!presentation || wanted !== '未命名演示文稿' || previous?.data.titleSeq !== undefined)) {
             const accepted = ctx.sessionTitle.rename(session, wanted)
             session.append(editedType, {titleSeq: accepted.eventSeq})
           }

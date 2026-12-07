@@ -2,6 +2,7 @@ import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { ATHENA_APPS, type AthenaApp, MESSAGING_ATTACHMENT_COUNT } from '../../shared/messaging'
+import { label as workbookName } from '../../shared/spreadsheet/workbook'
 import { allowsAthenaApp } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
 import { packageAttachment } from './attachments'
 import type { MessagingStore, StoredAttachment } from './store'
@@ -72,11 +73,12 @@ export class AthenaService {
           if (!ATHENA_APPS.some(item => item === app) || operation !== 'open' && !documentApps.some(item => item === app) ||
               !allowsAthenaApp(turn.text, app as AthenaApp, operation === 'create' ? 'write' : 'read'))
             throw Error('当前消息未明确要求打开或编辑此应用。')
-          const acceptsTitle = operation === 'use' || (operation === 'create' && app === 'presentation')
+          const createsSpreadsheet = operation === 'create' && app === 'spreadsheet'
+          const acceptsTitle = operation === 'use' || (operation === 'create' && app === 'presentation') || createsSpreadsheet
           if (title !== undefined && (!acceptsTitle || typeof title !== 'string' || !title.trim() || title.length > 180 ||
               !turn.text.normalize('NFKC').toLowerCase().includes(title.trim().normalize('NFKC').toLowerCase())))
             throw Error('请使用当前用户明确指定的完整项目标题。')
-          const named = typeof title === 'string' ? { title: title.trim() } : undefined
+          const named = typeof title === 'string' ? { title: createsSpreadsheet ? workbookName(title.trim()) : title.trim() } : undefined
           const view = await this.options.navigate({ operation, app: app as AthenaApp, from, ...named }, signal)
           signal.throwIfAborted()
           if (!turn.isCurrent() || !this.options.isWorkspaceCurrent(view, turn.owner)) throw Error('工作区切换未确认。')

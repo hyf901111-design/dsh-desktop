@@ -923,7 +923,11 @@ function initializeUi(): void {
           if (!await openKnowledgeSession(document, sessionId, target, false, true)) return
           if (origin && workspaceSurfaceHost.current() === origin) workspaceSurfaceHost.revealConversation()
         }
-        while (!signal.aborted && visibleWorkspaceSession() !== sessionId) await new Promise(resolve => setTimeout(resolve, 40))
+        const namedSpreadsheet = workspaceApp === 'spreadsheet' && value.operation === 'create' && !!value.title
+        while (!signal.aborted && (visibleWorkspaceSession() !== sessionId ||
+          (namedSpreadsheet && document.body.dataset.eworkSpreadsheetSession !== sessionId))) {
+          await new Promise(resolve => setTimeout(resolve, 40))
+        }
         if (!signal.aborted) result = { ok: true, sessionId }
       }
       if (result.ok) athenaLocation = { token: value.id, surface: workspaceSurfaceHost.current(), sessionId: result.sessionId }

@@ -119,6 +119,13 @@ it('hides provisional spreadsheets after leaving and keeps saved, legacy and con
   expect(replay.events.filter(event=>event.type==='workspace-spreadsheet/edited')).toHaveLength(1)
   expect(api.sessionBlank(replay)).toBe(false)
   expect(api.sessionVisible({id:session.id,blank:api.sessionListMetadata(replay.events).blank},'other',new Set())).toBe(true)
+  await request({action:'retain',title:'Athena 季度验收表'})
+  expect(session.events.findLast(event=>event.type==='session/title').data.title).toBe('Athena 季度验收表')
+  expect(session.events.findLast(event=>event.type==='workspace-spreadsheet/edited').data.titleSeq)
+    .toBe(session.events.findLast(event=>event.type==='session/title').seq)
+  session.append('session/title',{title:'用户修改的表格名',source:{kind:'user'}})
+  await request({action:'retain',title:'另一个工作簿名'})
+  expect(session.events.findLast(event=>event.type==='session/title').data.title).toBe('用户修改的表格名')
 })
 it('indexes the saved deck title, repairs legacy placeholders on replay, and preserves explicit sidebar renames', async () => {
   let session = Session.create('presentation-title-test')

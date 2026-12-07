@@ -2,10 +2,52 @@ import {createHash} from 'node:crypto'
 import {mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {expect,it} from 'vitest'
+import {expect,it,vi} from 'vitest'
+import {installSpreadsheet} from '../src/main/spreadsheet/ipc'
 import {SpreadsheetStore} from '../src/main/spreadsheet/store'
 import {SpreadsheetService} from '../src/main/spreadsheet/service'
 import {ClientCapabilityService} from '../src/main/state/client-capability-service'
+
+vi.mock('electron',()=>({clipboard:{},dialog:{}}))
+
+it('creates a named Athena workbook and writes and reads the same saved range immediately',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'ework-athena-sheet-'))
+ try{
+  const key={owner:'test',sessionId:'session'},signal=new AbortController().signal
+  const handlers=new Map<string,(event:unknown,value:unknown)=>void>()
+  const frame={processId:1,routingId:2},changes:unknown[]=[]
+  const webContents={mainFrame:frame,send(channel:string,value:unknown){
+   if(channel==='spreadsheet:changed')changes.push(value)
+   if(channel==='spreadsheet:flush')handlers.get('spreadsheet:flush-result')?.({sender:webContents,senderFrame:frame},{...(value as object),ok:true})
+  }}
+  const options={owner:()=>key.owner,canRead:()=>true,canWrite:()=>true,scheduled:()=>false,send:()=>{},canvasAvailable:()=>false,
+   canvas:async()=>null,window:async()=>null,spreadsheet:undefined as SpreadsheetService|undefined}
+  const client=new ClientCapabilityService(options)
+  const spreadsheet=installSpreadsheet({dataPath:dir,visible:()=>client.currentVisibleContext('document'),canWrite:()=>true,
+   ipcMain:{handle:(name:string,handler:never)=>handlers.set(name,handler)} as any,getWindow:()=>({isDestroyed:()=>false,webContents}) as any})
+  options.spreadsheet=spreadsheet
+  client.bind({sessionId:key.sessionId,mode:'spreadsheet',active:true})
+  const {generation}=client.currentVisibleContext('document')!
+  const title='Athena 季度验收表'
+  expect(()=>spreadsheet.createAthenaWorkbook(key.sessionId,'stale',key.owner,title,signal)).toThrow('表格视图已变化')
+  spreadsheet.createAthenaWorkbook(key.sessionId,generation,key.owner,title,signal)
+  expect(changes).toMatchObject([{record:{revision:1,workbook:{name:title}}}])
+  const authority={id:'turn',owner:key.owner,text:`新建表格「${title}」，写入并读取 A1:B2`}
+  const view={app:'spreadsheet' as const,sessionId:key.sessionId,generation}
+  await client.athenaWorkspace(view,{operation:'catalog'},authority,signal)
+  const call=(capability:string,args:Record<string,unknown>,requestId:string)=>
+   client.athenaWorkspace(view,{operation:'execute',capability,arguments:args,requestId},authority,signal)
+  const initial=await call('spreadsheet.inspect',{},'initial')
+  expect(initial).toMatchObject({status:'succeeded',data:{revision:1,workbook:{name:title,sheets:[{sheetId:'sheet-1'}]}}})
+  const written=await call('spreadsheet.apply',{revision:initial.data.revision,operations:[{op:'write',sheetId:'sheet-1',range:'A1:B2',
+   cells:[['项目','数量'],['验收样本',37]]}]},'write')
+  expect(written).toMatchObject({status:'succeeded',data:{saved:true,revision:2,workbook:title}})
+  expect(await call('spreadsheet.inspect',{scope:'range',sheetId:'sheet-1',range:'A1:B2'},'read')).toMatchObject({status:'succeeded',
+   data:{revision:2,workbook:{name:title},cells:[[{value:'项目'},{value:'数量'}],[{value:'验收样本'},{value:37}]]}})
+  expect(()=>spreadsheet.createAthenaWorkbook(key.sessionId,generation,key.owner,'重复创建',signal)).toThrow('已有工作簿')
+  expect(new SpreadsheetStore(dir).load(key)).toMatchObject({revision:2,workbook:{name:title,sheets:{'sheet-1':{cellData:{1:{1:{v:37}}}}}}})
+ }finally{rmSync(dir,{recursive:true,force:true})}
+})
 
 it('uses the visible native client capability route and does not retarget selection or overwrite a concurrent save',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'ework-sheet-tool-'))

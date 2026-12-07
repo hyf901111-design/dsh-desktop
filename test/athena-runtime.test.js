@@ -45,7 +45,8 @@ it('keeps one task authorized from a chat image to a saved presentation, then a 
       visible = false
       await expect(call({ operation: 'insert_image', assetId: 'unknown', page: 1 })).rejects.toThrow()
       expect(await call({ operation: 'insert_image', assetId: 'asset', page: 1 })).toMatchObject({ status: 'succeeded', page: 1 })
-      await call({ operation: 'create', app: 'spreadsheet' })
+      await expect(call({ operation: 'create', app: 'spreadsheet', title: '无关表格' })).rejects.toThrow('完整项目标题')
+      expect(await call({ operation: 'create', app: 'spreadsheet', title: '验收清单' })).toMatchObject({ project: true, title: '验收清单' })
       await call({ operation: 'catalog' })
       await call({ operation: 'execute', capability: 'spreadsheet.apply', arguments: { revision: 0, operations: [] }, requestId: 'write' })
       current = false
@@ -58,13 +59,14 @@ it('keeps one task authorized from a chat image to a saved presentation, then a 
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     service = new AthenaService({ root, token: 'test', runtime: () => 'http://127.0.0.1:' + server.address().port,
       retrieve: vi.fn(), navigate, workspace, insertImage, isWorkspaceCurrent: () => current })
-    await service.run({ sessionId: 'athena-' + 'a'.repeat(64), id, owner: 'test', text: '新建「验收演示」，把这张图片放到演示首页，再创建表格并写入清单。',
+    await service.run({ sessionId: 'athena-' + 'a'.repeat(64), id, owner: 'test', text: '新建「验收演示」，把这张图片放到演示首页，再创建表格「验收清单」并写入数据。',
       files: [], images: () => [{ id: 'asset', name: '聊天图片.png' }], image: key => key === 'asset' ? image : undefined,
       messages: () => [], isVisible: () => visible, isCurrent: () => true, signal }).catch(error => { throw failure ?? error })
     expect(insertImage).toHaveBeenCalledTimes(1)
     expect(insertImage.mock.calls[0][1]).toEqual(image)
     expect(workspace).toHaveBeenCalledTimes(2)
     expect(navigate.mock.calls[0][0]).toMatchObject({ operation: 'create', app: 'presentation', title: '验收演示' })
+    expect(navigate.mock.calls[1][0]).toMatchObject({ operation: 'create', app: 'spreadsheet', title: '验收清单' })
     expect(navigate.mock.calls[1][0].from).toMatchObject({ app: 'presentation', sessionId: 'presentation-session' })
   } finally {
     await new Promise(resolve => server.close(resolve))

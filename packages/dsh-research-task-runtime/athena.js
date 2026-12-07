@@ -193,11 +193,11 @@ export function registerAthenaRuntime(ctx, { isTrustedRequest, readJsonBody, loa
   }))
   const offClient = ctx.tools.register(defineTool({
     name: 'athena_client',
-    description: '在同一轮任务中操作客户端。open 打开应用入口，create 为交付新建项目，use 进入当前项目的指定文档视图。需要操作多个应用时，对每个目标按顺序进入、catalog 查看实际可用能力、execute 按能力参数执行。images 列出可复用的本轮生成图和当前 Athena 聊天原图；insert_image 把真实 assetId 插入演示页码 page（从 1 起），需先 use 或 create presentation。以已保存回执确认结果。',
+    description: '在同一轮任务中操作客户端。open 打开应用入口，create 为交付新建项目，use 进入当前项目的指定文档视图。需要操作多个应用时，对每个目标按顺序进入、catalog 查看实际可用能力、execute 按能力参数执行。create spreadsheet 带 title 会保存空白工作簿，随后用 spreadsheet.inspect 取得 revision 和 sheetId，用 spreadsheet.apply 写入现有工作簿（省略 createName），再用 spreadsheet.inspect 回读目标区域。images 列出可复用的本轮生成图和当前 Athena 聊天原图；insert_image 把真实 assetId 插入演示页码 page（从 1 起），需先 use 或 create presentation。以已保存回执确认结果。',
     parameters: {
       operation: { type: 'string', enum: ['open', 'create', 'use', 'catalog', 'execute', 'images', 'insert_image'], required: true },
       app: { type: 'string', enum: ['browser', 'knowledge', 'image-factory', 'research', 'note', 'spreadsheet', 'presentation', 'scheduled', 'app-factory', 'plugin'], description: 'open、create、use 时必填。' },
-      title: { type: 'string', description: 'create presentation 和 use 可填写用户明确给出的完整标题。create 为新演示保存此名称；use 省略时沿用当前项目。' },
+      title: { type: 'string', description: 'create presentation、create spreadsheet 和 use 可填写用户明确给出的完整标题。create 以此名称保存新演示或工作簿；use 省略时沿用当前项目。' },
       capability: { type: 'string', description: 'execute 使用当前 catalog 返回的能力 ID。' },
       requestId: { type: 'string', description: 'execute 使用本轮唯一的请求标识，重试同一操作复用原值。' },
       arguments: { type: 'object', additionalProperties: true, description: 'execute 的能力参数，按 catalog 的 schema 提交。' },

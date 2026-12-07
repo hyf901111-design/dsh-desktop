@@ -15,7 +15,7 @@ import {canSaveCustomComponent,type ComponentLibraryStore} from '../state/compon
 import {MAX_SPREADSHEET_FILE,readWorkbookFile,readWorkbookPath,writeWorkbookFile} from './files'
 import {cashFlowGuideAnalysisOperations,cashFlowGuideChartOperation,cashFlowGuideComponent,CASH_FLOW_GUIDE_BOOK_PREFIX,CASH_FLOW_GUIDE_TREND} from '../../shared/spreadsheet/cash-flow-guide'
 import {SpreadsheetService} from './service'
-import {SpreadsheetStore,type WorkbookKey} from './store'
+import {SpreadsheetStore,type WorkbookKey,type WorkbookRecord,type WorkbookPosition} from './store'
 import type {ConversationComponentVisibleContext} from '../../../packages/dsh-research-task-runtime/conversation-component-contract'
 import {financialWidgetSpec} from '../../../packages/dsh-research-task-runtime/financial-widget-contract.js'
 
@@ -30,20 +30,20 @@ type KnowledgeWorkbookFile = {path:string;document:Pick<KnowledgeDocument,'id'|'
 export function installSpreadsheet(options:{ipcMain:IpcMain;assertAccess?(id:string):void;getWindow():BrowserWindow|undefined;visible():ConversationComponentVisibleContext|undefined;canWrite(id:string):boolean;dataPath:string;knowledgeFile?(id:string):Promise<KnowledgeWorkbookFile>;locale?(): 'zh'|'en';library?():ComponentLibraryStore|undefined;runtimeUrl?():string|undefined;owner?():string;canPlayCashFlowGuide?(key:WorkbookKey):boolean}){
  const {ipcMain,getWindow}=options
  const retaining=new Set<string>(),retained=new Set<string>()
- const retainSavedSession=(key:WorkbookKey)=>{
+ const retainSavedSession=(key:WorkbookKey,title?:string)=>{
   const base=options.runtimeUrl?.()
   if(!base||options.owner?.()!==key.owner||!options.canWrite(key.sessionId))return
-  const scope=JSON.stringify([base,key.owner,key.sessionId])
+  const scope=JSON.stringify([base,key.owner,key.sessionId,title])
   if(retained.has(scope)||retaining.has(scope))return
   retaining.add(scope)
   // The workbook is already saved. Keep the live row while recording its
   // participation for session replay. Loading the workbook retries failures.
   const win=getWindow()
-  try{if(win&&!win.isDestroyed())win.webContents.send('spreadsheet:session-saved',{sessionId:key.sessionId})}catch{}
+  try{if(!title&&win&&!win.isDestroyed())win.webContents.send('spreadsheet:session-saved',{sessionId:key.sessionId})}catch{}
   void (async()=>{
    try{
     const url=new URL('/sherlock/spreadsheet/session',base)
-    const response=await fetch(url,{method:'POST',headers:{'content-type':'application/json',origin:url.origin},signal:AbortSignal.timeout(10000),body:JSON.stringify({sessionId:key.sessionId,action:'retain',officeOwner:officeOwnerSlot(key.owner)})})
+    const response=await fetch(url,{method:'POST',headers:{'content-type':'application/json',origin:url.origin},signal:AbortSignal.timeout(10000),body:JSON.stringify({sessionId:key.sessionId,action:'retain',officeOwner:officeOwnerSlot(key.owner),title})})
     if(!response.ok||(await response.json()).ok!==true)throw Error('表格会话尚未保存。')
     retained.add(scope)
    }catch(error){console.warn('[spreadsheet-session]',error)}
@@ -51,6 +51,10 @@ export function installSpreadsheet(options:{ipcMain:IpcMain;assertAccess?(id:str
   })()
  }
  const store=new SpreadsheetStore(options.dataPath,retainSavedSession)
+ const createWorkbook=(key:WorkbookKey,revision:number,name?:string)=>{
+  if(store.load(key).workbook)throw Error('当前会话已有工作簿。请新建表格会话。')
+  return store.create(key,revision,blankWorkbook(randomUUID(),name))
+ }
  const visible=(sessionId:unknown,write=false)=>{
   const v=options.visible()
   if(!v||v.mode!=='spreadsheet'||typeof sessionId!=='string'||v.sessionId!==sessionId)throw Error('当前表格视图尚未就绪或已切换。')
@@ -60,6 +64,10 @@ export function installSpreadsheet(options:{ipcMain:IpcMain;assertAccess?(id:str
  }
  const pending=new Map<string,{key:WorkbookKey;resolve():void;reject(error:Error):void}>()
  const generations=new Map<string,AbortController>()
+ const changed=(key:WorkbookKey,record:WorkbookRecord,position?:WorkbookPosition)=>{
+  const win=getWindow()
+  if(win&&!win.isDestroyed())win.webContents.send('spreadsheet:changed',{...key,record,position})
+ }
  const service=new SpreadsheetService(store,{
   flush:async(key,signal)=>{
    const win=getWindow()
@@ -74,7 +82,7 @@ export function installSpreadsheet(options:{ipcMain:IpcMain;assertAccess?(id:str
     try{win.webContents.send('spreadsheet:flush',{id,sessionId:key.sessionId,owner:key.owner})}catch{finish(Error('表格窗口不可用。'))}
    })
   },
-  changed:(key,record,position)=>{const win=getWindow();if(win&&!win.isDestroyed())win.webContents.send('spreadsheet:changed',{...key,record,position})},
+  changed,
  })
  registerTrustedMainWindowHandler(ipcMain,'spreadsheet:flush-result',getWindow,(_event,input:any)=>{
   const value=pending.get(input?.id);if(!value)return
@@ -251,9 +259,8 @@ export function installSpreadsheet(options:{ipcMain:IpcMain;assertAccess?(id:str
    }
    case 'remove-chart':return store.apply(key,randomUUID(),{revision:input.revision,undo:false,operations:[{op:'removeChart',chartId:input.chartId}]})
    case 'create':{
-    if(store.load(key).workbook)throw Error('当前会话已有工作簿。请新建表格会话。')
     const name=typeof input.name==='string'?input.name.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,120):''
-    return store.create(key,input.revision,blankWorkbook(randomUUID(),name||undefined))
+    return createWorkbook(key,input.revision,name||undefined)
    }
    case 'activate':if(safeId(input.id))return store.activate(key,input.revision,input.id);break
    case 'redo':return store.redo(key,input.revision)
@@ -313,5 +320,14 @@ export function installSpreadsheet(options:{ipcMain:IpcMain;assertAccess?(id:str
   }
   throw Error('未知的工作簿操作。')
  })
- return service
+ return Object.assign(service,{
+  createAthenaWorkbook(sessionId:string,generation:string,owner:string,title:string,signal:AbortSignal){
+   signal.throwIfAborted()
+   const key=visible(sessionId,true)
+   if(key.owner!==owner||key.generation!==generation)throw Error('账号或表格视图已变化。')
+   const record=createWorkbook(key,store.load(key).revision,title)
+   retainSavedSession(key,title)
+   changed(key,record)
+  }
+ })
 }
