@@ -879,10 +879,12 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 ) { animation: none; }
 .im-assistant-characters button:not(:is(:hover,:focus-visible,[aria-pressed=true])) .im-athena-gaze::after { animation: none; }
 .im-assistant-settings label { display: grid; gap: 6px; }
-.im-assistant-settings :is(input,textarea) {
+.im-assistant-settings :is(input,textarea,select) {
   box-sizing: border-box; width: 100%; padding: 8px 9px; color: inherit; font: inherit;
   background: var(--im-panel); border: 1px solid var(--im-line); border-radius: 7px;
 }
+.im-assistant-model-status { display: flex; align-items: center; gap: 8px; margin-top: -6px; color: var(--im-muted); font-size: 12px; }
+.im-assistant-model-status button { padding: 2px 5px; color: var(--im-ink); }
 .im-assistant-settings textarea { resize: vertical; min-height: 64px; max-height: 160px; }
 .im-assistant-settings fieldset > p { margin: -6px 0 0; color: var(--im-muted); font-size: 12px; }
 .im-athena-typing .im-bubble {

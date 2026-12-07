@@ -36,6 +36,10 @@ it('groups names by initial, independently collapses organizations and finds con
         switch (request.action) {
           case 'snapshot': case 'refresh': case 'mark-read': return snapshot
           case 'athena-profile': return assistantProfile
+          case 'athena-models': return [
+            {id:'ework-ark', name:'EWork', models:[{id:'deepseek-v4.1-flash',name:'DeepSeek V4.1 Flash'},{id:'doubao-test',name:'豆包验收模型'}]},
+            {id:'custom/provider', name:'本地模型', models:[{id:'doubao-test',name:'自定义聊天模型'}]}
+          ]
           case 'save-athena-profile':
             if (request.accountId !== snapshot.accountId) throw Error('Account has changed')
             assistantProfile = request.profile
@@ -299,6 +303,10 @@ it('groups names by initial, independently collapses organizations and finds con
     expect(await animatedFace.evaluate((face: HTMLElement) => face.getAnimations({ subtree: true }).length)).toBe(0)
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     await settings.getByLabel('助手名称').fill('我的研究助理')
+    const model = settings.getByRole('combobox', { name: '模型', exact: true })
+    expect(await model.inputValue()).toBe('')
+    await model.selectOption({ label: '自定义聊天模型' })
+    expect(await model.inputValue()).toBe(JSON.stringify(['custom/provider', 'doubao-test']))
     await settings.getByLabel('角色设定').fill('先给结论，再列证据。')
     await settings.getByRole('button', { name: '保存', exact: true }).click()
     await expect.poll(() => athena.innerText()).toContain('我的研究助理')
@@ -311,6 +319,7 @@ it('groups names by initial, independently collapses organizations and finds con
     await gear.press('Enter')
     await settings.getByLabel('角色设定').waitFor()
     expect(await settings.getByLabel('角色设定').inputValue()).toBe('先给结论，再列证据。')
+    await expect.poll(() => model.locator('option:checked').textContent()).toBe('自定义聊天模型')
     expect(await achilles.getAttribute('aria-pressed')).toBe('true')
     await settings.getByRole('button', { name: '取消', exact: true }).click()
     const primary = page.getByRole('region', { name: '易方达基金管理有限公司', exact: true })

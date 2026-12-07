@@ -144,6 +144,9 @@ describe('desktop messaging', () => {
     const athena = new AthenaService({ root, runtime: () => undefined, token: 'test',
       retrieve: async () => ({}), navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false,
       workspace: async () => ({}), insertImage: async () => ({}) })
+    const model = { provider: 'custom/provider', model: 'text/assistant-v2' }
+    const groups = [{ id: model.provider, name: '测试供应商', models: [{ id: model.model, name: '备用聊天模型' }] }]
+    vi.spyOn(athena, 'models').mockResolvedValue(groups)
     const run = vi.spyOn(athena, 'run')
       .mockResolvedValueOnce({ text: '已经保存验收演示与表格', files: [] })
       .mockRejectedValueOnce(new AthenaSessionRenewal())
@@ -156,8 +159,10 @@ describe('desktop messaging', () => {
     await send('创建演示并写入表格')
     await vi.waitFor(async () => expect(await messages()).toContain('已经保存验收演示与表格'))
     const beforeRename = (await service.request({ action: 'snapshot' }) as MessagingSnapshot).conversations[0]!
-    const profile = { name: '', character: 'achilles', persona: '先给结论，再列证据。' }
+    const profile = { name: '', character: 'achilles', persona: '先给结论，再列证据。', model }
     const saveProfile = { action: 'save-athena-profile', accountId: identity.accountId, profile }
+    await expect(service.request({ action: 'athena-models', accountId: identity.accountId })).resolves.toEqual(groups)
+    await expect(service.request({ ...saveProfile, profile: { ...profile, model: { ...model, provider: 'unlisted' } } })).rejects.toThrow('所选模型已不在模型列表')
     await expect(service.request({ ...saveProfile, profile: { ...profile, character: 'custom-url' } })).rejects.toThrow('助手设置无效')
     await expect(service.request(saveProfile)).resolves.toEqual({ ...profile, name: 'Achilles' })
     await expect(service.request({ action: 'snapshot' })).resolves.toMatchObject({
@@ -172,17 +177,22 @@ describe('desktop messaging', () => {
     expect(renewed!.id).toBe(before!.id)
     expect(renewed!.history?.map(item => item.text)).toEqual(['创建演示并写入表格', '已经保存验收演示与表格'])
     expect(original!.profile).toEqual({ name: 'Athena', persona: '' })
+    expect(original!.model).toBeUndefined()
     expect(before!.profile).toEqual({ name: 'Achilles', persona: profile.persona })
+    expect(before!.model).toEqual(model)
+    expect(renewed!.model).toEqual(model)
     expect(renewed!.profile).toEqual(before!.profile)
     await send('写入验收笔记')
     await vi.waitFor(async () => expect(await messages()).toContain('这次没能完成回复。请稍后重新发送。'))
     expect(run).toHaveBeenCalledTimes(4)
     identity.switchTo('account-b')
+    await expect(service.request({ action: 'athena-models', accountId: 'account-a' })).rejects.toThrow('登录账号已切换')
     await expect(service.request(saveProfile)).rejects.toThrow('登录账号已切换')
-    await expect(service.request({ action: 'athena-profile', accountId: identity.accountId })).resolves.toMatchObject({ name: 'Athena', persona: '' })
+    await expect(service.request({ action: 'athena-profile', accountId: identity.accountId })).resolves.toEqual({ character: 'athena', name: 'Athena', persona: '' })
     identity.switchTo('account-a')
     await expect(service.request({ action: 'athena-profile', accountId: identity.accountId })).resolves.toEqual({ ...profile, name: 'Achilles' })
     await expect(messages()).resolves.toContain('已经保存验收演示与表格')
+    await expect(service.request({ ...saveProfile, profile: { ...profile, model: undefined } })).resolves.not.toHaveProperty('model')
   })
 
   it('keeps Athena local, sends without an organization, and drops a reply from a signed-out account', async () => {

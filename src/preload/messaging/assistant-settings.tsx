@@ -1,13 +1,63 @@
 import React, { useEffect, useState } from 'react'
+import { defaultAthenaModel, type AthenaModel } from '../../../packages/dsh-research-task-runtime/athena-model.js'
 import { ATHENA_CHARACTERS, ATHENA_NAME_LIMIT, ATHENA_PERSONA_LIMIT, athenaCharacter, type AthenaProfile } from '../../shared/athena-profile'
 import type { MessagingRequest, MessagingResult } from '../../shared/messaging'
 import { Avatar, Modal } from './components'
 
-type ProfileAction = 'athena-profile' | 'save-athena-profile'
+type ProfileAction = 'athena-profile' | 'save-athena-profile' | 'athena-models'
+type ProfileRequest = <Action extends ProfileAction>(command: MessagingRequest<Action>) => Promise<MessagingResult<Action>>
+
+function modelValue({ provider, model }: AthenaModel) {
+  return provider === defaultAthenaModel.provider && model === defaultAthenaModel.model ? '' : JSON.stringify([provider, model])
+}
+
+function AssistantModelSelect({ accountId, request, model, onChange }: {
+  accountId: string; request: ProfileRequest; model?: AthenaModel; onChange(model?: AthenaModel): void
+}) {
+  const [catalog, setCatalog] = useState<MessagingResult<'athena-models'>>()
+  const [unavailable, setUnavailable] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let current = true
+    void request({ action: 'athena-models', accountId }).then(groups => {
+      if (current) setCatalog(groups)
+    }, () => { if (current) setUnavailable(true) })
+    return () => { current = false }
+  }, [accountId, attempt, request])
+
+  const groups = (catalog ?? []).map(group => ({ ...group, models: group.models.map(item => ({
+    ...item, route: { provider: group.id, model: item.id }, value: modelValue({ provider: group.id, model: item.id })
+  })) }))
+  const choices = groups.flatMap(group => group.models)
+  const selected = model ? modelValue(model) : ''
+  return <>
+    <label>
+      <span>模型</span>
+      <select value={selected} onChange={event => {
+        const value = event.currentTarget.value
+        onChange(value ? choices.find(choice => choice.value === value)?.route : undefined)
+      }}>
+        <option value="">{choices.find(choice => !choice.value)?.name ?? 'DeepSeek V4.1 Flash'}（默认）</option>
+        {selected && !choices.some(choice => choice.value === selected) &&
+          <option value={selected} disabled>{model?.model}{catalog ? '（暂不可用）' : ''}</option>}
+        {groups.map(group => group.models.some(item => item.value) &&
+          <optgroup key={group.id} label={group.name}>
+            {group.models.filter(item => item.value).map(item =>
+              <option key={item.id} value={item.value}>{item.name}</option>)}
+          </optgroup>)}
+      </select>
+    </label>
+    {!catalog && <div className="im-assistant-model-status" role="status">
+      {unavailable ? <>暂时无法加载模型列表
+        <button type="button" onClick={() => { setUnavailable(false); setAttempt(value => value + 1) }}>重试</button>
+      </> : '正在加载模型列表…'}
+    </div>}
+  </>
+}
 
 export function AssistantSettings({ accountId, request, dismiss, saved }: {
   accountId: string
-  request<Action extends ProfileAction>(command: MessagingRequest<Action>): Promise<MessagingResult<Action>>
+  request: ProfileRequest
   dismiss: () => void
   saved: () => void
 }) {
@@ -55,6 +105,8 @@ export function AssistantSettings({ accountId, request, dismiss, saved }: {
           <input value={profile.name} maxLength={ATHENA_NAME_LIMIT} placeholder={athenaCharacter(profile.character)?.englishName}
             onChange={event => setProfile({ ...profile, name: event.target.value })} />
         </label>
+        <AssistantModelSelect accountId={accountId} request={request} model={profile.model}
+          onChange={model => setProfile(current => current && { ...current, model })} />
         <label>
           <span>角色设定</span>
           <textarea value={profile.persona} rows={3} maxLength={ATHENA_PERSONA_LIMIT}

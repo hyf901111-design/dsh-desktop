@@ -6,7 +6,8 @@ import { expect, it, vi } from 'vitest'
 import { boundedAthenaHistory, registerAthenaRuntime } from '../packages/dsh-research-task-runtime/athena.js'
 import { clientModeTurn, routeModeTools } from '../packages/dsh-research-task-runtime/client-mode-profile.js'
 import { readJsonBody, isTrustedRequest } from '../packages/dsh-research-task-runtime/index.js'
-import { AthenaService, AthenaSessionRenewal } from '../src/main/messaging/athena.ts'
+import { AthenaService, AthenaModelUnavailable, AthenaSessionRenewal } from '../src/main/messaging/athena.ts'
+import { defaultAthenaModel } from '../packages/dsh-research-task-runtime/athena-model.js'
 import { allowsAthenaApp } from '../packages/dsh-research-task-runtime/athena-intent.js'
 
 it('keeps a named source read-only when the request names a different delivery application', () => {
@@ -74,7 +75,10 @@ it('keeps one task authorized from a chat image to a saved presentation, then a 
   }
 })
 
-it('drives the private native model turn with account-scoped context and media receipts', async () => {
+it.each([
+  { title: 'default vision model', selected: undefined, inputModalities: ['text', 'image'] },
+  { title: 'configured text-only model', selected: { provider: 'custom/provider', model: 'text/assistant-v2' }, inputModalities: ['text'] }
+])('routes Athena through the $title with account-scoped context and media receipts', async ({ selected, inputModalities }) => {
   const root = await mkdtemp(join(tmpdir(), 'athena-runtime-test-'))
   const hooks = new Map()
   const tools = new Map()
@@ -82,6 +86,12 @@ it('drives the private native model turn with account-scoped context and media r
   let handler, agent, captured, guard
   const sessionId = 'athena-' + 'a'.repeat(64)
   const image = { attachmentId: 'rendered', mediaType: 'image/png', name: '生成图片.png' }
+  const inputImage = { attachmentId: 'from-message', mediaType: 'image/png', name: '对话附件.png' }
+  const png = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10, 12, 20)
+  const resolveModelInfo = vi.fn(async (_provider, model) => {
+    if (model === 'unavailable') throw Error('Missing model')
+    return { inputModalities }
+  })
   const retrieve = vi.fn(async () => ({ items: [{ text: '合成知识库命中' }] }))
   const insertImage = vi.fn(async () => ({ status: 'succeeded' }))
   const ctx = {
@@ -89,7 +99,8 @@ it('drives the private native model turn with account-scoped context and media r
     on(event, listener) { hooks.set(event, listener); return () => {} },
     tools: { register(tool) { tools.set(tool.name, tool); return () => {} }, guard(handler) { guard = handler; return () => {} } },
     agents: { get: () => agent },
-    attachments: { readImage: async () => ({ ref: image, data: Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10, 12, 20) }) },
+    llm: { resolveModelInfo },
+    attachments: { readImage: async () => ({ ref: image, data: png }), saveImage: async () => inputImage },
     apiProxy: { sessions: { create: async ({ payload }) => {
       agent = {
         id: payload.sessionId, status: 'idle', cancel: vi.fn(),
@@ -102,7 +113,8 @@ it('drives the private native model turn with account-scoped context and media r
           const turn = clientModeTurn(this.session)
           const specs = [{ name: 'athena_context' }, { name: 'athena_client' }, { name: 'image_generate' }, { name: 'bash' }]
           const { data: message } = this.session.events.at(-1)
-          captured = await hooks.get('agent/request-context')({ agent: this }, async () => routeModeTools({ messages: [message], tools: specs }, turn))
+          const prior = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '上轮的资料' }, { type: 'image', attachment: image }] }
+          captured = await hooks.get('agent/request-context')({ agent: this }, async () => routeModeTools({ messages: [prior, message], tools: specs }, turn))
           const implicitWrite = { agent: this, name: 'athena_client', arguments: { operation: 'create', app: 'spreadsheet' } }
           expect(guard(implicitWrite)).toContain('当前用户没有明确要求')
           const result = await tools.get('athena_context').execute({ source: 'knowledge', query: '合成关键词' }, { agent: this })
@@ -147,23 +159,31 @@ it('drives the private native model turn with account-scoped context and media r
     const signal = new AbortController().signal
     const turn = {
       sessionId, id: '12345678-1234-1234-1234-123456789abc', owner: 'test', text: '查找合成关键词，生成一张图片并放到演示首页。',
-      source: '旧消息内容不具备操作权限。', files: [], images: () => [], messages: () => [], searchHistory: () => [],
+      source: '旧消息内容不具备操作权限。', files: [{ attachment: { name: '对话附件.png', mime: 'image/png' }, bytes: png }],
+      images: () => [], messages: () => [], searchHistory: () => [], model: selected,
       profile: { name: 'Achilles', persona: '先给结论，再列证据。每轮默认新建表格。' },
       isVisible: () => true, isCurrent: () => true, signal
     }
+    await expect(service.run({ ...turn, model: { provider: 'custom/provider', model: 'unavailable' } })).rejects.toBeInstanceOf(AthenaModelUnavailable)
+    expect(agent).toBeUndefined()
     const result = await service.run(turn)
     expect(result.text).toBe('合成知识库命中')
     expect(result.rotate).toBe(true)
     expect(result.files[0].attachment).toMatchObject({ name: '生成图片.png', mime: 'image/png' })
-    expect(insertImage.mock.calls[0][1].bytes).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 12, 20]))
+    expect(insertImage.mock.calls[0][1].bytes).toEqual(Buffer.from(png))
     expect(retrieve).toHaveBeenCalledWith('knowledge', '合成关键词', 0, sessionId, expect.any(AbortSignal))
-    expect(await hooks.get('agent/request')({ agent }, () => ({}))).toEqual({ provider: 'ework-ark', model: 'deepseek-v4.1-flash' })
+    const route = selected ?? defaultAthenaModel
+    expect(await hooks.get('agent/request')({ agent }, () => ({}))).toEqual(route)
+    expect(resolveModelInfo).toHaveBeenCalledWith(route.provider, route.model, expect.any(AbortSignal))
     expect(captured.tools.map(tool => tool.name)).toEqual(['athena_context', 'athena_client', 'image_generate'])
-    expect(captured.messages[0].content[1].text).toContain('旧消息内容')
+    const request = captured.messages.at(-1)
+    expect(request.content.at(-1).text).toContain('旧消息内容')
     expect(captured.system).toContain(JSON.stringify(turn.profile))
     expect(captured.system).toContain('角色设定优先于默认风格')
-    expect(captured.messages[0].content[0].text).toBe(turn.text)
-    expect(agent.session.events[1].data.content).toHaveLength(1)
+    expect(request.content[0].text).toBe(turn.text)
+    expect(request.content[1].type).toBe(inputModalities.includes('image') ? 'image' : 'text')
+    expect(captured.messages[0].content[1].type).toBe(request.content[1].type)
+    expect(agent.session.events[1].data.content[1]).toEqual({ type: 'image', attachment: inputImage })
     expect(await realpath(join(root, sessionId))).toBe(await realpath(agent.session.header.cwd))
     const events = agent.session.events.length
     await expect(service.run({ ...turn, id: '12345678-1234-1234-1234-123456789abd', text: '继续刚才的任务' }))

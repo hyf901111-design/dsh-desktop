@@ -11,7 +11,7 @@ import {
   type MessagingSnapshot, type MessagingStickerImage, type MessagingWireMessage
 } from '../../shared/messaging'
 import { attachmentName, canPreview, canOpen, packageAttachment, readAttachment } from './attachments'
-import { AthenaSessionRenewal } from './athena'
+import { AthenaModelUnavailable, AthenaSessionRenewal } from './athena'
 import { MessagingCloud, MessagingCloudError, validAvatarRevision, validIdentifier, validateMergedMessage } from './cloud'
 import { MessagingStore, type StoredAttachment } from './store'
 import type { MessagingCapabilityScope } from './capabilities'
@@ -629,7 +629,7 @@ export class MessagingService {
     const athena = this.options.athena
     if (!athena) throw Error('Athena 当前不可用。')
     const store = session.store
-    const { name, persona } = store.athenaProfile()
+    const { name, persona, model } = store.athenaProfile()
     const files = sticker ? [sticker] : message.attachments.map(file => store.attachment(file.id)).filter(file => file !== undefined)
     const quoted = message.replyTo ? store.message(message.replyTo) : undefined
     const source = quoted?.text
@@ -669,7 +669,7 @@ export class MessagingService {
               speaker: item.senderId === ATHENA_PERSON.id ? ATHENA_PERSON.name : '用户', text: item.text.slice(0, 420) })) : undefined
           return athena.run({
             sessionId: target, id: message.id, owner: session.accountId, text: instruction, source, files, history,
-            profile: { name, persona },
+            profile: { name, persona }, model,
             searchHistory: (query, offset) => {
               this.current(session)
               return store.athenaHistory(query, offset)
@@ -704,8 +704,8 @@ export class MessagingService {
             reply = await request(store.athenaSessionId(topic ? 'fresh' : 'resume'))
           }
         }
-      } catch {
-        reply = { text: '这次没能完成回复。请稍后重新发送。', files: [] }
+      } catch (error) {
+        reply = { text: error instanceof AthenaModelUnavailable ? error.message : '这次没能完成回复。请稍后重新发送。', files: [] }
       }
       this.current(session)
       if (executingSession && executingSession !== store.athenaSessionId()) return
@@ -902,11 +902,25 @@ export class MessagingService {
         return bytes && visible() ? { image: 'data:image/png;base64,' + bytes.toString('base64') } : {}
       }
       case 'athena-profile':
+      case 'athena-models':
       case 'save-athena-profile': {
         if (!this.options.athena) throw Error('个人助手当前不可用。')
         if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新打开助手设置。')
         if (request.action === 'athena-profile') return store.athenaProfile()
+        if (request.action === 'athena-models') {
+          const groups = await this.options.athena.models(session.abort.signal)
+          this.current(session)
+          return groups
+        }
         const profile = normalizeAthenaProfile(request.profile)
+        const previous = store.athenaProfile().model
+        const model = profile.model
+        if (model && (model.provider !== previous?.provider || model.model !== previous.model)) {
+          const groups = await this.options.athena.models(session.abort.signal)
+          this.current(session)
+          if (!groups.some(group => group.id === model.provider && group.models.some(option => option.id === model.model)))
+            throw Error('所选模型已不在模型列表中，请重新选择。')
+        }
         store.saveAthenaProfile(profile)
         this.options.changed()
         return profile

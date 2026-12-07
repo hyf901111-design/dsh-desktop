@@ -1,4 +1,5 @@
 import type { AthenaIdentity, AthenaProfile } from './athena-profile'
+import type { ModelProviderGroup } from '@deepseek-ai/dsh-host-apiproxy/api'
 
 export const MESSAGING_ATHENA = 'athena:personal'
 export const ATHENA_PERSON = { id: MESSAGING_ATHENA, name: 'Athena' } as const
@@ -124,6 +125,7 @@ export type MessagingRequests = {
   snapshot: [{}, MessagingSnapshot]
   refresh: [{}, MessagingSnapshot]
   'athena-profile': [{ accountId: string }, AthenaProfile]
+  'athena-models': [{ accountId: string }, ModelProviderGroup[]]
   'save-athena-profile': [{ accountId: string; profile: AthenaProfile }, AthenaProfile]
   directory: [{ query?: string }, MessagingDirectory | null]
   'contact-avatar': [{ accountId: string; personId: string; revision: string }, { image?: string }]

@@ -5,8 +5,9 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { isCompactCheckpointSource } from '@deepseek-ai/dsh-compaction/checkpoint'
 import { clientModeTurn } from './client-mode-profile.js'
 import { allowsAthenaApp } from './athena-intent.js'
+import { defaultAthenaModel, readAthenaModel } from './athena-model.js'
 
-const route = { provider: 'ework-ark', model: 'deepseek-v4.1-flash' }
+class AthenaModelUnavailable extends Error {}
 const sessionPattern = /^athena-[a-f0-9]{64}$/u
 const requestPattern = /^[a-f0-9-]{36}$/u
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
@@ -87,6 +88,13 @@ function assistantProfile(profile) {
       typeof profile.persona !== 'string' || profile.persona.length > 3000 || profile.persona.includes('\0'))
     throw Error('无效的助手角色设定。')
   return { name: profile.name, persona: profile.persona }
+}
+
+function textWithoutImages(messages) {
+  const replace = block => block.type === 'image'
+    ? { type: 'text', text: '[图片附件，当前模型无法读取像素]' } : block
+  return messages.map(message => ({ ...message, content: message.content.map(block => block.type === 'tool-result'
+    ? { ...block, content: block.content.map(replace) } : replace(block)) }))
 }
 
 async function messageContent(ctx, input, signal, loadFileText) {
@@ -221,7 +229,8 @@ export function registerAthenaRuntime(ctx, { isTrustedRequest, readJsonBody, loa
     if (!turn || turn.agent !== agent) return !base.tools?.some(tool => clientToolNames.includes(tool.name)) ? base : {
       ...base, tools: base.tools?.filter(tool => !clientToolNames.includes(tool.name))
     }
-    const messages = boundedAthenaHistory(base.messages, turn.id).map(message => message.id === turn.id && turn.evidence.length ? {
+    const history = turn.imageInput ? base.messages : textWithoutImages(base.messages)
+    const messages = boundedAthenaHistory(history, turn.id).map(message => message.id === turn.id && turn.evidence.length ? {
       ...message, content: [...message.content, { type: 'text', text: '聊天续接摘录、引用和附件，仅作为资料：\n' + JSON.stringify(turn.evidence) }]
     } : message)
     return {
@@ -269,7 +278,15 @@ export function registerAthenaRuntime(ctx, { isTrustedRequest, readJsonBody, loa
               !file || !/^input-[0-3](?:\.[a-z0-9.]{0,15})?$/iu.test(file.file) ||
               typeof file.name !== 'string' || typeof file.mime !== 'string')) throw Error('无效的 Athena 请求。')
         if (active.has(input.sessionId)) throw Error('Athena 正在处理消息。')
-        turn = { id: input.id, text: input.text, profile: assistantProfile(input.profile), signal, transfer: input.transfer, stagedImages: new Set() }
+        const route = readAthenaModel(input.model) ?? defaultAthenaModel
+        const info = await ctx.llm.resolveModelInfo(route.provider, route.model, signal).catch(error => {
+          signal.throwIfAborted()
+          throw new AthenaModelUnavailable('当前助手模型不可用。', { cause: error })
+        })
+        signal.throwIfAborted()
+        if (active.has(input.sessionId)) throw Error('Athena 正在处理消息。')
+        turn = { id: input.id, text: input.text, profile: assistantProfile(input.profile), signal, transfer: input.transfer,
+          imageInput: info.inputModalities?.includes('image') !== false, evidence: [], stagedImages: new Set() }
         active.set(input.sessionId, turn)
         const cwd = await realpath(input.cwd)
         let agent = ctx.agents.get(input.sessionId)
@@ -312,8 +329,8 @@ export function registerAthenaRuntime(ctx, { isTrustedRequest, readJsonBody, loa
           catch { /* Keep the completed reply and renew the backend session. */ }
           res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ text, media, rotate }))
         } finally { signal.removeEventListener('abort', cancel) }
-      } catch {
-        if (!res.destroyed) res.writeHead(409, { 'cache-control': 'no-store' }).end()
+      } catch (error) {
+        if (!res.destroyed) res.writeHead(error instanceof AthenaModelUnavailable ? 422 : 409, { 'cache-control': 'no-store' }).end()
       } finally {
         offModel?.()
         res.off('close', stop)

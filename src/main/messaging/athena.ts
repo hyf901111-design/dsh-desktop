@@ -1,10 +1,13 @@
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
+import type { ModelProviderGroup } from '@deepseek-ai/dsh-host-apiproxy/api'
+import type { AthenaModel } from '../../../packages/dsh-research-task-runtime/athena-model.js'
 import { ATHENA_APPS, type AthenaApp, MESSAGING_ATTACHMENT_COUNT } from '../../shared/messaging'
 import { label as workbookName } from '../../shared/spreadsheet/workbook'
 import { allowsAthenaApp } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
 import { packageAttachment } from './attachments'
+import { harnessRpc } from '../scheduled/task-runner'
 import type { MessagingStore, StoredAttachment } from './store'
 
 const outputLimit = 64 * 1024 * 1024
@@ -19,6 +22,7 @@ export type AthenaWorkspaceAction = { operation: 'catalog' } | {
 }
 
 export class AthenaSessionRenewal extends Error {}
+export class AthenaModelUnavailable extends Error {}
 
 type Turn = {
   sessionId: string
@@ -26,6 +30,7 @@ type Turn = {
   owner: string
   text: string
   profile?: { name: string; persona: string }
+  model?: AthenaModel
   source?: string
   history?: Array<{ id: string; speaker: string; text: string }>
   files: StoredAttachment[]
@@ -42,6 +47,7 @@ type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?:
 
 export class AthenaService {
   private readonly active = new Map<string, ActiveTurn>()
+  private readonly rpc = harnessRpc(() => this.options.runtime())
 
   constructor(private readonly options: {
     root: string
@@ -54,6 +60,12 @@ export class AthenaService {
     insertImage(view: AthenaView, file: StoredAttachment, page: number, turn: Turn, signal: AbortSignal): Promise<unknown>
     finish?(turn: Turn): void
   }) {}
+
+  async models(signal: AbortSignal) {
+    const result = await this.rpc<{ groups: ModelProviderGroup[] }>('llm.models', {}, undefined,
+      AbortSignal.any([signal, AbortSignal.timeout(15_000)]))
+    return result.groups
+  }
 
   async action(value: unknown, requestSignal: AbortSignal) {
     const { turnId, operation, source, query, title, offset = 0, app, capability, arguments: args, requestId, assetId, page = 1 } = (value ?? {}) as Record<string, unknown>
@@ -157,12 +169,16 @@ export class AthenaService {
       const response = await fetch(new URL('/sherlock/athena/turn', host), {
         method: 'POST', redirect: 'error', signal: turn.signal,
         headers: { authorization: 'Bearer ' + this.options.token, 'content-type': 'application/json' },
-        body: JSON.stringify({ sessionId, cwd, transfer, id: turn.id, text: turn.text, profile: turn.profile, source: turn.source, history: turn.history, input })
+        body: JSON.stringify({ sessionId, cwd, transfer, id: turn.id, text: turn.text, profile: turn.profile, model: turn.model,
+          source: turn.source, history: turn.history, input })
       })
       if (!response.ok) {
         if (response.status === 409) {
           const detail = await response.json().catch(() => undefined)
           if (detail?.code === 'athena-session-renewal') throw new AthenaSessionRenewal('Athena 需要在新的后台会话中续接。')
+        } else if (response.status === 422) {
+          await response.body?.cancel()
+          throw new AthenaModelUnavailable('当前助手模型不可用，请在助手设置中重新选择模型。')
         } else await response.body?.cancel()
         throw Error('Athena 暂时无法完成回复。')
       }
