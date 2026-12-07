@@ -2,7 +2,7 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { expect, it } from 'vitest'
 
-it('opens at the latest message, follows late image layout and preserves history reading', async () => {
+it('follows late image layout at the bottom and restores each chat’s manual reading position on reopen', async () => {
   const playwright = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const { outputFiles } = await build({
     stdin: { loader: 'tsx', resolveDir: process.cwd(), contents: `
@@ -20,17 +20,23 @@ it('opens at the latest message, follows late image layout and preserves history
         canvas.toBlob(async blob => resolve({bytes: new Uint8Array(await blob.arrayBuffer())}))
       })
       const load = () => image
+      const positions = new Map()
       function Fixture() {
         const [messages, setMessages] = useState(Array.from({length:20}, (_, i) => message(i+1)))
         const [active, setActive] = useState(true)
+        const [conversation, setConversation] = useState('direct:test')
+        const [files, setFiles] = useState(false)
         window.toggleChat = () => setActive(current => !current)
+        window.toggleFiles = () => setFiles(current => !current)
+        window.switchChat = () => setConversation(current => current === 'direct:test' ? 'direct:second' : 'direct:test')
         window.pushMessage = () => setMessages(current => [...current, message(21)])
         return <main className="im-workspace" style={{inset:0}}>
           <div className="im-conversation-content" style={{height: '100%', display: active ? 'flex' : 'none'}}>
-            <Messages messages={messages} accountId="self" conversationId="direct:test" active={active} group={false}
+            {files ? null : <Messages key={conversation} messages={messages} accountId="self" conversationId={conversation} active={active} group={false}
               people={[]} directory={null} canSend canLoadEarlier loadingEarlier={false} toggleMessage={() => {}} load={load}
               preview={() => {}} menu={() => {}} perform={() => {}} locateReply={async () => false}
-              earlier={() => setMessages(current => [message(-1), message(0), ...current])}/>
+              readingPosition={positions.get(conversation)} onReadingPosition={position => positions.set(conversation, position)}
+              earlier={() => setMessages(current => [message(-1), message(0), ...current])}/>}
           </div>
         </main>
       }
@@ -45,6 +51,7 @@ it('opens at the latest message, follows late image layout and preserves history
     await page.addScriptTag({ content: outputFiles[0]!.text })
     const pane = page.getByRole('region', { name: '消息记录' })
     const gap = () => pane.evaluate((node: HTMLElement) => node.scrollHeight - node.clientHeight - node.scrollTop)
+    const top = () => pane.evaluate((node: HTMLElement) => node.scrollTop)
     await expect.poll(gap).toBeLessThan(2)
     await page.evaluate(() => (window as any).finishImage())
     await pane.getByRole('img', { name: '长图.png' }).evaluate((image: HTMLImageElement) => image.decode())
@@ -53,14 +60,32 @@ it('opens at the latest message, follows late image layout and preserves history
     await pane.hover()
     await page.mouse.wheel(0, -480)
     await expect.poll(gap).toBeGreaterThan(300)
-    const readingPosition = await pane.evaluate((node: HTMLElement) => node.scrollTop)
+    const readingPosition = await top()
     await page.evaluate(() => (window as any).pushMessage())
     await pane.getByText('消息 21', { exact: true }).waitFor({ state: 'attached' })
-    expect(await pane.evaluate((node: HTMLElement) => node.scrollTop)).toBe(readingPosition)
+    expect(await top()).toBe(readingPosition)
 
     await page.evaluate(() => (window as any).toggleChat())
     await pane.waitFor({ state: 'hidden' })
     await page.evaluate(() => (window as any).toggleChat())
+    await expect.poll(top).toBe(readingPosition)
+
+    await page.evaluate(() => (window as any).toggleFiles())
+    await pane.waitFor({ state: 'detached' })
+    await page.evaluate(() => (window as any).toggleFiles())
+    await expect.poll(top).toBe(readingPosition)
+
+    await page.evaluate(() => (window as any).switchChat())
+    await expect.poll(gap).toBeLessThan(2)
+    await page.evaluate(() => (window as any).switchChat())
+    await expect.poll(top).toBe(readingPosition)
+
+    await pane.hover()
+    await page.mouse.wheel(0, 1400)
+    await expect.poll(gap).toBeLessThan(2)
+    await page.evaluate(() => { (window as any).switchChat() })
+    await expect.poll(gap).toBeLessThan(2)
+    await page.evaluate(() => { (window as any).switchChat() })
     await expect.poll(gap).toBeLessThan(2)
   } finally { await browser.close() }
 }, 15000)

@@ -14,7 +14,7 @@ import { Avatar, IconButton, Modal, PersonRow, summary, timeLabel } from './comp
 import { Composer } from './composer'
 import { AddContactDialog, OrganizationContacts, SidebarAddMenu } from './contacts'
 import { CreateGroupDialog, GroupDetailsDialog } from './groups'
-import { ConversationFiles, Messages, messageActions, type MessageAccountProfile, type MessageAction, type MessageMenu } from './conversation'
+import { ConversationFiles, Messages, messageActions, type MessageAccountProfile, type MessageAction, type MessageMenu, type MessageReadingPosition } from './conversation'
 import { canvasPng, DraftImageEditor, draftImagePng } from './image-editor'
 import { MessagingIcon } from './icons'
 import { openMessagingAttachmentPreview } from './native-preview'
@@ -185,6 +185,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const earlierOperation = useRef<{ revision: number }>()
   const selected = useRef(selection)
   const rendered = useRef(thread)
+  const readingPositions = useRef(new Map<string, { position: MessageReadingPosition; messages: MessagingMessage[] }>())
   const edits = useRef(new Map<string, MessagingDraft>())
   const timers = useRef(new Map<string, number>())
   const saves = useRef(new Map<string, Promise<unknown>>())
@@ -194,6 +195,11 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const header = useRef<HTMLElement>(null)
   const activeRef = useRef(active)
   const operation = useRef(false)
+  const rememberReadingPosition = useCallback((position: MessageReadingPosition | undefined) => {
+    if (!selection || rendered.current.conversationId !== selection) return
+    if (position) readingPositions.current.set(selection, { position, messages: rendered.current.messages })
+    else readingPositions.current.delete(selection)
+  }, [selection])
 
   useLayoutEffect(() => {
     updateQuickSessions({ snapshot, current: active ? selection : null, setRowSlots: setQuickRows, select: id => {
@@ -247,11 +253,14 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const load = useCallback((attachmentId: string) => bridge.request({ action: 'preview-attachment', attachmentId }), [bridge])
 
   function applyThread(next: MessagingThread) {
+    const reading = next.conversationId ? readingPositions.current.get(next.conversationId) : undefined
+    if (reading) reading.messages = next.messages
     rendered.current = next
     setThread(next)
   }
 
   function closeConversation(id: string) {
+    readingPositions.current.delete(id)
     if (selected.current !== id) return
     selected.current = null
     threadSerial.current++
@@ -298,7 +307,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     const epoch = accountEpoch.current
     const serial = ++threadSerial.current
     const cached = rendered.current.conversationId === id ? rendered.current.messages : []
-    const reconcile = keepEarlier && cached.length >= messagePageSize
+    const reconcile = keepEarlier && (cached.length >= messagePageSize || (cached.length > 0 && readingPositions.current.has(id)))
     const result = await bridge.request({ action: 'thread', conversationId: id,
       reconcileSince: reconcile ? cached[0]?.createdAt : undefined,
       reconcileIds: reconcile ? cached.map(message => message.id) : undefined })
@@ -398,6 +407,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       account.current = id
       accountEpoch.current++
       selected.current = null
+      readingPositions.current.clear()
       publishThread(null)
       operation.current = false
       timers.current.forEach(timer => win.clearTimeout(timer))
@@ -449,6 +459,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   async function select(id: string) {
     const epoch = accountEpoch.current
     const alreadySelected = selected.current === id
+    const reading = readingPositions.current.get(id)
     setMode('dialogue')
     if (!alreadySelected) {
       if (selected.current) void flush(selected.current).catch(() => {})
@@ -458,10 +469,10 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       setSelection(id); setMenu(undefined); setSelectedMessages(undefined)
       setExhausted(false); setLoadingEarlier(false)
       const local = edits.current.get(id)
-      applyThread({ ...emptyThread(id), ...(local ? { draft: local } : {}) })
+      applyThread({ ...emptyThread(id), ...(local ? { draft: local } : {}), ...(reading ? { messages: reading.messages } : {}) })
     }
     try {
-      await readThread(id, alreadySelected)
+      await readThread(id, alreadySelected || !!reading)
       // Explicitly opening the conversation counts as reading even while the
       // receiving window is still taking focus from a desktop notification.
       if (epoch === accountEpoch.current && selected.current === id && activeRef.current) {
@@ -985,6 +996,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
               accountProfile={accountProfile} active={active} canSend={canCompose} athenaPending={thread.athenaPending}
               canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} selectedMenu={chosenMessage?.id} load={load}
               selectedMessages={selectedMessages} toggleMessage={toggleMessage}
+              readingPosition={readingPositions.current.get(current.id)?.position} onReadingPosition={rememberReadingPosition}
               preview={preview} menu={showMenu} perform={perform} earlier={() => void earlier()} locateReply={earlier} />
             {selectedMessages ? <div className="im-selection-bar im-reading" role="group" aria-label="批量消息操作">
               <span role="status">已选 {selectedMessages.size} 条消息</span>

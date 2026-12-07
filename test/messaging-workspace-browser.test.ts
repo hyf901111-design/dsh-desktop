@@ -64,9 +64,11 @@ it('jumps to a quoted message, loads earlier pages when needed and handles a mis
     messages[201].replyTo = 'message-0'
     window.checkedTargets = []
     window.earlierPages = []
+    const otherId = 'direct:zhou'
     const snapshot = {accountId:'self', status:'online', addedContactIds:[], unread:0, refreshedAt:now,
-      conversations:[{id, title:'林知夏', kind:'direct', memberIds:['self','lin'], lastMessage:messages.at(-1), updatedAt:now, unread:0}],
-      directory:{self:{id:'self',name:'自己'},organization:{id:'org',name:'测试组织'},contacts:[{id:'lin',name:'林知夏'}],rooms:[]}}
+      conversations:[{id, title:'林知夏', kind:'direct', memberIds:['self','lin'], lastMessage:messages.at(-1), updatedAt:now, unread:0},
+        {id:otherId, title:'周宁', kind:'direct', memberIds:['self','zhou'], updatedAt:now, unread:0}],
+      directory:{self:{id:'self',name:'自己'},organization:{id:'org',name:'测试组织'},contacts:[{id:'lin',name:'林知夏'},{id:'zhou',name:'周宁'}],rooms:[]}}
     const app = mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
       filePath:()=>'', copyText:async()=>{}, request:async command=>{
         if (command.action==='set-visible-thread') return {ok:true}
@@ -76,6 +78,7 @@ it('jumps to a quoted message, loads earlier pages when needed and handles a mis
           return {exists:command.messageId==='message-0'}
         }
         if (command.action==='thread') {
+          if (command.conversationId===otherId) return {conversationId:otherId, messages:[], draft:{conversationId:otherId,text:'',mentions:[],attachments:[]}}
           if (command.before) window.earlierPages.push(command.before.id)
           const end = command.before ? messages.findIndex(message=>message.id===command.before.id) : messages.length
           return {conversationId:id, messages:messages.slice(Math.max(0,end-100),end), draft:{conversationId:id,text:'',mentions:[],attachments:[]}}
@@ -113,6 +116,19 @@ it('jumps to a quoted message, loads earlier pages when needed and handles a mis
     expect(await page.evaluate(() => Reflect.get(window,'checkedTargets'))).toEqual(['missing','message-0'])
     expect(await page.evaluate(() => Reflect.get(window,'earlierPages'))).toEqual(['message-102','message-2'])
     expect(await row(100).count()).toBe(1)
+
+    const scroller = page.getByRole('region', { name:'消息记录' })
+    await scroller.hover()
+    await page.mouse.wheel(0, 150)
+    await expect.poll(() => scroller.evaluate(node => node.scrollTop)).toBeGreaterThan(100)
+    const offsetOf = (index: number) => row(index).evaluate(node =>
+      node.getBoundingClientRect().top - node.closest('.im-messages-scroller')!.getBoundingClientRect().top)
+    const offset = await offsetOf(8)
+    await page.getByRole('button',{name:'周宁',exact:true}).click()
+    await row(8).waitFor({ state:'detached' })
+    await page.getByRole('button',{name:'林知夏',exact:true}).click()
+    await expect.poll(() => offsetOf(8)).toBeCloseTo(offset, 0)
+    expect(await page.evaluate(() => Reflect.get(window,'earlierPages'))).toEqual(['message-102','message-2'])
   } finally {
     await browser.close()
   }

@@ -40,6 +40,24 @@ const consecutiveMessageGap = 60_000
 const imagePreviewRuntime = { react: React, portal: createPortal, css: IMAGE_PREVIEW_CSS }
 const releaseImageUrl = (url: string) => URL.revokeObjectURL(url)
 
+export type MessageReadingPosition = { messageId?: string; offset: number; top: number }
+
+function readingPositionAt(port: HTMLElement): MessageReadingPosition {
+  const viewportTop = port.getBoundingClientRect().top
+  for (const message of port.querySelectorAll<HTMLElement>('[data-message-id]')) {
+    const rect = message.getBoundingClientRect()
+    if (rect.bottom > viewportTop) {
+      return { messageId: message.dataset.messageId, offset: rect.top - viewportTop, top: port.scrollTop }
+    }
+  }
+  return { offset: 0, top: port.scrollTop }
+}
+
+function restoreReadingPosition(port: HTMLElement, position: MessageReadingPosition) {
+  const row = position.messageId && port.querySelector(`[data-message-id="${CSS.escape(position.messageId)}"]`)
+  port.scrollTop = row ? port.scrollTop + row.getBoundingClientRect().top - port.getBoundingClientRect().top - position.offset : position.top
+}
+
 function RenderText({ message, people }: { message: MessagingMessage; people: MessagingPerson[] }) {
   const names = people.filter(person => message.mentions.includes(person.id)).map(person => `@${person.name}`)
   if (!names.length) return message.text
@@ -183,7 +201,8 @@ function MessageProfile({ name, self, image, athena, organization, username, anc
 }
 
 export function Messages({ messages, accountId, conversationId, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
-  athenaPending = false, selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier, locateReply }: {
+  athenaPending = false, selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier, locateReply,
+  readingPosition, onReadingPosition }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
   directory: MessagingDirectory | null; accountProfile?: MessageAccountProfile; active: boolean;
   athenaPending?: boolean; canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
@@ -191,10 +210,12 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   preview: (file: MessagingAttachment) => void; menu: (message: MessagingMessage, event: MouseEvent<HTMLElement>) => void;
   perform: (message: MessagingMessage, action: MessageAction) => void; earlier: () => void
   locateReply: (id: string) => Promise<boolean>
+  readingPosition?: MessageReadingPosition; onReadingPosition?: (position: MessageReadingPosition | undefined) => void
 }) {
   const view = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
-  const followLatest = useRef(true)
+  const preservedReading = useRef(readingPosition)
+  const followLatest = useRef(!readingPosition)
   const [replyTarget, setReplyTarget] = useState<{ id: string }>()
   const [replyHighlight, setReplyHighlight] = useState<{ id: string }>()
   const replyRequest = useRef(0)
@@ -288,18 +309,28 @@ export function Messages({ messages, accountId, conversationId, group, people, d
       old.active = false
       return
     }
-    const nearEnd = old.height - old.top - old.viewport < 120
     const newMessage = old.last !== last
-    if (!old.active || old.conversationId !== conversationId || (newMessage && lastMessage?.senderId === accountId) ||
-        (nearEnd && (newMessage || old.athenaPending !== athenaPending))) {
+    const reopening = !old.active || old.conversationId !== conversationId
+    if (old.conversationId && old.conversationId !== conversationId) preservedReading.current = readingPosition
+    const saved = preservedReading.current
+    if (reopening || (saved && !old.first && first)) {
+      followLatest.current = !saved
+      if (saved) restoreReadingPosition(port, saved)
+      else port.scrollTop = port.scrollHeight
+    } else if (newMessage && lastMessage?.senderId === accountId) {
       followLatest.current = true
+      preservedReading.current = undefined
+      if (saved) onReadingPosition?.(undefined)
+      port.scrollTop = port.scrollHeight
+    } else if (followLatest.current && (newMessage || old.athenaPending !== athenaPending)) {
       port.scrollTop = port.scrollHeight
     } else if (old.first && old.first !== first && old.last === last && messages.some(message => message.id === old.first)) {
-      port.scrollTop = old.top + port.scrollHeight - old.height
+      if (saved) restoreReadingPosition(port, saved)
+      else port.scrollTop = old.top + port.scrollHeight - old.height
     }
     previous.current = { conversationId, first, last, height: port.scrollHeight, viewport: port.clientHeight,
       top: port.scrollTop, athenaPending, active }
-  }, [accountId, active, athenaPending, conversationId, first, last, lastMessage?.senderId, messages])
+  }, [accountId, active, athenaPending, conversationId, first, last, lastMessage?.senderId, messages, onReadingPosition, readingPosition])
 
   useLayoutEffect(() => {
     const port = view.current, inner = content.current
@@ -308,6 +339,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     const observer = new Observer(() => {
       // Thumbnails and the surrounding panes can lay out after the message list commits.
       if (followLatest.current) port.scrollTop = port.scrollHeight
+      else if (preservedReading.current) restoreReadingPosition(port, preservedReading.current)
       previous.current.height = port.scrollHeight
       previous.current.viewport = port.clientHeight
       previous.current.top = port.scrollTop
@@ -325,6 +357,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     const row = target.getBoundingClientRect()
     const viewport = port.getBoundingClientRect()
     followLatest.current = false
+    preservedReading.current = undefined
     target.focus({ preventScroll: true })
     port.scrollTo({
       top: port.scrollTop + row.top - viewport.top - Math.max(16, (viewport.height - row.height) / 2),
@@ -348,8 +381,10 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   function onScroll(event: UIEvent<HTMLDivElement>) {
     if (!active) return
     const port = event.currentTarget, old = previous.current
-    if (old.height === port.scrollHeight && old.viewport === port.clientHeight) {
+    if (old.height === port.scrollHeight && old.viewport === port.clientHeight && old.top !== port.scrollTop) {
       followLatest.current = port.scrollHeight - port.clientHeight - port.scrollTop < 3
+      preservedReading.current = followLatest.current ? undefined : readingPositionAt(port)
+      onReadingPosition?.(preservedReading.current)
     }
     old.top = port.scrollTop
   }
