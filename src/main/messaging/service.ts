@@ -516,10 +516,15 @@ export class MessagingService {
           entry.status === 'sent' && !entry.recalled && entry.text.trim()).slice(-10)
         const source = JSON.stringify(recent.map(entry => ({ sender: entry.senderName.slice(0, 120), text: entry.text.slice(0, 420) }))).slice(0, 7800)
         const active = AbortSignal.any([signal, AbortSignal.timeout(5 * 60_000)])
+        const scopeCurrent = () => {
+          const latest = store.athenaProfile(assistant.profileId)
+          return !!latest && latest.knowledgeFolderId === profile.knowledgeFolderId
+        }
         const request = (sessionId: string) => athena.run({
           group: true, sessionId, id: replyId, owner: accountId, text: message.text, source, files: [],
           profile: { name: profile.name, persona: '' }, model: profile.model, signal: active, isVisible: () => false,
-          isCurrent: () => !signal.aborted && !!member()
+          knowledgeFolderId: profile.knowledgeFolderId, knowledgeQuery: message.text.replaceAll(`@${assistant.name}`, '').trim(),
+          isCurrent: () => !signal.aborted && !!member() && scopeCurrent()
         })
         let text: string
         try {
@@ -536,9 +541,10 @@ export class MessagingService {
         this.current(session)
         const available = member()
         const original = store.message(id)
-        const reply: MessagingMessage | undefined = text && available && original && !original.recalled && store.athenaProfile(assistant.profileId) ? {
+        const reply: MessagingMessage | undefined = text && available && original && !original.recalled && scopeCurrent() ? {
           id: replyId, senderId: assistantId, senderName: available.name, roomId, conversationId, replyTo: id,
-          text, mentions: [], attachments: [], createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'queued'
+          text, mentions: [], attachments: [], createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'queued',
+          ...(profile.knowledgeFolderId && { groupKnowledgeScope: profile.knowledgeFolderId })
         } : undefined
         store.finishGroupAssistantRequest(id, assistantId, reply)
         if (reply) {
@@ -615,9 +621,13 @@ export class MessagingService {
   }
 
   private checkOutboxRoom(session: Session, message: MessagingMessage, attempts: number) {
-    if (!message.roomId || session.store.activeRoom(message.conversationId)) return true
+    if (!message.roomId) return true
+    const room = session.store.activeRoom(message.conversationId)
+    const assistant = message.groupKnowledgeScope && room?.assistants?.find(member => member.id === message.senderId && member.ownerId === session.accountId)
+    const changedScope = message.groupKnowledgeScope && (!assistant || session.store.athenaProfile(assistant.profileId)?.knowledgeFolderId !== message.groupKnowledgeScope)
+    if (room && !changedScope) return true
     if (session.store.message(message.id)?.status === 'queued') {
-      session.store.updateOutbox({ ...message, status: 'failed', error: inactiveRoom }, 0, attempts)
+      session.store.updateOutbox({ ...message, status: 'failed', error: changedScope ? '智能体的知识库配置已变化。' : inactiveRoom }, 0, attempts)
       this.options.changed()
     }
     return false
@@ -718,7 +728,7 @@ export class MessagingService {
     const assistantId = message.conversationId
     const profile = store.athenaProfile(assistantId)
     if (!athena || !profile) throw Error('当前智能体不可用。')
-    const { name, persona, model } = profile
+    const { name, persona, model, knowledgeFolderId } = profile
     const files = sticker ? [sticker] : message.attachments.map(file => store.attachment(file.id)).filter(file => file !== undefined)
     const quoted = message.replyTo ? store.message(message.replyTo) : undefined
     const source = quoted?.text
@@ -760,7 +770,7 @@ export class MessagingService {
               speaker: item.senderId === assistantId ? name : '用户', text: item.text.slice(0, 420) })) : undefined
           return athena.run({
             sessionId: target, id: message.id, owner: session.accountId, text: instruction, source, files, history,
-            profile: { name, persona }, model,
+            profile: { name, persona }, model, knowledgeFolderId,
             searchHistory: (query, offset) => {
               this.current(session)
               return store.athenaHistory(query, offset, assistantId)
@@ -775,7 +785,8 @@ export class MessagingService {
               const item = ref && store.message(ref.messageId)
               if (item?.conversationId === assistantId && !item.recalled && item.attachments.some(file => file.id === id)) return store.attachment(id)
             },
-            isCurrent: () => !signal.aborted && store.athenaSessionId(undefined, assistantId) === target,
+            isCurrent: () => !signal.aborted && store.athenaSessionId(undefined, assistantId) === target &&
+              store.athenaProfile(assistantId)?.knowledgeFolderId === knowledgeFolderId,
             messages: (query, title, offset) => {
               this.current(session)
               return store.searchMessages(query, title, offset, assistantId)
@@ -998,6 +1009,7 @@ export class MessagingService {
       }
       case 'athena-profile':
       case 'athena-models':
+      case 'athena-knowledge-folders':
       case 'create-assistant':
       case 'remove-assistant':
       case 'save-athena-profile': {
@@ -1007,6 +1019,11 @@ export class MessagingService {
           const groups = await this.options.athena.models(session.abort.signal)
           this.current(session)
           return groups
+        }
+        if (request.action === 'athena-knowledge-folders') {
+          const folders = await this.options.athena.knowledgeFolders(session.accountId, session.abort.signal)
+          this.current(session)
+          return folders
         }
         if (request.action === 'remove-assistant') {
           const { assistantId } = request
@@ -1033,13 +1050,20 @@ export class MessagingService {
           if (!groups.some(group => group.id === model.provider && group.models.some(option => option.id === model.model)))
             throw Error('所选模型已不在模型列表中，请重新选择。')
         }
+        if (profile.knowledgeFolderId && profile.knowledgeFolderId !== (creating ? undefined : existing?.knowledgeFolderId)) {
+          const folders = await this.options.athena.knowledgeFolders(session.accountId, session.abort.signal)
+          this.current(session)
+          if (!folders.some(folder => folder.id === profile.knowledgeFolderId)) throw Error('所选知识库文件夹已不可用，请重新选择。')
+        }
         if (creating) {
           const conversation = store.createAssistant(profile, session.accountId)
           this.options.changed()
           return conversation
         }
-        if (!store.athenaProfile(assistantId)) throw Error('找不到该智能体。')
+        const latest = store.athenaProfile(assistantId)
+        if (!latest) throw Error('找不到该智能体。')
         store.saveAthenaProfile(profile, assistantId)
+        if (latest.knowledgeFolderId !== profile.knowledgeFolderId) store.athenaSessionId('fresh', assistantId)
         this.options.changed()
         return profile
       }

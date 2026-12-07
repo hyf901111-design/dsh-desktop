@@ -1,5 +1,6 @@
 import type { AthenaIdentity, AthenaProfile } from './athena-profile'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-host-apiproxy/api'
+import type { KnowledgeFolder } from './knowledge-library'
 
 export const MESSAGING_ATHENA = 'athena:personal'
 export const ATHENA_PERSON = { id: MESSAGING_ATHENA, name: 'Athena' } as const
@@ -82,6 +83,7 @@ export type MessagingMessage = MessagingWireMessage & {
   error?: string
   recalled?: boolean
   forwardBatchId?: string
+  groupKnowledgeScope?: string
 }
 export type MessagingDraft = {
   conversationId: string | null
@@ -138,6 +140,7 @@ export type MessagingRequests = {
   refresh: [{}, MessagingSnapshot]
   'athena-profile': [{ accountId: string; assistantId?: string }, AthenaProfile]
   'athena-models': [{ accountId: string }, ModelProviderGroup[]]
+  'athena-knowledge-folders': [{ accountId: string }, KnowledgeFolder[]]
   'save-athena-profile': [{ accountId: string; assistantId?: string; profile: AthenaProfile }, AthenaProfile]
   'create-assistant': [{ accountId: string; profile: AthenaProfile }, MessagingConversation]
   'remove-assistant': [{ accountId: string; assistantId: string }, MessagingSnapshot]

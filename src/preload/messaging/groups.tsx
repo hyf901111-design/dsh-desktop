@@ -66,7 +66,7 @@ export function CreateGroupDialog({ contacts, externalIds, create, dismiss, erro
         onChange={event => setName(event.target.value)} /></label>
       {contacts.length > 0 ? <MemberPicker contacts={contacts} externalIds={externalIds} selected={eligible} limit={limit} change={setSelected} />
         : <p className="im-dialog-text">在通讯录添加联系人后即可创建群组。</p>}
-      {eligible.some(isMessagingAssistant) && <p className="im-dialog-text">群成员可 @ 智能体。配置该智能体的客户端在线时，它会参考本群消息回复。</p>}
+      {eligible.some(isMessagingAssistant) && <p className="im-dialog-text">群成员可 @ 智能体。配置该智能体的客户端在线时，它会参考本群消息和已选知识库回复。</p>}
       {error && <p className="im-group-error" role="alert">{error}</p>}
       <footer>
         <span>已选 {eligible.length} 人 · 最多 {limit} 人</span>

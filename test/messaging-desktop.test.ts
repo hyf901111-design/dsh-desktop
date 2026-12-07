@@ -307,8 +307,10 @@ describe('desktop messaging', () => {
   it('adds owned assistants to groups and replies to each group mention using only the group context', async () => {
     const root = makeRoot()
     const identity = account()
+    const knowledgeFolderId = '33333333-3333-4333-8333-333333333333'
+    const folders = [{ id: knowledgeFolderId, name: '群用资料' }]
     const athena = new AthenaService({ root, runtime: () => undefined, token: 'test', retrieve: vi.fn(),
-      navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false, workspace: vi.fn(), insertImage: vi.fn() })
+      knowledgeFolders: async () => folders, navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false, workspace: vi.fn(), insertImage: vi.fn() })
     const run = vi.spyOn(athena, 'run').mockResolvedValue({ text: '收到群内提问', files: [] })
     const accountId = identity.accountId
     let room: MessagingRoom | undefined
@@ -334,8 +336,12 @@ describe('desktop messaging', () => {
     })
     const service = setup(root, identity, transport, { athena })
     await service.request({ action: 'refresh' })
+    await expect(service.request({ action: 'athena-knowledge-folders', accountId })).resolves.toEqual(folders)
+    await expect(service.request({ action: 'create-assistant', accountId,
+      profile: { name: 'Apollo', character: 'apollo', persona: '', knowledgeFolderId: '44444444-4444-4444-8444-444444444444' }
+    })).rejects.toThrow('所选知识库文件夹已不可用')
     const child = await service.request({ action: 'create-assistant', accountId,
-      profile: { name: 'Apollo', character: 'apollo', persona: '仅限私聊的提示词' } }) as MessagingConversation
+      profile: { name: 'Apollo', character: 'apollo', persona: '仅限私聊的提示词', knowledgeFolderId } }) as MessagingConversation
     await service.request({ action: 'send', conversationId: child.id, text: '仅限私聊的记录' })
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1))
     await expect(service.request({ action: 'create-group', title: '错误验证', userIds: ['contact-b'],
@@ -355,7 +361,8 @@ describe('desktop messaging', () => {
       expect(sent.filter(item => item.assistantId === agent.id)).toHaveLength(1)
     })
     const groupTurn = run.mock.calls.at(-1)![0]
-    expect(groupTurn).toMatchObject({ group: true, profile: { name: 'Apollo', persona: '' }, text: mention.text, files: [] })
+    expect(groupTurn).toMatchObject({ group: true, profile: { name: 'Apollo', persona: '' }, text: mention.text, files: [],
+      knowledgeFolderId, knowledgeQuery: '帮我看一下' })
     expect(groupTurn.sessionId).not.toBe(run.mock.calls[0]![0].sessionId)
     expect(groupTurn.source).toContain(groupLine.text)
     expect(groupTurn.source).not.toContain('仅限私聊')

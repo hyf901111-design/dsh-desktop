@@ -195,7 +195,7 @@ export class KnowledgeSearch {
     }
   }
 
-  async search(query: string, offset: number, limit: number, signal?: AbortSignal) {
+  async search(query: string, offset: number, limit: number, signal?: AbortSignal, scope?: { folderId: string }) {
     const run = this.current()
     if (!run.pending) this.refresh().catch(() => {})
     await Promise.race([run.pending?.catch(() => {}), pause(750, undefined, { signal, ref: false })])
@@ -207,7 +207,8 @@ export class KnowledgeSearch {
       Array<{ id: string; revision: string; state: string }>).map(file => [file.id, file]))
     const active = new Set<string>()
     const coverage = { total: 0, indexed: 0, pending: 0, partial: 0, unreadable: 0, unsupported: 0 }
-    for (const file of snapshot.documents) {
+    const matchesScope = (file: KnowledgeDocument) => !scope || file.folderId === scope.folderId && !file.received
+    for (const file of snapshot.documents.filter(matchesScope)) {
       if (!this.options.content.supports(file.name)) { coverage.unsupported++; continue }
       coverage.total++
       const record = states.get(file.id)
@@ -217,13 +218,15 @@ export class KnowledgeSearch {
       if (record.state === 'partial') coverage.partial++
       if (record.state === 'unreadable') coverage.unreadable++
     }
+    const allowed = scope ? JSON.stringify([...active]) : null
     const queryTokens = tokens(query, 40)
     const terms = queryTokens.filter(term => !commonTerms.has(term)).slice(0, 30)
     const lexical = terms.length ? (db.prepare(`
       SELECT chunks.rowid, fileId, name, page, text FROM lexical
-      JOIN chunks ON chunks.rowid=lexical.rowid WHERE lexical MATCH ?
+      JOIN chunks ON chunks.rowid=lexical.rowid WHERE lexical MATCH ?1
+        AND (?2 IS NULL OR fileId IN (SELECT value FROM json_each(?2)))
       ORDER BY bm25(lexical, 1.5, 1.0) LIMIT 450
-    `).all(terms.map(term => '"' + term.replaceAll('"', '""') + '"').join(' OR ')) as unknown as Chunk[]).filter(chunk => {
+    `).all(terms.map(term => '"' + term.replaceAll('"', '""') + '"').join(' OR '), allowed) as unknown as Chunk[]).filter(chunk => {
       const text = (chunk.name + '\n' + chunk.text).normalize('NFKC').toLowerCase()
       const hits = terms.filter(term => text.includes(term))
       return hits.some(term => term.length > 2) || hits.length >= Math.min(2, terms.length) ||
@@ -234,7 +237,8 @@ export class KnowledgeSearch {
       if (active.has(chunk.fileId)) ranked.set(chunk.rowid, { chunk, rank: (ranked.get(chunk.rowid)?.rank ?? 0) + weight / (12 + index) })
     })
     add(lexical, 1)
-    const semanticCount = Number(db.prepare('SELECT count(*) AS count FROM chunks WHERE vector IS NOT NULL').get()?.count ?? 0)
+    const vectorScope = 'vector IS NOT NULL AND (?1 IS NULL OR fileId IN (SELECT value FROM json_each(?1)))'
+    const semanticCount = Number(db.prepare(`SELECT count(*) AS count FROM chunks WHERE ${vectorScope}`).get(allowed)?.count ?? 0)
     let semantic = false
     if (semanticCount && this.options.embed) {
       const vectors = await Promise.race([this.options.embed([query], 'query').catch(() => undefined), pause(1100, undefined, { signal, ref: false })])
@@ -242,8 +246,8 @@ export class KnowledgeSearch {
       const needle = unitVector(vectors?.[0], 384)
       if (needle) {
         const matches: { rowid: number; similarity: number }[] = []
-        const rows = db.prepare(`SELECT rowid, fileId, vector FROM chunks WHERE vector IS NOT NULL
-          ORDER BY rowid DESC LIMIT ${maxSemanticChunks}`).iterate() as Iterable<{ rowid: number; fileId: string; vector: Uint8Array }>
+        const rows = db.prepare(`SELECT rowid, fileId, vector FROM chunks WHERE ${vectorScope}
+          ORDER BY rowid DESC LIMIT ${maxSemanticChunks}`).iterate(allowed) as Iterable<{ rowid: number; fileId: string; vector: Uint8Array }>
         for (const row of rows) {
           if (!active.has(row.fileId)) continue
           const bytes = Uint8Array.from(row.vector)
@@ -264,7 +268,7 @@ export class KnowledgeSearch {
     }
     const matches = [...byPage.values()]
     let provider = semantic ? 'local-hybrid' : 'local-keyword'
-    if (offset < 5 && this.options.cloud && matches.length > 1) {
+    if (!scope && offset < 5 && this.options.cloud && matches.length > 1) {
       const candidates = matches.slice(0, 5)
       const timeout = AbortSignal.timeout(cloudRerankTimeoutMs)
       const operation = AbortSignal.any([timeout, run.controller.signal, ...(signal ? [signal] : [])])
@@ -282,7 +286,7 @@ export class KnowledgeSearch {
       }
     }
     // A deletion or replacement may have occurred while a model was responding.
-    const latest = new Map((await this.options.store.snapshot()).documents.map(file => [file.id, revision(file)]))
+    const latest = new Map((await this.options.store.snapshot()).documents.filter(matchesScope).map(file => [file.id, revision(file)]))
     this.check(run, signal)
     const fresh = matches.filter(chunk => latest.get(chunk.fileId) === states.get(chunk.fileId)?.revision)
     return {

@@ -26,6 +26,46 @@ it('bounds old context at a complete turn and keeps all active tool pairs', () =
   expect(boundedAthenaHistory(messages, 'now').map(item => item.id)).toEqual(['recent', 'useful', 'now', 'working'])
 })
 
+it('enforces a configured folder for private knowledge search and document reads', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'ework-athena-folder-'))
+  const id = '12345678-1234-1234-1234-123456789abc'
+  const signal = new AbortController().signal
+  const searchKnowledgeFolder = vi.fn(async () => ({ documents: [{ name: '已授权文件' }] }))
+  const readKnowledgeFolder = vi.fn(async (_folder, file) => {
+    if (file !== 'approved') throw Error('文件不在当前智能体所选的知识库中。')
+    return { text: '已授权文件正文' }
+  })
+  const retrieve = vi.fn()
+  let service, failure
+  const server = createServer(async (req, res) => {
+    try {
+      expect((await readJsonBody(req)).knowledgeScoped).toBe(true)
+      const search = (source, query) => service.action({ turnId: id, operation: 'search', source, query }, signal)
+      await expect(search('knowledge', '流程')).resolves.toEqual({ documents: [{ name: '已授权文件' }] })
+      await expect(search('document', 'approved')).resolves.toEqual({ text: '已授权文件正文' })
+      await expect(search('document', 'outside')).rejects.toThrow('文件不在')
+      await expect(search('shared', '流程')).rejects.toThrow('只能读取')
+      await expect(service.action({ turnId: id, operation: 'open', app: 'knowledge' }, signal)).rejects.toThrow('所选文件夹')
+      res.end(JSON.stringify({ text: '仅引用已授权文件' }))
+    } catch (error) { failure = error; res.writeHead(500).end() }
+  })
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    service = new AthenaService({ root, token: 'test', runtime: () => 'http://127.0.0.1:' + server.address().port,
+      retrieve, searchKnowledgeFolder, readKnowledgeFolder, navigate: vi.fn(), isWorkspaceCurrent: () => true,
+      insertImage: vi.fn(), workspace: vi.fn() })
+    await service.run({ id, sessionId: 'athena-' + 'a'.repeat(64), owner: 'alice', knowledgeFolderId: 'allowed-folder',
+      text: '查知识库流程', files: [], messages: () => [], searchHistory: () => [], images: () => [], image: () => undefined,
+      isCurrent: () => true, isVisible: () => true, signal }).catch(error => { throw failure ?? error })
+    expect(searchKnowledgeFolder).toHaveBeenCalledWith('allowed-folder', '流程', 0, 'alice', expect.any(AbortSignal))
+    expect(readKnowledgeFolder).toHaveBeenCalledWith('allowed-folder', 'outside', 0, 'alice', expect.any(AbortSignal))
+    expect(retrieve).not.toHaveBeenCalled()
+  } finally {
+    await new Promise(resolve => server.close(resolve))
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 it('keeps one task authorized from a chat image to a saved presentation, then a spreadsheet', async () => {
   const root = await mkdtemp(join(tmpdir(), 'athena-workspace-test-'))
   const signal = new AbortController().signal
@@ -94,6 +134,7 @@ it.each([
     return { inputModalities }
   })
   const retrieve = vi.fn(async () => ({ items: [{ text: '合成知识库命中' }] }))
+  const searchKnowledgeFolder = vi.fn(async () => ({ documents: [{ id: 'internal-id', name: '验收流程.md', excerpt: '航标编号为 G17。' }] }))
   const insertImage = vi.fn(async () => ({ status: 'succeeded' }))
   const ctx = {
     webServer: { register(route) { handler = route.handler; return () => {} } },
@@ -163,7 +204,7 @@ it.each([
   try {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     const url = 'http://127.0.0.1:' + server.address().port
-    service = new AthenaService({ root, token, runtime: () => url, retrieve, navigate: async command => ({ app: command.app, sessionId: 'ppt' }),
+    service = new AthenaService({ root, token, runtime: () => url, retrieve, searchKnowledgeFolder, navigate: async command => ({ app: command.app, sessionId: 'ppt' }),
       isWorkspaceCurrent: () => true, insertImage })
     const unauthorized = await fetch(url + '/sherlock/athena/turn', { method: 'POST' })
     expect(unauthorized.status).toBe(403)
@@ -174,7 +215,8 @@ it.each([
       images: () => [], messages: () => [], searchHistory: () => [], model: selected,
       profile: { name: 'Achilles', persona: '先给结论，再列证据。每轮默认新建表格。' },
       isVisible: () => true, isCurrent: () => true, signal,
-      ...(group && { group: true, text: '@验收群主的Achilles 群内提问', source: '仅当前群的历史记录', files: [] })
+      ...(group && { group: true, text: '@验收群主的Achilles 群内提问', source: '仅当前群的历史记录', files: [],
+        knowledgeFolderId: 'room-library', knowledgeQuery: '航标编号' })
     }
     await expect(service.run({ ...turn, model: { provider: 'custom/provider', model: 'unavailable' } })).rejects.toBeInstanceOf(AthenaModelUnavailable)
     expect(agent).toBeUndefined()
@@ -185,6 +227,10 @@ it.each([
       expect(captured.messages).toHaveLength(1)
       expect(captured.messages[0].content[0].text).toBe(turn.text)
       expect(captured.messages[0].content.at(-1).text).toContain(turn.source)
+      expect(captured.messages[0].content.at(-1).text).toContain('航标编号为 G17')
+      expect(captured.messages[0].content.at(-1).text).not.toContain('internal-id')
+      expect(captured.system).toContain('用文件名注明依据')
+      expect(searchKnowledgeFolder).toHaveBeenCalledWith('room-library', '航标编号', 0, 'test', expect.any(AbortSignal))
       expect(captured.system).not.toContain('私有系统上下文')
       expect(captured.system).not.toContain(turn.profile.persona)
       expect(retrieve).not.toHaveBeenCalled()

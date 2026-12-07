@@ -120,3 +120,37 @@ it('uses completed cloud reranking when the response takes longer than the forme
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+it('limits a folder search to files that are currently in the selected folder', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'ework-folder-search-'))
+  const selected = 'room-library'
+  const files = await Promise.all([selected, 'private-library'].map(async id => {
+    const text = `航标流程与设备登记 ${id}`
+    const path = join(directory, id + '.txt')
+    await writeFile(path, text)
+    const document: KnowledgeDocument = { id, folderId: id, name: id + '.txt', source: 'upload', saved: false, starred: false,
+      size: Buffer.byteLength(text), updatedAt: 1 }
+    return { document, path }
+  }))
+  let reranks = 0
+  const index = new KnowledgeSearch({
+    directory: join(directory, 'search'), identity: () => ({ owner: 'alice', generation: 1 }),
+    store: { snapshot: async () => ({ folders: [], documents: files.map(entry => entry.document) }),
+      file: async id => files.find(entry => entry.document.id === id)! },
+    content: new KnowledgeContent(() => { throw Error('No PDF expected') }),
+    cloud: async () => { reranks++; return undefined }
+  })
+  try {
+    await index.refresh()
+    const scope = { folderId: selected }
+    expect(await index.search('航标流程', 0, 8, undefined, scope)).toMatchObject({
+      coverage: { total: 1, indexed: 1 }, documents: [{ id: selected, excerpt: expect.stringContaining(selected) }]
+    })
+    expect(reranks).toBe(0)
+    files[0]!.document.folderId = 'private-library'
+    expect((await index.search('航标流程', 0, 8, undefined, scope)).documents).toEqual([])
+  } finally {
+    index.close()
+    await rm(directory, { recursive: true, force: true })
+  }
+})

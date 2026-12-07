@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useId, useState } from 'react'
 import { defaultAthenaModel, type AthenaModel } from '../../../packages/dsh-research-task-runtime/athena-model.js'
 import { ATHENA_CHARACTERS, ATHENA_NAME_LIMIT, ATHENA_PERSONA_LIMIT, DEFAULT_ATHENA_PROFILE, athenaCharacter, type AthenaProfile } from '../../shared/athena-profile'
 import type { MessagingConversation, MessagingRequest, MessagingResult } from '../../shared/messaging'
 import { Avatar, Modal } from './components'
 
-type ProfileAction = 'athena-profile' | 'save-athena-profile' | 'athena-models' | 'create-assistant'
+type ProfileAction = 'athena-profile' | 'save-athena-profile' | 'athena-models' | 'athena-knowledge-folders' | 'create-assistant'
 type ProfileRequest = <Action extends ProfileAction>(command: MessagingRequest<Action>) => Promise<MessagingResult<Action>>
 
 function modelValue({ provider, model }: AthenaModel) {
@@ -67,6 +67,17 @@ export function AssistantSettings({ accountId, assistantId, request, dismiss, sa
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [folders, setFolders] = useState<MessagingResult<'athena-knowledge-folders'>>()
+  const [folderError, setFolderError] = useState(false)
+  const [folderAttempt, setFolderAttempt] = useState(0)
+  const knowledgeHint = useId()
+  useEffect(() => {
+    let current = true
+    void request({ action: 'athena-knowledge-folders', accountId }).then(value => {
+      if (current) setFolders(value)
+    }, () => { if (current) setFolderError(true) })
+    return () => { current = false }
+  }, [accountId, folderAttempt, request])
   useEffect(() => {
     if (creating) return
     let current = true
@@ -113,6 +124,21 @@ export function AssistantSettings({ accountId, assistantId, request, dismiss, sa
         </label>
         <AssistantModelSelect accountId={accountId} request={request} model={profile.model}
           onChange={model => setProfile(current => current && { ...current, model })} />
+        <label>
+          <span id={`${knowledgeHint}-label`}>知识库</span>
+          <select aria-labelledby={`${knowledgeHint}-label`} aria-describedby={knowledgeHint} value={profile.knowledgeFolderId ?? ''} onChange={event => {
+            setProfile({ ...profile, knowledgeFolderId: event.currentTarget.value || undefined })
+          }}>
+            <option value="">未指定（群聊不读取）</option>
+            {profile.knowledgeFolderId && !folders?.some(folder => folder.id === profile.knowledgeFolderId) &&
+              <option value={profile.knowledgeFolderId} disabled>{folders ? '已选文件夹不可用' : '已选文件夹'}</option>}
+            {folders?.map(folder => <option value={folder.id} key={folder.id}>{folder.name}</option>)}
+          </select>
+        </label>
+        <p id={knowledgeHint}>{folders?.length === 0 ? '可在知识库中新建文件夹。' : ''}群成员可以看到回复中引用的知识库内容。</p>
+        {folderError && <div className="im-assistant-model-status" role="status">暂时无法加载知识库
+          <button type="button" onClick={() => { setFolderError(false); setFolderAttempt(value => value + 1) }}>重试</button>
+        </div>}
         <label>
           <span>角色设定</span>
           <textarea value={profile.persona} rows={3} maxLength={ATHENA_PERSONA_LIMIT}

@@ -1,12 +1,13 @@
 import avatarManifest from '../../build/brand/subagent-avatars/manifest.json'
 import { readAthenaModel, type AthenaModel } from '../../packages/dsh-research-task-runtime/athena-model.js'
+import { isKnowledgeFileId } from './knowledge-drag'
 
 export const ATHENA_CHARACTERS = avatarManifest.characters
 export const ATHENA_NAME_LIMIT = 48
 export const ATHENA_PERSONA_LIMIT = 3000
 
 export type AthenaIdentity = { character: string; name: string }
-export type AthenaProfile = AthenaIdentity & { persona: string; model?: AthenaModel }
+export type AthenaProfile = AthenaIdentity & { persona: string; model?: AthenaModel; knowledgeFolderId?: string }
 
 export const DEFAULT_ATHENA_PROFILE: AthenaProfile = { character: 'athena', name: 'Athena', persona: '' }
 
@@ -21,5 +22,8 @@ export function normalizeAthenaProfile(value: unknown): AthenaProfile {
       typeof profile.persona !== 'string' || profile.persona.length > ATHENA_PERSONA_LIMIT || profile.persona.includes('\0'))
     throw new Error('助手设置无效，请检查名称和角色设定。')
   const model = readAthenaModel(profile.model)
-  return { character: role.key, name: profile.name.trim() || role.englishName, persona: profile.persona.trim(), ...(model && { model }) }
+  const knowledgeFolderId = profile.knowledgeFolderId
+  if (knowledgeFolderId !== undefined && !isKnowledgeFileId(knowledgeFolderId)) throw Error('所选知识库无效。')
+  return { character: role.key, name: profile.name.trim() || role.englishName, persona: profile.persona.trim(),
+    ...(model && { model }), ...(knowledgeFolderId && { knowledgeFolderId }) }
 }

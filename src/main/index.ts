@@ -90,6 +90,7 @@ import { packageAttachment, readAttachment } from './messaging/attachments'
 import { MessagingCloud } from './messaging/cloud'
 import { DesktopNotifications } from './desktop-notifications'
 import { isMessagingAssistant, MESSAGING_OPEN_CONVERSATION, type MessagingNotificationTarget } from '../shared/messaging'
+import { knowledgeFileCitationUrl } from '../shared/knowledge-library'
 import { MENU_BAR_OPEN, MENU_BAR_RECENCY, type MenuBarTarget } from '../shared/menu-bar-tasks'
 import { MenuBarStatus, menuBarTasks } from './menu-bar-status'
 import { CollaborationClient } from './collaboration-client'
@@ -1894,10 +1895,47 @@ async function bootstrap(): Promise<void> {
     }
   })
   const accountEndpoint = await accountService.start()
+  const assistantKnowledgeGuard = (owner: string, signal: AbortSignal) => {
+    const { generation } = knowledgeIdentity()
+    const check = () => {
+      signal.throwIfAborted()
+      const current = knowledgeIdentity()
+      if (!accountService?.authenticated || current.owner !== owner || current.generation !== generation) throw Error('知识库账号已变化。')
+    }
+    check()
+    return check
+  }
   athena = new AthenaService({
     root: join(app.getPath('userData'), 'athena'),
     runtime: () => runtime?.snapshot().url,
     token: researchContext.token,
+    async knowledgeFolders(owner, signal) {
+      const check = assistantKnowledgeGuard(owner, signal)
+      const { folders } = await knowledge.snapshot()
+      check()
+      return folders
+    },
+    async searchKnowledgeFolder(folderId, query, offset, owner, signal) {
+      const check = assistantKnowledgeGuard(owner, signal)
+      const result = await knowledgeSearch!.search(query, offset, 8, signal, { folderId })
+      check()
+      return result
+    },
+    async readKnowledgeFolder(folderId, id, offset, owner, signal) {
+      const check = assistantKnowledgeGuard(owner, signal)
+      const { document, path } = await knowledge.file(id)
+      check()
+      if (document.folderId !== folderId || document.received) throw Error('文件不在当前智能体所选的知识库中。')
+      const result = await knowledgeContent.read(document, path, signal)
+      const { documents } = await knowledge.snapshot()
+      check()
+      if (!documents.some(file => file.id === id && file.folderId === folderId && !file.received && file.updatedAt === document.updatedAt))
+        throw Error('文件已移动或更新，请重新检索。')
+      if (!result) throw Error('该格式的正文暂时无法读取。')
+      const end = offset + 24000
+      return { document, citation: knowledgeFileCitationUrl(id), text: result.text.slice(offset, end), offset,
+        nextOffset: end < result.text.length ? end : null, truncated: result.truncated }
+    },
     async retrieve(source, query, offset, sessionId, signal) {
       const identity = knowledgeIdentity()
       const current = () => {

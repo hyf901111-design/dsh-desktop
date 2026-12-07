@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-host-apiproxy/api'
 import type { AthenaModel } from '../../../packages/dsh-research-task-runtime/athena-model.js'
+import type { KnowledgeFolder } from '../../shared/knowledge-library'
+import type { KnowledgeSearch } from '../knowledge/search'
 import { ATHENA_APPS, type AthenaApp, MESSAGING_ATTACHMENT_COUNT } from '../../shared/messaging'
 import { label as workbookName } from '../../shared/spreadsheet/workbook'
 import { allowsAthenaApp } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
@@ -31,13 +33,14 @@ type Turn = {
   text: string
   profile?: { name: string; persona: string }
   model?: AthenaModel
+  knowledgeFolderId?: string
   source?: string
   history?: Array<{ id: string; speaker: string; text: string }>
   files: StoredAttachment[]
   isCurrent(): boolean
   isVisible(): boolean
   signal: AbortSignal
-} & ({ group: true } | {
+} & ({ group: true; knowledgeQuery?: string } | {
   group?: undefined
   messages: MessagingStore['searchMessages']
   searchHistory: MessagingStore['athenaHistory']
@@ -56,6 +59,9 @@ export class AthenaService {
     runtime(): string | undefined
     token: string
     retrieve(source: ExternalSource, query: string, offset: number, sessionId: string, signal: AbortSignal): Promise<unknown>
+    knowledgeFolders?(owner: string, signal: AbortSignal): Promise<KnowledgeFolder[]>
+    searchKnowledgeFolder?(folderId: string, query: string, offset: number, owner: string, signal: AbortSignal): ReturnType<KnowledgeSearch['search']>
+    readKnowledgeFolder?(folderId: string, id: string, offset: number, owner: string, signal: AbortSignal): Promise<unknown>
     navigate(command: AthenaNavigation, signal: AbortSignal): Promise<AthenaView>
     isWorkspaceCurrent(view: AthenaView, owner: string): boolean
     workspace(view: AthenaView, action: AthenaWorkspaceAction, turn: Turn, signal: AbortSignal): Promise<unknown>
@@ -69,6 +75,10 @@ export class AthenaService {
     return result.groups
   }
 
+  async knowledgeFolders(owner: string, signal: AbortSignal) {
+    return await this.options.knowledgeFolders?.(owner, signal) ?? []
+  }
+
   async action(value: unknown, requestSignal: AbortSignal) {
     const { turnId, operation, source, query, title, offset = 0, app, capability, arguments: args, requestId, assetId, page = 1 } = (value ?? {}) as Record<string, unknown>
     const active = typeof turnId === 'string' && this.active.get(turnId)
@@ -80,6 +90,8 @@ export class AthenaService {
     if (operation === 'open' || operation === 'create' || operation === 'use' || operation === 'catalog' || operation === 'execute' || operation === 'insert_image') {
       if (active.operation) throw Error('请等待上一项客户端操作完成，再继续下一步。')
       const from = active.view
+      if (turn.knowledgeFolderId && (app === 'knowledge' || from?.app === 'knowledge'))
+        throw Error('请通过当前智能体的知识库检索读取所选文件夹。')
       const current = () => turn.isCurrent() && (from ? this.options.isWorkspaceCurrent(from, turn.owner) : turn.isVisible())
       if (!current()) throw Error('工作区或账号已切换。请回到 Athena 对话后重试。')
       active.operation = operation
@@ -141,6 +153,14 @@ export class AthenaService {
       const items = turn.searchHistory(query, offset)
       return { items, nextOffset: items.length === 15 ? offset + items.length : null }
     }
+    if (turn.knowledgeFolderId && ['knowledge', 'shared', 'document'].includes(String(source))) {
+      const id = turn.knowledgeFolderId
+      const result = source === 'knowledge' ? await this.options.searchKnowledgeFolder?.(id, query.trim(), offset, turn.owner, signal)
+        : source === 'document' ? await this.options.readKnowledgeFolder?.(id, query.trim(), offset, turn.owner, signal) : undefined
+      signal.throwIfAborted()
+      if (!turn.isCurrent() || !result) throw Error('只能读取当前智能体所选的知识库文件夹。')
+      return result
+    }
     const result = await this.options.retrieve(source as ExternalSource, query.trim(), offset, turn.sessionId, signal)
     signal.throwIfAborted()
     return result
@@ -162,6 +182,7 @@ export class AthenaService {
     const transfer = await mkdtemp(join(tmpdir(), 'ework-athena-'))
     this.active.set(turn.id, { turn, transfer, inserted: new Map(), receipts: new Map() })
     try {
+      const knowledge = turn.group && turn.knowledgeFolderId ? await this.groupKnowledge(turn, turn.knowledgeFolderId) : undefined
       await mkdir(cwd, { recursive: true, mode: 0o700 })
       const input = await Promise.all(turn.files.map(async ({ attachment, bytes }, index) => {
         const file = 'input-' + index + extname(attachment.name).replace(/[^.a-z0-9]/giu, '').slice(0, 16)
@@ -172,7 +193,8 @@ export class AthenaService {
         method: 'POST', redirect: 'error', signal: turn.signal,
         headers: { authorization: 'Bearer ' + this.options.token, 'content-type': 'application/json' },
         body: JSON.stringify({ sessionId, cwd, transfer, id: turn.id, text: turn.text, profile: turn.profile, model: turn.model,
-          group: turn.group, source: turn.source, history: turn.history, input })
+          group: turn.group, knowledgeScoped: !!turn.knowledgeFolderId || undefined, knowledge,
+          source: turn.source, history: turn.history, input })
       })
       if (!response.ok) {
         if (response.status === 409) {
@@ -202,5 +224,17 @@ export class AthenaService {
       this.options.finish?.(turn)
       await rm(transfer, { recursive: true, force: true }).catch(() => {})
     }
+  }
+
+  private async groupKnowledge(turn: Turn & { group: true }, folderId: string) {
+    if (!turn.isCurrent()) throw Error('群聊智能体的知识库配置已变化。')
+    const query = turn.knowledgeQuery?.slice(0, 400).trim()
+    if (!query) return []
+    const signal = AbortSignal.any([turn.signal, AbortSignal.timeout(5500)])
+    const data = await this.options.searchKnowledgeFolder?.(folderId, query, 0, turn.owner, signal).catch(() => undefined)
+    turn.signal.throwIfAborted()
+    if (!turn.isCurrent()) throw Error('群聊智能体的知识库配置已变化。')
+    return data?.documents.slice(0, 5).map(({ name, excerpt, page }) =>
+      ({ name: name.slice(0, 180), excerpt: excerpt.slice(0, 480), page })) ?? []
   }
 }

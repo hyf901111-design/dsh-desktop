@@ -44,6 +44,7 @@ it('groups names by initial, independently collapses organizations and finds con
             {id:'ework-ark', name:'EWork', models:[{id:'deepseek-v4.1-flash',name:'DeepSeek V4.1 Flash'},{id:'doubao-test',name:'豆包验收模型'}]},
             {id:'custom/provider', name:'本地模型', models:[{id:'doubao-test',name:'自定义聊天模型'}]}
           ]
+          case 'athena-knowledge-folders': return [{ id:'33333333-3333-4333-8333-333333333333', name:'群用参考资料' }]
           case 'save-athena-profile':
             if (request.accountId !== snapshot.accountId) throw Error('Account has changed')
             assistantProfile = request.profile
@@ -369,6 +370,7 @@ it('groups names by initial, independently collapses organizations and finds con
     await create.getByLabel('助手名称').fill('资料助手')
     await create.getByLabel('角色设定').fill('查找资料并注明出处')
     await create.getByLabel('模型').selectOption({ label: '豆包验收模型' })
+    await create.getByLabel('知识库', { exact: true }).selectOption({ label: '群用参考资料' })
     await create.getByRole('button', { name: '添加', exact: true }).click()
     const child = page.getByRole('button', { name: '资料助手 子智能体', exact: true })
     await expect.poll(() => child.getAttribute('aria-current')).toBe('true')
@@ -379,6 +381,7 @@ it('groups names by initial, independently collapses organizations and finds con
     await page.getByRole('button', { name: '资料助手 的助手设置', exact: true }).click()
     await expect.poll(() => settings.getByLabel('角色设定').inputValue()).toBe('查找资料并注明出处')
     await expect.poll(() => model.locator('option:checked').textContent()).toBe('豆包验收模型')
+    await expect.poll(() => settings.getByLabel('知识库', { exact: true }).locator('option:checked').textContent()).toBe('群用参考资料')
     await settings.getByRole('button', { name: '取消', exact: true }).click()
     await page.getByRole('button', { name: '会话操作', exact: true }).click()
     await page.getByRole('menuitem', { name: '创建群组', exact: true }).click()
