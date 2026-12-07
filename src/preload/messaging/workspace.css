@@ -773,13 +773,15 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 .im-athena-contact[aria-current="true"] { background: var(--im-hover, rgb(127 127 127 / 14%)); }
 .im-assistant-contact-row { position: relative; }
-.im-assistant-contact-row .im-athena-contact { padding-right: 38px !important; }
+.im-assistant-contact-row:hover .im-athena-contact { background: var(--im-hover); }
 .im-assistant-contact-row .im-assistant-gear {
-  position: absolute; top: 5px; right: 5px; width: 30px; height: 30px; opacity: 0;
-  pointer-events: none; color: var(--im-muted); transition: opacity 120ms ease;
+  position: absolute; top: 5px; right: 0; width: 30px; height: 30px; opacity: 0;
+  pointer-events: none; transition-property: color, background-color;
 }
-.im-assistant-contact-row:is(:hover,:focus-within) .im-assistant-gear { opacity: 1; pointer-events: auto; }
+.im-assistant-contact-row:is(:hover,:has(:focus-visible)) .im-person-detail { opacity: 0; }
+.im-assistant-contact-row:is(:hover,:has(:focus-visible)) .im-assistant-gear { opacity: 1; pointer-events: auto; }
 @media (hover: none) {
+  .im-assistant-contact-row .im-person-detail { opacity: 0; }
   .im-assistant-contact-row .im-assistant-gear { opacity: 1; pointer-events: auto; }
 }
 .im-assistant-settings { width: min(592px,calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
