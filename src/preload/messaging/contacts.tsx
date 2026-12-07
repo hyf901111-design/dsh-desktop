@@ -111,7 +111,7 @@ export function SidebarAddMenu({ disabled, canCreate, create, add, createAssista
     {open && <div className="im-context im-add-menu" ref={menu} id={id} role="menu" aria-label="会话操作">
       <button type="button" role="menuitem" disabled={!canCreate} onClick={() => choose(create)}><MessagingIcon name="people" />创建群组</button>
       <button type="button" role="menuitem" onClick={() => choose(add)}><MessagingIcon name="personAdd" />添加联系人</button>
-      {createAssistant && <button type="button" role="menuitem" onClick={() => choose(createAssistant)}><MessagingIcon name="chat" />创建智能体</button>}
+      {createAssistant && <button type="button" role="menuitem" onClick={() => choose(createAssistant)}><MessagingIcon name="robot" />创建智能体</button>}
     </div>}
   </div>
 }
