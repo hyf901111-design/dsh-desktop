@@ -33,3 +33,12 @@
 - [macOS Apple Silicon 安装包](https://updates.evanarts.com/releases/v1.9.2/sherlock-mac-arm64.dmg)
 - Linux x64 [AppImage](https://updates.evanarts.com/releases/v1.9.2/sherlock-linux-x64.AppImage) 和 [Debian 安装包](https://updates.evanarts.com/releases/v1.9.2/sherlock-linux-x64.deb)
 - [Windows x64 开发预览版](https://updates.evanarts.com/preview/windows/releases/v1.9.2/sherlock-dev-windows-x64-setup.exe)
+
+## 发布验证
+
+- 2026 年 12 月 7 日，macOS Apple Silicon、Linux x64 和 Windows x64 Dev 的更新入口同步开放 1.9.2。三端归档均由构建提交 `b3f164ec7d09f436cfc126466e77c642d7ac6452` 生成。
+- 使用最终归档启动三个平台，验证真实主界面及易沟通的最近会话和联系人入口。Linux 验证了 AppImage 和 Debian 两种入口。
+- 核对了公开安装包的大小、校验值、单段 Range 下载和缓存规则。macOS DMG 完整下载后验证了映像及 Developer ID 签名，本版按要求跳过 Apple 公证。Windows Dev 验证了签名更新清单，安装器和应用均为未签名预览包。
+- 从 1.9.1 的本地包和线上差分数据重建后，四个包的 SHA-512 均与 1.9.2 发布归档一致。网络传输量分别为 macOS Developer ID 118.1 MiB、macOS 兼容签名 157.9 MiB、Linux x64 AppImage 51.3 MiB、Windows x64 Dev 52.7 MiB。
+- Homebrew Cask 已同步并从公开软件源核验。Tap 提交为 `74daebf7ee9d84808f015b21e3c654d2d2ca00fe`，DMG SHA-256 为 `8199d1fc211befb76b9bce954c76539caecc2f71e56f37b9062a5cb6de95b43d`。
+- 归档清理了 1.9.0 的 6 个完整安装资源，并核验了保留的差分索引。
