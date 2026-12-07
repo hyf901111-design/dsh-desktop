@@ -1,4 +1,8 @@
-import { DESKTOP_ACTIVATION_KEY, DESKTOP_UPDATE_FEEDS, WINDOWS_PREVIEW_ASSET_KEY, WINDOWS_PREVIEW_INSTALLER, WINDOWS_PREVIEW_MANIFEST_PATH, WINDOWS_STABLE_FEED } from './desktop-release-channels.mjs'
+import { DESKTOP_ACTIVATION_KEY, DESKTOP_UPDATE_FEEDS, WINDOWS_PREVIEW_ASSET_KEY, WINDOWS_PREVIEW_INSTALLER, WINDOWS_PREVIEW_MANIFEST_PATH, WINDOWS_STABLE_FEED, windowsPreviewInstallerKey } from './desktop-release-channels.mjs'
+import {
+  DESKTOP_DOWNLOAD_HTML, DOWNLOAD_PAGE, WINDOWS_X64_DOWNLOAD,
+  LINUX_X64_APPIMAGE_DOWNLOAD, LINUX_X64_DEB_DOWNLOAD
+} from './ework-desktop-download-page.mjs'
 
 // Serve public release objects directly from R2 so HEAD cannot poison a later Range response.
 const STABLE = 'download/sherlock-mac-arm64.dmg'
@@ -8,6 +12,43 @@ const RELEASE_ROUTE_HEADER = 'x-sherlock-release-route'
 const NO_CACHE = 'no-store, no-cache, max-age=0, must-revalidate'
 const feedKeys = Object.values(DESKTOP_UPDATE_FEEDS)
 const requiredFeeds = feedKeys.filter(key => key !== DESKTOP_UPDATE_FEEDS['latest-linux-arm64.yml'])
+
+const PLATFORM_ARCHIVES = new Map([
+  [WINDOWS_X64_DOWNLOAD, 'sherlock-windows-x64-setup.exe'],
+  [LINUX_X64_APPIMAGE_DOWNLOAD, 'sherlock-linux-x64.AppImage'],
+  [LINUX_X64_DEB_DOWNLOAD, 'sherlock-linux-x64.deb']
+])
+const pageHeaders = {
+  'cache-control': NO_CACHE,
+  'content-type': 'text/html; charset=utf-8',
+  'content-length': String(new TextEncoder().encode(DESKTOP_DOWNLOAD_HTML).length),
+  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+  'x-content-type-options': 'nosniff',
+  [RELEASE_ROUTE_HEADER]: 'r2'
+}
+
+function unavailableDownload() {
+  return new Response(null, { status: 503, headers: { 'cache-control': NO_CACHE, [RELEASE_ROUTE_HEADER]: 'r2' } })
+}
+
+// The published preview manifest selects the archive. Match its size and digest
+// against the immutable R2 object before serving the branded download.
+async function readWindowsPreviewDownload(bucket) {
+  const object = await bucket.get(WINDOWS_PREVIEW_MANIFEST_PATH.slice(1))
+  if (!object || object.size > 256 * 1024) return null
+  const { payload, signature } = await object.json()
+  const base64Of64Bytes = /^[A-Za-z0-9+/]{86}==$/
+  const maxPayloadBytes = 128 * 1024
+  if (typeof payload !== 'string' || payload.length > 4 * Math.ceil(maxPayloadBytes / 3) ||
+      typeof signature !== 'string' || !base64Of64Bytes.test(signature)) return null
+  const bytes = Uint8Array.from(atob(payload), character => character.charCodeAt(0))
+  if (!bytes.length || bytes.length > maxPayloadBytes) return null
+  const { channel, version, size, sha512 } = JSON.parse(new TextDecoder().decode(bytes))
+  if (channel !== 'windows-x64-preview' || typeof version !== 'string' ||
+      !/^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/.test(version) ||
+      !Number.isSafeInteger(size) || size < 1 || size > 2 ** 31 || typeof sha512 !== 'string' || !base64Of64Bytes.test(sha512)) return null
+  return { version, size, sha512 }
+}
 
 function singleRange(value, size) {
   const match = /^bytes=(\d*)-(\d*)$/.exec(value)
@@ -27,17 +68,21 @@ function singleRange(value, size) {
 export async function serveReleaseDownload(request, bucket) {
   const url = new URL(request.url)
   const requestedKey = url.pathname.slice(1)
-  const stableDownload = requestedKey === BRANDED_DOWNLOAD || requestedKey === STABLE
+  const downloadPage = requestedKey === DOWNLOAD_PAGE || requestedKey === DOWNLOAD_PAGE + '/'
+  const platformArchive = PLATFORM_ARCHIVES.get(requestedKey)
+  const stableDownload = Boolean(platformArchive) || requestedKey === BRANDED_DOWNLOAD || requestedKey === STABLE
   const updateFeed = feedKeys.includes(requestedKey)
   const previewManifest = url.pathname === WINDOWS_PREVIEW_MANIFEST_PATH
   const immutable = IMMUTABLE.test(requestedKey) || WINDOWS_PREVIEW_ASSET_KEY.test(requestedKey)
-  if (url.hostname !== 'updates.evanarts.com' || (!stableDownload && !updateFeed && !previewManifest && !immutable)) {
+  if (url.hostname !== 'updates.evanarts.com' || (!downloadPage && !stableDownload && !updateFeed && !previewManifest && !immutable)) {
     return new Response('Not found', { status: 404 })
   }
   if (!['GET', 'HEAD'].includes(request.method)) {
     return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD' } })
   }
+  if (downloadPage) return new Response(request.method === 'HEAD' ? null : DESKTOP_DOWNLOAD_HTML, { headers: pageHeaders })
   let key = stableDownload ? STABLE : requestedKey
+  let platformVersion, previewInstaller
   if (stableDownload || updateFeed) {
     const active = await bucket.get(DESKTOP_ACTIVATION_KEY)
     if (active) {
@@ -62,7 +107,24 @@ export async function serveReleaseDownload(request, bucket) {
         headers.set('content-length', String(new TextEncoder().encode(yaml).length))
         return new Response(request.method === 'HEAD' ? null : yaml, { headers })
       }
-      key = `releases/v${release.version}/sherlock-mac-arm64.dmg`
+      if (platformArchive) {
+        platformVersion = release.version
+        key = `releases/v${platformVersion}/${platformArchive}`
+        if (requestedKey === WINDOWS_X64_DOWNLOAD && manualWindows) {
+          try {
+            previewInstaller = await readWindowsPreviewDownload(bucket)
+          } catch {
+            return unavailableDownload()
+          }
+          if (!previewInstaller) return unavailableDownload()
+          platformVersion = previewInstaller.version
+          key = windowsPreviewInstallerKey(platformVersion)
+        }
+      } else {
+        key = `releases/v${release.version}/sherlock-mac-arm64.dmg`
+      }
+    } else if (platformArchive) {
+      return new Response('Not found', { status: 404, headers: { 'cache-control': NO_CACHE, [RELEASE_ROUTE_HEADER]: 'r2' } })
     }
   }
   const info = await bucket.head(key)
@@ -73,6 +135,7 @@ export async function serveReleaseDownload(request, bucket) {
   info.writeHttpMetadata(headers)
   headers.set('etag', info.httpEtag)
   const sha512 = info.customMetadata?.sha512
+  if (previewInstaller && (info.size !== previewInstaller.size || sha512 !== previewInstaller.sha512)) return unavailableDownload()
   if (sha512) headers.set('x-sherlock-sha512', sha512)
   if (info.checksums?.md5) {
     const md5 = Array.from(new Uint8Array(info.checksums.md5), byte => byte.toString(16).padStart(2, '0')).join('')
@@ -84,6 +147,9 @@ export async function serveReleaseDownload(request, bucket) {
   if (previewManifest) headers.set('content-type', 'application/json')
   if (requestedKey === BRANDED_DOWNLOAD) {
     headers.set('content-disposition', 'attachment; filename="EWork-Odyssey-mac-arm64.dmg"')
+  } else if (platformArchive) {
+    headers.set('content-disposition', `attachment; filename="${requestedKey.slice('download/'.length)}"`)
+    headers.set('x-sherlock-desktop-version', platformVersion)
   }
   const ifNoneMatch = request.headers.get('if-none-match')
   if (ifNoneMatch?.split(',').some(tag => tag.trim() === '*' || tag.trim().replace(/^W\//, '') === info.httpEtag)) {

@@ -1,6 +1,6 @@
 # EWork Odyssey
 
-[English](README.md) · 简体中文 · [在 Mac 上安装](#在-mac-上安装和更新)
+[English](README.md) · 简体中文 · [在 Mac 上安装](#在-mac-上安装和更新) · [Windows 和 Linux 下载](https://updates.evanarts.com/download/ework-odyssey)
 
 EWork Odyssey 是面向金融机构的 **AI 工作操作系统**。它为研究员、产品经理和运营团队提供一个共同的工作环境（Harness），把项目资料、会话、模型、工具和可编辑的应用放在一起。你可以从一个问题开始，查看公告、核对表格、记录判断，再将结论整理成报告或演示文稿。
 
