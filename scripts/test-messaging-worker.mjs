@@ -121,6 +121,7 @@ try {
   await applyMigration('0017_yigoutong_personal_contacts.sql')
   await applyMigration('0019_yigoutong_account_avatars.sql')
   await applyMigration('0020_yigoutong_group_assistants.sql')
+  await applyMigration('0021_yigoutong_assistant_typing.sql')
   const legacyOwner = await db.prepare(`
     SELECT member.user_id FROM yigoutong_rooms room
     JOIN yigoutong_organization_members member ON member.membership_id = room.owner_membership_id
@@ -739,9 +740,11 @@ try {
 
   await db.prepare("UPDATE users SET display_name = '验收群主' WHERE id = 'dave'").run()
   const member = { id: 'assistant-' + randomUUID(), profileId: 'athena:personal', name: 'Apollo', character: 'apollo' }
-  const groupInput = { id: randomUUID(), name: '智能体验收群', memberIds: ['neighbor'], assistants: [member] }
+  const peer = { id: 'assistant-' + randomUUID(), profileId: 'athena:' + randomUUID(), name: 'Nausicaa', character: 'nausicaa' }
+  const groupInput = { id: randomUUID(), name: '智能体验收群', memberIds: ['neighbor'], assistants: [member, peer] }
   const newGroup = (await expectJson(await post('/rooms/with-assistants', 'dave', groupInput), 201)).room
-  assert.deepEqual(newGroup.assistants, [{ ...member, name: '验收群主的Apollo', ownerId: 'dave' }])
+  assert.deepEqual(newGroup.assistants, [member, peer].map(seat => ({ ...seat, name: '验收群主的' + seat.name, ownerId: 'dave' }))
+    .sort((left, right) => left.id.localeCompare(right.id)))
   assert.deepEqual(newGroup.memberIds, ['dave', 'neighbor'])
   assert.deepEqual((await getDirectory('neighbor')).rooms.find(item => item.id === newGroup.id), newGroup)
   assert.ok(!(await getDirectory('outsider')).rooms.some(item => item.id === newGroup.id))
@@ -750,23 +753,53 @@ try {
   await expectJson(await send('neighbor', mentioned))
   assert.ok((await inbox('dave')).some(message => message.id === mentioned.id && message.mentions.includes(member.id)))
   await ack('dave', mentioned.id)
-  const reply = { id: randomUUID(), roomId: newGroup.id, assistantId: member.id, replyTo: mentioned.id, text: '群里回复' }
+  const typing = { roomId: newGroup.id, assistantId: member.id, messageId: mentioned.id, active: true }
+  const readTyping = async user => (await expectJson(await request('/inbox', user, { headers: {
+    'x-ework-im-visible-room': newGroup.id
+  } }))).assistantTyping
+  assert.deepEqual(await readTyping('neighbor'), [])
+  await error(post('/rooms/assistant-typing', 'neighbor', typing), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  await error(post('/rooms/assistant-typing', 'dave', { ...typing, messageId: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  await expectJson(await post('/rooms/assistant-typing', 'dave', typing))
+  assert.deepEqual(await readTyping('neighbor'), [member.id])
+  assert.deepEqual(await readTyping('outsider'), [])
+  await expectJson(await post('/rooms/assistant-typing', 'dave', { ...typing, active: false }))
+  assert.deepEqual(await readTyping('neighbor'), [])
+  await expectJson(await post('/rooms/assistant-typing', 'dave', typing))
+  const reply = { id: randomUUID(), roomId: newGroup.id, assistantId: member.id, replyTo: mentioned.id,
+    text: '@验收群主的Nausicaa 请补充下一步。', mentions: [peer.id, member.id] }
   await error(send('neighbor', reply), 403, 'MESSAGE_TARGET_UNAVAILABLE')
   await error(send('dave', { ...reply, id: randomUUID(), replyTo: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
   const delivered = (await expectJson(await send('dave', reply))).message
   assert.equal(delivered.senderId, member.id)
   assert.equal(delivered.senderName, '验收群主的Apollo')
+  assert.deepEqual(delivered.mentions, [peer.id])
   assert.deepEqual((await inbox('neighbor')).find(message => message.id === reply.id), delivered)
+  assert.deepEqual(await readTyping('neighbor'), [])
   assert.deepEqual((await expectJson(await send('dave', reply))).message, delivered)
   await error(send('dave', { ...reply, id: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
   await ack('neighbor', reply.id)
+  const peerReply = { ...reply, id: randomUUID(), assistantId: peer.id, replyTo: reply.id,
+    text: '@验收群主的Apollo 已准备好下一步。', mentions: [member.id] }
+  await error(send('dave', { ...peerReply, mentions: ['neighbor'] }), 400, 'INVALID_REQUEST')
+  const peerSent = (await expectJson(await send('dave', peerReply))).message
+  assert.deepEqual(peerSent.mentions, [])
+  assert.deepEqual((await inbox('neighbor')).find(message => message.id === peerSent.id), peerSent)
+  await error(send('dave', { ...reply, id: randomUUID(), replyTo: peerSent.id }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  await ack('neighbor', peerSent.id)
+  const followUp = { ...mentioned, id: randomUUID(), replyTo: reply.id, text: '请把刚才的方案展开。' }
+  await expectJson(await send('neighbor', followUp))
+  const followed = (await expectJson(await send('dave', { ...reply, id: randomUUID(), replyTo: followUp.id, mentions: [] }))).message
+  assert.equal(followed.replyTo, followUp.id)
+  await ack('dave', followUp.id)
+  await ack('neighbor', followed.id)
   const alone = (await expectJson(await post('/rooms/with-assistants', 'dave', { name: '自己和智能体', memberIds: [], assistants: [member] }), 201)).room
   const soloMention = { id: randomUUID(), roomId: alone.id, text: '@验收群主的Apollo 你好。', mentions: [member.id] }
   await expectJson(await send('dave', soloMention))
-  await expectJson(await send('dave', { ...reply, id: randomUUID(), roomId: alone.id, replyTo: soloMention.id }))
+  await expectJson(await send('dave', { ...reply, id: randomUUID(), roomId: alone.id, replyTo: soloMention.id, mentions: [] }))
   await error(send('dave', { ...reply, id: randomUUID(), roomId: alone.id }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
   const removedAgent = (await expectJson(await manage('dave', newGroup.id, 'remove', { memberId: member.id }))).room
-  assert.equal(removedAgent.assistants, undefined)
+  assert.deepEqual(removedAgent.assistants.map(seat => seat.id), [peer.id])
   await error(send('neighbor', { ...mentioned, id: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
   await error(send('dave', { ...reply, id: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
 

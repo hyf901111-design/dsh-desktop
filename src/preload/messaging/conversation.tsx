@@ -6,7 +6,7 @@ import { EworkGalleryImage, EworkImageLightbox, IMAGE_PREVIEW_CSS } from '../../
 import { canRecallMessagingMessage, messagingContactOrganizations, messagingOrganizations,
   type MessagingAttachment, type MessagingDirectory, type MessagingForwardedBundle, type MessagingForwardedChild,
   type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
-import { AttachmentCard, Avatar, IconButton, imageMime, Modal, summary, timeLabel, type ReadAttachment, type ThumbnailSizes } from './components'
+import { AttachmentCard, Avatar, IconButton, imageMime, messageText, Modal, summary, timeLabel, type ReadAttachment, type ThumbnailSizes } from './components'
 import { MessagingIcon, type IconName } from './icons'
 
 export type MessageAction = 'reply' | 'copy' | 'copy-image' | 'forward' | 'retry' | 'recall' | 'remove' | 'reveal' | 'select'
@@ -72,11 +72,12 @@ function restoreReadingPosition(port: HTMLElement, position: MessageReadingPosit
 }
 
 function RenderText({ message, people }: { message: MessagingMessage; people: MessagingPerson[] }) {
-  const names = people.filter(person => message.mentions.includes(person.id)).map(person => `@${person.name}`)
-  if (!names.length) return message.text
+  const text = messageText(message)
+  const names = people.filter(person => message.mentions.includes(person.id)).flatMap(person => [`@${person.name}`, `＠${person.name}`])
+  if (!names.length) return text
   names.sort((left, right) => right.length - left.length)
   const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const pieces = message.text.split(new RegExp(`(${names.map(escape).join('|')})`, 'gu'))
+  const pieces = text.split(new RegExp(`(${names.map(escape).join('|')})`, 'gu'))
   return pieces.map((part, index) => names.includes(part)
     ? <span key={index} className="im-mentioned">{part}</span> : <Fragment key={index}>{part}</Fragment>)
 }
@@ -206,7 +207,7 @@ function MessageProfile({ name, self, image, athena, character, personId, organi
     </button>
     <Avatar name={name} self={self} image={image} athena={athena} character={character} personId={personId} />
     <div className="im-profile-person"><strong>{name}</strong>{self && <span>你</span>}</div>
-    {athena && <p className="im-athena-description">{isMessagingGroupAssistant(personId) ? '在群聊中 @ 智能体即可提问。'
+    {athena && <p className="im-athena-description">{isMessagingGroupAssistant(personId) ? '在群聊中 @ 智能体或引用它的消息即可继续提问。'
       : '检索知识库、记忆和聊天记录，生成图片或视频，打开应用或新建文档。'}</p>}
     {(organization || username) && <dl>
       {organization && <div><dt>所属组织</dt><dd>{organization}</dd></div>}
@@ -216,11 +217,12 @@ function MessageProfile({ name, self, image, athena, character, personId, organi
 }
 
 export function Messages({ messages, accountId, conversationId, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
-  athenaPending = false, assistant = DEFAULT_ATHENA_PROFILE, joinNotice, selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier, locateReply,
+  athenaPending = false, groupAssistantTyping, assistant = DEFAULT_ATHENA_PROFILE, joinNotice, selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier, locateReply,
   loading = false, readingPosition, onReadingPosition, thumbnailSizes }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
   directory: MessagingDirectory | null; accountProfile?: MessageAccountProfile; active: boolean;
   athenaPending?: boolean; canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
+  groupAssistantTyping?: string[];
   assistant?: AthenaIdentity;
   joinNotice?: MessagingPerson[];
   selectedMessages?: ReadonlySet<string>; toggleMessage: (id: string) => void;
@@ -249,7 +251,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     { messageId: string; anchor: HTMLButtonElement } | { personId: string; anchor: HTMLButtonElement }
   >()
   const dismissProfile = React.useCallback(() => setProfile(undefined), [])
-  const previous = useRef({ conversationId: '', first: '', last: '', height: 0, viewport: 0, top: 0, athenaPending: false, active: false })
+  const previous = useRef({ conversationId: '', first: '', last: '', height: 0, viewport: 0, top: 0, typing: '', active: false })
   const byId = new Map(messages.map(message => [message.id, message]))
   const emptyMessage = !canSend ? '暂无本机消息记录' : group ? '暂无消息' : '发一条消息，开始沟通'
   const joinedPeople = !canLoadEarlier && !loading ? joinNotice ?? [] : []
@@ -260,6 +262,9 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   const profilePersonId = profilePerson?.id ?? profileMessage?.senderId
   const author = profilePerson ?? people.find(person => person.id === profilePersonId)
   const groupAssistantCharacters = new Map(people.filter(person => person.assistantCharacter).map(person => [person.id, person.assistantCharacter]))
+  const typingPeople = group ? people.filter(person => groupAssistantTyping?.includes(person.id))
+    : athenaPending ? [{ id: conversationId, name: assistant.name, assistantCharacter: assistant.character }] : []
+  const typing = typingPeople.map(person => person.id).join(',')
   const ownProfile = accountProfile?.id === accountId ? accountProfile : undefined
   const profileIsMine = !!profilePersonId && profilePersonId === accountId
   const profileName = (profileIsMine ? ownProfile?.displayName : undefined) || author?.name || profileMessage?.senderName || ''
@@ -341,15 +346,15 @@ export function Messages({ messages, accountId, conversationId, group, people, d
       preservedReading.current = undefined
       if (saved) onReadingPosition?.(undefined)
       port.scrollTo({ top: port.scrollHeight, behavior: 'instant' })
-    } else if (followLatest.current && (newMessage || old.athenaPending !== athenaPending)) {
+    } else if (followLatest.current && (newMessage || old.typing !== typing)) {
       port.scrollTo({ top: port.scrollHeight, behavior: 'instant' })
     } else if (old.first && old.first !== first && old.last === last && messages.some(message => message.id === old.first)) {
       if (saved) restoreReadingPosition(port, saved)
       else port.scrollTo({ top: old.top + port.scrollHeight - old.height, behavior: 'instant' })
     }
     previous.current = { conversationId, first, last, height: port.scrollHeight, viewport: port.clientHeight,
-      top: port.scrollTop, athenaPending, active }
-  }, [accountId, active, athenaPending, conversationId, first, last, lastMessage?.senderId, messages, onReadingPosition, readingPosition])
+      top: port.scrollTop, typing, active }
+  }, [accountId, active, conversationId, first, last, lastMessage?.senderId, messages, onReadingPosition, readingPosition, typing])
 
   useLayoutEffect(() => {
     const port = view.current, inner = content.current
@@ -422,7 +427,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
           </button>
         </Fragment>)}
         {' '}<span>加入群聊</span>
-      </p> : !loading && !messages.length && !athenaPending && <p className="im-message-empty">{emptyMessage}</p>}
+      </p> : !loading && !messages.length && !typing && <p className="im-message-empty">{emptyMessage}</p>}
       {messages.map((message, index) => {
         const mine = message.senderId === accountId
         const quote = message.replyTo ? byId.get(message.replyTo) : undefined
@@ -504,10 +509,13 @@ export function Messages({ messages, accountId, conversationId, group, people, d
           </div> : bubble}
         </Fragment>
       })}
-      {athenaPending && <div className="im-message im-athena-typing" role="status" aria-label={assistant.name + ' 正在回复'}>
-        <Avatar name={assistant.name} athena character={assistant.character} />
-        <div className="im-bubble" aria-hidden="true"><span /><span /><span /></div>
-      </div>}
+      {typingPeople.map(person => <div key={person.id} className="im-message im-athena-typing" role="status" aria-label={person.name + ' 正在回复'}>
+        <span className="im-message-avatar"><Avatar name={person.name} athena character={person.assistantCharacter} /></span>
+        <div className="im-message-body">
+          {group && <span className="im-sender">{person.name}</span>}
+          <div className="im-bubble" aria-hidden="true"><span /><span /><span /></div>
+        </div>
+      </div>)}
     </div>
     {openedForward?.forwarded && <ForwardedDetails bundle={openedForward.forwarded} children={openedForward.forwardedChildren}
       attachments={openedForward.attachments} load={load}

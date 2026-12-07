@@ -364,6 +364,34 @@ export function ownedRoomAssistant(db, actor, roomId, id) {
     .bind(roomId, id, actor.membership_id).first()
 }
 
+export async function setAssistantTyping(db, actor, { roomId, assistantId, messageId, active }, now) {
+  const { meta } = await db.prepare(`
+    UPDATE yigoutong_room_assistant_mentions SET typing_until=?1
+    WHERE room_id=?2 AND assistant_id=?3 AND message_id=?4 AND reply_id IS NULL
+      AND EXISTS (SELECT 1 FROM yigoutong_room_assistants a
+        WHERE a.room_id=?2 AND a.id=?3 AND a.owner_membership_id=?5)
+      AND EXISTS (SELECT 1 FROM yigoutong_send_receipts source
+        WHERE source.id=?4 AND source.recalled_at IS NULL AND source.expires_at>?6)
+      AND EXISTS (SELECT 1 FROM yigoutong_send_receipts root
+        WHERE root.id=COALESCE(root_message_id, message_id) AND root.recalled_at IS NULL AND root.expires_at>?6)
+  `).bind(active ? now + 40_000 : null, roomId, assistantId, messageId, actor.membership_id, now).run()
+  return meta.changes > 0
+}
+
+export async function readAssistantTyping(db, actor, roomId, now) {
+  const { results } = await db.prepare(`
+    SELECT DISTINCT task.assistant_id AS assistantId FROM yigoutong_room_assistant_mentions task
+    JOIN yigoutong_send_receipts source ON source.id=task.message_id
+    JOIN yigoutong_send_receipts root ON root.id=COALESCE(task.root_message_id, task.message_id)
+    JOIN yigoutong_room_members member ON member.room_id=task.room_id AND member.membership_id=?1
+    WHERE task.room_id=?2 AND task.typing_until>?3 AND task.reply_id IS NULL
+      AND source.recalled_at IS NULL AND source.expires_at>?3
+      AND root.recalled_at IS NULL AND root.expires_at>?3
+    ORDER BY task.assistant_id
+  `).bind(actor.membership_id, roomId, now).all()
+  return results.map(row => row.assistantId)
+}
+
 const hasExternalContact = (from, to) => `(${addedExternalContact(from, to)} OR ${addedExternalContact(to, from)})`
 
 const canReadRoomMail = member => `(
@@ -410,6 +438,7 @@ export async function sendMessage(db, actor, message, fingerprint) {
   const now = message.createdAt
   const expires = now + MAIL_TTL_MS
   const attachments = JSON.stringify(message.attachments)
+  const mentions = JSON.stringify(message.mentions)
   const route = [actor.membership_id, message.recipientId ?? null, message.roomId ?? null]
   const assistantId = message.senderId === actor.user_id ? null : message.senderId
   const results = await db.batch([
@@ -425,10 +454,12 @@ export async function sendMessage(db, actor, message, fingerprint) {
         SELECT 1 FROM yigoutong_room_assistants a
         JOIN yigoutong_room_assistant_mentions mention ON mention.room_id=a.room_id AND mention.assistant_id=a.id
         JOIN yigoutong_send_receipts source ON source.id=mention.message_id AND source.expires_at>?7 AND source.recalled_at IS NULL
+        JOIN yigoutong_send_receipts root ON root.id=COALESCE(mention.root_message_id, mention.message_id)
+          AND root.expires_at>?7 AND root.recalled_at IS NULL
         WHERE a.room_id=?3 AND a.id=?11 AND a.owner_membership_id=actor.membership_id
           AND mention.message_id=?12 AND mention.reply_id IS NULL
       ))
-      AND NOT EXISTS (
+      AND (?11 IS NOT NULL OR NOT EXISTS (
         SELECT 1 FROM json_each(?9) mention
         WHERE mention.value <> actor.user_id AND NOT EXISTS (
           SELECT 1 FROM audience WHERE audience.user_id = mention.value
@@ -437,7 +468,7 @@ export async function sendMessage(db, actor, message, fingerprint) {
           JOIN users u ON u.id=m.user_id AND u.disabled=0
           WHERE a.room_id=?3 AND a.id=mention.value
         )
-      )
+      ))
       AND NOT EXISTS (
         SELECT 1 FROM json_each(?10) expected
         WHERE NOT EXISTS (
@@ -448,24 +479,36 @@ export async function sendMessage(db, actor, message, fingerprint) {
           AND a.ready = 1 AND a.message_id IS NULL AND a.expires_at > ?7
         )
       )
-    `).bind(...route, message.id, attempt, fingerprint, now, expires, JSON.stringify(message.mentions), attachments,
+    `).bind(...route, message.id, attempt, fingerprint, now, expires, mentions, attachments,
       assistantId, message.replyTo ?? null),
     ...(message.roomId && message.mentions.length ? [db.prepare(`
-      INSERT INTO yigoutong_room_assistant_mentions (message_id, room_id, assistant_id)
-      SELECT receipt.id, a.room_id, a.id FROM yigoutong_send_receipts receipt
+      INSERT OR IGNORE INTO yigoutong_room_assistant_mentions (message_id, room_id, assistant_id, root_message_id)
+      SELECT receipt.id, a.room_id, a.id, COALESCE(parent.root_message_id, parent.message_id)
+      FROM yigoutong_send_receipts receipt
       JOIN yigoutong_room_assistants a ON a.room_id=?3
+      JOIN yigoutong_organization_members owner ON owner.membership_id=a.owner_membership_id
+      JOIN users u ON u.id=owner.user_id AND u.disabled=0
       JOIN json_each(?4) mention ON mention.value=a.id
-      WHERE receipt.id=?1 AND receipt.attempt_id=?2
-    `).bind(message.id, attempt, message.roomId, JSON.stringify(message.mentions))] : []),
+      LEFT JOIN yigoutong_room_assistant_mentions parent ON parent.room_id=?3 AND parent.assistant_id=?5 AND parent.message_id=?6
+      WHERE receipt.id=?1 AND receipt.attempt_id=?2 AND (?5 IS NULL OR (a.id<>?5 AND parent.message_id IS NOT NULL))
+    `).bind(message.id, attempt, message.roomId, mentions, assistantId, message.replyTo ?? null)] : []),
+    ...(assistantId && message.mentions.length ? [db.prepare(`
+      UPDATE yigoutong_send_receipts SET assistant_mentions=(
+        SELECT json_group_array(assistant_id) FROM (
+          SELECT assistant_id FROM yigoutong_room_assistant_mentions WHERE message_id=?1 ORDER BY assistant_id
+        )
+      ) WHERE id=?1 AND attempt_id=?2
+    `).bind(message.id, attempt)] : []),
     ...(assistantId ? [db.prepare(`
-      UPDATE yigoutong_room_assistant_mentions SET reply_id=?1
+      UPDATE yigoutong_room_assistant_mentions SET reply_id=?1, typing_until=NULL
       WHERE room_id=?3 AND assistant_id=?4 AND message_id=?5
         AND EXISTS (SELECT 1 FROM yigoutong_send_receipts WHERE id=?1 AND attempt_id=?2)
     `).bind(message.id, attempt, message.roomId, assistantId, message.replyTo)] : []),
     db.prepare(`
       INSERT INTO yigoutong_mail (id, payload, created_at, expires_at)
-      SELECT id, ?, created_at, expires_at FROM yigoutong_send_receipts
-      WHERE id = ? AND attempt_id = ?
+      SELECT id, CASE WHEN assistant_mentions IS NULL THEN ?1 ELSE json_set(?1, '$.mentions', json(assistant_mentions)) END,
+        created_at, expires_at FROM yigoutong_send_receipts
+      WHERE id = ?2 AND attempt_id = ?3
     `).bind(JSON.stringify({ ...message, recallUntil: expires }), message.id, attempt),
     db.prepare(`
       WITH ${audience}
@@ -480,7 +523,7 @@ export async function sendMessage(db, actor, message, fingerprint) {
       AND EXISTS (SELECT 1 FROM yigoutong_send_receipts WHERE id = ?1 AND attempt_id = ?4)
     `).bind(message.id, expires, attachments, attempt),
     db.prepare(`
-      SELECT receipt.sender_membership_id, receipt.created_at, receipt.fingerprint, receipt.expires_at, receipt.recalled_at,
+      SELECT receipt.sender_membership_id, receipt.created_at, receipt.fingerprint, receipt.expires_at, receipt.recalled_at, receipt.assistant_mentions,
         EXISTS (SELECT 1 FROM yigoutong_recall_audience WHERE message_id = receipt.id
           AND membership_id = receipt.sender_membership_id) AS can_recall
       FROM yigoutong_send_receipts receipt WHERE receipt.id = ?
@@ -490,7 +533,8 @@ export async function sendMessage(db, actor, message, fingerprint) {
   if (!saved || saved.sender_membership_id !== actor.membership_id) return { result: 'unavailable' }
   if (saved.fingerprint !== fingerprint) return { result: 'conflict' }
   if (saved.recalled_at !== null) return { result: 'recalled' }
-  return { result: 'accepted', createdAt: saved.created_at, recallUntil: saved.can_recall ? saved.expires_at : undefined }
+  return { result: 'accepted', createdAt: saved.created_at, recallUntil: saved.can_recall ? saved.expires_at : undefined,
+    assistantMentions: saved.assistant_mentions === null ? undefined : JSON.parse(saved.assistant_mentions) }
 }
 
 export async function recallMessage(db, actor, id, now) {

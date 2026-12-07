@@ -122,6 +122,7 @@ export type MessagingThread = {
   messages: MessagingMessage[]
   draft: MessagingDraft
   athenaPending?: true
+  groupAssistantTyping?: string[]
   joinNotice?: MessagingPerson[]
   recalledIds?: string[]
   removedIds?: string[]

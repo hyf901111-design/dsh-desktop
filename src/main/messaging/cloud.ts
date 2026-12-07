@@ -11,7 +11,7 @@ import { readForwardedRecord } from '../../shared/messaging-forwarded'
 import { limitedResponse } from './attachments'
 import type { StoredAttachment } from './store'
 
-export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/avatar' | `/avatars/${string}` | `/attachments/${string}`
+export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/assistant-typing' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/avatar' | `/avatars/${string}` | `/attachments/${string}`
 export type MessagingTransport = (route: MessagingCloudRoute, init: RequestInit, signal: AbortSignal) => Promise<Response>
 
 export class MessagingCloudError extends Error {
@@ -127,8 +127,8 @@ export class MessagingCloud {
     throw new MessagingCloudError(response.status, code)
   }
 
-  private async json<T>(path: MessagingCloudRoute, signal: AbortSignal, body?: unknown): Promise<T> {
-    const response = await this.request(path, body === undefined ? {} : {
+  private async json<T>(path: MessagingCloudRoute, signal: AbortSignal, body?: unknown, headers?: Record<string, string>): Promise<T> {
+    const response = await this.request(path, body === undefined ? { headers } : {
       method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' }
     }, signal)
     return JSON.parse((await limitedResponse(response, 6 * 1024 * 1024)).toString('utf8')) as T
@@ -216,13 +216,20 @@ export class MessagingCloud {
     return result.room
   }
 
-  async inbox(signal: AbortSignal) {
-    const result = await this.json<{ messages: unknown; recalls?: unknown }>('/inbox', signal)
+  async inbox(signal: AbortSignal, visibleRoom?: string) {
+    const result = await this.json<{ messages: unknown; recalls?: unknown; assistantTyping?: unknown }>('/inbox', signal,
+      undefined, visibleRoom ? { 'x-ework-im-visible-room': visibleRoom } : undefined)
     const recalls = result?.recalls ?? []
+    const assistantTyping = result?.assistantTyping ?? []
     if (!Array.isArray(result?.messages) || result.messages.length > 100 || !result.messages.every(wireMessage) ||
-      !Array.isArray(recalls) || recalls.length > 100 || !recalls.every(validIdentifier))
+      !Array.isArray(recalls) || recalls.length > 100 || !recalls.every(validIdentifier) ||
+      !Array.isArray(assistantTyping) || assistantTyping.length >= MESSAGING_GROUP_MEMBER_LIMIT || !assistantTyping.every(isMessagingGroupAssistant))
       throw Error('收件箱返回了无效数据。')
-    return { messages: result.messages, recalls: [...new Set(recalls)] }
+    return { messages: result.messages, recalls: [...new Set(recalls)], assistantTyping: [...new Set(assistantTyping)] }
+  }
+
+  async assistantTyping(roomId: string, assistantId: string, messageId: string, active: boolean, signal: AbortSignal) {
+    await this.json('/rooms/assistant-typing', signal, { roomId, assistantId, messageId, active })
   }
 
   async ack(ids: string[], signal: AbortSignal, recalls: string[]) {
@@ -239,7 +246,12 @@ export class MessagingCloud {
     const { id, recipientId, roomId, forwarded, forwardedChildren, attachments } = message
     const path = forwardedChildren ? '/messages/merged/nested' : forwarded ? '/messages/merged' : '/messages'
     if (forwarded !== undefined) validateMergedMessage(message)
-    const result = await this.json<{ message: unknown }>(path, signal, sendPayload(message)).catch(error => {
+    const payload = sendPayload(message)
+    const result = await this.json<{ message: unknown }>(path, signal, payload).catch(error => {
+      if (payload.assistantId && payload.mentions.length && error instanceof MessagingCloudError &&
+        error.status === 400 && error.code === 'INVALID_REQUEST') {
+        return this.json<{ message: unknown }>(path, signal, { ...payload, mentions: [] })
+      }
       if (forwarded === undefined || !(error instanceof MessagingCloudError)) throw error
       if (error.status === 404) {
         throw new MessagingCloudError(404, forwardedChildren ? 'MESSAGING_NESTED_FORWARD_UNAVAILABLE' : 'MESSAGING_MERGED_UNAVAILABLE')

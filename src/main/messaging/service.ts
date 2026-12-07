@@ -7,7 +7,7 @@ import {
   MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_STICKER_BYTES, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingForwardedChild,
   type MessagingForwardedEntry, type MessagingForwardedRecord, type MessagingGroupChange,
-  type MessagingMessage, type MessagingRequest, type MessagingRoom,
+  type MessagingMessage, type MessagingRequest, type MessagingRoom, type MessagingRoomAssistant,
   type MessagingSnapshot, type MessagingStickerImage, type MessagingWireMessage
 } from '../../shared/messaging'
 import { attachmentName, canPreview, canOpen, packageAttachment, readAttachment } from './attachments'
@@ -30,6 +30,9 @@ type Session = {
   visibleThread?: string
   athenaQueue?: Promise<void>
   groupAssistantQueue?: Promise<void>
+  localGroupTyping?: { conversationId: string; assistantId: string; messageId: string }
+  remoteGroupTyping?: { conversationId: string; assistantIds: string[] }
+  groupTypingUnsupported?: true
   assistantTurns: Map<string, { abort: AbortController; tail: Promise<void> }>
   error?: string
   pending?: { done: Promise<void>; refreshesDirectory: boolean }
@@ -142,6 +145,17 @@ function messageConversation(message: MessagingWireMessage, accountId: string) {
 function groupAssistantReplyId(assistantId: string, messageId: string) {
   const hex = createHash('sha256').update(`${assistantId}:${messageId}`).digest('hex')
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20, 32)].join('-')
+}
+
+function groupAssistantMentions(text: string, assistants: MessagingRoomAssistant[]) {
+  const seats = [...assistants].sort((left, right) => right.name.length - left.name.length)
+  const matched = new Set<string>()
+  for (const marker of text.matchAll(/[@＠]/gu)) {
+    const tail = text.slice(marker.index + 1)
+    const seat = seats.find(({ name }) => tail.startsWith(name) && !/^[\w-]/u.test(tail.slice(name.length)))
+    if (seat && !seats.some(other => other.id !== seat.id && other.name === seat.name)) matched.add(seat.id)
+  }
+  return [...matched]
 }
 
 export class MessagingService {
@@ -410,8 +424,15 @@ export class MessagingService {
     let checkedUnknownRooms = false
     // Yield to the next refresh after three full pages, keeping local actions responsive.
     for (let page = 0; page < 3; page++) {
-      const { messages, recalls } = await this.options.cloud.inbox(signal)
+      const visible = session.visibleThread
+      const watchedRoom = visible && directory.rooms.find(room => room.assistants?.length && messagingConversationId('group', room.id) === visible)
+      const result = await this.options.cloud.inbox(signal, watchedRoom ? watchedRoom.id : undefined).catch(error => {
+        if (!signal.aborted) this.updateRemoteGroupTyping(session, visible, [])
+        throw error
+      })
+      const { messages, recalls, assistantTyping } = result
       this.current(session)
+      this.updateRemoteGroupTyping(session, visible, assistantTyping)
       if (!messages.length && !recalls.length) break
       // A new group can deliver its first message before the next directory refresh.
       if (!checkedUnknownRooms && messages.some(wire =>
@@ -489,10 +510,45 @@ export class MessagingService {
     }
   }
 
+  private updateRemoteGroupTyping(session: Session, conversationId: string | undefined, assistantIds: string[]) {
+    if (conversationId !== session.visibleThread) return
+    const previous = session.remoteGroupTyping
+    if (previous?.conversationId === conversationId && previous?.assistantIds.join(',') === assistantIds.join(',')) return
+    session.remoteGroupTyping = conversationId && assistantIds.length ? { conversationId, assistantIds } : undefined
+    if (previous || session.remoteGroupTyping) this.options.changed()
+  }
+
+  private beginGroupTyping(session: Session, roomId: string, conversationId: string, assistantId: string, messageId: string) {
+    const typing = { conversationId, assistantId, messageId }
+    session.localGroupTyping = typing
+    this.options.changed()
+    const signal = session.abort.signal
+    let publishing = Promise.resolve()
+    let announced = false
+    const publish = (active: boolean) => {
+      publishing = publishing.then(async () => {
+        if (signal.aborted || session.groupTypingUnsupported || (active ? session.localGroupTyping !== typing : !announced)) return
+        if (active) announced = true
+        await this.options.cloud.assistantTyping(roomId, assistantId, messageId, active,
+          AbortSignal.any([signal, AbortSignal.timeout(4000)]))
+      }).catch(error => {
+        if (error instanceof MessagingCloudError && error.status === 404) session.groupTypingUnsupported = true
+      })
+    }
+    publish(true)
+    const heartbeat = setInterval(() => publish(true), 15_000)
+    return () => {
+      clearInterval(heartbeat)
+      session.localGroupTyping = undefined
+      publish(false)
+      if (!signal.aborted) this.options.changed()
+    }
+  }
+
   private groupAssistantRequests(session: Session, message: MessagingMessage) {
-    if (!this.options.athena || !message.roomId || !message.mentions.length || message.recalled || isMessagingGroupAssistant(message.senderId)) return []
+    if (!this.options.athena || !message.roomId || !message.mentions.length || message.recalled) return []
     const room = session.store.activeRoom(message.conversationId)
-    return (room?.assistants ?? []).filter(assistant => assistant.ownerId === session.accountId && message.mentions.includes(assistant.id))
+    return (room?.assistants ?? []).filter(assistant => assistant.ownerId === session.accountId && assistant.id !== message.senderId && message.mentions.includes(assistant.id))
       .map(assistant => ({ assistantId: assistant.id, replyId: groupAssistantReplyId(assistant.id, message.id) }))
   }
 
@@ -508,48 +564,57 @@ export class MessagingService {
         const member = () => store.activeRoom(conversationId)?.assistants?.find(item => item.id === assistantId && item.ownerId === accountId)
         const assistant = member()
         const profile = assistant && store.athenaProfile(assistant.profileId)
-        if (!assistant || !profile || !roomId || !message.text.trim() || message.recalled || store.message(replyId)) {
+        const quoted = message.replyTo ? store.message(message.replyTo) : undefined
+        const quote = quoted?.conversationId === conversationId && !quoted.recalled ? quoted : undefined
+        const instruction = message.text.trim() || (quote && message.attachments.length
+          ? `用附件回复了这条消息：${message.attachments.map(file => file.name).join('、')}` : '')
+        if (!assistant || !profile || !roomId || !instruction || message.recalled || store.message(replyId)) {
           store.finishGroupAssistantRequest(id, assistantId)
           continue
         }
-        const recent = store.thread(conversationId).messages.filter(entry => entry.id !== id && entry.createdAt <= message.createdAt &&
+        const recent = store.thread(conversationId).messages.filter(entry => entry.id !== id && entry.id !== quote?.id && entry.createdAt <= message.createdAt &&
           entry.status === 'sent' && !entry.recalled && entry.text.trim()).slice(-10)
-        const source = JSON.stringify(recent.map(entry => ({ sender: entry.senderName.slice(0, 120), text: entry.text.slice(0, 420) }))).slice(0, 7800)
+        const excerpt = (entry: MessagingMessage, limit: number) => ({ sender: entry.senderName.slice(0, 120), text: entry.text.slice(0, limit) })
+        const peers = () => (store.activeRoom(conversationId)?.assistants ?? []).filter(item => item.id !== assistantId)
+        const history = JSON.stringify({ quotedMessage: quote && excerpt(quote, 1200), recent: recent.map(entry => excerpt(entry, 420)) })
+        const source = `本群可协作的智能体：${JSON.stringify(peers().map(item => '@' + item.name))}\n${history}`.slice(0, MESSAGING_TEXT_LIMIT)
         const active = AbortSignal.any([signal, AbortSignal.timeout(5 * 60_000)])
         const scopeCurrent = () => {
           const latest = store.athenaProfile(assistant.profileId)
           return !!latest && latest.knowledgeFolderId === profile.knowledgeFolderId
         }
         const request = (sessionId: string) => athena.run({
-          group: true, sessionId, id: replyId, owner: accountId, text: message.text, source, files: [],
+          group: true, sessionId, id: replyId, owner: accountId, text: instruction, source, files: [],
           profile: { name: profile.name, persona: '' }, model: profile.model, signal: active, isVisible: () => false,
-          knowledgeFolderId: profile.knowledgeFolderId, knowledgeQuery: message.text.replaceAll(`@${assistant.name}`, '').trim(),
+          knowledgeFolderId: profile.knowledgeFolderId, knowledgeQuery: instruction.replaceAll(`@${assistant.name}`, '').trim(),
           isCurrent: () => !signal.aborted && !!member() && scopeCurrent()
         })
-        let text: string
+        const stopTyping = this.beginGroupTyping(session, roomId, conversationId, assistantId, id)
         try {
-          let result: Awaited<ReturnType<typeof request>>
-          try { result = await request(store.athenaSessionId(undefined, assistantId)) }
-          catch (error) {
-            if (!(error instanceof AthenaSessionRenewal) || active.aborted) throw error
-            result = await request(store.athenaSessionId('fresh', assistantId))
+          let text: string
+          try {
+            let result: Awaited<ReturnType<typeof request>>
+            try { result = await request(store.athenaSessionId(undefined, assistantId)) }
+            catch (error) {
+              if (!(error instanceof AthenaSessionRenewal) || active.aborted) throw error
+              result = await request(store.athenaSessionId('fresh', assistantId))
+            }
+            text = result.text.trim().slice(0, MESSAGING_TEXT_LIMIT)
+          } catch {
+            text = '暂时无法回复，请稍后再试。'
           }
-          text = result.text.trim().slice(0, MESSAGING_TEXT_LIMIT)
-        } catch {
-          text = '暂时无法回复，请稍后再 @ 我。'
-        }
-        this.current(session)
-        const available = member()
-        const original = store.message(id)
-        const reply: MessagingMessage | undefined = text && available && original && !original.recalled && scopeCurrent() ? {
-          id: replyId, senderId: assistantId, senderName: available.name, roomId, conversationId, replyTo: id,
-          text, mentions: [], attachments: [], createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'queued',
-          ...(profile.knowledgeFolderId && { groupKnowledgeScope: profile.knowledgeFolderId })
-        } : undefined
-        store.finishGroupAssistantRequest(id, assistantId, reply)
-        if (reply) {
-          this.options.changed()
-          void this.synchronize(session)
+          this.current(session)
+          const available = member()
+          const original = store.message(id)
+          const reply: MessagingMessage | undefined = text && available && original && !original.recalled && scopeCurrent() ? {
+            id: replyId, senderId: assistantId, senderName: available.name, roomId, conversationId, replyTo: id,
+            text, mentions: groupAssistantMentions(text, peers()), attachments: [], createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'queued',
+            ...(profile.knowledgeFolderId && { groupKnowledgeScope: profile.knowledgeFolderId })
+          } : undefined
+          store.finishGroupAssistantRequest(id, assistantId, reply)
+          if (reply) void this.synchronize(session)
+        } finally {
+          stopTyping()
         }
       }
     }
@@ -672,7 +737,7 @@ export class MessagingService {
         }
         this.current(session)
         if (session.store.message(message.id)?.status === 'queued') {
-          session.store.acknowledgeOutgoing(message, wire, this.groupAssistantRequests(session, message))
+          session.store.acknowledgeOutgoing(message, wire, this.groupAssistantRequests(session, { ...message, ...wire }))
           this.options.changed()
         }
       } catch (error) {
@@ -713,6 +778,8 @@ export class MessagingService {
     const roomAssistants = conversation.kind === 'group' ? session.store.activeRoom(conversationId)?.assistants ?? [] : []
     if (mentions.some(id => !conversation.memberIds.includes(id) && !roomAssistants.some(assistant => assistant.id === id)))
       throw Error('只能提及当前会话中的成员。')
+    const quotedAssistant = source && source.status !== 'failed' && roomAssistants.find(assistant => assistant.id === source.senderId)
+    if (quotedAssistant && !mentions.includes(quotedAssistant.id)) mentions = [...mentions, quotedAssistant.id]
     if (!text.trim() && !attachments.length) throw Error('请输入消息或添加附件。')
     const target = conversationId.slice(conversation.kind.length + 1)
     return {
@@ -1132,6 +1199,16 @@ export class MessagingService {
         const reconcileIds = request.reconcileIds === undefined ? undefined : ids(request.reconcileIds, Number.MAX_SAFE_INTEGER)
         const thread = store.thread(conversationId, before, reconcileSince, reconcileIds)
         if (!before && conversationId && session.assistantTurns.has(conversationId)) thread.athenaPending = true
+        if (!before && conversationId?.startsWith('group:')) {
+          const room = store.activeRoom(conversationId)
+          const local = session.localGroupTyping
+          const trigger = local?.conversationId === conversationId ? store.message(local.messageId) : undefined
+          const remote = session.remoteGroupTyping
+          const typing = room?.assistants?.filter(assistant => assistant.ownerId === session.accountId
+            ? local?.assistantId === assistant.id && trigger && !trigger.recalled
+            : remote?.conversationId === conversationId && remote.assistantIds.includes(assistant.id))
+          if (typing?.length) thread.groupAssistantTyping = typing.map(assistant => assistant.id)
+        }
         return thread
       }
       case 'has-message': {
@@ -1139,6 +1216,7 @@ export class MessagingService {
         return { exists: !!conversationId && message?.conversationId === conversationId }
       }
       case 'set-visible-thread':
+        if ((conversationId ?? undefined) !== session.visibleThread) session.remoteGroupTyping = undefined
         session.visibleThread = conversationId ?? undefined
         return { ok: true }
       case 'mark-read':

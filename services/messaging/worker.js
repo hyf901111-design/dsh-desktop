@@ -3,7 +3,7 @@ import { authenticate, authError, hash } from '../accounts/auth.js'
 import { readForwardedRecord } from '../../src/shared/messaging-forwarded.ts'
 import {
   accessibleAttachment, acknowledge, addContact, addPersonalContact, createRoom, findContact, findPersonalContact, finishAttachment, getMembership,
-  manageRoom, messagingDisplayName, ownedRoomAssistant, readAccountAvatar, readDirectory, readInbox, readRecalls, recallMessage, removeExpired, reserveAttachment, sendMessage, writeAccountAvatar
+  manageRoom, messagingDisplayName, ownedRoomAssistant, readAccountAvatar, readAssistantTyping, readDirectory, readInbox, readRecalls, recallMessage, removeExpired, reserveAttachment, sendMessage, setAssistantTyping, writeAccountAvatar
 } from './repository.js'
 
 const PREFIX = '/v1/messaging'
@@ -99,7 +99,7 @@ async function postMessage(request, db, user, actor, path) {
   requireRequest(new Set(files.map(file => file.id)).size === files.length && (text.trim() || files.length))
   const mentionIds = readIds(mentions, isAccountId, MAX_ROOM_MEMBERS)
   const merged = path !== '/messages'
-  requireRequest(assistantId === undefined || (!merged && isAssistantId(assistantId) && roomId && replyTo && !files.length && !mentionIds.length))
+  requireRequest(assistantId === undefined || (!merged && isAssistantId(assistantId) && roomId && replyTo && !files.length && mentionIds.every(isAssistantId)))
   requireRequest(merged ? text.trim() && replyTo === undefined && !mentionIds.length : forwarded === undefined)
   requireRequest(path === '/messages/merged/nested' ? Array.isArray(forwardedChildren) : forwardedChildren === undefined)
   const record = merged ? readForwardedRecord(forwarded, forwardedChildren, files.map(file => file.id)) : undefined
@@ -117,12 +117,13 @@ async function postMessage(request, db, user, actor, path) {
   if (saved.result === 'conflict') return authError('MESSAGE_ID_CONFLICT', 409)
   if (saved.result === 'unavailable') return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
   if (saved.result === 'recalled') return authError('MESSAGE_RECALLED', 409)
-  return json({ message: { ...message, createdAt: saved.createdAt, recallUntil: saved.recallUntil } })
+  return json({ message: { ...message, mentions: saved.assistantMentions ?? message.mentions,
+    createdAt: saved.createdAt, recallUntil: saved.recallUntil } })
 }
 
-function inboxResponse(messages, recalls) {
+function inboxResponse(messages, recalls, assistantTyping) {
   const opening = '{"messages":['
-  const closing = `],"recalls":${JSON.stringify(recalls)}}`
+  const closing = `],"recalls":${JSON.stringify(recalls)}${assistantTyping ? `,"assistantTyping":${JSON.stringify(assistantTyping)}` : ''}}`
   let remaining = MAX_INBOX_BYTES - Buffer.byteLength(opening) - Buffer.byteLength(closing)
   const page = []
   // Keep older clients below their response limit. Unacknowledged messages stay in order for the next poll.
@@ -262,7 +263,7 @@ export async function handleMessaging(request, env) {
   const method = request.method
   const expectedMethod = ({
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST',
-    '/rooms': 'POST', '/rooms/with-assistants': 'POST', '/rooms/manage': 'POST', '/inbox': 'GET', '/ack': 'POST',
+    '/rooms': 'POST', '/rooms/with-assistants': 'POST', '/rooms/manage': 'POST', '/rooms/assistant-typing': 'POST', '/inbox': 'GET', '/ack': 'POST',
     '/messages': 'POST', '/messages/merged': 'POST', '/messages/merged/nested': 'POST', '/messages/recall': 'POST'
   })[path]
   const avatarRequest = path === '/avatar' || isAccountId(avatarOwner)
@@ -286,7 +287,8 @@ export async function handleMessaging(request, env) {
     if (!actor && !contactRequest) return authError('MESSAGING_ORGANIZATION_REQUIRED', 403)
     if (contactRequest && !env.MESSAGING_WRITE_LIMITER) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
     if ((method === 'POST' && path !== '/ack' || method === 'PUT') && env.MESSAGING_WRITE_LIMITER) {
-      const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: contactRequest ? `contacts:${user.id}` : user.id })
+      const key = contactRequest ? `contacts:${user.id}` : path === '/rooms/assistant-typing' ? `typing:${user.id}` : user.id
+      const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key })
       if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
     }
     if (contactRequest) return await postContact(request, db, user, actor, path === '/contacts/add')
@@ -296,6 +298,12 @@ export async function handleMessaging(request, env) {
         return await postRoom(request, db, user, actor, path === '/rooms/with-assistants')
       case '/rooms/manage':
         return await postRoomManagement(request, db, actor)
+      case '/rooms/assistant-typing': {
+        const { roomId, assistantId, messageId, active } = await readJson(request)
+        requireRequest(isId(roomId) && isAssistantId(assistantId) && isId(messageId) && typeof active === 'boolean')
+        return await setAssistantTyping(db, actor, { roomId, assistantId, messageId, active }, Date.now())
+          ? json({ ok: true }) : authError('MESSAGE_TARGET_UNAVAILABLE', 403)
+      }
       case '/messages':
       case '/messages/merged':
       case '/messages/merged/nested':
@@ -307,8 +315,11 @@ export async function handleMessaging(request, env) {
       }
       case '/inbox': {
         const now = Date.now()
-        const [messages, recalls] = await Promise.all([readInbox(db, actor, now), readRecalls(db, actor, now)])
-        return inboxResponse(messages, recalls)
+        const visibleRoom = request.headers.get('x-ework-im-visible-room')
+        requireRequest(visibleRoom === null || isId(visibleRoom))
+        const [messages, recalls, assistantTyping] = await Promise.all([readInbox(db, actor, now), readRecalls(db, actor, now),
+          visibleRoom ? readAssistantTyping(db, actor, visibleRoom, now) : undefined])
+        return inboxResponse(messages, recalls, assistantTyping)
       }
       case '/ack': {
         const { ids, recalls = [] } = await readJson(request)

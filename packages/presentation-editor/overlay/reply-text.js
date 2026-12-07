@@ -5,13 +5,21 @@ import { gfm } from 'micromark-extension-gfm'
 const markdownOptions = {extensions:[gfm()], mdastExtensions:[gfmFromMarkdown()]}
 
 // Only insert visible reply text. Code and literal HTML stay inert text nodes.
-export function visibleReplyText(markdown) {
+export function visibleReplyText(markdown, includeLinks = false) {
+  const tree = fromMarkdown(markdown.replace(/\r\n?/g, '\n'), markdownOptions)
+  const definitions = new Map(tree.children.filter(node => node.type === 'definition').map(node => [node.identifier, node.url]))
   const render = node => {
     switch (node.type) {
       case 'break': return '\n'
       case 'image':
       case 'imageReference': return node.alt || ''
       case 'definition': return ''
+      case 'link':
+      case 'linkReference': {
+        const label = node.children.map(render).join('')
+        const url = node.url ?? definitions.get(node.identifier)
+        return includeLinks && url && url !== label ? label ? `${label} (${url})` : url : label
+      }
       case 'thematicBreak': return '—'
       case 'list': return node.children.map((item, i) => {
         const prefix = node.ordered ? (node.start + i) + '. ' : '• '
@@ -32,7 +40,7 @@ export function visibleReplyText(markdown) {
       default: return node.value ?? (node.children || []).map(render).join('')
     }
   }
-  return render(fromMarkdown(markdown.replace(/\r\n?/g, '\n'), markdownOptions))
+  return render(tree)
 }
 
 // Measure at slide scale, independently of the workspace zoom. Paragraph text is

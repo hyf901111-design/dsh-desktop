@@ -12,7 +12,7 @@ import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import { handleSegmentedTabKey, mountSegmentedTabStyles } from '../segmented-tabs'
 import { reserveWorkspaceRightControl } from '../workspace-topbar'
 import { mountSidebarSessionSwitcher, type SwitcherRowSlot } from '../sidebar-session-switcher'
-import { Avatar, IconButton, Modal, PersonRow, summary, timeLabel, type ThumbnailSizes } from './components'
+import { Avatar, IconButton, messageText, Modal, PersonRow, summary, timeLabel, type ThumbnailSizes } from './components'
 import { AssistantSettings } from './assistant-settings'
 import { ContactAvatars } from './contact-avatar'
 import { Composer } from './composer'
@@ -681,7 +681,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       updateDraft({ replyTo: message.id })
       chatScope.current?.querySelector('textarea')?.focus()
     } else if (action === 'copy') {
-      void run(async () => { await bridge.copyText(message.text); tell('已复制文字') }, '无法写入剪贴板')
+      void run(async () => { await bridge.copyText(messageText(message)); tell('已复制文字') }, '无法写入剪贴板')
     } else if (action === 'retry') {
       void run(async () => { await bridge.request({ action: 'retry', messageId: message.id }); await refresh() }, '重试失败')
     } else if (action === 'recall') {
@@ -1124,6 +1124,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
             <Messages key={current.id} messages={displayedMessages} accountId={snapshot.accountId ?? directory?.self.id}
               conversationId={current.id} group={current.kind === 'group'} people={allPeople} directory={directory}
               joinNotice={thread.joinNotice}
+              groupAssistantTyping={thread.groupAssistantTyping}
               accountProfile={accountProfile} active={active} canSend={canCompose} athenaPending={thread.athenaPending} assistant={assistant}
               canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} loading={loadingThread} selectedMenu={chosenMessage?.id} load={load}
               selectedMessages={selectedMessages} toggleMessage={toggleMessage}

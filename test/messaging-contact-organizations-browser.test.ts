@@ -24,6 +24,9 @@ it('groups names by initial, independently collapses organizations and finds con
     let personalMessages = []
     let athenaPending = false
     let finishAthenaReply
+    let groupAssistantTyping = []
+    let groupMessages = [{id:'group-reply', conversationId:groupId, senderId:roomAssistantId, senderName:'本地测试账号的资料助手',
+      text:'## 方案\\n\\n1. **群里可见的回复**，见 [资料](https://example.com/reference)。', mentions:[], attachments:[], createdAt:now, status:'sent'}]
     const conversation = {id:'direct:chen', title:'陈予安', kind:'direct', memberIds:['tester','chen'], updatedAt:now, unread:0}
     const selfChat = {id:'direct:tester', title:'本地测试账号', kind:'direct', memberIds:['tester'], updatedAt:now, unread:0}
     const selfMessages = []
@@ -89,6 +92,15 @@ it('groups names by initial, independently collapses organizations and finds con
               selfMessages.push(outgoing)
               return outgoing
             }
+            if (request.conversationId === groupId) {
+              if (request.replyTo !== 'group-reply') throw Error('Expected a reply to the group assistant')
+              const outgoing = {id:'group-follow-up', conversationId:groupId, senderId:'tester', senderName:selfChat.title,
+                text:request.text, replyTo:request.replyTo, mentions:[], attachments:[], createdAt:now+1, status:'sent'}
+              groupMessages = [...groupMessages, outgoing]
+              groupAssistantTyping = [roomAssistantId]
+              app.changed()
+              return outgoing
+            }
             if (request.conversationId !== athena.id) throw Error('Expected a local Athena conversation')
             const message = (id, senderId, senderName, text, createdAt) =>
               ({id,senderId,senderName,text,createdAt,conversationId:athena.id,status:'sent',mentions:[],attachments:[]})
@@ -110,8 +122,7 @@ it('groups names by initial, independently collapses organizations and finds con
           case 'thread':
             if (request.conversationId === groupId) return {
               conversationId:groupId, draft:{conversationId:groupId, text:'', attachments:[], mentions:[]},
-              messages:[{id:'group-reply', conversationId:groupId, senderId:roomAssistantId, senderName:'本地测试账号的资料助手',
-                text:'群里可见的回复', mentions:[], attachments:[], createdAt:now, status:'sent'}]
+              messages:groupMessages, groupAssistantTyping
             }
             if (request.conversationId === childId) return {
               conversationId:childId, draft:{conversationId:childId, text:'', attachments:[], mentions:[]}, messages:[]
@@ -132,6 +143,11 @@ it('groups names by initial, independently collapses organizations and finds con
       }
     })
     window.finishAthenaReply = () => finishAthenaReply()
+    window.finishGroupReply = () => {
+      groupAssistantTyping = []
+      groupMessages = [...groupMessages, {...groupMessages[0], id:'group-answer', replyTo:'group-follow-up', text:'**收到引用回复。**', createdAt:now+2}]
+      app.changed()
+    }
     window.setContactPortrait = (revision, image) => {
       people[1].avatarRevision = revision
       contactPicture = image
@@ -447,6 +463,23 @@ it('groups names by initial, independently collapses organizations and finds con
     await page.keyboard.press('Escape')
     const groupSpeaker = page.getByRole('button', { name: '查看本地测试账号的资料助手的资料' })
     expect(await groupSpeaker.locator('[data-character="apollo"]').count()).toBe(1)
+    const groupAnswer = page.locator('[data-message-id="group-reply"]')
+    const groupText = await groupAnswer.locator('.im-bubble').textContent()
+    expect(groupText).toBe('方案\n\n1. 群里可见的回复，见 资料 (https://example.com/reference)。')
+    await groupAnswer.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: '回复', exact: true }).click()
+    await page.locator('.im-composer textarea').fill('补充 **两点**')
+    await page.locator('.im-composer textarea').press('Enter')
+    const groupPending = messages.getByRole('status', { name: '本地测试账号的资料助手 正在回复' })
+    await expect.poll(() => groupPending.count()).toBe(1)
+    expect(await groupPending.locator('[data-character="apollo"]').count()).toBe(1)
+    expect(await groupPending.locator('.im-bubble > span').count()).toBe(3)
+    const followUp = page.locator('[data-message-id="group-follow-up"] .im-bubble')
+    expect(await followUp.textContent()).toContain('补充 **两点**')
+    expect(await followUp.locator('.im-quote').textContent()).not.toContain('**')
+    await page.evaluate(() => Reflect.get(window, 'finishGroupReply')())
+    await expect.poll(() => groupPending.count()).toBe(0)
+    expect(await page.locator('[data-message-id="group-answer"] .im-bubble').textContent()).toContain('收到引用回复。')
     await page.getByRole('button', { name: '提及群成员', exact: true }).click()
     await page.getByRole('button', { name: '本地测试账号的资料助手', exact: true }).click()
     expect(await page.locator('.im-composer textarea').inputValue()).toBe('@本地测试账号的资料助手 ')

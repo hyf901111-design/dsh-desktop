@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, type ReactNode } from 'react'
+import { visibleReplyText } from '../../../packages/presentation-editor/overlay/reply-text.js'
 import type { MessagingAttachment, MessagingMessage, MessagingPerson, MessagingPreview } from '../../shared/messaging'
 import { isMessagingAssistant, isMessagingGroupAssistant } from '../../shared/messaging'
 import { DEFAULT_ATHENA_PROFILE } from '../../shared/athena-profile'
@@ -32,12 +33,17 @@ export function attachmentKind(file: MessagingAttachment) {
 
 // Only passive media is mounted from received bytes. Other files are saved through the OS dialog.
 export const imageMime = /^image\/(?:png|jpeg|gif|webp|bmp|avif)$/i
+export function messageText(message: MessagingMessage) {
+  return isMessagingAssistant(message.senderId) || isMessagingGroupAssistant(message.senderId)
+    ? visibleReplyText(message.text, true) : message.text
+}
+
 export function summary(message?: MessagingMessage) {
   if (!message) return ''
   if (message.recalled) return '已撤回一条消息'
   if (message.forwarded) return message.forwarded.title
   const file = message.attachments[0]
-  return message.text.replace(/\s+/g, ' ').trim() || (file ? imageMime.test(file.mime) ? '[图片]' : `[文件] ${file.name}` : '')
+  return messageText(message).replace(/\s+/g, ' ').trim() || (file ? imageMime.test(file.mime) ? '[图片]' : `[文件] ${file.name}` : '')
 }
 
 export function IconButton({ icon, label, children, className = '', ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & {

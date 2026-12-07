@@ -316,6 +316,7 @@ describe('desktop messaging', () => {
     let room: MessagingRoom | undefined
     let inbox: MessagingWireMessage[] = []
     const sent: Record<string, unknown>[] = []
+    const typing: Record<string, unknown>[] = []
     const transport = vi.fn<MessagingTransport>(async (route, init) => {
       if (route === '/directory') return Response.json({ ...directory(accountId), self: { id: accountId, name: '群主' }, rooms: room ? [room] : [] })
       if (route === '/rooms/with-assistants') {
@@ -326,11 +327,16 @@ describe('desktop messaging', () => {
       }
       if (route === '/inbox') return Response.json({ messages: inbox })
       if (route === '/ack') { inbox = []; return Response.json({ ok: true }) }
+      if (route === '/rooms/assistant-typing') {
+        typing.push(jsonRequest(init))
+        return Response.json({ ok: true })
+      }
       if (route === '/messages') {
         const payload = jsonRequest(init)
         sent.push(payload)
+        const seat = room?.assistants?.find(item => item.id === payload.assistantId)
         return Response.json({ message: { ...payload, senderId: payload.assistantId ?? accountId,
-          senderName: payload.assistantId ? '群主的Apollo' : '群主', createdAt: Date.now() } })
+          senderName: seat?.name ?? '群主', createdAt: Date.now() } })
       }
       throw Error('Unexpected route ' + route)
     })
@@ -346,20 +352,29 @@ describe('desktop messaging', () => {
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1))
     await expect(service.request({ action: 'create-group', title: '错误验证', userIds: ['contact-b'],
       assistantIds: ['athena:11111111-1111-4111-8111-111111111111'] })).rejects.toThrow('只能添加自己账号中的智能体')
-    const group = await service.request({ action: 'create-group', title: '本地验收群', userIds: ['contact-b'], assistantIds: [child.id] }) as MessagingConversation
-    const agent = room!.assistants![0]!
+    const group = await service.request({ action: 'create-group', title: '本地验收群', userIds: ['contact-b'], assistantIds: [child.id, MESSAGING_ATHENA] }) as MessagingConversation
+    const agent = room!.assistants!.find(item => item.profileId === child.id)!
+    const peer = room!.assistants!.find(item => item.profileId === MESSAGING_ATHENA)!
+    const thread = async () => await service.request({ action: 'thread', conversationId: group.id }) as MessagingThread
     expect(agent).toMatchObject({ name: '群主的Apollo', profileId: child.id, character: 'apollo' })
     expect((await service.request({ action: 'thread', conversationId: group.id }) as MessagingThread).joinNotice)
       .toContainEqual({ id: agent.id, name: agent.name, assistantCharacter: 'apollo' })
     const groupLine = { id: 'group-context', roomId: room!.id, senderId: 'contact-b', senderName: '同事乙', text: '群里可见的上下文',
       mentions: [], attachments: [], createdAt: 5 }
     const mention = { ...groupLine, id: 'group-question', text: '@群主的Apollo 帮我看一下', mentions: [agent.id], createdAt: 6 }
+    let finish!: (reply: Awaited<ReturnType<typeof athena.run>>) => void
+    run.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
     inbox = [groupLine, mention]
     await service.request({ action: 'refresh' })
+    await vi.waitFor(async () => expect((await thread()).groupAssistantTyping).toEqual([agent.id]))
+    expect(typing).toContainEqual({ roomId: room!.id, assistantId: agent.id, messageId: mention.id, active: true })
+    finish({ text: '收到群内提问', files: [] })
     await vi.waitFor(async () => {
       await service.request({ action: 'refresh' })
       expect(sent.filter(item => item.assistantId === agent.id)).toHaveLength(1)
     })
+    expect((await thread()).groupAssistantTyping).toBeUndefined()
+    await vi.waitFor(() => expect(typing).toContainEqual({ roomId: room!.id, assistantId: agent.id, messageId: mention.id, active: false }))
     const groupTurn = run.mock.calls.at(-1)![0]
     expect(groupTurn).toMatchObject({ group: true, profile: { name: 'Apollo', persona: '' }, text: mention.text, files: [],
       knowledgeFolderId, knowledgeQuery: '帮我看一下' })
@@ -378,6 +393,58 @@ describe('desktop messaging', () => {
       expect(sent.filter(item => item.assistantId === agent.id)).toHaveLength(2)
     })
     expect(run).toHaveBeenCalledTimes(3)
+    const originalReply = (await thread()).messages.find(message => message.senderId === agent.id && message.replyTo === mention.id)!
+    const followUp = await service.request({ action: 'send', conversationId: group.id, replyTo: originalReply.id,
+      text: '展开刚才引用的方案' }) as MessagingMessage
+    expect(followUp.mentions).toEqual([agent.id])
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sent.filter(item => item.assistantId === agent.id && item.replyTo === followUp.id)).toHaveLength(1)
+    })
+    expect(run).toHaveBeenCalledTimes(4)
+    expect(run.mock.calls[3]![0].source).toContain('"quotedMessage":{"sender":"群主的Apollo","text":"收到群内提问"}')
+    run.mockResolvedValueOnce({ text: `@${peer.name} 请检查第二项。@${agent.name} 我会负责第一项。`, files: [] })
+    const collaboration = await service.request({ action: 'send', conversationId: group.id,
+      text: `@${agent.name} 请安排分工`, mentions: [agent.id] }) as MessagingMessage
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      const request = sent.find(item => item.assistantId === agent.id && item.replyTo === collaboration.id)
+      expect(request?.mentions).toEqual([peer.id])
+      expect(sent.some(item => item.assistantId === peer.id && item.replyTo === request?.id)).toBe(true)
+    })
+    expect(run).toHaveBeenCalledTimes(6)
+    expect(run.mock.calls[5]![0].text).toContain(`@${peer.name} 请检查第二项。`)
+    expect(run.mock.calls[5]![0].source).toContain('请安排分工')
+  })
+
+  it('reads group assistant typing for the visible room and clears it when the remote turn ends', async () => {
+    const identity = account()
+    const assistant = { id: 'assistant-22222222-2222-4222-8222-222222222222', name: '同事乙的Apollo',
+      profileId: MESSAGING_ATHENA, character: 'apollo', ownerId: 'contact-b' }
+    const room = { id: '12345678-1234-4321-8321-123456789012', name: '智能体群聊', memberIds: [identity.accountId, 'contact-b'],
+      assistants: [assistant] }
+    const conversationId = 'group:' + room.id
+    let typing = [assistant.id]
+    const watchedRooms: Array<string | null> = []
+    const transport = vi.fn<MessagingTransport>(async (route, init) => {
+      if (route === '/directory') return Response.json({ ...directory(identity.accountId), rooms: [room] })
+      if (route === '/inbox') {
+        const watched = new Headers(init.headers).get('x-ework-im-visible-room')
+        watchedRooms.push(watched)
+        return Response.json({ messages: [], ...(watched === room.id && { assistantTyping: typing }) })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    const service = setup(makeRoot(), identity, transport)
+    await service.request({ action: 'refresh' })
+    expect(watchedRooms.at(-1)).toBeNull()
+    await service.request({ action: 'set-visible-thread', conversationId })
+    await service.request({ action: 'refresh' })
+    expect(watchedRooms.at(-1)).toBe(room.id)
+    await expect(service.request({ action: 'thread', conversationId })).resolves.toMatchObject({ groupAssistantTyping: [assistant.id] })
+    typing = []
+    await service.request({ action: 'refresh' })
+    await expect(service.request({ action: 'thread', conversationId })).resolves.not.toHaveProperty('groupAssistantTyping')
   })
 
   it.each([true, false])('receives without reloading the directory on each poll (foreground: %s)', async foreground => {
