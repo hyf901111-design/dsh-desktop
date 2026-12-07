@@ -11,6 +11,42 @@ import {importStaticApp} from '../packages/dsh-research-task-runtime/app-factory
 import {appFactoryRepositories,readAppRepository} from '../packages/dsh-research-task-runtime/app-factory-repository.js'
 import {generateAppFactoryIcon} from '../packages/dsh-research-task-runtime/app-factory-icon.js'
 import {serializeFactoryBundle,withFactoryBundleEdit} from '../src/shared/app-factory-bundle'
+import {bindAppFactoryAgent} from '../src/preload/app-factory/agent'
+
+it('opens a running app with a large embedded runtime and reads its live controls', async () => {
+  const authorSource = '<!doctype html><button>选择旧稿</button>'
+  const context = { id: 'compare', title: '文档比对', description: '比较新旧文档', mode: 'run',
+    html: authorSource + '<!--' + 'x'.repeat(2_300_000) + '-->' }
+  const observations = { text: '选择旧稿', controls: [{ ref: 'c1', text: '选择旧稿' }] }
+  const observed = vi.fn(() => observations)
+  const fetch = vi.fn(async (_url, { body }) => {
+    const request = JSON.parse(body)
+    if (request.op !== 'open') return Response.json({ ok: true })
+    if (Buffer.byteLength(body) > 2_300_000) return Response.json({ error: '应用输入过大。' }, { status: 400 })
+    if (request.context.mode === 'author') {
+      return new Response(JSON.stringify({ end: true }) + '\n', { headers: { 'x-app-turn': randomUUID() } })
+    }
+    const messages = [{ ready: true, key: 'qa' }, { requestId: 'inspect', args: { op: 'observe' } }, { end: true }]
+    return new Response(messages.map(value => JSON.stringify(value)).join('\n') + '\n',
+      { headers: { 'x-app-turn': randomUUID() } })
+  })
+  const doc = Object.assign(new EventTarget(), { defaultView: { fetch, AbortController, setTimeout, clearTimeout }, body: { dataset: {} } })
+  const agent = bindAppFactoryAgent(doc, {
+    getContext: () => context, observe: observed, onArtifact: vi.fn(), onControl: vi.fn()
+  })
+  const packets = () => fetch.mock.calls.map(([, options]) => JSON.parse(options.body))
+  try {
+    const prompt = '请根据当前应用实际呈现的内容，介绍它的主要用途。'
+    await expect(agent.prepare('compare-chat', prompt)).resolves.toMatchObject({ id: expect.any(String) })
+    expect(packets()[0]).toMatchObject({ prompt, context: { ...context, html: '' } })
+    await vi.waitFor(() => expect(packets()).toContainEqual(expect.objectContaining({ op: 'ack', requestId: 'inspect', result: observations })))
+    expect(observed).toHaveBeenCalledWith('compare')
+    context.mode = 'author'
+    context.html = authorSource
+    await agent.prepare('compare-draft', '修改按钮')
+    expect(packets().at(-1)?.context.html).toBe(authorSource)
+  } finally { agent.dispose() }
+})
 
 const abort=()=>new AbortController().signal
 const enter=(body={})=>({op:'open',sessionId:'native_session',prompt:'请做计数器',context:{id:'board',title:'应用',description:'说明',mode:'author',html:''},...body})

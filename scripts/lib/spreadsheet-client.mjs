@@ -18,7 +18,7 @@ const modeWelcome={
   zh:{heading:['打开了应用，','想先做什么？'],body:['可以直接操作中间的应用，','也可以让我帮你找到入口、完成操作。'],
    labels:['介绍这个应用','查看当前可用操作','带我完成第一步'],
    prompts:['请根据当前应用实际呈现的内容，介绍它的主要用途。','请查看当前应用，告诉我现在有哪些可以操作的控件。','请查看当前应用能做什么，带我完成一个常用操作。']},
-  en:{heading:['Your app is open.','What would you like to do?'],body:['Use the app in the workspace,','or ask for help with what’s on screen.'],
+  en:{heading:['Your app is open.','What’s next?'],body:['Use the app directly,','or ask how it works.'],
    labels:['Introduce this app','Show available actions','Guide me through a first step'],
    prompts:['Read the current app and explain what it does.','Inspect the current app and list the controls I can use.','Look at the current app and guide me through one common task.']}
  },
@@ -286,7 +286,7 @@ function EWorkModeWelcome({sessionId,mode,pending=false}){
  const copy=idle?inactiveBody:body;
  const choose=index=>window.dispatchEvent(new CustomEvent('sherlock:mode-quick-prompt',{detail:{sessionId,mode,index,pending,tabId}}));
  const h=react.createElement,br=()=>h('br');
- return h('div',{className:'ew-sheet-welcome','data-mode-welcome':mode,'data-fit-panel-welcome':['app-factory','browser','knowledge','messaging'].includes(mode)?'':undefined,'data-research-empty-state':['notes','research'].includes(mode)?'':undefined,'data-note-empty-state':mode==='notes'?'':undefined},
+ return h('div',{className:'ew-sheet-welcome','data-mode-welcome':mode,'data-fit-panel-welcome':['app-factory','app-factory-run','browser','knowledge','messaging'].includes(mode)?'':undefined,'data-research-empty-state':['notes','research'].includes(mode)?'':undefined,'data-note-empty-state':mode==='notes'?'':undefined},
   h('div',{className:'ew-sheet-welcome-content'},
   h('h2',null,heading[0],br(),heading[1]),
   h('p',null,copy[0],br(),copy[1]),

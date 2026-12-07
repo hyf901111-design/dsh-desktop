@@ -292,15 +292,19 @@ it('confines the history glint to the bubbles and reply lines and honors reduced
     }
   }))
 
-it('fits the new app welcome and its three actions without scrolling, then scrolls the first real conversation',()=>withFactoryPane(async({page,pane,input,finish,evidence})=>{
+it.each([
+  { mode:'app-factory', en:'Deploy a GitHub project', zh:'部署 GitHub 项目' },
+  { mode:'app-factory-run', en:'Introduce this app', zh:'介绍这个应用' },
+])('fits the $mode welcome without scrolling, then scrolls the first real conversation',({mode,en,zh})=>withFactoryPane(async({page,pane,input,finish,evidence})=>{
   await page.getByRole('button',{name:'创建新应用'}).click()
   await pane.getByRole('status',{name:'正在创建新应用会话…'}).waitFor()
   await finish('create')
-  const host=pane.locator('[data-research-conversation-host]'),welcome=host.locator('[data-mode-welcome="app-factory"]')
+  if(mode==='app-factory-run')await page.evaluate(()=>{document.body.dataset.appFactoryAppId='factory-app-document-compare'})
+  const host=pane.locator('[data-research-conversation-host]'),welcome=host.locator(`[data-mode-welcome="${mode}"]`)
   for(const [width,height,locale] of [[1140,760,'zh'],[800,640,'en'],[480,520,'zh'],[390,460,'en']]){
     await page.setViewportSize({width,height})
     await page.evaluate(lang=>{document.documentElement.dataset.odysseyLocale=lang},locale)
-    await welcome.getByRole('button',{name:locale==='en'?'Deploy a GitHub project':'部署 GitHub 项目'}).waitFor()
+    await welcome.getByRole('button',{name:locale==='en'?en:zh}).waitFor()
     const layout=await host.evaluate(node=>{
       const port=node.getBoundingClientRect(),items=[...node.querySelectorAll('.ew-sheet-welcome :is(h2,p,button)')]
       return {extra:node.scrollHeight-node.clientHeight,extraWidth:node.scrollWidth-node.clientWidth,
@@ -312,14 +316,14 @@ it('fits the new app welcome and its three actions without scrolling, then scrol
           return button.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))
         })}
     })
-    expect(layout).toEqual({extra:0,extraWidth:0,allVisible:true,hits:true})
+    expect(layout, `${locale} ${width}×${height}`).toEqual({extra:0,extraWidth:0,allVisible:true,hits:true})
     await host.hover({position:{x:8,y:8}})
     const before=await host.screenshot()
     await page.mouse.wheel(0,360)
     await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))))
     expect(await host.evaluate(el=>el.scrollTop)).toBe(0)
     expect((await host.screenshot()).equals(before)).toBe(true)
-    if(width===1140||width===390)await evidence('factory-welcome-'+locale+'-'+width)
+    if(width===1140||width===390)await evidence(mode+'-welcome-'+locale+'-'+width)
   }
   await page.evaluate(()=>{
     window.clickedPrompts=[]

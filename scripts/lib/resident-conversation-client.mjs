@@ -61,7 +61,7 @@ function ResidentWelcomeSkeleton({mode,sessionId,label,residentStatus}) {
   const lines = (tag, content, widths, className) => h(tag,{className}, content.map((line,index) =>
     h('span',{key:line,style:{'--welcome-placeholder-width':widths[index]}},h('span',null,line))))
   return h('div',{className:'ew-sheet-welcome','data-mode-welcome-skeleton':welcomeMode,
-    'data-fit-panel-welcome':['app-factory','browser','knowledge','messaging'].includes(welcomeMode)?'':undefined,
+    'data-fit-panel-welcome':['app-factory','app-factory-run','browser','knowledge','messaging'].includes(welcomeMode)?'':undefined,
     'data-resident-conversation-status':residentStatus?'':undefined,role:'status','aria-label':label,'aria-busy':true},
     h('div',{className:'ew-sheet-welcome-content','aria-hidden':true},
       lines('h2',copy?.heading??[''],['58%','75%'],'ew-welcome-placeholder-title'),
