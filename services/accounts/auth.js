@@ -119,6 +119,22 @@ async function session(db, user, clientVersion, reportedAt) {
   await recordClientVersion(db, user.id, clientVersion, reportedAt)
   return json({ user: publicUser(user), token, expiresAt })
 }
+async function registerFromInvite(db, user, inviteHash) {
+  const fields = [user.id, user.username, user.password_hash, inviteHash, user.created_at]
+  try {
+    const registered = await db.prepare(
+      `INSERT INTO users(id,username,password_hash,invite_hash,created_at,display_name)
+       VALUES(?,?,?,?,?,(SELECT registration_display_name FROM invites WHERE hash=?))
+       RETURNING display_name`
+    ).bind(...fields, inviteHash).first()
+    user.display_name = registered?.display_name ?? null
+  } catch (error) {
+    // A Worker running against the older schema can still redeem existing invites.
+    if (!/no such column: registration_display_name\b|table users has no column named display_name\b/.test(error?.message ?? '')) throw error
+    await db.prepare('INSERT INTO users(id,username,password_hash,invite_hash,created_at) VALUES(?,?,?,?,?)')
+      .bind(...fields).run()
+  }
+}
 export async function handleAccountRequest(request, env) {
   const path = new URL(request.url).pathname,
     db = env.ACCOUNTS_DB
@@ -157,18 +173,7 @@ export async function handleAccountRequest(request, env) {
           password_hash: passwordHash(input.password)
         }
         try {
-          await db
-            .prepare(
-              'INSERT INTO users(id,username,password_hash,invite_hash,created_at) VALUES(?,?,?,?,?)'
-            )
-            .bind(
-              user.id,
-              user.username,
-              user.password_hash,
-              hash(input.invite),
-              user.created_at
-            )
-            .run()
+          await registerFromInvite(db, user, hash(input.invite))
         } catch (e) {
           return authError(
             String(e).includes('INVALID_INVITE')

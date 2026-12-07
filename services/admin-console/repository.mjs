@@ -408,12 +408,20 @@ export class AdminRepository {
   async createInvites(input) {
     const count=integer(input.count,1,20),maxUses=integer(input.maxUses,1,10000),days=integer(input.days,1,365)
     if(typeof input.label!=='string'||input.label.length>80)throw new AdminError('备注限 80 字')
+    const label = input.label.trim()
+    const registrationName = count === 1 && maxUses === 1 ? userDisplayName(input.label) : null
     const expiresAt=now()+days*86400,invites=[],commands=[]
     for(let n=0;n<count;n++){
-      const code=randomBytes(24).toString('hex'),id=hash(code);invites.push({id,code,expiresAt,maxUses,label:input.label})
-      commands.push(this.statement('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,?,?)',id,expiresAt,maxUses),this.statement('INSERT INTO admin_invite_metadata(invite_hash,label,created_at,created_by) VALUES(?,?,?,?)',id,input.label.trim(),now(),this.actor))
+      const code=randomBytes(24).toString('hex'),id=hash(code)
+      invites.push({id,code,expiresAt,maxUses,label})
+      commands.push(
+        registrationName
+          ? this.statement('INSERT INTO invites(hash,expires_at,max_uses,registration_display_name) VALUES(?,?,?,?)',id,expiresAt,maxUses,registrationName)
+          : this.statement('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,?,?)',id,expiresAt,maxUses),
+        this.statement('INSERT INTO admin_invite_metadata(invite_hash,label,created_at,created_by) VALUES(?,?,?,?)',id,label,now(),this.actor)
+      )
     }
-    await this.mutate(input,'create-invites',input.operationId,`${count} 个邀请码 · ${input.label.trim()||'未备注'}`,commands)
+    await this.mutate(input,'create-invites',input.operationId,`${count} 个邀请码 · ${label||'未备注'}`,commands)
     return {invites,operationId:input.operationId}
   }
   async inviteStatus(id,input) {
