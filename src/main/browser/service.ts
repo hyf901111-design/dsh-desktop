@@ -29,7 +29,7 @@ export function registerBrowserApp(options:Options){
  let saved:any,storageWarning:string|undefined
  try{if(existsSync(path))saved=JSON.parse(safeStorage.decryptString(readFileSync(path)))}catch{storageWarning='上次浏览状态未能读取，原文件已保留。'}
  const model=new BrowserModel(saved),live=new Map<string,Live>(),downloads:BrowserDownload[]=Array.isArray(saved?.downloads)?saved.downloads.filter((d:any)=>d&&typeof d.id==='string'&&typeof d.path==='string'&&typeof d.url==='string'&&typeof d.name==='string'&&d.private!==true&&['completed','interrupted','cancelled'].includes(d.state)).slice(0,100):[],items=new Map<string,DownloadItem>(),sessions=new Set<Session>(),permissions=new Map<string,Record<string,string>>((Array.isArray(saved?.permissions)?saved.permissions:[]).filter((row:any)=>Array.isArray(row)&&typeof row[0]==='string'&&/^normal:https?:\/\//.test(row[0])&&row[1]&&typeof row[1]==='object'))
- let appActive=false,ownerSessionId='',pageEdited=false,appEpoch=0,ownerEpoch=0;let privateSession:Session|undefined,visible=false,disposed=false,persistTimer:ReturnType<typeof setTimeout>|undefined,downloadPublishTimer:ReturnType<typeof setTimeout>|undefined,rect:{x:number;y:number;width:number;height:number}|undefined
+ let appActive=false,ownerSessionId='',pageEdited=false,appEpoch=0,ownerEpoch=0,groupViewEpoch=0;let privateSession:Session|undefined,visible=false,disposed=false,persistTimer:ReturnType<typeof setTimeout>|undefined,downloadPublishTimer:ReturnType<typeof setTimeout>|undefined,rect:{x:number;y:number;width:number;height:number}|undefined
  let attachedWindow:BrowserWindow|undefined,attachedKeyContents:WebContents|undefined
  const downloadOwners=new Map<boolean,DownloadOwner>()
  const imageDownloads=new Map<number,{url:string;at:number}[]>()
@@ -260,12 +260,14 @@ export function registerBrowserApp(options:Options){
   if(method==='undo-page'){const authorize=authority(true);authorize();const source=await pageAgent.context(authorize);if(!source?.canUndo)throw Error('当前网页没有可撤销的修改。');await pageAgent.run({op:'undo',revision:source.revision,tabId:source.tabId,url:source.url},undefined,authorize);authorize();pageEdited=false;publish();return snapshot()}
   if(method==='layout'){
    if(Array.isArray(input.cornerColor)&&input.cornerColor.length===3&&input.cornerColor.every((v:unknown)=>Number.isInteger(v)&&Number(v)>=0&&Number(v)<=255))cornerColor=input.cornerColor
-   const active=input.active===true,owner=typeof input.sessionId==='string'?input.sessionId:'';if(appActive!==active||ownerSessionId!==owner){const ownHandoff=active&&appActive&&regionScope?.owner===''&&regionScope.handoffOwner===owner&&!!owner;if(ownHandoff){regionScope!.owner=owner;regionScope!.handoffOwner=undefined}else cancelRegion();translation.cancel(current().id);contextScope=undefined;appEpoch++;ownerEpoch++;pageAgent.invalidate();const wasEdited=pageEdited;pageEdited=false;if(wasEdited)publish()}appActive=active;ownerSessionId=owner;
+   const active=input.active===true,owner=typeof input.sessionId==='string'?input.sessionId:'';
+   if(appActive!==active)groupViewEpoch++;
+   if(appActive!==active||ownerSessionId!==owner){const ownHandoff=active&&appActive&&regionScope?.owner===''&&regionScope.handoffOwner===owner&&!!owner;if(ownHandoff){regionScope!.owner=owner;regionScope!.handoffOwner=undefined}else cancelRegion();translation.cancel(current().id);contextScope=undefined;appEpoch++;ownerEpoch++;pageAgent.invalidate();const wasEdited=pageEdited;pageEdited=false;if(wasEdited)publish()}appActive=active;ownerSessionId=owner;
    visible=false;const r=input.bounds,win=window(),z=win.webContents.getZoomFactor(),[w,h]=win.getContentSize()
    if(input.visible===true&&r&&['x','y','width','height'].every(k=>Number.isFinite(r[k]))){const b={x:Math.round(r.x*z),y:Math.round(r.y*z),width:Math.round(r.width*z),height:Math.round(r.height*z)};if(b.x>=0&&b.y>=0&&b.width>0&&b.height>0&&b.x+b.width<=(w??0)&&b.y+b.height<=(h??0)){rect=b;visible=true}}
    sync();const f=input.find;let findBounds:typeof rect;if(visible&&rect&&current().url&&!current().page&&f?.bounds&&['x','y','width','height'].every(k=>Number.isFinite(f.bounds[k]))){const b={x:Math.round(f.bounds.x*z),y:Math.round(f.bounds.y*z),width:Math.round(f.bounds.width*z),height:Math.round(f.bounds.height*z)};if(b.x>=rect.x&&b.y>=0&&b.width>0&&b.height>0&&b.width<=468*z+2&&b.height<=60*z+2&&b.x+b.width<=rect.x+rect.width&&b.y+b.height<=rect.y+rect.height)findBounds=b}finder?.layout(findBounds,{...f,zoom:z},current());return true
   }
-  if(['new','select','close','restore','duplicate','internal-page'].includes(method)){cancelRegion();translation.cancel(current().id);contextScope=undefined;appEpoch++;ownerEpoch++;pageAgent.invalidate();pageEdited=false}
+  if(['new','select','close','restore','duplicate','internal-page'].includes(method)){groupViewEpoch++;cancelRegion();translation.cancel(current().id);contextScope=undefined;appEpoch++;ownerEpoch++;pageAgent.invalidate();pageEdited=false}
   if(method==='new'){const tab=model.newTab(input.private===true);if(input.url)void navigate(tab,browserAddress(input.url,model.settings.engine));sync();publish();return snapshot()}
   if(method==='internal-page'){const tab=model.tabs.find(t=>t.page===internalPage&&!t.private)??model.newTab(false,internalPage);model.activeId=tab.id;finder?.hide();sync();publish();return snapshot()}
   if(method==='select'){model.activeId=model.tab(input.id).id;const tab=current();if(tab.page)finder?.hide();else if(tab.url&&!live.has(tab.id))void navigate(tab,tab.url);sync();publish();return snapshot()}
@@ -405,14 +407,15 @@ export function registerBrowserApp(options:Options){
   else throw Error('不支持的浏览器操作。')
   sync();publish();return snapshot()
  }
- const detachWindow=()=>{attachedKeyContents?.removeListener('before-input-event',routeMenuKey);attachedKeyContents?.removeListener('before-mouse-event',routeRegionPointer);attachedKeyContents=undefined;imageDownloads.clear();cancelRegion();for(const tab of model.tabs)translation.cancel(tab.id,{discard:true});hideMenu();hideNotices();corners.dispose();appEpoch++;ownerEpoch++;pageAgent.invalidate();appActive=false;ownerSessionId='';finder?.hide();visible=false;rect=undefined;closeDownloadOwners();for(const e of live.values()){e.epoch++;clearTimeout(e.timeout);if(!e.view.webContents.isDestroyed())e.view.webContents.close()}live.clear();for(const t of [...model.tabs]){t.loading=false;t.canBack=false;t.canForward=false;if(t.private)model.close(t.id)}if(privateSession){const old=privateSession;privateSession=undefined;sessions.delete(old);void old.clearStorageData().catch(()=>{})}for(const row of [...downloads])if(row.private){items.get(row.id)?.cancel();items.delete(row.id);downloads.splice(downloads.indexOf(row),1)}persist()}
+ const detachWindow=()=>{attachedKeyContents?.removeListener('before-input-event',routeMenuKey);attachedKeyContents?.removeListener('before-mouse-event',routeRegionPointer);attachedKeyContents=undefined;imageDownloads.clear();cancelRegion();for(const tab of model.tabs)translation.cancel(tab.id,{discard:true});hideMenu();hideNotices();corners.dispose();appEpoch++;ownerEpoch++;groupViewEpoch++;pageAgent.invalidate();appActive=false;ownerSessionId='';finder?.hide();visible=false;rect=undefined;closeDownloadOwners();for(const e of live.values()){e.epoch++;clearTimeout(e.timeout);if(!e.view.webContents.isDestroyed())e.view.webContents.close()}live.clear();for(const t of [...model.tabs]){t.loading=false;t.canBack=false;t.canForward=false;if(t.private)model.close(t.id)}if(privateSession){const old=privateSession;privateSession=undefined;sessions.delete(old);void old.clearStorageData().catch(()=>{})}for(const row of [...downloads])if(row.private){items.get(row.id)?.cancel();items.delete(row.id);downloads.splice(downloads.indexOf(row),1)}persist()}
  registerTrustedMainWindowHandler(options.ipcMain,channel,options.getMainWindow,(_event,method:string,input:any)=>request(method,input))
  const dispose=()=>{if(disposed)return;persist();attachedKeyContents?.removeListener('before-input-event',routeMenuKey);attachedKeyContents?.removeListener('before-mouse-event',routeRegionPointer);attachedKeyContents=undefined;imageDownloads.clear();cancelRegion();region.dispose();translation.dispose();pageAgent.dispose();finder?.dispose();menu.dispose();notices.dispose();corners.dispose();disposed=true;clearTimeout(persistTimer);clearTimeout(downloadPublishTimer);closeDownloadOwners();for(const e of live.values()){clearTimeout(e.timeout);if(!e.view.webContents.isDestroyed())e.view.webContents.close()}live.clear();options.ipcMain.removeHandler(channel)}
  window();app.once('before-quit',dispose)
  const agent=async(input:any,signal?:AbortSignal,groupScope?:()=>void)=>{
   groupScope?.()
-  const sessionId=groupScope ? ownerSessionId : input?.sessionId
-  if(!appActive||!groupScope&&!ownerSessionId||sessionId!==ownerSessionId)throw Error('当前浏览器不属于此对话，请重新打开当前对话后再操作。');if(signal?.aborted)throw Error('网页操作已取消。');
+  const sessionId=input?.sessionId
+  if(!appActive||(!groupScope&&(!ownerSessionId||sessionId!==ownerSessionId)))throw Error('当前浏览器不属于此对话，请重新打开当前对话后再操作。')
+  signal?.throwIfAborted()
   if(['close','reload'].includes(input.op)){
    const tab=current(),entry=live.get(tab.id),url=entry&&!entry.view.webContents.isDestroyed()?entry.view.webContents.getURL():tab.url
    if(typeof input.tabId!=='string'||input.tabId!==tab.id||typeof input.url!=='string'||input.url!==url)throw Error('当前页签或网址已变化，恢复操作已拒绝。')
@@ -422,22 +425,25 @@ export function registerBrowserApp(options:Options){
   }
   if(input.op==='open'){
    const tab=current(),epoch=(live.get(tab.id)?.epoch??0)+1,owner=ownerEpoch;await navigate(tab,browserAddress(input.url))
-   const check=()=>{groupScope?.();if(current().id!==tab.id||live.get(tab.id)?.epoch!==epoch||!appActive||ownerEpoch!==owner||ownerSessionId!==sessionId)throw Error('当前网页已变化，请重新观察。')};check()
+   const check=()=>{groupScope?.();if(current().id!==tab.id||live.get(tab.id)?.epoch!==epoch||!appActive||(!groupScope&&(ownerEpoch!==owner||ownerSessionId!==sessionId)))throw Error('当前网页已变化，请重新观察。')};check()
    // Chromium can resolve loadURL just before its loading flag clears.
    const wc=live.get(tab.id)!.view.webContents;if(wc.isLoadingMainFrame())await new Promise<void>(resolve=>{const ready=()=>{clearTimeout(timer);wc.removeListener('did-stop-loading',ready);resolve()};const timer=setTimeout(ready,1000);wc.once('did-stop-loading',ready);if(!wc.isLoadingMainFrame())ready()})
    check()
-   const checkTab=authority(),authorize=()=>{groupScope?.();checkTab()}
+   const authorize=groupScope??authority()
    try{return await pageAgent.run({op:'observe'},signal,authorize)}
    catch(error){
     // Navigation already succeeded. A page hydrating during its initial scan
     // can be read again without opening a second tab or repeating navigation.
-    if(!(error instanceof Error)||!error.message.includes('网页在观察期间发生变化，请重新观察。'))throw error
+    if(!(error instanceof Error))throw error
+    const changedDuringScan=error.message.includes('网页在观察期间发生变化，请重新观察。')
+    const changedChatDuringScan=groupScope&&/当前页签或会话已变化，旧操作已取消|当前页签、会话或网页已变化，旧操作已拒绝/u.test(error.message)
+    if(!changedDuringScan&&!changedChatDuringScan)throw error
     signal?.throwIfAborted()
     check()
     return pageAgent.run({op:'observe'},signal,authorize)
    }
   }
-  const checkTab=authority(),authorize=()=>{groupScope?.();checkTab()};authorize();const result=await pageAgent.run(input,signal,authorize);authorize();pageEdited=result.observation.canUndo;publish();return result
+  const authorize=groupScope??authority();authorize();const result=await pageAgent.run(input,signal,authorize);authorize();pageEdited=result.observation.canUndo;publish();return result
  }
  // The application can be open before a project chat exists.
  const bindGroupBrowser = async (assertCurrent: () => void, signal: AbortSignal) => {
@@ -449,8 +455,12 @@ export function registerBrowserApp(options:Options){
   }
   signal.throwIfAborted()
   assertCurrent()
-  const sameTab = authority()
-  const scope = () => { assertCurrent(); sameTab() }
+  const epoch = groupViewEpoch, tabId = current().id
+  const scope = () => {
+   assertCurrent()
+   if (!appActive || groupViewEpoch !== epoch || current().id !== tabId)
+    throw Error('当前浏览器页签已切换，旧请求已拒绝。')
+  }
   return (input: unknown, operationSignal: AbortSignal) => agent(input, operationSignal, scope)
  }
  return {request,snapshot,dispose,agent,bindGroupBrowser,isActive:()=>appActive,ownsSession:(id:unknown)=>appActive&&typeof id==='string'&&!!id&&id===ownerSessionId}

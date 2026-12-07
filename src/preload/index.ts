@@ -906,7 +906,7 @@ function initializeUi(): void {
   })
   athenaObserver.observe(document.body, { subtree: true, childList: true, attributes: true,
     attributeFilter: ['data-workspace-surface', 'data-odyssey-page', 'data-ework-turn-session', 'aria-selected'] })
-  const navigateFromAthena = async (_event: unknown, value: { id?: string; app?: unknown; operation?: unknown; title?: string; from?: { token?: string } }) => {
+  const navigateFromAthena = async (_event: unknown, value: { id?: string; app?: unknown; operation?: unknown; title?: string; groupBrowser?: true; from?: { token?: string } }) => {
     if (typeof value?.id !== 'string') return
     const authorized = () => value.from ? value.from.token === athenaLocation?.token && athenaLocationCurrent()
       : workspaceSurfaceHost.current()?.surface === 'messaging'
@@ -932,7 +932,7 @@ function initializeUi(): void {
         while (!signal.aborted) {
           const surface = workspaceSurfaceHost.current()
           if (surface?.surface === expectedSurface && (!workspaceApp || surface.route === app)) {
-            result = { ok: true, sessionId: app === 'knowledge' || app === 'browser' ? visibleWorkspaceSession() : undefined }
+            result = { ok: true, sessionId: app === 'knowledge' || app === 'browser' && !value.groupBrowser ? visibleWorkspaceSession() : undefined }
             break
           }
           if (surface && surface !== origin && surface.surface !== expectedSurface) break

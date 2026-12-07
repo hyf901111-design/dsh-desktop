@@ -20,7 +20,7 @@ const sources = ['knowledge', 'shared', 'document', 'memory', 'sessions', 'messa
 export type AthenaSource = typeof sources[number]
 type ExternalSource = Exclude<AthenaSource, 'messaging' | 'athena_history'>
 export type AthenaView = { app: AthenaApp; sessionId?: string; generation?: string; token?: string }
-export type AthenaNavigation = { operation: 'open' | 'create' | 'use'; app: AthenaApp; from?: AthenaView; title?: string }
+export type AthenaNavigation = { operation: 'open' | 'create' | 'use'; app: AthenaApp; from?: AthenaView; title?: string; groupBrowser?: true }
 export type AthenaWorkspaceAction = { operation: 'catalog' } | {
   operation: 'execute'; capability: string; requestId: string; arguments: Record<string, unknown>
 }
@@ -121,7 +121,7 @@ export class AthenaService {
     try {
       if (!active.view) {
         if (!active.turn.isVisible()) throw Error('请在此电脑上保持群聊打开，再发起浏览器操作。')
-        active.view = await this.options.navigate({ operation: 'open', app: 'browser' }, scope)
+        active.view = await this.options.navigate({ operation: 'open', app: 'browser', groupBrowser: true }, scope)
       }
       const view = active.view
       const assertCurrent = () => {
