@@ -333,6 +333,26 @@ export class AdminRepository {
     ])
     return {ok:true}
   }
+  async broadcastNotification(input) {
+    if (typeof input.operationId !== 'string') throw new AdminError('操作标识无效，请刷新重试')
+    const title = typeof input.title === 'string' ? input.title.trim() : ''
+    const message = typeof input.message === 'string' ? input.message.trim() : ''
+    if (!title || title.length > 80 || /[\p{Cc}\u2028\u2029]/u.test(title)) throw new AdminError('标题须为 1–80 字的单行文字')
+    if (!message || message.length > 1800) throw new AdminError('请填写 1–1800 字的消息正文')
+    const prefix = `admin-broadcast:${input.operationId}:`
+    const at = Date.now()
+    // Existing clients render quotaReset as a plain-text message. Keep that wire
+    // format for them and distinguish announcements with the payload category.
+    const payload = JSON.stringify({ boardTitle: title, message, category: 'adminBroadcast' })
+    const results = await this.mutate({ operationId: input.operationId, reason: '向所有用户发送消息中心通知' },
+      'broadcast-notification', input.operationId, title, [
+        this.statement(`INSERT INTO research_notifications(id,recipient_id,board_id,event_version,type,payload,created_at)
+          SELECT ? || id,id,'',1,'quotaReset',?,? FROM users`, prefix, payload, at),
+        this.statement(`INSERT INTO research_notification_outbox(id,notification_id,recipient_id)
+          SELECT ? || id,? || id,id FROM users`, prefix, prefix)
+      ])
+    return { ok: true, operationId: input.operationId, recipientCount: results[1].meta.changes }
+  }
   async updateAiQuota(id,input) {
     idOf(id)
     if(!await this.quota.ready())throw new AdminError('AI 额度数据尚未初始化',503)
@@ -370,7 +390,7 @@ export class AdminRepository {
   async mutate(input,action,targetId,targetLabel,statements) {
     const audit=this.auditStatement(input,action,targetId,targetLabel)
     if(await this.first('SELECT id FROM admin_audit WHERE id=?',input.operationId))throw new AdminError('该操作已完成，请刷新列表查看结果。敏感信息不会再次返回。',409)
-    try { await this.db.batch([audit,...statements]) }
+    try { return await this.db.batch([audit,...statements]) }
     catch(error) { if(String(error).includes('admin_audit.id'))throw new AdminError('该操作已完成，请刷新查看',409);throw error }
   }
   async userAction(id,action,input) {

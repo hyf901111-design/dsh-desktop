@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
+import {setTimeout as delay} from 'node:timers/promises'
 import {build} from 'esbuild'
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare'
 import {passwordHash} from '../services/accounts/auth.js'
+import {notificationsPage} from '../services/collaboration/repository.js'
 
 const built=await build({entryPoints:['services/admin-console/worker.mjs'],bundle:true,write:false,format:'esm',platform:'neutral',external:['node:*']})
 const origin='https://admin.test'
-const mf=new Miniflare(convertV4MiniflareOptions({workers:[{modules:true,script:built.outputFiles[0].text,compatibilityDate:'2026-08-27',compatibilityFlags:['nodejs_compat'],bindings:{ADMIN_ORIGIN:origin,ADMIN_CSRF_SECRET:'a'.repeat(64)},d1Databases:{ACCOUNTS_DB:'admin-online-test'}}]}))
+const deliveryFixture=`
+export class TestNotifications {
+  async fetch(request) {
+    const {userId,notification}=await request.json()
+    return new Response(null, {status:userId && notification.category==='adminBroadcast' && notification.message==='第一行\\n第二行 <文本>' ? 204 : 400})
+  }
+}`
+const mf=new Miniflare(convertV4MiniflareOptions({workers:[{modules:true,script:built.outputFiles[0].text+deliveryFixture,compatibilityDate:'2026-08-27',compatibilityFlags:['nodejs_compat'],bindings:{ADMIN_ORIGIN:origin,ADMIN_CSRF_SECRET:'a'.repeat(64)},d1Databases:{ACCOUNTS_DB:'admin-online-test'},durableObjects:{RESEARCH_NOTIFICATIONS:'TestNotifications'}}]}))
 try{
   const db=await mf.getD1Database('ACCOUNTS_DB')
   for(const name of ['0001_accounts.sql','0002_research_boards.sql','0003_admin_console.sql','0004_admin_auth.sql','0005_ai_quota.sql','0006_ai_quota_controls.sql','0009_account_client_versions.sql','0011_user_display_name.sql'])await db.exec(readFileSync(new URL('../services/accounts/migrations/'+name,import.meta.url),'utf8').replaceAll('\n',' '))
@@ -78,6 +87,30 @@ try{
   const disabledId=crypto.randomUUID()
   await db.prepare('INSERT INTO users(id,username,password_hash,invite_hash,created_at,disabled) VALUES(?,?,?,?,unixepoch(),1)')
     .bind(disabledId,'disabled_fixture','synthetic-hash',created.data.invites[0].id).run()
+  const broadcastPath='/api/notifications/broadcast'
+  const broadcast={operationId:crypto.randomUUID(),title:'验收通知',message:'第一行\n第二行 <文本>'}
+  assert.equal((await call(broadcastPath,{data:broadcast})).status,401)
+  assert.equal((await call(broadcastPath,{cookie,data:broadcast})).status,403)
+  assert.equal((await call(broadcastPath,{cookie,csrf,requestOrigin:'https://evil.test',data:broadcast})).status,403)
+  assert.equal((await call(broadcastPath,{cookie,csrf,data:{...broadcast,message:'   '}})).status,400)
+  const sent=await Promise.all([call(broadcastPath,{cookie,csrf,data:broadcast}),call(broadcastPath,{cookie,csrf,data:broadcast})])
+  assert.deepEqual(sent.map(item=>item.status).sort(),[200,409])
+  assert.deepEqual(sent.find(item=>item.status===200).data,{ok:true,operationId:broadcast.operationId,recipientCount:2})
+  const pages=await Promise.all([clientId,disabledId].map(id=>notificationsPage({ACCOUNTS_DB:db},id)))
+  for(const page of pages){
+    assert.equal(page.notifications.length,1)
+    const n=page.notifications[0]
+    assert.equal(n.category,'adminBroadcast')
+    assert.equal(n.boardTitle,broadcast.title)
+    assert.equal(n.message,broadcast.message)
+    assert.equal(n.readAt,null)
+  }
+  assert.notEqual(pages[0].notifications[0].notificationId,pages[1].notifications[0].notificationId)
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM research_notification_outbox').first()).n,2)
+  const delivered=()=>db.prepare('SELECT COUNT(*) AS n FROM research_notification_outbox WHERE delivered_at IS NOT NULL').first()
+  for(let attempt=0;attempt<50&&(await delivered()).n<2;attempt++)await delay(40)
+  assert.equal((await delivered()).n,2)
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM admin_audit WHERE action='broadcast-notification'").first()).n,1)
   async function organizationAction(path, data) {
     return call('/api/organizations'+path, {cookie,csrf,data:{operationId:crypto.randomUUID(),reason:'组织管理聚焦测试',...data}})
   }

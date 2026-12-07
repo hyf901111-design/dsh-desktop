@@ -49,6 +49,7 @@ export async function handleAdminApi(request,repo) {
     if(request.method==='POST'){
       const input=await readAdminBody(request)
       if(path==='/api/invites')return apiJson(await repo.createInvites(input))
+      if(path==='/api/notifications/broadcast')return apiJson(await repo.broadcastNotification(input))
       if (path === '/api/organizations') return apiJson(await repo.createOrganization(input))
       const organization = path.match(/^\/api\/organizations\/([-a-zA-Z0-9]+)\/(rename|delete|add-member|remove-member)$/)
       if (organization) return apiJson(await repo.organizationAction(organization[1], organization[2], input))

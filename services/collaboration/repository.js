@@ -333,10 +333,12 @@ export async function submitProblemFeedback(env, user, operationId, message, ima
       JSON.stringify(stored.imageHashes ?? []) !== JSON.stringify(imageHashes)) fail('FEEDBACK_CONFLICT', 409)
   return id
 }
-export async function flushOutbox(env) {
+export async function flushOutbox(env, notificationPrefix) {
+  const restricted = !!notificationPrefix
   const rows = await sql(
     env,
-    'SELECT o.*,n.payload,n.event_version,n.type,n.board_id,n.created_at,n.read_at,n.cursor,n.invitation_id FROM research_notification_outbox o JOIN research_notifications n ON n.id=o.notification_id WHERE o.delivered_at IS NULL LIMIT 100'
+    `SELECT o.*,n.payload,n.event_version,n.type,n.board_id,n.created_at,n.read_at,n.cursor,n.invitation_id FROM research_notification_outbox o JOIN research_notifications n ON n.id=o.notification_id WHERE o.delivered_at IS NULL${restricted ? ' AND o.id>=? AND o.id<?' : ''} LIMIT 100`,
+    ...(restricted ? [notificationPrefix, notificationPrefix + '~'] : [])
   ).all()
   for (const row of rows.results) {
     try {

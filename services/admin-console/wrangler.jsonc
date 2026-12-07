@@ -10,6 +10,7 @@
   "vars": {"ADMIN_ORIGIN": "https://admin.evanarts.com"},
   "assets": {"directory": "./dist", "binding": "ASSETS", "run_worker_first": true},
   "d1_databases": [{"binding": "ACCOUNTS_DB", "database_name": "sherlock-accounts", "database_id": "1a60b58b-7926-4287-b6ff-c6e84e12827d", "migrations_dir": "../accounts/migrations"}],
+  "durable_objects": { "bindings": [{"name": "RESEARCH_NOTIFICATIONS", "class_name": "ResearchNotifications", "script_name": "sherlock-research-collaboration"}] },
   "triggers": {"crons": ["15 * * * *"]},
   "observability": {"enabled": false}
 }
