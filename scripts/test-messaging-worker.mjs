@@ -815,6 +815,17 @@ try {
   assert.equal(followed.replyTo, followUp.id)
   await ack('dave', followUp.id)
   await ack('neighbor', followed.id)
+  // Old acknowledged replies no longer have a mail payload. Their recorded
+  // agent assignment still provides the authoritative group scope.
+  await db.prepare('UPDATE yigoutong_send_receipts SET reaction_room=NULL WHERE id=?').bind(followed.id).run()
+  assert.equal(await db.prepare('SELECT id FROM yigoutong_mail WHERE id=?').bind(followed.id).first(), null)
+  const agentReaction = { emoji: '👍', userId: 'neighbor', name: 'neighbor' }
+  assert.deepEqual(await expectJson(await setReaction('neighbor', followed.id, '👍', true)), { reactions: [agentReaction] })
+  assert.deepEqual(await expectJson(await readReactions('dave', followed.id)), { messages: [{ id: followed.id, reactions: [agentReaction] }] })
+  assert.deepEqual(await readTyping('dave'), [])
+  assert.deepEqual(await inbox('dave'), [])
+  await error(setReaction('outsider', followed.id, '👍', true), 404, 'MESSAGE_REACTION_UNAVAILABLE')
+  assert.deepEqual(await expectJson(await setReaction('neighbor', followed.id, '👍', false)), { reactions: [] })
   const alone = (await expectJson(await post('/rooms/with-assistants', 'dave', { name: '自己和智能体', memberIds: [], assistants: [member] }), 201)).room
   const soloMention = { id: randomUUID(), roomId: alone.id, text: '@验收群主的Apollo 你好。', mentions: [member.id] }
   await expectJson(await send('dave', soloMention))

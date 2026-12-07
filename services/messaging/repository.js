@@ -575,7 +575,11 @@ const reactionTargets = `WITH targets AS (
   JOIN users viewer_user ON viewer_user.id = viewer.user_id AND viewer_user.disabled = 0
   WHERE receipt.expires_at > ?3 AND receipt.recalled_at IS NULL AND (
     EXISTS (SELECT 1 FROM yigoutong_room_members seat
-      WHERE seat.room_id = receipt.reaction_room AND seat.membership_id = viewer.membership_id)
+      WHERE seat.membership_id = viewer.membership_id AND seat.room_id = coalesce(
+        receipt.reaction_room,
+        (SELECT room_id FROM yigoutong_room_assistant_mentions WHERE reply_id = receipt.id LIMIT 1),
+        (SELECT room_id FROM yigoutong_room_assistant_mentions WHERE message_id = receipt.id LIMIT 1)
+      ))
     OR (receipt.reaction_room = '' AND EXISTS (
       SELECT 1 FROM yigoutong_recall_audience peer
       JOIN yigoutong_organization_members member ON member.membership_id = peer.membership_id

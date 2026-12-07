@@ -1134,7 +1134,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
               conversationId={current.id} group={current.kind === 'group'} people={allPeople} directory={directory}
               joinNotice={thread.joinNotice}
               groupAssistantTyping={thread.groupAssistantTyping}
-              reactionApi={reactionApi} report={tell}
+              reactionApi={reactionApi} report={error => tell(errorMessage(error, '暂时无法添加表情回应。'))}
               accountProfile={accountProfile} active={active} canSend={canCompose} athenaPending={thread.athenaPending} assistant={assistant}
               canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} loading={loadingThread} selectedMenu={chosenMessage?.id} load={load}
               selectedMessages={selectedMessages} toggleMessage={toggleMessage}
