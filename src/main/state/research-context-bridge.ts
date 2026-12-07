@@ -159,7 +159,7 @@ export class ResearchContextBridge {
       try {
         const chunks: Buffer[] = []
         let size = 0
-        const maxBody = isPdf ? MAX_PDF_BODY_BYTES : ["/canvas-actions","/client-capabilities"].includes(req.url??'') ? 1600000 : req.url === "/scheduled-tasks" ? 32768 : MAX_BODY_BYTES
+        const maxBody = isPdf ? MAX_PDF_BODY_BYTES : ["/canvas-actions","/client-capabilities","/athena-action"].includes(req.url??'') ? 1600000 : req.url === "/scheduled-tasks" ? 32768 : MAX_BODY_BYTES
         if (Number(req.headers['content-length']) > maxBody) throw new Error()
         for await (const part of req) {
           const chunk = Buffer.from(part); size += chunk.length
@@ -171,8 +171,12 @@ export class ResearchContextBridge {
           if (!this.options.athenaAction) return send(503, { error: 'Athena 服务未就绪。' })
           const controller = new AbortController()
           res.once('close', () => controller.abort())
-          const result = await this.options.athenaAction(raw, controller.signal)
-          if (!res.destroyed) return send(200, result)
+          try {
+            const result = await this.options.athenaAction(raw, controller.signal)
+            if (!res.destroyed) return send(200, result)
+          } catch (error) {
+            if (!res.destroyed) return send(409, { error: error instanceof Error ? error.message.slice(0, 400) : '客户端操作失败。' })
+          }
           return
         }
         if (isPdf) {

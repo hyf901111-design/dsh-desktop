@@ -849,36 +849,92 @@ function initializeUi(): void {
     else if (app === 'plugin') window.dispatchEvent(new CustomEvent('sherlock:integrations-open'))
     else await scheduledView.open()
   }
-  const navigateFromAthena = async (_event: unknown, value: { id?: string; app?: unknown; operation?: unknown }) => {
+  let athenaLocation: { token: string; surface: ReturnType<typeof workspaceSurfaceHost.current>; sessionId?: string } | undefined
+  const visibleWorkspaceSession = () => findWorkspaceSession(document)?.dataset.eworkNotesSession
+  const athenaLocationCurrent = () => athenaLocation && workspaceSurfaceHost.current() === athenaLocation.surface &&
+    (!athenaLocation.sessionId || visibleWorkspaceSession() === athenaLocation.sessionId)
+  const findNamedAthenaProject = (title: string) => {
+    const key = title.normalize('NFKC').trim().toLowerCase()
+    const requestId = crypto.randomUUID()
+    let matches: string[] = []
+    const read = (event: Event) => {
+      const detail = (event as CustomEvent<{ requestId: string; entries: Array<{ id: string; title: string }> }>).detail
+      if (detail?.requestId !== requestId || !Array.isArray(detail.entries)) return
+      matches = detail.entries.filter(item => typeof item.id === 'string' && typeof item.title === 'string' &&
+        item.title.normalize('NFKC').trim().toLowerCase() === key).map(item => item.id)
+    }
+    document.addEventListener('sherlock:knowledge-session-catalog', read)
+    try { document.dispatchEvent(new CustomEvent('sherlock:knowledge-session-catalog-request', { detail: { requestId }, cancelable: true })) }
+    finally { document.removeEventListener('sherlock:knowledge-session-catalog', read) }
+    return matches.length === 1 ? matches[0] : undefined
+  }
+  const athenaObserver = new MutationObserver(() => {
+    if (athenaLocation && !athenaLocationCurrent()) {
+      const { token } = athenaLocation
+      athenaLocation = undefined
+      void ipcRenderer.invoke('athena:view-lost', token).catch(() => {})
+    }
+  })
+  athenaObserver.observe(document.body, { subtree: true, childList: true, attributes: true,
+    attributeFilter: ['data-workspace-surface', 'data-odyssey-page', 'data-ework-turn-session', 'aria-selected'] })
+  const navigateFromAthena = async (_event: unknown, value: { id?: string; app?: unknown; operation?: unknown; title?: string; from?: { token?: string } }) => {
     if (typeof value?.id !== 'string') return
-    let ok = false
+    const authorized = () => value.from ? value.from.token === athenaLocation?.token && athenaLocationCurrent()
+      : workspaceSurfaceHost.current()?.surface === 'messaging'
+    let result: { ok: boolean; sessionId?: string } = { ok: false }
     try {
-      if (!ATHENA_APPS.some(app => app === value.app) || workspaceSurfaceHost.current()?.surface !== 'messaging') return
+      if (!ATHENA_APPS.some(app => app === value.app) || !authorized()) return
       const signal = AbortSignal.timeout(8000)
+      const workspaceApp = value.app === 'note' || value.app === 'spreadsheet' || value.app === 'presentation' || value.app === 'research'
+        ? value.app : undefined
+      if (value.operation === 'flush') {
+        const sessionId = athenaLocation?.sessionId
+        if (value.app !== 'presentation' || !sessionId) return
+        if (!presentationView) return
+        await presentationView.flushForAthena(sessionId, AbortSignal.timeout(4500))
+        if (authorized() && !signal.aborted) result = { ok: true, sessionId }
+        return
+      }
+      const origin = workspaceSurfaceHost.current()
       if (value.operation === 'open') {
         const app = value.app as typeof ATHENA_APPS[number]
-        const welcome = app === 'note' || app === 'spreadsheet' || app === 'presentation' || app === 'research'
-        const expectedSurface = welcome ? 'app-welcome' : app === 'plugin' ? 'integrations' : app
+        const expectedSurface = workspaceApp ? 'app-welcome' : app === 'plugin' ? 'integrations' : app
         await openNavigationApp(app, signal)
         while (!signal.aborted) {
           const surface = workspaceSurfaceHost.current()
-          if (surface?.surface === expectedSurface && (!welcome || surface.route === app)) {
-            ok = true
+          if (surface?.surface === expectedSurface && (!workspaceApp || surface.route === app)) {
+            result = { ok: true, sessionId: app === 'knowledge' || app === 'browser' ? visibleWorkspaceSession() : undefined }
             break
           }
-          if (surface && surface.surface !== 'messaging' && surface.surface !== expectedSurface) break
+          if (surface && surface !== origin && surface.surface !== expectedSurface) break
           await new Promise(resolve => setTimeout(resolve, 40))
         }
       }
-      if (value.operation === 'create' &&
-          (value.app === 'note' || value.app === 'spreadsheet' || value.app === 'presentation' || value.app === 'research')) {
-        ok = !!await openSidebarDocument(value.app, signal)
+      if (workspaceApp && (value.operation === 'create' || value.operation === 'use')) {
+        const target = workspaceApp === 'note' ? 'notes' : workspaceApp
+        const originSession = visibleWorkspaceSession()
+        const sessionId = value.operation === 'create' ? await openSidebarDocument(workspaceApp, signal)
+          : value.title ? findNamedAthenaProject(value.title) : originSession
+        if (!sessionId) return
+        if (value.operation === 'use') {
+          await flushBeforeCreate()
+          if (signal.aborted || !authorized() || visibleWorkspaceSession() !== originSession) return
+          handoffWorkspaceChat(sessionId, target)
+          if (!await openKnowledgeSession(document, sessionId, target, false, true)) return
+          if (origin && workspaceSurfaceHost.current() === origin) workspaceSurfaceHost.revealConversation()
+        }
+        while (!signal.aborted && visibleWorkspaceSession() !== sessionId) await new Promise(resolve => setTimeout(resolve, 40))
+        if (!signal.aborted) result = { ok: true, sessionId }
       }
-    } catch { ok = false }
-    finally { void ipcRenderer.invoke('athena:navigation-result', value.id, ok).catch(() => {}) }
+      if (result.ok) athenaLocation = { token: value.id, surface: workspaceSurfaceHost.current(), sessionId: result.sessionId }
+    } catch { result = { ok: false } }
+    finally { void ipcRenderer.invoke('athena:navigation-result', value.id, result).catch(() => {}) }
   }
   ipcRenderer.on('athena:navigate', navigateFromAthena)
-  window.addEventListener('unload', () => ipcRenderer.removeListener('athena:navigate', navigateFromAthena), { once: true })
+  window.addEventListener('unload', () => {
+    athenaObserver.disconnect()
+    ipcRenderer.removeListener('athena:navigate', navigateFromAthena)
+  }, { once: true })
   const disposeSessionWorkspaceViews = mountSessionWorkspaceViewShortcuts(document,
     () => workspaceSurfaceHost.revealConversation(), (app, signal, sessionId) => openNavigationApp(app, signal, 'top', sessionId))
   const disposeHomeAppShortcuts = mountHomeAppShortcuts(document, (app, signal) => openNavigationApp(app, signal, 'home'))

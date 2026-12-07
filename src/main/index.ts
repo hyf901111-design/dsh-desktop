@@ -1,4 +1,6 @@
-import { AthenaService } from './messaging/athena'
+import { AthenaService, type AthenaNavigation, type AthenaView } from './messaging/athena'
+import { allowsAthenaApp } from '../../packages/dsh-research-task-runtime/athena-intent.js'
+import { createClientCapabilityRegistry, type CapabilityCall } from '../../packages/dsh-research-task-runtime/client-capabilities.js'
 import { HistorySearch } from './history/search'
 import { KnowledgeSearch } from './knowledge/search'
 import { KnowledgeEmbedding } from './knowledge/embedding'
@@ -280,6 +282,7 @@ let localSearchRuntime: LocalSearchRuntime | undefined
 let researchBoardIntegration:ResearchBoardIntegration|undefined
 let researchClipboardService:ResearchCanvasClipboard|undefined
 let factoryGoalScope: ((sessionId:string)=>{owner:string;projectId:string}|undefined) | undefined
+let athenaFactory: Pick<ReturnType<typeof registerFactoryProjects>, 'athenaDrafts' | 'createAthenaDraft'> | undefined
 let researchContextBridge: ResearchContextBridge | undefined
 let disposeResearchContextHandlers: (() => void) | undefined
 let launchDirectory: string
@@ -911,6 +914,7 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
     return owner === null ? null : createHash('sha256').update(owner).digest('hex')
   }
   const factoryProjects = registerFactoryProjects(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
+  athenaFactory = factoryProjects
   registerFactoryAi(ipcMain, () => mainWindow, () => accountService, factoryProjects.allowsAi)
   registerTrustedMainWindowHandler(ipcMain, 'app-factory:document-compare-template', () => mainWindow, () =>
     readFile(join(__dirname, 'document-compare.html'), 'utf8'))
@@ -1762,10 +1766,40 @@ async function bootstrap(): Promise<void> {
   const researchPdfRenderer = new ResearchPdfRenderer()
   app.once('before-quit', () => researchPdfRenderer.dispose())
   let athena: AthenaService | undefined
-  const athenaNavigation = new Map<string, (ok: boolean) => void>()
-  registerTrustedMainWindowHandler(ipcMain, 'athena:navigation-result', () => mainWindow, (_event, id: string, ok: unknown) => {
-    athenaNavigation.get(id)?.(ok === true)
+  let athenaView: AthenaView | undefined
+  let athenaWindow: BrowserWindow | undefined
+  type AthenaNavigationResult = { ok: boolean; sessionId?: string }
+  const athenaNavigation = new Map<string, (result: AthenaNavigationResult) => void>()
+  registerTrustedMainWindowHandler(ipcMain, 'athena:navigation-result', () => mainWindow, (_event, id: string, value: unknown) => {
+    const data = value as Partial<AthenaNavigationResult> | undefined
+    athenaNavigation.get(id)?.({ ok: data?.ok === true, ...(typeof data?.sessionId === 'string' && { sessionId: data.sessionId }) })
   })
+  registerTrustedMainWindowHandler(ipcMain, 'athena:view-lost', () => mainWindow, (_event, id: unknown) => {
+    if (athenaView?.token === id) athenaView = undefined
+  })
+  const visibleAthenaView = (view: AthenaView, owner: string) => {
+    if (athenaView !== view || mainWindow !== athenaWindow || integrationOwner() !== owner || !mainWindow?.isFocused()) return false
+    if (!view.generation) return true
+    const binding = clientCapabilities.currentVisibleContext('document')
+    return binding?.generation === view.generation && binding.sessionId === view.sessionId && binding.ownerAccountId === owner
+  }
+  async function athenaNavigate(command: AthenaNavigation | { operation: 'flush'; app: 'presentation'; from: AthenaView }, signal: AbortSignal) {
+    const window = mainWindow
+    if (!window || window.isDestroyed()) throw Error('客户端窗口不可用。')
+    const id = randomUUID()
+    const acknowledged = await new Promise<AthenaNavigationResult>((resolve, reject) => {
+      signal.throwIfAborted()
+      const abort = () => reject(Error('未能确认客户端操作结果。'))
+      signal.addEventListener('abort', abort, { once: true })
+      athenaNavigation.set(id, result => {
+        signal.removeEventListener('abort', abort)
+        resolve(result)
+      })
+      window.webContents.send('athena:navigate', { id, ...command })
+    }).finally(() => athenaNavigation.delete(id))
+    if (!acknowledged.ok) throw Error(command.operation === 'use' ? '找不到当前项目，请先选择项目或新建草稿。' : '客户端操作未完成。')
+    return { token: id, sessionId: acknowledged.sessionId }
+  }
   researchContextBridge = new ResearchContextBridge({
     athenaAction: (value, signal) => {
       if (!athena) throw Error('Athena 服务尚未就绪。')
@@ -1855,26 +1889,118 @@ async function bootstrap(): Promise<void> {
       return { items: memory?.settings.use ? memory.rows.filter(row => row.status === 'active' && (!row.expiresAt || row.expiresAt > Date.now()))
         .slice(0, 10).map(({ title, content, kind, updatedAt }) => ({ title, content: content.slice(0, 2000), kind, updatedAt })) : [] }
     },
-    navigate(command, turnSignal) {
+    async navigate(command, turnSignal) {
       const window = mainWindow
-      if (!window || window.isDestroyed()) throw Error('客户端窗口不可用。')
-      const signal = AbortSignal.any([turnSignal, AbortSignal.timeout(9000)])
+      const owner = integrationOwner()
+      const signal = AbortSignal.any([turnSignal, AbortSignal.timeout(12_000)])
+      const destination = await athenaNavigate(command, signal)
+      const view: AthenaView = { app: command.app, ...destination }
+      if (view.sessionId && (command.operation !== 'open' || command.app === 'knowledge')) {
+        const mode = command.app === 'note' ? 'notes' : command.app
+        while (!signal.aborted && integrationOwner() === owner) {
+          const binding = clientCapabilities.currentVisibleContext('document')
+          if (binding?.sessionId === view.sessionId && binding.mode === mode && binding.ownerAccountId === owner) {
+            view.generation = binding.generation
+            break
+          }
+          await new Promise(resolve => setTimeout(resolve, 35))
+        }
+        if (!view.generation) throw Error('项目编辑器尚未就绪。')
+      }
       signal.throwIfAborted()
-      const id = randomUUID()
-      const done = new Promise<boolean>((resolve, reject) => {
-        const abort = () => reject(Error('未能确认客户端操作结果。'))
-        signal.addEventListener('abort', abort, { once: true })
-        athenaNavigation.set(id, ok => {
-          signal.removeEventListener('abort', abort)
-          resolve(ok)
-        })
-        window.webContents.send('athena:navigate', { id, ...command })
-      })
-      return done.then(ok => {
-        if (!ok) throw Error('客户端操作未完成。')
-        return { succeeded: true, ...command }
-      }).finally(() => athenaNavigation.delete(id))
-    }
+      if (integrationOwner() !== owner || mainWindow !== window) throw Error('EWork 账号或窗口已切换。')
+      athenaView = view
+      athenaWindow = window
+      return view
+    },
+    isWorkspaceCurrent: visibleAthenaView,
+    async workspace(view, action, turn, signal) {
+      if (view.app === 'presentation' && view.generation) {
+        await athenaNavigate({ operation: 'flush', app: 'presentation', from: view }, AbortSignal.any([signal, AbortSignal.timeout(7000)]))
+      }
+      if (!visibleAthenaView(view, turn.owner)) throw Error('当前工作区已变化。')
+      if (view.generation) return clientCapabilities.athenaWorkspace(view, action, turn, signal)
+      const writable = allowsAthenaApp(turn.text, view.app, 'write')
+      if (view.app === 'knowledge') {
+        const context = { owner: turn.owner, sessionId: turn.sessionId, documentId: turn.sessionId, mode: 'knowledge' as const,
+          editable: writable, selectedBlockIds: [] }
+        const registry = createClientCapabilityRegistry(knowledgeCapabilityHandlers(knowledge, knowledgeShared, knowledgeContent,
+          knowledgeView, () => visibleAthenaView(view, turn.owner), knowledgeSearch))
+        if (action.operation === 'catalog') return { mode: 'knowledge', capabilities: registry.catalog(context).filter(item => item.available) }
+        if (action.capability.startsWith('knowledge.')) return registry.execute(action as CapabilityCall, context, signal)
+      }
+      const capability = (id: string, description: string, properties: Record<string, unknown> = {}, required: string[] = []) =>
+        ({ id, description, parameters: { type: 'object', properties, required, additionalProperties: false } })
+      if (view.app === 'image-factory') {
+        if (action.operation === 'catalog') return { mode: view.app, capabilities: [capability('image.tabs.list', '列出当前账号图像应用的项目。')],
+          guidance: '实际生成请使用 image_generate 或 video_generate，复用聊天图片先用 images。' }
+        if (action.capability === 'image.tabs.list' && !Object.keys(action.arguments).length) {
+          const data = await factoryCanvases.readTabs()
+          if (!visibleAthenaView(view, turn.owner)) throw Error('图像应用已切换。')
+          return { status: 'succeeded', data }
+        }
+      }
+      if (view.app === 'plugin' && integrationService) {
+        if (action.operation === 'catalog') return { mode: view.app, capabilities: [capability('plugins.list', '查看当前账号和客户端内置插件的名称、版本及状态。')] }
+        if (action.capability === 'plugins.list' && !Object.keys(action.arguments).length) {
+          const plugins = Object.values(integrationService.store.snapshot().plugins)
+            .filter(item => item.owner === 'bundled' || item.ownerAccountId === turn.owner).slice(0, 50)
+            .map(({ name, version, enabled, installState }) => ({ name, version, enabled, installState }))
+          return { status: 'succeeded', data: plugins }
+        }
+      }
+      if (view.app === 'app-factory' && athenaFactory) {
+        if (action.operation === 'catalog') return { mode: view.app, capabilities: [capability('factory.drafts.list', '列出当前账号的应用项目。'),
+          ...(writable ? [capability('factory.drafts.create', '保存新的应用草稿，包含可在应用工厂预览的完整单文件 HTML。',
+            { name: { type: 'string' }, description: { type: 'string' }, html: { type: 'string' } }, ['name', 'html'])] : [])] }
+        if (action.capability === 'factory.drafts.list' && !Object.keys(action.arguments).length)
+          return { status: 'succeeded', data: athenaFactory.athenaDrafts() }
+        if (writable && action.capability === 'factory.drafts.create')
+          return { status: 'succeeded', message: '应用草稿已保存。', data: athenaFactory.createAthenaDraft(action.arguments) }
+      }
+      if (view.app === 'scheduled') {
+        const sessionId = 'athena-watch-' + createHash('sha256').update(turn.owner).digest('hex')
+        if (action.operation === 'catalog') return { mode: view.app, capabilities: [capability('scheduled.watch.list', '列出此账号从 Athena 创建的行情提醒。'),
+          ...(writable ? [capability('scheduled.watch.create', '按用户明确给出的沪深证券代码、涨跌幅阈值和检查间隔创建行情提醒。',
+            { symbols: { type: 'array', items: { type: 'string' } }, thresholdPercent: { type: 'number' }, intervalMinutes: { type: 'integer' }, title: { type: 'string' } },
+            ['symbols', 'thresholdPercent'])] : [])] }
+        if (action.capability === 'scheduled.watch.list' && !Object.keys(action.arguments).length)
+          return { status: 'succeeded', data: await scheduledTaskRequest({ sessionId, action: 'list' }) }
+        if (writable && action.capability === 'scheduled.watch.create') {
+          const { symbols, thresholdPercent, intervalMinutes, title } = action.arguments
+          const data = await scheduledTaskRequest({ action: 'create', sessionId, humanRequest: turn.text,
+            requestId: turn.id + ':' + action.requestId, symbols, thresholdPercent, intervalMinutes, title })
+          return { status: 'succeeded', data }
+        }
+      }
+      if (view.app === 'browser' && browserApp.isActive()) {
+        if (action.operation === 'catalog') return { mode: 'browser', capabilities: [
+          { id: 'browser.inspect', description: '查看当前公开网页正文及页面信息。', parameters: { type: 'object', additionalProperties: false } },
+          ...(writable ? [{ id: 'browser.bookmark', description: '收藏当前普通网页。', parameters: { type: 'object', additionalProperties: false } }] : [])
+        ] }
+        const { tabs, activeId } = browserApp.snapshot()
+        const tab = tabs.find(item => item.id === activeId)
+        if (!tab || tab.private || !/^https?:\/\//iu.test(tab.url) || Object.keys(action.arguments).length) throw Error('当前网页不可操作。')
+        if (action.capability === 'browser.inspect') {
+          const data = await browserApp.request('context', {})
+          if (!visibleAthenaView(view, turn.owner)) throw Error('当前浏览器已变化。')
+          return { status: 'succeeded', data }
+        }
+        if (writable && action.capability === 'browser.bookmark') {
+          await browserApp.request('bookmark', { url: tab.url, title: tab.title })
+          return { status: 'succeeded', message: '已收藏当前网页。' }
+        }
+      }
+      if (action.operation === 'catalog') return { mode: view.app, capabilities: [], guidance: '当前停留在应用入口。文档操作需先 use 或 create 进入具体项目。' }
+      throw Error('当前应用没有这项读写能力。')
+    },
+    async insertImage(view, file, page, turn, signal) {
+      if (!view.sessionId || !view.generation) throw Error('请先打开或新建演示文稿。')
+      await athenaNavigate({ operation: 'flush', app: 'presentation', from: view }, AbortSignal.any([signal, AbortSignal.timeout(7000)]))
+      if (!visibleAthenaView(view, turn.owner)) throw Error('当前演示文稿已切换。')
+      return presentation.insertAthenaImage(view.sessionId, view.generation, turn.owner, { mime: file.attachment.mime, bytes: file.bytes }, page, signal)
+    },
+    finish(turn) { clientCapabilities.finishAthenaTurn(turn.id, turn.owner) }
   })
   const disposeMessaging = registerMessaging({
     ipcMain, account: accountService, athena, root: join(app.getPath('userData'), 'messaging'), getWindow: () => mainWindow,

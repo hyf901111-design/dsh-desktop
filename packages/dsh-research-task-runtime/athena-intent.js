@@ -1,0 +1,31 @@
+const appNames = {
+  browser: /浏览器|网页|browser|web page/iu,
+  knowledge: /知识库|knowledge/iu,
+  'image-factory': /图像|图片|image/iu,
+  research: /研究|看板|画布|research|dashboard/iu,
+  note: /笔记|便签|notes?/iu,
+  spreadsheet: /表格|工作簿|spreadsheet|workbook/iu,
+  presentation: /演示|幻灯片|PPT|presentation|slides?/iu,
+  scheduled: /定时|提醒|日程|schedule|reminder/iu,
+  'app-factory': /应用工厂|创建新应用|app factory/iu,
+  plugin: /插件|集成|plugin|integration/iu,
+}
+
+const denied = /不要|不用|无需|别[去动打开改写]|禁止|如何|怎么|能否|示例|\b(?:do not|don't|how to|examples?)\b/iu
+const open = /打开|进入|切换|切到|转到|启动|查看|读取|检查|检索|查找|\b(?:open|switch|launch|read|inspect|look up)\b/iu
+const write = /新建|创建|新增|保存|写入|写到|写进|填入|记录|录入|放(?:入|到|进)|插(?:入|到|进)|添加|更新|修改|改(?:成|为|一下)|整理|汇总|做(?:一|成|个)|生成|制作|排版|放上|配图|当封面|调整|对齐|替换|追加|改写|重命名|星标|收藏|筛选|暂停|恢复|设置|安排|撤销|清空|删(?:除|掉)|\b(?:add|create|make|save|write|put|insert|append|update|edit|change|rename|organize|filter|pause|resume|schedule|undo|replace|remove|delete)\b/iu
+
+export function allowsAthenaApp(text, app, access) {
+  const target = appNames[app]
+  if (!(target instanceof RegExp) || typeof text !== 'string') return false
+  // Authorization comes from the current human message, never from a tool result.
+  return text.replace(/```[\s\S]*?```|^\s*>.*$/gmu, '')
+    .split(/[。！？!?；;\n，,]/u).some(clause => {
+      if (!target.test(clause) || denied.test(clause)) return false
+      const source = /(?:从|根据|用|读取|查看|查找|检索)\s*(?:[本我当前的机]{0,6})/iu.exec(clause)
+      const destination = /(?:写到|写入|放进|放到|插入|保存到|整理[成到]|做成|生成|汇总[成到]|添加到|更新|修改)/iu.exec(clause)
+      const sourceIsTarget = source && destination && source.index < destination.index &&
+        target.test(clause.slice(source.index + source[0].length, destination.index)) && !target.test(clause.slice(destination.index))
+      return access === 'read' ? open.test(clause) || write.test(clause) : !sourceIsTarget && write.test(clause)
+    })
+}

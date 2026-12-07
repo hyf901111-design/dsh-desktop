@@ -616,17 +616,57 @@ export class MessagingService {
     if (!athena) throw Error('Athena 当前不可用。')
     const store = session.store
     const files = message.attachments.map(file => store.attachment(file.id)).filter(file => file !== undefined)
-    const source = message.replyTo ? store.message(message.replyTo)?.text : undefined
+    const quoted = message.replyTo ? store.message(message.replyTo) : undefined
+    const source = quoted?.text
     store.enqueue(message, true)
     const signal = session.abort.signal
     let received = false
     const run = (session.athenaRun ?? Promise.resolve()).then(async () => {
       this.current(session)
+      if (!store.message(message.id)) return
       const active = AbortSignal.any([signal, AbortSignal.timeout(15 * 60_000)])
       let reply: Awaited<ReturnType<typeof athena.run>>
+      let executingSession: string | undefined
       try {
-        reply = await athena.run({
-          sessionId: store.athenaSessionId(), id: message.id, text: message.text, source, files,
+        const topic = /^\s*\/(?:新话题|新主题|new-topic)(?=\s|$)\s*/iu.exec(message.text)
+        const instruction = topic ? message.text.slice(topic[0].length) : message.text
+        const sessionId = store.athenaSessionId(topic ? 'fresh' : undefined)
+        executingSession = sessionId
+        const recent = store.thread(MESSAGING_ATHENA).messages
+        const history = store.athenaResume() ? recent.filter(item => !item.recalled && !!item.text.trim() && item.id !== message.id &&
+          (item.createdAt <= message.createdAt || item.senderId === ATHENA_PERSON.id)).slice(-8).map(item => ({ id: item.id,
+            speaker: item.senderId === ATHENA_PERSON.id ? ATHENA_PERSON.name : '用户', text: item.text.slice(0, 420) })) : undefined
+        const imageRefs = new Map<string, { id: string; name: string; context?: string; messageId: string }>()
+        const addImages = (item: MessagingMessage, context?: string) => {
+          if (item.recalled) return
+          for (const file of item.attachments) if (file.mime.startsWith('image/') && !imageRefs.has(file.id) && imageRefs.size < 24)
+            imageRefs.set(file.id, { id: file.id, name: file.name, context, messageId: item.id })
+        }
+        addImages(message, '本轮附件')
+        if (quoted) addImages(quoted, '本轮引用：' + quoted.text.slice(0, 160))
+        for (let i = recent.length - 1; i >= 0 && imageRefs.size < 24; i--) {
+          const item = recent[i]!
+          if (item.createdAt > message.createdAt && item.senderId !== ATHENA_PERSON.id) continue
+          const request = item.senderId === ATHENA_PERSON.id && recent[i - 1]?.senderId === session.accountId ? recent[i - 1]?.text : undefined
+          addImages(item, (item.text || request)?.slice(0, 160))
+        }
+        reply = topic && !instruction && !files.length ? { text: '已开始新话题。仍可随时让我查之前的聊天。', files: [] } : await athena.run({
+          sessionId, id: message.id, owner: session.accountId, text: instruction, source, files, history,
+          searchHistory: (query, offset) => {
+            this.current(session)
+            return store.athenaHistory(query, offset)
+          },
+          images: () => [...imageRefs.values()].filter(ref => {
+            const item = store.message(ref.messageId)
+            return item?.conversationId === MESSAGING_ATHENA && !item.recalled
+          }).map(({ id, name, context }) => ({ id, name, context })),
+          image: id => {
+            this.current(session)
+            const ref = imageRefs.get(id)
+            const item = ref && store.message(ref.messageId)
+            if (item?.conversationId === MESSAGING_ATHENA && !item.recalled && item.attachments.some(file => file.id === id)) return store.attachment(id)
+          },
+          isCurrent: () => !signal.aborted && store.athenaSessionId() === sessionId,
           messages: (query, title, offset) => {
             this.current(session)
             return store.searchMessages(query, title, offset)
@@ -638,6 +678,7 @@ export class MessagingService {
         reply = { text: '这次没能完成回复。请稍后重新发送。', files: [] }
       }
       this.current(session)
+      if (executingSession && executingSession !== store.athenaSessionId()) return
       const conversation = store.conversation(MESSAGING_ATHENA)!
       const { id, title, kind, memberIds } = conversation
       received = store.storeReceived({
@@ -646,6 +687,7 @@ export class MessagingService {
         text: reply.text.slice(0, MESSAGING_TEXT_LIMIT),
         attachments: reply.files.map(file => file.attachment)
       }, { id, title, kind, memberIds }, reply.files, session.visibleThread !== id)
+      if (received && reply.rotate) store.athenaSessionId('resume')
     }).catch(error => {
       if (!signal.aborted) console.warn('[messaging] could not store Athena reply', error instanceof Error ? error.message : 'unknown error')
     }).finally(() => {
@@ -951,9 +993,15 @@ export class MessagingService {
         void this.synchronize(session, !!queued.roomId)
         return queued
       }
-      case 'remove-message':
-        if (store.removeMessage(requireId(request.messageId))) this.unreadStateChanged(session)
+      case 'remove-message': {
+        const id = requireId(request.messageId)
+        const wasAthena = store.message(id)?.conversationId === MESSAGING_ATHENA
+        if (store.removeMessage(id)) {
+          if (wasAthena) store.athenaSessionId('resume')
+          this.unreadStateChanged(session)
+        }
         return this.snapshot(session)
+      }
       case 'remove-messages':
       case 'remove-conversation': {
         if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新选择会话。')
@@ -962,7 +1010,10 @@ export class MessagingService {
         const changed = request.action === 'remove-messages'
           ? store.removeMessages(conversationId, ids(request.messageIds, Number.MAX_SAFE_INTEGER))
           : store.removeConversation(conversationId)
-        if (changed) this.unreadStateChanged(session)
+        if (changed) {
+          if (conversationId === MESSAGING_ATHENA) store.athenaSessionId('resume')
+          this.unreadStateChanged(session)
+        }
         return this.snapshot(session)
       }
       case 'recall-message': {

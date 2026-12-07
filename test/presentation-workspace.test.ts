@@ -16,6 +16,23 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true })
 })
 
+it('inserts an editable image on the requested page, keeps earlier content and supports undo', () => {
+  const deck = blankDeck('现有演示')
+  deck.slides.push({ id: 'next', elements: [] })
+  store.save(key, 0, deck, true)
+  const source = 'data:image/png;base64,iVBORw0KGgo='
+  expect(() => store.insertImage(key, 3, source, { width: 1000, height: 1000 })).toThrow('第 3 页')
+  const receipt = store.insertImage(key, 2, source, { width: 1000, height: 1000 })
+  expect(receipt).toMatchObject({ page: 2, slideId: 'next', revision: 2, documentId: deck.id })
+  expect(store.position(key)).toBe('next')
+  expect(store.read(key).deck?.slides[0]).toEqual(deck.slides[0])
+  expect(store.read(key).deck?.slides[1]?.elements).toEqual([expect.objectContaining({ type: 'image', id: receipt.elementId, src: source,
+    width: 562.5, height: 562.5, left: 218.75, top: 0, fixedRatio: true })])
+  expect(store.read(key).canUndoAI).toBe(true)
+  store.undo(key, 2)
+  expect(store.read(key).deck).toEqual(deck)
+})
+
 it('keeps each deck, its current slide and the recent order across launches', () => {
   const first = blankDeck('年度回顾')
   first.slides.push({ id: 'next', elements: [] })

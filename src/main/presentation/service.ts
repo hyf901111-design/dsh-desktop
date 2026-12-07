@@ -1,6 +1,6 @@
 import { officeOwnerSlot } from '../state/office-session-access'
 import { createHash } from 'node:crypto'
-import { dialog, type BrowserWindow, type IpcMain } from 'electron'
+import { dialog, nativeImage, type BrowserWindow, type IpcMain } from 'electron'
 import { open, realpath, writeFile, rename, rm } from 'node:fs/promises'
 import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -103,8 +103,8 @@ export function installPresentation(options: {
       finally { retaining.delete(token) }
     })()
   }
-  const notify = (key: Key) =>
-    getWindow()?.webContents.send('presentation:changed', { ...key, record: store.read(key) })
+  const notify = (key: Key, slideId?: string) =>
+    getWindow()?.webContents.send('presentation:changed', { ...key, record: store.read(key), slideId })
   function scope(id: string, generation?: string, write = false) {
     const c = options.visible()
     if (
@@ -330,6 +330,21 @@ export function installPresentation(options: {
   const admissionFor = (key: Key, instruction: string, digest?: string) =>
     admissions.get(who(key))?.get(digest ?? hash(canvasHumanText(instruction) ?? instruction))
   return {
+    insertAthenaImage(sessionId: string, generation: string, owner: string, file: { mime: string; bytes: Uint8Array }, page: number, signal: AbortSignal) {
+      signal.throwIfAborted()
+      const { key } = scope(sessionId, generation, true)
+      if (key.owner !== owner) throw Error('演示文稿不属于当前账号。')
+      if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.mime) || file.bytes.byteLength > 32 * 1024 * 1024)
+        throw Error('请选择 32 MB 以内的 PNG、JPEG、WebP 或 GIF 图片。')
+      const buffer = Buffer.from(file.bytes)
+      const image = nativeImage.createFromBuffer(buffer)
+      if (image.isEmpty()) throw Error('当前图片无法解码，请换一张 PNG 或 JPEG 图片。')
+      signal.throwIfAborted()
+      const data = store.insertImage(key, page, `data:${file.mime};base64,${buffer.toString('base64')}`, image.getSize())
+      retain(key, data.title)
+      notify(key, data.slideId)
+      return { status: 'succeeded', message: `已将原图保存到第 ${page} 页。`, data }
+    },
     referenceSettings(key: Key, instruction: string, digest?: string, includeContent = false) {
       const ref = admissionFor(key, instruction, digest)
       if (!ref) return {}

@@ -490,6 +490,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       e.queue = e.queue.then(() => {
         if (current === e && !e.failure && value.record.revision > e.revision) {
           publishSelection(e)
+          if (typeof value.slideId === 'string') e.slideId = value.slideId
           hydrate(e, value.record)
           markSaved(e)
         }
@@ -530,6 +531,18 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       const e = current
       if (!e?.ready || e.sessionId !== sessionId) return
       await flushEditor(e)
+    },
+    async flushForAthena(sessionId: string, signal: AbortSignal) {
+      while (!signal.aborted) {
+        const e = current
+        if (e?.ready && e.sessionId === sessionId && !e.host.hasAttribute('data-presentation-frame-pending')) {
+          await flushEditor(e)
+          return
+        }
+        if (e?.openFailed && e.sessionId === sessionId) break
+        await new Promise(resolve => win.setTimeout(resolve, 40))
+      }
+      throw Error('演示编辑器尚未就绪。')
     },
     async insertReply(sessionId: string, text: string) {
       const e = current

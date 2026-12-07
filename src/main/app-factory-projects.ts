@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import type { FactoryAiProject } from '../shared/app-factory-ai'
 import type { IpcMain } from 'electron'
@@ -257,6 +257,22 @@ export function registerFactoryProjects(ipc:IpcMain,getWindow:()=>TrustedWindow|
     }
   })
   return {
+    athenaDrafts() {
+      const owner = getProfile()
+      if (!owner) throw Error('应用工厂账号不可用。')
+      return (projects().request('list', owner) as Array<{ id: string; name: string; description: string; hasRelease: boolean }>).slice(0, 30)
+        .map(({ id, name, description, hasRelease }) => ({ id, name, description, hasRelease }))
+    },
+    createAthenaDraft(input: Record<string, unknown>) {
+      const owner = getProfile()
+      const { name, description = '', html } = input
+      if (!owner || typeof name !== 'string' || !name.trim() || name.length > 120 || typeof description !== 'string' || description.length > 1024 ||
+          typeof html !== 'string' || !html.trim() || html.length > 100_000) throw Error('应用草稿参数无效。')
+      const id = 'factory-app-' + randomUUID()
+      const project = { id, owner, name: name.trim(), description, icon: '', html, board: { items: [], viewport: { x: 0, y: 0, zoom: 1 } }, revision: 0, updatedAt: Date.now() }
+      const revision = projects().request('save', owner, id, { project, expected: 0 })
+      return { id, name: project.name, revision }
+    },
     conversationLocation: (owner:string,sessionId:string): FactoryConversationLocation | undefined => {
       checkOwner(owner)
       if (!store && !existsSync(join(userData,'app-factory','projects.sqlite'))) return

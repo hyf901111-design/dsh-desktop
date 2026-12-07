@@ -2,47 +2,111 @@ import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { ATHENA_APPS, type AthenaApp, MESSAGING_ATTACHMENT_COUNT } from '../../shared/messaging'
+import { allowsAthenaApp } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
 import { packageAttachment } from './attachments'
 import type { MessagingStore, StoredAttachment } from './store'
 
 const outputLimit = 64 * 1024 * 1024
 const documentApps = ['note', 'spreadsheet', 'presentation', 'research']
-const sources = ['knowledge', 'shared', 'document', 'memory', 'sessions', 'messaging'] as const
+const sources = ['knowledge', 'shared', 'document', 'memory', 'sessions', 'messaging', 'athena_history'] as const
 export type AthenaSource = typeof sources[number]
-export type AthenaNavigation = { operation: 'open' | 'create'; app: AthenaApp }
+type ExternalSource = Exclude<AthenaSource, 'messaging' | 'athena_history'>
+export type AthenaView = { app: AthenaApp; sessionId?: string; generation?: string; token?: string }
+export type AthenaNavigation = { operation: 'open' | 'create' | 'use'; app: AthenaApp; from?: AthenaView; title?: string }
+export type AthenaWorkspaceAction = { operation: 'catalog' } | {
+  operation: 'execute'; capability: string; requestId: string; arguments: Record<string, unknown>
+}
 
 type Turn = {
   sessionId: string
   id: string
+  owner: string
   text: string
   source?: string
+  history?: Array<{ id: string; speaker: string; text: string }>
   files: StoredAttachment[]
   messages: MessagingStore['searchMessages']
+  searchHistory: MessagingStore['athenaHistory']
+  images(): Array<{ id: string; name: string; context?: string }>
+  image(id: string): StoredAttachment | undefined
+  isCurrent(): boolean
   isVisible(): boolean
   signal: AbortSignal
 }
+type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?: string; inserted: Map<string, unknown>;
+  receipts: Map<string, { fingerprint: string; receipt: unknown }> }
 
 export class AthenaService {
-  private readonly active = new Map<string, Turn>()
+  private readonly active = new Map<string, ActiveTurn>()
 
   constructor(private readonly options: {
     root: string
     runtime(): string | undefined
     token: string
-    retrieve(source: Exclude<AthenaSource, 'messaging'>, query: string, offset: number, sessionId: string, signal: AbortSignal): Promise<unknown>
-    navigate(command: AthenaNavigation, signal: AbortSignal): Promise<unknown>
+    retrieve(source: ExternalSource, query: string, offset: number, sessionId: string, signal: AbortSignal): Promise<unknown>
+    navigate(command: AthenaNavigation, signal: AbortSignal): Promise<AthenaView>
+    isWorkspaceCurrent(view: AthenaView, owner: string): boolean
+    workspace(view: AthenaView, action: AthenaWorkspaceAction, turn: Turn, signal: AbortSignal): Promise<unknown>
+    insertImage(view: AthenaView, file: StoredAttachment, page: number, turn: Turn, signal: AbortSignal): Promise<unknown>
+    finish?(turn: Turn): void
   }) {}
 
   async action(value: unknown, requestSignal: AbortSignal) {
-    const { turnId, operation, source, query, title, offset = 0, app } = (value ?? {}) as Record<string, unknown>
-    const turn = typeof turnId === 'string' && this.active.get(turnId)
-    if (!turn) throw Error('Athena 会话已结束。')
+    const { turnId, operation, source, query, title, offset = 0, app, capability, arguments: args, requestId, assetId, page = 1 } = (value ?? {}) as Record<string, unknown>
+    const active = typeof turnId === 'string' && this.active.get(turnId)
+    if (!active || !active.turn.isCurrent()) throw Error('Athena 会话已结束。')
+    const { turn } = active
     const signal = AbortSignal.any([requestSignal, turn.signal])
     signal.throwIfAborted()
-    if (operation === 'open' || operation === 'create') {
-      if (!turn.isVisible() || !ATHENA_APPS.some(item => item === app) ||
-          operation === 'create' && !documentApps.some(item => item === app)) throw Error('此客户端操作当前不可用。')
-      return this.options.navigate({ operation, app: app as AthenaApp }, signal)
+    if (operation === 'images') return { items: turn.images() }
+    if (operation === 'open' || operation === 'create' || operation === 'use' || operation === 'catalog' || operation === 'execute' || operation === 'insert_image') {
+      if (active.operation) throw Error('请等待上一项客户端操作完成，再继续下一步。')
+      const from = active.view
+      const current = () => turn.isCurrent() && (from ? this.options.isWorkspaceCurrent(from, turn.owner) : turn.isVisible())
+      if (!current()) throw Error('工作区或账号已切换。请回到 Athena 对话后重试。')
+      active.operation = operation
+      try {
+        if (operation === 'open' || operation === 'create' || operation === 'use') {
+          if (!ATHENA_APPS.some(item => item === app) || operation !== 'open' && !documentApps.some(item => item === app) ||
+              !allowsAthenaApp(turn.text, app as AthenaApp, operation === 'create' ? 'write' : 'read'))
+            throw Error('当前消息未明确要求打开或编辑此应用。')
+          if (title !== undefined && (operation !== 'use' || typeof title !== 'string' || !title.trim() || title.length > 180 ||
+              !turn.text.normalize('NFKC').toLowerCase().includes(title.trim().normalize('NFKC').toLowerCase())))
+            throw Error('请使用当前用户明确指定的完整项目标题。')
+          const view = await this.options.navigate({ operation, app: app as AthenaApp, from, ...(typeof title === 'string' && { title: title.trim() }) }, signal)
+          signal.throwIfAborted()
+          if (!turn.isCurrent() || !this.options.isWorkspaceCurrent(view, turn.owner)) throw Error('工作区切换未确认。')
+          active.view = view
+          return { status: 'succeeded', app: view.app, project: !!view.sessionId }
+        }
+        if (!from || !allowsAthenaApp(turn.text, from.app, 'read')) throw Error('请先进入本轮任务指定的应用。')
+        if (operation === 'catalog') return await this.options.workspace(from, { operation }, turn, signal)
+        if (operation === 'execute') {
+          if (typeof capability !== 'string' || !capability || capability.length > 100 || typeof requestId !== 'string' || !requestId || requestId.length > 100 ||
+              !args || typeof args !== 'object' || Array.isArray(args)) throw Error('客户端操作参数无效。')
+          const fingerprint = JSON.stringify([from.app, from.token ?? from.sessionId, capability, args])
+          const executed = active.receipts.get(requestId)
+          if (executed) {
+            if (executed.fingerprint !== fingerprint) throw Error('请求标识已用于不同操作。')
+            return executed.receipt
+          }
+          if (active.receipts.size >= 32) throw Error('本轮客户端操作数量已达上限。')
+          const receipt = await this.options.workspace(from, { operation, capability, requestId, arguments: args as Record<string, unknown> }, turn, signal)
+          active.receipts.set(requestId, { fingerprint, receipt })
+          return receipt
+        }
+        if (from.app !== 'presentation' || !allowsAthenaApp(turn.text, 'presentation', 'write') ||
+            typeof assetId !== 'string' || !assetId || assetId.length > 128 || typeof page !== 'number' || !Number.isInteger(page) || page < 1 || page > 1000)
+          throw Error('演示图片插入参数无效。')
+        const operationId = JSON.stringify([from.sessionId, assetId, page])
+        if (active.inserted.has(operationId)) return active.inserted.get(operationId)
+        if (active.inserted.size >= 32) throw Error('本轮插图数量已达上限。')
+        const file = await this.loadImage(active, assetId, signal)
+        if (!file || !current()) throw Error('找不到当前聊天中的这张图片，或工作区已切换。')
+        const receipt = await this.options.insertImage(from, file, page, turn, signal)
+        active.inserted.set(operationId, receipt)
+        return receipt
+      } finally { active.operation = undefined }
     }
     if (operation !== 'search' || !sources.some(item => item === source) ||
         typeof query !== 'string' || (!query.trim() && !(source === 'messaging' && typeof title === 'string' && title.trim())) || query.length > 400 || query.includes('\0') ||
@@ -52,18 +116,30 @@ export class AthenaService {
       const items = turn.messages(query.trim(), typeof title === 'string' ? title.trim() : undefined, offset)
       return { items, nextOffset: items.length === 15 ? offset + items.length : null }
     }
-    const result = await this.options.retrieve(source as Exclude<AthenaSource, 'messaging'>, query.trim(), offset, turn.sessionId, signal)
+    if (source === 'athena_history') {
+      const items = turn.searchHistory(query, offset)
+      return { items, nextOffset: items.length === 15 ? offset + items.length : null }
+    }
+    const result = await this.options.retrieve(source as ExternalSource, query.trim(), offset, turn.sessionId, signal)
     signal.throwIfAborted()
     return result
   }
 
-  async run(turn: Turn): Promise<{ text: string; files: StoredAttachment[] }> {
+  private async loadImage(active: ActiveTurn, id: string, signal: AbortSignal) {
+    if (!/^generated-[0-3]$/u.test(id)) return active.turn.image(id)
+    const path = join(active.transfer, id)
+    const stat = await lstat(path).catch(() => undefined)
+    if (!stat?.isFile() || stat.size > outputLimit) return undefined
+    return packageAttachment('生成图片', await readFile(path, { signal }), outputLimit)
+  }
+
+  async run(turn: Turn): Promise<{ text: string; files: StoredAttachment[]; rotate?: boolean }> {
     const host = this.options.runtime()
     if (!host) throw Error('Athena 正在连接，请稍后重试。')
     const sessionId = turn.sessionId
     const cwd = join(this.options.root, sessionId)
     const transfer = await mkdtemp(join(tmpdir(), 'ework-athena-'))
-    this.active.set(turn.id, turn)
+    this.active.set(turn.id, { turn, transfer, inserted: new Map(), receipts: new Map() })
     try {
       await mkdir(cwd, { recursive: true, mode: 0o700 })
       const input = await Promise.all(turn.files.map(async ({ attachment, bytes }, index) => {
@@ -74,13 +150,13 @@ export class AthenaService {
       const response = await fetch(new URL('/sherlock/athena/turn', host), {
         method: 'POST', redirect: 'error', signal: turn.signal,
         headers: { authorization: 'Bearer ' + this.options.token, 'content-type': 'application/json' },
-        body: JSON.stringify({ sessionId, cwd, transfer, id: turn.id, text: turn.text, source: turn.source, input })
+        body: JSON.stringify({ sessionId, cwd, transfer, id: turn.id, text: turn.text, source: turn.source, history: turn.history, input })
       })
       if (!response.ok) {
         await response.body?.cancel()
         throw Error('Athena 暂时无法完成回复。')
       }
-      const result = await response.json() as { text?: string; media?: { name: string; file: string }[] }
+      const result = await response.json() as { text?: string; media?: { name: string; file: string }[]; rotate?: boolean }
       const files: StoredAttachment[] = []
       for (const media of (result.media ?? []).slice(0, MESSAGING_ATTACHMENT_COUNT)) {
         if (!/^output-[0-3]$/u.test(media.file) || typeof media.name !== 'string') continue
@@ -92,9 +168,10 @@ export class AthenaService {
       }
       const text = typeof result.text === 'string' ? result.text : ''
       if (!text.trim() && !files.length) throw Error('Athena 没有返回可显示的内容。')
-      return { text, files }
+      return { text, files, ...(result.rotate === true && { rotate: true }) }
     } finally {
       this.active.delete(turn.id)
+      this.options.finish?.(turn)
       await rm(transfer, { recursive: true, force: true }).catch(() => {})
     }
   }

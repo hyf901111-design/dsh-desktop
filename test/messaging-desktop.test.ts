@@ -84,8 +84,9 @@ describe('desktop messaging', () => {
     const root = makeRoot()
     const identity = account()
     const athena = new AthenaService({ root, runtime: () => undefined, token: 'test',
-      retrieve: async () => ({}), navigate: async () => ({}) })
-    const run = vi.spyOn(athena, 'run').mockResolvedValueOnce({ text: '合成测试回复', files: [] })
+      retrieve: async () => ({}), navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false,
+      workspace: async () => ({}), insertImage: async () => ({}) })
+    const run = vi.spyOn(athena, 'run').mockResolvedValueOnce({ text: '合成测试回复', files: [], rotate: true })
     let release: (value: Awaited<ReturnType<typeof athena.run>>) => void = () => {}
     run.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
     const transport = vi.fn<MessagingTransport>(async () => Response.json({ ...directory(identity.accountId), organization: null }))
@@ -105,6 +106,10 @@ describe('desktop messaging', () => {
     await send('这条属于原账户')
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
     const old = run.mock.calls[1]![0]
+    expect(old.sessionId).not.toBe(run.mock.calls[0]![0].sessionId)
+    expect(old.history?.map(item => item.text)).toEqual(['查找合成资料', '合成测试回复'])
+    expect(old.searchHistory('合成测试')).toMatchObject([{ text: '合成测试回复' }])
+    expect(old.searchHistory('资料')).toMatchObject([{ text: '查找合成资料' }])
     expect(await thread()).toMatchObject({ athenaPending: true })
     identity.switchTo('account-b')
     expect(old.signal.aborted).toBe(true)
@@ -115,6 +120,7 @@ describe('desktop messaging', () => {
     await send('这条属于新账户')
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(3))
     expect(run.mock.calls[2]![0].sessionId).not.toBe(old.sessionId)
+    expect(run.mock.calls[2]![0].searchHistory('合成测试')).toEqual([])
   })
 
   it.each([true, false])('receives without reloading the directory on each poll (foreground: %s)', async foreground => {

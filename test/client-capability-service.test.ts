@@ -18,6 +18,21 @@ it('executes real canvas inspect→apply→undo and window commands with idempot
  expect((await h.action('ui.zoom.reset') as any).data.zoomLevel).toBe(0)
  expect(h.calls.map(c=>c[0])).toEqual(['inspect','apply','undo','zoom-in','fullscreen','zoom-reset'])
 })
+it('admits Athena only to the intended workspace and exposes writes only with current user authorization', async () => {
+ const h = harness(), signal = new AbortController().signal
+ const visible = h.service.currentVisibleContext('document')!
+ const view = { app: 'research' as const, sessionId: 's', generation: visible.generation }
+ const read = { id: 'read', owner: 'alice', text: '帮我查看研究画布。' }
+ const write = { id: 'write', owner: 'alice', text: '帮我整理研究看板里的组件。' }
+ const catalog = { operation: 'catalog' as const }
+ expect((await h.service.athenaWorkspace(view, catalog, read, signal)).capabilities.map((item: any) => item.id)).toEqual(['canvas.inspect'])
+ const action = { operation: 'execute' as const, capability: 'canvas.apply', requestId: 'arrange', arguments: { revision: 'r1', operations: [{ op: 'arrange' }] } }
+ await expect(h.service.athenaWorkspace(view, action, read, signal)).rejects.toThrow('未获准')
+ expect(await h.service.athenaWorkspace(view, action, write, signal)).toMatchObject({ status: 'succeeded', data: { revision: 'r2' } })
+ h.service.finishAthenaTurn(write.id, write.owner)
+ h.bind('conversation')
+ await expect(h.service.athenaWorkspace(view, catalog, write, signal)).rejects.toThrow('工作区已变化')
+})
 it('captures current visible mode, navigates using the same session handler, then requires fresh catalog',async()=>{
  const h=harness();h.bind('conversation');const c:any=await h.catalog();expect(c.mode).toBe('conversation');expect(c.capabilities.find((d:any)=>d.id==='canvas.apply').available).toBe(false)
  expect((await h.action('ui.mode.set',{mode:'research'})).status).toBe('succeeded')

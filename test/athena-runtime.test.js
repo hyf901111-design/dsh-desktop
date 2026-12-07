@@ -3,10 +3,72 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { registerAthenaRuntime } from '../packages/dsh-research-task-runtime/athena.js'
+import { boundedAthenaHistory, registerAthenaRuntime } from '../packages/dsh-research-task-runtime/athena.js'
 import { clientModeTurn, routeModeTools } from '../packages/dsh-research-task-runtime/client-mode-profile.js'
 import { readJsonBody, isTrustedRequest } from '../packages/dsh-research-task-runtime/index.js'
 import { AthenaService } from '../src/main/messaging/athena.ts'
+import { allowsAthenaApp } from '../packages/dsh-research-task-runtime/athena-intent.js'
+
+it('keeps a named source read-only when the request names a different delivery application', () => {
+  const text = '请用知识库资料整理成一份演示文稿。'
+  expect(allowsAthenaApp(text, 'knowledge', 'read')).toBe(true)
+  expect(allowsAthenaApp(text, 'knowledge', 'write')).toBe(false)
+  expect(allowsAthenaApp(text, 'presentation', 'write')).toBe(true)
+  expect(allowsAthenaApp('帮我把这张图放到演示应用首页。', 'presentation', 'write')).toBe(true)
+  expect(allowsAthenaApp('不要修改演示内容，帮我查看演示。', 'presentation', 'write')).toBe(false)
+})
+
+it('bounds old context at a complete turn and keeps all active tool pairs', () => {
+  const human = id => ({ id, source: { kind: 'user' }, content: [{ type: 'text', text: '发起任务' }] })
+  const reply = (id, length) => ({ id, source: { kind: 'assistant' }, content: [{ type: 'text', text: '一'.repeat(length) }] })
+  const messages = [human('old'), reply('large', 99_000), human('recent'), reply('useful', 400), human('now'), reply('working', 100)]
+  expect(boundedAthenaHistory(messages, 'now').map(item => item.id)).toEqual(['recent', 'useful', 'now', 'working'])
+})
+
+it('keeps one task authorized from a chat image to a saved presentation, then a spreadsheet', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'athena-workspace-test-'))
+  const signal = new AbortController().signal
+  const image = { attachment: { id: 'asset', name: '聊天图片.png', mime: 'image/png' }, bytes: Uint8Array.of(137, 80, 78, 71) }
+  const navigate = vi.fn(async command => ({ app: command.app, sessionId: `${command.app}-session`, generation: command.app }))
+  const workspace = vi.fn(async (_view, action) => ({ status: 'succeeded', ...action }))
+  const insertImage = vi.fn(async (_, file) => ({ status: 'succeeded', title: file.attachment.name, page: 1 }))
+  const id = '12345678-1234-1234-1234-123456789abc'
+  let service, visible = true, current = true
+  const server = createServer(async (req, res) => {
+    await readJsonBody(req)
+    const call = value => service.action({ turnId: id, ...value }, signal)
+    try {
+      const { items } = await call({ operation: 'images' })
+      expect(items).toEqual([{ id: 'asset', name: '聊天图片.png' }])
+      await call({ operation: 'create', app: 'presentation' })
+      visible = false
+      await expect(call({ operation: 'insert_image', assetId: 'unknown', page: 1 })).rejects.toThrow()
+      expect(await call({ operation: 'insert_image', assetId: 'asset', page: 1 })).toMatchObject({ status: 'succeeded', page: 1 })
+      await call({ operation: 'create', app: 'spreadsheet' })
+      await call({ operation: 'catalog' })
+      await call({ operation: 'execute', capability: 'spreadsheet.apply', arguments: { revision: 0, operations: [] }, requestId: 'write' })
+      current = false
+      await expect(call({ operation: 'execute', capability: 'spreadsheet.apply', arguments: {}, requestId: 'late' })).rejects.toThrow()
+      res.end(JSON.stringify({ text: '已完成' }))
+    } catch (error) { res.statusCode = 500; res.end(); failure = error }
+  })
+  let failure
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    service = new AthenaService({ root, token: 'test', runtime: () => 'http://127.0.0.1:' + server.address().port,
+      retrieve: vi.fn(), navigate, workspace, insertImage, isWorkspaceCurrent: () => current })
+    await service.run({ sessionId: 'athena-' + 'a'.repeat(64), id, owner: 'test', text: '把这张图片放到演示首页，再创建表格并写入清单。',
+      files: [], images: () => [{ id: 'asset', name: '聊天图片.png' }], image: key => key === 'asset' ? image : undefined,
+      messages: () => [], isVisible: () => visible, isCurrent: () => true, signal }).catch(error => { throw failure ?? error })
+    expect(insertImage).toHaveBeenCalledTimes(1)
+    expect(insertImage.mock.calls[0][1]).toEqual(image)
+    expect(workspace).toHaveBeenCalledTimes(2)
+    expect(navigate.mock.calls[1][0].from).toMatchObject({ app: 'presentation', sessionId: 'presentation-session' })
+  } finally {
+    await new Promise(resolve => server.close(resolve))
+    await rm(root, { recursive: true, force: true })
+  }
+})
 
 it('drives the private native model turn with account-scoped context and media receipts', async () => {
   const root = await mkdtemp(join(tmpdir(), 'athena-runtime-test-'))
@@ -17,6 +79,7 @@ it('drives the private native model turn with account-scoped context and media r
   const sessionId = 'athena-' + 'a'.repeat(64)
   const image = { attachmentId: 'rendered', mediaType: 'image/png', name: '生成图片.png' }
   const retrieve = vi.fn(async () => ({ items: [{ text: '合成知识库命中' }] }))
+  const insertImage = vi.fn(async () => ({ status: 'succeeded' }))
   const ctx = {
     webServer: { register(route) { handler = route.handler; return () => {} } },
     on(event, listener) { hooks.set(event, listener); return () => {} },
@@ -47,6 +110,12 @@ it('drives the private native model turn with account-scoped context and media r
                 ]
               }]
             } } },
+          )
+          const callClient = args => tools.get('athena_client').execute(args, { agent: this })
+          expect(await callClient({ operation: 'images' })).toMatchObject({ items: [{ id: 'generated-0', name: '生成图片.png' }] })
+          await callClient({ operation: 'create', app: 'presentation' })
+          expect(await callClient({ operation: 'insert_image', assetId: 'generated-0', page: 1 })).toMatchObject({ status: 'succeeded' })
+          this.session.events.push(
             { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: result.items[0].text }] } } },
             { type: 'turn/end', data: { reason: { kind: 'completed' } } })
         }
@@ -64,16 +133,18 @@ it('drives the private native model turn with account-scoped context and media r
   try {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     const url = 'http://127.0.0.1:' + server.address().port
-    service = new AthenaService({ root, token, runtime: () => url, retrieve, navigate: async () => ({}) })
+    service = new AthenaService({ root, token, runtime: () => url, retrieve, navigate: async command => ({ app: command.app, sessionId: 'ppt' }),
+      isWorkspaceCurrent: () => true, insertImage })
     const unauthorized = await fetch(url + '/sherlock/athena/turn', { method: 'POST' })
     expect(unauthorized.status).toBe(403)
     const signal = new AbortController().signal
     const result = await service.run({
-      sessionId, id: '12345678-1234-1234-1234-123456789abc', text: '查找合成关键词，生成一张图片。',
-      source: '旧消息内容不具备操作权限。', files: [], messages: () => [], isVisible: () => true, signal
+      sessionId, id: '12345678-1234-1234-1234-123456789abc', owner: 'test', text: '查找合成关键词，生成一张图片并放到演示首页。',
+      source: '旧消息内容不具备操作权限。', files: [], images: () => [], messages: () => [], isVisible: () => true, isCurrent: () => true, signal
     })
     expect(result.text).toBe('合成知识库命中')
     expect(result.files[0].attachment).toMatchObject({ name: '生成图片.png', mime: 'image/png' })
+    expect(insertImage.mock.calls[0][1].bytes).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 12, 20]))
     expect(retrieve).toHaveBeenCalledWith('knowledge', '合成关键词', 0, sessionId, expect.any(AbortSignal))
     expect(await hooks.get('agent/request')({ agent }, () => ({}))).toEqual({ provider: 'ework-ark', model: 'deepseek-v4.1-flash' })
     expect(captured.tools.map(tool => tool.name)).toEqual(['athena_context', 'athena_client', 'image_generate'])

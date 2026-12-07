@@ -4,7 +4,10 @@ import {canonicalConversationComponentInput} from '../../../packages/dsh-researc
 import type {ConversationComponentCapabilityAdapter,ConversationComponentVisibleContext,ConversationComponentExecutionIdentity} from '../../../packages/dsh-research-task-runtime/conversation-component-contract.js'
 import {NO_VISIBLE_CLIENT,VISIBLE_MODE_CHANGED} from '../../../packages/dsh-research-task-runtime/client-visible-binding.js'
 import {createClientCapabilityHost} from '../../../packages/dsh-research-task-runtime/client-capability-host.js'
+import {createClientCapabilityRegistry} from '../../../packages/dsh-research-task-runtime/client-capabilities.js'
 import type {ClientCapabilityContext} from '../../../packages/dsh-research-task-runtime/client-capabilities.js'
+import {allowsAthenaApp} from '../../../packages/dsh-research-task-runtime/athena-intent.js'
+import type {AthenaView, AthenaWorkspaceAction} from '../messaging/athena'
 import type {NoteDocumentAdapter,NoteDocumentLease} from '../notes/document-capability-adapter'
 import {registerTrustedMainWindowHandler,type TrustedWindow} from '../ipc-trust'
 import { messagingCapabilityHandlers, type MessagingCapabilityScope } from '../messaging/capabilities'
@@ -13,6 +16,8 @@ import type {SpreadsheetService} from '../spreadsheet/service'
 const modes=['conversation','research','notes','spreadsheet','presentation','knowledge','image','browser','trajectory','messaging']
 const residentIdPattern=/^session-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 const messagingIdPattern=/^(direct|group):[\w-]{1,128}$/u
+const capabilitySchema=createClientCapabilityRegistry({})
+const athenaNamespaces: Record<string, string>={note:'notes.',spreadsheet:'spreadsheet.',presentation:'presentation.',research:'canvas.',knowledge:'knowledge.'}
 type Binding={sessionId:string;documentSessionId:string;mode:ClientCapabilityContext['mode'];owner:string;generation:string;expires:number;controller:AbortController;windowIdentity:unknown;messaging?:MessagingCapabilityScope}
 type CapabilityHandlers=NonNullable<Parameters<typeof createClientCapabilityHost>[0]['handlers']>
 type Options={history?(query:string,sessionId:string,documentSessionId:string,scope:'project'|'visible',limit:number,signal?:AbortSignal):Promise<unknown>;presentation?:ReturnType<typeof import('../presentation/service').installPresentation>;spreadsheet?:SpreadsheetService;sharedKnowledge?(current:()=>boolean,sessionId:string):CapabilityHandlers;knowledge?(current:()=>boolean,sessionId:string):NonNullable<Parameters<typeof createClientCapabilityHost>[0]['handlers']>;messaging?(conversationId:string):MessagingCapabilityScope|undefined;conversationComponents?:ConversationComponentCapabilityAdapter;notes?():NoteDocumentAdapter|undefined;owner():string;canRead(id:string):boolean;canWrite?(id:string):boolean;windowIdentity?():unknown;scheduled(id:string):boolean;send(value:any):void;canvasAvailable(id:string):boolean;canvas(id:string,method:string,args:any,signal?:AbortSignal):Promise<any>;window(action:string,args:any):Promise<any>;now?():number}
@@ -88,6 +93,29 @@ export class ClientCapabilityService{
  currentVisibleContext(subject: 'conversation'|'document' = 'conversation'):ConversationComponentVisibleContext|undefined{
   const binding=this.binding&&this.current(this.binding.sessionId)
   return binding?{ownerAccountId:binding.owner,sessionId:subject==='document'?binding.documentSessionId:binding.sessionId,mode:binding.mode,generation:binding.generation}:undefined
+ }
+ async athenaWorkspace(view: AthenaView, action: AthenaWorkspaceAction, authority: {id:string;owner:string;text:string}, signal: AbortSignal){
+  const binding=this.binding&&this.current(this.binding.sessionId)
+  const mode=view.app==='note'?'notes':view.app
+  if(!binding||binding.documentSessionId!==view.sessionId||binding.generation!==view.generation||binding.owner!==authority.owner||binding.mode!==mode)
+   throw Error('工作区已变化，请回到当前任务指定的应用。')
+  const namespace=athenaNamespaces[view.app]
+  const allowed=(id:string)=>{
+   const entry=capabilitySchema.get(id)
+   return !!namespace&&id.startsWith(namespace)&&!!entry&&(!entry.write||allowsAthenaApp(authority.text,view.app,'write'))
+  }
+  const input={sessionId:binding.sessionId,turnId:'athena:'+authority.id,expectedMode:binding.mode,authorityId:authority.id,authoritySeq:0,sourceInstruction:authority.text}
+  if(action.operation==='catalog'){
+   const result=await this.request({...input,method:'catalog'},signal)
+   return {...result,capabilities:result.capabilities.filter((item:{id:string;available:boolean})=>item.available&&allowed(item.id))}
+  }
+  if(!allowed(action.capability))throw Error('当前任务未获准使用此读写能力。')
+  return this.request({...input,method:'execute',call:{capability:action.capability,requestId:action.requestId,arguments:action.arguments}},signal)
+ }
+ finishAthenaTurn(id:string,owner:string){
+  const belongs=(key:string)=>{const [account,,turn]=JSON.parse(key);return account===owner&&turn==='athena:'+id}
+  for(const [key,turn] of this.turns) if(belongs(key)){turn.notes?.dispose();this.turns.delete(key)}
+  for(const key of this.authorities.keys()) if(belongs(key))this.authorities.delete(key)
  }
  async request(input:any,signal?:AbortSignal):Promise<any>{
   if(!input||Object.keys(input).some(k=>!['sessionId','turnId','method','call','expectedMode','includeContent','sourceInstruction','sourceInstructionDigest','authorityId','authoritySeq'].includes(k))||!validId(input.sessionId)||!validId(input.turnId)||!['catalog','execute','receipt','spreadsheet-reference','workspace-reference'].includes(input.method)||['catalog','spreadsheet-reference','workspace-reference'].includes(input.method)&&input.call!==undefined)throw Error('客户端操作请求无效。')

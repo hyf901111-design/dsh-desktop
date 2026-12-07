@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import {
-  messagingConversationId, messagingDirectContacts, recalledMessagingMessage, MESSAGING_ATTACHMENT_COUNT,
+  messagingConversationId, messagingDirectContacts, recalledMessagingMessage, ATHENA_PERSON, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT,
   type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft,
   type MessagingMessage, type MessagingRoom, type MessagingThread, type MessagingWireMessage
 } from '../../shared/messaging'
@@ -12,6 +12,9 @@ export type StoredAttachment = { attachment: MessagingAttachment; bytes: Uint8Ar
 type StoredConversation = Omit<MessagingConversation, 'unread' | 'lastMessage' | 'readOnly'>
 type Cursor = { createdAt: number; id: string }
 const threadPage = 100
+const athenaIndexSource = `coalesce(json_extract(payload, '$.text'), '') || ' ' || coalesce(
+  (SELECT group_concat(json_extract(value, '$.name'), ' ') FROM json_each(json_extract(payload, '$.attachments'))), '')`
+const athenaIndexCondition = `conversation = '${MESSAGING_ATHENA}' AND status = 'sent' AND coalesce(json_extract(payload, '$.recalled'), 0) = 0`
 
 export class MessagingStore {
   private readonly db: DatabaseSync
@@ -49,6 +52,29 @@ export class MessagingStore {
       CREATE TABLE IF NOT EXISTS removed_messages(id TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS removed_conversations(id TEXT PRIMARY KEY);
     `)
+    this.installAthenaSearch()
+  }
+
+  private installAthenaSearch() {
+    this.transaction(() => {
+      const installed = this.db.prepare("SELECT 1 FROM settings WHERE key='athena-search-v1'").get()
+      if (installed) return
+      this.db.exec(`
+        CREATE VIRTUAL TABLE athena_search USING fts5(body, tokenize='trigram');
+        INSERT INTO athena_search(rowid, body) SELECT rowid, ${athenaIndexSource} FROM messages WHERE ${athenaIndexCondition};
+        CREATE TRIGGER athena_search_insert AFTER INSERT ON messages WHEN new.conversation = '${MESSAGING_ATHENA}' BEGIN
+          INSERT INTO athena_search(rowid, body) SELECT rowid, ${athenaIndexSource} FROM messages WHERE rowid=new.rowid AND ${athenaIndexCondition};
+        END;
+        CREATE TRIGGER athena_search_update AFTER UPDATE OF payload, status ON messages WHEN new.conversation = '${MESSAGING_ATHENA}' BEGIN
+          DELETE FROM athena_search WHERE rowid=old.rowid;
+          INSERT INTO athena_search(rowid, body) SELECT rowid, ${athenaIndexSource} FROM messages WHERE rowid=new.rowid AND ${athenaIndexCondition};
+        END;
+        CREATE TRIGGER athena_search_delete AFTER DELETE ON messages WHEN old.conversation = '${MESSAGING_ATHENA}' BEGIN
+          DELETE FROM athena_search WHERE rowid=old.rowid;
+        END;
+        INSERT INTO settings VALUES('athena-search-v1', 'ready');
+      `)
+    })
   }
 
   close() {
@@ -249,13 +275,38 @@ export class MessagingStore {
     }
   }
 
-  athenaSessionId() {
+  athenaSessionId(rotate?: 'fresh' | 'resume') {
     const key = 'athena-session'
     const existing = this.db.prepare('SELECT payload FROM settings WHERE key=?').get(key)?.payload
-    if (typeof existing === 'string') return existing
+    if (!rotate && typeof existing === 'string') return existing
     const id = 'athena-' + randomBytes(32).toString('hex')
-    this.db.prepare('INSERT INTO settings VALUES(?, ?)').run(key, id)
+    this.transaction(() => {
+      this.db.prepare('INSERT OR REPLACE INTO settings VALUES(?, ?)').run(key, id)
+      this.db.prepare("INSERT OR REPLACE INTO settings VALUES('athena-resume', ?)").run(rotate === 'resume' ? 'yes' : 'no')
+    })
     return id
+  }
+
+  athenaResume() {
+    return this.db.prepare("SELECT payload FROM settings WHERE key='athena-resume'").get()?.payload === 'yes'
+  }
+
+  athenaHistory(query: string, offset = 0) {
+    const terms = query.trim().toLowerCase().split(/\s+/u).filter(Boolean).slice(0, 6)
+    const indexed = terms.filter(term => [...term].length >= 3)
+    const short = terms.filter(term => !indexed.includes(term))
+    const shortChecks = short.map(() => `AND instr(lower(${athenaIndexSource}), ?) > 0`).join(' ')
+    const rows = indexed.length
+      ? this.db.prepare(`SELECT m.payload FROM athena_search JOIN messages m ON m.rowid=athena_search.rowid
+        WHERE athena_search MATCH ? ${shortChecks} ORDER BY m.created_at DESC, m.id DESC LIMIT 15 OFFSET ?`)
+        .all(indexed.map(term => '"' + term.replaceAll('"', '""') + '"').join(' AND '), ...short, offset)
+      : this.db.prepare(`SELECT payload FROM messages WHERE ${athenaIndexCondition} ${shortChecks}
+        ORDER BY created_at DESC, id DESC LIMIT 15 OFFSET ?`).all(...short, offset)
+    return rows.map(row => {
+      const message = this.unpack<MessagingMessage>(row)!
+      return { id: message.id, sender: message.senderId === ATHENA_PERSON.id ? ATHENA_PERSON.name : '我', createdAt: message.createdAt,
+        text: message.text.slice(0, 1200), attachments: message.attachments.map(file => file.name) }
+    })
   }
 
   searchMessages(query: string, title?: string, offset = 0) {

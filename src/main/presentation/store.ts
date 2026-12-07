@@ -262,6 +262,22 @@ export class PresentationStore {
   save(key: Key, revision: number, deck: Deck, create = false) {
     return this.write(key, revision, deck, create)
   }
+  insertImage(key: Key, page: number, src: string, original: { width: number; height: number }) {
+    const record = this.read(key)
+    const deck = record.deck ?? blankDeck()
+    const slide = deck.slides[page - 1]
+    if (!slide) throw Error(`演示文稿没有第 ${page} 页。`)
+    if (![original.width, original.height].every(value => Number.isFinite(value) && value > 0)) throw Error('图片尺寸无效。')
+    const w = deck.viewportSize, h = w * deck.viewportRatio
+    const scale = Math.min(w / original.width, h / original.height, slide.elements.length ? 1 : Infinity)
+    const width = original.width * scale, height = original.height * scale
+    const id = randomUUID()
+    slide.elements.push({ id, type: 'image', src, width, height, left: (w - width) / 2, top: (h - height) / 2,
+      fixedRatio: true, rotate: 0 })
+    const revision = this.write(key, record.revision, deck, !record.deck, true)
+    this.setPosition(key, deck.id, slide.id)
+    return { revision, documentId: deck.id, title: deck.title, slideId: slide.id, elementId: id, page }
+  }
   open(key: Key, revision: number, id: string) {
     const row = this.db
       .prepare('SELECT document FROM decks WHERE owner=? AND session=? AND id=?')
