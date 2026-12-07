@@ -115,3 +115,21 @@ diff --git a/node_modules/app-builder-lib/templates/nsis/include/installUtil.nsh
        # we try to execute the uninstaller in place
 +      ClearErrors
        ExecWait '"$uninstallerFileName" /S /KEEP_APP_DATA $0 _?=$installationDir' $R0
+diff --git a/node_modules/app-builder-lib/templates/nsis/multiUser.nsh b/node_modules/app-builder-lib/templates/nsis/multiUser.nsh
+--- a/node_modules/app-builder-lib/templates/nsis/multiUser.nsh
++++ b/node_modules/app-builder-lib/templates/nsis/multiUser.nsh
+@@ -102,4 +102,4 @@
+ # Custom function to handle /D parameter with spaces
+-# The /D parameter is special in NSIS - it must be the last parameter and cannot have quotes
+-# Use StdUtils.GetParameter to get the full command line, then parse /D= manually
++# NSIS expects /D= last and unquoted, but electron-updater passes it as a
++# Node spawn argument, which Windows quotes when the path contains spaces.
+ !macro GetDParameter outVar
+@@ -129,2 +129,7 @@
+       StrCpy $R9 $R8 "" $R6
++      ${StdUtils.TrimStrRight} $R9
++      StrCpy $R5 $R9 1 -1
++      ${If} $R5 == '"'
++        StrCpy $R9 $R9 -1
++      ${EndIf}
+       ${Break}
