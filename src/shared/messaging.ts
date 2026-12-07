@@ -19,6 +19,7 @@ export const MESSAGING_ATTACHMENT_LIMIT = 20 * 1024 * 1024
 export const MESSAGING_ATTACHMENT_COUNT = 4
 export const MESSAGING_TEXT_LIMIT = 8000
 export const MESSAGING_GROUP_MEMBER_LIMIT = 30
+export const MESSAGING_GROUP_TASK_LIMIT = 600
 export const MESSAGING_FORWARD_LIMIT = 30
 export const MESSAGING_FORWARD_BYTES = 64 * 1024
 
@@ -62,6 +63,7 @@ export type MessagingForwardedRecord = {
   forwardedChildren?: MessagingForwardedChild[]
 }
 export type MessagingForwardedChild = MessagingForwardedRecord & { index: number }
+export type MessagingGroupAssignment = { assistantId: string; task: string }
 export type MessagingWireMessage = {
   id: string
   senderId: string
@@ -70,6 +72,7 @@ export type MessagingWireMessage = {
   roomId?: string
   text: string
   mentions: string[]
+  groupAssignments?: MessagingGroupAssignment[]
   attachments: MessagingAttachment[]
   replyTo?: string
   forwarded?: MessagingForwardedBundle
@@ -224,6 +227,6 @@ export function canRecallMessagingMessage(message: MessagingMessage, accountId: 
 }
 
 export function recalledMessagingMessage(message: MessagingMessage): MessagingMessage {
-  return { ...message, text: '', mentions: [], attachments: [], replyTo: undefined, forwarded: undefined, forwardedChildren: undefined, recallUntil: undefined,
+  return { ...message, text: '', mentions: [], groupAssignments: undefined, attachments: [], replyTo: undefined, forwarded: undefined, forwardedChildren: undefined, recallUntil: undefined,
     recalled: true, status: 'sent', error: undefined }
 }

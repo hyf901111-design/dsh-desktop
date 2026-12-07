@@ -768,22 +768,28 @@ try {
   await expectJson(await post('/rooms/assistant-typing', 'dave', typing))
   const reply = { id: randomUUID(), roomId: newGroup.id, assistantId: member.id, replyTo: mentioned.id,
     text: '@验收群主的Nausicaa 请补充下一步。', mentions: [peer.id, member.id] }
+  const assigned = { ...reply, groupAssignments: [{ assistantId: peer.id, task: '请补充下一步。' },
+    { assistantId: member.id, task: '这个自我分工会被忽略' }] }
+  await error(send('neighbor', { ...mentioned, id: randomUUID(), groupAssignments: [{ assistantId: member.id, task: '权限校验' }] }), 400, 'INVALID_REQUEST')
   await error(send('neighbor', reply), 403, 'MESSAGE_TARGET_UNAVAILABLE')
   await error(send('dave', { ...reply, id: randomUUID(), replyTo: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
-  const delivered = (await expectJson(await send('dave', reply))).message
+  const delivered = (await expectJson(await send('dave', assigned))).message
   assert.equal(delivered.senderId, member.id)
   assert.equal(delivered.senderName, '验收群主的Apollo')
   assert.deepEqual(delivered.mentions, [peer.id])
+  assert.deepEqual(delivered.groupAssignments, [{ assistantId: peer.id, task: '请补充下一步。' }])
   assert.deepEqual((await inbox('neighbor')).find(message => message.id === reply.id), delivered)
   assert.deepEqual(await readTyping('neighbor'), [])
-  assert.deepEqual((await expectJson(await send('dave', reply))).message, delivered)
+  assert.deepEqual((await expectJson(await send('dave', assigned))).message, delivered)
   await error(send('dave', { ...reply, id: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
   await ack('neighbor', reply.id)
   const peerReply = { ...reply, id: randomUUID(), assistantId: peer.id, replyTo: reply.id,
-    text: '@验收群主的Apollo 已准备好下一步。', mentions: [member.id] }
+    text: '@验收群主的Apollo 已准备好下一步。', mentions: [member.id],
+    groupAssignments: [{ assistantId: member.id, task: '请再次检查。' }] }
   await error(send('dave', { ...peerReply, mentions: ['neighbor'] }), 400, 'INVALID_REQUEST')
   const peerSent = (await expectJson(await send('dave', peerReply))).message
   assert.deepEqual(peerSent.mentions, [])
+  assert.equal(peerSent.groupAssignments, undefined)
   assert.deepEqual((await inbox('neighbor')).find(message => message.id === peerSent.id), peerSent)
   await error(send('dave', { ...reply, id: randomUUID(), replyTo: peerSent.id }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
   await ack('neighbor', peerSent.id)

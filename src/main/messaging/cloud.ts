@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { createHash } from 'node:crypto'
 import {
   isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_FORWARD_BYTES,
-  MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_TEXT_LIMIT,
+  MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_GROUP_TASK_LIMIT, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDirectory,
   type MessagingGroupChange, type MessagingOrganizationContact, type MessagingPerson,
   type MessagingRoom, type MessagingRoomAssistantInput, type MessagingWireMessage
@@ -79,9 +79,9 @@ const attachment = (value: unknown): value is MessagingAttachment => {
     bounded(item?.mime, 120) && /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/u.test(item.mime) &&
     validTime(item.size) && item.size > 0 && item.size <= MESSAGING_ATTACHMENT_LIMIT
 }
-function sendPayload({ id, senderId, recipientId, roomId, text, mentions, attachments, replyTo, forwarded, forwardedChildren }: MessagingWireMessage) {
+function sendPayload({ id, senderId, recipientId, roomId, text, mentions, groupAssignments, attachments, replyTo, forwarded, forwardedChildren }: MessagingWireMessage) {
   return { id, recipientId, roomId, text, mentions, attachments, replyTo, forwarded, forwardedChildren,
-    ...(roomId && isMessagingGroupAssistant(senderId) && { assistantId: senderId }) }
+    ...(roomId && isMessagingGroupAssistant(senderId) && { assistantId: senderId, groupAssignments }) }
 }
 
 export function validateMergedMessage(message: MessagingWireMessage): void {
@@ -100,7 +100,11 @@ const wireMessage = (value: unknown): value is MessagingWireMessage => {
     bounded(item.text, MESSAGING_TEXT_LIMIT) && validTime(item.createdAt) &&
     (item.recallUntil === undefined || validTime(item.recallUntil)) &&
     (item.replyTo === undefined || validIdentifier(item.replyTo)) && Array.isArray(item.mentions) &&
-    item.mentions.length <= 30 && item.mentions.every(validIdentifier) && Array.isArray(item.attachments) &&
+    item.mentions.length <= MESSAGING_GROUP_MEMBER_LIMIT && item.mentions.every(validIdentifier) &&
+    (item.groupAssignments === undefined || (item.roomId !== undefined && isMessagingGroupAssistant(item.senderId) &&
+      Array.isArray(item.groupAssignments) && item.groupAssignments.length <= item.mentions.length &&
+      item.groupAssignments.every(task => isMessagingGroupAssistant(task?.assistantId) && item.mentions!.includes(task.assistantId) &&
+        bounded(task.task, MESSAGING_GROUP_TASK_LIMIT)))) && Array.isArray(item.attachments) &&
     item.attachments.length <= MESSAGING_ATTACHMENT_COUNT && item.attachments.every(attachment) &&
     (item.forwarded === undefined ? item.forwardedChildren === undefined : validMergedWire(item as MessagingWireMessage))
 }
@@ -250,7 +254,7 @@ export class MessagingCloud {
     const result = await this.json<{ message: unknown }>(path, signal, payload).catch(error => {
       if (payload.assistantId && payload.mentions.length && error instanceof MessagingCloudError &&
         error.status === 400 && error.code === 'INVALID_REQUEST') {
-        return this.json<{ message: unknown }>(path, signal, { ...payload, mentions: [] })
+        return this.json<{ message: unknown }>(path, signal, { ...payload, mentions: [], groupAssignments: undefined })
       }
       if (forwarded === undefined || !(error instanceof MessagingCloudError)) throw error
       if (error.status === 404) {

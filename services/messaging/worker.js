@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { authenticate, authError, hash } from '../accounts/auth.js'
 import { readForwardedRecord } from '../../src/shared/messaging-forwarded.ts'
+import { MESSAGING_GROUP_TASK_LIMIT } from '../../src/shared/messaging.ts'
 import {
   accessibleAttachment, acknowledge, addContact, addPersonalContact, createRoom, findContact, findPersonalContact, finishAttachment, getMembership,
   manageRoom, messagingDisplayName, ownedRoomAssistant, readAccountAvatar, readAssistantTyping, readDirectory, readInbox, readRecalls, recallMessage, removeExpired, reserveAttachment, sendMessage, setAssistantTyping, writeAccountAvatar
@@ -90,7 +91,7 @@ function readAttachment(value) {
 }
 
 async function postMessage(request, db, user, actor, path) {
-  const { id, recipientId, roomId, text, replyTo, mentions = [], attachments = [], forwarded, forwardedChildren, assistantId } = await readJson(request)
+  const { id, recipientId, roomId, text, replyTo, mentions = [], attachments = [], forwarded, forwardedChildren, assistantId, groupAssignments } = await readJson(request)
   requireRequest(isId(id) && (isAccountId(recipientId) ? roomId === undefined : recipientId === undefined && isId(roomId)) &&
     recipientId !== user.id && (replyTo === undefined || isId(replyTo)) &&
     typeof text === 'string' && text.length <= MAX_TEXT_LENGTH &&
@@ -100,6 +101,11 @@ async function postMessage(request, db, user, actor, path) {
   const mentionIds = readIds(mentions, isAccountId, MAX_ROOM_MEMBERS)
   const merged = path !== '/messages'
   requireRequest(assistantId === undefined || (!merged && isAssistantId(assistantId) && roomId && replyTo && !files.length && mentionIds.every(isAssistantId)))
+  requireRequest(groupAssignments === undefined || (assistantId && Array.isArray(groupAssignments) &&
+    groupAssignments.length > 0 && groupAssignments.length === mentionIds.length &&
+    groupAssignments.every(item => isObject(item) && mentionIds.includes(item.assistantId) &&
+      typeof item.task === 'string' && item.task.trim().length > 0 && item.task.length <= MESSAGING_GROUP_TASK_LIMIT) &&
+    new Set(groupAssignments.map(item => item.assistantId)).size === groupAssignments.length))
   requireRequest(merged ? text.trim() && replyTo === undefined && !mentionIds.length : forwarded === undefined)
   requireRequest(path === '/messages/merged/nested' ? Array.isArray(forwardedChildren) : forwardedChildren === undefined)
   const record = merged ? readForwardedRecord(forwarded, forwardedChildren, files.map(file => file.id)) : undefined
@@ -107,6 +113,7 @@ async function postMessage(request, db, user, actor, path) {
   const content = {
     id, ...(recipientId ? { recipientId } : { roomId }), text,
     mentions: mentionIds, attachments: files, ...(replyTo ? { replyTo } : {}),
+    ...(groupAssignments && { groupAssignments: groupAssignments.map(({ assistantId, task }) => ({ assistantId, task: task.trim() })) }),
     ...record
   }
   const assistant = assistantId && await ownedRoomAssistant(db, actor, roomId, assistantId)
@@ -117,8 +124,15 @@ async function postMessage(request, db, user, actor, path) {
   if (saved.result === 'conflict') return authError('MESSAGE_ID_CONFLICT', 409)
   if (saved.result === 'unavailable') return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
   if (saved.result === 'recalled') return authError('MESSAGE_RECALLED', 409)
-  return json({ message: { ...message, mentions: saved.assistantMentions ?? message.mentions,
-    createdAt: saved.createdAt, recallUntil: saved.recallUntil } })
+  return json({ message: projectGroupAssignments({ ...message, mentions: saved.assistantMentions ?? message.mentions,
+    createdAt: saved.createdAt, recallUntil: saved.recallUntil }) })
+}
+
+function projectGroupAssignments(message) {
+  if (!message.groupAssignments) return message
+  const { groupAssignments, ...body } = message
+  const accepted = groupAssignments.filter(item => message.mentions.includes(item.assistantId))
+  return { ...body, ...(accepted.length && { groupAssignments: accepted }) }
 }
 
 function inboxResponse(messages, recalls, assistantTyping) {
@@ -128,7 +142,7 @@ function inboxResponse(messages, recalls, assistantTyping) {
   const page = []
   // Keep older clients below their response limit. Unacknowledged messages stay in order for the next poll.
   for (const message of messages) {
-    const item = JSON.stringify(message)
+    const item = JSON.stringify(projectGroupAssignments(message))
     remaining -= Buffer.byteLength(item) + Number(page.length > 0)
     if (remaining < 0) break
     page.push(item)

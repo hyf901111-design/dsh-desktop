@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { DEFAULT_ATHENA_PROFILE, type AthenaProfile } from '../../shared/athena-profile'
 import {
-  messagingConversationId, messagingDirectContacts, messagingRoomAssistantPeople, recalledMessagingMessage, isMessagingAssistant, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT,
+  messagingConversationId, messagingDirectContacts, messagingRoomAssistantPeople, recalledMessagingMessage, isMessagingAssistant, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT, MESSAGING_GROUP_MEMBER_LIMIT,
   type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft,
   MESSAGING_STICKER_COUNT, type MessagingMessage, type MessagingPerson, type MessagingRoom, type MessagingSticker,
   type MessagingStickerImage, type MessagingThread, type MessagingWireMessage
@@ -54,6 +54,8 @@ export class MessagingStore {
       CREATE INDEX IF NOT EXISTS message_thread ON messages(conversation, created_at DESC, id DESC);
       CREATE INDEX IF NOT EXISTS message_unread ON messages(conversation) WHERE unread=1;
       CREATE INDEX IF NOT EXISTS message_outbox ON messages(retry_at, created_at, id) WHERE status='queued';
+      CREATE INDEX IF NOT EXISTS group_assistant_reply ON messages(conversation, json_extract(payload, '$.replyTo'))
+        WHERE json_extract(payload, '$.senderId') GLOB 'assistant-*';
       CREATE TABLE IF NOT EXISTS group_assistant_requests(
         message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
         assistant_id TEXT NOT NULL, reply_id TEXT NOT NULL, PRIMARY KEY(message_id, assistant_id)
@@ -491,6 +493,20 @@ export class MessagingStore {
     const row = this.db.prepare(`SELECT job.assistant_id, job.reply_id, message.payload FROM group_assistant_requests job
       JOIN messages message ON message.id=job.message_id ORDER BY message.created_at, job.message_id, job.assistant_id LIMIT 1`).get()
     return row && { assistantId: String(row.assistant_id), replyId: String(row.reply_id), message: this.unpack<MessagingMessage>(row)! }
+  }
+
+  groupAssistantRoundReplies(conversationId: string, requestId: string) {
+    return this.db.prepare(`
+      WITH RECURSIVE replies(id, depth) AS (
+        SELECT ?1, 0
+        UNION ALL
+        SELECT message.id, parent.depth + 1 FROM replies parent JOIN messages message
+          ON message.conversation=?2 AND json_extract(message.payload, '$.replyTo')=parent.id
+        WHERE parent.depth<?3 AND json_extract(message.payload, '$.senderId') GLOB 'assistant-*'
+      )
+      SELECT message.payload FROM replies JOIN messages message ON message.id=replies.id
+      WHERE replies.depth>0 ORDER BY message.created_at, message.id
+    `).all(requestId, conversationId, MESSAGING_GROUP_MEMBER_LIMIT).map(row => this.unpack<MessagingMessage>(row)!)
   }
 
   finishGroupAssistantRequest(messageId: string, assistantId: string, reply?: MessagingMessage) {

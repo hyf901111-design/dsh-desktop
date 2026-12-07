@@ -349,16 +349,19 @@ describe('desktop messaging', () => {
     const child = await service.request({ action: 'create-assistant', accountId,
       profile: { name: 'Apollo', character: 'apollo', persona: '仅限私聊的提示词', knowledgeFolderId } }) as MessagingConversation
     const specialist = await service.request({ action: 'create-assistant', accountId,
-      profile: { name: 'Zeus', character: 'zeus', persona: '' } }) as MessagingConversation
+      profile: { name: 'Artemis', character: 'artemis', persona: '' } }) as MessagingConversation
+    const fourth = await service.request({ action: 'create-assistant', accountId,
+      profile: { name: 'Persephone', character: 'persephone', persona: '' } }) as MessagingConversation
     await service.request({ action: 'send', conversationId: child.id, text: '仅限私聊的记录' })
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1))
     await expect(service.request({ action: 'create-group', title: '错误验证', userIds: ['contact-b'],
       assistantIds: ['athena:11111111-1111-4111-8111-111111111111'] })).rejects.toThrow('只能添加自己账号中的智能体')
     const group = await service.request({ action: 'create-group', title: '本地验收群', userIds: ['contact-b'],
-      assistantIds: [child.id, MESSAGING_ATHENA, specialist.id] }) as MessagingConversation
+      assistantIds: [child.id, MESSAGING_ATHENA, specialist.id, fourth.id] }) as MessagingConversation
     const agent = room!.assistants!.find(item => item.profileId === child.id)!
     const peer = room!.assistants!.find(item => item.profileId === MESSAGING_ATHENA)!
     const third = room!.assistants!.find(item => item.profileId === specialist.id)!
+    const other = room!.assistants!.find(item => item.profileId === fourth.id)!
     const thread = async () => await service.request({ action: 'thread', conversationId: group.id }) as MessagingThread
     expect(agent).toMatchObject({ name: '群主的Apollo', profileId: child.id, character: 'apollo' })
     expect((await service.request({ action: 'thread', conversationId: group.id }) as MessagingThread).joinNotice)
@@ -407,8 +410,12 @@ describe('desktop messaging', () => {
     })
     expect(run).toHaveBeenCalledTimes(4)
     expect(run.mock.calls[3]![0].source).toContain('"quotedMessage":{"sender":"群主的Apollo","text":"收到群内提问"}')
-    run.mockResolvedValueOnce({ text: JSON.stringify({ status: 'handoff', reply: '第一项已完成。第二项还要核对。',
-      handoffs: [{ id: peer.id, task: '请检查第二项。' }, { id: agent.id, task: '重复检查第一项。' }] }), files: [] })
+    run.mockImplementationOnce(async turn => {
+      const roster = JSON.parse(turn.source!.split('\n')[1]!.split('：')[1]!) as Array<{ key: string; name: string }>
+      return { text: JSON.stringify({ status: 'handoff', reply: '第一项已完成。第二项还要核对。',
+        handoffs: [{ to: roster.find(seat => seat.name === peer.name)?.key, task: '请检查第二项。' },
+          { id: agent.id, task: '重复检查第一项。' }] }), files: [] }
+    })
     run.mockResolvedValueOnce({ text: JSON.stringify({ status: 'handoff', reply: '第二项还缺数据口径确认。',
       handoffs: [{ id: agent.id, task: '交回已答复的智能体' }, { id: third.id, task: '请确认数据口径。' }] }), files: [] })
     run.mockResolvedValueOnce({ text: JSON.stringify({ status: 'resolved', reply: '数据口径已经确认，可以使用这两项结论。', handoffs: [] }), files: [] })
@@ -425,7 +432,7 @@ describe('desktop messaging', () => {
       })
     })
     expect(run).toHaveBeenCalledTimes(7)
-    expect(run.mock.calls[5]![0].text).toContain(`@${peer.name} 请检查第二项。`)
+    expect(run.mock.calls[5]![0].text).toBe('请检查第二项。')
     expect(run.mock.calls[5]![0].source).toContain('请安排分工')
     expect(run.mock.calls[6]![0].source).toContain('请安排分工')
 
@@ -442,6 +449,48 @@ describe('desktop messaging', () => {
       })
     }
     expect(run).toHaveBeenCalledTimes(9)
+
+    run.mockResolvedValueOnce({ text: JSON.stringify({ status: 'needs_input', handoffs: [],
+      reply: '1. 附件：请 Artemis 和 Persephone 补附件清单，写出文件名和口径。\n2. Athena 负责汇总排版和一致性检查。\n\n还缺汇报的时间范围。' }), files: [] })
+    const roleResult = ({ profile }: Parameters<typeof athena.run>[0]) => Promise.resolve({ text: `已完成${profile!.name}的子任务。`, files: [] })
+    run.mockImplementationOnce(roleResult).mockImplementationOnce(roleResult).mockImplementationOnce(async () => ({
+      text: JSON.stringify({ status: 'resolved', reply: '汇总结论：附件和排版任务已完成，需用户补充时间范围。', handoffs: [] }), files: []
+    }))
+    const screenshotRequest = await service.request({ action: 'send', conversationId: group.id,
+      text: `@${agent.name} 你让大家分工讨论下`, mentions: [agent.id] }) as MessagingMessage
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      const assignment = sent.find(item => item.assistantId === agent.id && item.replyTo === screenshotRequest.id)
+      expect(new Set(assignment?.mentions as string[] | undefined)).toEqual(new Set([peer.id, third.id, other.id]))
+      expect(assignment?.text).toContain(`@${third.name} 补附件清单，写出文件名和口径`)
+      expect(assignment?.text).toContain(`@${other.name} 补附件清单，写出文件名和口径`)
+      expect(assignment?.text).toContain(`@${peer.name} 负责汇总排版和一致性检查`)
+      expect(assignment?.groupAssignments).toEqual(expect.arrayContaining([
+        { assistantId: third.id, task: '补附件清单，写出文件名和口径' },
+        { assistantId: other.id, task: '补附件清单，写出文件名和口径' },
+        { assistantId: peer.id, task: '负责汇总排版和一致性检查' }
+      ]))
+      expect(sent.filter(item => item.assistantId && item.replyTo === assignment?.id)).toHaveLength(3)
+      expect(sent.at(-1)?.text).toContain('汇总结论')
+    })
+    expect(run.mock.calls[9]![0]).toMatchObject({ collaborationRequested: true })
+    const delegated = run.mock.calls.slice(10).map(([turn]) => turn)
+    expect(delegated.map(turn => turn.text).sort()).toEqual(['补附件清单，写出文件名和口径', '补附件清单，写出文件名和口径', '负责汇总排版和一致性检查'].sort())
+    expect(delegated.every(turn => turn.source?.includes('你让大家分工讨论下'))).toBe(true)
+    expect(delegated.map(turn => turn.group && turn.roundPhase)).toEqual(['working', 'working', 'closing'])
+    expect(delegated.at(-1)?.source).toContain(`已完成${delegated[0]!.profile!.name}的子任务。`)
+    expect(delegated.at(-1)?.source).toContain(`已完成${delegated[1]!.profile!.name}的子任务。`)
+
+    run.mockResolvedValueOnce({ text: '收到指定的第二轮核对任务。', files: [] })
+    const secondRound = await service.request({ action: 'send', conversationId: group.id, text: '请 @Artemis 补查第二轮口径' }) as MessagingMessage
+    expect(secondRound).toMatchObject({ mentions: [third.id], text: `请 @${third.name} 补查第二轮口径` })
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sent.find(item => item.assistantId === third.id && item.replyTo === secondRound.id)?.text).toBe('收到指定的第二轮核对任务。')
+    })
+    const lastTurn = run.mock.calls.at(-1)![0]
+    expect(lastTurn.group && lastTurn.roundPhase).toBeUndefined()
+    expect(lastTurn.source).not.toContain('本轮协作结果')
   })
 
   it('reads group assistant typing for the visible room and clears it when the remote turn ends', async () => {

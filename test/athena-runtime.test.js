@@ -216,7 +216,7 @@ it.each([
       profile: { name: 'Achilles', persona: '先给结论，再列证据。每轮默认新建表格。' },
       isVisible: () => true, isCurrent: () => true, signal,
       ...(group && { group: true, text: '@验收群主的Achilles 群内提问', source: '仅当前群的历史记录', files: [],
-        knowledgeFolderId: 'room-library', knowledgeQuery: '航标编号' })
+        knowledgeFolderId: 'room-library', knowledgeQuery: '航标编号', roundPhase: 'closing' })
     }
     await expect(service.run({ ...turn, model: { provider: 'custom/provider', model: 'unavailable' } })).rejects.toBeInstanceOf(AthenaModelUnavailable)
     expect(agent).toBeUndefined()
@@ -230,6 +230,7 @@ it.each([
       expect(captured.messages[0].content.at(-1).text).toContain('航标编号为 G17')
       expect(captured.messages[0].content.at(-1).text).not.toContain('internal-id')
       expect(captured.system).toContain('用文件名注明依据')
+      expect(captured.system).toContain('本轮最后一位待答复的智能体')
       expect(searchKnowledgeFolder).toHaveBeenCalledWith('room-library', '航标编号', 0, 'test', expect.any(AbortSignal))
       expect(captured.system).not.toContain('私有系统上下文')
       expect(captured.system).not.toContain(turn.profile.persona)

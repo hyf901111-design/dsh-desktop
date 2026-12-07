@@ -40,7 +40,7 @@ type Turn = {
   isCurrent(): boolean
   isVisible(): boolean
   signal: AbortSignal
-} & ({ group: true; knowledgeQuery?: string } | {
+} & ({ group: true; knowledgeQuery?: string; collaborationRequested?: true; roundPhase?: 'working' | 'closing' } | {
   group?: undefined
   messages: MessagingStore['searchMessages']
   searchHistory: MessagingStore['athenaHistory']
@@ -194,6 +194,8 @@ export class AthenaService {
         headers: { authorization: 'Bearer ' + this.options.token, 'content-type': 'application/json' },
         body: JSON.stringify({ sessionId, cwd, transfer, id: turn.id, text: turn.text, profile: turn.profile, model: turn.model,
           group: turn.group, knowledgeScoped: !!turn.knowledgeFolderId || undefined, knowledge,
+          collaborationRequested: turn.group ? turn.collaborationRequested : undefined,
+          roundPhase: turn.group ? turn.roundPhase : undefined,
           source: turn.source, history: turn.history, input })
       })
       if (!response.ok) {

@@ -7,13 +7,14 @@ import {
   MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_STICKER_BYTES, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingForwardedChild,
   type MessagingForwardedEntry, type MessagingForwardedRecord, type MessagingGroupChange,
-  type MessagingMessage, type MessagingRequest, type MessagingRoom, type MessagingRoomAssistant,
+  type MessagingMessage, type MessagingRequest, type MessagingRoom,
   type MessagingSnapshot, type MessagingStickerImage, type MessagingWireMessage
 } from '../../shared/messaging'
 import { attachmentName, canPreview, canOpen, packageAttachment, readAttachment } from './attachments'
 import { AthenaModelUnavailable, AthenaSessionRenewal } from './athena'
 import { MessagingCloud, MessagingCloudError, validAvatarRevision, validIdentifier, validateMergedMessage } from './cloud'
 import { MessagingStore, type StoredAttachment } from './store'
+import { assignedGroupTask, groupAssistantReply, groupParticipants, normalizeGroupMentions, requestedGroupCollaboration } from './group-assistant-turn'
 import type { MessagingCapabilityScope } from './capabilities'
 
 type Session = {
@@ -145,47 +146,6 @@ function messageConversation(message: MessagingWireMessage, accountId: string) {
 function groupAssistantReplyId(assistantId: string, messageId: string) {
   const hex = createHash('sha256').update(`${assistantId}:${messageId}`).digest('hex')
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20, 32)].join('-')
-}
-
-function groupAssistantMentions(text: string, assistants: MessagingRoomAssistant[]) {
-  const seats = [...assistants].sort((left, right) => right.name.length - left.name.length)
-  const matched = new Set<string>()
-  for (const marker of text.matchAll(/[@＠]/gu)) {
-    const tail = text.slice(marker.index + 1)
-    const seat = seats.find(({ name }) => tail.startsWith(name) && !/^[\w-]/u.test(tail.slice(name.length)))
-    if (seat && !seats.some(other => other.id !== seat.id && other.name === seat.name)) matched.add(seat.id)
-  }
-  return [...matched]
-}
-
-function groupAssistantReply(output: string, candidates: MessagingRoomAssistant[]) {
-  const raw = output.trim()
-  const json = raw.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/iu)?.[1] ?? raw
-  if (!json.startsWith('{')) return {
-    text: raw.slice(0, MESSAGING_TEXT_LIMIT), mentions: groupAssistantMentions(raw.slice(0, MESSAGING_TEXT_LIMIT), candidates)
-  }
-  let decision: { status?: unknown; reply?: unknown; handoffs?: unknown }
-  try { decision = JSON.parse(json) }
-  catch { return { text: '这次没能整理出可靠结论，请稍后再试。', mentions: [] } }
-  const text = typeof decision.reply === 'string' ? decision.reply.trim() : ''
-  if (!text) return { text: '这次没能整理出可靠结论，请稍后再试。', mentions: [] }
-  if (decision.status !== 'handoff' || !Array.isArray(decision.handoffs))
-    return { text: text.slice(0, MESSAGING_TEXT_LIMIT), mentions: [] }
-
-  const lines = new Map<string, string>()
-  let length = 0
-  for (const handoff of decision.handoffs) {
-    const seat = candidates.find(item => item.id === handoff?.id)
-    const task = typeof handoff?.task === 'string' ? handoff.task.trim().slice(0, 600) : ''
-    if (!seat || !task || lines.has(seat.id)) continue
-    const line = `@${seat.name} ${task}`
-    if (length + line.length + 1 > MESSAGING_TEXT_LIMIT - 600) break
-    length += line.length + 1
-    lines.set(seat.id, line)
-  }
-  if (!lines.size) return { text: `${text.slice(0, MESSAGING_TEXT_LIMIT - 30)}\n\n本轮没有可接续处理的智能体。`, mentions: [] }
-  const requests = [...lines.values()].join('\n')
-  return { text: `${text.slice(0, MESSAGING_TEXT_LIMIT - requests.length - 2)}\n\n${requests}`, mentions: [...lines.keys()] }
 }
 
 export class MessagingService {
@@ -591,12 +551,15 @@ export class MessagingService {
       for (let job = store.nextGroupAssistantRequest(); job; job = store.nextGroupAssistantRequest()) {
         const { assistantId, message, replyId } = job
         const { id, conversationId, roomId } = message
-        const member = () => store.activeRoom(conversationId)?.assistants?.find(item => item.id === assistantId && item.ownerId === accountId)
+        const groupRoom = () => store.activeRoom(conversationId)
+        const member = () => groupRoom()?.assistants?.find(item => item.id === assistantId && item.ownerId === accountId)
         const assistant = member()
         const profile = assistant && store.athenaProfile(assistant.profileId)
         const quoted = message.replyTo ? store.message(message.replyTo) : undefined
         const quote = quoted?.conversationId === conversationId && !quoted.recalled ? quoted : undefined
-        const instruction = message.text.trim() || (quote && message.attachments.length
+        const task = assistant && isMessagingGroupAssistant(message.senderId) &&
+          (message.groupAssignments?.find(item => item.assistantId === assistantId)?.task ?? assignedGroupTask(message.text, assistant.name))
+        const instruction = task || message.text.trim() || (quote && message.attachments.length
           ? `用附件回复了这条消息：${message.attachments.map(file => file.name).join('、')}` : '')
         if (!assistant || !profile || !roomId || !instruction || message.recalled || store.message(replyId)) {
           store.finishGroupAssistantRequest(id, assistantId)
@@ -605,21 +568,49 @@ export class MessagingService {
         const recent = store.thread(conversationId).messages.filter(entry => entry.id !== id && entry.id !== quote?.id && entry.createdAt <= message.createdAt &&
           entry.status === 'sent' && !entry.recalled && entry.text.trim()).slice(-10)
         const excerpt = (entry: MessagingMessage, limit: number) => ({ sender: entry.senderName.slice(0, 120), text: entry.text.slice(0, limit) })
-        const alreadyAsked = new Set([assistantId])
         let root = message
         for (let hop = 0; hop < MESSAGING_GROUP_MEMBER_LIMIT; hop++) {
-          for (const mention of root.mentions) alreadyAsked.add(mention)
           if (!isMessagingGroupAssistant(root.senderId)) break
-          alreadyAsked.add(root.senderId)
           const parent = root.replyTo && store.message(root.replyTo)
           if (!parent || parent.recalled || parent.conversationId !== conversationId) break
           root = parent
         }
-        const peers = () => (store.activeRoom(conversationId)?.assistants ?? []).filter(item => !alreadyAsked.has(item.id))
-        const candidates = peers().map(({ id, name }) => ({ id, name }))
+        const roundReplies = store.groupAssistantRoundReplies(conversationId, root.id)
+        // Wait for the Worker to accept the previous replies and their actual @ targets.
+        if (roundReplies.some(entry => entry.status === 'queued')) return
+        const reports = roundReplies.filter(entry => entry.status === 'sent' && !entry.recalled)
+        const alreadyAsked = new Set([assistantId, ...root.mentions])
+        for (const report of reports) {
+          alreadyAsked.add(report.senderId)
+          for (const mention of report.mentions) alreadyAsked.add(mention)
+        }
+        alreadyAsked.add(message.senderId)
+        for (const mention of message.mentions) alreadyAsked.add(mention)
+        const canParticipate = (item: NonNullable<MessagingRoom['assistants']>[number]) =>
+          item.ownerId !== accountId || !!store.athenaProfile(item.profileId)
+        const room = groupRoom()!
+        const activeSeats = new Set(room.assistants?.filter(canParticipate).map(item => item.id))
+        const participants = groupParticipants(room, store.directory()).filter(participant => activeSeats.has(participant.id))
+        const lead = participants.find(item => item.id === assistantId)!
+        const primary = message.mentions.find(target => isMessagingGroupAssistant(target))
+        const requested = !isMessagingGroupAssistant(message.senderId) && primary === assistantId
+          ? requestedGroupCollaboration(message.text, lead, participants) : undefined
+        const eligibleIds = () => new Set((groupRoom()?.assistants ?? []).filter(item => canParticipate(item) && !alreadyAsked.has(item.id) &&
+          (!requested || requested === 'everyone' || requested.has(item.id))).map(item => item.id))
+        const eligible = eligibleIds()
+        const candidates = participants.filter(item => eligible.has(item.id)).map(({ key, name, alias }) => ({ key, name, alias }))
+        const activeMembers = participants.filter(item => alreadyAsked.has(item.id))
+        const responded = new Set(reports.map(report => report.senderId))
+        if (isMessagingGroupAssistant(root.senderId)) responded.add(root.senderId)
+        if (isMessagingGroupAssistant(message.senderId)) responded.add(message.senderId)
+        const awaiting = activeMembers.filter(item => item.id !== assistantId && !responded.has(item.id)).map(item => item.name)
+        const roundPhase = activeMembers.length > 1 ? awaiting.length ? 'working' : 'closing' : undefined
         const originalRequest = JSON.stringify(excerpt(root, 1200))
-        const history = JSON.stringify({ quotedMessage: quote && excerpt(quote, 1200), recent: recent.map(entry => excerpt(entry, 420)) })
-        const source = `原始请求：${originalRequest}\n本轮可继续交办的智能体：${JSON.stringify(candidates)}\n${history}`.slice(0, MESSAGING_TEXT_LIMIT)
+        const progress = roundPhase && JSON.stringify({ awaiting, reports: reports.map(report => excerpt(report, 380)) })
+        const history = JSON.stringify({ handoffMessage: task ? excerpt(message, 1600) : undefined,
+          quotedMessage: quote && excerpt(quote, 1200), recent: recent.map(entry => excerpt(entry, 420)) })
+        const source = [`原始请求：${originalRequest}`, `本轮可继续交办的智能体：${JSON.stringify(candidates)}`,
+          progress && `本轮协作结果：${progress}`, history].filter(Boolean).join('\n').slice(0, MESSAGING_TEXT_LIMIT)
         const active = AbortSignal.any([signal, AbortSignal.timeout(5 * 60_000)])
         const scopeCurrent = () => {
           const latest = store.athenaProfile(assistant.profileId)
@@ -627,13 +618,16 @@ export class MessagingService {
         }
         const request = (sessionId: string) => athena.run({
           group: true, sessionId, id: replyId, owner: accountId, text: instruction, source, files: [],
+          collaborationRequested: !!requested && eligible.size > 0 || undefined,
+          roundPhase,
           profile: { name: profile.name, persona: '' }, model: profile.model, signal: active, isVisible: () => false,
           knowledgeFolderId: profile.knowledgeFolderId, knowledgeQuery: instruction.replaceAll(`@${assistant.name}`, '').trim(),
           isCurrent: () => !signal.aborted && !!member() && scopeCurrent()
         })
         const stopTyping = this.beginGroupTyping(session, roomId, conversationId, assistantId, id)
+        let reply: MessagingMessage | undefined
         try {
-          let response: { text: string; mentions: string[] }
+          let response: Pick<MessagingMessage, 'text' | 'mentions' | 'groupAssignments'>
           try {
             let result: Awaited<ReturnType<typeof request>>
             try { result = await request(store.athenaSessionId(undefined, assistantId)) }
@@ -641,22 +635,30 @@ export class MessagingService {
               if (!(error instanceof AthenaSessionRenewal) || active.aborted) throw error
               result = await request(store.athenaSessionId('fresh', assistantId))
             }
-            response = groupAssistantReply(result.text, peers())
+            response = groupAssistantReply(result.text, participants, eligibleIds(), requested)
           } catch {
-            response = { text: '暂时无法回复，请稍后再试。', mentions: [] }
+            response = groupAssistantReply('暂时无法回复，请稍后再试。', participants, eligibleIds(), requested)
           }
           this.current(session)
           const available = member()
           const original = store.message(id)
-          const reply: MessagingMessage | undefined = response.text && available && original && !original.recalled && scopeCurrent() ? {
+          reply = response.text && available && original && !original.recalled && scopeCurrent() ? {
             id: replyId, senderId: assistantId, senderName: available.name, roomId, conversationId, replyTo: id,
             ...response, attachments: [], createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'queued',
             ...(profile.knowledgeFolderId && { groupKnowledgeScope: profile.knowledgeFolderId })
           } : undefined
           store.finishGroupAssistantRequest(id, assistantId, reply)
-          if (reply) void this.synchronize(session)
         } finally {
           stopTyping()
+        }
+        if (reply) {
+          await this.synchronize(session)
+          this.current(session)
+          if (session.status === 'online' && store.message(reply.id)?.status === 'queued') {
+            await this.synchronize(session)
+            this.current(session)
+          }
+          if (store.message(reply.id)?.status === 'queued') return
         }
       }
     }
@@ -817,9 +819,15 @@ export class MessagingService {
     const source = replyTo ? session.store.message(replyTo) : undefined
     if (replyTo && (source?.conversationId !== conversationId || source.recalled))
       throw Error('只能回复当前会话中的消息。')
-    const roomAssistants = conversation.kind === 'group' ? session.store.activeRoom(conversationId)?.assistants ?? [] : []
+    const room = conversation.kind === 'group' ? session.store.activeRoom(conversationId) : undefined
+    const roomAssistants = room?.assistants ?? []
     if (mentions.some(id => !conversation.memberIds.includes(id) && !roomAssistants.some(assistant => assistant.id === id)))
       throw Error('只能提及当前会话中的成员。')
+    if (roomAssistants.length && /[@＠]/u.test(text)) {
+      const normalized = normalizeGroupMentions(text, groupParticipants(room, directory))
+      text = normalized.text
+      mentions = [...new Set([...mentions, ...normalized.mentions])]
+    }
     const quotedAssistant = source && source.status !== 'failed' && roomAssistants.find(assistant => assistant.id === source.senderId)
     if (quotedAssistant && !mentions.includes(quotedAssistant.id)) mentions = [...mentions, quotedAssistant.id]
     if (!text.trim() && !attachments.length) throw Error('请输入消息或添加附件。')
