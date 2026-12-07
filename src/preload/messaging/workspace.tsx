@@ -48,14 +48,17 @@ type QuickSessions = {
   setRowSlots(slots: SwitcherRowSlot[]): void
 }
 
-function SessionRowContent({ conversation, namesById }: {
+function SessionRowContent({ conversation, namesById, selfAvatar }: {
   conversation: MessagingConversation
   namesById: ReadonlyMap<string, string>
+  selfAvatar: { conversationId: string | null; image?: string }
 }) {
   const { title, kind, lastMessage, unread, updatedAt } = conversation
+  const self = conversation.id === selfAvatar.conversationId
   return <span className="im-session-content">
     <span className="im-session-avatar" aria-hidden="true">
-      <Avatar name={title} group={kind === 'group'} athena={conversation.id === MESSAGING_ATHENA} />
+      <Avatar name={title} group={kind === 'group'} athena={conversation.id === MESSAGING_ATHENA}
+        self={self} image={self ? selfAvatar.image : undefined} />
       {unread > 0 && <span className="im-session-unread">{unread > 99 ? '99+' : unread}</span>}
     </span>
     <span className="im-session-text">
@@ -751,6 +754,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const matchesSearch = (person: { name: string }) => person.name.toLowerCase().includes(searchTerm)
   const accountId = snapshot.accountId
   const selfId = accountId ? messagingConversationId('direct', accountId) : null
+  const selfAvatar = { conversationId: selfId, image: accountProfile?.id === accountId ? accountProfile.image : undefined }
   const self = snapshot.accountId ? { id: snapshot.accountId, name: directory?.self.name ||
     (accountProfile?.id === snapshot.accountId ? accountProfile.displayName : '') || '我' } : undefined
   const showSelfContact = self && (matchesSearch(self) || '自己'.includes(searchTerm))
@@ -881,7 +885,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   return <>
     {quickRows.map(({ host, key }) => {
       const item = quickConversations?.get(key)
-      return item && createPortal(<SessionRowContent conversation={item} namesById={namesById} />, host, key)
+      return item && createPortal(<SessionRowContent conversation={item} namesById={namesById} selfAvatar={selfAvatar} />, host, key)
     })}
     {createPortal(active && <div className="im-sidebar" aria-label="易沟通会话和联系人">
       <div className="im-sidebar-heading">
@@ -916,7 +920,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
             event.preventDefault()
             showConversationMenu(item, event.currentTarget)
           }}>
-          <SessionRowContent conversation={item} namesById={namesById} />
+          <SessionRowContent conversation={item} namesById={namesById} selfAvatar={selfAvatar} />
         </button>)}
         {!recent.length && <p className="im-sidebar-empty">{snapshot.status === 'connecting' ? '正在加载…' : '暂无会话'}</p>}
       </div> : <>
@@ -941,7 +945,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           </button>}
           {showSelfContact && <button type="button" className="im-person-row"
             aria-current={selection === selfId ? 'true' : undefined} onClick={() => void createDirect(self.id)}>
-            <Avatar name={self.name} self image={accountProfile?.id === self.id ? accountProfile.image : undefined} />
+            <Avatar name={self.name} self image={selfAvatar.image} />
             <span>{self.name}</span><small className="im-person-detail">自己</small>
           </button>}
           {addedContacts.length > 0 && <section className="im-added-contacts" aria-label="已添加联系人">

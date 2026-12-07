@@ -25,6 +25,10 @@ it('groups names by initial, independently collapses organizations and finds con
     const snapshot = {status:'online', accountId:'tester', addedContactIds:[], conversations:[athena], refreshedAt:now, unread:0,
       directory:{self:{id:'tester', name:'本地测试账号'}, organization:primary, organizations:[primary, secondary],
         contacts:people, externalContacts:[], rooms:[]}}
+    window.addEventListener('sherlock:account-state-request', () => {
+      window.dispatchEvent(new CustomEvent('sherlock:account-state', { detail: { accountId: 'tester' } }))
+      window.accountListening = true
+    })
     const app = mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
       filePath:()=>'', copyText:async()=>{}, request:async request => {
         switch (request.action) {
@@ -91,6 +95,23 @@ it('groups names by initial, independently collapses organizations and finds con
       </style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div data-srb-navigation-scroll></div></aside>
       <main class="pI_x6G_centerCol" data-pane="conversation"></main>`)
     await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
+    const publishAvatar = (color: string | null) => page.evaluate((fill: string | null) => {
+      const avatar = document.createElement('span')
+      const image = document.createElement('img')
+      if (fill) {
+        const canvas = document.createElement('canvas')
+        canvas.width = canvas.height = 16
+        const ctx = canvas.getContext('2d')!
+        ctx.fillStyle = fill
+        ctx.fillRect(0, 0, 16, 16)
+        image.src = canvas.toDataURL('image/png')
+        avatar.append(image)
+      }
+      window.dispatchEvent(new CustomEvent('sherlock:account-state', { detail: { accountId: 'tester', avatar } }))
+      return image.getAttribute('src')
+    }, color)
+    await page.waitForFunction(() => Reflect.get(window, 'accountListening') === true)
+    const firstAvatar = await publishAvatar('#675c91')
     await page.getByRole('tab', { name: '联系人', exact: true }).click()
     await expect.poll(() => page.locator('.im-contacts .im-org-label').allTextContents()).toEqual([
       '易方达基金管理有限公司', '炸鸡汉堡研究所'
@@ -98,10 +119,19 @@ it('groups names by initial, independently collapses organizations and finds con
     const athena = page.locator('.im-contacts > button').first()
     await expect.poll(() => athena.innerText()).toContain('Athena')
     const selfChat = page.locator('.im-contacts').getByRole('button', { name: '本地测试账号 自己' })
+    expect(await selfChat.locator('img').getAttribute('src')).toBe(firstAvatar)
     await selfChat.click()
     await page.locator('.im-composer textarea').fill('给自己的消息')
     await page.locator('.im-composer textarea').press('Enter')
     await page.getByRole('region', { name: '消息记录' }).getByText('给自己的消息', { exact: true }).waitFor()
+    const recentAvatar = page.locator('.im-recent').getByRole('button', { name: '本地测试账号', exact: true }).locator('.im-avatar img')
+    await expect.poll(() => recentAvatar.count()).toBe(1)
+    expect(await recentAvatar.getAttribute('src')).toBe(firstAvatar)
+    const changedAvatar = await publishAvatar('#418284')
+    await expect.poll(() => recentAvatar.getAttribute('src')).toBe(changedAvatar)
+    expect(await page.getByRole('button', { name: '查看我的资料', exact: true }).locator('img').getAttribute('src')).toBe(changedAvatar)
+    await publishAvatar(null)
+    await expect.poll(() => recentAvatar.count()).toBe(0)
     await page.getByRole('tab', { name: '联系人', exact: true }).click()
     expect(await selfChat.getAttribute('aria-current')).toBe('true')
     await athena.click()
