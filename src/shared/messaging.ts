@@ -3,6 +3,9 @@ import type { ModelProviderGroup } from '@deepseek-ai/dsh-host-apiproxy/api'
 
 export const MESSAGING_ATHENA = 'athena:personal'
 export const ATHENA_PERSON = { id: MESSAGING_ATHENA, name: 'Athena' } as const
+export function isMessagingAssistant(id: unknown): id is `athena:${string}` {
+  return typeof id === 'string' && (id === MESSAGING_ATHENA || /^athena:[a-f0-9-]{36}$/u.test(id))
+}
 export const ATHENA_APPS = ['browser', 'knowledge', 'image-factory', 'research', 'note', 'spreadsheet', 'presentation', 'scheduled', 'app-factory', 'plugin'] as const
 export type AthenaApp = typeof ATHENA_APPS[number]
 export const MESSAGING_REQUEST = 'messaging:request'
@@ -99,6 +102,7 @@ export type MessagingSnapshot = {
   unread: number
   refreshedAt: number | null
   assistant?: AthenaIdentity
+  subAssistants?: Array<AthenaIdentity & { id: string }>
   recording?: true
   recordingPreview?: true
   error?: string
@@ -124,9 +128,11 @@ export type MessagingSticker = MessagingStickerImage & { id: string }
 export type MessagingRequests = {
   snapshot: [{}, MessagingSnapshot]
   refresh: [{}, MessagingSnapshot]
-  'athena-profile': [{ accountId: string }, AthenaProfile]
+  'athena-profile': [{ accountId: string; assistantId?: string }, AthenaProfile]
   'athena-models': [{ accountId: string }, ModelProviderGroup[]]
-  'save-athena-profile': [{ accountId: string; profile: AthenaProfile }, AthenaProfile]
+  'save-athena-profile': [{ accountId: string; assistantId?: string; profile: AthenaProfile }, AthenaProfile]
+  'create-assistant': [{ accountId: string; profile: AthenaProfile }, MessagingConversation]
+  'remove-assistant': [{ accountId: string; assistantId: string }, MessagingSnapshot]
   directory: [{ query?: string }, MessagingDirectory | null]
   'contact-avatar': [{ accountId: string; personId: string; revision: string }, { image?: string }]
   'lookup-contact': [{ publicId: string }, MessagingContactMatch]

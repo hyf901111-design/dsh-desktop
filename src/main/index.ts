@@ -89,7 +89,7 @@ import { registerMessaging } from './messaging/ipc'
 import { packageAttachment, readAttachment } from './messaging/attachments'
 import { MessagingCloud } from './messaging/cloud'
 import { DesktopNotifications } from './desktop-notifications'
-import { MESSAGING_ATHENA, MESSAGING_OPEN_CONVERSATION, type MessagingNotificationTarget } from '../shared/messaging'
+import { isMessagingAssistant, MESSAGING_OPEN_CONVERSATION, type MessagingNotificationTarget } from '../shared/messaging'
 import { MENU_BAR_OPEN, MENU_BAR_RECENCY, type MenuBarTarget } from '../shared/menu-bar-tasks'
 import { MenuBarStatus, menuBarTasks } from './menu-bar-status'
 import { CollaborationClient } from './collaboration-client'
@@ -2554,8 +2554,8 @@ async function bootstrap(): Promise<void> {
       const window = await revealNotificationWindow()
       if (!window || window.isDestroyed() || window.webContents.isDestroyed() || generation !== accountService?.generation) return
       const accountId = accountService?.accountId
-      if (target.kind === 'messaging' && target.id === MESSAGING_ATHENA && accountId) {
-        window.webContents.send(MESSAGING_OPEN_CONVERSATION, { accountId, conversationId: MESSAGING_ATHENA })
+      if (target.kind === 'messaging' && isMessagingAssistant(target.id) && accountId) {
+        window.webContents.send(MESSAGING_OPEN_CONVERSATION, { accountId, conversationId: target.id })
       } else window.webContents.send(MENU_BAR_OPEN, target)
     }
     try {
@@ -2571,18 +2571,15 @@ async function bootstrap(): Promise<void> {
           const generation = accountService?.generation
           const scheduled = scheduledStore.list().filter(task => !task.watch || task.watch.ownerAccountId === owner)
           const signal = AbortSignal.timeout(4500)
-          const [catalog, workspaces, athenaThread, messagingSnapshot] = await Promise.all([
+          const [catalog, workspaces] = await Promise.all([
             taskRpc<{ items: SessionSummary[] }>('session.list', {}, undefined, signal),
-            taskRpc<{ archivedSessionIds: string[] }>('workspace.list', {}, undefined, signal),
-            disposeMessaging.service.request({ action: 'thread', conversationId: MESSAGING_ATHENA }).catch(() => undefined),
-            disposeMessaging.service.request({ action: 'snapshot' }).catch(() => undefined)
+            taskRpc<{ archivedSessionIds: string[] }>('workspace.list', {}, undefined, signal)
           ])
           if (generation !== accountService?.generation) return []
           const tasks = menuBarTasks(catalog.items, new Set(workspaces.archivedSessionIds), recency, scheduled, harnessLocale() === 'en')
-          if (athenaThread && typeof athenaThread === 'object' && 'athenaPending' in athenaThread && athenaThread.athenaPending) {
-            const name = messagingSnapshot && 'assistant' in messagingSnapshot ? messagingSnapshot.assistant?.name : undefined
-            tasks.unshift({ target: { kind: 'messaging', id: MESSAGING_ATHENA }, title: name ?? 'Athena', time: Date.now(), running: true })
-          }
+          tasks.unshift(...disposeMessaging.service.pendingAssistants().map(({ id, title }) => ({
+            target: { kind: 'messaging' as const, id }, title, time: Date.now(), running: true
+          })))
           return tasks
         }
       })

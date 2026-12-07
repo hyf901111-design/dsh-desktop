@@ -1,4 +1,4 @@
-import { MESSAGING_ATHENA } from '../../shared/messaging'
+import { isMessagingAssistant } from '../../shared/messaging'
 import { DEFAULT_ATHENA_PROFILE, type AthenaIdentity } from '../../shared/athena-profile'
 import React, { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type UIEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -451,7 +451,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
               aria-expanded={profileMessage?.id === message.id}
               aria-label={mine ? '查看我的资料' : `查看${message.senderName}的资料`}
               onClick={event => setProfile(profileMessage?.id === message.id ? undefined : { messageId: message.id, anchor: event.currentTarget })}>
-              <Avatar name={message.senderName} athena={message.senderId === MESSAGING_ATHENA} character={assistant.character} personId={message.senderId}
+              <Avatar name={message.senderName} athena={isMessagingAssistant(message.senderId)} character={assistant.character} personId={message.senderId}
                 self={mine} image={mine ? ownProfile?.image : undefined} />
             </button>}
             <div className="im-message-body">
@@ -519,7 +519,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
           : { image: '图片', loading: '正在载入…', loadFailed: '重新载入图片' }} runtime={imagePreviewRuntime} />
     </EworkImageLightbox>}
     {!selecting && activeProfile && profilePersonId && <MessageProfile key={profileMessage?.id ?? profilePersonId} anchor={activeProfile.anchor} dismiss={dismissProfile}
-      self={profileIsMine} athena={profilePersonId === MESSAGING_ATHENA} name={profileName} image={profileIsMine ? ownProfile?.image : undefined}
+      self={profileIsMine} athena={isMessagingAssistant(profilePersonId)} name={profileName} image={profileIsMine ? ownProfile?.image : undefined}
       character={assistant.character} personId={profilePersonId}
       organization={profileOrganization} username={username} />}
   </div>

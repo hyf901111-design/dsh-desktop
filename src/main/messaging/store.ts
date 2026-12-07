@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { DEFAULT_ATHENA_PROFILE, type AthenaProfile } from '../../shared/athena-profile'
 import {
-  messagingConversationId, messagingDirectContacts, recalledMessagingMessage, ATHENA_PERSON, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT,
+  messagingConversationId, messagingDirectContacts, recalledMessagingMessage, isMessagingAssistant, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT,
   type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft,
   MESSAGING_STICKER_COUNT, type MessagingMessage, type MessagingPerson, type MessagingRoom, type MessagingSticker,
   type MessagingStickerImage, type MessagingThread, type MessagingWireMessage
@@ -16,7 +16,8 @@ type Cursor = { createdAt: number; id: string }
 const threadPage = 100
 const athenaIndexSource = `coalesce(json_extract(payload, '$.text'), '') || ' ' || coalesce(
   (SELECT group_concat(json_extract(value, '$.name'), ' ') FROM json_each(json_extract(payload, '$.attachments'))), '')`
-const athenaIndexCondition = `conversation = '${MESSAGING_ATHENA}' AND status = 'sent' AND coalesce(json_extract(payload, '$.recalled'), 0) = 0`
+const athenaIndexCondition = `status = 'sent' AND coalesce(json_extract(payload, '$.recalled'), 0) = 0`
+const athenaKey = (key: string, id: string) => id === MESSAGING_ATHENA ? key : `${key}:${id}`
 
 export class MessagingStore {
   private readonly db: DatabaseSync
@@ -56,28 +57,33 @@ export class MessagingStore {
       CREATE TABLE IF NOT EXISTS removed_messages(id TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS removed_conversations(id TEXT PRIMARY KEY);
     `)
-    this.installAthenaSearch()
+    this.installAthenaSearch(true)
+    this.installAthenaSearch(false)
   }
 
-  private installAthenaSearch() {
+  private installAthenaSearch(primary: boolean) {
+    const index = primary ? 'athena_search' : 'athena_child_search'
+    const key = primary ? 'athena-search-v1' : 'athena-child-search-v1'
+    const matches = (column: string) => primary ? `${column} = '${MESSAGING_ATHENA}'`
+      : `${column} GLOB 'athena:*' AND ${column} <> '${MESSAGING_ATHENA}'`
     this.transaction(() => {
-      const installed = this.db.prepare("SELECT 1 FROM settings WHERE key='athena-search-v1'").get()
+      const installed = this.db.prepare('SELECT 1 FROM settings WHERE key=?').get(key)
       if (installed) return
       this.db.exec(`
-        CREATE VIRTUAL TABLE athena_search USING fts5(body, tokenize='trigram');
-        INSERT INTO athena_search(rowid, body) SELECT rowid, ${athenaIndexSource} FROM messages WHERE ${athenaIndexCondition};
-        CREATE TRIGGER athena_search_insert AFTER INSERT ON messages WHEN new.conversation = '${MESSAGING_ATHENA}' BEGIN
-          INSERT INTO athena_search(rowid, body) SELECT rowid, ${athenaIndexSource} FROM messages WHERE rowid=new.rowid AND ${athenaIndexCondition};
+        CREATE VIRTUAL TABLE ${index} USING fts5(body, tokenize='trigram');
+        INSERT INTO ${index}(rowid, body) SELECT rowid, ${athenaIndexSource} FROM messages WHERE ${matches('conversation')} AND ${athenaIndexCondition};
+        CREATE TRIGGER ${index}_insert AFTER INSERT ON messages WHEN ${matches('new.conversation')} BEGIN
+          INSERT INTO ${index}(rowid, body) SELECT rowid, ${athenaIndexSource} FROM messages WHERE rowid=new.rowid AND ${athenaIndexCondition};
         END;
-        CREATE TRIGGER athena_search_update AFTER UPDATE OF payload, status ON messages WHEN new.conversation = '${MESSAGING_ATHENA}' BEGIN
-          DELETE FROM athena_search WHERE rowid=old.rowid;
-          INSERT INTO athena_search(rowid, body) SELECT rowid, ${athenaIndexSource} FROM messages WHERE rowid=new.rowid AND ${athenaIndexCondition};
+        CREATE TRIGGER ${index}_update AFTER UPDATE OF payload, status ON messages WHEN ${matches('new.conversation')} BEGIN
+          DELETE FROM ${index} WHERE rowid=old.rowid;
+          INSERT INTO ${index}(rowid, body) SELECT rowid, ${athenaIndexSource} FROM messages WHERE rowid=new.rowid AND ${athenaIndexCondition};
         END;
-        CREATE TRIGGER athena_search_delete AFTER DELETE ON messages WHEN old.conversation = '${MESSAGING_ATHENA}' BEGIN
-          DELETE FROM athena_search WHERE rowid=old.rowid;
+        CREATE TRIGGER ${index}_delete AFTER DELETE ON messages WHEN ${matches('old.conversation')} BEGIN
+          DELETE FROM ${index} WHERE rowid=old.rowid;
         END;
-        INSERT INTO settings VALUES('athena-search-v1', 'ready');
       `)
+      this.db.prepare("INSERT INTO settings VALUES(?, 'ready')").run(key)
     })
   }
 
@@ -309,65 +315,88 @@ export class MessagingStore {
     }
   }
 
-  athenaSessionId(rotate?: 'fresh' | 'resume') {
-    const key = 'athena-session'
+  athenaSessionId(rotate?: 'fresh' | 'resume', assistantId = MESSAGING_ATHENA) {
+    const key = athenaKey('athena-session', assistantId)
     const existing = this.db.prepare('SELECT payload FROM settings WHERE key=?').get(key)?.payload
     if (!rotate && typeof existing === 'string') return existing
     const id = 'athena-' + randomBytes(32).toString('hex')
     this.transaction(() => {
       this.db.prepare('INSERT OR REPLACE INTO settings VALUES(?, ?)').run(key, id)
-      this.db.prepare("INSERT OR REPLACE INTO settings VALUES('athena-resume', ?)").run(rotate === 'resume' ? 'yes' : 'no')
+      this.db.prepare('INSERT OR REPLACE INTO settings VALUES(?, ?)').run(athenaKey('athena-resume', assistantId), rotate === 'resume' ? 'yes' : 'no')
     })
     return id
   }
 
-  athenaResume() {
-    return this.db.prepare("SELECT payload FROM settings WHERE key='athena-resume'").get()?.payload === 'yes'
+  athenaResume(assistantId = MESSAGING_ATHENA) {
+    return this.db.prepare('SELECT payload FROM settings WHERE key=?').get(athenaKey('athena-resume', assistantId))?.payload === 'yes'
   }
 
-  athenaProfile(): AthenaProfile {
-    return this.unpack<AthenaProfile>(this.db.prepare("SELECT payload FROM settings WHERE key='athena-profile'").get()) ?? DEFAULT_ATHENA_PROFILE
+  athenaProfile(): AthenaProfile
+  athenaProfile(assistantId: string): AthenaProfile | undefined
+  athenaProfile(assistantId = MESSAGING_ATHENA) {
+    return this.unpack<AthenaProfile>(this.db.prepare('SELECT payload FROM settings WHERE key=?').get(athenaKey('athena-profile', assistantId))) ??
+      (assistantId === MESSAGING_ATHENA ? DEFAULT_ATHENA_PROFILE : undefined)
   }
 
-  saveAthenaProfile(profile: AthenaProfile) {
-    this.transaction(() => {
-      this.db.prepare("INSERT OR REPLACE INTO settings VALUES('athena-profile', ?)").run(JSON.stringify(profile))
-      this.db.prepare("UPDATE conversations SET payload=json_set(payload, '$.title', ?) WHERE id=?").run(profile.name, MESSAGING_ATHENA)
+  subAssistants() {
+    const prefix = 'athena-profile:'
+    return this.db.prepare("SELECT key, payload FROM settings WHERE key GLOB 'athena-profile:*' ORDER BY rowid").all().flatMap(row => {
+      const id = String(row.key).slice(prefix.length)
+      const profile = this.unpack<AthenaProfile>(row)
+      return profile && isMessagingAssistant(id) && id !== MESSAGING_ATHENA ? [{ id, character: profile.character, name: profile.name }] : []
     })
   }
 
-  athenaHistory(query: string, offset = 0) {
+  createAssistant(profile: AthenaProfile, owner: string) {
+    const id = `athena:${randomUUID()}`
+    return this.transaction(() => {
+      this.db.prepare('INSERT INTO settings VALUES(?, ?)').run(athenaKey('athena-profile', id), JSON.stringify(profile))
+      return this.upsertConversation({ id, kind: 'direct', title: profile.name, memberIds: [owner, id] }, 0)
+    })
+  }
+
+  saveAthenaProfile(profile: AthenaProfile, assistantId = MESSAGING_ATHENA) {
+    this.transaction(() => {
+      this.db.prepare('INSERT INTO settings VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload')
+        .run(athenaKey('athena-profile', assistantId), JSON.stringify(profile))
+      this.db.prepare("UPDATE conversations SET payload=json_set(payload, '$.title', ?) WHERE id=?").run(profile.name, assistantId)
+    })
+  }
+
+  athenaHistory(query: string, offset = 0, assistantId = MESSAGING_ATHENA) {
     const terms = query.trim().toLowerCase().split(/\s+/u).filter(Boolean).slice(0, 6)
     const indexed = terms.filter(term => [...term].length >= 3)
     const short = terms.filter(term => !indexed.includes(term))
     const shortChecks = short.map(() => `AND instr(lower(${athenaIndexSource}), ?) > 0`).join(' ')
+    const index = assistantId === MESSAGING_ATHENA ? 'athena_search' : 'athena_child_search'
     const rows = indexed.length
-      ? this.db.prepare(`SELECT m.payload FROM athena_search JOIN messages m ON m.rowid=athena_search.rowid
-        WHERE athena_search MATCH ? ${shortChecks} ORDER BY m.created_at DESC, m.id DESC LIMIT 15 OFFSET ?`)
-        .all(indexed.map(term => '"' + term.replaceAll('"', '""') + '"').join(' AND '), ...short, offset)
-      : this.db.prepare(`SELECT payload FROM messages WHERE ${athenaIndexCondition} ${shortChecks}
-        ORDER BY created_at DESC, id DESC LIMIT 15 OFFSET ?`).all(...short, offset)
-    const { name } = this.athenaProfile()
+      ? this.db.prepare(`SELECT m.payload FROM ${index} JOIN messages m ON m.rowid=${index}.rowid
+        WHERE m.conversation=? AND ${index} MATCH ? ${shortChecks} ORDER BY m.created_at DESC, m.id DESC LIMIT 15 OFFSET ?`)
+        .all(assistantId, indexed.map(term => '"' + term.replaceAll('"', '""') + '"').join(' AND '), ...short, offset)
+      : this.db.prepare(`SELECT payload FROM messages WHERE conversation=? AND ${athenaIndexCondition} ${shortChecks}
+        ORDER BY created_at DESC, id DESC LIMIT 15 OFFSET ?`).all(assistantId, ...short, offset)
+    const name = this.athenaProfile(assistantId)?.name
     return rows.map(row => {
       const message = this.unpack<MessagingMessage>(row)!
-      return { id: message.id, sender: message.senderId === ATHENA_PERSON.id ? name : '我', createdAt: message.createdAt,
+      return { id: message.id, sender: message.senderId === assistantId ? name ?? message.senderName : '我', createdAt: message.createdAt,
         text: message.text.slice(0, 1200), attachments: message.attachments.map(file => file.name) }
     })
   }
 
-  searchMessages(query: string, title?: string, offset = 0) {
+  searchMessages(query: string, title?: string, offset = 0, assistantId = MESSAGING_ATHENA) {
     const term = query.toLowerCase()
     const group = title?.toLowerCase() ?? null
     return this.db.prepare(`
       SELECT m.payload, json_extract(c.payload, '$.title') AS title
       FROM messages m JOIN conversations c ON c.id = m.conversation
       WHERE m.status = 'sent' AND coalesce(json_extract(m.payload, '$.recalled'), 0) = 0
+        AND (m.conversation NOT GLOB 'athena:*' OR m.conversation = ?)
         AND (instr(lower(json_extract(m.payload, '$.text')), ?) > 0
           OR instr(lower(json_extract(m.payload, '$.senderName')), ?) > 0
           OR instr(lower(coalesce(json_extract(m.payload, '$.forwarded'), '')), ?) > 0)
         AND (? IS NULL OR instr(lower(json_extract(c.payload, '$.title')), ?) > 0)
       ORDER BY m.created_at DESC, m.id DESC LIMIT 15 OFFSET ?
-    `).all(term, term, term, group, group, offset).map(row => {
+    `).all(assistantId, term, term, term, group, group, offset).map(row => {
       const message = this.unpack<MessagingMessage>(row)!
       return {
         id: message.id, conversation: String(row.title), sender: message.senderName, createdAt: message.createdAt,
@@ -538,6 +567,8 @@ export class MessagingStore {
       const deleted = this.deleteHistory(conversationId)
       const draft = this.draft(conversationId)
       this.db.prepare('DELETE FROM drafts WHERE conversation=?').run(conversationId)
+      if (isMessagingAssistant(conversationId)) this.db.prepare('DELETE FROM settings WHERE key IN (?, ?, ?)').run(
+        athenaKey('athena-profile', conversationId), athenaKey('athena-session', conversationId), athenaKey('athena-resume', conversationId))
       this.removeUnreferencedAttachments([...draft.attachments.map(attachment => attachment.id), ...deleted.attachmentIds])
       return true
     })

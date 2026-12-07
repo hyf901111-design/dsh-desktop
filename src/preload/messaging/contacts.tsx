@@ -42,8 +42,8 @@ export function OrganizationContacts({ name, people, expanded = true, toggle, op
   </section>
 }
 
-export function SidebarAddMenu({ disabled, canCreate, create, add }: {
-  disabled: boolean; canCreate: boolean; create: () => void; add: () => void
+export function SidebarAddMenu({ disabled, canCreate, create, add, createAssistant }: {
+  disabled: boolean; canCreate: boolean; create: () => void; add: () => void; createAssistant?: () => void
 }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -111,6 +111,7 @@ export function SidebarAddMenu({ disabled, canCreate, create, add }: {
     {open && <div className="im-context im-add-menu" ref={menu} id={id} role="menu" aria-label="会话操作">
       <button type="button" role="menuitem" disabled={!canCreate} onClick={() => choose(create)}><MessagingIcon name="people" />创建群组</button>
       <button type="button" role="menuitem" onClick={() => choose(add)}><MessagingIcon name="personAdd" />添加联系人</button>
+      {createAssistant && <button type="button" role="menuitem" onClick={() => choose(createAssistant)}><MessagingIcon name="chat" />创建智能体</button>}
     </div>}
   </div>
 }

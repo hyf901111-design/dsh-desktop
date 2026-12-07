@@ -17,6 +17,8 @@ it('groups names by initial, independently collapses organizations and finds con
     const now = Date.now()
     const athena = {id:'athena:personal', title:'Athena', kind:'direct', memberIds:['tester','athena:personal'], updatedAt:0, unread:0}
     let assistantProfile = { character:'athena', name:'Athena', persona:'' }
+    const childId = 'athena:11111111-1111-4111-8111-111111111111'
+    let childProfile
     let personalMessages = []
     let athenaPending = false
     let finishAthenaReply
@@ -34,8 +36,8 @@ it('groups names by initial, independently collapses organizations and finds con
     const app = mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
       filePath:()=>'', copyText:async()=>{}, request:async request => {
         switch (request.action) {
-          case 'snapshot': case 'refresh': case 'mark-read': return snapshot
-          case 'athena-profile': return assistantProfile
+          case 'snapshot': case 'refresh': case 'mark-read': return { ...snapshot }
+          case 'athena-profile': return request.assistantId === childId ? childProfile : assistantProfile
           case 'athena-models': return [
             {id:'ework-ark', name:'EWork', models:[{id:'deepseek-v4.1-flash',name:'DeepSeek V4.1 Flash'},{id:'doubao-test',name:'豆包验收模型'}]},
             {id:'custom/provider', name:'本地模型', models:[{id:'doubao-test',name:'自定义聊天模型'}]}
@@ -46,6 +48,19 @@ it('groups names by initial, independently collapses organizations and finds con
             athena.title = assistantProfile.name
             snapshot.assistant = { character: assistantProfile.character, name: assistantProfile.name }
             return assistantProfile
+          case 'create-assistant': {
+            childProfile = request.profile
+            snapshot.subAssistants = [{ id: childId, name: childProfile.name, character: childProfile.character }]
+            const child = { ...athena, id: childId, title: childProfile.name, memberIds: ['tester', childId], lastMessage: undefined }
+            snapshot.conversations = [...snapshot.conversations, child]
+            return child
+          }
+          case 'remove-assistant':
+            if (request.assistantId !== childId) throw Error('Only the synthetic child can be removed')
+            snapshot.subAssistants = []
+            snapshot.conversations = snapshot.conversations.filter(item => item.id !== childId)
+            childProfile = undefined
+            return { ...snapshot }
           case 'contact-avatar':
             if (request.accountId !== 'tester' || request.personId !== 'chen' || request.revision !== people[1].avatarRevision) return {}
             return { image: contactPicture }
@@ -81,6 +96,9 @@ it('groups names by initial, independently collapses organizations and finds con
             return outgoing
           }
           case 'thread':
+            if (request.conversationId === childId) return {
+              conversationId:childId, draft:{conversationId:childId, text:'', attachments:[], mentions:[]}, messages:[]
+            }
             if (request.conversationId === selfChat.id) return {
               conversationId:selfChat.id, draft:{conversationId:selfChat.id, text:'', attachments:[], mentions:[]}, messages:selfMessages
             }
@@ -138,7 +156,7 @@ it('groups names by initial, independently collapses organizations and finds con
     await expect.poll(() => page.locator('.im-contacts .im-org-label').allTextContents()).toEqual([
       '易方达基金管理有限公司', '炸鸡汉堡研究所'
     ])
-    const athena = page.locator('.im-athena-contact')
+    const athena = page.locator('.im-athena-contact').filter({ hasText: '主智能体' })
     await expect.poll(() => athena.innerText()).toContain('Athena')
     const selfChat = page.locator('.im-contacts').getByRole('button', { name: '本地测试账号 自己' })
     expect(await selfChat.locator('img').getAttribute('src')).toBe(firstAvatar)
@@ -232,17 +250,14 @@ it('groups names by initial, independently collapses organizations and finds con
     expect(await expressions.evaluate((face: HTMLElement) => face.getAnimations({ subtree: true }).length)).toBe(0)
     await page.keyboard.press('Escape')
     const gear = page.getByRole('button', { name: '助手设置', exact: true })
-    const detail = athena.getByText('个人助手', { exact: true })
+    const detail = athena.getByText('主智能体', { exact: true })
     const name = athena.locator(':scope > span:nth-child(2)')
     const opacity = (node: HTMLElement) => getComputedStyle(node).opacity
-    const restingInset = await detail.evaluate((node: HTMLElement) =>
-      node.parentElement!.getBoundingClientRect().right - node.getBoundingClientRect().right)
-    expect(restingInset).toBeCloseTo(8, 0)
     expect(await detail.evaluate(opacity)).toBe('1')
     const nameBox = await name.boundingBox()
     await expect.poll(() => gear.evaluate((node: HTMLElement) => getComputedStyle(node).opacity)).toBe('0')
     await athena.hover()
-    expect(await detail.evaluate(opacity)).toBe('0')
+    expect(await detail.evaluate(opacity)).toBe('1')
     expect(await gear.evaluate(opacity)).toBe('1')
     expect(await name.boundingBox()).toEqual(nameBox)
     expect(await gear.locator('path').getAttribute('fill')).toBe('currentColor')
@@ -322,6 +337,35 @@ it('groups names by initial, independently collapses organizations and finds con
     await expect.poll(() => model.locator('option:checked').textContent()).toBe('自定义聊天模型')
     expect(await achilles.getAttribute('aria-pressed')).toBe('true')
     await settings.getByRole('button', { name: '取消', exact: true }).click()
+    await page.getByRole('button', { name: '会话操作', exact: true }).click()
+    await page.getByRole('menuitem', { name: '创建智能体', exact: true }).click()
+    const create = page.getByRole('dialog', { name: '创建智能体', exact: true })
+    await create.getByRole('button', { name: 'Apollo', exact: true }).click()
+    expect(await create.getByLabel('助手名称').inputValue()).toBe('Apollo')
+    await create.getByLabel('助手名称').fill('资料助手')
+    await create.getByLabel('角色设定').fill('查找资料并注明出处')
+    await create.getByLabel('模型').selectOption({ label: '豆包验收模型' })
+    await create.getByRole('button', { name: '添加', exact: true }).click()
+    const child = page.getByRole('button', { name: '资料助手 子智能体', exact: true })
+    await expect.poll(() => child.getAttribute('aria-current')).toBe('true')
+    expect(await child.getByText('子智能体').getAttribute('data-main')).toBe('false')
+    expect(await detail.getAttribute('data-main')).toBe('true')
+    expect(await child.locator('[data-character="apollo"]').count()).toBe(1)
+    await child.hover()
+    await page.getByRole('button', { name: '资料助手 的助手设置', exact: true }).click()
+    await expect.poll(() => settings.getByLabel('角色设定').inputValue()).toBe('查找资料并注明出处')
+    await expect.poll(() => model.locator('option:checked').textContent()).toBe('豆包验收模型')
+    await settings.getByRole('button', { name: '取消', exact: true }).click()
+    await child.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: '删除智能体', exact: true }).click()
+    const deletion = page.getByRole('dialog', { name: '删除智能体', exact: true })
+    await deletion.getByRole('button', { name: '取消', exact: true }).click()
+    expect(await child.count()).toBe(1)
+    await child.press('Shift+F10')
+    await page.getByRole('menuitem', { name: '删除智能体', exact: true }).click()
+    await deletion.getByRole('button', { name: '确认删除', exact: true }).click()
+    await expect.poll(() => child.count()).toBe(0)
+    expect(await athena.innerText()).toContain('我的研究助理')
     const primary = page.getByRole('region', { name: '易方达基金管理有限公司', exact: true })
     const secondary = page.getByRole('region', { name: '炸鸡汉堡研究所', exact: true })
     const peer = secondary.getByRole('button', { name: '陈予安', exact: true })

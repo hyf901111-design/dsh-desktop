@@ -238,6 +238,67 @@ describe('desktop messaging', () => {
     expect(run.mock.calls[2]![0].searchHistory('合成测试')).toEqual([])
   })
 
+  it('creates, edits, and deletes a sub-assistant with its own model, context, and history', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const accountId = identity.accountId
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test',
+      retrieve: async () => ({}), navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false,
+      workspace: async () => ({}), insertImage: async () => ({}) })
+    const model = { provider: 'custom/provider', model: 'assistant-text' }
+    vi.spyOn(athena, 'models').mockResolvedValue([{ id: model.provider, name: '验收供应商', models: [{ id: model.model, name: '验收模型' }] }])
+    const run = vi.spyOn(athena, 'run').mockResolvedValue({ text: '已收到测试消息', files: [] })
+    const service = setup(root, identity, vi.fn<MessagingTransport>(async () => Response.json(directory(identity.accountId))), { athena })
+    const profile = { character: 'apollo', name: '资料助手', persona: '先给出处', model }
+    const create = (name: string) => service.request({ action: 'create-assistant', accountId, profile: { ...profile, name } }) as Promise<MessagingConversation>
+    const child = await create(profile.name)
+    const other = await create('另一助手')
+    expect(child.id).not.toBe(other.id)
+    await expect(service.request({ action: 'athena-profile', accountId, assistantId: child.id })).resolves.toEqual(profile)
+    await expect(service.request({ action: 'snapshot' })).resolves.toMatchObject({ assistant: { name: 'Athena' },
+      subAssistants: [{ id: child.id, name: profile.name }, { id: other.id, name: '另一助手' }] })
+    const send = (conversationId: string, text: string) => service.request({ action: 'send', conversationId, text })
+    const thread = (conversationId: string) => service.request({ action: 'thread', conversationId }) as Promise<MessagingThread>
+    await send(MESSAGING_ATHENA, 'shared keyword from main')
+    await send(other.id, 'shared keyword from sibling')
+    await send(child.id, 'shared keyword from child')
+    await vi.waitFor(async () => expect((await thread(child.id)).messages.at(-1)).toMatchObject({ senderId: child.id, senderName: profile.name }))
+    const [mainTurn, siblingTurn, childTurn] = run.mock.calls.map(([turn]) => turn)
+    expect(new Set([mainTurn!.sessionId, siblingTurn!.sessionId, childTurn!.sessionId]).size).toBe(3)
+    expect(childTurn).toMatchObject({ model, profile: { name: profile.name, persona: profile.persona } })
+    expect((await childTurn!.searchHistory('shared keyword', 0)).map(item => item.text)).toEqual(['shared keyword from child'])
+    expect((await childTurn!.messages('shared keyword')).map(item => item.text)).toEqual(['shared keyword from child'])
+    expect((await mainTurn!.searchHistory('sh', 0)).map(item => item.text)).toEqual(['shared keyword from main'])
+    identity.switchTo('account-b')
+    await expect(service.request({ action: 'snapshot' })).resolves.toMatchObject({ subAssistants: [] })
+    await expect(service.request({ action: 'athena-profile', accountId: 'account-b', assistantId: child.id })).rejects.toThrow('找不到该智能体')
+    identity.switchTo(accountId)
+    await expect(service.request({ action: 'athena-profile', accountId, assistantId: child.id })).resolves.toEqual(profile)
+    await service.request({ action: 'save-athena-profile', accountId, assistantId: child.id, profile: { ...profile, name: '资料检索' } })
+    await expect(service.request({ action: 'snapshot' })).resolves.toMatchObject({ subAssistants: [{ id: child.id, name: '资料检索' }, { id: other.id }] })
+    await expect(service.request({ action: 'remove-assistant', accountId, assistantId: MESSAGING_ATHENA })).rejects.toThrow('只能删除')
+    let complete: (value: Awaited<ReturnType<typeof athena.run>>) => void = () => {}
+    run.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
+    await send(child.id, '挂起的请求')
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(4))
+    const pending = run.mock.calls.at(-1)![0]
+    expect(pending.sessionId).toBe(childTurn!.sessionId)
+    expect(service.pendingAssistants()).toEqual([{ id: child.id, title: '资料检索' }])
+    await expect(thread(other.id)).resolves.not.toHaveProperty('athenaPending')
+    await service.request({ action: 'remove-assistant', accountId, assistantId: child.id })
+    expect(pending.signal.aborted).toBe(true)
+    expect(pending.isCurrent()).toBe(false)
+    complete({ text: '已删除后的回复不应写回', files: [] })
+    await expect(thread(child.id)).rejects.toThrow('请先打开一个有效会话')
+    await expect(service.request({ action: 'snapshot' })).resolves.toMatchObject({ subAssistants: [{ id: other.id }] })
+    const store = new MessagingStore(root, accountId)
+    try {
+      expect(store.athenaHistory('shared keyword', 0, child.id)).toEqual([])
+      expect(store.thread(child.id).messages).toEqual([])
+      expect(store.athenaHistory('shared keyword', 0, other.id)).toHaveLength(1)
+    } finally { store.close() }
+  })
+
   it.each([true, false])('receives without reloading the directory on each poll (foreground: %s)', async foreground => {
     vi.useFakeTimers()
     const identity = account()

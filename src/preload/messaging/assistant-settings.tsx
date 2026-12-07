@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react'
 import { defaultAthenaModel, type AthenaModel } from '../../../packages/dsh-research-task-runtime/athena-model.js'
-import { ATHENA_CHARACTERS, ATHENA_NAME_LIMIT, ATHENA_PERSONA_LIMIT, athenaCharacter, type AthenaProfile } from '../../shared/athena-profile'
-import type { MessagingRequest, MessagingResult } from '../../shared/messaging'
+import { ATHENA_CHARACTERS, ATHENA_NAME_LIMIT, ATHENA_PERSONA_LIMIT, DEFAULT_ATHENA_PROFILE, athenaCharacter, type AthenaProfile } from '../../shared/athena-profile'
+import type { MessagingConversation, MessagingRequest, MessagingResult } from '../../shared/messaging'
 import { Avatar, Modal } from './components'
 
-type ProfileAction = 'athena-profile' | 'save-athena-profile' | 'athena-models'
+type ProfileAction = 'athena-profile' | 'save-athena-profile' | 'athena-models' | 'create-assistant'
 type ProfileRequest = <Action extends ProfileAction>(command: MessagingRequest<Action>) => Promise<MessagingResult<Action>>
 
 function modelValue({ provider, model }: AthenaModel) {
@@ -55,36 +55,42 @@ function AssistantModelSelect({ accountId, request, model, onChange }: {
   </>
 }
 
-export function AssistantSettings({ accountId, request, dismiss, saved }: {
+export function AssistantSettings({ accountId, assistantId, request, dismiss, saved }: {
   accountId: string
+  assistantId?: string
   request: ProfileRequest
   dismiss: () => void
-  saved: () => void
+  saved: (created?: MessagingConversation) => void
 }) {
-  const [profile, setProfile] = useState<AthenaProfile>()
+  const creating = assistantId === undefined
+  const [profile, setProfile] = useState<AthenaProfile | undefined>(creating ? DEFAULT_ATHENA_PROFILE : undefined)
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
+    if (creating) return
     let current = true
-    void request({ action: 'athena-profile', accountId }).then(value => {
+    void request({ action: 'athena-profile', accountId, assistantId }).then(value => {
       if (current) setProfile(value)
     }, () => { if (current) setError('暂时无法读取助手设置。') })
     return () => { current = false }
-  }, [accountId, loadAttempt, request])
+  }, [accountId, assistantId, creating, loadAttempt, request])
 
   const close = () => { if (!saving) dismiss() }
-  return <Modal name="助手设置" className="im-assistant-settings" dismiss={close}>
+  return <Modal name={creating ? '创建智能体' : '助手设置'} className="im-assistant-settings" dismiss={close}>
     {profile ? <form onSubmit={async event => {
       event.preventDefault()
       if (saving) return
       setSaving(true)
       setError('')
       try {
-        await request({ action: 'save-athena-profile', accountId, profile })
-        saved()
+        if (creating) saved(await request({ action: 'create-assistant', accountId, profile }))
+        else {
+          await request({ action: 'save-athena-profile', accountId, assistantId, profile })
+          saved()
+        }
       } catch (error) {
-        setError(error instanceof Error ? error.message : '暂时无法保存助手设置。')
+        setError(error instanceof Error ? error.message : creating ? '暂时无法添加智能体。' : '暂时无法保存助手设置。')
         setSaving(false)
       }
     }}>
@@ -114,12 +120,12 @@ export function AssistantSettings({ accountId, request, dismiss, saved }: {
             aria-describedby="im-assistant-persona-hint"
             onChange={event => setProfile({ ...profile, persona: event.target.value })} />
         </label>
-        <p id="im-assistant-persona-hint">保存后，助手优先按这里的设定组织回复。</p>
+        <p id="im-assistant-persona-hint">助手优先按这里的设定组织回复。</p>
       </fieldset>
       {error && <p className="im-contact-error" role="alert">{error}</p>}
       <footer>
         <button className="im-secondary" type="button" disabled={saving} onClick={close}>取消</button>
-        <button className="im-primary" type="submit" disabled={saving}>{saving ? '正在保存…' : '保存'}</button>
+        <button className="im-primary" type="submit" disabled={saving}>{creating ? saving ? '正在添加…' : '添加' : saving ? '正在保存…' : '保存'}</button>
       </footer>
     </form> : error ? <>
       <p className="im-contact-error" role="alert">{error}</p>

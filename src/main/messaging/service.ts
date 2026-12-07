@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { isKnowledgeFileId } from '../../shared/knowledge-drag'
 import { normalizeAthenaProfile } from '../../shared/athena-profile'
 import {
-  ATHENA_PERSON, MESSAGING_ATHENA, canRecallMessagingMessage, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
+  ATHENA_PERSON, MESSAGING_ATHENA, canRecallMessagingMessage, isMessagingAssistant, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
   MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_STICKER_BYTES, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingForwardedChild,
   type MessagingForwardedEntry, type MessagingForwardedRecord, type MessagingGroupChange,
@@ -28,7 +28,8 @@ type Session = {
   directoryRevision: number
   roomOperations: Map<string, Promise<MessagingRoom | null>>
   visibleThread?: string
-  athenaRun?: Promise<void>
+  athenaQueue?: Promise<void>
+  assistantTurns: Map<string, { abort: AbortController; tail: Promise<void> }>
   error?: string
   pending?: { done: Promise<void>; refreshesDirectory: boolean }
 }
@@ -124,7 +125,7 @@ const directoryRefreshInterval = 30_000
 
 function conversationTarget(request: { conversationId?: unknown }): string | null {
   if (request.conversationId === null || request.conversationId === undefined) return null
-  if (request.conversationId === MESSAGING_ATHENA) return MESSAGING_ATHENA
+  if (isMessagingAssistant(request.conversationId)) return request.conversationId
   if (typeof request.conversationId !== 'string' || !/^(direct|group):[\w-]{1,128}$/u.test(request.conversationId))
     throw Error('会话标识无效。')
   return request.conversationId
@@ -179,8 +180,16 @@ export class MessagingService {
     this.schedule(0)
   }
 
+  pendingAssistants() {
+    const session = this.ensureSession()
+    return session ? [...session.assistantTurns.keys()].flatMap(id => {
+      const profile = session.store.athenaProfile(id)
+      return profile ? [{ id, title: profile.name }] : []
+    }) : []
+  }
+
   capabilityScope(conversationId: string): MessagingCapabilityScope | undefined {
-    if (conversationId === MESSAGING_ATHENA) return undefined
+    if (isMessagingAssistant(conversationId)) return undefined
     const session = this.ensureSession()
     const conversation = session?.store.conversation(conversationId)
     if (!session || !conversation) return undefined
@@ -270,7 +279,8 @@ export class MessagingService {
       failures: 0,
       directoryRefreshedAt: 0,
       directoryRevision: 0,
-      roomOperations: new Map()
+      roomOperations: new Map(),
+      assistantTurns: new Map()
     }
     if (this.options.athena) session.store.openConversation({
       id: MESSAGING_ATHENA, kind: 'direct', title: session.store.athenaProfile().name, memberIds: [account.accountId, ATHENA_PERSON.id]
@@ -316,7 +326,7 @@ export class MessagingService {
       conversations,
       unread: conversations.reduce((total, conversation) => total + conversation.unread, 0),
       refreshedAt: session.refreshedAt,
-      ...(this.options.athena ? { assistant: { character, name } } : {}),
+      ...(this.options.athena ? { assistant: { character, name }, subAssistants: session.store.subAssistants() } : {}),
       ...(this.options.recordingActive?.() ? { recording: true } : {}),
       ...(this.options.recordingPreviewAvailable?.() ? { recordingPreview: true } : {}),
       error: session.error
@@ -607,7 +617,7 @@ export class MessagingService {
   private compose(session: Session, conversationId: string, text: string, attachments: MessagingAttachment[],
     mentions: string[], replyTo: string | undefined) {
     const directory = session.store.directory()
-    const athena = conversationId === MESSAGING_ATHENA
+    const athena = isMessagingAssistant(conversationId)
     const self = conversationId === messagingConversationId('direct', session.accountId)
     if (!athena && !self && !directory?.organization) throw Error('当前账号尚未连接组织通讯录。')
     const conversation = session.store.conversation(conversationId)!
@@ -626,17 +636,21 @@ export class MessagingService {
   }
 
   private sendToAthena(session: Session, message: MessagingMessage, sticker?: StoredAttachment) {
-    const athena = this.options.athena
-    if (!athena) throw Error('Athena 当前不可用。')
-    const store = session.store
-    const { name, persona, model } = store.athenaProfile()
+    const { athena } = this.options
+    const { store, assistantTurns } = session
+    const assistantId = message.conversationId
+    const profile = store.athenaProfile(assistantId)
+    if (!athena || !profile) throw Error('当前智能体不可用。')
+    const { name, persona, model } = profile
     const files = sticker ? [sticker] : message.attachments.map(file => store.attachment(file.id)).filter(file => file !== undefined)
     const quoted = message.replyTo ? store.message(message.replyTo) : undefined
     const source = quoted?.text
     store.enqueue(message, !sticker, sticker && [sticker])
-    const signal = session.abort.signal
+    const abort = assistantTurns.get(assistantId)?.abort ?? new AbortController()
+    const signal = AbortSignal.any([session.abort.signal, abort.signal])
     let received = false
-    const run = (session.athenaRun ?? Promise.resolve()).then(async () => {
+    const run = (session.athenaQueue ?? Promise.resolve()).then(async () => {
+      if (signal.aborted) return
       this.current(session)
       if (!store.message(message.id)) return
       const active = AbortSignal.any([signal, AbortSignal.timeout(15 * 60_000)])
@@ -645,9 +659,9 @@ export class MessagingService {
       try {
         const topic = /^\s*\/(?:新话题|新主题|new-topic)(?=\s|$)\s*/iu.exec(message.text)
         const instruction = topic ? message.text.slice(topic[0].length) : message.text
-        const sessionId = store.athenaSessionId(topic ? 'fresh' : undefined)
+        const sessionId = store.athenaSessionId(topic ? 'fresh' : undefined, assistantId)
         executingSession = sessionId
-        const recent = store.thread(MESSAGING_ATHENA).messages
+        const recent = store.thread(assistantId).messages
         const imageRefs = new Map<string, { id: string; name: string; context?: string; messageId: string }>()
         const addImages = (item: MessagingMessage, context?: string) => {
           if (item.recalled) return
@@ -658,38 +672,38 @@ export class MessagingService {
         if (quoted) addImages(quoted, '本轮引用：' + quoted.text.slice(0, 160))
         for (let i = recent.length - 1; i >= 0 && imageRefs.size < 24; i--) {
           const item = recent[i]!
-          if (item.createdAt > message.createdAt && item.senderId !== ATHENA_PERSON.id) continue
-          const request = item.senderId === ATHENA_PERSON.id && recent[i - 1]?.senderId === session.accountId ? recent[i - 1]?.text : undefined
+          if (item.createdAt > message.createdAt && item.senderId !== assistantId) continue
+          const request = item.senderId === assistantId && recent[i - 1]?.senderId === session.accountId ? recent[i - 1]?.text : undefined
           addImages(item, (item.text || request)?.slice(0, 160))
         }
         const request = (target: string) => {
           executingSession = target
-          const history = store.athenaResume() ? recent.filter(item => !item.recalled && !!item.text.trim() && item.id !== message.id &&
-            (item.createdAt <= message.createdAt || item.senderId === ATHENA_PERSON.id)).slice(-8).map(item => ({ id: item.id,
-              speaker: item.senderId === ATHENA_PERSON.id ? ATHENA_PERSON.name : '用户', text: item.text.slice(0, 420) })) : undefined
+          const history = store.athenaResume(assistantId) ? recent.filter(item => !item.recalled && !!item.text.trim() && item.id !== message.id &&
+            (item.createdAt <= message.createdAt || item.senderId === assistantId)).slice(-8).map(item => ({ id: item.id,
+              speaker: item.senderId === assistantId ? name : '用户', text: item.text.slice(0, 420) })) : undefined
           return athena.run({
             sessionId: target, id: message.id, owner: session.accountId, text: instruction, source, files, history,
             profile: { name, persona }, model,
             searchHistory: (query, offset) => {
               this.current(session)
-              return store.athenaHistory(query, offset)
+              return store.athenaHistory(query, offset, assistantId)
             },
             images: () => [...imageRefs.values()].filter(ref => {
               const item = store.message(ref.messageId)
-              return item?.conversationId === MESSAGING_ATHENA && !item.recalled
+              return item?.conversationId === assistantId && !item.recalled
             }).map(({ id, name, context }) => ({ id, name, context })),
             image: id => {
               this.current(session)
               const ref = imageRefs.get(id)
               const item = ref && store.message(ref.messageId)
-              if (item?.conversationId === MESSAGING_ATHENA && !item.recalled && item.attachments.some(file => file.id === id)) return store.attachment(id)
+              if (item?.conversationId === assistantId && !item.recalled && item.attachments.some(file => file.id === id)) return store.attachment(id)
             },
-            isCurrent: () => !signal.aborted && store.athenaSessionId() === target,
+            isCurrent: () => !signal.aborted && store.athenaSessionId(undefined, assistantId) === target,
             messages: (query, title, offset) => {
               this.current(session)
-              return store.searchMessages(query, title, offset)
+              return store.searchMessages(query, title, offset, assistantId)
             },
-            isVisible: () => session.visibleThread === MESSAGING_ATHENA && this.options.foreground(),
+            isVisible: () => session.visibleThread === assistantId && this.options.foreground(),
             signal: active
           })
         }
@@ -700,34 +714,38 @@ export class MessagingService {
             if (!(error instanceof AthenaSessionRenewal)) throw error
             active.throwIfAborted()
             this.current(session)
-            if (!store.message(message.id) || store.athenaSessionId() !== sessionId) return
-            reply = await request(store.athenaSessionId(topic ? 'fresh' : 'resume'))
+            if (!store.message(message.id) || store.athenaSessionId(undefined, assistantId) !== sessionId) return
+            reply = await request(store.athenaSessionId(topic ? 'fresh' : 'resume', assistantId))
           }
         }
       } catch (error) {
         reply = { text: error instanceof AthenaModelUnavailable ? error.message : '这次没能完成回复。请稍后重新发送。', files: [] }
       }
+      if (signal.aborted) return
       this.current(session)
-      if (executingSession && executingSession !== store.athenaSessionId()) return
-      const conversation = store.conversation(MESSAGING_ATHENA)!
+      if (executingSession && executingSession !== store.athenaSessionId(undefined, assistantId)) return
+      const conversation = store.conversation(assistantId)
+      if (!conversation) return
       const { id, title, kind, memberIds } = conversation
       received = store.storeReceived({
-        id: randomUUID(), senderId: ATHENA_PERSON.id, senderName: name, conversationId: id,
+        id: randomUUID(), senderId: assistantId, senderName: name, conversationId: id,
         createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'sent', mentions: [],
         text: reply.text.slice(0, MESSAGING_TEXT_LIMIT),
         attachments: reply.files.map(file => file.attachment)
       }, { id, title, kind, memberIds }, reply.files, session.visibleThread !== id)
-      if (received && reply.rotate) store.athenaSessionId('resume')
+      if (received && reply.rotate) store.athenaSessionId('resume', assistantId)
     }).catch(error => {
       if (!signal.aborted) console.warn('[messaging] could not store Athena reply', error instanceof Error ? error.message : 'unknown error')
     }).finally(() => {
-      const settled = session.athenaRun === run
-      if (settled) session.athenaRun = undefined
+      if (session.athenaQueue === run) session.athenaQueue = undefined
+      const settled = assistantTurns.get(assistantId)?.tail === run
+      if (settled) assistantTurns.delete(assistantId)
       if (signal.aborted) return
       if (received) this.unreadStateChanged(session)
       else if (settled) this.options.changed()
     })
-    session.athenaRun = run
+    session.athenaQueue = run
+    assistantTurns.set(assistantId, { tail: run, abort })
     this.options.changed()
     return message
   }
@@ -903,17 +921,34 @@ export class MessagingService {
       }
       case 'athena-profile':
       case 'athena-models':
+      case 'create-assistant':
+      case 'remove-assistant':
       case 'save-athena-profile': {
         if (!this.options.athena) throw Error('个人助手当前不可用。')
         if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新打开助手设置。')
-        if (request.action === 'athena-profile') return store.athenaProfile()
         if (request.action === 'athena-models') {
           const groups = await this.options.athena.models(session.abort.signal)
           this.current(session)
           return groups
         }
+        if (request.action === 'remove-assistant') {
+          const { assistantId } = request
+          if (!isMessagingAssistant(assistantId) || assistantId === MESSAGING_ATHENA) throw Error('只能删除自己创建的子智能体。')
+          if (store.removeConversation(assistantId)) {
+            session.assistantTurns.get(assistantId)?.abort.abort()
+            session.assistantTurns.delete(assistantId)
+            if (session.visibleThread === assistantId) session.visibleThread = undefined
+            this.unreadStateChanged(session)
+          }
+          return this.snapshot(session)
+        }
+        const creating = request.action === 'create-assistant'
+        const assistantId = creating || request.assistantId === undefined ? MESSAGING_ATHENA : request.assistantId
+        const existing = isMessagingAssistant(assistantId) ? store.athenaProfile(assistantId) : undefined
+        if (!creating && !existing) throw Error('找不到该智能体。')
+        if (request.action === 'athena-profile') return existing!
         const profile = normalizeAthenaProfile(request.profile)
-        const previous = store.athenaProfile().model
+        const previous = creating ? undefined : existing?.model
         const model = profile.model
         if (model && (model.provider !== previous?.provider || model.model !== previous.model)) {
           const groups = await this.options.athena.models(session.abort.signal)
@@ -921,7 +956,13 @@ export class MessagingService {
           if (!groups.some(group => group.id === model.provider && group.models.some(option => option.id === model.model)))
             throw Error('所选模型已不在模型列表中，请重新选择。')
         }
-        store.saveAthenaProfile(profile)
+        if (creating) {
+          const conversation = store.createAssistant(profile, session.accountId)
+          this.options.changed()
+          return conversation
+        }
+        if (!store.athenaProfile(assistantId)) throw Error('找不到该智能体。')
+        store.saveAthenaProfile(profile, assistantId)
         this.options.changed()
         return profile
       }
@@ -980,7 +1021,7 @@ export class MessagingService {
           throw Error('消息分页位置无效。')
         const reconcileIds = request.reconcileIds === undefined ? undefined : ids(request.reconcileIds, Number.MAX_SAFE_INTEGER)
         const thread = store.thread(conversationId, before, reconcileSince, reconcileIds)
-        if (!before && conversationId === MESSAGING_ATHENA && session.athenaRun) thread.athenaPending = true
+        if (!before && conversationId && session.assistantTurns.has(conversationId)) thread.athenaPending = true
         return thread
       }
       case 'has-message': {
@@ -1013,7 +1054,7 @@ export class MessagingService {
         const mentions = request.mentions === undefined ? draft.mentions : ids(request.mentions, 30)
         const reply = request.replyTo === undefined ? draft.replyTo : optionalReply(request.replyTo)
         const message = this.compose(session, id, requireText(request.text, MESSAGING_TEXT_LIMIT, '消息'), attachments, mentions, reply)
-        return id === MESSAGING_ATHENA ? this.sendToAthena(session, message) : this.queue(session, message, true)
+        return isMessagingAssistant(id) ? this.sendToAthena(session, message) : this.queue(session, message, true)
       }
       case 'list-stickers':
         return store.stickers()
@@ -1028,11 +1069,11 @@ export class MessagingService {
         const id = this.requireConversation(session, conversationId)
         const file = packageSticker(request.image)
         const message = this.compose(session, id, '', [file.attachment], [], undefined)
-        return id === MESSAGING_ATHENA ? this.sendToAthena(session, message, file) : this.queue(session, message, false, [file])
+        return isMessagingAssistant(id) ? this.sendToAthena(session, message, file) : this.queue(session, message, false, [file])
       }
       case 'forward': {
         const id = this.requireConversation(session, conversationId)
-        if (id === MESSAGING_ATHENA) throw Error('请直接向 Athena 发送消息。')
+        if (isMessagingAssistant(id)) throw Error('请直接向智能体发送消息。')
         const original = store.message(requireId(request.messageId))
         if (!original || original.recalled) throw Error('找不到要转发的消息。')
         const { message, files } = this.prepareForward(session, id, original)
@@ -1042,7 +1083,7 @@ export class MessagingService {
       case 'forward-many': {
         if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新选择会话。')
         const id = this.requireConversation(session, conversationId)
-        if (id === MESSAGING_ATHENA) throw Error('请直接向 Athena 发送消息。')
+        if (isMessagingAssistant(id)) throw Error('请直接向智能体发送消息。')
         const sourceId = conversationTarget({ conversationId: request.sourceConversationId })
         const source = sourceId && store.conversation(sourceId)
         if (!source) throw Error('找不到要转发的源会话。')
@@ -1082,9 +1123,9 @@ export class MessagingService {
       }
       case 'remove-message': {
         const id = requireId(request.messageId)
-        const wasAthena = store.message(id)?.conversationId === MESSAGING_ATHENA
+        const scope = store.message(id)?.conversationId
         if (store.removeMessage(id)) {
-          if (wasAthena) store.athenaSessionId('resume')
+          if (isMessagingAssistant(scope)) store.athenaSessionId('resume', scope)
           this.unreadStateChanged(session)
         }
         return this.snapshot(session)
@@ -1093,12 +1134,12 @@ export class MessagingService {
       case 'remove-conversation': {
         if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新选择会话。')
         if (!conversationId) throw Error('请先打开一个有效会话。')
-        if (request.action === 'remove-conversation' && conversationId === MESSAGING_ATHENA) throw Error('Athena 是内置联系人。')
+        if (request.action === 'remove-conversation' && isMessagingAssistant(conversationId)) throw Error('请在联系人列表管理智能体。')
         const changed = request.action === 'remove-messages'
           ? store.removeMessages(conversationId, ids(request.messageIds, Number.MAX_SAFE_INTEGER))
           : store.removeConversation(conversationId)
         if (changed) {
-          if (conversationId === MESSAGING_ATHENA) store.athenaSessionId('resume')
+          if (isMessagingAssistant(conversationId)) store.athenaSessionId('resume', conversationId)
           this.unreadStateChanged(session)
         }
         return this.snapshot(session)
