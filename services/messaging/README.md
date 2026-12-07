@@ -23,3 +23,5 @@ node scripts/start-native-acceptance-services.mjs --messaging
 ## 上线依赖
 
 部署 Worker 前，先对账号 D1 按编号应用尚未执行的迁移，包括 `0010_yigoutong.sql`、`0012_yigoutong_external_contacts.sql`、`0013_yigoutong_room_management.sql`、`0014_yigoutong_cross_org_rooms.sql`、`0015_yigoutong_message_recall.sql`、`0016_yigoutong_multiple_organizations.sql`、`0017_yigoutong_personal_contacts.sql` 和 `0019_yigoutong_account_avatars.sql`。Worker 需绑定私有 `sherlock-messaging-attachments` R2 桶以及 `MESSAGING_WRITE_LIMITER`。R2 保持无公开域名，可设置 9 天生命周期作为回收补充。部署后使用两个组织中的验收账号验证添加、双向投递、撤回、附件、群组隔离及成员关系变更后的权限，并核对头像上传、替换、恢复默认和访问范围。
+
+群聊智能体需要提前应用 `0020_yigoutong_group_assistants.sql`，再部署新版 Worker。新客户端使用 `/rooms/with-assistants` 创建含智能体的群组。验收时用两位成员分别核对成员名称、提及、收到回复及移除后的访问权限。

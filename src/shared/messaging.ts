@@ -6,6 +6,9 @@ export const ATHENA_PERSON = { id: MESSAGING_ATHENA, name: 'Athena' } as const
 export function isMessagingAssistant(id: unknown): id is `athena:${string}` {
   return typeof id === 'string' && (id === MESSAGING_ATHENA || /^athena:[a-f0-9-]{36}$/u.test(id))
 }
+export function isMessagingGroupAssistant(id: unknown): id is `assistant-${string}` {
+  return typeof id === 'string' && /^assistant-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(id)
+}
 export const ATHENA_APPS = ['browser', 'knowledge', 'image-factory', 'research', 'note', 'spreadsheet', 'presentation', 'scheduled', 'app-factory', 'plugin'] as const
 export type AthenaApp = typeof ATHENA_APPS[number]
 export const MESSAGING_REQUEST = 'messaging:request'
@@ -18,11 +21,16 @@ export const MESSAGING_GROUP_MEMBER_LIMIT = 30
 export const MESSAGING_FORWARD_LIMIT = 30
 export const MESSAGING_FORWARD_BYTES = 64 * 1024
 
-export type MessagingPerson = { id: string; name: string; avatarRevision?: string }
+export type MessagingPerson = { id: string; name: string; avatarRevision?: string; assistantCharacter?: string }
 export type MessagingOrganizationContact = MessagingPerson & { organizationIds?: string[] }
 export type MessagingContactMatch = { contact: MessagingPerson; external: boolean; added: boolean }
 export type MessagingExternalContact = MessagingPerson & { added: boolean }
-export type MessagingRoom = { id: string; name: string; memberIds: string[]; ownerId?: string; externalMembers?: MessagingPerson[] }
+export type MessagingRoomAssistantInput = { id: string; profileId: string; name: string; character: string }
+export type MessagingRoomAssistant = MessagingRoomAssistantInput & { ownerId: string }
+export type MessagingRoom = { id: string; name: string; memberIds: string[]; ownerId?: string; externalMembers?: MessagingPerson[]; assistants?: MessagingRoomAssistant[] }
+export function messagingRoomAssistantPeople(room: MessagingRoom | undefined): MessagingPerson[] {
+  return (room?.assistants ?? []).map(({ id, name, character }) => ({ id, name, assistantCharacter: character }))
+}
 export type MessagingGroupChange =
   | { operation: 'rename'; name: string }
   | { operation: 'invite'; memberIds: string[] }
@@ -138,7 +146,7 @@ export type MessagingRequests = {
   'lookup-contact': [{ publicId: string }, MessagingContactMatch]
   'add-contact': [{ publicId: string; contactId: string }, MessagingContactMatch]
   'create-direct': [{ userId: string }, MessagingConversation]
-  'create-group': [{ title: string; userIds: string[] }, MessagingConversation]
+  'create-group': [{ title: string; userIds: string[]; assistantIds?: string[] }, MessagingConversation]
   'manage-group': [{ conversationId: string; change: MessagingGroupChange }, MessagingRoom | null]
   thread: [MessagingTarget & { before?: { createdAt: number; id: string }; reconcileSince?: number; reconcileIds?: string[] }, MessagingThread]
   'has-message': [{ conversationId: string; messageId: string }, { exists: boolean }]

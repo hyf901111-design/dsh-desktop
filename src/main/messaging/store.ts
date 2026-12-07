@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { DEFAULT_ATHENA_PROFILE, type AthenaProfile } from '../../shared/athena-profile'
 import {
-  messagingConversationId, messagingDirectContacts, recalledMessagingMessage, isMessagingAssistant, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT,
+  messagingConversationId, messagingDirectContacts, messagingRoomAssistantPeople, recalledMessagingMessage, isMessagingAssistant, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT,
   type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft,
   MESSAGING_STICKER_COUNT, type MessagingMessage, type MessagingPerson, type MessagingRoom, type MessagingSticker,
   type MessagingStickerImage, type MessagingThread, type MessagingWireMessage
@@ -54,6 +54,10 @@ export class MessagingStore {
       CREATE INDEX IF NOT EXISTS message_thread ON messages(conversation, created_at DESC, id DESC);
       CREATE INDEX IF NOT EXISTS message_unread ON messages(conversation) WHERE unread=1;
       CREATE INDEX IF NOT EXISTS message_outbox ON messages(retry_at, created_at, id) WHERE status='queued';
+      CREATE TABLE IF NOT EXISTS group_assistant_requests(
+        message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+        assistant_id TEXT NOT NULL, reply_id TEXT NOT NULL, PRIMARY KEY(message_id, assistant_id)
+      );
       CREATE TABLE IF NOT EXISTS removed_messages(id TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS removed_conversations(id TEXT PRIMARY KEY);
     `)
@@ -150,10 +154,11 @@ export class MessagingStore {
         if (this.db.prepare('SELECT 1 FROM removed_conversations WHERE id=?').get(id)) continue
         this.upsertConversation({ id, title: room.name, kind: 'group', memberIds: room.memberIds, ownerId: room.ownerId }, 0)
         const external = new Map(room.externalMembers?.map(person => [person.id, person]))
-        const joined = room.memberIds.filter(member => member !== directory.self.id).flatMap(member => {
+        const joined: MessagingPerson[] = room.memberIds.filter(member => member !== directory.self.id).flatMap(member => {
           const person = people.get(member) ?? external.get(member)
           return person ? [{ id: person.id, name: person.name }] : []
         })
+        joined.push(...messagingRoomAssistantPeople(room))
         if (joined.length) this.db.prepare('INSERT OR IGNORE INTO group_join_notices VALUES(?, ?)').run(id, JSON.stringify(joined))
       }
       for (const contact of [directory.self, ...messagingDirectContacts(directory)]) {
@@ -466,10 +471,32 @@ export class MessagingStore {
     }))
   }
 
-  acknowledgeOutgoing(local: MessagingMessage, wire: MessagingWireMessage) {
+  acknowledgeOutgoing(local: MessagingMessage, wire: MessagingWireMessage, replies: Array<{ assistantId: string; replyId: string }> = []) {
     this.transaction(() => {
-      if (this.message(local.id)?.status === 'queued')
+      if (this.message(local.id)?.status === 'queued') {
         this.writeMessage({ ...wire, status: 'sent', conversationId: local.conversationId }, false)
+        this.rememberGroupAssistantRequests(local.id, replies)
+      }
+    })
+  }
+
+  rememberGroupAssistantRequests(messageId: string, replies: Array<{ assistantId: string; replyId: string }>) {
+    for (const { assistantId, replyId } of replies) {
+      if (this.message(replyId) || this.removed(replyId)) continue
+      this.db.prepare('INSERT OR IGNORE INTO group_assistant_requests VALUES(?, ?, ?)').run(messageId, assistantId, replyId)
+    }
+  }
+
+  nextGroupAssistantRequest() {
+    const row = this.db.prepare(`SELECT job.assistant_id, job.reply_id, message.payload FROM group_assistant_requests job
+      JOIN messages message ON message.id=job.message_id ORDER BY message.created_at, job.message_id, job.assistant_id LIMIT 1`).get()
+    return row && { assistantId: String(row.assistant_id), replyId: String(row.reply_id), message: this.unpack<MessagingMessage>(row)! }
+  }
+
+  finishGroupAssistantRequest(messageId: string, assistantId: string, reply?: MessagingMessage) {
+    this.transaction(() => {
+      const removed = this.db.prepare('DELETE FROM group_assistant_requests WHERE message_id=? AND assistant_id=?').run(messageId, assistantId)
+      if (removed.changes && reply) this.writeMessage(reply, false)
     })
   }
 

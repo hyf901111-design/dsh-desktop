@@ -3,7 +3,7 @@ import { authenticate, authError, hash } from '../accounts/auth.js'
 import { readForwardedRecord } from '../../src/shared/messaging-forwarded.ts'
 import {
   accessibleAttachment, acknowledge, addContact, addPersonalContact, createRoom, findContact, findPersonalContact, finishAttachment, getMembership,
-  manageRoom, messagingDisplayName, readAccountAvatar, readDirectory, readInbox, readRecalls, recallMessage, removeExpired, reserveAttachment, sendMessage, writeAccountAvatar
+  manageRoom, messagingDisplayName, ownedRoomAssistant, readAccountAvatar, readDirectory, readInbox, readRecalls, recallMessage, removeExpired, reserveAttachment, sendMessage, writeAccountAvatar
 } from './repository.js'
 
 const PREFIX = '/v1/messaging'
@@ -17,6 +17,8 @@ const MAX_ATTACHMENTS = 4
 const MAX_ACK_IDS = 100
 const isAccountId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value)
 const isId = value => typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value)
+const isAssistantId = value => typeof value === 'string' && value.startsWith('assistant-') && isId(value.slice(10))
+const isAssistantProfile = value => value === 'athena:personal' || (typeof value === 'string' && value.startsWith('athena:') && isId(value.slice(7)))
 const isName = value => typeof value === 'string' && value.length <= 180 && value.trim().length > 0 &&
   !/[\p{Cc}]/u.test(value)
 const isFileName = value => isName(value) && !/[/\\]/.test(value) && !['.', '..'].includes(value)
@@ -88,7 +90,7 @@ function readAttachment(value) {
 }
 
 async function postMessage(request, db, user, actor, path) {
-  const { id, recipientId, roomId, text, replyTo, mentions = [], attachments = [], forwarded, forwardedChildren } = await readJson(request)
+  const { id, recipientId, roomId, text, replyTo, mentions = [], attachments = [], forwarded, forwardedChildren, assistantId } = await readJson(request)
   requireRequest(isId(id) && (isAccountId(recipientId) ? roomId === undefined : recipientId === undefined && isId(roomId)) &&
     recipientId !== user.id && (replyTo === undefined || isId(replyTo)) &&
     typeof text === 'string' && text.length <= MAX_TEXT_LENGTH &&
@@ -97,6 +99,7 @@ async function postMessage(request, db, user, actor, path) {
   requireRequest(new Set(files.map(file => file.id)).size === files.length && (text.trim() || files.length))
   const mentionIds = readIds(mentions, isAccountId, MAX_ROOM_MEMBERS)
   const merged = path !== '/messages'
+  requireRequest(assistantId === undefined || (!merged && isAssistantId(assistantId) && roomId && replyTo && !files.length && !mentionIds.length))
   requireRequest(merged ? text.trim() && replyTo === undefined && !mentionIds.length : forwarded === undefined)
   requireRequest(path === '/messages/merged/nested' ? Array.isArray(forwardedChildren) : forwardedChildren === undefined)
   const record = merged ? readForwardedRecord(forwarded, forwardedChildren, files.map(file => file.id)) : undefined
@@ -106,8 +109,11 @@ async function postMessage(request, db, user, actor, path) {
     mentions: mentionIds, attachments: files, ...(replyTo ? { replyTo } : {}),
     ...record
   }
-  const message = { ...content, senderId: user.id, senderName: messagingDisplayName(user), createdAt: Date.now() }
-  const saved = await sendMessage(db, actor, message, hash(JSON.stringify(content)))
+  const assistant = assistantId && await ownedRoomAssistant(db, actor, roomId, assistantId)
+  if (assistantId && !assistant) return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
+  const displayName = messagingDisplayName(user)
+  const message = { ...content, senderId: assistantId ?? user.id, senderName: assistant ? `${displayName}的${assistant.name}` : displayName, createdAt: Date.now() }
+  const saved = await sendMessage(db, actor, message, hash(JSON.stringify({ ...content, assistantId })))
   if (saved.result === 'conflict') return authError('MESSAGE_ID_CONFLICT', 409)
   if (saved.result === 'unavailable') return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
   if (saved.result === 'recalled') return authError('MESSAGE_RECALLED', 409)
@@ -129,13 +135,20 @@ function inboxResponse(messages, recalls) {
   return new Response(opening + page.join(',') + closing, { headers: { ...privateHeaders, 'content-type': 'application/json' } })
 }
 
-async function postRoom(request, db, user, actor) {
-  const { id = crypto.randomUUID(), name, memberIds } = await readJson(request)
+async function postRoom(request, db, user, actor, withAssistants) {
+  const { id = crypto.randomUUID(), name, memberIds, assistants = [] } = await readJson(request)
   requireRequest(isId(id) && isRoomName(name))
   const members = readIds(memberIds, isAccountId, MAX_ROOM_MEMBERS)
   const roster = [...new Set([user.id, ...members])].sort()
-  requireRequest(roster.length >= 2 && roster.length <= MAX_ROOM_MEMBERS)
-  const { result, room } = await createRoom(db, actor, { id, name: name.trim(), memberIds: roster }, Date.now())
+  requireRequest(Array.isArray(assistants) && (withAssistants ? assistants.length > 0 : assistants.length === 0) &&
+    roster.length + assistants.length >= 2 && roster.length + assistants.length <= MAX_ROOM_MEMBERS)
+  const entries = assistants.map(value => {
+    requireRequest(isObject(value) && isAssistantId(value.id) && isAssistantProfile(value.profileId) &&
+      isName(value.name) && value.name.length <= 48 && typeof value.character === 'string' && /^[a-z-]{1,24}$/.test(value.character))
+    return { id: value.id, profileId: value.profileId, name: value.name.trim(), character: value.character }
+  }).sort((left, right) => left.id.localeCompare(right.id))
+  requireRequest(new Set(entries.map(entry => entry.id)).size === entries.length && new Set(entries.map(entry => entry.profileId)).size === entries.length)
+  const { result, room } = await createRoom(db, actor, { id, name: name.trim(), memberIds: roster, assistants: entries }, Date.now())
   if (result === 'unavailable') return authError('ROOM_MEMBERS_UNAVAILABLE', 403)
   if (result === 'conflict') return authError('ROOM_ID_CONFLICT', 409)
   return json({ room }, result === 'created' ? 201 : 200)
@@ -249,7 +262,7 @@ export async function handleMessaging(request, env) {
   const method = request.method
   const expectedMethod = ({
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST',
-    '/rooms': 'POST', '/rooms/manage': 'POST', '/inbox': 'GET', '/ack': 'POST',
+    '/rooms': 'POST', '/rooms/with-assistants': 'POST', '/rooms/manage': 'POST', '/inbox': 'GET', '/ack': 'POST',
     '/messages': 'POST', '/messages/merged': 'POST', '/messages/merged/nested': 'POST', '/messages/recall': 'POST'
   })[path]
   const avatarRequest = path === '/avatar' || isAccountId(avatarOwner)
@@ -279,7 +292,8 @@ export async function handleMessaging(request, env) {
     if (contactRequest) return await postContact(request, db, user, actor, path === '/contacts/add')
     switch (path) {
       case '/rooms':
-        return await postRoom(request, db, user, actor)
+      case '/rooms/with-assistants':
+        return await postRoom(request, db, user, actor, path === '/rooms/with-assistants')
       case '/rooms/manage':
         return await postRoomManagement(request, db, actor)
       case '/messages':

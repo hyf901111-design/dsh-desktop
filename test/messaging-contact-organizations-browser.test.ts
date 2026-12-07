@@ -18,6 +18,8 @@ it('groups names by initial, independently collapses organizations and finds con
     const athena = {id:'athena:personal', title:'Athena', kind:'direct', memberIds:['tester','athena:personal'], updatedAt:0, unread:0}
     let assistantProfile = { character:'athena', name:'Athena', persona:'' }
     const childId = 'athena:11111111-1111-4111-8111-111111111111'
+    const roomAssistantId = 'assistant-22222222-2222-4222-8222-222222222222'
+    const groupId = 'group:room-test'
     let childProfile
     let personalMessages = []
     let athenaPending = false
@@ -61,6 +63,15 @@ it('groups names by initial, independently collapses organizations and finds con
             snapshot.conversations = snapshot.conversations.filter(item => item.id !== childId)
             childProfile = undefined
             return { ...snapshot }
+          case 'create-group': {
+            if (request.userIds.join() !== 'chen' || request.assistantIds.join() !== childId) throw Error('Wrong room roster')
+            const room = { id:'room-test', name:request.title, memberIds:['tester','chen'], ownerId:'tester',
+              assistants:[{ id:roomAssistantId, name:'本地测试账号的'+childProfile.name, profileId:childId, character:childProfile.character, ownerId:'tester' }] }
+            snapshot.directory = { ...snapshot.directory, rooms:[room] }
+            const group = { id:groupId, title:room.name, kind:'group', memberIds:room.memberIds, ownerId:room.ownerId, updatedAt:now, unread:0 }
+            snapshot.conversations = [...snapshot.conversations, group]
+            return group
+          }
           case 'contact-avatar':
             if (request.accountId !== 'tester' || request.personId !== 'chen' || request.revision !== people[1].avatarRevision) return {}
             return { image: contactPicture }
@@ -96,6 +107,11 @@ it('groups names by initial, independently collapses organizations and finds con
             return outgoing
           }
           case 'thread':
+            if (request.conversationId === groupId) return {
+              conversationId:groupId, draft:{conversationId:groupId, text:'', attachments:[], mentions:[]},
+              messages:[{id:'group-reply', conversationId:groupId, senderId:roomAssistantId, senderName:'本地测试账号的资料助手',
+                text:'群里可见的回复', mentions:[], attachments:[], createdAt:now, status:'sent'}]
+            }
             if (request.conversationId === childId) return {
               conversationId:childId, draft:{conversationId:childId, text:'', attachments:[], mentions:[]}, messages:[]
             }
@@ -154,11 +170,19 @@ it('groups names by initial, independently collapses organizations and finds con
     const firstAvatar = await publishAvatar('#675c91')
     await page.getByRole('tab', { name: '联系人', exact: true }).click()
     await expect.poll(() => page.locator('.im-contacts .im-org-label').allTextContents()).toEqual([
-      '易方达基金管理有限公司', '炸鸡汉堡研究所'
+      '我的智能体', '易方达基金管理有限公司', '炸鸡汉堡研究所'
     ])
     const athena = page.locator('.im-athena-contact').filter({ hasText: '主智能体' })
     await expect.poll(() => athena.innerText()).toContain('Athena')
     const selfChat = page.locator('.im-contacts').getByRole('button', { name: '本地测试账号 自己' })
+    const myAssistants = page.locator('.im-contacts').getByRole('region', { name: '我的智能体', exact: true })
+    const collapse = myAssistants.getByRole('button', { name: '我的智能体', exact: true })
+    expect((await selfChat.boundingBox())!.y).toBeLessThan((await collapse.boundingBox())!.y)
+    await collapse.click()
+    expect(await collapse.getAttribute('aria-expanded')).toBe('false')
+    expect(await athena.count()).toBe(0)
+    await collapse.click()
+    expect(await collapse.getAttribute('aria-expanded')).toBe('true')
     expect(await selfChat.locator('img').getAttribute('src')).toBe(firstAvatar)
     await selfChat.click()
     await page.locator('.im-composer textarea').fill('给自己的消息')
@@ -356,6 +380,24 @@ it('groups names by initial, independently collapses organizations and finds con
     await expect.poll(() => settings.getByLabel('角色设定').inputValue()).toBe('查找资料并注明出处')
     await expect.poll(() => model.locator('option:checked').textContent()).toBe('豆包验收模型')
     await settings.getByRole('button', { name: '取消', exact: true }).click()
+    await page.getByRole('button', { name: '会话操作', exact: true }).click()
+    await page.getByRole('menuitem', { name: '创建群组', exact: true }).click()
+    const group = page.getByRole('dialog', { name: '创建群组', exact: true })
+    await group.getByRole('textbox', { name: '群组名称' }).fill('智能体群聊验收')
+    await group.getByRole('region', { name: '我的智能体' }).getByRole('button', { name: '资料助手', exact: true }).click()
+    await group.getByRole('button', { name: '陈予安', exact: true }).click()
+    await group.getByRole('button', { name: '创建群组', exact: true }).click()
+    await page.getByRole('button', { name: '群资料和成员' }).click()
+    const roomDetails = page.getByRole('dialog', { name: '群资料' })
+    expect(await roomDetails.getByText('3 位成员').count()).toBe(1)
+    expect(await roomDetails.getByText('本地测试账号的资料助手', { exact: true }).count()).toBe(1)
+    await page.keyboard.press('Escape')
+    const groupSpeaker = page.getByRole('button', { name: '查看本地测试账号的资料助手的资料' })
+    expect(await groupSpeaker.locator('[data-character="apollo"]').count()).toBe(1)
+    await page.getByRole('button', { name: '提及群成员', exact: true }).click()
+    await page.getByRole('button', { name: '本地测试账号的资料助手', exact: true }).click()
+    expect(await page.locator('.im-composer textarea').inputValue()).toBe('@本地测试账号的资料助手 ')
+    await page.getByRole('tab', { name: '联系人', exact: true }).click()
     await child.click({ button: 'right' })
     await page.getByRole('menuitem', { name: '删除智能体', exact: true }).click()
     const deletion = page.getByRole('dialog', { name: '删除智能体', exact: true })

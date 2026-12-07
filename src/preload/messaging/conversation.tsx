@@ -1,4 +1,4 @@
-import { isMessagingAssistant } from '../../shared/messaging'
+import { isMessagingAssistant, isMessagingGroupAssistant } from '../../shared/messaging'
 import { DEFAULT_ATHENA_PROFILE, type AthenaIdentity } from '../../shared/athena-profile'
 import React, { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type UIEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -206,7 +206,8 @@ function MessageProfile({ name, self, image, athena, character, personId, organi
     </button>
     <Avatar name={name} self={self} image={image} athena={athena} character={character} personId={personId} />
     <div className="im-profile-person"><strong>{name}</strong>{self && <span>你</span>}</div>
-    {athena && <p className="im-athena-description">检索知识库、记忆和聊天记录，生成图片或视频，打开应用或新建文档。</p>}
+    {athena && <p className="im-athena-description">{isMessagingGroupAssistant(personId) ? '在群聊中 @ 智能体即可提问。'
+      : '检索知识库、记忆和聊天记录，生成图片或视频，打开应用或新建文档。'}</p>}
     {(organization || username) && <dl>
       {organization && <div><dt>所属组织</dt><dd>{organization}</dd></div>}
       {username && <div><dt>用户名</dt><dd>{username}</dd></div>}
@@ -258,6 +259,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     ? joinedPeople.find(person => person.id === activeProfile.personId) : undefined
   const profilePersonId = profilePerson?.id ?? profileMessage?.senderId
   const author = profilePerson ?? people.find(person => person.id === profilePersonId)
+  const groupAssistantCharacters = new Map(people.filter(person => person.assistantCharacter).map(person => [person.id, person.assistantCharacter]))
   const ownProfile = accountProfile?.id === accountId ? accountProfile : undefined
   const profileIsMine = !!profilePersonId && profilePersonId === accountId
   const profileName = (profileIsMine ? ownProfile?.displayName : undefined) || author?.name || profileMessage?.senderName || ''
@@ -451,7 +453,8 @@ export function Messages({ messages, accountId, conversationId, group, people, d
               aria-expanded={profileMessage?.id === message.id}
               aria-label={mine ? '查看我的资料' : `查看${message.senderName}的资料`}
               onClick={event => setProfile(profileMessage?.id === message.id ? undefined : { messageId: message.id, anchor: event.currentTarget })}>
-              <Avatar name={message.senderName} athena={isMessagingAssistant(message.senderId)} character={assistant.character} personId={message.senderId}
+              <Avatar name={message.senderName} athena={isMessagingAssistant(message.senderId) || isMessagingGroupAssistant(message.senderId)}
+                character={group ? groupAssistantCharacters.get(message.senderId) : assistant.character} personId={message.senderId}
                 self={mine} image={mine ? ownProfile?.image : undefined} />
             </button>}
             <div className="im-message-body">
@@ -519,8 +522,8 @@ export function Messages({ messages, accountId, conversationId, group, people, d
           : { image: '图片', loading: '正在载入…', loadFailed: '重新载入图片' }} runtime={imagePreviewRuntime} />
     </EworkImageLightbox>}
     {!selecting && activeProfile && profilePersonId && <MessageProfile key={profileMessage?.id ?? profilePersonId} anchor={activeProfile.anchor} dismiss={dismissProfile}
-      self={profileIsMine} athena={isMessagingAssistant(profilePersonId)} name={profileName} image={profileIsMine ? ownProfile?.image : undefined}
-      character={assistant.character} personId={profilePersonId}
+      self={profileIsMine} athena={isMessagingAssistant(profilePersonId) || isMessagingGroupAssistant(profilePersonId)} name={profileName}
+      image={profileIsMine ? ownProfile?.image : undefined} character={group ? author?.assistantCharacter : assistant.character} personId={profilePersonId}
       organization={profileOrganization} username={username} />}
   </div>
 }

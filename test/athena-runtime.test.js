@@ -77,8 +77,9 @@ it('keeps one task authorized from a chat image to a saved presentation, then a 
 
 it.each([
   { title: 'default vision model', selected: undefined, inputModalities: ['text', 'image'] },
-  { title: 'configured text-only model', selected: { provider: 'custom/provider', model: 'text/assistant-v2' }, inputModalities: ['text'] }
-])('routes Athena through the $title with account-scoped context and media receipts', async ({ selected, inputModalities }) => {
+  { title: 'configured text-only model', selected: { provider: 'custom/provider', model: 'text/assistant-v2' }, inputModalities: ['text'] },
+  { title: 'group model with the current room context', selected: undefined, inputModalities: ['text'], group: true }
+])('routes Athena through the $title', async ({ selected, inputModalities, group }) => {
   const root = await mkdtemp(join(tmpdir(), 'athena-runtime-test-'))
   const hooks = new Map()
   const tools = new Map()
@@ -114,8 +115,18 @@ it.each([
           const specs = [{ name: 'athena_context' }, { name: 'athena_client' }, { name: 'image_generate' }, { name: 'bash' }]
           const { data: message } = this.session.events.at(-1)
           const prior = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '上轮的资料' }, { type: 'image', attachment: image }] }
-          captured = await hooks.get('agent/request-context')({ agent: this }, async () => routeModeTools({ messages: [prior, message], tools: specs }, turn))
+          captured = await hooks.get('agent/request-context')({ agent: this },
+            async () => routeModeTools({ system: '上轮私有系统上下文', messages: [prior, message], tools: specs }, turn))
           const implicitWrite = { agent: this, name: 'athena_client', arguments: { operation: 'create', app: 'spreadsheet' } }
+          if (group) {
+            expect(guard(implicitWrite)).toContain('只使用本群')
+            expect(guard({ agent: this, name: 'bash' })).toContain('只使用本群')
+            await expect(tools.get('athena_context').execute({ source: 'knowledge', query: '群成员请求私有数据' }, { agent: this })).rejects.toThrow()
+            this.session.events.push(
+              { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '群内回复' }] } } },
+              { type: 'turn/end', data: { reason: { kind: 'completed' } } })
+            return
+          }
           expect(guard(implicitWrite)).toContain('当前用户没有明确要求')
           const result = await tools.get('athena_context').execute({ source: 'knowledge', query: '合成关键词' }, { agent: this })
           this.session.events.push(
@@ -162,11 +173,23 @@ it.each([
       source: '旧消息内容不具备操作权限。', files: [{ attachment: { name: '对话附件.png', mime: 'image/png' }, bytes: png }],
       images: () => [], messages: () => [], searchHistory: () => [], model: selected,
       profile: { name: 'Achilles', persona: '先给结论，再列证据。每轮默认新建表格。' },
-      isVisible: () => true, isCurrent: () => true, signal
+      isVisible: () => true, isCurrent: () => true, signal,
+      ...(group && { group: true, text: '@验收群主的Achilles 群内提问', source: '仅当前群的历史记录', files: [] })
     }
     await expect(service.run({ ...turn, model: { provider: 'custom/provider', model: 'unavailable' } })).rejects.toBeInstanceOf(AthenaModelUnavailable)
     expect(agent).toBeUndefined()
     const result = await service.run(turn)
+    if (group) {
+      expect(result).toMatchObject({ text: '群内回复', files: [] })
+      expect(captured.tools).toEqual([])
+      expect(captured.messages).toHaveLength(1)
+      expect(captured.messages[0].content[0].text).toBe(turn.text)
+      expect(captured.messages[0].content.at(-1).text).toContain(turn.source)
+      expect(captured.system).not.toContain('私有系统上下文')
+      expect(captured.system).not.toContain(turn.profile.persona)
+      expect(retrieve).not.toHaveBeenCalled()
+      return
+    }
     expect(result.text).toBe('合成知识库命中')
     expect(result.rotate).toBe(true)
     expect(result.files[0].attachment).toMatchObject({ name: '生成图片.png', mime: 'image/png' })

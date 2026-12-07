@@ -79,6 +79,11 @@ function jsonRequest(init: RequestInit) {
   return JSON.parse(String(init.body))
 }
 
+function personalTurn(turn: Parameters<AthenaService['run']>[0]) {
+  if (turn.group) throw Error('Expected a personal assistant turn')
+  return turn
+}
+
 describe('desktop messaging', () => {
   it('keeps reusable stickers per account and sends a copy without consuming the current draft', async () => {
     const root = makeRoot()
@@ -216,11 +221,11 @@ describe('desktop messaging', () => {
       expect(result.messages.map(item => item.text)).toEqual(['查找合成资料', '合成测试回复'])
       expect(result.athenaPending).toBeUndefined()
     })
-    expect(run.mock.calls[0]![0].messages('合成资料')).toMatchObject([{ text: '查找合成资料' }])
+    expect(personalTurn(run.mock.calls[0]![0]).messages('合成资料')).toMatchObject([{ text: '查找合成资料' }])
     expect(transport.mock.calls.every(([route]) => route === '/directory')).toBe(true)
     await send('这条属于原账户')
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
-    const old = run.mock.calls[1]![0]
+    const old = personalTurn(run.mock.calls[1]![0])
     expect(old.sessionId).not.toBe(run.mock.calls[0]![0].sessionId)
     expect(old.history?.map(item => item.text)).toEqual(['查找合成资料', '合成测试回复'])
     expect(old.searchHistory('合成测试')).toMatchObject([{ text: '合成测试回复' }])
@@ -235,7 +240,7 @@ describe('desktop messaging', () => {
     await send('这条属于新账户')
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(3))
     expect(run.mock.calls[2]![0].sessionId).not.toBe(old.sessionId)
-    expect(run.mock.calls[2]![0].searchHistory('合成测试')).toEqual([])
+    expect(personalTurn(run.mock.calls[2]![0]).searchHistory('合成测试')).toEqual([])
   })
 
   it('creates, edits, and deletes a sub-assistant with its own model, context, and history', async () => {
@@ -263,7 +268,7 @@ describe('desktop messaging', () => {
     await send(other.id, 'shared keyword from sibling')
     await send(child.id, 'shared keyword from child')
     await vi.waitFor(async () => expect((await thread(child.id)).messages.at(-1)).toMatchObject({ senderId: child.id, senderName: profile.name }))
-    const [mainTurn, siblingTurn, childTurn] = run.mock.calls.map(([turn]) => turn)
+    const [mainTurn, siblingTurn, childTurn] = run.mock.calls.map(([turn]) => personalTurn(turn))
     expect(new Set([mainTurn!.sessionId, siblingTurn!.sessionId, childTurn!.sessionId]).size).toBe(3)
     expect(childTurn).toMatchObject({ model, profile: { name: profile.name, persona: profile.persona } })
     expect((await childTurn!.searchHistory('shared keyword', 0)).map(item => item.text)).toEqual(['shared keyword from child'])
@@ -297,6 +302,75 @@ describe('desktop messaging', () => {
       expect(store.thread(child.id).messages).toEqual([])
       expect(store.athenaHistory('shared keyword', 0, other.id)).toHaveLength(1)
     } finally { store.close() }
+  })
+
+  it('adds owned assistants to groups and replies to each group mention using only the group context', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test', retrieve: vi.fn(),
+      navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false, workspace: vi.fn(), insertImage: vi.fn() })
+    const run = vi.spyOn(athena, 'run').mockResolvedValue({ text: '收到群内提问', files: [] })
+    const accountId = identity.accountId
+    let room: MessagingRoom | undefined
+    let inbox: MessagingWireMessage[] = []
+    const sent: Record<string, unknown>[] = []
+    const transport = vi.fn<MessagingTransport>(async (route, init) => {
+      if (route === '/directory') return Response.json({ ...directory(accountId), self: { id: accountId, name: '群主' }, rooms: room ? [room] : [] })
+      if (route === '/rooms/with-assistants') {
+        const { id, name, memberIds, assistants } = jsonRequest(init)
+        room = { id, name, memberIds: [accountId, ...memberIds], ownerId: accountId,
+          assistants: assistants.map((assistant: NonNullable<MessagingRoom['assistants']>[number]) => ({ ...assistant, ownerId: accountId, name: '群主的' + assistant.name })) }
+        return Response.json({ room })
+      }
+      if (route === '/inbox') return Response.json({ messages: inbox })
+      if (route === '/ack') { inbox = []; return Response.json({ ok: true }) }
+      if (route === '/messages') {
+        const payload = jsonRequest(init)
+        sent.push(payload)
+        return Response.json({ message: { ...payload, senderId: payload.assistantId ?? accountId,
+          senderName: payload.assistantId ? '群主的Apollo' : '群主', createdAt: Date.now() } })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    const service = setup(root, identity, transport, { athena })
+    await service.request({ action: 'refresh' })
+    const child = await service.request({ action: 'create-assistant', accountId,
+      profile: { name: 'Apollo', character: 'apollo', persona: '仅限私聊的提示词' } }) as MessagingConversation
+    await service.request({ action: 'send', conversationId: child.id, text: '仅限私聊的记录' })
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1))
+    await expect(service.request({ action: 'create-group', title: '错误验证', userIds: ['contact-b'],
+      assistantIds: ['athena:11111111-1111-4111-8111-111111111111'] })).rejects.toThrow('只能添加自己账号中的智能体')
+    const group = await service.request({ action: 'create-group', title: '本地验收群', userIds: ['contact-b'], assistantIds: [child.id] }) as MessagingConversation
+    const agent = room!.assistants![0]!
+    expect(agent).toMatchObject({ name: '群主的Apollo', profileId: child.id, character: 'apollo' })
+    expect((await service.request({ action: 'thread', conversationId: group.id }) as MessagingThread).joinNotice)
+      .toContainEqual({ id: agent.id, name: agent.name, assistantCharacter: 'apollo' })
+    const groupLine = { id: 'group-context', roomId: room!.id, senderId: 'contact-b', senderName: '同事乙', text: '群里可见的上下文',
+      mentions: [], attachments: [], createdAt: 5 }
+    const mention = { ...groupLine, id: 'group-question', text: '@群主的Apollo 帮我看一下', mentions: [agent.id], createdAt: 6 }
+    inbox = [groupLine, mention]
+    await service.request({ action: 'refresh' })
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sent.filter(item => item.assistantId === agent.id)).toHaveLength(1)
+    })
+    const groupTurn = run.mock.calls.at(-1)![0]
+    expect(groupTurn).toMatchObject({ group: true, profile: { name: 'Apollo', persona: '' }, text: mention.text, files: [] })
+    expect(groupTurn.sessionId).not.toBe(run.mock.calls[0]![0].sessionId)
+    expect(groupTurn.source).toContain(groupLine.text)
+    expect(groupTurn.source).not.toContain('仅限私聊')
+    expect(groupTurn).not.toHaveProperty('messages')
+    inbox = [mention]
+    await service.request({ action: 'refresh' })
+    await service.request({ action: 'send', conversationId: group.id, text: '没有提及的群聊消息' })
+    await service.request({ action: 'refresh' })
+    expect(run).toHaveBeenCalledTimes(2)
+    await service.request({ action: 'send', conversationId: group.id, text: '@群主的Apollo 群主的消息', mentions: [agent.id] })
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sent.filter(item => item.assistantId === agent.id)).toHaveLength(2)
+    })
+    expect(run).toHaveBeenCalledTimes(3)
   })
 
   it.each([true, false])('receives without reloading the directory on each poll (foreground: %s)', async foreground => {

@@ -1,4 +1,4 @@
-import { isMessagingAssistant, MESSAGING_ATHENA } from '../../shared/messaging'
+import { isMessagingAssistant, messagingRoomAssistantPeople, MESSAGING_ATHENA } from '../../shared/messaging'
 import { athenaCharacter, DEFAULT_ATHENA_PROFILE, type AthenaIdentity } from '../../shared/athena-profile'
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -181,6 +181,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const contactSearchId = useId()
   const [contactQuery, setContactQuery] = useState<string | null>(null)
   const [collapsedOrganizations, setCollapsedOrganizations] = useState<Set<string>>(() => new Set())
+  const [assistantsCollapsed, setAssistantsCollapsed] = useState(false)
+  const assistantContactsId = useId()
   const searchOpen = contactQuery !== null
   const contactInput = useRef<HTMLInputElement>(null)
   const [selection, setSelection] = useState<string | null>(null)
@@ -436,6 +438,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       setSelection(null); applyThread(emptyThread(null)); setSnapshot(initialSnapshot)
       setDialog(undefined); setMenu(undefined); setSelectedMessages(undefined); selectView('recent'); setMode('dialogue')
       setCollapsedOrganizations(new Set())
+      setAssistantsCollapsed(false)
       doc.body.removeAttribute('data-messaging-unread')
       if (activeRef.current) void refresh(true)
     }
@@ -530,9 +533,9 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     const created = await run(() => bridge.request({ action: 'create-direct', userId }), '暂时无法打开会话')
     if (created) { setDialog(undefined); selectView('recent'); await select(created.id) }
   }
-  async function createGroup(title: string, userIds: string[]) {
+  async function createGroup(title: string, userIds: string[], assistantIds: string[]) {
     const epoch = accountEpoch.current
-    const created = await bridge.request({ action: 'create-group', title, userIds })
+    const created = await bridge.request({ action: 'create-group', title, userIds, ...(assistantIds.length && { assistantIds }) })
     if (epoch !== accountEpoch.current || !activeRef.current) return
     setDialog(undefined); selectView('recent')
     await select(created.id)
@@ -848,11 +851,15 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     ? directory?.rooms.find(room => messagingConversationId('group', room.id) === current.id) : undefined
   const people = groupRoom ? [
     ...contacts.filter(person => groupRoom.memberIds.includes(person.id)),
-    ...(groupRoom.externalMembers ?? [])
+    ...(groupRoom.externalMembers ?? []),
+    ...messagingRoomAssistantPeople(groupRoom)
   ] : []
   const allPeople = directory ? [directory.self, ...(groupRoom ? people : directContacts)] : []
   const groupExternalIds = new Set([...externalIds, ...(groupRoom?.externalMembers ?? []).map(person => person.id)])
   const athena = snapshot.conversations.find(item => item.id === MESSAGING_ATHENA)
+  const myAssistants: MessagingPerson[] = athena ? [...assistants].map(([id, identity]) =>
+    ({ id, name: identity.name, assistantCharacter: identity.character })) : []
+  const assistantsExpanded = !!searchTerm || !assistantsCollapsed
   const assistantContacts = [...assistants].filter(([id, identity]) => {
     if (id === MESSAGING_ATHENA && !athena) return false
     const role = athenaCharacter(identity.character)
@@ -1021,20 +1028,28 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           </div>
         </div>
         <div className="im-contacts" aria-label="联系人">
-          {accountId && assistantContacts.map(([id, identity]) => <div className="im-assistant-contact-row" key={id}>
-            <button type="button" className="im-person-row im-athena-contact"
-              aria-current={selection === id ? 'true' : undefined} onClick={() => void select(id)} {...conversationMenuProps(id)}>
-              <Avatar name={identity.name} athena character={identity.character} />
-              <span className="im-assistant-name"><span>{identity.name}</span><AssistantBadge id={id} /></span>
-            </button>
-            <IconButton icon="settings" label={id === MESSAGING_ATHENA ? '助手设置' : `${identity.name} 的助手设置`}
-              className="im-assistant-gear" aria-haspopup="dialog" onClick={() => setDialog({ type: 'assistant-settings', accountId, assistantId: id })} />
-          </div>)}
           {showSelfContact && <button type="button" className="im-person-row"
             aria-current={selection === selfId ? 'true' : undefined} onClick={() => void createDirect(self.id)}>
             <Avatar name={self.name} self image={selfAvatar.image} />
             <span>{self.name}</span><small className="im-person-detail">自己</small>
           </button>}
+          {accountId && !!assistantContacts.length && <section className="im-organization-contacts" aria-label="我的智能体">
+            <h3 className="im-org-label">{searchTerm ? <span>我的智能体</span> :
+              <button type="button" className="im-org-toggle" aria-controls={assistantContactsId} aria-expanded={assistantsExpanded}
+                onClick={() => setAssistantsCollapsed(value => !value)}><span>我的智能体</span><MessagingIcon name="right" /></button>}
+            </h3>
+            <div className="im-organized-members" id={assistantContactsId} hidden={!assistantsExpanded}>
+              {assistantsExpanded && assistantContacts.map(([id, identity]) => <div className="im-assistant-contact-row" key={id}>
+                <button type="button" className="im-person-row im-athena-contact"
+                  aria-current={selection === id ? 'true' : undefined} onClick={() => void select(id)} {...conversationMenuProps(id)}>
+                  <Avatar name={identity.name} athena character={identity.character} />
+                  <span className="im-assistant-name"><span>{identity.name}</span><AssistantBadge id={id} /></span>
+                </button>
+                <IconButton icon="settings" label={id === MESSAGING_ATHENA ? '助手设置' : `${identity.name} 的助手设置`}
+                  className="im-assistant-gear" aria-haspopup="dialog" onClick={() => setDialog({ type: 'assistant-settings', accountId, assistantId: id })} />
+              </div>)}
+            </div>
+          </section>}
           {addedContacts.length > 0 && <section className="im-added-contacts" aria-label="已添加联系人">
             <p className="im-org-label">已添加</p>
             {addedContacts.map(person => <PersonRow key={person.id} person={person}
@@ -1205,7 +1220,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
         return draftWork(conversationId => bridge.request({ action: 'replace-draft-attachment', conversationId,
           attachmentId: dialog.file.id, name, bytes }), '标注图片暂时无法保存')
       }} />}
-    {dialog?.type === 'create-group' && <CreateGroupDialog contacts={groupContacts} externalIds={externalIds} create={createGroup}
+    {dialog?.type === 'create-group' && <CreateGroupDialog contacts={[...myAssistants, ...groupContacts]} externalIds={externalIds} create={createGroup}
       dismiss={() => setDialog(undefined)} errorText={error => errorMessage(error, '群组创建失败，请重试。')} />}
     {dialog?.type === 'add-contact' && <AddContactDialog
       request={(publicId, contactId) => contactId

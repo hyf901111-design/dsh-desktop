@@ -1,6 +1,6 @@
 import React, { useState, type FormEvent } from 'react'
 import {
-  MESSAGING_GROUP_MEMBER_LIMIT, type MessagingGroupChange, type MessagingPerson, type MessagingRoom
+  isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_GROUP_MEMBER_LIMIT, type MessagingGroupChange, type MessagingPerson, type MessagingRoom
 } from '../../shared/messaging'
 import { Avatar, IconButton, Modal, PersonRow } from './components'
 import { MessagingIcon } from './icons'
@@ -20,23 +20,28 @@ function MemberPicker({ contacts, externalIds, selected, limit, change, autoFocu
 }) {
   const [query, setQuery] = useState('')
   const visible = contacts.filter(contact => matches(contact.name, query))
+  const section = (label: string, choices: MessagingPerson[], agents = false) => choices.length > 0 && <section aria-label={label}>
+    {agents && <h3 className="im-org-label">{label}</h3>}
+    {choices.map(contact => {
+      const checked = selected.includes(contact.id)
+      return <PersonRow key={contact.id} person={contact} selected={checked}
+        detail={externalIds.has(contact.id) ? '跨组织' : undefined}
+        disabled={!checked && selected.length >= limit}
+        onClick={() => change(checked ? selected.filter(id => id !== contact.id) : [...selected, contact.id])} />
+    })}
+  </section>
   return <>
     <MemberSearch query={query} change={setQuery} label="搜索联系人" autoFocus={autoFocus} />
     <div className="im-dialog-list" aria-label="可选群成员">
-      {visible.map(contact => {
-        const checked = selected.includes(contact.id)
-        return <PersonRow key={contact.id} person={contact} selected={checked}
-          detail={externalIds.has(contact.id) ? '跨组织' : undefined}
-          disabled={!checked && selected.length >= limit}
-          onClick={() => change(checked ? selected.filter(id => id !== contact.id) : [...selected, contact.id])} />
-      })}
+      {section('我的智能体', visible.filter(contact => isMessagingAssistant(contact.id)), true)}
+      {section('联系人', visible.filter(contact => !isMessagingAssistant(contact.id)))}
       {!visible.length && <p className="im-dialog-text">{query.trim() ? '没有匹配的联系人' : '暂无可选联系人'}</p>}
     </div>
   </>
 }
 
 export function CreateGroupDialog({ contacts, externalIds, create, dismiss, errorText }: {
-  contacts: MessagingPerson[]; externalIds: ReadonlySet<string>; create: (name: string, members: string[]) => Promise<void>;
+  contacts: MessagingPerson[]; externalIds: ReadonlySet<string>; create: (name: string, members: string[], assistants: string[]) => Promise<void>;
   dismiss: () => void; errorText: (error: unknown) => string
 }) {
   const [name, setName] = useState('')
@@ -51,7 +56,8 @@ export function CreateGroupDialog({ contacts, externalIds, create, dismiss, erro
     if (busy || !name.trim() || !eligible.length) return
     setBusy(true)
     setError('')
-    try { await create(name.trim(), eligible) } catch (reason) { setError(errorText(reason)) } finally { setBusy(false) }
+    try { await create(name.trim(), eligible.filter(id => !isMessagingAssistant(id)), eligible.filter(isMessagingAssistant)) }
+    catch (reason) { setError(errorText(reason)) } finally { setBusy(false) }
   }
 
   return <Modal name="创建群组" dismiss={() => { if (!busy) dismiss() }}>
@@ -60,6 +66,7 @@ export function CreateGroupDialog({ contacts, externalIds, create, dismiss, erro
         onChange={event => setName(event.target.value)} /></label>
       {contacts.length > 0 ? <MemberPicker contacts={contacts} externalIds={externalIds} selected={eligible} limit={limit} change={setSelected} />
         : <p className="im-dialog-text">在通讯录添加联系人后即可创建群组。</p>}
+      {eligible.some(isMessagingAssistant) && <p className="im-dialog-text">群成员可 @ 智能体。配置该智能体的客户端在线时，它会参考本群消息回复。</p>}
       {error && <p className="im-group-error" role="alert">{error}</p>}
       <footer>
         <span>已选 {eligible.length} 人 · 最多 {limit} 人</span>
@@ -89,7 +96,8 @@ export function GroupDetailsDialog({ room, self, people, contacts, externalIds, 
   const memberIds = new Set(room.memberIds)
   const members = [self, ...people].filter(person => matches(person.name, query))
   const invitees = contacts.filter(person => !memberIds.has(person.id))
-  const capacity = MESSAGING_GROUP_MEMBER_LIMIT - room.memberIds.length
+  const totalMembers = room.memberIds.length + (room.assistants?.length ?? 0)
+  const capacity = MESSAGING_GROUP_MEMBER_LIMIT - totalMembers
   const eligible = selected.filter(id => invitees.some(person => person.id === id)).slice(0, capacity)
 
   function show(next: GroupView) {
@@ -117,14 +125,16 @@ export function GroupDetailsDialog({ room, self, people, contacts, externalIds, 
   return <Modal name={groupDialogTitles[view.type]} dismiss={() => { if (!busy) dismiss() }}>
     {view.type === 'details' ? <>
       <div className="im-group-heading">
-        <Avatar name={room.name} group /><div><strong>{room.name}</strong><small>{room.memberIds.length} 位成员</small></div>
+        <Avatar name={room.name} group /><div><strong>{room.name}</strong><small>{totalMembers} 位成员</small></div>
       </div>
       <MemberSearch query={query} change={setQuery} label="搜索群成员" />
       <div className="im-dialog-list" aria-label="群成员">
         {members.map(person => <div key={person.id} className="im-member">
-          <Avatar name={person.name} personId={person.id} self={person.id === self.id} />
+          <Avatar name={person.name} personId={person.id} self={person.id === self.id}
+            athena={isMessagingGroupAssistant(person.id)} character={person.assistantCharacter} />
           <span className="im-member-name">{person.name}</span>
           {person.id === self.id && <small>我</small>}
+          {isMessagingGroupAssistant(person.id) && <small>智能体</small>}
           {externalIds.has(person.id) && <small>跨组织</small>}
           {person.id === room.ownerId && <small>群主</small>}
           {editable && owner && person.id !== self.id &&

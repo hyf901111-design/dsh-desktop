@@ -1,9 +1,9 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { isKnowledgeFileId } from '../../shared/knowledge-drag'
 import { normalizeAthenaProfile } from '../../shared/athena-profile'
 import {
-  ATHENA_PERSON, MESSAGING_ATHENA, canRecallMessagingMessage, isMessagingAssistant, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
+  ATHENA_PERSON, MESSAGING_ATHENA, canRecallMessagingMessage, isMessagingAssistant, isMessagingGroupAssistant, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
   MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_STICKER_BYTES, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingForwardedChild,
   type MessagingForwardedEntry, type MessagingForwardedRecord, type MessagingGroupChange,
@@ -29,6 +29,7 @@ type Session = {
   roomOperations: Map<string, Promise<MessagingRoom | null>>
   visibleThread?: string
   athenaQueue?: Promise<void>
+  groupAssistantQueue?: Promise<void>
   assistantTurns: Map<string, { abort: AbortController; tail: Promise<void> }>
   error?: string
   pending?: { done: Promise<void>; refreshesDirectory: boolean }
@@ -136,6 +137,11 @@ function messageConversation(message: MessagingWireMessage, accountId: string) {
   if (message.recipientId && (message.senderId === accountId || message.recipientId === accountId))
     return messagingConversationId('direct', message.senderId === accountId ? message.recipientId : message.senderId)
   throw Error('收件箱包含当前账号无法查看的消息。')
+}
+
+function groupAssistantReplyId(assistantId: string, messageId: string) {
+  const hex = createHash('sha256').update(`${assistantId}:${messageId}`).digest('hex')
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20, 32)].join('-')
 }
 
 export class MessagingService {
@@ -393,6 +399,7 @@ export class MessagingService {
     if (directory.organization) {
       // A slow attachment upload must not hold up the current inbox read.
       const results = await Promise.allSettled([this.receiveInbox(session, directory), this.flushOutbox(session)])
+      this.runGroupAssistants(session)
       for (const result of results) if (result.status === 'rejected') throw result.reason
     }
     session.refreshedAt = Date.now()
@@ -458,6 +465,8 @@ export class MessagingService {
               })
             }
           }
+          const message = wire.roomId && wire.mentions.length ? session.store.message(wire.id) : undefined
+          if (message) session.store.rememberGroupAssistantRequests(message.id, this.groupAssistantRequests(session, message))
           ack.push(wire.id)
         } catch (error) {
           this.current(session)
@@ -478,6 +487,72 @@ export class MessagingService {
       if (failed) throw failed
       if (messages.length < 100 && recalls.length < 100) break
     }
+  }
+
+  private groupAssistantRequests(session: Session, message: MessagingMessage) {
+    if (!this.options.athena || !message.roomId || !message.mentions.length || message.recalled || isMessagingGroupAssistant(message.senderId)) return []
+    const room = session.store.activeRoom(message.conversationId)
+    return (room?.assistants ?? []).filter(assistant => assistant.ownerId === session.accountId && message.mentions.includes(assistant.id))
+      .map(assistant => ({ assistantId: assistant.id, replyId: groupAssistantReplyId(assistant.id, message.id) }))
+  }
+
+  private runGroupAssistants(session: Session) {
+    const { athena } = this.options
+    if (!athena || session.groupAssistantQueue) return
+    const { store, accountId } = session
+    const signal = session.abort.signal
+    const drain = async () => {
+      for (let job = store.nextGroupAssistantRequest(); job; job = store.nextGroupAssistantRequest()) {
+        const { assistantId, message, replyId } = job
+        const { id, conversationId, roomId } = message
+        const member = () => store.activeRoom(conversationId)?.assistants?.find(item => item.id === assistantId && item.ownerId === accountId)
+        const assistant = member()
+        const profile = assistant && store.athenaProfile(assistant.profileId)
+        if (!assistant || !profile || !roomId || !message.text.trim() || message.recalled || store.message(replyId)) {
+          store.finishGroupAssistantRequest(id, assistantId)
+          continue
+        }
+        const recent = store.thread(conversationId).messages.filter(entry => entry.id !== id && entry.createdAt <= message.createdAt &&
+          entry.status === 'sent' && !entry.recalled && entry.text.trim()).slice(-10)
+        const source = JSON.stringify(recent.map(entry => ({ sender: entry.senderName.slice(0, 120), text: entry.text.slice(0, 420) }))).slice(0, 7800)
+        const active = AbortSignal.any([signal, AbortSignal.timeout(5 * 60_000)])
+        const request = (sessionId: string) => athena.run({
+          group: true, sessionId, id: replyId, owner: accountId, text: message.text, source, files: [],
+          profile: { name: profile.name, persona: '' }, model: profile.model, signal: active, isVisible: () => false,
+          isCurrent: () => !signal.aborted && !!member()
+        })
+        let text: string
+        try {
+          let result: Awaited<ReturnType<typeof request>>
+          try { result = await request(store.athenaSessionId(undefined, assistantId)) }
+          catch (error) {
+            if (!(error instanceof AthenaSessionRenewal) || active.aborted) throw error
+            result = await request(store.athenaSessionId('fresh', assistantId))
+          }
+          text = result.text.trim().slice(0, MESSAGING_TEXT_LIMIT)
+        } catch {
+          text = '暂时无法回复，请稍后再 @ 我。'
+        }
+        this.current(session)
+        const available = member()
+        const original = store.message(id)
+        const reply: MessagingMessage | undefined = text && available && original && !original.recalled && store.athenaProfile(assistant.profileId) ? {
+          id: replyId, senderId: assistantId, senderName: available.name, roomId, conversationId, replyTo: id,
+          text, mentions: [], attachments: [], createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'queued'
+        } : undefined
+        store.finishGroupAssistantRequest(id, assistantId, reply)
+        if (reply) {
+          this.options.changed()
+          void this.synchronize(session)
+        }
+      }
+    }
+    session.groupAssistantQueue = Promise.resolve().then(() => {
+      this.current(session)
+      return drain()
+    }).catch(error => {
+      if (!signal.aborted) console.warn('[messaging] could not process group assistant reply', error instanceof Error ? error.message : 'unknown error')
+    }).finally(() => { session.groupAssistantQueue = undefined })
   }
 
   private updateDirectory(session: Session, directory: MessagingDirectory) {
@@ -587,7 +662,7 @@ export class MessagingService {
         }
         this.current(session)
         if (session.store.message(message.id)?.status === 'queued') {
-          session.store.acknowledgeOutgoing(message, wire)
+          session.store.acknowledgeOutgoing(message, wire, this.groupAssistantRequests(session, message))
           this.options.changed()
         }
       } catch (error) {
@@ -625,7 +700,9 @@ export class MessagingService {
     const source = replyTo ? session.store.message(replyTo) : undefined
     if (replyTo && (source?.conversationId !== conversationId || source.recalled))
       throw Error('只能回复当前会话中的消息。')
-    if (mentions.some(id => !conversation.memberIds.includes(id))) throw Error('只能提及当前会话中的成员。')
+    const roomAssistants = conversation.kind === 'group' ? session.store.activeRoom(conversationId)?.assistants ?? [] : []
+    if (mentions.some(id => !conversation.memberIds.includes(id) && !roomAssistants.some(assistant => assistant.id === id)))
+      throw Error('只能提及当前会话中的成员。')
     if (!text.trim() && !attachments.length) throw Error('请输入消息或添加附件。')
     const target = conversationId.slice(conversation.kind.length + 1)
     return {
@@ -997,10 +1074,19 @@ export class MessagingService {
         const directory = store.directory()
         const title = requireText(request.title, 120, '群聊名称').trim()
         const members = ids(request.userIds, MESSAGING_GROUP_MEMBER_LIMIT - 1).filter(id => id !== session.accountId)
-        if (!directory?.organization || !title || !members.length ||
+        const selected = request.assistantIds ?? []
+        if (!Array.isArray(selected) || selected.length > MESSAGING_GROUP_MEMBER_LIMIT - 1 || !selected.every(isMessagingAssistant))
+          throw Error('所选智能体无效。')
+        const assistants = [...new Set(selected)].map(profileId => {
+          const profile = this.options.athena && store.athenaProfile(profileId)
+          if (!profile) throw Error('只能添加自己账号中的智能体。')
+          return { id: `assistant-${randomUUID()}`, profileId, name: profile.name, character: profile.character }
+        })
+        if (!directory?.organization || !title || members.length + assistants.length < 1 ||
+          members.length + assistants.length >= MESSAGING_GROUP_MEMBER_LIMIT ||
           members.some(id => !messagingGroupContacts(directory).some(contact => contact.id === id)))
           throw Error('请输入群聊名称并选择联系人。')
-        const room = await this.options.cloud.createRoom(randomUUID(), title, members, session.abort.signal)
+        const room = await this.options.cloud.createRoom(randomUUID(), title, members, session.abort.signal, assistants)
         this.current(session)
         const latest = store.directory()
         if (latest?.organization?.id !== directory.organization.id) throw Error('组织通讯录已变化，请刷新群聊后重试。')

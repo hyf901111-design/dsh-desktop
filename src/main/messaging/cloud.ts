@@ -1,17 +1,17 @@
 import { isDeepStrictEqual } from 'node:util'
 import { createHash } from 'node:crypto'
 import {
-  MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_FORWARD_BYTES,
+  isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_FORWARD_BYTES,
   MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDirectory,
   type MessagingGroupChange, type MessagingOrganizationContact, type MessagingPerson,
-  type MessagingRoom, type MessagingWireMessage
+  type MessagingRoom, type MessagingRoomAssistantInput, type MessagingWireMessage
 } from '../../shared/messaging'
 import { readForwardedRecord } from '../../shared/messaging-forwarded'
 import { limitedResponse } from './attachments'
 import type { StoredAttachment } from './store'
 
-export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/manage' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/avatar' | `/avatars/${string}` | `/attachments/${string}`
+export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/avatar' | `/avatars/${string}` | `/attachments/${string}`
 export type MessagingTransport = (route: MessagingCloudRoute, init: RequestInit, signal: AbortSignal) => Promise<Response>
 
 export class MessagingCloudError extends Error {
@@ -24,6 +24,7 @@ export class MessagingCloudError extends Error {
       ROOM_MANAGEMENT_FORBIDDEN: '只有群主可以管理群聊。',
       ROOM_MEMBER_LIMIT_REACHED: '群聊人数已达上限，最多 30 人。',
       ROOM_NOT_FOUND: '当前群聊已不可用。',
+      ROOM_ASSISTANTS_UNAVAILABLE: '当前易沟通服务还未开通群聊智能体。',
       MESSAGE_TARGET_UNAVAILABLE: '会话成员或消息附件已不可用。',
       MESSAGE_RECALL_UNAVAILABLE: '这条消息已无法撤回。',
       MESSAGE_RECALLED: '这条消息已撤回。',
@@ -64,8 +65,13 @@ const room = (value: unknown): value is MessagingRoom => {
   const item = value as Partial<MessagingRoom> | null
   const members = item?.memberIds
   const owner = item?.ownerId
+  const assistants = item?.assistants
   return person(item) && Array.isArray(members) && members.length <= MESSAGING_GROUP_MEMBER_LIMIT &&
-    members.every(validIdentifier) && (owner === undefined || validIdentifier(owner))
+    members.every(validIdentifier) && (owner === undefined || validIdentifier(owner)) &&
+    (assistants === undefined || (Array.isArray(assistants) && members.length + assistants.length <= MESSAGING_GROUP_MEMBER_LIMIT &&
+      new Set(assistants.map(assistant => assistant?.id)).size === assistants.length && assistants.every(assistant =>
+        isMessagingGroupAssistant(assistant?.id) && isMessagingAssistant(assistant.profileId) && members.includes(assistant.ownerId) &&
+        bounded(assistant.name, 209) && !!assistant.name && typeof assistant.character === 'string' && /^[a-z-]{1,24}$/u.test(assistant.character))))
 }
 const attachment = (value: unknown): value is MessagingAttachment => {
   const item = value as Partial<MessagingAttachment> | null
@@ -73,8 +79,9 @@ const attachment = (value: unknown): value is MessagingAttachment => {
     bounded(item?.mime, 120) && /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/u.test(item.mime) &&
     validTime(item.size) && item.size > 0 && item.size <= MESSAGING_ATTACHMENT_LIMIT
 }
-function sendPayload({ id, recipientId, roomId, text, mentions, attachments, replyTo, forwarded, forwardedChildren }: MessagingWireMessage) {
-  return { id, recipientId, roomId, text, mentions, attachments, replyTo, forwarded, forwardedChildren }
+function sendPayload({ id, senderId, recipientId, roomId, text, mentions, attachments, replyTo, forwarded, forwardedChildren }: MessagingWireMessage) {
+  return { id, recipientId, roomId, text, mentions, attachments, replyTo, forwarded, forwardedChildren,
+    ...(roomId && isMessagingGroupAssistant(senderId) && { assistantId: senderId }) }
 }
 
 export function validateMergedMessage(message: MessagingWireMessage): void {
@@ -88,7 +95,7 @@ export function validateMergedMessage(message: MessagingWireMessage): void {
 
 const wireMessage = (value: unknown): value is MessagingWireMessage => {
   const item = value as Partial<MessagingWireMessage> | null
-  return validIdentifier(item?.id) && validIdentifier(item.senderId) && bounded(item.senderName, 160) &&
+  return validIdentifier(item?.id) && validIdentifier(item.senderId) && bounded(item.senderName, isMessagingGroupAssistant(item.senderId) ? 209 : 160) &&
     (validIdentifier(item.recipientId) && item.roomId === undefined || validIdentifier(item.roomId) && item.recipientId === undefined) &&
     bounded(item.text, MESSAGING_TEXT_LIMIT) && validTime(item.createdAt) &&
     (item.recallUntil === undefined || validTime(item.recallUntil)) &&
@@ -184,10 +191,18 @@ export class MessagingCloud {
     }
   }
 
-  async createRoom(id: string, name: string, memberIds: string[], signal: AbortSignal) {
-    const result = await this.json<{ room: unknown }>('/rooms', signal, { id, name, memberIds })
-    if (!room(result?.room) || result.room.id !== id) throw Error('群聊创建返回了无效数据。')
-    return result.room
+  async createRoom(id: string, name: string, memberIds: string[], signal: AbortSignal, assistants: MessagingRoomAssistantInput[] = []) {
+    const path = assistants.length ? '/rooms/with-assistants' : '/rooms'
+    const result = await this.json<{ room: unknown }>(path, signal, { id, name, memberIds, ...(assistants.length && { assistants }) }).catch(error => {
+      if (assistants.length && error instanceof MessagingCloudError && error.status === 404)
+        throw new MessagingCloudError(404, 'ROOM_ASSISTANTS_UNAVAILABLE')
+      throw error
+    })
+    const saved = result?.room
+    if (!room(saved) || saved.id !== id || assistants.length !== (saved.assistants?.length ?? 0) ||
+      assistants.some(assistant => !saved.assistants?.some(member => member.id === assistant.id && member.profileId === assistant.profileId)))
+      throw Error('群聊创建返回了无效数据。')
+    return saved
   }
 
   async manageRoom(id: string, change: MessagingGroupChange, signal: AbortSignal): Promise<MessagingRoom | null> {

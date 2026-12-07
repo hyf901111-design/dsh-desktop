@@ -34,14 +34,16 @@ type Turn = {
   source?: string
   history?: Array<{ id: string; speaker: string; text: string }>
   files: StoredAttachment[]
+  isCurrent(): boolean
+  isVisible(): boolean
+  signal: AbortSignal
+} & ({ group: true } | {
+  group?: undefined
   messages: MessagingStore['searchMessages']
   searchHistory: MessagingStore['athenaHistory']
   images(): Array<{ id: string; name: string; context?: string }>
   image(id: string): StoredAttachment | undefined
-  isCurrent(): boolean
-  isVisible(): boolean
-  signal: AbortSignal
-}
+})
 type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?: string; inserted: Map<string, unknown>;
   receipts: Map<string, { fingerprint: string; receipt: unknown }> }
 
@@ -70,7 +72,7 @@ export class AthenaService {
   async action(value: unknown, requestSignal: AbortSignal) {
     const { turnId, operation, source, query, title, offset = 0, app, capability, arguments: args, requestId, assetId, page = 1 } = (value ?? {}) as Record<string, unknown>
     const active = typeof turnId === 'string' && this.active.get(turnId)
-    if (!active || !active.turn.isCurrent()) throw Error('Athena 会话已结束。')
+    if (!active || active.turn.group || !active.turn.isCurrent()) throw Error('Athena 会话已结束。')
     const { turn } = active
     const signal = AbortSignal.any([requestSignal, turn.signal])
     signal.throwIfAborted()
@@ -145,7 +147,7 @@ export class AthenaService {
   }
 
   private async loadImage(active: ActiveTurn, id: string, signal: AbortSignal) {
-    if (!/^generated-[0-3]$/u.test(id)) return active.turn.image(id)
+    if (!/^generated-[0-3]$/u.test(id)) return active.turn.group ? undefined : active.turn.image(id)
     const path = join(active.transfer, id)
     const stat = await lstat(path).catch(() => undefined)
     if (!stat?.isFile() || stat.size > outputLimit) return undefined
@@ -170,7 +172,7 @@ export class AthenaService {
         method: 'POST', redirect: 'error', signal: turn.signal,
         headers: { authorization: 'Bearer ' + this.options.token, 'content-type': 'application/json' },
         body: JSON.stringify({ sessionId, cwd, transfer, id: turn.id, text: turn.text, profile: turn.profile, model: turn.model,
-          source: turn.source, history: turn.history, input })
+          group: turn.group, source: turn.source, history: turn.history, input })
       })
       if (!response.ok) {
         if (response.status === 409) {

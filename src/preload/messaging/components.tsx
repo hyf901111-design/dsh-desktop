@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { MessagingAttachment, MessagingMessage, MessagingPerson, MessagingPreview } from '../../shared/messaging'
-import { MESSAGING_ATHENA } from '../../shared/messaging'
+import { isMessagingAssistant, isMessagingGroupAssistant } from '../../shared/messaging'
 import { DEFAULT_ATHENA_PROFILE } from '../../shared/athena-profile'
 import { AssistantFace } from './assistant-face'
 import { assistantImages } from './assistant-images'
@@ -152,7 +152,8 @@ export function PersonRow({ person, detail, selected, disabled, onClick }: {
   person: MessagingPerson; detail?: string; selected?: boolean; disabled?: boolean; onClick: () => void
 }) {
   return <button type="button" className="im-person-row" onClick={onClick} aria-pressed={selected} disabled={disabled}>
-    <Avatar name={person.name} personId={person.id} athena={person.id === MESSAGING_ATHENA} /><span>{person.name}</span>
+    <Avatar name={person.name} personId={person.id} athena={isMessagingAssistant(person.id) || isMessagingGroupAssistant(person.id)}
+      character={person.assistantCharacter} /><span>{person.name}</span>
     {detail && <small className="im-person-detail">{detail}</small>}
     {selected !== undefined && <span className="im-check">{selected && <MessagingIcon name="check" />}</span>}
   </button>

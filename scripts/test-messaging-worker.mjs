@@ -120,6 +120,7 @@ try {
   await applyMigration('0016_yigoutong_multiple_organizations.sql')
   await applyMigration('0017_yigoutong_personal_contacts.sql')
   await applyMigration('0019_yigoutong_account_avatars.sql')
+  await applyMigration('0020_yigoutong_group_assistants.sql')
   const legacyOwner = await db.prepare(`
     SELECT member.user_id FROM yigoutong_rooms room
     JOIN yigoutong_organization_members member ON member.membership_id = room.owner_membership_id
@@ -735,6 +736,39 @@ try {
   assert.deepEqual([...firstPage, ...secondPage], [bulk.id, ...copies])
   await ack('dave', ...secondPage)
   assert.deepEqual(await inbox('dave'), [])
+
+  await db.prepare("UPDATE users SET display_name = '验收群主' WHERE id = 'dave'").run()
+  const member = { id: 'assistant-' + randomUUID(), profileId: 'athena:personal', name: 'Apollo', character: 'apollo' }
+  const groupInput = { id: randomUUID(), name: '智能体验收群', memberIds: ['neighbor'], assistants: [member] }
+  const newGroup = (await expectJson(await post('/rooms/with-assistants', 'dave', groupInput), 201)).room
+  assert.deepEqual(newGroup.assistants, [{ ...member, name: '验收群主的Apollo', ownerId: 'dave' }])
+  assert.deepEqual(newGroup.memberIds, ['dave', 'neighbor'])
+  assert.deepEqual((await getDirectory('neighbor')).rooms.find(item => item.id === newGroup.id), newGroup)
+  assert.ok(!(await getDirectory('outsider')).rooms.some(item => item.id === newGroup.id))
+  assert.deepEqual((await expectJson(await post('/rooms/with-assistants', 'dave', groupInput))).room, newGroup)
+  const mentioned = { id: randomUUID(), roomId: newGroup.id, text: '@验收群主的Apollo 帮我整理一下。', mentions: [member.id] }
+  await expectJson(await send('neighbor', mentioned))
+  assert.ok((await inbox('dave')).some(message => message.id === mentioned.id && message.mentions.includes(member.id)))
+  await ack('dave', mentioned.id)
+  const reply = { id: randomUUID(), roomId: newGroup.id, assistantId: member.id, replyTo: mentioned.id, text: '群里回复' }
+  await error(send('neighbor', reply), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  await error(send('dave', { ...reply, id: randomUUID(), replyTo: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  const delivered = (await expectJson(await send('dave', reply))).message
+  assert.equal(delivered.senderId, member.id)
+  assert.equal(delivered.senderName, '验收群主的Apollo')
+  assert.deepEqual((await inbox('neighbor')).find(message => message.id === reply.id), delivered)
+  assert.deepEqual((await expectJson(await send('dave', reply))).message, delivered)
+  await error(send('dave', { ...reply, id: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  await ack('neighbor', reply.id)
+  const alone = (await expectJson(await post('/rooms/with-assistants', 'dave', { name: '自己和智能体', memberIds: [], assistants: [member] }), 201)).room
+  const soloMention = { id: randomUUID(), roomId: alone.id, text: '@验收群主的Apollo 你好。', mentions: [member.id] }
+  await expectJson(await send('dave', soloMention))
+  await expectJson(await send('dave', { ...reply, id: randomUUID(), roomId: alone.id, replyTo: soloMention.id }))
+  await error(send('dave', { ...reply, id: randomUUID(), roomId: alone.id }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  const removedAgent = (await expectJson(await manage('dave', newGroup.id, 'remove', { memberId: member.id }))).room
+  assert.equal(removedAgent.assistants, undefined)
+  await error(send('neighbor', { ...mentioned, id: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  await error(send('dave', { ...reply, id: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
 
   console.log('Messaging Worker passed display names, organization membership, group and contact authorization, direct delivery, merged forwarding and attachment access, inbox sizing, rate limiting, retries, recall, ACK, and expiry.')
 } finally {

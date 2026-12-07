@@ -116,13 +116,28 @@ const roomRows = `
   LEFT JOIN yigoutong_organization_members owner ON owner.membership_id = owners.membership_id
 `
 
-function collectRooms(rows) {
+const roomAssistantRows = `
+  SELECT a.room_id, a.id, a.profile_id AS profileId, a.name AS shortName, a.character, u.id AS ownerId,
+    ${displayNameColumn('u')} || '的' || a.name AS name
+  FROM (${memberScope}) actor
+  JOIN yigoutong_room_members own ON own.membership_id = actor.membership_id
+  JOIN yigoutong_room_assistants a ON a.room_id = own.room_id
+  JOIN yigoutong_organization_members owner ON owner.membership_id = a.owner_membership_id
+  JOIN users u ON u.id = owner.user_id AND u.disabled = 0
+  WHERE (?2 IS NULL OR a.room_id = ?2) ORDER BY a.id
+`
+
+function collectRooms(rows, assistants) {
   const roomById = new Map()
   for (const { id, name, memberId, ownerId, externalMemberName, avatarRevision } of rows) {
     if (!roomById.has(id)) roomById.set(id, { id, name, memberIds: [], ...(ownerId ? { ownerId } : {}) })
     const room = roomById.get(id)
     room.memberIds.push(memberId)
     if (externalMemberName) (room.externalMembers ??= []).push({ id: memberId, name: externalMemberName, ...withAvatar(avatarRevision) })
+  }
+  for (const { room_id, shortName, ...assistant } of assistants) {
+    const room = roomById.get(room_id)
+    if (room) (room.assistants ??= []).push(assistant)
   }
   return Array.from(roomById.values())
 }
@@ -159,7 +174,7 @@ export async function writeAccountAvatar(db, owner, revision, png, ifMissing = f
 }
 
 export async function readDirectory(db, user) {
-  const [organizations, contacts, externalContacts, rooms, personalContacts] = await db.batch([
+  const [organizations, contacts, externalContacts, rooms, personalContacts, assistants] = await db.batch([
     db.prepare(`
       SELECT o.id, o.name FROM (${memberScope}) actor
       JOIN yigoutong_org_assignments assignment ON assignment.user_id = actor.user_id
@@ -200,7 +215,8 @@ export async function readDirectory(db, user) {
       JOIN users target ON target.id = contact.contact_user_id AND target.disabled = 0
       LEFT JOIN yigoutong_account_avatars avatar ON avatar.user_id = target.id
       WHERE contact.owner_user_id = ?1 ORDER BY name COLLATE NOCASE, target.id
-    `).bind(user.id)
+    `).bind(user.id),
+    db.prepare(roomAssistantRows).bind(user.id, null)
   ])
   const hasMultipleOrganizations = organizations.results.length > 1
   return {
@@ -216,14 +232,15 @@ export async function readDirectory(db, user) {
     ...(personalContacts.results.length && { personalContacts: personalContacts.results.map(({ avatarRevision, ...contact }) => ({
       ...contact, ...withAvatar(avatarRevision)
     })) }),
-    rooms: collectRooms(rooms.results)
+    rooms: collectRooms(rooms.results, assistants.results)
   }
 }
 
 export async function createRoom(db, actor, room, now) {
   const receipt = crypto.randomUUID()
   const expectedMembers = JSON.stringify(room.memberIds)
-  const [created, , existing] = await db.batch([
+  const expectedAssistants = JSON.stringify(room.assistants ?? [])
+  const [created, , , existing, assistants] = await db.batch([
     db.prepare(`
       INSERT OR IGNORE INTO yigoutong_rooms (id, organization_id, name, created_at, creation_id, owner_membership_id)
       SELECT ?1, actor.organization_id, ?2, ?3, ?4, actor.membership_id
@@ -243,12 +260,20 @@ export async function createRoom(db, actor, room, now) {
       JOIN yigoutong_organization_members m ON m.user_id = expected.value
       WHERE r.id = ? AND r.creation_id = ?
     `).bind(expectedMembers, room.id, receipt),
-    db.prepare(`${roomRows} WHERE r.id = ?2 ORDER BY u.id`).bind(actor.user_id, room.id)
+    db.prepare(`
+      INSERT INTO yigoutong_room_assistants (room_id, owner_membership_id, id, profile_id, name, character)
+      SELECT r.id, r.owner_membership_id, json_extract(a.value, '$.id'), json_extract(a.value, '$.profileId'),
+        json_extract(a.value, '$.name'), json_extract(a.value, '$.character')
+      FROM yigoutong_rooms r CROSS JOIN json_each(?) a WHERE r.id = ? AND r.creation_id = ?
+    `).bind(expectedAssistants, room.id, receipt),
+    db.prepare(`${roomRows} WHERE r.id = ?2 ORDER BY u.id`).bind(actor.user_id, room.id),
+    db.prepare(roomAssistantRows).bind(actor.user_id, room.id)
   ])
-  const saved = collectRooms(existing.results)[0]
+  const saved = collectRooms(existing.results, assistants.results)[0]
   if (!saved) return { result: 'unavailable' }
   if (created.meta.changes) return { result: 'created', room: saved }
-  const matches = saved.name === room.name && JSON.stringify(saved.memberIds) === expectedMembers
+  const matches = saved.name === room.name && JSON.stringify(saved.memberIds) === expectedMembers &&
+    JSON.stringify(assistants.results.map(({ id, profileId, shortName, character }) => ({ id, profileId, name: shortName, character }))) === expectedAssistants
   return matches ? { result: 'exists', room: saved } : { result: 'conflict' }
 }
 
@@ -275,7 +300,8 @@ const roomInvite = `
     SELECT room.id, CASE
       WHEN NOT room.is_owner THEN 'forbidden'
       WHEN (SELECT COUNT(*) FROM requested) <> json_array_length(?3) THEN 'members'
-      WHEN (SELECT COUNT(*) FROM yigoutong_room_members WHERE room_id = room.id) + (
+      WHEN (SELECT COUNT(*) FROM yigoutong_room_members WHERE room_id = room.id) +
+        (SELECT COUNT(*) FROM yigoutong_room_assistants WHERE room_id = room.id) + (
         SELECT COUNT(*) FROM requested WHERE NOT EXISTS (
           SELECT 1 FROM yigoutong_room_members seat
           WHERE seat.room_id = room.id AND seat.membership_id = requested.membership_id
@@ -315,19 +341,27 @@ export async function manageRoom(db, actor, change, maxMembers) {
       mutation = db.prepare(`UPDATE yigoutong_rooms SET name = ?3 WHERE id IN (${ownedRoom})`).bind(...room, change.name)
       break
     case 'remove':
-      mutation = db.prepare(`
+      mutation = change.memberId.startsWith('assistant-') ? db.prepare(`
+        DELETE FROM yigoutong_room_assistants WHERE room_id IN (${ownedRoom}) AND id = ?3
+      `).bind(...room, change.memberId) : db.prepare(`
         DELETE FROM yigoutong_room_members WHERE room_id IN (${ownedRoom}) AND membership_id <> ?2
           AND membership_id IN (SELECT membership_id FROM yigoutong_organization_members WHERE user_id = ?3)
       `).bind(...room, change.memberId)
       break
   }
-  const [authorized, , updated] = await db.batch([
+  const [authorized, , updated, assistants] = await db.batch([
     status,
     mutation,
-    db.prepare(`${roomRows} WHERE r.id = ?2 ORDER BY u.id`).bind(actor.user_id, change.id)
+    db.prepare(`${roomRows} WHERE r.id = ?2 ORDER BY u.id`).bind(actor.user_id, change.id),
+    db.prepare(roomAssistantRows).bind(actor.user_id, change.id)
   ])
   const result = authorized.results[0]?.result ?? 'missing'
-  return { result, room: result === 'accepted' ? collectRooms(updated.results)[0] : null }
+  return { result, room: result === 'accepted' ? collectRooms(updated.results, assistants.results)[0] : null }
+}
+
+export function ownedRoomAssistant(db, actor, roomId, id) {
+  return db.prepare(`SELECT name FROM yigoutong_room_assistants WHERE room_id=? AND id=? AND owner_membership_id=?`)
+    .bind(roomId, id, actor.membership_id).first()
 }
 
 const hasExternalContact = (from, to) => `(${addedExternalContact(from, to)} OR ${addedExternalContact(to, from)})`
@@ -377,17 +411,31 @@ export async function sendMessage(db, actor, message, fingerprint) {
   const expires = now + MAIL_TTL_MS
   const attachments = JSON.stringify(message.attachments)
   const route = [actor.membership_id, message.recipientId ?? null, message.roomId ?? null]
-  const [, , , , receipt] = await db.batch([
+  const assistantId = message.senderId === actor.user_id ? null : message.senderId
+  const results = await db.batch([
     db.prepare(`
       WITH ${audience}
       INSERT OR IGNORE INTO yigoutong_send_receipts
         (id, sender_membership_id, attempt_id, fingerprint, created_at, expires_at)
       SELECT ?4, actor.membership_id, ?5, ?6, ?7, ?8 FROM actor
-      WHERE EXISTS (SELECT 1 FROM audience)
+      WHERE (EXISTS (SELECT 1 FROM audience) OR EXISTS (
+        SELECT 1 FROM yigoutong_room_assistants WHERE room_id=?3 AND owner_membership_id=actor.membership_id
+      ))
+      AND (?11 IS NULL OR EXISTS (
+        SELECT 1 FROM yigoutong_room_assistants a
+        JOIN yigoutong_room_assistant_mentions mention ON mention.room_id=a.room_id AND mention.assistant_id=a.id
+        JOIN yigoutong_send_receipts source ON source.id=mention.message_id AND source.expires_at>?7 AND source.recalled_at IS NULL
+        WHERE a.room_id=?3 AND a.id=?11 AND a.owner_membership_id=actor.membership_id
+          AND mention.message_id=?12 AND mention.reply_id IS NULL
+      ))
       AND NOT EXISTS (
         SELECT 1 FROM json_each(?9) mention
         WHERE mention.value <> actor.user_id AND NOT EXISTS (
           SELECT 1 FROM audience WHERE audience.user_id = mention.value
+          UNION ALL
+          SELECT 1 FROM yigoutong_room_assistants a JOIN yigoutong_organization_members m ON m.membership_id=a.owner_membership_id
+          JOIN users u ON u.id=m.user_id AND u.disabled=0
+          WHERE a.room_id=?3 AND a.id=mention.value
         )
       )
       AND NOT EXISTS (
@@ -400,7 +448,20 @@ export async function sendMessage(db, actor, message, fingerprint) {
           AND a.ready = 1 AND a.message_id IS NULL AND a.expires_at > ?7
         )
       )
-    `).bind(...route, message.id, attempt, fingerprint, now, expires, JSON.stringify(message.mentions), attachments),
+    `).bind(...route, message.id, attempt, fingerprint, now, expires, JSON.stringify(message.mentions), attachments,
+      assistantId, message.replyTo ?? null),
+    ...(message.roomId && message.mentions.length ? [db.prepare(`
+      INSERT INTO yigoutong_room_assistant_mentions (message_id, room_id, assistant_id)
+      SELECT receipt.id, a.room_id, a.id FROM yigoutong_send_receipts receipt
+      JOIN yigoutong_room_assistants a ON a.room_id=?3
+      JOIN json_each(?4) mention ON mention.value=a.id
+      WHERE receipt.id=?1 AND receipt.attempt_id=?2
+    `).bind(message.id, attempt, message.roomId, JSON.stringify(message.mentions))] : []),
+    ...(assistantId ? [db.prepare(`
+      UPDATE yigoutong_room_assistant_mentions SET reply_id=?1
+      WHERE room_id=?3 AND assistant_id=?4 AND message_id=?5
+        AND EXISTS (SELECT 1 FROM yigoutong_send_receipts WHERE id=?1 AND attempt_id=?2)
+    `).bind(message.id, attempt, message.roomId, assistantId, message.replyTo)] : []),
     db.prepare(`
       INSERT INTO yigoutong_mail (id, payload, created_at, expires_at)
       SELECT id, ?, created_at, expires_at FROM yigoutong_send_receipts
@@ -425,7 +486,7 @@ export async function sendMessage(db, actor, message, fingerprint) {
       FROM yigoutong_send_receipts receipt WHERE receipt.id = ?
     `).bind(message.id)
   ])
-  const saved = receipt.results[0]
+  const saved = results.at(-1).results[0]
   if (!saved || saved.sender_membership_id !== actor.membership_id) return { result: 'unavailable' }
   if (saved.fingerprint !== fingerprint) return { result: 'conflict' }
   if (saved.recalled_at !== null) return { result: 'recalled' }
@@ -464,7 +525,7 @@ export async function readRecalls(db, actor, now) {
 
 export async function readInbox(db, actor, now) {
   const rows = await db.prepare(`
-    SELECT mail.payload, ${displayNameColumn('sender_user')} AS sender_name FROM yigoutong_deliveries delivery
+    SELECT mail.payload, sender.user_id AS sender_id, ${displayNameColumn('sender_user')} AS sender_name FROM yigoutong_deliveries delivery
     JOIN yigoutong_mail mail ON mail.id = delivery.message_id AND mail.expires_at > ?2
     JOIN yigoutong_send_receipts receipt ON receipt.id = mail.id
     JOIN yigoutong_organization_members sender ON sender.membership_id = receipt.sender_membership_id
@@ -474,7 +535,10 @@ export async function readInbox(db, actor, now) {
     WHERE delivery.membership_id = ?1 AND ${canReceiveMail('sender', 'own')}
     ORDER BY delivery.created_at, delivery.message_id LIMIT 100
   `).bind(actor.membership_id, now).all()
-  return rows.results.map(row => ({ ...JSON.parse(row.payload), senderName: row.sender_name }))
+  return rows.results.map(row => {
+    const message = JSON.parse(row.payload)
+    return message.senderId === row.sender_id ? { ...message, senderName: row.sender_name } : message
+  })
 }
 
 export function acknowledge(db, actor, ids, recalls) {
