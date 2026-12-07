@@ -91,6 +91,8 @@ import { DesktopNotifications } from './desktop-notifications'
 import { MESSAGING_OPEN_CONVERSATION, type MessagingNotificationTarget } from '../shared/messaging'
 import { CollaborationClient } from './collaboration-client'
 import { ResearchBoardsStore } from './state/research-boards-store'
+import { OPEN_NOTIFICATION_CENTER, type NotificationCenterTarget } from '../shared/research-boards'
+import { notificationBannerText } from './notification-center-banners'
 import {
   ResearchBoardsService,
   registerResearchBoardsHandlers
@@ -154,6 +156,7 @@ import {
   checkForUpdates,
   initializeLocalUpdateChecks,
   initializeWindowsPreviewUpdates,
+  onDesktopUpdateAvailable,
   registerUpdateHandlers,
   setUpdateRestartPreparation,
   startUpdateManager,
@@ -1741,6 +1744,8 @@ async function bootstrap(): Promise<void> {
   let messagingService: ReturnType<typeof registerMessaging>['service'] | undefined
   const sessionNotifications = new DesktopNotifications()
   const messagingNotifications = new DesktopNotifications()
+  const centerNotifications = new DesktopNotifications()
+  const updateNotifications = new DesktopNotifications()
   const revealNotificationWindow = async (): Promise<BrowserWindow | undefined> => {
     if (quitting) return
     if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isLoadingMainFrame()) {
@@ -1757,6 +1762,22 @@ async function bootstrap(): Promise<void> {
     window.focus()
     return window
   }
+  const openNotificationCenter = async (target?: NotificationCenterTarget) => {
+    const generation = accountService?.generation
+    const current = () => !target || (accountService?.authenticated && accountService.accountId === target.accountId && accountService.generation === generation)
+    if (!current()) return
+    const window = await revealNotificationWindow()
+    if (current() && window && !window.isDestroyed() && !window.webContents.isDestroyed())
+      window.webContents.send(OPEN_NOTIFICATION_CENTER, target)
+  }
+  let announcedUpdate = ''
+  onDesktopUpdateAvailable(version => {
+    if (version === announcedUpdate) return
+    announcedUpdate = version
+    const english = harnessLocale() === 'en'
+    updateNotifications.show(english ? 'Update available' : '发现新版本',
+      english ? `EWork Odyssey ${version} is available.` : `EWork Odyssey ${version} 已可更新。`, () => openNotificationCenter())
+  })
   const clientCapabilities:ClientCapabilityService=new ClientCapabilityService({presentation,spreadsheet,messaging: id => messagingService?.capabilityScope(id),history: (query, sessionId, projectSessionId, scope, limit, signal) => {
     if (researchBoardsService?.isSharedSession(sessionId)) throw Error('共享会话无法读取个人聊天历史。')
     return historySearch.search(query, { currentId: sessionId, projectSessionId, projectOnly: scope === 'project', limit, waitForIndex: true }, signal)
@@ -2050,11 +2071,14 @@ async function bootstrap(): Promise<void> {
   prepareMessagingNotifications()
   const unsubscribeMessagingNotifications = accountService.subscribeSessionChanged(() => {
     messagingNotifications.clear()
+    centerNotifications.clear()
     prepareMessagingNotifications()
   })
   app.once('before-quit', () => {
     unsubscribeMessagingNotifications()
     messagingNotifications.clear()
+    centerNotifications.clear()
+    updateNotifications.clear()
     disposeMessaging()
   })
   const collaborationClient=new CollaborationClient(accountService, { origin: acceptanceOrigin })
@@ -2074,7 +2098,11 @@ async function bootstrap(): Promise<void> {
     storage: researchCanvasStorage,
     account: accountService,
     client: collaborationClient,
-    hooks: researchBoardIntegration.hooks
+    hooks: researchBoardIntegration.hooks,
+    receivedNotification: (accountId, notice) => {
+      const { title, body } = notificationBannerText(notice, harnessLocale() === 'en')
+      centerNotifications.show(title, body, () => openNotificationCenter({ accountId, notificationId: notice.notificationId }))
+    }
   })
   disposeResearchBoardsHandlers = registerResearchBoardsHandlers({
     ipcMain,

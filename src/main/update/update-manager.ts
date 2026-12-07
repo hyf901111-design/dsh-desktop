@@ -38,6 +38,7 @@ let updateAccess: 'production' | 'blocked' | 'check-only' | 'download-only' =
 const TRANSIENT_STATUS_MS = 8_000
 
 let status = initialUpdateStatus(app.getVersion())
+let availableObserver: ((version: string) => void) | undefined
 let startupTimer: NodeJS.Timeout | undefined
 let intervalTimer: NodeJS.Timeout | undefined
 let resetTimer: NodeJS.Timeout | undefined
@@ -116,6 +117,10 @@ function assertUpdateAccess(installation = false): void {
 
 export function setUpdateRestartPreparation(prepare: () => Promise<void>): void {
   prepareForRestart = prepare
+}
+
+export function onDesktopUpdateAvailable(observer: (version: string) => void): void {
+  availableObserver = observer
 }
 
 export function getUpdateStatus(): UpdateStatus {
@@ -453,6 +458,8 @@ function broadcast(): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send('updates:status-changed', getUpdateStatus())
   }
+  if (updateAccess === 'production' && status.phase === 'available' && status.availableVersion)
+    availableObserver?.(status.availableVersion)
 }
 
 function scheduleReset(): void {

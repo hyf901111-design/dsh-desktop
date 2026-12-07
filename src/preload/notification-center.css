@@ -236,7 +236,8 @@ body[data-workspace-surface=browser] .srb-notifications-toast { top: 64px; }
   content: "";
 }
 
-.srb-notifications [data-problem-feedback] .srb-notification-subtitle {
+.srb-notifications :is([data-problem-feedback],[data-admin-broadcast]) .srb-notification-subtitle,
+.srb-notifications [data-admin-broadcast] .srb-notification-title {
   white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; text-overflow: clip;
 }
 .srb-notifications .srb-feedback-log-action {

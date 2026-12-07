@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { mountResearchBoardNotifications } from '../src/preload/research-board-notifications-ui'
 import { WorkspaceSurfaceHost } from '../src/preload/workspace-surface-host'
 import { feedbackLogFilename, feedbackLogImportEvent } from '../src/preload/session-feedback-log'
-import type { ResearchBoardsBridge, ResearchBoardsState, Notification } from '../src/shared/research-boards'
+import { OPEN_NOTIFICATION_CENTER, type ResearchBoardsBridge, type ResearchBoardsState, type Notification } from '../src/shared/research-boards'
 
 const cleanups: Array<() => void> = []
 afterEach(() => { cleanups.splice(0).forEach(fn => fn()) })
@@ -29,6 +29,24 @@ function fixture(notes: Notification[] = [], load = async (state: ResearchBoards
   const bell = () => w.document.querySelector<HTMLButtonElement>('.srb-bell')!
   return { w, state, invoke, button, bell, host }
 }
+
+it('opens the matching announcement from a native banner and preserves its full message as text', async () => {
+  const announcement = { notificationId: 'system:message', eventVersion: 1, type: 'quotaReset', category: 'adminBroadcast',
+    boardId: '', boardTitle: '试用期通知', createdAt: 100, readAt: null, message: '第一行\n第二行 <原文>' }
+  const f = fixture([announcement])
+  await tick()
+  const open = (accountId: string) => f.w.document.dispatchEvent(new f.w.CustomEvent(OPEN_NOTIFICATION_CENTER, {
+    detail: { accountId, notificationId: announcement.notificationId }
+  }))
+  open('different-account')
+  await tick()
+  expect(f.w.document.querySelector('[data-admin-broadcast]')).toBeNull()
+  open('u')
+  const row = f.w.document.querySelector('[data-admin-broadcast]')!
+  expect(row.querySelector('.srb-notification-title')?.textContent).toBe(announcement.boardTitle)
+  expect(row.querySelector('.srb-notification-subtitle')?.textContent).toBe(announcement.message)
+  expect(f.w.document.activeElement).toBe(row)
+})
 
 it('imports the selected session log into an existing feedback draft and sends only on submit', async () => {
   const log = 'EWork Odyssey session diagnostics\nturn/end reason=error\n'

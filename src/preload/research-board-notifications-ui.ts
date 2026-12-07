@@ -11,10 +11,12 @@ import { installSidebarNoticeStyles, noticeIcon, positionSidebarNotice } from '.
 import { updateErrorCopy, updateErrorStage, updateMessage } from './update-view'
 import { normalizeUpdateNotification, readUpdateNotification, saveUpdateNotification, updateNotificationVersionInstalled } from './update-notification-store'
 import { boardEditTime } from './research-board-presentation'
-import type {
-  Notification,
-  ResearchBoardsBridge,
-  ResearchBoardsState
+import {
+  OPEN_NOTIFICATION_CENTER,
+  type Notification,
+  type NotificationCenterTarget,
+  type ResearchBoardsBridge,
+  type ResearchBoardsState
 } from '../shared/research-boards'
 import {
   boardButton,
@@ -332,6 +334,7 @@ export function mountResearchBoardNotifications(
     const subtitle = doc.createElement('p')
     subtitle.className = 'srb-notification-subtitle'
     if (n.type === 'quotaReset') {
+      if (n.category === 'adminBroadcast') row.dataset.adminBroadcast = ''
       subtitle.textContent = typeof n.message === 'string' ? n.message : ''
       return appendCenterRecord(row, n, title, subtitle)
     }
@@ -960,6 +963,25 @@ export function mountResearchBoardNotifications(
     if (problemForm) problemForm.querySelector('textarea')?.focus()
     else panel.querySelector<HTMLButtonElement>('[aria-selected=true]')?.focus()
   }
+  async function showNativeTarget(target?: NotificationCenterTarget) {
+    if (target && account !== target.accountId) {
+      try { await refresh() } catch { return }
+      if (account !== target.accountId) return
+    }
+    if (disposed) return
+    if (!panel) openPanel()
+    if (!target || problemForm) return
+    filter = 'all'
+    renderPanel()
+    const row = [...(panel?.querySelectorAll<HTMLElement>('[data-notification-id]') ?? [])]
+      .find(item => item.dataset.notificationId === target.notificationId)
+    if (!row) return
+    row.tabIndex = -1
+    row.focus({ preventScroll: true })
+    row.scrollIntoView({ block: 'nearest' })
+  }
+  const receiveNativeTarget = (event: Event) => void showNativeTarget((event as CustomEvent<NotificationCenterTarget>).detail)
+  doc.addEventListener(OPEN_NOTIFICATION_CENTER, receiveNativeTarget)
   const receiveLogImport = (event: Event) => {
     const id = (event as CustomEvent).detail?.sessionId
     if (!isFeedbackSessionId(id) || disposed) return
@@ -1153,6 +1175,7 @@ export function mountResearchBoardNotifications(
     doc.removeEventListener('keydown', keyboard)
     doc.removeEventListener('pointerdown', outside, true)
     doc.removeEventListener('ework-update-status', receiveUpdate)
+    doc.removeEventListener(OPEN_NOTIFICATION_CENTER, receiveNativeTarget)
     doc.removeEventListener(feedbackLogImportEvent, receiveLogImport)
     win.removeEventListener('resize', resize)
   }

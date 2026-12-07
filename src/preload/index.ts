@@ -51,6 +51,7 @@ import { mountResearchBoardNotifications } from './research-board-notifications-
 import { mountAccountUi } from './account-ui'
 import { mountHistoryIndexProgress } from './history-index-progress'
 import { createResearchBoardsBridge } from './research-boards'
+import { OPEN_NOTIFICATION_CENTER } from '../shared/research-boards'
 import { contextBridge, ipcRenderer, webUtils, webFrame } from 'electron'
 import type { UpdateStatus } from '../shared/contracts'
 import { knowledgeRequestError } from '../shared/knowledge-library'
@@ -359,6 +360,9 @@ function initializeUi(): void {
   const unbindFactoryGoal=bindFactoryGoalRequests(ipcRenderer,scope=>appFactory?.prepareGoal(scope)??Promise.resolve(undefined))
   window.addEventListener('unload',()=>{unbindFactoryGoal();appFactory?.dispose()},{once:true})
   mountResearchBoardNotifications(document, boards, () => workspaceSurfaceHost.revealConversation())
+  ipcRenderer.on(OPEN_NOTIFICATION_CENTER, (_event, target) => {
+    document.dispatchEvent(new CustomEvent(OPEN_NOTIFICATION_CENTER, { detail: target }))
+  })
   openFileInEditor = async (source, mode, current = () => true) => {
     try {
       const locale = document.documentElement.dataset.odysseyLocale

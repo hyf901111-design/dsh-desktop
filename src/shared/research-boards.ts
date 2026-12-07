@@ -68,6 +68,8 @@ export type SharedTask = {
   status: string
   [key: string]: unknown
 }
+export const OPEN_NOTIFICATION_CENTER = 'notifications:open-center'
+export type NotificationCenterTarget = { accountId: string; notificationId: string }
 export type Notification = {
   notificationId: string
   eventVersion: number

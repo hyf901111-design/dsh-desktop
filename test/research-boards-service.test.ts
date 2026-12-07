@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import type { BoardSnapshot, Canvas } from '../src/shared/research-boards'
+import type { BoardSnapshot, Canvas, Notification } from '../src/shared/research-boards'
+import { notificationBannerText } from '../src/main/notification-center-banners'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { exportHumanHistory } from '../packages/dsh-research-collaboration/context.js'
 import { tmpdir } from 'node:os'
@@ -31,7 +32,8 @@ afterEach(() => {
   for (const s of services.splice(0)) s.stop()
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
 })
-function make(hooks?: ResearchBoardHooks) {
+function make(hooks?: ResearchBoardHooks, receivedNotification?: (accountId: string, notice: Notification) => void,
+  notifications: (Notification & { cursor: number })[] = []) {
   const dir = mkdtempSync(join(tmpdir(), 'boards-service-'))
   dirs.push(dir)
   const store = new ResearchBoardsStore(dir)
@@ -108,9 +110,9 @@ function make(hooks?: ResearchBoardHooks) {
         return { boards: revoked ? [] : [snapshot().board] }
       if (e.kind === 'notifications.list')
         return {
-          notifications: [],
-          cursor: 0,
-          unreadCount: 0,
+          notifications: notifications.filter(n => n.cursor > e.after),
+          cursor: notifications.at(-1)?.cursor ?? 0,
+          unreadCount: notifications.filter(n => !n.readAt).length,
           pendingCount: 0
         }
       if (e.kind === 'receipt')
@@ -170,7 +172,8 @@ function make(hooks?: ResearchBoardHooks) {
     storage,
     account,
     client: client as never,
-    hooks
+    hooks,
+    receivedNotification
   })
   services.push(service)
   return {
@@ -1570,6 +1573,33 @@ it('hydrates retained invitation rows when role and terminal events use new noti
         (n) => n.invitation?.status === 'cancelled'
       )
   ).toBe(true)
+})
+
+it('presents fresh unread notices once across catch-up and live delivery without replaying history', async () => {
+  const received = vi.fn()
+  const base = { eventVersion: 1, type: 'quotaReset', boardId: '', boardTitle: '全员通知', message: '第一行\n第二行', readAt: null }
+  const listed: (Notification & { cursor: number })[] = [
+    { ...base, notificationId: 'old-history', cursor: 1, createdAt: 10 }
+  ]
+  const t = make(undefined, received, listed)
+  await ready(t)
+  expect(received).not.toHaveBeenCalled()
+  const watch = t.watches.find(w => w.scope.scope === 'notifications' && !w.closed)!
+  const broadcast = { ...base, notificationId: 'broadcast-2', cursor: 2, category: 'adminBroadcast', createdAt: Date.now() + 10 }
+  const alreadyRead = { ...base, notificationId: 'read', cursor: 3, createdAt: broadcast.createdAt, readAt: broadcast.createdAt }
+  const invitation = { ...base, notificationId: 'invitation', cursor: 4, createdAt: broadcast.createdAt,
+    type: 'invitation', boardTitle: '研究协作看板', message: '' }
+  listed.push(broadcast, alreadyRead, invitation)
+  watch.listener({ type: 'notification', notification: broadcast })
+  await vi.waitFor(() => expect(received).toHaveBeenCalledTimes(2))
+  expect(received.mock.calls).toEqual([['u', expect.objectContaining({ notificationId: broadcast.notificationId })],
+    ['u', expect.objectContaining({ notificationId: invitation.notificationId })]])
+  watch.listener({ type: 'notification', notification: broadcast })
+  watch.listener({ type: 'welcome' })
+  await new Promise(resolve => setImmediate(resolve))
+  expect(received).toHaveBeenCalledTimes(2)
+  expect(notificationBannerText(broadcast, false)).toEqual({ title: '全员通知', body: '第一行 第二行' })
+  expect(notificationBannerText(invitation, false)).toEqual({ title: '研究协作看板', body: '你收到一条协作邀请' })
 })
 it('Task4 main actions preserve request context and return independent personal import', async () => {
   let captured: any

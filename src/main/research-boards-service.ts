@@ -235,6 +235,7 @@ type Options = {
   account: IdentityAccount
   client: CollaborationClient
   hooks?: ResearchBoardHooks
+  receivedNotification?: (accountId: string, notice: Notification) => void
 }
 const copy = <T>(value: T): T => structuredClone(value)
 const emptyCanvas = (): Canvas => ({ files: [], artifacts: [] })
@@ -450,6 +451,7 @@ export class ResearchBoardsService {
   private activationVersion = 0
   private activeDispose?: () => void
   private notificationsDispose?: () => void
+  private readonly notificationStartup = Date.now()
   private accountDispose: () => void
   private generationAbort = new AbortController()
   private starterFlight?: Promise<void>
@@ -997,6 +999,7 @@ export class ResearchBoardsService {
   private async catchUpNotifications() {
     const ctx = this.context()
     let cursor = this.store.account(ctx.userId).notifications.cursor
+    const oldest = cursor === 0 ? this.notificationStartup : 0
     for (let pages = 0; pages < 100; pages++) {
       const page = await this.client.request<NotificationView>({
         kind: 'notifications.list',
@@ -1004,24 +1007,27 @@ export class ResearchBoardsService {
         limit: 50
       })
       this.check(ctx)
-      this.mergeNotifications(page, ctx.userId)
+      this.mergeNotifications(page, ctx.userId, oldest)
       if (page.cursor <= cursor) break
       cursor = page.cursor
     }
   }
-  private mergeNotifications(page: NotificationView, userId: string) {
+  private mergeNotifications(page: NotificationView, userId: string, oldest: number) {
     if (
       !Array.isArray(page.notifications) ||
       !Number.isSafeInteger(page.cursor) ||
       page.cursor < 0
     )
       throw new ResearchBoardsError('INVALID_RESPONSE')
+    const received: Notification[] = []
     this.store.updateAccount(userId, (a) => {
       const map = new Map(
         a.notifications.notifications.map((n) => [n.notificationId, n])
       )
       for (const n of page.notifications) {
         const old = map.get(n.notificationId)
+        if (!old && !n.readAt && n.createdAt >= oldest &&
+          (n.createdAt >= this.notificationStartup || typeof n.cursor !== 'number' || n.cursor > a.notifications.cursor)) received.push(n)
         if (!old || n.eventVersion >= old.eventVersion)
           map.set(n.notificationId, copy(n))
       }
@@ -1063,6 +1069,7 @@ export class ResearchBoardsService {
         pendingCount: page.pendingCount
       }
     })
+    for (const notice of received) this.options.receivedNotification?.(userId, notice)
   }
   private async notificationEvent(
     event: CollaborationEvent,
@@ -1077,7 +1084,7 @@ export class ResearchBoardsService {
       } else if (event.type === 'notification') {
         const n = event.notification as Notification
         const a = this.store.account(ctx.userId).notifications
-        this.mergeNotifications({ ...a, notifications: [n] }, ctx.userId)
+        this.mergeNotifications({ ...a, notifications: [n] }, ctx.userId, a.cursor === 0 ? this.notificationStartup : 0)
         this.emitState()
         await this.catchUpNotifications()
         this.check(ctx)
