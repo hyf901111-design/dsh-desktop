@@ -10,8 +10,8 @@ import type { SidebarSearchResult } from './sidebar-session-search'
 type Status = { state: React.ComponentProps<typeof StateDot>['state']; label: string }
 type SessionMenu = { label: string; items: React.ComponentProps<typeof Menu>['items'] }
 export type RecentSession = SidebarSearchResult & { status?: Status; location?: string; renameTitle?: string }
-// Historical visit and directory clocks include navigation and blank creation.
-// Only content edits can be restored into the recent view.
+// Restore only the recent-view activity clock, which includes content changes
+// and explicit New Chat actions. Directory and legacy visit clocks are separate.
 export function trackSidebarEdits(doc: Document, refresh: () => void) {
   const win = doc.defaultView!
   const desktop = (win as any).dshDesktop?.researchCanvasStorage

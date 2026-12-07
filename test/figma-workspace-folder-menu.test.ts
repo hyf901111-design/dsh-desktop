@@ -11,11 +11,13 @@ const patched = patchWorkspaceSessionManagement(patchFigmaWorkspaceMenus(raw), '
 it('commits the explicit native Chat intent for directory New Chat and rejects a drifted or duplicated hook',()=>{
  expect(patched).toContain('ctx.workspaces.startSession(workspaceId, Object.assign((sessionId) => {')
  const dismiss = 'document.dispatchEvent(new CustomEvent("sherlock:sidebar-home-opened"));\n'
- expect(patched).toContain(dismiss + 'window.dispatchEvent(new CustomEvent("sherlock:conversation-initial-chat"')
+ const chatIntent = 'window.dispatchEvent(new CustomEvent("sherlock:conversation-initial-chat", { detail: { sessionId, newChat: true } }));'
+ expect(patched.includes(dismiss + chatIntent)).toBe(true)
+ expect(patchFigmaWorkspaceMenus(patched.replace(chatIntent, chatIntent.replace(', newChat: true', '')))).toBe(patched)
  expect(patchFigmaWorkspaceMenus(patched.replace(dismiss, ''))).toBe(patched)
  expect(patchFigmaWorkspaceMenus(patched)).toBe(patched)
  expect(()=>patchFigmaWorkspaceMenus(patched+'\n/* odyssey:workspace-new-chat-intent:v1 */')).toThrow(/intent hook drifted/)
- expect(()=>patchFigmaWorkspaceMenus(patched.replace('detail: { sessionId }','detail: { wrongId: sessionId }'))).toThrow(/intent hook drifted/)
+ expect(()=>patchFigmaWorkspaceMenus(patched.replace(chatIntent, chatIntent.replace('sessionId,', 'wrongId: sessionId,')))).toThrow(/intent hook drifted/)
 })
 function body(name: string) {
   const start = patched.indexOf(`function ${name}(`), end = patched.indexOf('\n\t\t}', start)

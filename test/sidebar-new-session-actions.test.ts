@@ -1,11 +1,11 @@
-import {installSidebarNewNote,patchSidebarNewNoteShell} from '../scripts/lib/sidebar-new-note.mjs'
+import {installSidebarNewNote,patchSidebarNewNoteShell,stripSidebarNewNoteShell} from '../scripts/lib/sidebar-new-note.mjs'
 import {createSidebarNewNoteAction} from '../src/preload/sidebar-new-note'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
 import { Window } from 'happy-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { patchSessionViewPreferences } from '../scripts/lib/session-view-preferences.mjs'
+import { patchNewChatSidebar, patchSessionViewPreferences } from '../scripts/lib/session-view-preferences.mjs'
 import { WorkspaceSurfaceHost } from '../src/preload/workspace-surface-host'
 import { mountWorkspaceAppWelcome } from '../src/preload/workspace-welcome'
 import { openKnowledgeSession } from '../src/preload/knowledge/session-directory'
@@ -496,7 +496,7 @@ it('starts an unnamed Chat instead of reusing a titled blank session', async () 
   }
 })
 
-it('promotes an unnamed draft to the first project row only on an explicit New Chat action', async () => {
+it('promotes a reused draft in both lists on explicit New Chat without promoting ordinary navigation', async () => {
   const w = new Window({ url: 'https://sherlock.local/' })
   installBrowserGlobals(w)
   const conversation = await loadClientBundle('dsh-client-ui-conversation', w, ['installInitialChatViewIntent', 'recordNewChatActivity'])
@@ -518,12 +518,17 @@ it('promotes an unnamed draft to the first project row only on an explicit New C
       list: { byId: { ...byId, draft: { updatedAt: Math.max(byId.draft.updatedAt, times.draft ?? 0) } } }
     }).order
   }
+  const recentActivity = () => JSON.parse(w.localStorage.getItem('sherlock.sidebar.content-activity.v1') ?? '{}')
+  const openChat = (sessionId: string, newChat?: boolean) =>
+    w.dispatchEvent(new w.CustomEvent('sherlock:conversation-initial-chat', { detail: { sessionId, newChat } }))
   try {
     expect(order()).toEqual(ids)
-    w.dispatchEvent(new w.CustomEvent('sherlock:conversation-initial-chat', { detail: { sessionId: 'draft' } }))
+    openChat('last')
+    expect(recentActivity()).toEqual({})
+    openChat('draft', true)
     expect(setView).toHaveBeenCalledWith('chat')
     expect(order()).toEqual(['draft', 'sheet', 'last'])
-    expect(w.localStorage.getItem('sherlock.sidebar.content-activity.v1')).toBeNull()
+    expect(recentActivity().draft ?? 0).toBeGreaterThan(previousUpdatedAt.sheet)
   } finally {
     dispose()
     w.happyDOM.close()
@@ -635,7 +640,8 @@ describe('Sherlock sidebar new-session actions', () => {
   it('requests Chat view before reopening a workspace blank session', async () => {
     const browserWindow = new Window({ url: 'https://sherlock.local/' })
     installBrowserGlobals(browserWindow)
-    const client = await loadClientBundle('dsh-client-ui-sidebar', browserWindow, [], patchSidebarNewNoteShell)
+    const client = await loadClientBundle('dsh-client-ui-sidebar', browserWindow, [],
+      source => patchSidebarNewNoteShell(patchNewChatSidebar(stripSidebarNewNoteShell(source))))
     const navigation: string[] = []
     browserWindow.document.addEventListener('sherlock:sidebar-home-opened', () => navigation.push('home'))
     let registration: {
@@ -672,7 +678,7 @@ describe('Sherlock sidebar new-session actions', () => {
     registration?.inject().startSession()
 
     expect(startSession).toHaveBeenCalledWith(undefined, expect.any(Function))
-    expect(requested).toEqual([{ sessionId: 'session-reused-from-research' }])
+    expect(requested).toEqual([{ sessionId: 'session-reused-from-research', newChat: true }])
     expect(navigation).toEqual(['home', 'connect', 'chat'])
   })
 

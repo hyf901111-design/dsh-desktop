@@ -1,4 +1,4 @@
-import { sidebarUsageSnapshot, sidebarUsageTimes, recordSidebarSessionUse, recordSidebarDirectoryUse } from './sidebar-session-recency.mjs'
+import { sidebarUsageSnapshot, sidebarUsageTimes, recordSidebarSessionUse } from './sidebar-session-recency.mjs'
 
 export function isSessionViewId(value) {
   return ['chat', 'research', 'notes', 'trajectory', 'spreadsheet', 'presentation'].includes(value)
@@ -40,16 +40,16 @@ export function installInitialChatViewIntent(chatStore, sessions, researchWorksp
     explicitHomeViewSessions.add(id)
     explicitResearchViewSessions.add(id)
     chatStore.create(id).actions.setView('chat')
-    // New Chat can reopen an unnamed draft. Its original creation time is
-    // older, so record this explicit action for the sidebar's local ordering.
-    recordSessionActivity?.(id)
+    // An explicit New Chat counts as creation in the recent view even when
+    // the workspace reuses an unnamed draft with an older creation time.
+    recordSessionActivity?.(id, event.detail?.newChat === true)
   }
   const research = event => {
     const id = event.detail?.sessionId
     explicitHomeViewSessions.delete(id)
     if (event.detail?.newResearch === true && typeof id === 'string' && sessions.list.getSnapshot().ids.includes(id)) {
       // Like New Chat, New Research can reuse a draft with an older timestamp.
-      recordSessionActivity?.(id)
+      recordSessionActivity?.(id, false)
       researchWorkspaces?.for(id)?.initializeWorkbenchResponsiveArrange?.()
     }
   }
@@ -131,9 +131,13 @@ export function patchNewChatSessionRuntime(source) {
 
 export function patchNewChatSidebar(source) {
   const before='ctx.workspaces.startSession(workspaceId, (sessionId) => {\n\t\t\t\t\t\twindow.dispatchEvent(new CustomEvent("sherlock:conversation-initial-chat", { detail: { sessionId } }));\n\t\t\t\t\t});'
-  const next='/* ework:sidebar-new-chat-reuse:v1 */\nctx.workspaces.startSession(workspaceId, Object.assign((sessionId) => {\nwindow.dispatchEvent(new CustomEvent("sherlock:conversation-initial-chat", { detail: { sessionId } }));\n}, { canReuse: id => window[Symbol.for("sherlock:initial-chat-reuse")]?.canReuse(id) === true }));'
-  if(source.includes('/* ework:sidebar-new-chat-reuse:')){
-    if(source.split('/* ework:sidebar-new-chat-reuse:').length!==2||source.split(next).length!==2)throw Error('New Chat sidebar reuse hook drifted')
+  const legacy='/* ework:sidebar-new-chat-reuse:v1 */\nctx.workspaces.startSession(workspaceId, Object.assign((sessionId) => {\nwindow.dispatchEvent(new CustomEvent("sherlock:conversation-initial-chat", { detail: { sessionId } }));\n}, { canReuse: id => window[Symbol.for("sherlock:initial-chat-reuse")]?.canReuse(id) === true }));'
+  const next = legacy.replace('{ sessionId }', '{ sessionId, newChat: true }')
+  const marker = '/* ework:sidebar-new-chat-reuse:'
+  if (source.includes(marker)) {
+    if (source.split(marker).length !== 2) throw Error('New Chat sidebar reuse hook drifted')
+    if (source.split(legacy).length === 2) source = source.replace(legacy, next)
+    if (source.split(next).length !== 2) throw Error('New Chat sidebar reuse hook drifted')
   } else {
     if(source.split(before).length!==2)throw Error('New Chat sidebar reuse anchor drifted')
     source=source.replace(before,next)
@@ -267,8 +271,8 @@ export function withSessionViewPreferences(handle) {
 export function patchSessionViewPreferences(source) {
   const begin = '/* ework:session-view-preferences:v1 */'
   const end = '/* ework:session-view-preferences:end */'
-  const sidebarActivity = [sidebarUsageSnapshot, sidebarUsageTimes, recordSidebarSessionUse, recordSidebarDirectoryUse].map(helper => helper.toString()).join('\n')
-  const helpers = `${begin}\nconst recordNewChatActivity = (() => {\n${sidebarActivity}\nreturn recordSidebarDirectoryUse;\n})();\n${isSessionViewId.toString()}\n${hasSessionViewPreference.toString()}\n${installInitialChatViewIntent.toString()}\n${useInitialChatSessionView.toString()}\n${withSessionViewPreferences.toString()}\nfunction createChatStore() { return withSessionViewPreferences(createNativeChatStore()); }\n${end}\n`
+  const sidebarActivity = [sidebarUsageSnapshot, sidebarUsageTimes, recordSidebarSessionUse].map(helper => helper.toString()).join('\n')
+  const helpers = `${begin}\nconst recordNewChatActivity = (() => {\n${sidebarActivity}\nreturn recordSidebarSessionUse;\n})();\n${isSessionViewId.toString()}\n${hasSessionViewPreference.toString()}\n${installInitialChatViewIntent.toString()}\n${useInitialChatSessionView.toString()}\n${withSessionViewPreferences.toString()}\nfunction createChatStore() { return withSessionViewPreferences(createNativeChatStore()); }\n${end}\n`
   if (source.includes(begin)) {
     const first = source.indexOf(begin), last = source.indexOf(end, first)
     if (last < 0) throw Error('Session view preference helper boundary missing')

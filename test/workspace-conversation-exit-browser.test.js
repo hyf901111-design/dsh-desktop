@@ -14,7 +14,8 @@ beforeAll(async()=>{
     host.register('image-factory',app)
     host.open('image-factory')
     let current='image-session',project=null,revision=0
-    const logs=[],frames=[],gates={}
+    const logs=[],frames=[],gates={},chatIntents=[]
+    window.addEventListener('sherlock:conversation-initial-chat',e=>chatIntents.push(e.detail))
     const gate=name=>new Promise((resolve,reject)=>{gates[name]={resolve,reject}})
     const list={getSnapshot:()=>({current})}
     const sessions={list,create:()=>gate('create'),open:id=>{if(window.failOpen)throw Error('选择失败');current=id;logs.push(['open',id])},clear:()=>{current=undefined;logs.push(['clear'])}}
@@ -43,7 +44,7 @@ beforeAll(async()=>{
       requestAnimationFrame(sample)
     }
     requestAnimationFrame(sample)
-    window.stage={host,logs,frames,gates,paint,project:value=>project=value,home:()=>document.querySelector('aside').dispatchEvent(new CustomEvent('sherlock:sidebar-show-home',{cancelable:true})),existing:()=>{document.dispatchEvent(new CustomEvent('sherlock:history-session-selected'));sessions.open('existing');paint('existing','conversation')},waitFrames:(n=3)=>new Promise(resolve=>{let i=0;const frame=()=>++i===n?resolve():requestAnimationFrame(frame);requestAnimationFrame(frame)})}
+    window.stage={host,logs,frames,gates,chatIntents,paint,project:value=>project=value,home:()=>document.querySelector('aside').dispatchEvent(new CustomEvent('sherlock:sidebar-show-home',{cancelable:true})),existing:()=>{document.dispatchEvent(new CustomEvent('sherlock:history-session-selected'));sessions.open('existing');paint('existing','conversation')},waitFrames:(n=3)=>new Promise(resolve=>{let i=0;const frame=()=>++i===n?resolve():requestAnimationFrame(frame);requestAnimationFrame(frame)})}
   `},bundle:true,write:false,format:'iife'})
   bundle=result.outputFiles[0].text
 })
@@ -81,6 +82,7 @@ it.each(['standalone','project','compact','global'])('keeps old messages out of 
     await page.evaluate(target=>window.stage.paint(target),target)
     await page.waitForFunction(()=>!document.querySelector('[data-workspace-conversation-covered]'))
     expect(await page.getByText('对话首页').isVisible()).toBe(true)
+    expect(await page.evaluate(()=>window.stage.chatIntents)).toEqual(target ? [{sessionId:target,newChat:true}] : [])
     expect(await page.evaluate(()=>window.stage.frames.some(frame=>frame.old))).toBe(false)
     if(route==='project')expect(await page.evaluate(()=>window.stage.logs)).toEqual([['connect','project',true,false],['open','new'],['refresh']])
   }finally{await page.close()}

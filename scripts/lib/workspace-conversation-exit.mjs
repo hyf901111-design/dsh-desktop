@@ -67,7 +67,7 @@ export function createWorkspaceConversationExit(ctx, currentProject) {
       doc.dispatchEvent(new win.CustomEvent('sherlock:sidebar-home-opened',{detail:{conversationTarget:sessionId??null}}))
       try {
         if (sessionId) {
-          win.dispatchEvent(new win.CustomEvent('sherlock:conversation-initial-chat',{detail:{sessionId}}))
+          win.dispatchEvent(new win.CustomEvent('sherlock:conversation-initial-chat',{detail:{sessionId,newChat:true}}))
           ctx.sessions.open(sessionId)
           if (project!=null && !ctx.workspaces.list.getSnapshot().items.find(item=>item.workspaceId===project)?.sessionIds.includes(sessionId))
             void ctx.workspaces.refresh().catch(error=>console.warn('Workspace refresh failed:',error))

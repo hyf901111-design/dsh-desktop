@@ -260,7 +260,7 @@ export function patchSidebarNewNoteShell(input){
                     if (view === "research") {
                         try { window.sessionStorage.setItem("sherlock.conversation.initial-research-session.v1", sessionId); } catch {}
                     }
-                    window.dispatchEvent(new CustomEvent("sherlock:conversation-initial-" + view, { detail: { sessionId, newResearch: view === "research" } }));
+                    window.dispatchEvent(new CustomEvent("sherlock:conversation-initial-" + view, { detail: { sessionId, newChat: view === "chat", newResearch: view === "research" } }));
                     ctx.sessions.open(sessionId);
                 } catch (error) { console.warn("new standalone session failed:", error); }
             };
