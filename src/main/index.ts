@@ -2569,15 +2569,18 @@ async function bootstrap(): Promise<void> {
           const generation = accountService?.generation
           const scheduled = scheduledStore.list().filter(task => !task.watch || task.watch.ownerAccountId === owner)
           const signal = AbortSignal.timeout(4500)
-          const [catalog, workspaces, athenaThread] = await Promise.all([
+          const [catalog, workspaces, athenaThread, messagingSnapshot] = await Promise.all([
             taskRpc<{ items: SessionSummary[] }>('session.list', {}, undefined, signal),
             taskRpc<{ archivedSessionIds: string[] }>('workspace.list', {}, undefined, signal),
-            disposeMessaging.service.request({ action: 'thread', conversationId: MESSAGING_ATHENA }).catch(() => undefined)
+            disposeMessaging.service.request({ action: 'thread', conversationId: MESSAGING_ATHENA }).catch(() => undefined),
+            disposeMessaging.service.request({ action: 'snapshot' }).catch(() => undefined)
           ])
           if (generation !== accountService?.generation) return []
           const tasks = menuBarTasks(catalog.items, new Set(workspaces.archivedSessionIds), recency, scheduled, harnessLocale() === 'en')
-          if (athenaThread && typeof athenaThread === 'object' && 'athenaPending' in athenaThread && athenaThread.athenaPending)
-            tasks.unshift({ target: { kind: 'messaging', id: MESSAGING_ATHENA }, title: 'Athena', time: Date.now(), running: true })
+          if (athenaThread && typeof athenaThread === 'object' && 'athenaPending' in athenaThread && athenaThread.athenaPending) {
+            const name = messagingSnapshot && 'assistant' in messagingSnapshot ? messagingSnapshot.assistant?.name : undefined
+            tasks.unshift({ target: { kind: 'messaging', id: MESSAGING_ATHENA }, title: name ?? 'Athena', time: Date.now(), running: true })
+          }
           return tasks
         }
       })

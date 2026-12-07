@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { isKnowledgeFileId } from '../../shared/knowledge-drag'
+import { normalizeAthenaProfile } from '../../shared/athena-profile'
 import {
   ATHENA_PERSON, MESSAGING_ATHENA, canRecallMessagingMessage, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
   MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_STICKER_BYTES, MESSAGING_TEXT_LIMIT,
@@ -272,7 +273,7 @@ export class MessagingService {
       roomOperations: new Map()
     }
     if (this.options.athena) session.store.openConversation({
-      id: MESSAGING_ATHENA, kind: 'direct', title: ATHENA_PERSON.name, memberIds: [account.accountId, ATHENA_PERSON.id]
+      id: MESSAGING_ATHENA, kind: 'direct', title: session.store.athenaProfile().name, memberIds: [account.accountId, ATHENA_PERSON.id]
     }, 0)
     this.publishUnread(session)
     return session
@@ -306,6 +307,7 @@ export class MessagingService {
     }
     const conversations = session.store.conversations()
     const directory = session.store.directory()
+    const { character, name } = session.store.athenaProfile()
     return {
       status: session.status,
       accountId: session.accountId,
@@ -314,6 +316,7 @@ export class MessagingService {
       conversations,
       unread: conversations.reduce((total, conversation) => total + conversation.unread, 0),
       refreshedAt: session.refreshedAt,
+      ...(this.options.athena ? { assistant: { character, name } } : {}),
       ...(this.options.recordingActive?.() ? { recording: true } : {}),
       ...(this.options.recordingPreviewAvailable?.() ? { recordingPreview: true } : {}),
       error: session.error
@@ -626,6 +629,7 @@ export class MessagingService {
     const athena = this.options.athena
     if (!athena) throw Error('Athena 当前不可用。')
     const store = session.store
+    const { name, persona } = store.athenaProfile()
     const files = sticker ? [sticker] : message.attachments.map(file => store.attachment(file.id)).filter(file => file !== undefined)
     const quoted = message.replyTo ? store.message(message.replyTo) : undefined
     const source = quoted?.text
@@ -665,6 +669,7 @@ export class MessagingService {
               speaker: item.senderId === ATHENA_PERSON.id ? ATHENA_PERSON.name : '用户', text: item.text.slice(0, 420) })) : undefined
           return athena.run({
             sessionId: target, id: message.id, owner: session.accountId, text: instruction, source, files, history,
+            profile: { name, persona },
             searchHistory: (query, offset) => {
               this.current(session)
               return store.athenaHistory(query, offset)
@@ -707,7 +712,7 @@ export class MessagingService {
       const conversation = store.conversation(MESSAGING_ATHENA)!
       const { id, title, kind, memberIds } = conversation
       received = store.storeReceived({
-        id: randomUUID(), senderId: ATHENA_PERSON.id, senderName: ATHENA_PERSON.name, conversationId: id,
+        id: randomUUID(), senderId: ATHENA_PERSON.id, senderName: name, conversationId: id,
         createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'sent', mentions: [],
         text: reply.text.slice(0, MESSAGING_TEXT_LIMIT),
         attachments: reply.files.map(file => file.attachment)
@@ -881,6 +886,16 @@ export class MessagingService {
       request.action === 'send-sticker') && request.accountId !== session.accountId) throw Error('登录账号已切换，请重新打开表情面板。')
 
     switch (request.action) {
+      case 'athena-profile':
+      case 'save-athena-profile': {
+        if (!this.options.athena) throw Error('个人助手当前不可用。')
+        if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新打开助手设置。')
+        if (request.action === 'athena-profile') return store.athenaProfile()
+        const profile = normalizeAthenaProfile(request.profile)
+        store.saveAthenaProfile(profile)
+        this.options.changed()
+        return profile
+      }
       case 'lookup-contact':
         return this.resolveContact(session, request.publicId)
       case 'add-contact':

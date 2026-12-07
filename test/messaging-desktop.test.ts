@@ -155,6 +155,15 @@ describe('desktop messaging', () => {
     const messages = async () => (await service.request({ action: 'thread', conversationId: MESSAGING_ATHENA }) as MessagingThread).messages.map(item => item.text)
     await send('创建演示并写入表格')
     await vi.waitFor(async () => expect(await messages()).toContain('已经保存验收演示与表格'))
+    const beforeRename = (await service.request({ action: 'snapshot' }) as MessagingSnapshot).conversations[0]!
+    const profile = { name: '', character: 'achilles', persona: '先给结论，再列证据。' }
+    const saveProfile = { action: 'save-athena-profile', accountId: identity.accountId, profile }
+    await expect(service.request({ ...saveProfile, profile: { ...profile, character: 'custom-url' } })).rejects.toThrow('助手设置无效')
+    await expect(service.request(saveProfile)).resolves.toEqual({ ...profile, name: 'Achilles' })
+    await expect(service.request({ action: 'snapshot' })).resolves.toMatchObject({
+      assistant: { name: 'Achilles', character: 'achilles' },
+      conversations: [{ id: beforeRename.id, updatedAt: beforeRename.updatedAt, title: 'Achilles' }]
+    })
     await send('刚才保存了什么？')
     await vi.waitFor(async () => expect(await messages()).toEqual(['创建演示并写入表格', '已经保存验收演示与表格', '刚才保存了什么？', '记得上一轮的演示与表格']))
     const [original, before, renewed] = run.mock.calls.map(([turn]) => turn)
@@ -162,9 +171,18 @@ describe('desktop messaging', () => {
     expect(renewed!.sessionId).not.toBe(before!.sessionId)
     expect(renewed!.id).toBe(before!.id)
     expect(renewed!.history?.map(item => item.text)).toEqual(['创建演示并写入表格', '已经保存验收演示与表格'])
+    expect(original!.profile).toEqual({ name: 'Athena', persona: '' })
+    expect(before!.profile).toEqual({ name: 'Achilles', persona: profile.persona })
+    expect(renewed!.profile).toEqual(before!.profile)
     await send('写入验收笔记')
     await vi.waitFor(async () => expect(await messages()).toContain('这次没能完成回复。请稍后重新发送。'))
     expect(run).toHaveBeenCalledTimes(4)
+    identity.switchTo('account-b')
+    await expect(service.request(saveProfile)).rejects.toThrow('登录账号已切换')
+    await expect(service.request({ action: 'athena-profile', accountId: identity.accountId })).resolves.toMatchObject({ name: 'Athena', persona: '' })
+    identity.switchTo('account-a')
+    await expect(service.request({ action: 'athena-profile', accountId: identity.accountId })).resolves.toEqual({ ...profile, name: 'Achilles' })
+    await expect(messages()).resolves.toContain('已经保存验收演示与表格')
   })
 
   it('keeps Athena local, sends without an organization, and drops a reply from a signed-out account', async () => {

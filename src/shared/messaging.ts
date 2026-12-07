@@ -1,3 +1,5 @@
+import type { AthenaIdentity, AthenaProfile } from './athena-profile'
+
 export const MESSAGING_ATHENA = 'athena:personal'
 export const ATHENA_PERSON = { id: MESSAGING_ATHENA, name: 'Athena' } as const
 export const ATHENA_APPS = ['browser', 'knowledge', 'image-factory', 'research', 'note', 'spreadsheet', 'presentation', 'scheduled', 'app-factory', 'plugin'] as const
@@ -95,6 +97,7 @@ export type MessagingSnapshot = {
   conversations: MessagingConversation[]
   unread: number
   refreshedAt: number | null
+  assistant?: AthenaIdentity
   recording?: true
   recordingPreview?: true
   error?: string
@@ -120,6 +123,8 @@ export type MessagingSticker = MessagingStickerImage & { id: string }
 export type MessagingRequests = {
   snapshot: [{}, MessagingSnapshot]
   refresh: [{}, MessagingSnapshot]
+  'athena-profile': [{ accountId: string }, AthenaProfile]
+  'save-athena-profile': [{ accountId: string; profile: AthenaProfile }, AthenaProfile]
   directory: [{ query?: string }, MessagingDirectory | null]
   'lookup-contact': [{ publicId: string }, MessagingContactMatch]
   'add-contact': [{ publicId: string; contactId: string }, MessagingContactMatch]

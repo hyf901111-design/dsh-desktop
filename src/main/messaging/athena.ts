@@ -25,6 +25,7 @@ type Turn = {
   id: string
   owner: string
   text: string
+  profile?: { name: string; persona: string }
   source?: string
   history?: Array<{ id: string; speaker: string; text: string }>
   files: StoredAttachment[]
@@ -156,7 +157,7 @@ export class AthenaService {
       const response = await fetch(new URL('/sherlock/athena/turn', host), {
         method: 'POST', redirect: 'error', signal: turn.signal,
         headers: { authorization: 'Bearer ' + this.options.token, 'content-type': 'application/json' },
-        body: JSON.stringify({ sessionId, cwd, transfer, id: turn.id, text: turn.text, source: turn.source, history: turn.history, input })
+        body: JSON.stringify({ sessionId, cwd, transfer, id: turn.id, text: turn.text, profile: turn.profile, source: turn.source, history: turn.history, input })
       })
       if (!response.ok) {
         if (response.status === 409) {

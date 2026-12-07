@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { DEFAULT_ATHENA_PROFILE, type AthenaProfile } from '../../shared/athena-profile'
 import {
   messagingConversationId, messagingDirectContacts, recalledMessagingMessage, ATHENA_PERSON, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT,
   type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft,
@@ -324,6 +325,17 @@ export class MessagingStore {
     return this.db.prepare("SELECT payload FROM settings WHERE key='athena-resume'").get()?.payload === 'yes'
   }
 
+  athenaProfile(): AthenaProfile {
+    return this.unpack<AthenaProfile>(this.db.prepare("SELECT payload FROM settings WHERE key='athena-profile'").get()) ?? DEFAULT_ATHENA_PROFILE
+  }
+
+  saveAthenaProfile(profile: AthenaProfile) {
+    this.transaction(() => {
+      this.db.prepare("INSERT OR REPLACE INTO settings VALUES('athena-profile', ?)").run(JSON.stringify(profile))
+      this.db.prepare("UPDATE conversations SET payload=json_set(payload, '$.title', ?) WHERE id=?").run(profile.name, MESSAGING_ATHENA)
+    })
+  }
+
   athenaHistory(query: string, offset = 0) {
     const terms = query.trim().toLowerCase().split(/\s+/u).filter(Boolean).slice(0, 6)
     const indexed = terms.filter(term => [...term].length >= 3)
@@ -335,9 +347,10 @@ export class MessagingStore {
         .all(indexed.map(term => '"' + term.replaceAll('"', '""') + '"').join(' AND '), ...short, offset)
       : this.db.prepare(`SELECT payload FROM messages WHERE ${athenaIndexCondition} ${shortChecks}
         ORDER BY created_at DESC, id DESC LIMIT 15 OFFSET ?`).all(...short, offset)
+    const { name } = this.athenaProfile()
     return rows.map(row => {
       const message = this.unpack<MessagingMessage>(row)!
-      return { id: message.id, sender: message.senderId === ATHENA_PERSON.id ? ATHENA_PERSON.name : '我', createdAt: message.createdAt,
+      return { id: message.id, sender: message.senderId === ATHENA_PERSON.id ? name : '我', createdAt: message.createdAt,
         text: message.text.slice(0, 1200), attachments: message.attachments.map(file => file.name) }
     })
   }

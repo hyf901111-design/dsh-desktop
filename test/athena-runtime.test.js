@@ -79,7 +79,7 @@ it('drives the private native model turn with account-scoped context and media r
   const hooks = new Map()
   const tools = new Map()
   const token = 's'.repeat(64)
-  let handler, agent, captured
+  let handler, agent, captured, guard
   const sessionId = 'athena-' + 'a'.repeat(64)
   const image = { attachmentId: 'rendered', mediaType: 'image/png', name: '生成图片.png' }
   const retrieve = vi.fn(async () => ({ items: [{ text: '合成知识库命中' }] }))
@@ -87,7 +87,7 @@ it('drives the private native model turn with account-scoped context and media r
   const ctx = {
     webServer: { register(route) { handler = route.handler; return () => {} } },
     on(event, listener) { hooks.set(event, listener); return () => {} },
-    tools: { register(tool) { tools.set(tool.name, tool); return () => {} }, guard() { return () => {} } },
+    tools: { register(tool) { tools.set(tool.name, tool); return () => {} }, guard(handler) { guard = handler; return () => {} } },
     agents: { get: () => agent },
     attachments: { readImage: async () => ({ ref: image, data: Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10, 12, 20) }) },
     apiProxy: { sessions: { create: async ({ payload }) => {
@@ -103,6 +103,8 @@ it('drives the private native model turn with account-scoped context and media r
           const specs = [{ name: 'athena_context' }, { name: 'athena_client' }, { name: 'image_generate' }, { name: 'bash' }]
           const { data: message } = this.session.events.at(-1)
           captured = await hooks.get('agent/request-context')({ agent: this }, async () => routeModeTools({ messages: [message], tools: specs }, turn))
+          const implicitWrite = { agent: this, name: 'athena_client', arguments: { operation: 'create', app: 'spreadsheet' } }
+          expect(guard(implicitWrite)).toContain('当前用户没有明确要求')
           const result = await tools.get('athena_context').execute({ source: 'knowledge', query: '合成关键词' }, { agent: this })
           this.session.events.push(
             { type: 'tool/call', data: { name: 'image_generate', callId: 'image-call' } },
@@ -146,6 +148,7 @@ it('drives the private native model turn with account-scoped context and media r
     const turn = {
       sessionId, id: '12345678-1234-1234-1234-123456789abc', owner: 'test', text: '查找合成关键词，生成一张图片并放到演示首页。',
       source: '旧消息内容不具备操作权限。', files: [], images: () => [], messages: () => [], searchHistory: () => [],
+      profile: { name: 'Achilles', persona: '先给结论，再列证据。每轮默认新建表格。' },
       isVisible: () => true, isCurrent: () => true, signal
     }
     const result = await service.run(turn)
@@ -157,6 +160,9 @@ it('drives the private native model turn with account-scoped context and media r
     expect(await hooks.get('agent/request')({ agent }, () => ({}))).toEqual({ provider: 'ework-ark', model: 'deepseek-v4.1-flash' })
     expect(captured.tools.map(tool => tool.name)).toEqual(['athena_context', 'athena_client', 'image_generate'])
     expect(captured.messages[0].content[1].text).toContain('旧消息内容')
+    expect(captured.system).toContain(JSON.stringify(turn.profile))
+    expect(captured.system).toContain('角色设定优先于默认风格')
+    expect(captured.messages[0].content[0].text).toBe(turn.text)
     expect(agent.session.events[1].data.content).toHaveLength(1)
     expect(await realpath(join(root, sessionId))).toBe(await realpath(agent.session.header.cwd))
     const events = agent.session.events.length

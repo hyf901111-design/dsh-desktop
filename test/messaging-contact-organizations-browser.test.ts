@@ -16,6 +16,7 @@ it('groups names by initial, independently collapses organizations and finds con
       {id:'ling', name:'林知果', organizationIds:['fund']}, {id:'emile', name:'Émile', organizationIds:['fund']}]
     const now = Date.now()
     const athena = {id:'athena:personal', title:'Athena', kind:'direct', memberIds:['tester','athena:personal'], updatedAt:0, unread:0}
+    let assistantProfile = { character:'athena', name:'Athena', persona:'' }
     let personalMessages = []
     let athenaPending = false
     let finishAthenaReply
@@ -33,6 +34,13 @@ it('groups names by initial, independently collapses organizations and finds con
       filePath:()=>'', copyText:async()=>{}, request:async request => {
         switch (request.action) {
           case 'snapshot': case 'refresh': case 'mark-read': return snapshot
+          case 'athena-profile': return assistantProfile
+          case 'save-athena-profile':
+            if (request.accountId !== snapshot.accountId) throw Error('Account has changed')
+            assistantProfile = request.profile
+            athena.title = assistantProfile.name
+            snapshot.assistant = { character: assistantProfile.character, name: assistantProfile.name }
+            return assistantProfile
           case 'create-direct':
             const direct = { chen: conversation, tester: selfChat }[request.userId]
             if (!direct) throw Error('Unexpected contact '+request.userId)
@@ -116,7 +124,7 @@ it('groups names by initial, independently collapses organizations and finds con
     await expect.poll(() => page.locator('.im-contacts .im-org-label').allTextContents()).toEqual([
       '易方达基金管理有限公司', '炸鸡汉堡研究所'
     ])
-    const athena = page.locator('.im-contacts > button').first()
+    const athena = page.locator('.im-athena-contact')
     await expect.poll(() => athena.innerText()).toContain('Athena')
     const selfChat = page.locator('.im-contacts').getByRole('button', { name: '本地测试账号 自己' })
     expect(await selfChat.locator('img').getAttribute('src')).toBe(firstAvatar)
@@ -209,6 +217,32 @@ it('groups names by initial, independently collapses organizations and finds con
     await page.emulateMedia({ reducedMotion: 'reduce' })
     expect(await expressions.evaluate((face: HTMLElement) => face.getAnimations({ subtree: true }).length)).toBe(0)
     await page.keyboard.press('Escape')
+    const gear = page.getByRole('button', { name: '助手设置', exact: true })
+    await expect.poll(() => gear.evaluate((node: HTMLElement) => getComputedStyle(node).opacity)).toBe('0')
+    await athena.hover()
+    await expect.poll(() => gear.evaluate((node: HTMLElement) => getComputedStyle(node).opacity)).toBe('1')
+    await gear.click()
+    const settings = page.getByRole('dialog', { name: '助手设置' })
+    const roles = settings.getByRole('group', { name: '角色头像' })
+    await expect.poll(() => roles.getByRole('button').count()).toBe(30)
+    const achilles = roles.getByRole('button', { name: 'Achilles', exact: true })
+    await achilles.click()
+    expect(await settings.getByLabel('助手名称').inputValue()).toBe('Achilles')
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    expect(await achilles.locator('.im-assistant-face').evaluate((node: HTMLElement) => getComputedStyle(node).animationName)).toBe('im-assistant-pose')
+    await settings.getByLabel('助手名称').fill('我的研究助理')
+    await settings.getByLabel('角色设定').fill('先给结论，再列证据。')
+    await settings.getByRole('button', { name: '保存', exact: true }).click()
+    await expect.poll(() => athena.innerText()).toContain('我的研究助理')
+    await expect.poll(() => messages.getByRole('button', { name: '查看我的研究助理的资料' })
+      .locator('[data-character="achilles"]').count()).toBe(1)
+    await gear.focus()
+    await expect.poll(() => gear.evaluate((node: HTMLElement) => getComputedStyle(node).opacity)).toBe('1')
+    await gear.press('Enter')
+    await settings.getByLabel('角色设定').waitFor()
+    expect(await settings.getByLabel('角色设定').inputValue()).toBe('先给结论，再列证据。')
+    expect(await achilles.getAttribute('aria-pressed')).toBe('true')
+    await settings.getByRole('button', { name: '取消', exact: true }).click()
     const primary = page.getByRole('region', { name: '易方达基金管理有限公司', exact: true })
     const secondary = page.getByRole('region', { name: '炸鸡汉堡研究所', exact: true })
     expect(await primary.getByRole('button', { name: '林知夏', exact: true }).count()).toBe(1)

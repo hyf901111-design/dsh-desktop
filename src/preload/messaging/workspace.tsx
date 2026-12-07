@@ -1,4 +1,5 @@
-import { ATHENA_PERSON, MESSAGING_ATHENA } from '../../shared/messaging'
+import { MESSAGING_ATHENA } from '../../shared/messaging'
+import { athenaCharacter, DEFAULT_ATHENA_PROFILE, type AthenaIdentity } from '../../shared/athena-profile'
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
@@ -12,6 +13,7 @@ import { handleSegmentedTabKey, mountSegmentedTabStyles } from '../segmented-tab
 import { reserveWorkspaceRightControl } from '../workspace-topbar'
 import { mountSidebarSessionSwitcher, type SwitcherRowSlot } from '../sidebar-session-switcher'
 import { Avatar, IconButton, Modal, PersonRow, summary, timeLabel, type ThumbnailSizes } from './components'
+import { AssistantSettings } from './assistant-settings'
 import { Composer } from './composer'
 import { AddContactDialog, OrganizationContacts, SidebarAddMenu } from './contacts'
 import { CreateGroupDialog, GroupDetailsDialog } from './groups'
@@ -33,7 +35,7 @@ type DeleteTarget = { type: 'remove-conversation'; conversation: MessagingConver
 type ForwardTarget = { type: 'forward'; message: MessagingMessage }
   | { type: 'forward-many'; sourceConversationId: string; messages: MessagingMessage[] }
 type ForwardMode = 'merged' | 'separate'
-type Dialog = { type: 'annotate'; file: MessagingAttachment } | { type: 'create-group' | 'add-contact' }
+type Dialog = { type: 'annotate'; file: MessagingAttachment } | { type: 'create-group' | 'add-contact' } | { type: 'assistant-settings'; accountId: string }
   | { type: 'group-details'; conversationId: string } | { type: 'reveal'; message: MessagingMessage }
   | DeleteTarget | ForwardTarget
 const emptyDraft = (conversationId: string | null): MessagingDraft => ({ conversationId, text: '', attachments: [], mentions: [] })
@@ -48,17 +50,18 @@ type QuickSessions = {
   setRowSlots(slots: SwitcherRowSlot[]): void
 }
 
-function SessionRowContent({ conversation, namesById, selfAvatar }: {
+function SessionRowContent({ conversation, namesById, selfAvatar, assistant }: {
   conversation: MessagingConversation
   namesById: ReadonlyMap<string, string>
   selfAvatar: { conversationId: string | null; image?: string }
+  assistant: AthenaIdentity
 }) {
   const { title, kind, lastMessage, unread, updatedAt } = conversation
   const self = conversation.id === selfAvatar.conversationId
   return <span className="im-session-content">
     <span className="im-session-avatar" aria-hidden="true">
       <Avatar name={title} group={kind === 'group'} athena={conversation.id === MESSAGING_ATHENA}
-        self={self} image={self ? selfAvatar.image : undefined} />
+        character={assistant.character} self={self} image={self ? selfAvatar.image : undefined} />
       {unread > 0 && <span className="im-session-unread">{unread > 99 ? '99+' : unread}</span>}
     </span>
     <span className="im-session-text">
@@ -735,12 +738,12 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const contacts = directory?.contacts ?? []
   const externalContacts = directory?.externalContacts ?? []
   const directContacts = messagingDirectContacts(directory)
+  const assistant = snapshot.assistant ?? DEFAULT_ATHENA_PROFILE
   const namesById = useMemo(() => {
-    if (!directory) return new Map<string, string>()
-    const people = [directory.self, ...messagingDirectContacts(directory),
-      ...directory.rooms.flatMap(room => room.externalMembers ?? [])]
-    return new Map(people.map(person => [person.id, person.name]))
-  }, [directory])
+    const people = directory ? [directory.self, ...messagingDirectContacts(directory),
+      ...directory.rooms.flatMap(room => room.externalMembers ?? [])] : []
+    return new Map([...people.map(person => [person.id, person.name] as const), [MESSAGING_ATHENA, assistant.name]])
+  }, [directory, assistant.name])
   const displayedMessages = useMemo(() => thread.messages.map(message => {
     const name = namesById.get(message.senderId)
     return name && name !== message.senderName ? { ...message, senderName: name } : message
@@ -785,14 +788,16 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const allPeople = directory ? [directory.self, ...(groupRoom ? people : directContacts)] : []
   const groupExternalIds = new Set([...externalIds, ...(groupRoom?.externalMembers ?? []).map(person => person.id)])
   const athena = snapshot.conversations.find(item => item.id === MESSAGING_ATHENA)
-  const showAthenaContact = athena && (!searchTerm || ATHENA_PERSON.name.toLowerCase().includes(searchTerm) || '雅典娜'.includes(searchTerm))
+  const role = athenaCharacter(assistant.character)
+  const showAthenaContact = athena && (!searchTerm || [assistant.name, role?.name, role?.englishName]
+    .some(name => name?.toLowerCase().includes(searchTerm)))
   const recent = snapshot.conversations.filter(item => item.id !== MESSAGING_ATHENA || item.lastMessage)
   const quickConversations = quickRows.length ? new Map(recent.map(item => [item.id, item])) : null
   const chosenMessage = menu && menu.kind !== 'conversation' ? thread.messages.find(message => message.id === menu.id) : undefined
   const chosenConversation = menu?.kind === 'conversation' ? recent.find(item => item.id === menu.id) : undefined
   const signedIn = snapshot.status !== 'signed-out'
   const permitted = signedIn && snapshot.status !== 'organization-required'
-  const organizationTitle = athena ? '选择 Athena 开始对话' : '加入组织后开始沟通'
+  const organizationTitle = athena ? `选择 ${assistant.name} 开始对话` : '加入组织后开始沟通'
   const showWelcome = !current && permitted && snapshot.status !== 'connecting'
   const canCompose = current?.id === MESSAGING_ATHENA || current?.id === selfId ? !!snapshot.accountId : permitted &&
     (current?.kind === 'group' ? !!groupRoom :
@@ -885,7 +890,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   return <>
     {quickRows.map(({ host, key }) => {
       const item = quickConversations?.get(key)
-      return item && createPortal(<SessionRowContent conversation={item} namesById={namesById} selfAvatar={selfAvatar} />, host, key)
+      return item && createPortal(<SessionRowContent conversation={item} namesById={namesById} selfAvatar={selfAvatar} assistant={assistant} />, host, key)
     })}
     {createPortal(active && <div className="im-sidebar" aria-label="易沟通会话和联系人">
       <div className="im-sidebar-heading">
@@ -920,7 +925,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
             event.preventDefault()
             showConversationMenu(item, event.currentTarget)
           }}>
-          <SessionRowContent conversation={item} namesById={namesById} selfAvatar={selfAvatar} />
+          <SessionRowContent conversation={item} namesById={namesById} selfAvatar={selfAvatar} assistant={assistant} />
         </button>)}
         {!recent.length && <p className="im-sidebar-empty">{snapshot.status === 'connecting' ? '正在加载…' : '暂无会话'}</p>}
       </div> : <>
@@ -939,10 +944,14 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           </div>
         </div>
         <div className="im-contacts" aria-label="联系人">
-          {showAthenaContact && <button type="button" className="im-person-row im-athena-contact"
-            aria-current={selection === MESSAGING_ATHENA ? 'true' : undefined} onClick={() => void select(MESSAGING_ATHENA)}>
-            <Avatar name={ATHENA_PERSON.name} athena /><span>{ATHENA_PERSON.name}</span><small className="im-person-detail">个人助手</small>
-          </button>}
+          {showAthenaContact && accountId && <div className="im-assistant-contact-row">
+            <button type="button" className="im-person-row im-athena-contact"
+              aria-current={selection === MESSAGING_ATHENA ? 'true' : undefined} onClick={() => void select(MESSAGING_ATHENA)}>
+              <Avatar name={assistant.name} athena character={assistant.character} /><span>{assistant.name}</span><small className="im-person-detail">个人助手</small>
+            </button>
+            <IconButton icon="settings" label="助手设置" className="im-assistant-gear" aria-haspopup="dialog"
+              onClick={() => setDialog({ type: 'assistant-settings', accountId })} />
+          </div>}
           {showSelfContact && <button type="button" className="im-person-row"
             aria-current={selection === selfId ? 'true' : undefined} onClick={() => void createDirect(self.id)}>
             <Avatar name={self.name} self image={selfAvatar.image} />
@@ -1022,7 +1031,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
             <Messages key={current.id} messages={displayedMessages} accountId={snapshot.accountId ?? directory?.self.id}
               conversationId={current.id} group={current.kind === 'group'} people={allPeople} directory={directory}
               joinNotice={thread.joinNotice}
-              accountProfile={accountProfile} active={active} canSend={canCompose} athenaPending={thread.athenaPending}
+              accountProfile={accountProfile} active={active} canSend={canCompose} athenaPending={thread.athenaPending} assistant={assistant}
               canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} loading={loadingThread} selectedMenu={chosenMessage?.id} load={load}
               selectedMessages={selectedMessages} toggleMessage={toggleMessage}
               readingPosition={readingPositions.current.get(current.id)?.position} onReadingPosition={rememberReadingPosition} thumbnailSizes={thumbnailSizes.current}
@@ -1095,6 +1104,13 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
         setMenu(undefined); setDialog({ type: 'remove-conversation', conversation: chosenConversation })
       }}><MessagingIcon name="trash" />删除会话</button>}
     </div>, doc.body)}
+    {dialog?.type === 'assistant-settings' && dialog.accountId === accountId &&
+      <AssistantSettings accountId={dialog.accountId} request={bridge.request}
+        dismiss={() => setDialog(current => current === dialog ? undefined : current)}
+        saved={() => {
+          setDialog(current => current === dialog ? undefined : current)
+          void refresh()
+        }} />}
     {dialog?.type === 'reveal' && <Modal name="打开文件所在文件夹" dismiss={() => setDialog(undefined)}>
       <div className="im-dialog-list im-reveal-files">
         {dialog.message.attachments.map(file => <button type="button" key={file.id} title={file.name} onClick={() => void revealAttachment(file)}>

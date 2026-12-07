@@ -1,4 +1,5 @@
-import { ATHENA_PERSON, MESSAGING_ATHENA } from '../../shared/messaging'
+import { MESSAGING_ATHENA } from '../../shared/messaging'
+import { DEFAULT_ATHENA_PROFILE, type AthenaIdentity } from '../../shared/athena-profile'
 import React, { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type UIEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { EworkGalleryImage, EworkImageLightbox, IMAGE_PREVIEW_CSS } from '../../shared/image-lightbox.mjs'
@@ -137,7 +138,8 @@ function ForwardedDetails({ bundle, children, attachments, load, preview, dismis
   </>
 }
 
-function MessageProfile({ name, self, image, athena, organization, username, anchor, dismiss }: {
+function MessageProfile({ name, self, image, athena, character, organization, username, anchor, dismiss }: {
+  character?: string
   name: string; self: boolean; image?: string; athena: boolean; organization?: string; username?: string;
   anchor: HTMLButtonElement; dismiss: () => void
 }) {
@@ -191,7 +193,7 @@ function MessageProfile({ name, self, image, athena, organization, username, anc
     <button type="button" className="im-profile-close" ref={close} aria-label="关闭用户资料" title="关闭" onClick={closeCard}>
       <MessagingIcon name="close" />
     </button>
-    <Avatar name={name} self={self} image={image} athena={athena} />
+    <Avatar name={name} self={self} image={image} athena={athena} character={character} />
     <div className="im-profile-person"><strong>{name}</strong>{self && <span>你</span>}</div>
     {athena && <p className="im-athena-description">检索知识库、记忆和聊天记录，生成图片或视频，打开应用或新建文档。</p>}
     {(organization || username) && <dl>
@@ -202,11 +204,12 @@ function MessageProfile({ name, self, image, athena, organization, username, anc
 }
 
 export function Messages({ messages, accountId, conversationId, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
-  athenaPending = false, joinNotice, selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier, locateReply,
+  athenaPending = false, assistant = DEFAULT_ATHENA_PROFILE, joinNotice, selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier, locateReply,
   loading = false, readingPosition, onReadingPosition, thumbnailSizes }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
   directory: MessagingDirectory | null; accountProfile?: MessageAccountProfile; active: boolean;
   athenaPending?: boolean; canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
+  assistant?: AthenaIdentity;
   joinNotice?: MessagingPerson[];
   selectedMessages?: ReadonlySet<string>; toggleMessage: (id: string) => void;
   preview: (file: MessagingAttachment) => void; menu: (message: MessagingMessage, event: MouseEvent<HTMLElement>) => void;
@@ -435,7 +438,8 @@ export function Messages({ messages, accountId, conversationId, group, people, d
               aria-expanded={profileMessage?.id === message.id}
               aria-label={mine ? '查看我的资料' : `查看${message.senderName}的资料`}
               onClick={event => setProfile(profileMessage?.id === message.id ? undefined : { messageId: message.id, anchor: event.currentTarget })}>
-              <Avatar name={message.senderName} athena={message.senderId === MESSAGING_ATHENA} self={mine} image={mine ? ownProfile?.image : undefined} />
+              <Avatar name={message.senderName} athena={message.senderId === MESSAGING_ATHENA} character={assistant.character}
+                self={mine} image={mine ? ownProfile?.image : undefined} />
             </button>}
             <div className="im-message-body">
               {group && !mine && !continued && <span className="im-sender" title={message.senderName}>{message.senderName}</span>}
@@ -484,8 +488,8 @@ export function Messages({ messages, accountId, conversationId, group, people, d
           </div> : bubble}
         </Fragment>
       })}
-      {athenaPending && <div className="im-message im-athena-typing" role="status" aria-label="Athena 正在回复">
-        <Avatar name={ATHENA_PERSON.name} athena />
+      {athenaPending && <div className="im-message im-athena-typing" role="status" aria-label={assistant.name + ' 正在回复'}>
+        <Avatar name={assistant.name} athena character={assistant.character} />
         <div className="im-bubble" aria-hidden="true"><span /><span /><span /></div>
       </div>}
     </div>
@@ -503,6 +507,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     </EworkImageLightbox>}
     {!selecting && activeProfile && profilePersonId && <MessageProfile key={profileMessage?.id ?? profilePersonId} anchor={activeProfile.anchor} dismiss={dismissProfile}
       self={profileIsMine} athena={profilePersonId === MESSAGING_ATHENA} name={profileName} image={profileIsMine ? ownProfile?.image : undefined}
+      character={assistant.character}
       organization={profileOrganization} username={username} />}
   </div>
 }
