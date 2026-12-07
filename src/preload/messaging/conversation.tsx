@@ -1,4 +1,4 @@
-import { MESSAGING_ATHENA } from '../../shared/messaging'
+import { ATHENA_PERSON, MESSAGING_ATHENA } from '../../shared/messaging'
 import React, { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type UIEvent } from 'react'
 import { canRecallMessagingMessage, messagingContactOrganizations, messagingOrganizations,
   type MessagingAttachment, type MessagingDirectory, type MessagingForwardedBundle, type MessagingForwardedChild,
@@ -178,10 +178,10 @@ function MessageProfile({ name, self, image, athena, organization, username, anc
 }
 
 export function Messages({ messages, accountId, conversationId, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
-  selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier, locateReply }: {
+  athenaPending = false, selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier, locateReply }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
   directory: MessagingDirectory | null; accountProfile?: MessageAccountProfile; active: boolean;
-  canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
+  athenaPending?: boolean; canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
   selectedMessages?: ReadonlySet<string>; toggleMessage: (id: string) => void;
   preview: (file: MessagingAttachment) => void; menu: (message: MessagingMessage, event: MouseEvent<HTMLElement>) => void;
   perform: (message: MessagingMessage, action: MessageAction) => void; earlier: () => void
@@ -197,7 +197,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     { messageId: string; anchor: HTMLButtonElement } | { personId: string; anchor: HTMLButtonElement }
   >()
   const dismissProfile = React.useCallback(() => setProfile(undefined), [])
-  const previous = useRef({ conversationId: '', first: '', last: '', height: 0, top: 0 })
+  const previous = useRef({ conversationId: '', first: '', last: '', height: 0, top: 0, athenaPending: false })
   const byId = new Map(messages.map(message => [message.id, message]))
   const emptyMessage = !canSend ? '暂无本机消息记录' : group ? '暂无消息' : '发一条消息，开始沟通'
   const joinedPeople = group && canSend && !messages.length ? people.filter(person => person.id !== accountId) : []
@@ -246,13 +246,15 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     if (!port) return
     const old = previous.current
     const nearEnd = old.height - old.top - port.clientHeight < 120
-    if (old.conversationId !== conversationId || (old.last !== last && (nearEnd || lastMessage?.senderId === accountId))) {
+    const newMessage = old.last !== last
+    if (old.conversationId !== conversationId || (newMessage && lastMessage?.senderId === accountId) ||
+        (nearEnd && (newMessage || old.athenaPending !== athenaPending))) {
       port.scrollTop = port.scrollHeight
     } else if (old.first && old.first !== first && old.last === last && messages.some(message => message.id === old.first)) {
       port.scrollTop = old.top + port.scrollHeight - old.height
     }
-    previous.current = { conversationId, first, last, height: port.scrollHeight, top: port.scrollTop }
-  }, [accountId, conversationId, first, last, lastMessage?.senderId, messages])
+    previous.current = { conversationId, first, last, height: port.scrollHeight, top: port.scrollTop, athenaPending }
+  }, [accountId, athenaPending, conversationId, first, last, lastMessage?.senderId, messages])
 
   useLayoutEffect(() => {
     const port = view.current
@@ -291,7 +293,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
       {canLoadEarlier && <button type="button" className="im-more-messages" onClick={earlier} disabled={loadingEarlier}>
         {loadingEarlier ? '正在加载…' : '查看更早的消息'}
       </button>}
-      {!messages.length && <p className="im-message-empty">
+      {!messages.length && !athenaPending && <p className="im-message-empty">
         {joinedPeople.length > 0 ? <>
           {joinedPeople.map((person, index) => <Fragment key={person.id}>
             {index > 0 && '、'}
@@ -379,6 +381,10 @@ export function Messages({ messages, accountId, conversationId, group, people, d
           </div> : bubble}
         </Fragment>
       })}
+      {athenaPending && <div className="im-message im-athena-typing" role="status" aria-label="Athena 正在回复">
+        <Avatar name={ATHENA_PERSON.name} athena />
+        <div className="im-bubble" aria-hidden="true"><span /><span /><span /></div>
+      </div>}
     </div>
     {openedForward?.forwarded && <ForwardedDetails bundle={openedForward.forwarded} children={openedForward.forwardedChildren}
       attachments={openedForward.attachments} load={load}

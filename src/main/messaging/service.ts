@@ -304,7 +304,6 @@ export class MessagingService {
       conversations,
       unread: conversations.reduce((total, conversation) => total + conversation.unread, 0),
       refreshedAt: session.refreshedAt,
-      ...(session.athenaRun && { athenaPending: true }),
       ...(this.options.recordingActive?.() ? { recording: true } : {}),
       ...(this.options.recordingPreviewAvailable?.() ? { recordingPreview: true } : {}),
       error: session.error
@@ -620,6 +619,7 @@ export class MessagingService {
     const source = message.replyTo ? store.message(message.replyTo)?.text : undefined
     store.enqueue(message, true)
     const signal = session.abort.signal
+    let received = false
     const run = (session.athenaRun ?? Promise.resolve()).then(async () => {
       this.current(session)
       const active = AbortSignal.any([signal, AbortSignal.timeout(15 * 60_000)])
@@ -640,19 +640,20 @@ export class MessagingService {
       this.current(session)
       const conversation = store.conversation(MESSAGING_ATHENA)!
       const { id, title, kind, memberIds } = conversation
-      store.storeReceived({
+      received = store.storeReceived({
         id: randomUUID(), senderId: ATHENA_PERSON.id, senderName: ATHENA_PERSON.name, conversationId: id,
         createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'sent', mentions: [],
         text: reply.text.slice(0, MESSAGING_TEXT_LIMIT),
         attachments: reply.files.map(file => file.attachment)
       }, { id, title, kind, memberIds }, reply.files, session.visibleThread !== id)
-      this.unreadStateChanged(session)
     }).catch(error => {
       if (!signal.aborted) console.warn('[messaging] could not store Athena reply', error instanceof Error ? error.message : 'unknown error')
     }).finally(() => {
-      if (session.athenaRun !== run) return
-      session.athenaRun = undefined
-      if (!signal.aborted) this.options.changed()
+      const settled = session.athenaRun === run
+      if (settled) session.athenaRun = undefined
+      if (signal.aborted) return
+      if (received) this.unreadStateChanged(session)
+      else if (settled) this.options.changed()
     })
     session.athenaRun = run
     this.options.changed()
@@ -864,7 +865,9 @@ export class MessagingService {
         if (reconcileSince !== undefined && (!Number.isSafeInteger(reconcileSince) || reconcileSince < 0))
           throw Error('消息分页位置无效。')
         const reconcileIds = request.reconcileIds === undefined ? undefined : ids(request.reconcileIds, Number.MAX_SAFE_INTEGER)
-        return store.thread(conversationId, before, reconcileSince, reconcileIds)
+        const thread = store.thread(conversationId, before, reconcileSince, reconcileIds)
+        if (!before && conversationId === MESSAGING_ATHENA && session.athenaRun) thread.athenaPending = true
+        return thread
       }
       case 'has-message': {
         const message = store.message(requireId(request.messageId))

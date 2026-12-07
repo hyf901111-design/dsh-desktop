@@ -95,7 +95,6 @@ export type MessagingSnapshot = {
   conversations: MessagingConversation[]
   unread: number
   refreshedAt: number | null
-  athenaPending?: true
   recording?: true
   recordingPreview?: true
   error?: string
@@ -104,6 +103,7 @@ export type MessagingThread = {
   conversationId: string | null
   messages: MessagingMessage[]
   draft: MessagingDraft
+  athenaPending?: true
   recalledIds?: string[]
   removedIds?: string[]
 }

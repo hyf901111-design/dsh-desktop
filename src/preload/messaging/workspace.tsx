@@ -982,11 +982,10 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           {current && signedIn ? mode === 'dialogue' ? <>
             <Messages key={current.id} messages={displayedMessages} accountId={snapshot.accountId ?? directory?.self.id}
               conversationId={current.id} group={current.kind === 'group'} people={allPeople} directory={directory}
-              accountProfile={accountProfile} active={active} canSend={canCompose}
+              accountProfile={accountProfile} active={active} canSend={canCompose} athenaPending={thread.athenaPending}
               canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} selectedMenu={chosenMessage?.id} load={load}
               selectedMessages={selectedMessages} toggleMessage={toggleMessage}
               preview={preview} menu={showMenu} perform={perform} earlier={() => void earlier()} locateReply={earlier} />
-            {current.id === MESSAGING_ATHENA && snapshot.athenaPending && <div className="im-athena-status" role="status">Athena 正在回复…</div>}
             {selectedMessages ? <div className="im-selection-bar im-reading" role="group" aria-label="批量消息操作">
               <span role="status">已选 {selectedMessages.size} 条消息</span>
               <button type="button" className="im-secondary" onClick={endMessageSelection}>取消多选</button>

@@ -17,6 +17,8 @@ it('groups names by initial, independently collapses organizations and finds con
     const now = Date.now()
     const athena = {id:'athena:personal', title:'Athena', kind:'direct', memberIds:['tester','athena:personal'], updatedAt:0, unread:0}
     let personalMessages = []
+    let athenaPending = false
+    let finishAthenaReply
     const conversation = {id:'direct:chen', title:'陈予安', kind:'direct', memberIds:['tester','chen'], updatedAt:now, unread:0}
     const snapshot = {status:'online', accountId:'tester', addedContactIds:[], conversations:[athena], refreshedAt:now, unread:0,
       directory:{self:{id:'tester', name:'本地测试账号'}, organization:primary, organizations:[primary, secondary],
@@ -32,19 +34,27 @@ it('groups names by initial, independently collapses organizations and finds con
           case 'save-draft': case 'set-visible-thread': return { ok:true }
           case 'send': {
             if (request.conversationId !== athena.id) throw Error('Expected a local Athena conversation')
-            personalMessages = [
-              {id:'a1',senderId:'tester',senderName:'测试用户',text:request.text},
-              {id:'a2',senderId:athena.id,senderName:'Athena',text:'找到了合成资料。'}
-            ].map((message,index)=>({...message,conversationId:athena.id,status:'sent',createdAt:now+index,mentions:[],attachments:[]}))
-            athena.lastMessage = personalMessages[1]
-            snapshot.conversations = [...snapshot.conversations]
+            const message = (id, senderId, senderName, text, createdAt) =>
+              ({id,senderId,senderName,text,createdAt,conversationId:athena.id,status:'sent',mentions:[],attachments:[]})
+            const outgoing = message('a1','tester','测试用户',request.text,now)
+            personalMessages = [outgoing]
+            athenaPending = true
+            athena.lastMessage = outgoing
+            finishAthenaReply = () => {
+              const reply = message('a2',athena.id,'Athena','找到了合成资料。',now+1)
+              personalMessages = [outgoing,reply]
+              athenaPending = false
+              athena.lastMessage = reply
+              snapshot.conversations = [...snapshot.conversations]
+              app.changed()
+            }
             app.changed()
-            return personalMessages[0]
+            return outgoing
           }
           case 'thread':
             if (request.conversationId === athena.id) return {
               conversationId:athena.id, draft:{conversationId:athena.id, text:'', attachments:[], mentions:[]},
-              messages:personalMessages
+              messages:personalMessages, athenaPending
             }
             return {conversationId:conversation.id,
             draft:{conversationId:conversation.id, text:'', attachments:[], mentions:[]},
@@ -54,6 +64,7 @@ it('groups names by initial, independently collapses organizations and finds con
         }
       }
     })
+    window.finishAthenaReply = () => finishAthenaReply()
     window.previewLegacyOrganizationDirectory = () => {
       snapshot.directory.contacts = people.map(({id, name}) => ({id, name}))
       app.changed()
@@ -74,12 +85,35 @@ it('groups names by initial, independently collapses organizations and finds con
     ])
     const athena = page.locator('.im-contacts > button').first()
     await expect.poll(() => athena.innerText()).toContain('Athena')
-    await expect.poll(() => athena.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(381)
     await athena.click()
     await page.locator('.im-composer textarea').fill('查找合成资料')
     await page.locator('.im-composer textarea').press('Enter')
-    await page.getByRole('region', { name: '消息记录' }).getByText('找到了合成资料。', { exact: true }).waitFor()
-    expect(await page.locator('.im-message .im-athena-avatar img').count()).toBe(1)
+    const messages = page.getByRole('region', { name: '消息记录' })
+    const pending = messages.getByRole('status', { name: 'Athena 正在回复' })
+    await expect.poll(() => pending.count()).toBe(1)
+    expect(await pending.locator('.im-athena-avatar img').count()).toBe(1)
+    expect(await messages.locator('.im-message[data-message-id="a1"] + .im-athena-typing').count()).toBe(1)
+    const dots = pending.locator('.im-bubble > span')
+    expect(await dots.count()).toBe(3)
+    expect(await dots.first().evaluate((dot: HTMLElement) => getComputedStyle(dot).animationName)).toBe('none')
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    expect(await dots.evaluateAll((items: HTMLElement[]) => items.map(dot => getComputedStyle(dot).animationDelay)))
+      .toEqual(['0s', '0.15s', '0.3s'])
+    expect(await dots.first().evaluate((dot: HTMLElement) => getComputedStyle(dot).animationName)).toBe('im-athena-dot')
+    const transparentAvatar = await athena.locator('img').evaluate((img: HTMLImageElement) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = img.naturalWidth
+      canvas.height = img.naturalHeight
+      const ctx = canvas.getContext('2d')!
+      ctx.drawImage(img, 0, 0)
+      const style = getComputedStyle(img.parentElement!)
+      return { alpha: ctx.getImageData(0, 0, 1, 1).data[3], background: style.backgroundColor, radius: style.borderRadius }
+    })
+    expect(transparentAvatar).toEqual({ alpha: 0, background: 'rgba(0, 0, 0, 0)', radius: '0px' })
+    await page.evaluate(() => (window as any).finishAthenaReply())
+    await messages.getByText('找到了合成资料。', { exact: true }).waitFor()
+    expect(await pending.count()).toBe(0)
+    expect(await messages.locator('.im-message .im-athena-avatar img').count()).toBe(1)
     const primary = page.getByRole('region', { name: '易方达基金管理有限公司', exact: true })
     const secondary = page.getByRole('region', { name: '炸鸡汉堡研究所', exact: true })
     expect(await primary.getByRole('button', { name: '林知夏', exact: true }).count()).toBe(1)

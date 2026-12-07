@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { MessagingAttachment, MessagingMessage, MessagingPerson, MessagingPreview } from '../../shared/messaging'
 import { MESSAGING_ATHENA } from '../../shared/messaging'
-import athenaAvatar from './athena-avatar.png?inline'
+import athenaAvatar from '../../../build/brand/subagent-avatars/athena.png?inline'
 import { MessagingIcon, type IconName } from './icons'
 
 export type ReadAttachment = (id: string) => Promise<MessagingPreview>
