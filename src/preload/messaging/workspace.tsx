@@ -18,7 +18,7 @@ import { ContactAvatars } from './contact-avatar'
 import { Composer } from './composer'
 import { AddContactDialog, OrganizationContacts, SidebarAddMenu } from './contacts'
 import { CreateGroupDialog, GroupDetailsDialog } from './groups'
-import { ConversationFiles, Messages, messageActions, type MessageAccountProfile, type MessageAction, type MessageMenu, type MessageReadingPosition } from './conversation'
+import { ConversationFiles, Messages, messageActions, messageAttachments, type MessageAccountProfile, type MessageAction, type MessageMenu, type MessageReadingPosition } from './conversation'
 import { canvasPng, DraftImageEditor, draftImagePng } from './image-editor'
 import { MessagingIcon } from './icons'
 import { openMessagingAttachmentPreview } from './native-preview'
@@ -30,14 +30,14 @@ type MessagingBridge = {
   filePath(file: File): string
   copyText(text: string): Promise<void>
 }
-type MenuLocation = { x: number; y: number; id: string; kind: MessageMenu | 'conversation'; trigger?: HTMLElement }
+type MenuLocation = { x: number; y: number; id: string; kind: MessageMenu | 'conversation'; trigger?: HTMLElement; attachmentId?: string }
 type DeleteTarget = { type: 'remove-conversation'; conversation: MessagingConversation }
   | { type: 'remove-messages'; conversationId: string; messageIds: string[]; batch: boolean }
 type ForwardTarget = { type: 'forward'; message: MessagingMessage }
   | { type: 'forward-many'; sourceConversationId: string; messages: MessagingMessage[] }
 type ForwardMode = 'merged' | 'separate'
 type Dialog = { type: 'annotate'; file: MessagingAttachment } | { type: 'create-group' | 'add-contact' } | { type: 'assistant-settings'; accountId: string }
-  | { type: 'group-details'; conversationId: string } | { type: 'reveal'; message: MessagingMessage }
+  | { type: 'group-details'; conversationId: string } | { type: 'reveal' | 'copy-image'; files: MessagingAttachment[] }
   | DeleteTarget | ForwardTarget
 const emptyDraft = (conversationId: string | null): MessagingDraft => ({ conversationId, text: '', attachments: [], mentions: [] })
 const emptyThread = (conversationId: string | null): MessagingThread => ({ conversationId, draft: emptyDraft(conversationId), messages: [] })
@@ -641,7 +641,30 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     if (result) setDialog(current => current?.type === 'reveal' ? undefined : current)
   }
 
-  function perform(message: MessagingMessage, action: MessageAction) {
+  async function copyAttachmentImage(attachment: MessagingAttachment) {
+    const epoch = accountEpoch.current
+    const copied = await run(async () => {
+      const png = (attachment.mime.toLowerCase() === 'image/png'
+        ? load(attachment.id).then(({ bytes }) => {
+          if (!bytes) throw Error('暂时无法读取图片')
+          return new Blob([new Uint8Array(bytes)], { type: 'image/png' })
+        })
+        : draftImagePng(attachment, load, doc).then(canvasPng)).then(blob => {
+        if (epoch !== accountEpoch.current) throw Error('登录账号已切换')
+        return blob
+      })
+      // Start the clipboard operation during the click even when the image needs downloading.
+      void png.catch(() => {})
+      await win.navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+      return true
+    }, '无法复制图片')
+    if (copied) {
+      if (dialog?.type === 'copy-image') setDialog(current => current === dialog ? undefined : current)
+      tell('已复制图片')
+    }
+  }
+
+  function perform(message: MessagingMessage, action: MessageAction, attachmentId?: string) {
     setMenu(undefined)
     if (!canCompose && (action === 'reply' || action === 'retry')) return
     if (action === 'reply') {
@@ -656,9 +679,11 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
         await bridge.request({ action: 'recall-message', messageId: message.id })
         await refresh()
       }, '暂时无法撤回消息')
-    } else if (action === 'reveal') {
-      if (message.attachments.length === 1) void revealAttachment(message.attachments[0]!)
-      else setDialog({ type: 'reveal', message })
+    } else if (action === 'reveal' || action === 'copy-image') {
+      const { images, files } = messageAttachments(message, attachmentId)
+      const choices = action === 'copy-image' ? images : files
+      if (choices.length === 1) void (action === 'copy-image' ? copyAttachmentImage : revealAttachment)(choices[0]!)
+      else if (choices.length > 1) setDialog({ type: action, files: choices })
     } else if (action === 'select') {
       setSelectedMessages(new Set([message.id]))
     } else if (action === 'remove') {
@@ -893,16 +918,16 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     const result = await bridge.request({ action: 'save-attachment', attachmentId: attachment.id })
     return result.ok
   }, '暂时无法保存该文件').then(saved => { if (saved) tell('附件已保存') })
-  const showMenu = (message: MessagingMessage, event: React.MouseEvent<HTMLElement>) => {
+  const showMenu = (message: MessagingMessage, event: React.MouseEvent<HTMLElement>, attachmentId?: string) => {
     const kind = event.type === 'contextmenu' ? 'context' : 'more'
     const anchor = event.currentTarget.getBoundingClientRect()
     const width = 184
-    const height = messageActions(message, kind, canCompose, snapshot.accountId).length * 34 + 12
+    const height = messageActions(message, kind, canCompose, snapshot.accountId, attachmentId).length * 34 + 12
     const pointer = kind === 'context' && (event.clientX !== 0 || event.clientY !== 0)
     const x = pointer ? event.clientX : anchor.right - width
     const y = pointer ? event.clientY
       : anchor.bottom + height + 12 <= win.innerHeight ? anchor.bottom + 4 : anchor.top - height - 4
-    setMenu({ id: message.id, kind, trigger: kind === 'more' ? event.currentTarget : undefined,
+    setMenu({ id: message.id, kind, attachmentId, trigger: kind === 'more' ? event.currentTarget : undefined,
       x: Math.max(8, Math.min(x, win.innerWidth - width - 8)),
       y: Math.max(8, Math.min(y, win.innerHeight - height - 8)) })
   }
@@ -1082,11 +1107,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
                 paste={files => void addFiles(files)}
                 remove={attachmentId => void draftWork(id => bridge.request({ action: 'remove-attachment', conversationId: id, attachmentId }), '移除附件失败')}
                 preview={preview} annotate={image => setDialog({ type: 'annotate', file: image })}
-                copyImage={image => void run(async () => {
-                  const canvas = await draftImagePng(image, load, doc)
-                  await win.navigator.clipboard.write([new ClipboardItem({ 'image/png': await canvasPng(canvas) })])
-                  tell('已复制图片')
-                }, '无法复制图片')}
+                copyImage={image => void copyAttachmentImage(image)}
                 capture={recording => void draftWork(id => bridge.request({ action: recording ? 'capture-recording' : 'capture-screenshot', conversationId: id }), recording ? '暂时无法录屏' : '暂时无法截图')}
                 load={load} report={tell} stickers={{
                   list: () => bridge.request({ action: 'list-stickers', accountId }),
@@ -1125,9 +1146,9 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length
         buttons[next]?.focus()
       }}>
-      {chosenMessage && menu.kind !== 'conversation' && messageActions(chosenMessage, menu.kind, canCompose, snapshot.accountId)
+      {chosenMessage && menu.kind !== 'conversation' && messageActions(chosenMessage, menu.kind, canCompose, snapshot.accountId, menu.attachmentId)
         .map(item => <button key={item.action} type="button" role="menuitem" data-danger={item.action === 'remove'} disabled={!!item.unavailable} title={item.unavailable}
-          onClick={() => perform(chosenMessage, item.action)}><MessagingIcon name={item.icon} />{item.label}</button>)}
+          onClick={() => perform(chosenMessage, item.action, menu.attachmentId)}><MessagingIcon name={item.icon} />{item.label}</button>)}
       {chosenConversation && <button type="button" role="menuitem" data-danger="true" onClick={() => {
         setMenu(undefined); setDialog({ type: 'remove-conversation', conversation: chosenConversation })
       }}><MessagingIcon name="trash" />删除会话</button>}
@@ -1139,10 +1160,12 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           setDialog(current => current === dialog ? undefined : current)
           void refresh()
         }} />}
-    {dialog?.type === 'reveal' && <Modal name="打开文件所在文件夹" dismiss={() => setDialog(undefined)}>
+    {(dialog?.type === 'reveal' || dialog?.type === 'copy-image') && <Modal
+      name={dialog.type === 'copy-image' ? '选择要复制的图片' : '打开文件所在文件夹'} dismiss={() => setDialog(undefined)}>
       <div className="im-dialog-list im-reveal-files">
-        {dialog.message.attachments.map(file => <button type="button" key={file.id} title={file.name} onClick={() => void revealAttachment(file)}>
-          <MessagingIcon name="folder" /><span>{file.name}</span>
+        {dialog.files.map(file => <button type="button" key={file.id} title={file.name}
+          onClick={() => void (dialog.type === 'copy-image' ? copyAttachmentImage : revealAttachment)(file)}>
+          <MessagingIcon name={dialog.type === 'copy-image' ? 'copy' : 'folder'} /><span>{file.name}</span>
         </button>)}
       </div>
     </Modal>}

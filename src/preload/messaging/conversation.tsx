@@ -9,22 +9,33 @@ import { canRecallMessagingMessage, messagingContactOrganizations, messagingOrga
 import { AttachmentCard, Avatar, IconButton, imageMime, Modal, summary, timeLabel, type ReadAttachment, type ThumbnailSizes } from './components'
 import { MessagingIcon, type IconName } from './icons'
 
-export type MessageAction = 'reply' | 'copy' | 'forward' | 'retry' | 'recall' | 'remove' | 'reveal' | 'select'
+export type MessageAction = 'reply' | 'copy' | 'copy-image' | 'forward' | 'retry' | 'recall' | 'remove' | 'reveal' | 'select'
 export type MessageMenu = 'context' | 'more'
 export type MessageAccountProfile = { id: string; username?: string; displayName?: string; image?: string }
 
 type MessageActionItem = { action: MessageAction; icon: IconName; label: string; unavailable?: string }
 
-export function messageActions(message: MessagingMessage, menu: MessageMenu, canSend: boolean, accountId: string | null): MessageActionItem[] {
+export function messageAttachments(message: MessagingMessage, attachmentId?: string) {
+  const targeted = attachmentId && message.attachments.find(file => file.id === attachmentId)
+  const attachments = message.recalled ? [] : targeted ? [targeted] : message.attachments
+  return { images: attachments.filter(file => imageMime.test(file.mime)),
+    files: attachments.filter(file => !imageMime.test(file.mime)) }
+}
+
+export function messageActions(message: MessagingMessage, menu: MessageMenu, canSend: boolean, accountId: string | null, attachmentId?: string): MessageActionItem[] {
   const actions: MessageActionItem[] = []
+  const { images, files } = messageAttachments(message, attachmentId)
+  const copyImage: MessageActionItem = { action: 'copy-image', icon: 'copy', label: '复制' }
   if (menu === 'context' && !message.recalled) {
     if (canSend) actions.push({ action: 'reply', icon: 'reply', label: '回复' })
-    if (message.text) actions.push({ action: 'copy', icon: 'copy', label: '复制文字' })
+    if (message.text && !(attachmentId && images.length)) actions.push({ action: 'copy', icon: 'copy', label: '复制文字' })
+    if (images.length) actions.push(copyImage)
     if (message.status === 'sent') actions.push({ action: 'forward', icon: 'forward', label: '转发' })
     if (canSend && message.status === 'failed') actions.push({ action: 'retry', icon: 'retry', label: '重新发送' })
   }
   actions.push({ action: 'select', icon: 'multiSelect', label: '多选' })
-  if (message.attachments.length) actions.push({ action: 'reveal', icon: 'folder', label: '打开文件所在文件夹' })
+  if (menu === 'more' && images.length) actions.push(copyImage)
+  if (files.length) actions.push({ action: 'reveal', icon: 'folder', label: '打开文件所在文件夹' })
   const recallUnavailable = canRecallMessagingMessage(message, accountId) ? undefined
     : message.senderId !== accountId ? '只能撤回自己发送的消息' : '这条消息已无法撤回'
   actions.push({ action: 'recall', icon: 'recall', label: '撤回', unavailable: recallUnavailable })
@@ -212,7 +223,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   assistant?: AthenaIdentity;
   joinNotice?: MessagingPerson[];
   selectedMessages?: ReadonlySet<string>; toggleMessage: (id: string) => void;
-  preview: (file: MessagingAttachment) => void; menu: (message: MessagingMessage, event: MouseEvent<HTMLElement>) => void;
+  preview: (file: MessagingAttachment) => void; menu: (message: MessagingMessage, event: MouseEvent<HTMLElement>, attachmentId?: string) => void;
   perform: (message: MessagingMessage, action: MessageAction) => void; earlier: () => void
   locateReply: (id: string) => Promise<boolean>
   loading?: boolean; readingPosition?: MessageReadingPosition; onReadingPosition?: (position: MessageReadingPosition | undefined) => void;
@@ -430,9 +441,11 @@ export function Messages({ messages, accountId, conversationId, group, people, d
             data-reply-highlight={highlighted} tabIndex={-1}
             data-continued={continued} aria-label={continued ? `${mine ? '你' : message.senderName}的消息` : undefined}
             onContextMenu={event => {
-              if (event.currentTarget.ownerDocument.getSelection()?.toString()) return
+              const attachmentId = event.target instanceof Element
+                ? event.target.closest<HTMLElement>('[data-attachment-id]')?.dataset.attachmentId : undefined
+              if (!attachmentId && event.currentTarget.ownerDocument.getSelection()?.toString()) return
               event.preventDefault()
-              menu(message, event)
+              menu(message, event, attachmentId)
             }}>
             {!selecting && !continued && <button type="button" className="im-message-avatar" aria-haspopup="dialog"
               aria-expanded={profileMessage?.id === message.id}

@@ -126,7 +126,7 @@ export function AttachmentCard({ attachment, load, open, thumbnail = true, compa
     aspectRatio: `${size.width} / ${size.height}`
   }
   const showsThumbnail = wantsImage && (!!media?.url || !!size)
-  return <button type="button" ref={target} className="im-file-card" title={attachment.name}
+  return <button type="button" ref={target} className="im-file-card" title={attachment.name} data-attachment-id={attachment.id}
     aria-label={`预览 ${attachment.name}`} data-image={showsThumbnail} data-compact={compact} onClick={open}>
     {showsThumbnail
       ? media?.url ? <img src={media.url} alt={attachment.name} style={imageStyle} draggable={false} onLoad={event => {
