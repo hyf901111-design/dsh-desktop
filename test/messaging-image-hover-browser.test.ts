@@ -37,7 +37,12 @@ it('fits image message buttons and hover actions to the thumbnails, including in
         conversationId: 'direct:other', createdAt: 1765000000000 + index * 3500,
         status: 'sent', mentions: [], attachments: [{id, name: id + '.png', mime: 'image/png', size: 1024}]
       }))
+      assets.set('portrait-detail', assets.get('landscape'))
+      messages[1].attachments.push({id:'portrait-detail', name:'portrait-detail.png', mime:'image/png', size:1024})
       const load = async id => ({bytes: new Uint8Array(await (await fetch(assets.get(id))).arrayBuffer())})
+      const revoke = URL.revokeObjectURL.bind(URL)
+      window.revokedPreviewUrls = []
+      URL.revokeObjectURL = url => { window.revokedPreviewUrls.push(url); revoke(url) }
       function Fixture() {
         const [selectedMenu, setMenu] = React.useState(undefined)
         return <main className="im-workspace" data-dark="true" style={{inset: 0}}>
@@ -60,7 +65,7 @@ it('fits image message buttons and hover actions to the thumbnails, including in
     await page.setContent('<!doctype html><div id="app"></div>')
     await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
     const row = (id: string) => page.locator(`[data-message-id="${id}"]`)
-    const thumbnail = (id: string) => row(id).locator('.im-file-card img')
+    const thumbnail = (id: string) => row(id).locator('.im-file-card img').first()
     const actions = (id: string) => row(id).getByRole('group', { name: '消息操作', exact: true })
     const opacity = async (id: string) => actions(id).evaluate((node: HTMLElement) => getComputedStyle(node).opacity)
     const measurements = (id: string) => thumbnail(id).evaluate((image: HTMLImageElement) => {
@@ -107,8 +112,23 @@ it('fits image message buttons and hover actions to the thumbnails, including in
     if (evidence) await page.screenshot({ path: join(evidence, 'messaging-image-hover.png') })
     await actions('landscape').getByRole('button', { name: '回复', exact: true }).click()
     expect(await page.evaluate(() => Reflect.get(window, 'performed'))).toEqual(['landscape', 'reply'])
-    await thumbnail('portrait').click()
-    expect(await page.evaluate(() => Reflect.get(window, 'previewed'))).toBe('portrait')
+    const portraitButton = row('portrait').getByRole('button', { name: '预览 portrait.png', exact: true })
+    await portraitButton.press('Enter')
+    const overlay = page.getByRole('dialog', { name: '图片预览', exact: true })
+    await expect.poll(() => overlay.count()).toBe(1)
+    const preview = overlay.locator('[data-image-preview-image]')
+    await expect.poll(() => preview.getAttribute('alt')).toBe('portrait.png')
+    const firstUrl = (await preview.getAttribute('src'))!
+    expect(await overlay.locator('[data-image-preview-counter]').textContent()).toBe('1 / 2')
+    expect(await page.evaluate(() => Reflect.get(window, 'previewed'))).toBeUndefined()
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(() => preview.getAttribute('alt')).toBe('portrait-detail.png')
+    const secondUrl = (await preview.getAttribute('src'))!
+    expect(await overlay.locator('[data-image-preview-counter]').textContent()).toBe('2 / 2')
+    await page.keyboard.press('Escape')
+    await expect.poll(() => overlay.count()).toBe(0)
+    expect(await portraitButton.evaluate((button: HTMLButtonElement) => button === document.activeElement)).toBe(true)
+    expect(await page.evaluate(() => Reflect.get(window, 'revokedPreviewUrls'))).toEqual(expect.arrayContaining([firstUrl, secondUrl]))
   } finally {
     await browser.close()
   }

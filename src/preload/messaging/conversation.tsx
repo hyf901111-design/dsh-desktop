@@ -1,9 +1,11 @@
 import { ATHENA_PERSON, MESSAGING_ATHENA } from '../../shared/messaging'
-import React, { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type UIEvent } from 'react'
+import React, { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type UIEvent } from 'react'
+import { createPortal } from 'react-dom'
+import { EworkGalleryImage, EworkImageLightbox, IMAGE_PREVIEW_CSS } from '../../shared/image-lightbox.mjs'
 import { canRecallMessagingMessage, messagingContactOrganizations, messagingOrganizations,
   type MessagingAttachment, type MessagingDirectory, type MessagingForwardedBundle, type MessagingForwardedChild,
   type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
-import { AttachmentCard, Avatar, IconButton, Modal, summary, timeLabel, type ReadAttachment } from './components'
+import { AttachmentCard, Avatar, IconButton, imageMime, Modal, summary, timeLabel, type ReadAttachment } from './components'
 import { MessagingIcon, type IconName } from './icons'
 
 export type MessageAction = 'reply' | 'copy' | 'forward' | 'retry' | 'recall' | 'remove' | 'reveal' | 'select'
@@ -35,6 +37,8 @@ function timeSeparator(message: MessagingMessage, earlier?: MessagingMessage) {
 }
 
 const consecutiveMessageGap = 60_000
+const imagePreviewRuntime = { react: React, portal: createPortal, css: IMAGE_PREVIEW_CSS }
+const releaseImageUrl = (url: string) => URL.revokeObjectURL(url)
 
 function RenderText({ message, people }: { message: MessagingMessage; people: MessagingPerson[] }) {
   const names = people.filter(person => message.mentions.includes(person.id)).map(person => `@${person.name}`)
@@ -71,7 +75,7 @@ function ForwardedCard({ bundle, attachments, opened, open }: {
 function ForwardedDetails({ bundle, children, attachments, load, preview, dismiss }: {
   bundle: MessagingForwardedBundle; attachments: MessagingAttachment[]; load: ReadAttachment;
   children?: MessagingForwardedChild[];
-  preview: (file: MessagingAttachment) => void; dismiss: () => void
+  preview: (file: MessagingAttachment, files: MessagingAttachment[]) => void; dismiss: () => void
 }) {
   const [opened, setOpened] = useState<number>()
   const trigger = useRef<HTMLButtonElement | null>(null)
@@ -101,7 +105,7 @@ function ForwardedDetails({ bundle, children, attachments, load, preview, dismis
               setOpened(index)
             }} /> : <>
               {entry.text && <p className="im-forwarded-text">{entry.text}</p>}
-              {files.map(file => <AttachmentCard key={file.id} attachment={file} load={load} thumbnail={false} open={() => preview(file)} />)}
+              {files.map(file => <AttachmentCard key={file.id} attachment={file} load={load} thumbnail={false} open={() => preview(file, files)} />)}
               {files.length < entry.attachmentIds.length && <small className="im-forwarded-unavailable">附件不可用</small>}
             </>}
           </div>
@@ -194,6 +198,12 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   const replyRequest = useRef(0)
   const [forwardedId, setForwardedId] = useState<string>()
   const forwardedTrigger = useRef<HTMLButtonElement | null>(null)
+  const [imagePreview, setImagePreview] = useState<{ messageId: string; images: MessagingAttachment[]; index: number }>()
+  const loadImage = useCallback(async (file: MessagingAttachment) => {
+    const { bytes } = await load(file.id)
+    if (!bytes) throw Error('图片暂时无法打开。')
+    return URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: file.mime }))
+  }, [load])
   const [profile, setProfile] = useState<
     { messageId: string; anchor: HTMLButtonElement } | { personId: string; anchor: HTMLButtonElement }
   >()
@@ -222,6 +232,32 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   const selecting = selectedMessages !== undefined
   const forwardedMessage = forwardedId ? byId.get(forwardedId) : undefined
   const openedForward = active && !selecting && forwardedMessage?.forwarded && !forwardedMessage.recalled ? forwardedMessage : undefined
+  const previewMessage = imagePreview && byId.get(imagePreview.messageId)
+  const previewImage = active && !selecting && previewMessage && !previewMessage.recalled
+    ? imagePreview?.images[imagePreview.index] : undefined
+  const english = view.current?.ownerDocument.documentElement.dataset.odysseyLocale === 'en' ||
+    view.current?.ownerDocument.documentElement.lang.startsWith('en')
+
+  function openAttachment(file: MessagingAttachment, files: MessagingAttachment[], messageId: string) {
+    if (!imageMime.test(file.mime)) {
+      preview(file)
+      return
+    }
+    const images = files.filter(file => imageMime.test(file.mime))
+    setImagePreview({ messageId, images, index: images.indexOf(file) })
+  }
+
+  function stepImage(delta: number) {
+    setImagePreview(current => {
+      if (!current) return current
+      const index = current.index + delta
+      return index >= 0 && index < current.images.length ? { ...current, index } : current
+    })
+  }
+
+  useEffect(() => {
+    if (imagePreview && !previewImage) setImagePreview(undefined)
+  }, [imagePreview, previewImage])
 
   useEffect(() => {
     if (active && !selecting) return
@@ -346,7 +382,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
                       setForwardedId(message.id)
                     }} />
                   : <>
-                    {message.attachments.map(file => <AttachmentCard key={file.id} attachment={file} load={load} open={() => preview(file)} />)}
+                    {message.attachments.map(file => <AttachmentCard key={file.id} attachment={file} load={load} open={() => openAttachment(file, message.attachments, message.id)} />)}
                     {(message.text || message.replyTo) && <div className="im-bubble">
                       {message.replyTo && <button type="button" className="im-quote"
                         aria-label={`定位引用消息：${quoteText}`} title={quoteText}
@@ -389,7 +425,16 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     </div>
     {openedForward?.forwarded && <ForwardedDetails bundle={openedForward.forwarded} children={openedForward.forwardedChildren}
       attachments={openedForward.attachments} load={load}
-      preview={file => { setForwardedId(undefined); preview(file) }} dismiss={() => setForwardedId(undefined)} />}
+      preview={(file, files) => { setForwardedId(undefined); openAttachment(file, files, openedForward.id) }}
+      dismiss={() => setForwardedId(undefined)} />}
+    {previewImage && imagePreview && <EworkImageLightbox runtime={imagePreviewRuntime}
+      labels={english ? { dialog: 'Image preview', close: 'Close' } : { dialog: '图片预览', close: '关闭' }}
+      onClose={() => setImagePreview(undefined)} index={imagePreview.index} total={imagePreview.images.length}
+      onPrevious={() => stepImage(-1)} onNext={() => stepImage(1)}>
+      <EworkGalleryImage key={previewImage.id} attachment={previewImage} load={loadImage} release={releaseImageUrl}
+        labels={english ? { image: 'Image', loading: 'Loading…', loadFailed: 'Retry image' }
+          : { image: '图片', loading: '正在载入…', loadFailed: '重新载入图片' }} runtime={imagePreviewRuntime} />
+    </EworkImageLightbox>}
     {!selecting && activeProfile && profilePersonId && <MessageProfile key={profileMessage?.id ?? profilePersonId} anchor={activeProfile.anchor} dismiss={dismissProfile}
       self={profileIsMine} athena={profilePersonId === MESSAGING_ATHENA} name={profileName} image={profileIsMine ? ownProfile?.image : undefined}
       organization={profileOrganization} username={username} />}
