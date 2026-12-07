@@ -501,7 +501,16 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 .im-sticker-tabs > button[aria-selected=true] { background: var(--im-active); color: var(--im-ink); }
 .im-sticker-tabs img { width: 18px; height: 18px; object-fit: contain; }
-.im-sticker-scroll { max-height: min(270px,45vh); overflow: auto; padding: 5px 0 1px; scrollbar-gutter: stable; }
+.im-sticker-scroll { height: min(270px,45vh); overflow: hidden auto; padding: 5px 0 1px; scrollbar-gutter: stable; }
+.im-sticker-scroll[data-slide=next] { --im-sticker-enter: 12px; }
+.im-sticker-scroll[data-slide=previous] { --im-sticker-enter: -12px; }
+@media(prefers-reduced-motion:no-preference) {
+  .im-sticker-scroll[data-slide] > div { animation: im-sticker-slide 170ms ease-out both; }
+}
+@keyframes im-sticker-slide {
+  from { transform: translateX(var(--im-sticker-enter)); opacity: .65; }
+  to { transform: translateX(0); opacity: 1; }
+}
 .im-emoji-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(34px,1fr)); }
 .im-emoji-grid button { width: 100%; height: 32px; font-size: 17px; }
 .im-sticker-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(60px,1fr)); gap: 2px; }

@@ -7,6 +7,7 @@ import { stickerPacks } from './sticker-packs'
 const emoji = ['😀', '😊', '😂', '👍', '🙏', '🎉', '❤️', '👏', '🙌', '👌', '🤔', '👀', '💪', '✨', '✅', '🚀', '📌', '💡', '👋', '🙇']
 const tabs = [{ id: 'emoji', name: '常用' }, ...stickerPacks, { id: 'custom', name: '自定义' }] as const
 type Tab = typeof tabs[number]['id']
+const tabIds = tabs.map(item => item.id)
 
 export type StickerLibrary = {
   list: () => Promise<MessagingSticker[]>
@@ -65,16 +66,17 @@ export function StickerPicker({ library, insertEmoji, report, dismiss, busy }: {
   dismiss: () => void; busy: boolean
 }) {
   const [tab, setTab] = useState<Tab>('emoji')
+  const [slide, setSlide] = useState<'next' | 'previous'>()
   const [items, setItems] = useState<MessagingSticker[]>()
   const [working, setWorking] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const id = useId()
   const pack = stickerPacks.find(item => item.id === tab)
-  const labels = tabs.map(item => item.id)
   const failed = (error: unknown, fallback: string) => report(error instanceof Error ? error.message : fallback)
 
   function select(next: Tab) {
+    if (next !== tab) setSlide(tabIds.indexOf(next) > tabIds.indexOf(tab) ? 'next' : 'previous')
     setTab(next)
     if (next !== 'custom' || items || working) return
     setWorking(true)
@@ -117,8 +119,8 @@ export function StickerPicker({ library, insertEmoji, report, dismiss, busy }: {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
     event.preventDefault()
     const direction = event.key === 'ArrowRight' ? 1 : -1
-    const next = (labels.indexOf(tab) + direction + tabs.length) % tabs.length
-    select(labels[next]!)
+    const next = (tabIds.indexOf(tab) + direction + tabs.length) % tabs.length
+    select(tabIds[next]!)
     panel.current?.querySelectorAll<HTMLButtonElement>('[role=tab]')[next]?.focus()
   }}>
     <div className="im-sticker-tabs" role="tablist" aria-label="表情分类">
@@ -127,7 +129,7 @@ export function StickerPicker({ library, insertEmoji, report, dismiss, busy }: {
         {'icon' in item && <img src={item.icon} alt="" draggable={false} />}{item.name}
       </button>)}
     </div>
-    <div key={tab} role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`} className="im-sticker-scroll">
+    <div key={tab} role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`} className="im-sticker-scroll" data-slide={slide}>
       {tab === 'emoji' ? <div className="im-emoji-grid">
         {emoji.map(item => <button key={item} type="button" aria-label={item} disabled={busy} onClick={() => insertEmoji(item)}>{item}</button>)}
       </div> : <div className="im-sticker-grid">

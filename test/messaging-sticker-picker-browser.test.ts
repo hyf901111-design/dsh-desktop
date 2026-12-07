@@ -38,18 +38,43 @@ it('opens both named packs and compresses an uploaded sticker for repeated sendi
     const custom = page.getByRole('tab', { name: '自定义' })
     await open.click()
     const activePanel = page.getByRole('tabpanel')
+    const menuBounds = () => page.locator('.im-emojis').boundingBox()
+    const bounds = await menuBounds()
     await activePanel.getByRole('button', { name: '😀', exact: true }).waitFor()
     for (const tab of [lion, ape]) {
       await tab.locator('img').evaluate((image: HTMLImageElement) => image.decode())
       await tab.click()
       expect(await activePanel.getByRole('button', { name: '摸鱼', exact: true }).count()).toBe(1)
       expect(await activePanel.getByRole('button', { name: '自信', exact: true }).count()).toBe(1)
+      expect(await menuBounds()).toEqual(bounds)
     }
+    await activePanel.getByRole('button', { name: '狂喜', exact: true }).waitFor()
+    const motion = activePanel.locator('.im-sticker-grid')
+    expect(await motion.evaluate((node: HTMLElement) => getComputedStyle(node).animationName)).toBe('none')
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await lion.click()
+    expect(await motion.evaluate((node: HTMLElement) => {
+      const entry = node.getAnimations()[0]!
+      entry.pause()
+      entry.currentTime = 0
+      return new DOMMatrixReadOnly(getComputedStyle(node).transform).m41
+    })).toBe(-12)
+    await ape.click()
+    expect(await motion.evaluate((node: HTMLElement) => {
+      const entry = node.getAnimations()[0]!
+      entry.pause()
+      entry.currentTime = 0
+      const start = new DOMMatrixReadOnly(getComputedStyle(node).transform).m41
+      entry.finish()
+      return [start, new DOMMatrixReadOnly(getComputedStyle(node).transform).m41]
+    })).toEqual([12, 0])
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     await activePanel.getByRole('button', { name: '摸鱼', exact: true }).click()
     const sent = () => page.evaluate(() => Reflect.get(window, 'sent'))
     await expect.poll(sent).toMatchObject([{ name: '摸鱼', bytes: expect.any(Number) }])
     await open.click()
     await custom.click()
+    expect(await menuBounds()).toEqual(bounds)
     const canvasData = await page.evaluate(() => {
       const canvas = document.createElement('canvas')
       canvas.width = 600; canvas.height = 300
@@ -63,6 +88,7 @@ it('opens both named packs and compresses an uploaded sticker for repeated sendi
       await image.decode()
       return [image.naturalWidth, image.naturalHeight]
     })).toEqual([144, 72])
+    expect(await menuBounds()).toEqual(bounds)
     await sticker.click()
     await open.click()
     await custom.click()

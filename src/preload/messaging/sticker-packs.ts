@@ -81,7 +81,7 @@ export const stickerPacks = [
       { name: '报错', src: ape10 },
       { name: '敬礼', src: ape11 },
       { name: '爆赞', src: ape12 },
-      { name: '心中的日月', src: ape13 },
+      { name: '狂喜', src: ape13 },
       { name: '坠落', src: ape14 },
       { name: '落地成盒', src: ape15 },
       { name: '红包', src: ape16 },
