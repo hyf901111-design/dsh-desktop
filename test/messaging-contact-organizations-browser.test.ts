@@ -119,20 +119,44 @@ it('groups names by initial, independently collapses organizations and finds con
     await expect.poll(() => athenaProfile.getByText('检索知识库、记忆和聊天记录，生成图片或视频，打开应用或新建文档。').count()).toBe(1)
     const expressions = athenaProfile.locator('.im-athena-face')
     const frames = await expressions.evaluate((face: HTMLElement) => {
-      const sample = (selector: string, progress: number) => {
-        const part = face.querySelector<HTMLElement>(selector)!
-        const [loop] = part.getAnimations()
-        if (!loop?.effect) throw new Error('Athena expression loop is missing')
-        loop.pause()
-        const timing = loop.effect.getComputedTiming()
-        loop.currentTime = Number(timing.duration) * progress
-        return { opacity: Number(getComputedStyle(part).opacity), loops: timing.iterations }
+      const animations = face.getAnimations({ subtree: true })
+      if (!animations.length) throw new Error('Athena expression loop is missing')
+      const sample = (progress: number) => {
+        for (const loop of animations) {
+          if (!loop.effect) continue
+          loop.pause()
+          loop.currentTime = Number(loop.effect.getComputedTiming().duration) * progress
+        }
       }
-      return { open: sample('.im-athena-lid', 0), blink: sample('.im-athena-lid', .145), smile: sample('.im-athena-smile', .57) }
+      const getPart = (selector: string) => face.querySelector<HTMLElement>(selector)!
+      const pose = () => new DOMMatrixReadOnly(getComputedStyle(face).transform)
+      const gaze = () => new DOMMatrixReadOnly(getComputedStyle(getPart('.im-athena-gaze'), '::after').transform)
+
+      sample(0)
+      const neutral = Number(getComputedStyle(getPart('.im-athena-lid')).opacity)
+      sample(.145)
+      const blink = Number(getComputedStyle(getPart('.im-athena-lid')).opacity)
+      sample(.57)
+      const smile = Number(getComputedStyle(getPart('.im-athena-smile')).opacity)
+      sample(.27)
+      const thinking = { pitch: pose().m23, eyes: gaze().m42 }
+      sample(.70)
+      const left = { yaw: pose().m13, eyes: gaze().m41 }
+      sample(.84)
+      const right = { yaw: pose().m13, eyes: gaze().m41 }
+      return {
+        neutral, blink, smile, thinking, left, right,
+        loops: animations.every(loop => loop.effect?.getComputedTiming().iterations === Infinity)
+      }
     })
-    expect(frames).toEqual({
-      open: { opacity: 0, loops: Infinity }, blink: { opacity: 1, loops: Infinity }, smile: { opacity: 1, loops: Infinity }
-    })
+    expect(frames).toMatchObject({ neutral: 0, blink: 1, smile: 1, loops: true })
+    expect(frames.thinking.pitch).toBeGreaterThan(0.1)
+    expect(frames.thinking.eyes).toBeLessThan(0)
+    expect(Math.abs(frames.left.yaw)).toBeGreaterThan(0.1)
+    expect(Math.abs(frames.right.yaw)).toBeGreaterThan(0.1)
+    expect(frames.left.yaw * frames.right.yaw).toBeLessThan(0)
+    expect(frames.left.eyes).toBeLessThan(0)
+    expect(frames.right.eyes).toBeGreaterThan(0)
     await page.emulateMedia({ reducedMotion: 'reduce' })
     expect(await expressions.evaluate((face: HTMLElement) => face.getAnimations({ subtree: true }).length)).toBe(0)
     await page.keyboard.press('Escape')

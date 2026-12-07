@@ -50,8 +50,10 @@ export function Avatar({ name, group = false, self = false, image, athena = fals
   if (athena) return <span className="im-avatar im-athena-avatar" aria-hidden="true">
     <span className="im-athena-face">
       <img src={athenaAvatar} alt="" draggable={false} />
-      <span className="im-athena-lid im-athena-lid-left" />
-      <span className="im-athena-lid im-athena-lid-right" />
+      <span className="im-athena-gaze im-athena-eye-left" />
+      <span className="im-athena-gaze im-athena-eye-right" />
+      <span className="im-athena-lid im-athena-eye-left" />
+      <span className="im-athena-lid im-athena-eye-right" />
       <span className="im-athena-smile" />
     </span>
   </span>

@@ -629,25 +629,45 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   border-radius: 0;
 }
 .im-athena-face {
-  --im-athena-cycle: 7.2s;
+  --im-athena-cycle: 9.6s;
   position: absolute;
   inset: -30%;
   pointer-events: none;
   transform-origin: 50% 65%;
-  animation: im-athena-idle var(--im-athena-cycle) ease-in-out infinite;
+  animation: im-athena-pose var(--im-athena-cycle) ease-in-out infinite;
 }
 .im-athena-face > img { display: block; width: 100%; height: 100%; }
-.im-athena-lid {
+.im-athena-gaze,.im-athena-lid {
   position: absolute;
   top: 52%;
   width: 12.5%;
   height: 7.5%;
   opacity: 0;
+}
+.im-athena-eye-left { left: 35.5%; }
+.im-athena-eye-right { left: 52.5%; }
+.im-athena-gaze {
+  background: linear-gradient(#d2c0fa, #fff 76%);
+  animation: im-athena-gaze var(--im-athena-cycle) ease-in-out infinite;
+}
+.im-athena-gaze.im-athena-eye-left { clip-path: polygon(0 4%, 100% 18%, 94% 66%, 75% 94%, 42% 94%, 18% 75%); }
+.im-athena-gaze.im-athena-eye-right { clip-path: polygon(0 18%, 100% 4%, 82% 75%, 58% 94%, 25% 94%, 6% 66%); }
+.im-athena-gaze::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto auto 32%;
+  width: 36%;
+  height: 78%;
+  border-radius: 50%;
+  background: #332943;
+  animation: im-athena-glance var(--im-athena-cycle) ease-in-out infinite;
+}
+.im-athena-lid {
   clip-path: polygon(0 0, 100% 0, 100% 66%, 78% 100%, 22% 100%, 0 66%);
   animation: im-athena-blink var(--im-athena-cycle) ease-in-out infinite;
 }
-.im-athena-lid-left { left: 35.5%; background: linear-gradient(#6c5bf2, #707af8); }
-.im-athena-lid-right { left: 52.5%; background: linear-gradient(#9053f3, #a163f6); }
+.im-athena-lid.im-athena-eye-left { background: linear-gradient(#6c5bf2, #707af8); }
+.im-athena-lid.im-athena-eye-right { background: linear-gradient(#9053f3, #a163f6); }
 .im-athena-lid::after {
   content: '';
   position: absolute;
@@ -666,17 +686,30 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   mask-image: radial-gradient(ellipse 58% 110% at 50% -5%, transparent 68%, #000 72% 93%, transparent 98%);
   animation: im-athena-smile var(--im-athena-cycle) ease-in-out infinite;
 }
-@keyframes im-athena-idle {
-  0%, 44%, 74%, 100% { transform: none; }
-  51%, 65% { transform: translateY(-2%) rotate(-3deg); }
+@keyframes im-athena-pose {
+  0%, 17%, 37%, 45%, 63%, 94%, 100% { transform: none; }
+  22%, 31% { transform: perspective(140px) translateY(-3%) rotateX(12deg) rotateZ(-2deg); }
+  54%, 59% { transform: translateY(-2%) rotate(-3deg); }
+  67%, 73% { transform: perspective(140px) translateX(-2%) rotateY(-14deg) rotateZ(-2deg); }
+  81%, 87% { transform: perspective(140px) translateX(2%) rotateY(14deg) rotateZ(2deg); }
+}
+@keyframes im-athena-gaze {
+  0%, 18%, 36%, 62%, 93%, 100% { opacity: 0; }
+  21%, 33%, 65%, 89% { opacity: 1; }
+}
+@keyframes im-athena-glance {
+  0%, 18%, 37%, 62%, 93%, 100% { transform: none; }
+  21%, 33% { transform: translateY(-40%); }
+  65%, 73% { transform: translate(-65%, -8%); }
+  81%, 89% { transform: translate(65%, -8%); }
 }
 @keyframes im-athena-blink {
   0%, 12%, 17%, 46%, 53%, 100% { opacity: 0; }
   14%, 15%, 48%, 50% { opacity: 1; }
 }
 @keyframes im-athena-smile {
-  0%, 47%, 72%, 100% { opacity: 0; transform: scale(.75); }
-  51%, 65% { opacity: 1; transform: none; }
+  0%, 47%, 64%, 100% { opacity: 0; transform: scale(.75); }
+  51%, 59% { opacity: 1; transform: none; }
 }
 .im-workspace .im-message > .im-message-avatar:has(.im-athena-avatar) {
   border-radius: 4px;
@@ -705,5 +738,6 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   30% { opacity: 1; transform: translateY(-2px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .im-athena-face, .im-athena-lid, .im-athena-smile, .im-athena-typing .im-bubble > span { animation: none; }
+  .im-athena-face, .im-athena-gaze, .im-athena-gaze::after, .im-athena-lid, .im-athena-smile,
+  .im-athena-typing .im-bubble > span { animation: none; }
 }
