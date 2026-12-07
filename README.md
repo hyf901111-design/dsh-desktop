@@ -1,6 +1,6 @@
 # EWork Odyssey
 
-English · [简体中文](README.zh.md) · [Install on Mac](#install-and-update-on-mac)
+English · [简体中文](README.zh.md) · [Install on Mac](#install-and-update-on-mac) · [Windows and Linux downloads](https://updates.evanarts.com/download/ework-odyssey)
 
 EWork Odyssey is an **AI work OS for financial institutions**. Its shared execution environment, or **Harness**, brings project files, conversations, models, tools, and editable applications into one place. An analyst can start with a question, open a filing, check the numbers in a workbook, record a judgment, and carry it into a report or presentation.
 

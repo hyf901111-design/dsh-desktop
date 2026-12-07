@@ -24,6 +24,8 @@
 
 macOS 稳定下载地址为 `https://updates.evanarts.com/download/EWork-Odyssey-mac-arm64.dmg`，旧下载地址继续可用。下载 Worker 从同一生效记录找到不可变的正式 DMG。首发之前读取原有 DMG 和更新清单。每次发布检查 HEAD、Range/206、文件名和 no-store 缓存策略。 验证更新清单时，同时请求原地址及 electron-updater 实际使用的带 `?noCache=…` 地址，两者应返回相同状态、版本和 Worker 路由标记。两个稳定 DMG 地址的带参数请求也应返回同一安装包。
 
+Windows 和 Linux 的统一下载页为 [EWork Odyssey 下载](https://updates.evanarts.com/download/ework-odyssey)。Linux x64 的 AppImage 与 Debian 固定入口跟随桌面版本生效记录。Windows x64 固定入口跟随已启用的稳定通道，开发预览期间跟随已发布的 Windows 预览清单。固定入口沿用 `no-store` 和单段 Range，呈现 `ework-odyssey-` 文件名。历史版本文档里的下载地址仍指向相应版本归档。发布后核对统一页、固定入口的文件名和版本，并比较新旧入口的安装包校验值。
+
 ## 升级验证范围（用户要求，2026-09-07）
 
 使用本地最终安装包完成新版本功能验收。公开更新阶段只做差分、签名、包完整性、更新源、Range、缓存和合成文件 SHA-512 检查。差分不可用时记录真实结果。
