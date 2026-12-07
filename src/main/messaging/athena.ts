@@ -53,6 +53,7 @@ type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?:
   receipts: Map<string, { fingerprint: string; receipt: unknown }>
   groupSchedule?: { taskId: string; nextRun: number; timezone: string }
   groupDeviceStarted?: boolean
+  groupBrowser?: (input: unknown, signal: AbortSignal) => Promise<unknown>
 }
 
 export class AthenaService {
@@ -104,8 +105,7 @@ export class AthenaService {
   }
 
   async groupBrowser(input: unknown, signal: AbortSignal, browser: {
-    ownsSession(id: unknown): boolean
-    agent(input: unknown, signal: AbortSignal): Promise<unknown>
+    bindGroupBrowser(assertCurrent: () => void, signal: AbortSignal): Promise<NonNullable<ActiveTurn['groupBrowser']>>
   }) {
     const payload = input as { sessionId?: unknown }
     const active = this.groupAction([...this.active.values()].find(item => item.turn.sessionId === payload?.sessionId), 'browser_use')
@@ -118,11 +118,14 @@ export class AthenaService {
         if (!active.turn.isVisible()) throw Error('请在此电脑上保持群聊打开，再发起浏览器操作。')
         active.view = await this.options.navigate({ operation: 'open', app: 'browser' }, scope)
       }
-      const { sessionId } = active.view
-      this.groupAction(active, 'browser_use')
-      if (!sessionId || !browser.ownsSession(sessionId) || !this.options.isWorkspaceCurrent(active.view, active.turn.owner))
-        throw Error('当前浏览器已切换，请回到群聊后重试。')
-      return await browser.agent({ ...payload, sessionId }, scope)
+      const view = active.view
+      const assertCurrent = () => {
+        this.groupAction(active, 'browser_use')
+        if (!this.options.isWorkspaceCurrent(view, active.turn.owner))
+          throw Error('当前浏览器已切换，请回到群聊后重试。')
+      }
+      active.groupBrowser ??= await browser.bindGroupBrowser(assertCurrent, scope)
+      return await active.groupBrowser(input, scope)
     } finally {
       active.operation = undefined
     }

@@ -409,8 +409,10 @@ export function registerBrowserApp(options:Options){
  registerTrustedMainWindowHandler(options.ipcMain,channel,options.getMainWindow,(_event,method:string,input:any)=>request(method,input))
  const dispose=()=>{if(disposed)return;persist();attachedKeyContents?.removeListener('before-input-event',routeMenuKey);attachedKeyContents?.removeListener('before-mouse-event',routeRegionPointer);attachedKeyContents=undefined;imageDownloads.clear();cancelRegion();region.dispose();translation.dispose();pageAgent.dispose();finder?.dispose();menu.dispose();notices.dispose();corners.dispose();disposed=true;clearTimeout(persistTimer);clearTimeout(downloadPublishTimer);closeDownloadOwners();for(const e of live.values()){clearTimeout(e.timeout);if(!e.view.webContents.isDestroyed())e.view.webContents.close()}live.clear();options.ipcMain.removeHandler(channel)}
  window();app.once('before-quit',dispose)
- const agent=async(input:any,signal?:AbortSignal)=>{
-  const sessionId=input?.sessionId;if(!appActive||!ownerSessionId||sessionId!==ownerSessionId)throw Error('当前浏览器不属于此对话，请重新打开当前对话后再操作。');if(signal?.aborted)throw Error('网页操作已取消。');
+ const agent=async(input:any,signal?:AbortSignal,groupScope?:()=>void)=>{
+  groupScope?.()
+  const sessionId=groupScope ? ownerSessionId : input?.sessionId
+  if(!appActive||!groupScope&&!ownerSessionId||sessionId!==ownerSessionId)throw Error('当前浏览器不属于此对话，请重新打开当前对话后再操作。');if(signal?.aborted)throw Error('网页操作已取消。');
   if(['close','reload'].includes(input.op)){
    const tab=current(),entry=live.get(tab.id),url=entry&&!entry.view.webContents.isDestroyed()?entry.view.webContents.getURL():tab.url
    if(typeof input.tabId!=='string'||input.tabId!==tab.id||typeof input.url!=='string'||input.url!==url)throw Error('当前页签或网址已变化，恢复操作已拒绝。')
@@ -420,11 +422,11 @@ export function registerBrowserApp(options:Options){
   }
   if(input.op==='open'){
    const tab=current(),epoch=(live.get(tab.id)?.epoch??0)+1,owner=ownerEpoch;await navigate(tab,browserAddress(input.url))
-   const check=()=>{if(current().id!==tab.id||live.get(tab.id)?.epoch!==epoch||!appActive||ownerEpoch!==owner||ownerSessionId!==sessionId)throw Error('当前网页已变化，请重新观察。')};check()
+   const check=()=>{groupScope?.();if(current().id!==tab.id||live.get(tab.id)?.epoch!==epoch||!appActive||ownerEpoch!==owner||ownerSessionId!==sessionId)throw Error('当前网页已变化，请重新观察。')};check()
    // Chromium can resolve loadURL just before its loading flag clears.
    const wc=live.get(tab.id)!.view.webContents;if(wc.isLoadingMainFrame())await new Promise<void>(resolve=>{const ready=()=>{clearTimeout(timer);wc.removeListener('did-stop-loading',ready);resolve()};const timer=setTimeout(ready,1000);wc.once('did-stop-loading',ready);if(!wc.isLoadingMainFrame())ready()})
    check()
-   const authorize=authority()
+   const checkTab=authority(),authorize=()=>{groupScope?.();checkTab()}
    try{return await pageAgent.run({op:'observe'},signal,authorize)}
    catch(error){
     // Navigation already succeeded. A page hydrating during its initial scan
@@ -435,7 +437,21 @@ export function registerBrowserApp(options:Options){
     return pageAgent.run({op:'observe'},signal,authorize)
    }
   }
-  const authorize=authority();authorize();const result=await pageAgent.run(input,signal,authorize);authorize();pageEdited=result.observation.canUndo;publish();return result
+  const checkTab=authority(),authorize=()=>{groupScope?.();checkTab()};authorize();const result=await pageAgent.run(input,signal,authorize);authorize();pageEdited=result.observation.canUndo;publish();return result
  }
- return {request,snapshot,dispose,agent,isActive:()=>appActive,ownsSession:(id:unknown)=>appActive&&typeof id==='string'&&!!id&&id===ownerSessionId}
+ // The application can be open before a project chat exists.
+ const bindGroupBrowser = async (assertCurrent: () => void, signal: AbortSignal) => {
+  const ready = AbortSignal.any([signal, AbortSignal.timeout(2000)])
+  while (!appActive) {
+   ready.throwIfAborted()
+   assertCurrent()
+   await new Promise(resolve => setTimeout(resolve, 35))
+  }
+  signal.throwIfAborted()
+  assertCurrent()
+  const sameTab = authority()
+  const scope = () => { assertCurrent(); sameTab() }
+  return (input: unknown, operationSignal: AbortSignal) => agent(input, operationSignal, scope)
+ }
+ return {request,snapshot,dispose,agent,bindGroupBrowser,isActive:()=>appActive,ownsSession:(id:unknown)=>appActive&&typeof id==='string'&&!!id&&id===ownerSessionId}
 }

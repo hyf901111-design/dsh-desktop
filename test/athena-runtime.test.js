@@ -133,7 +133,11 @@ it.each([
     expect(value).toMatchObject({ owner: 'test', text: '每天九点提醒我喝水', schedule: { frequency: 'daily', time: '09:00' } })
     return { taskId: 'saved-task', nextRun: Date.parse('2029-01-02T09:00:00Z'), timezone: 'UTC' }
   })
-  const browser = { ownsSession: id => id === 'ppt', agent: vi.fn(async request => ({ observation: { url: request.url } })) }
+  const browserAgent = vi.fn(async request => ({ observation: { url: request.url } }))
+  const browser = { bindGroupBrowser: vi.fn(async assertCurrent => (request, signal) => {
+    assertCurrent()
+    return browserAgent(request, signal)
+  }) }
   const sessionId = 'athena-' + 'a'.repeat(64)
   const image = { attachmentId: 'rendered', mediaType: 'image/png', name: '生成图片.png' }
   const inputImage = { attachmentId: 'from-message', mediaType: 'image/png', name: '对话附件.png' }
@@ -188,7 +192,7 @@ it.each([
                 const runTool = async () => {
                   if (groupTool === 'browser_use') {
                     await service.groupBrowser({ ...args, sessionId, url: 'https://example.test' }, requestSignal, browser)
-                    expect(browser.agent).toHaveBeenCalledWith({ ...args, sessionId: 'ppt', url: 'https://example.test' }, expect.any(AbortSignal))
+                    expect(browserAgent).toHaveBeenCalledWith({ ...args, sessionId, url: 'https://example.test' }, expect.any(AbortSignal))
                   } else {
                     expect(service.groupComputerSignal({ ...args, agentSessionId: sessionId }, requestSignal)).toBeInstanceOf(AbortSignal)
                   }
@@ -247,7 +251,7 @@ it.each([
   try {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     const url = 'http://127.0.0.1:' + server.address().port
-    service = new AthenaService({ root, token, runtime: () => url, retrieve, searchKnowledgeFolder, navigate: async command => ({ app: command.app, sessionId: 'ppt' }),
+    service = new AthenaService({ root, token, runtime: () => url, retrieve, searchKnowledgeFolder, navigate: async command => ({ app: command.app, ...(command.app !== 'browser' && { sessionId: 'ppt' }) }),
       isWorkspaceCurrent: () => true, insertImage, groupSchedule })
     const unauthorized = await fetch(url + '/sherlock/athena/turn', { method: 'POST' })
     expect(unauthorized.status).toBe(403)
