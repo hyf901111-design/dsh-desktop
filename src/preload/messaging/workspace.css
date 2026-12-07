@@ -493,8 +493,32 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-profile dl > div { display: grid; grid-template-columns: 52px minmax(0,1fr); gap: 9px; }
 .im-profile dt { color: var(--im-muted); }
 .im-profile dd { margin: 0; }
-.im-emojis { display: grid; grid-template-columns: repeat(5,34px); }
-.im-emojis button { width: 34px; height: 32px; font-size: 17px; }
+.im-emojis { width: min(340px,calc(100% - 10px)); padding: 6px; box-sizing: border-box; }
+.im-sticker-tabs { display: flex; gap: 2px; padding-bottom: 5px; border-bottom: 1px solid var(--im-line); overflow-x: auto; }
+.im-sticker-tabs > button {
+  display: flex; flex: 1 0 auto; align-items: center; justify-content: center; gap: 3px;
+  min-height: 30px; padding: 3px 5px; font-size: 12px; white-space: nowrap; border-radius: 6px;
+}
+.im-sticker-tabs > button[aria-selected=true] { background: var(--im-active); color: var(--im-ink); }
+.im-sticker-tabs img { width: 18px; height: 18px; object-fit: contain; }
+.im-sticker-scroll { max-height: min(270px,45vh); overflow: auto; padding: 5px 0 1px; scrollbar-gutter: stable; }
+.im-emoji-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(34px,1fr)); }
+.im-emoji-grid button { width: 100%; height: 32px; font-size: 17px; }
+.im-sticker-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(60px,1fr)); gap: 2px; }
+.im-sticker-grid .im-sticker-tile {
+  display: flex; width: 100%; height: 69px; flex-direction: column; gap: 1px; padding: 4px 2px;
+  align-items: center; justify-content: flex-end; border-radius: 6px; color: var(--im-muted);
+}
+.im-sticker-tile img { width: 46px; height: 46px; object-fit: contain; }
+.im-sticker-tile span { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 14px; }
+.im-sticker-tile.im-sticker-add { justify-content: center; gap: 5px; }
+.im-custom-sticker { position: relative; min-width: 0; }
+.im-sticker-grid .im-sticker-remove {
+  position: absolute; top: 1px; right: 1px; display: grid; place-items: center; width: 19px; height: 19px;
+  opacity: 0; border-radius: 50%; background: var(--im-popup); color: var(--im-muted);
+}
+.im-custom-sticker:is(:hover,:focus-within) .im-sticker-remove { opacity: 1; }
+.im-sticker-remove .im-icon { width: 12px; height: 12px; }
 .im-mentions { width: 215px; max-height: 240px; overflow: auto; }
 .im-mentions .im-person-row[aria-pressed=true] { background: var(--im-active); }
 .im-mentions .im-check { display: none; }

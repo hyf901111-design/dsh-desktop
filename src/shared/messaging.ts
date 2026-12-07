@@ -104,12 +104,18 @@ export type MessagingThread = {
   messages: MessagingMessage[]
   draft: MessagingDraft
   athenaPending?: true
+  joinNotice?: MessagingPerson[]
   recalledIds?: string[]
   removedIds?: string[]
 }
 export type MessagingPreview = { attachment: MessagingAttachment; bytes: Uint8Array | null }
 export type MessagingTarget = { conversationId?: string | null }
 export type MessagingNotificationTarget = { accountId: string; conversationId: string }
+export const MESSAGING_STICKER_SIZE = 144
+export const MESSAGING_STICKER_COUNT = 60
+export const MESSAGING_STICKER_BYTES = 96 * 1024
+export type MessagingStickerImage = { name: string; bytes: Uint8Array }
+export type MessagingSticker = MessagingStickerImage & { id: string }
 
 export type MessagingRequests = {
   snapshot: [{}, MessagingSnapshot]
@@ -126,6 +132,10 @@ export type MessagingRequests = {
   'mark-read': [{ conversationId: string }, MessagingSnapshot]
   'save-draft': [MessagingTarget & { text: string; replyTo?: string | null; mentions?: string[] }, MessagingDraft]
   send: [{ conversationId: string; text: string; attachmentIds?: string[]; replyTo?: string | null; mentions?: string[] }, MessagingMessage]
+  'list-stickers': [{ accountId: string }, MessagingSticker[]]
+  'save-sticker': [{ accountId: string; image: MessagingStickerImage }, MessagingSticker]
+  'remove-sticker': [{ accountId: string; stickerId: string }, { ok: true }]
+  'send-sticker': [{ accountId: string; conversationId: string; image: MessagingStickerImage }, MessagingMessage]
   forward: [{ conversationId: string; messageId: string }, MessagingMessage]
   'forward-many': [{ accountId: string; sourceConversationId: string; conversationId: string; messageIds: string[] }, MessagingMessage]
   'forward-each': [{ accountId: string; sourceConversationId: string; conversationId: string; messageIds: string[] }, MessagingMessage[]]

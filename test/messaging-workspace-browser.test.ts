@@ -16,7 +16,7 @@ it('keeps the signed-out messaging login hover neutral in both themes and opens 
       filePath: () => '', copyText: async () => {},
     })
     app.open()
-  ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
+  ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.webp': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
   const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   try {
     const page = await browser.newPage({ reducedMotion: 'reduce' })
@@ -90,7 +90,7 @@ it('jumps to a quoted message, loads earlier pages when needed and handles a mis
       }
     })
     app.open()
-  ` }, bundle:true, format:'iife', write:false, loader:{'.png':'dataurl','.css':'text','.svg':'dataurl'} })
+  ` }, bundle:true, format:'iife', write:false, loader:{'.png':'dataurl','.webp':'dataurl','.css':'text','.svg':'dataurl'} })
   const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   try {
     const page = await browser.newPage({ viewport:{width:900,height:525}, reducedMotion:'reduce' })
@@ -160,7 +160,7 @@ it('lets an account without an organization add a personal contact from the fros
       }
     })
     app.open()
-  ` }, bundle:true, format:'iife', write:false, loader:{'.png':'dataurl','.css':'text','.svg':'dataurl'} })
+  ` }, bundle:true, format:'iife', write:false, loader:{'.png':'dataurl','.webp':'dataurl','.css':'text','.svg':'dataurl'} })
   const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   try {
     const page = await browser.newPage({ viewport: { width: 1020, height: 600 } })
@@ -287,7 +287,8 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
             conversations.find(item=>item.id===id).unread = 0
             return snapshot()
           }
-          case 'thread': return {conversationId:id,draft:draft(id),messages:messages.filter(message=>message.conversationId===id)}
+          case 'thread': return {conversationId:id,draft:draft(id),messages:messages.filter(message=>message.conversationId===id),
+            joinNotice: id === 'group:qa-room' ? [externalContact, people.find(person=>person.id==='lin')] : undefined}
           case 'create-direct': {
             const contact=[...people,...externalContacts].find(p=>p.id===input.userId)
             const result={id:'direct:'+contact.id,kind:'direct',title:contact.name,memberIds:['self',contact.id],updatedAt:0,unread:0}
@@ -417,7 +418,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       if(id==='messaging')app.open()
       if(id==='new-chat')host.closeAll()
     })
-  ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
+  ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.webp': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
   const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 840 }, reducedMotion: 'reduce' })
@@ -1035,7 +1036,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await page.keyboard.press('Escape')
     await page.evaluate(() => (window as any).receiveNewGroupMessage())
     await joinNotice.getByText('群组验收记录。', { exact: true }).waitFor()
-    expect(await joinNotice.getByText('加入群聊', { exact: true }).count()).toBe(0)
+    expect(await joinNotice.getByText('加入群聊', { exact: true }).count()).toBe(1)
     const burst = page.locator('[data-message-id=qa-room-next]')
     expect(await burst.locator('.im-message-avatar').count()).toBe(0)
     expect(await page.locator('[data-message-id=qa-room-later] .im-message-avatar').count()).toBe(1)
@@ -1073,6 +1074,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await details.getByRole('button', { name: '退出群组', exact: true }).click()
     await page.getByRole('dialog', { name: '退出群组' }).getByRole('button', { name: '确认退出' }).click()
     await page.getByText('仅可查看这台设备上的会话记录', { exact: true }).waitFor()
+    expect(await joinNotice.getByRole('button', { name: '林知夏', exact: true }).count()).toBe(1)
     const retained = page.getByText('群组验收记录。', { exact: true })
     await retained.waitFor()
     expect(await input.count()).toBe(0)

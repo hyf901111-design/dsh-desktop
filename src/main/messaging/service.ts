@@ -3,11 +3,11 @@ import { resolve } from 'node:path'
 import { isKnowledgeFileId } from '../../shared/knowledge-drag'
 import {
   ATHENA_PERSON, MESSAGING_ATHENA, canRecallMessagingMessage, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
-  MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_TEXT_LIMIT,
+  MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_STICKER_BYTES, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingForwardedChild,
   type MessagingForwardedEntry, type MessagingForwardedRecord, type MessagingGroupChange,
   type MessagingMessage, type MessagingRequest, type MessagingRoom,
-  type MessagingSnapshot, type MessagingWireMessage
+  type MessagingSnapshot, type MessagingStickerImage, type MessagingWireMessage
 } from '../../shared/messaging'
 import { attachmentName, canPreview, canOpen, packageAttachment, readAttachment } from './attachments'
 import { AthenaSessionRenewal } from './athena'
@@ -74,6 +74,15 @@ function requireId(value: unknown) {
 function requireText(value: unknown, limit: number, name: string) {
   if (typeof value !== 'string' || value.length > limit) throw Error(`${name}最多支持 ${limit} 个字符。`)
   return value
+}
+
+function packageSticker(image: MessagingStickerImage): StoredAttachment {
+  const name = attachmentName(requireText(image?.name, 80, '表情名称'))
+  if (!(image?.bytes instanceof Uint8Array) || !image.bytes.length || image.bytes.length > MESSAGING_STICKER_BYTES)
+    throw Error('表情图片无效或未完成压缩。')
+  const file = packageAttachment(`${name}.webp`, image.bytes)
+  if (file.attachment.mime !== 'image/webp') throw Error('表情图片格式无效。')
+  return file
 }
 
 function optionalReply(value: unknown) {
@@ -613,14 +622,14 @@ export class MessagingService {
     } satisfies MessagingMessage
   }
 
-  private sendToAthena(session: Session, message: MessagingMessage) {
+  private sendToAthena(session: Session, message: MessagingMessage, sticker?: StoredAttachment) {
     const athena = this.options.athena
     if (!athena) throw Error('Athena 当前不可用。')
     const store = session.store
-    const files = message.attachments.map(file => store.attachment(file.id)).filter(file => file !== undefined)
+    const files = sticker ? [sticker] : message.attachments.map(file => store.attachment(file.id)).filter(file => file !== undefined)
     const quoted = message.replyTo ? store.message(message.replyTo) : undefined
     const source = quoted?.text
-    store.enqueue(message, true)
+    store.enqueue(message, !sticker, sticker && [sticker])
     const signal = session.abort.signal
     let received = false
     const run = (session.athenaRun ?? Promise.resolve()).then(async () => {
@@ -868,6 +877,8 @@ export class MessagingService {
     const store = session.store
     const conversationId = conversationTarget(request as { conversationId?: unknown })
     if (conversationId && request.action !== 'remove-conversation') this.requireConversation(session, conversationId)
+    if ((request.action === 'list-stickers' || request.action === 'save-sticker' || request.action === 'remove-sticker' ||
+      request.action === 'send-sticker') && request.accountId !== session.accountId) throw Error('登录账号已切换，请重新打开表情面板。')
 
     switch (request.action) {
       case 'lookup-contact':
@@ -959,6 +970,21 @@ export class MessagingService {
         const reply = request.replyTo === undefined ? draft.replyTo : optionalReply(request.replyTo)
         const message = this.compose(session, id, requireText(request.text, MESSAGING_TEXT_LIMIT, '消息'), attachments, mentions, reply)
         return id === MESSAGING_ATHENA ? this.sendToAthena(session, message) : this.queue(session, message, true)
+      }
+      case 'list-stickers':
+        return store.stickers()
+      case 'save-sticker': {
+        const file = packageSticker(request.image)
+        return store.saveSticker({ name: file.attachment.name.slice(0, -'.webp'.length), bytes: file.bytes })
+      }
+      case 'remove-sticker':
+        store.removeSticker(requireId(request.stickerId))
+        return { ok: true }
+      case 'send-sticker': {
+        const id = this.requireConversation(session, conversationId)
+        const file = packageSticker(request.image)
+        const message = this.compose(session, id, '', [file.attachment], [], undefined)
+        return id === MESSAGING_ATHENA ? this.sendToAthena(session, message, file) : this.queue(session, message, false, [file])
       }
       case 'forward': {
         const id = this.requireConversation(session, conversationId)

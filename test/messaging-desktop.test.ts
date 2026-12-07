@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -80,6 +80,31 @@ function jsonRequest(init: RequestInit) {
 }
 
 describe('desktop messaging', () => {
+  it('keeps reusable stickers per account and sends a copy without consuming the current draft', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const service = setup(root, identity, vi.fn<MessagingTransport>(async () => Response.json(directory(identity.accountId))))
+    const accountId = identity.accountId
+    const conversationId = `direct:${accountId}`
+    const image = { name: '吃瓜', bytes: new Uint8Array(readFileSync('build/brand/messaging-stickers/lion-02.webp')) }
+    await service.request({ action: 'create-direct', userId: accountId })
+    await service.request({ action: 'save-draft', conversationId, text: '保留原来的草稿' })
+    await expect(service.request({ action: 'save-sticker', accountId, image: { ...image, bytes: png } })).rejects.toThrow('格式无效')
+    const sticker = await service.request({ action: 'save-sticker', accountId, image }) as import('../src/shared/messaging').MessagingSticker
+    await expect(service.request({ action: 'list-stickers', accountId })).resolves.toEqual([sticker])
+    const message = await service.request({ action: 'send-sticker', accountId, conversationId, image: sticker }) as MessagingMessage
+    expect(message).toMatchObject({ status: 'sent', attachments: [{ name: '吃瓜.webp', mime: 'image/webp', size: image.bytes.length }] })
+    await expect(service.request({ action: 'thread', conversationId })).resolves.toMatchObject({ draft: { text: '保留原来的草稿' } })
+    service.stop()
+    const reopened = setup(root, identity, vi.fn<MessagingTransport>(async () => Response.json(directory(identity.accountId))))
+    await expect(reopened.request({ action: 'list-stickers', accountId })).resolves.toEqual([sticker])
+    await reopened.request({ action: 'remove-sticker', accountId, stickerId: sticker.id })
+    await expect(reopened.request({ action: 'list-stickers', accountId })).resolves.toEqual([])
+    await expect(reopened.request({ action: 'preview-attachment', attachmentId: message.attachments[0]!.id })).resolves.toMatchObject({ bytes: image.bytes })
+    identity.switchTo('account-b')
+    await expect(reopened.request({ action: 'save-sticker', accountId, image })).rejects.toThrow('账号已切换')
+  })
+
   it('keeps messages and attachments sent to yourself in that account on this device', async () => {
     const root = makeRoot()
     const identity = account()
@@ -820,6 +845,8 @@ describe('desktop messaging', () => {
     await expect(service.request({ action: 'create-group', title: '工作小组', userIds: ['unknown'] })).rejects.toThrow('选择联系人')
     const group = await service.request({ action: 'create-group', title: ' 工作小组 ', userIds: ['contact-b', 'contact-c', 'contact-b'] }) as MessagingConversation
     expect(group).toMatchObject({ kind: 'group', title: '工作小组', memberIds: [identity.accountId, 'contact-b', 'contact-c'] })
+    const joinNotice = [{ id: 'contact-b', name: '同事乙' }, { id: 'contact-c', name: '同事丙' }]
+    await expect(service.request({ action: 'thread', conversationId: group.id })).resolves.toMatchObject({ joinNotice })
     expect(await service.request({ action: 'directory', query: '小组' })).toMatchObject({ rooms: [room], contacts: [] })
     const direct = 'direct:contact-b'
     await expect(service.request({ action: 'has-message', conversationId: direct, messageId: incoming.id })).resolves.toEqual({ exists: true })
@@ -838,6 +865,7 @@ describe('desktop messaging', () => {
     expect(sends[1]).not.toHaveProperty('replyTo')
     const groupThread = await service.request({ action: 'thread', conversationId: group.id }) as MessagingThread
     expect(groupThread.messages).toMatchObject([{ id: forwarded.id, status: 'sent' }])
+    expect(groupThread.joinNotice).toEqual(joinNotice)
     expect(groupThread.draft.text).toBe('已有的群聊草稿。')
     const beforeLocalDelete = transport.mock.calls.length
     await service.request({ action: 'remove-message', messageId: incoming.id })

@@ -2,12 +2,12 @@ import React, { useLayoutEffect, useRef, useState } from 'react'
 import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_TEXT_LIMIT, type MessagingAttachment, type MessagingDraft, type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
 import { AttachmentCard, IconButton, imageMime, PersonRow, summary, type ReadAttachment } from './components'
 import { MessagingIcon } from './icons'
+import { StickerPicker, type StickerLibrary } from './sticker-picker'
 
-const emoji = ['😀', '😊', '😂', '👍', '🙏', '🎉', '❤️', '👏', '🙌', '👌', '🤔', '👀', '💪', '✨', '✅', '🚀', '📌', '💡', '👋', '🙇']
 const popovers = ['emoji', 'capture', 'mention'] as const
 type Popover = typeof popovers[number]
 
-export function Composer({ draft, people, group, busy, reply, change, send, choose, paste, remove, preview, annotate, copyImage, capture, load, report }: {
+export function Composer({ draft, people, group, busy, reply, change, send, choose, paste, remove, preview, annotate, copyImage, capture, load, report, stickers }: {
   draft: MessagingDraft
   people: MessagingPerson[]
   group: boolean
@@ -24,6 +24,7 @@ export function Composer({ draft, people, group, busy, reply, change, send, choo
   capture: (recording: boolean) => void
   load: ReadAttachment
   report: (message: string) => void
+  stickers: StickerLibrary
 }) {
   const text = useRef<HTMLTextAreaElement>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -166,9 +167,8 @@ export function Composer({ draft, people, group, busy, reply, change, send, choo
         <IconButton icon="arrow" label="发送消息" className="im-send" disabled={!valid} onClick={() => { setPop(undefined); send() }} />
       </div>
     </div>
-    {pop === 'emoji' && <div className="im-popover im-emojis" aria-label="表情">
-      {emoji.map(item => <button key={item} type="button" aria-label={item} onClick={() => insert(item)}>{item}</button>)}
-    </div>}
+    {pop === 'emoji' && <StickerPicker busy={busy} insertEmoji={item => insert(item)} report={report}
+      dismiss={() => setPop(undefined)} library={{ ...stickers, send: image => { setPop(undefined); stickers.send(image) } }} />}
     {pop === 'capture' && <div className="im-popover im-capture-menu" aria-label="截图与录屏">
       <button type="button" onClick={() => { setPop(undefined); capture(false) }}><MessagingIcon name="scissors" />截图</button>
       <button type="button" onClick={() => { setPop(undefined); capture(true) }}><MessagingIcon name="recording" />录屏</button>

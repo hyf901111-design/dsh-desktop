@@ -5,7 +5,8 @@ import { DatabaseSync } from 'node:sqlite'
 import {
   messagingConversationId, messagingDirectContacts, recalledMessagingMessage, ATHENA_PERSON, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT,
   type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft,
-  type MessagingMessage, type MessagingRoom, type MessagingThread, type MessagingWireMessage
+  MESSAGING_STICKER_COUNT, type MessagingMessage, type MessagingPerson, type MessagingRoom, type MessagingSticker,
+  type MessagingStickerImage, type MessagingThread, type MessagingWireMessage
 } from '../../shared/messaging'
 
 export type StoredAttachment = { attachment: MessagingAttachment; bytes: Uint8Array; sourcePath?: string }
@@ -38,6 +39,8 @@ export class MessagingStore {
       );
       CREATE TABLE IF NOT EXISTS drafts(conversation TEXT PRIMARY KEY, payload TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY, payload TEXT NOT NULL, data BLOB NOT NULL);
+      CREATE TABLE IF NOT EXISTS stickers(id TEXT PRIMARY KEY, name TEXT NOT NULL, data BLOB NOT NULL);
+      CREATE TABLE IF NOT EXISTS group_join_notices(conversation TEXT PRIMARY KEY, payload TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS attachment_paths(
         id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE, path TEXT NOT NULL
       );
@@ -101,6 +104,25 @@ export class MessagingStore {
     return this.unpack<MessagingDirectory>(this.db.prepare("SELECT payload FROM settings WHERE key='directory'").get()) ?? null
   }
 
+  stickers(): MessagingSticker[] {
+    return this.db.prepare('SELECT id, name, data FROM stickers ORDER BY rowid DESC').all()
+      .map(row => ({ id: String(row.id), name: String(row.name), bytes: row.data as Uint8Array }))
+  }
+
+  saveSticker(image: MessagingStickerImage): MessagingSticker {
+    return this.transaction(() => {
+      const result = this.db.prepare('INSERT INTO stickers SELECT ?, ?, ? WHERE (SELECT count(*) FROM stickers) < ?')
+      const id = randomUUID()
+      if (!result.run(id, image.name, image.bytes, MESSAGING_STICKER_COUNT).changes)
+        throw Error(`最多保存 ${MESSAGING_STICKER_COUNT} 个自定义表情。`)
+      return { id, ...image }
+    })
+  }
+
+  removeSticker(id: string) {
+    this.db.prepare('DELETE FROM stickers WHERE id=?').run(id)
+  }
+
   addedContactIds(directory: MessagingDirectory | null): string[] {
     if (!directory?.organization) return []
     const current = new Set(directory.contacts.map(person => person.id))
@@ -115,10 +137,17 @@ export class MessagingStore {
   saveDirectory(directory: MessagingDirectory) {
     this.transaction(() => {
       this.db.prepare("INSERT OR REPLACE INTO settings VALUES('directory', ?)").run(JSON.stringify(directory))
+      const people = new Map(messagingDirectContacts(directory).map(person => [person.id, person]))
       for (const room of directory.rooms) {
         const id = messagingConversationId('group', room.id)
         if (this.db.prepare('SELECT 1 FROM removed_conversations WHERE id=?').get(id)) continue
         this.upsertConversation({ id, title: room.name, kind: 'group', memberIds: room.memberIds, ownerId: room.ownerId }, 0)
+        const external = new Map(room.externalMembers?.map(person => [person.id, person]))
+        const joined = room.memberIds.filter(member => member !== directory.self.id).flatMap(member => {
+          const person = people.get(member) ?? external.get(member)
+          return person ? [{ id: person.id, name: person.name }] : []
+        })
+        if (joined.length) this.db.prepare('INSERT OR IGNORE INTO group_join_notices VALUES(?, ?)').run(id, JSON.stringify(joined))
       }
       for (const contact of [directory.self, ...messagingDirectContacts(directory)]) {
         const id = messagingConversationId('direct', contact.id)
@@ -266,10 +295,14 @@ export class MessagingStore {
     const removedIds = reconcileIds?.length ? this.db.prepare(`
       SELECT r.id FROM json_each(?) known JOIN removed_messages r ON r.id=known.value
     `).all(JSON.stringify(reconcileIds)).map(row => String(row.id)) : undefined
+    const joinNotice = conversationId?.startsWith('group:') && !before
+      ? this.unpack<MessagingPerson[]>(this.db.prepare('SELECT payload FROM group_join_notices WHERE conversation=?').get(conversationId))
+      : undefined
     return {
       conversationId,
       messages: rows.reverse().map(row => this.unpack<MessagingMessage>(row)!),
       draft: this.draft(conversationId),
+      ...(joinNotice?.length ? { joinNotice } : {}),
       ...(recalledIds?.length ? { recalledIds } : {}),
       ...(removedIds?.length ? { removedIds } : {})
     }

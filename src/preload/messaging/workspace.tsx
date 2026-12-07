@@ -4,7 +4,8 @@ import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_FORWARD_LIMIT, messagingContactOrganizations, messagingConversationId, messagingDirectContacts, messagingGroupContacts, messagingOrganizations, recalledMessagingMessage,
   type MessagingAction, type MessagingAttachment, type MessagingConversation, type MessagingDraft,
-  type MessagingGroupChange, type MessagingMessage, type MessagingNotificationTarget, type MessagingPerson, type MessagingRequest, type MessagingResult, type MessagingSnapshot, type MessagingThread } from '../../shared/messaging'
+  type MessagingGroupChange, type MessagingMessage, type MessagingNotificationTarget, type MessagingPerson, type MessagingRequest,
+  type MessagingResult, type MessagingSnapshot, type MessagingStickerImage, type MessagingThread } from '../../shared/messaging'
 import { KNOWLEDGE_FILE_DRAG_TYPE, readKnowledgeDrag } from '../../shared/knowledge-drag'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import { handleSegmentedTabKey, mountSegmentedTabStyles } from '../segmented-tabs'
@@ -186,7 +187,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const earlierOperation = useRef<{ revision: number }>()
   const selected = useRef(selection)
   const rendered = useRef(thread)
-  const readingPositions = useRef(new Map<string, { position: MessageReadingPosition; messages: MessagingMessage[] }>())
+  const readingPositions = useRef(new Map<string, { position: MessageReadingPosition; messages: MessagingMessage[]; joinNotice?: MessagingPerson[] }>())
   const thumbnailSizes = useRef<ThumbnailSizes>(new Map())
   const edits = useRef(new Map<string, MessagingDraft>())
   const timers = useRef(new Map<string, number>())
@@ -199,7 +200,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const operation = useRef(false)
   const rememberReadingPosition = useCallback((position: MessageReadingPosition | undefined) => {
     if (!selection || rendered.current.conversationId !== selection) return
-    if (position) readingPositions.current.set(selection, { position, messages: rendered.current.messages })
+    if (position) readingPositions.current.set(selection, { position, messages: rendered.current.messages, joinNotice: rendered.current.joinNotice })
     else readingPositions.current.delete(selection)
   }, [selection])
 
@@ -256,7 +257,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
 
   function applyThread(next: MessagingThread) {
     const reading = next.conversationId ? readingPositions.current.get(next.conversationId) : undefined
-    if (reading) reading.messages = next.messages
+    if (reading) { reading.messages = next.messages; reading.joinNotice = next.joinNotice }
     rendered.current = next
     setThread(next)
   }
@@ -473,7 +474,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       setSelection(id); setMenu(undefined); setSelectedMessages(undefined)
       setLoadingThread(!reading); setExhausted(false); setLoadingEarlier(false)
       const local = edits.current.get(id)
-      applyThread({ ...emptyThread(id), ...(local ? { draft: local } : {}), ...(reading ? { messages: reading.messages } : {}) })
+      applyThread({ ...emptyThread(id), ...(local ? { draft: local } : {}),
+        ...(reading ? { messages: reading.messages, joinNotice: reading.joinNotice } : {}) })
     }
     try {
       await readThread(id, alreadySelected || !!reading)
@@ -621,6 +623,11 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     }
   }
 
+  async function sendSticker(conversationId: string, accountId: string, image: MessagingStickerImage) {
+    if (selected.current !== conversationId || operation.current) return
+    if (await run(() => bridge.request({ action: 'send-sticker', conversationId, accountId, image }), '暂时无法发送表情')) await refresh()
+  }
+
   async function revealAttachment(attachment: MessagingAttachment) {
     const result = await run(() => bridge.request({ action: 'reveal-attachment', attachmentId: attachment.id }), '暂时无法打开文件所在文件夹')
     if (result) setDialog(current => current?.type === 'reveal' ? undefined : current)
@@ -742,7 +749,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const externalIds = new Set(externalContacts.map(person => person.id))
   const searchTerm = contactQuery?.trim().toLowerCase() ?? ''
   const matchesSearch = (person: { name: string }) => person.name.toLowerCase().includes(searchTerm)
-  const selfId = snapshot.accountId ? messagingConversationId('direct', snapshot.accountId) : null
+  const accountId = snapshot.accountId
+  const selfId = accountId ? messagingConversationId('direct', accountId) : null
   const self = snapshot.accountId ? { id: snapshot.accountId, name: directory?.self.name ||
     (accountProfile?.id === snapshot.accountId ? accountProfile.displayName : '') || '我' } : undefined
   const showSelfContact = self && (matchesSearch(self) || '自己'.includes(searchTerm))
@@ -1009,6 +1017,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           {current && signedIn ? mode === 'dialogue' ? <>
             <Messages key={current.id} messages={displayedMessages} accountId={snapshot.accountId ?? directory?.self.id}
               conversationId={current.id} group={current.kind === 'group'} people={allPeople} directory={directory}
+              joinNotice={thread.joinNotice}
               accountProfile={accountProfile} active={active} canSend={canCompose} athenaPending={thread.athenaPending}
               canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} loading={loadingThread} selectedMenu={chosenMessage?.id} load={load}
               selectedMessages={selectedMessages} toggleMessage={toggleMessage}
@@ -1025,7 +1034,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
                 onClick={() => setDialog({ type: 'remove-messages', conversationId: current.id, messageIds: [...selectedMessages], batch: true })}>
                 <MessagingIcon name="trash" />删除
               </button>
-            </div> : canCompose ? <div className="im-composer-wrap im-reading">
+            </div> : canCompose && accountId ? <div className="im-composer-wrap im-reading">
               <Composer key={current.id} draft={thread.draft} busy={busy} people={people} group={current.kind === 'group'}
                 reply={displayedMessages.find(message => message.id === thread.draft.replyTo)}
                 change={updateDraft} send={() => void send()} choose={() => void draftWork(id => bridge.request({ action: 'choose-files', conversationId: id }), '暂时无法选择附件')}
@@ -1038,7 +1047,12 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
                   tell('已复制图片')
                 }, '无法复制图片')}
                 capture={recording => void draftWork(id => bridge.request({ action: recording ? 'capture-recording' : 'capture-screenshot', conversationId: id }), recording ? '暂时无法录屏' : '暂时无法截图')}
-                load={load} report={tell} />
+                load={load} report={tell} stickers={{
+                  list: () => bridge.request({ action: 'list-stickers', accountId }),
+                  save: image => bridge.request({ action: 'save-sticker', accountId, image }),
+                  remove: stickerId => bridge.request({ action: 'remove-sticker', accountId, stickerId }),
+                  send: image => void sendSticker(current.id, accountId, image)
+                }} />
             </div> : <div className="im-composer-wrap im-reading im-read-only">仅可查看这台设备上的会话记录</div>}
           </> : <ConversationFiles messages={displayedMessages} load={load} preview={preview} save={saveAttachment} earlier={() => void earlier()} canLoadEarlier={canLoadEarlier} /> :
             <div className="im-empty">

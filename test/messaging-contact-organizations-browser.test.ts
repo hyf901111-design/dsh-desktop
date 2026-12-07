@@ -82,7 +82,7 @@ it('groups names by initial, independently collapses organizations and finds con
       app.changed()
     }
     app.open()
-  ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
+  ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.webp': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
   const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 800 }, reducedMotion: 'reduce' })

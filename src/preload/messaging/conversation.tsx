@@ -202,11 +202,12 @@ function MessageProfile({ name, self, image, athena, organization, username, anc
 }
 
 export function Messages({ messages, accountId, conversationId, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
-  athenaPending = false, selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier, locateReply,
+  athenaPending = false, joinNotice, selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier, locateReply,
   loading = false, readingPosition, onReadingPosition, thumbnailSizes }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
   directory: MessagingDirectory | null; accountProfile?: MessageAccountProfile; active: boolean;
   athenaPending?: boolean; canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
+  joinNotice?: MessagingPerson[];
   selectedMessages?: ReadonlySet<string>; toggleMessage: (id: string) => void;
   preview: (file: MessagingAttachment) => void; menu: (message: MessagingMessage, event: MouseEvent<HTMLElement>) => void;
   perform: (message: MessagingMessage, action: MessageAction) => void; earlier: () => void
@@ -236,7 +237,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   const previous = useRef({ conversationId: '', first: '', last: '', height: 0, viewport: 0, top: 0, athenaPending: false, active: false })
   const byId = new Map(messages.map(message => [message.id, message]))
   const emptyMessage = !canSend ? '暂无本机消息记录' : group ? '暂无消息' : '发一条消息，开始沟通'
-  const joinedPeople = group && canSend && !messages.length ? people.filter(person => person.id !== accountId) : []
+  const joinedPeople = !canLoadEarlier && !loading ? joinNotice ?? [] : []
   const activeProfile = active && profile?.anchor.isConnected ? profile : undefined
   const profileMessage = activeProfile && 'messageId' in activeProfile ? byId.get(activeProfile.messageId) : undefined
   const profilePerson = activeProfile && 'personId' in activeProfile
@@ -396,18 +397,16 @@ export function Messages({ messages, accountId, conversationId, group, people, d
       {canLoadEarlier && <button type="button" className="im-more-messages" onClick={earlier} disabled={loadingEarlier}>
         {loadingEarlier ? '正在加载…' : '查看更早的消息'}
       </button>}
-      {!loading && !messages.length && !athenaPending && <p className="im-message-empty">
-        {joinedPeople.length > 0 ? <>
-          {joinedPeople.map((person, index) => <Fragment key={person.id}>
-            {index > 0 && '、'}
-            <button type="button" className="im-join-person" aria-haspopup="dialog" aria-expanded={profilePerson?.id === person.id}
-              onClick={event => setProfile(profilePerson?.id === person.id ? undefined : { personId: person.id, anchor: event.currentTarget })}>
-              {person.name}
-            </button>
-          </Fragment>)}
-          {' '}<span>加入群聊</span>
-        </> : emptyMessage}
-      </p>}
+      {joinedPeople.length > 0 ? <p className="im-message-empty">
+        {joinedPeople.map((person, index) => <Fragment key={person.id}>
+          {index > 0 && '、'}
+          <button type="button" className="im-join-person" aria-haspopup="dialog" aria-expanded={profilePerson?.id === person.id}
+            onClick={event => setProfile(profilePerson?.id === person.id ? undefined : { personId: person.id, anchor: event.currentTarget })}>
+            {person.name}
+          </button>
+        </Fragment>)}
+        {' '}<span>加入群聊</span>
+      </p> : !loading && !messages.length && !athenaPending && <p className="im-message-empty">{emptyMessage}</p>}
       {messages.map((message, index) => {
         const mine = message.senderId === accountId
         const quote = message.replyTo ? byId.get(message.replyTo) : undefined
