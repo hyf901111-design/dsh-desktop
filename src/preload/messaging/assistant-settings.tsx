@@ -105,49 +105,51 @@ export function AssistantSettings({ accountId, assistantId, request, dismiss, sa
         setSaving(false)
       }
     }}>
-      <fieldset disabled={saving}>
-        <legend>头像</legend>
-        <div className="im-assistant-characters" role="group" aria-label="角色头像">
-          {ATHENA_CHARACTERS.map(role => <button type="button" key={role.key} title={role.name}
-            aria-label={role.englishName} aria-pressed={profile.character === role.key}
-            onClick={() => {
-              if (profile.character !== role.key) setProfile({ ...profile, character: role.key, name: role.englishName })
+      <div className="im-assistant-settings-fields">
+        <fieldset disabled={saving}>
+          <legend>头像</legend>
+          <div className="im-assistant-characters" role="group" aria-label="角色头像">
+            {ATHENA_CHARACTERS.map(role => <button type="button" key={role.key} title={role.name}
+              aria-label={role.englishName} aria-pressed={profile.character === role.key}
+              onClick={() => {
+                if (profile.character !== role.key) setProfile({ ...profile, character: role.key, name: role.englishName })
+              }}>
+              <Avatar name={role.englishName} athena character={role.key} />
+              <span>{role.englishName}</span>
+            </button>)}
+          </div>
+          <label>
+            <span>助手名称</span>
+            <input value={profile.name} maxLength={ATHENA_NAME_LIMIT} placeholder={athenaCharacter(profile.character)?.englishName}
+              onChange={event => setProfile({ ...profile, name: event.target.value })} />
+          </label>
+          <AssistantModelSelect accountId={accountId} request={request} model={profile.model}
+            onChange={model => setProfile(current => current && { ...current, model })} />
+          <label>
+            <span id={`${knowledgeHint}-label`}>知识库</span>
+            <select aria-labelledby={`${knowledgeHint}-label`} aria-describedby={knowledgeHint} value={profile.knowledgeFolderId ?? ''} onChange={event => {
+              setProfile({ ...profile, knowledgeFolderId: event.currentTarget.value || undefined })
             }}>
-            <Avatar name={role.englishName} athena character={role.key} />
-            <span>{role.englishName}</span>
-          </button>)}
-        </div>
-        <label>
-          <span>助手名称</span>
-          <input value={profile.name} maxLength={ATHENA_NAME_LIMIT} placeholder={athenaCharacter(profile.character)?.englishName}
-            onChange={event => setProfile({ ...profile, name: event.target.value })} />
-        </label>
-        <AssistantModelSelect accountId={accountId} request={request} model={profile.model}
-          onChange={model => setProfile(current => current && { ...current, model })} />
-        <label>
-          <span id={`${knowledgeHint}-label`}>知识库</span>
-          <select aria-labelledby={`${knowledgeHint}-label`} aria-describedby={knowledgeHint} value={profile.knowledgeFolderId ?? ''} onChange={event => {
-            setProfile({ ...profile, knowledgeFolderId: event.currentTarget.value || undefined })
-          }}>
-            <option value="">未指定（群聊不读取）</option>
-            {profile.knowledgeFolderId && !folders?.some(folder => folder.id === profile.knowledgeFolderId) &&
-              <option value={profile.knowledgeFolderId} disabled>{folders ? '已选文件夹不可用' : '已选文件夹'}</option>}
-            {folders?.map(folder => <option value={folder.id} key={folder.id}>{folder.name}</option>)}
-          </select>
-        </label>
-        <p id={knowledgeHint}>{folders?.length === 0 ? '可在知识库中新建文件夹。' : ''}群成员可以看到回复中引用的知识库内容。</p>
-        {folderError && <div className="im-assistant-model-status" role="status">暂时无法加载知识库
-          <button type="button" onClick={() => { setFolderError(false); setFolderAttempt(value => value + 1) }}>重试</button>
-        </div>}
-        <label>
-          <span>角色设定</span>
-          <textarea value={profile.persona} rows={3} maxLength={ATHENA_PERSONA_LIMIT}
-            placeholder="例如：作为我的研究助理，先给结论，再列依据。"
-            aria-describedby="im-assistant-persona-hint"
-            onChange={event => setProfile({ ...profile, persona: event.target.value })} />
-        </label>
-        <p id="im-assistant-persona-hint">助手优先按这里的设定组织回复。</p>
-      </fieldset>
+              <option value="">全部知识库（群聊不读取）</option>
+              {profile.knowledgeFolderId && !folders?.some(folder => folder.id === profile.knowledgeFolderId) &&
+                <option value={profile.knowledgeFolderId} disabled>{folders ? '已选文件夹不可用' : '已选文件夹'}</option>}
+              {folders?.map(folder => <option value={folder.id} key={folder.id}>{folder.name}</option>)}
+            </select>
+          </label>
+          <p id={knowledgeHint}>{folders?.length === 0 ? '可在知识库中新建文件夹。' : ''}群成员可以看到回复中引用的知识库内容。</p>
+          {folderError && <div className="im-assistant-model-status" role="status">暂时无法加载知识库
+            <button type="button" onClick={() => { setFolderError(false); setFolderAttempt(value => value + 1) }}>重试</button>
+          </div>}
+          <label>
+            <span>角色设定</span>
+            <textarea value={profile.persona} rows={3} maxLength={ATHENA_PERSONA_LIMIT}
+              placeholder="例如：作为我的研究助理，先给结论，再列依据。"
+              aria-describedby="im-assistant-persona-hint"
+              onChange={event => setProfile({ ...profile, persona: event.target.value })} />
+          </label>
+          <p id="im-assistant-persona-hint">助手优先按这里的设定组织回复。</p>
+        </fieldset>
+      </div>
       {error && <p className="im-contact-error" role="alert">{error}</p>}
       <footer>
         <button className="im-secondary" type="button" disabled={saving} onClick={close}>取消</button>

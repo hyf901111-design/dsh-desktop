@@ -865,14 +865,21 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 @media (hover: none) {
   .im-assistant-contact-row .im-assistant-gear { opacity: 1; pointer-events: auto; }
 }
-.im-assistant-settings { width: min(592px,calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
-.im-assistant-settings > .im-dialog-body { padding: 16px; gap: 11px; }
-.im-assistant-settings form, .im-assistant-settings fieldset { display: grid; gap: 12px; }
-.im-assistant-settings fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.im-assistant-settings { width: min(592px,calc(100vw - 32px)); max-height: min(700px,86dvh); overflow: hidden; }
+.im-assistant-settings > .im-dialog-body {
+  display: flex; flex-direction: column; box-sizing: border-box; max-height: inherit; padding: 16px; gap: 12px;
+}
+.im-assistant-settings form { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.im-assistant-settings :is(header,footer,.im-contact-error) { flex: none; }
+.im-assistant-settings-fields {
+  margin: 0 -2px; padding: 0 2px 3px; min-height: 0;
+  overflow-y: auto; overscroll-behavior: contain;
+}
+.im-assistant-settings fieldset { display: grid; gap: 10px; border: 0; margin: 0; padding: 0; min-width: 0; }
 .im-assistant-settings legend { padding: 0; margin-bottom: 7px; }
 .im-assistant-characters {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(78px, 100%), 1fr)); gap: 4px;
-  padding: 5px; max-height: min(310px,42vh); overflow-y: auto; scrollbar-gutter: stable;
+  padding: 5px; max-height: min(216px,32dvh); overflow-y: auto; scrollbar-gutter: stable;
   border: 1px solid var(--im-line); border-radius: 9px; background: var(--im-panel);
 }
 .im-workspace .im-assistant-characters button {
