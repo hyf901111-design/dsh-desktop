@@ -871,16 +871,31 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 .im-assistant-settings form { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 .im-assistant-settings :is(header,footer,.im-contact-error) { flex: none; }
+.im-assistant-settings form > footer {
+  margin-inline: -16px; padding: 12px 16px 0; border-top: 1px solid var(--im-line);
+}
 .im-assistant-settings-fields {
-  margin: 0 -2px; padding: 0 2px 3px; min-height: 0;
-  overflow-y: auto; overscroll-behavior: contain;
+  margin-inline: -2px -6px; padding: 0 12px 3px 2px; min-height: 0;
+  overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain;
 }
 .im-assistant-settings fieldset { display: grid; gap: 10px; border: 0; margin: 0; padding: 0; min-width: 0; }
-.im-assistant-settings legend { padding: 0; margin-bottom: 7px; }
+.im-assistant-avatar-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.im-assistant-avatar-controls { display: flex; gap: 4px; }
+.im-workspace .im-assistant-avatar-controls .im-icon-button { width: 26px; height: 24px; border: 1px solid var(--im-line); }
+.im-assistant-avatar-previous .im-icon { rotate: 180deg; }
 .im-assistant-characters {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(78px, 100%), 1fr)); gap: 4px;
-  padding: 5px; max-height: min(216px,32dvh); overflow-y: auto; scrollbar-gutter: stable;
-  border: 1px solid var(--im-line); border-radius: 9px; background: var(--im-panel);
+  overflow: clip; border: 1px solid var(--im-line); border-radius: 9px; background: var(--im-panel);
+}
+.im-assistant-avatar-track { display: flex; transition: transform 220ms ease-in-out; }
+.im-assistant-avatar-page {
+  box-sizing: border-box; flex: 0 0 100%; min-width: 0;
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); align-content: start; gap: 4px; padding: 5px;
+}
+@media (max-width: 500px) {
+  .im-assistant-avatar-page { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .im-assistant-avatar-track { transition: none; }
 }
 .im-workspace .im-assistant-characters button {
   display: grid; justify-items: center; align-content: center; gap: 5px; min-width: 0; padding: 8px 1px 6px;
@@ -893,10 +908,20 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   .im-athena-face, .im-assistant-face, .im-assistant-feature, .im-athena-gaze, .im-athena-lid, .im-athena-smile
 ) { animation: none; }
 .im-assistant-characters button:not(:is(:hover,:focus-visible,[aria-pressed=true])) .im-athena-gaze::after { animation: none; }
-.im-assistant-settings label { display: grid; gap: 6px; }
+.im-assistant-settings label { display: grid; gap: 6px; min-width: 0; }
 .im-assistant-settings :is(input,textarea,select) {
   box-sizing: border-box; width: 100%; padding: 8px 9px; color: inherit; font: inherit;
   background: var(--im-panel); border: 1px solid var(--im-line); border-radius: 7px;
+}
+.im-assistant-select { position: relative; min-width: 0; }
+.im-assistant-select select { display: block; appearance: none; padding-inline-end: 36px; text-overflow: ellipsis; }
+.im-assistant-select .im-icon {
+  position: absolute; top: 50%; inset-inline-end: 12px; transform: translateY(-50%) rotate(90deg);
+  color: var(--im-muted); pointer-events: none;
+}
+@media (forced-colors: active) {
+  .im-assistant-select select { appearance: auto; }
+  .im-assistant-select .im-icon { display: none; }
 }
 .im-assistant-model-status { display: flex; align-items: center; gap: 8px; margin-top: -6px; color: var(--im-muted); font-size: 12px; }
 .im-assistant-model-status button { padding: 2px 5px; color: var(--im-ink); }

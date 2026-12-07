@@ -294,10 +294,36 @@ it('groups names by initial, independently collapses organizations and finds con
     await gear.click()
     const settings = page.getByRole('dialog', { name: '助手设置' })
     const roles = settings.getByRole('group', { name: '角色头像' })
-    await expect.poll(() => roles.getByRole('button').count()).toBe(30)
+    const previousAvatars = settings.getByRole('button', { name: '上一页头像' })
+    const nextAvatars = settings.getByRole('button', { name: '下一页头像' })
+    await expect.poll(() => roles.getByRole('button').count()).toBe(12)
+    expect(await roles.getByRole('button', { name: 'Athena', exact: true }).getAttribute('aria-pressed')).toBe('true')
+    await previousAvatars.click()
+    expect(await previousAvatars.isDisabled()).toBe(true)
+    expect(await roles.evaluate((node: HTMLElement) => getComputedStyle(node).overflowY)).toBe('clip')
     const library = settings.getByRole('combobox', { name: '知识库', exact: true })
     expect(await library.locator('option').first().textContent()).toBe('全部知识库（群聊不读取）')
     expect(await library.inputValue()).toBe('')
+    const settingsSpacing = await settings.evaluate((node: HTMLElement) => {
+      const fields = node.querySelector('.im-assistant-settings-fields')!
+      const footer = node.querySelector('footer')!
+      const dropdowns = [...fields.querySelectorAll('.im-assistant-select')].map(wrapper => {
+        const select = wrapper.querySelector('select')!
+        const icon = wrapper.querySelector('svg')!
+        return {
+          appearance: getComputedStyle(select).appearance,
+          inset: select.getBoundingClientRect().right - icon.getBoundingClientRect().right
+        }
+      })
+      return {
+        gap: fields.getBoundingClientRect().right - fields.querySelector('input')!.getBoundingClientRect().right,
+        divider: getComputedStyle(footer).borderTopWidth,
+        dropdowns
+      }
+    })
+    expect(settingsSpacing.gap).toBeGreaterThanOrEqual(12)
+    expect(settingsSpacing.divider).toBe('1px')
+    expect(settingsSpacing.dropdowns).toEqual(Array(2).fill({ appearance: 'none', inset: 12 }))
     const dialogBounds = () => settings.evaluate((node: HTMLElement) => {
       const dialog = node.getBoundingClientRect()
       const header = node.querySelector('header')!.getBoundingClientRect()
@@ -318,6 +344,11 @@ it('groups names by initial, independently collapses organizations and finds con
       avatars.map(avatar => ({ role: avatar.dataset.character, eyes: avatar.querySelectorAll('.im-assistant-eye, .im-athena-gaze').length })))
     expect(expressionCoverage).toHaveLength(30)
     for (const { role, eyes } of expressionCoverage) expect(eyes).toBe(role === 'polyphemus' || role === 'trojan-horse' ? 1 : 2)
+    await nextAvatars.click()
+    await nextAvatars.click()
+    expect(await nextAvatars.isDisabled()).toBe(true)
+    expect(await roles.getByRole('button', { name: 'Trojan Horse', exact: true }).count()).toBe(1)
+    await previousAvatars.click()
     const achilles = roles.getByRole('button', { name: 'Achilles', exact: true })
     await achilles.click()
     expect(await settings.getByLabel('助手名称').inputValue()).toBe('Achilles')

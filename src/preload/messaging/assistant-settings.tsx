@@ -2,10 +2,53 @@ import React, { useEffect, useId, useState } from 'react'
 import { defaultAthenaModel, type AthenaModel } from '../../../packages/dsh-research-task-runtime/athena-model.js'
 import { ATHENA_CHARACTERS, ATHENA_NAME_LIMIT, ATHENA_PERSONA_LIMIT, DEFAULT_ATHENA_PROFILE, athenaCharacter, type AthenaProfile } from '../../shared/athena-profile'
 import type { MessagingConversation, MessagingRequest, MessagingResult } from '../../shared/messaging'
-import { Avatar, Modal } from './components'
+import { Avatar, IconButton, Modal } from './components'
+import { MessagingIcon } from './icons'
 
 type ProfileAction = 'athena-profile' | 'save-athena-profile' | 'athena-models' | 'athena-knowledge-folders' | 'create-assistant'
 type ProfileRequest = <Action extends ProfileAction>(command: MessagingRequest<Action>) => Promise<MessagingResult<Action>>
+
+const avatarsPerPage = 12
+const avatarPages = Array.from({ length: Math.ceil(ATHENA_CHARACTERS.length / avatarsPerPage) }, (_, page) =>
+  ATHENA_CHARACTERS.slice(page * avatarsPerPage, (page + 1) * avatarsPerPage))
+
+function AssistantAvatarPicker({ character, onSelect }: {
+  character: string
+  onSelect: (role: typeof ATHENA_CHARACTERS[number]) => void
+}) {
+  const [page, setPage] = useState(() => Math.max(0, avatarPages.findIndex(roles => roles.some(role => role.key === character))))
+  const viewportId = useId()
+  return <div className="im-assistant-avatar-picker">
+    <div className="im-assistant-avatar-heading">
+      <span>头像</span>
+      <div className="im-assistant-avatar-controls">
+        <IconButton icon="right" className="im-assistant-avatar-previous" label="上一页头像" aria-controls={viewportId}
+          disabled={page === 0} onClick={() => setPage(page - 1)} />
+        <IconButton icon="right" label="下一页头像" aria-controls={viewportId}
+          disabled={page === avatarPages.length - 1} onClick={() => setPage(page + 1)} />
+      </div>
+    </div>
+    <div className="im-assistant-characters" id={viewportId} role="group" aria-label="角色头像">
+      <div className="im-assistant-avatar-track" style={{ transform: `translateX(-${page * 100}%)` }}>
+        {avatarPages.map((roles, index) => <div className="im-assistant-avatar-page" key={index} aria-hidden={index !== page}
+          ref={element => { if (element) element.inert = index !== page }}>
+          {roles.map(role => <button type="button" key={role.key} title={role.name}
+            aria-label={role.englishName} aria-pressed={character === role.key} onClick={() => onSelect(role)}>
+            <Avatar name={role.englishName} athena character={role.key} />
+            <span>{role.englishName}</span>
+          </button>)}
+        </div>)}
+      </div>
+    </div>
+  </div>
+}
+
+function AssistantSelect(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  return <span className="im-assistant-select">
+    <select {...props} />
+    <MessagingIcon name="right" />
+  </span>
+}
 
 function modelValue({ provider, model }: AthenaModel) {
   return provider === defaultAthenaModel.provider && model === defaultAthenaModel.model ? '' : JSON.stringify([provider, model])
@@ -33,7 +76,7 @@ function AssistantModelSelect({ accountId, request, model, onChange }: {
   return <>
     <label>
       <span>模型</span>
-      <select value={selected} onChange={event => {
+      <AssistantSelect value={selected} onChange={event => {
         const value = event.currentTarget.value
         onChange(value ? choices.find(choice => choice.value === value)?.route : undefined)
       }}>
@@ -45,7 +88,7 @@ function AssistantModelSelect({ accountId, request, model, onChange }: {
             {group.models.filter(item => item.value).map(item =>
               <option key={item.id} value={item.value}>{item.name}</option>)}
           </optgroup>)}
-      </select>
+      </AssistantSelect>
     </label>
     {!catalog && <div className="im-assistant-model-status" role="status">
       {unavailable ? <>暂时无法加载模型列表
@@ -107,17 +150,9 @@ export function AssistantSettings({ accountId, assistantId, request, dismiss, sa
     }}>
       <div className="im-assistant-settings-fields">
         <fieldset disabled={saving}>
-          <legend>头像</legend>
-          <div className="im-assistant-characters" role="group" aria-label="角色头像">
-            {ATHENA_CHARACTERS.map(role => <button type="button" key={role.key} title={role.name}
-              aria-label={role.englishName} aria-pressed={profile.character === role.key}
-              onClick={() => {
-                if (profile.character !== role.key) setProfile({ ...profile, character: role.key, name: role.englishName })
-              }}>
-              <Avatar name={role.englishName} athena character={role.key} />
-              <span>{role.englishName}</span>
-            </button>)}
-          </div>
+          <AssistantAvatarPicker character={profile.character} onSelect={role => {
+            if (profile.character !== role.key) setProfile({ ...profile, character: role.key, name: role.englishName })
+          }} />
           <label>
             <span>助手名称</span>
             <input value={profile.name} maxLength={ATHENA_NAME_LIMIT} placeholder={athenaCharacter(profile.character)?.englishName}
@@ -127,14 +162,14 @@ export function AssistantSettings({ accountId, assistantId, request, dismiss, sa
             onChange={model => setProfile(current => current && { ...current, model })} />
           <label>
             <span id={`${knowledgeHint}-label`}>知识库</span>
-            <select aria-labelledby={`${knowledgeHint}-label`} aria-describedby={knowledgeHint} value={profile.knowledgeFolderId ?? ''} onChange={event => {
+            <AssistantSelect aria-labelledby={`${knowledgeHint}-label`} aria-describedby={knowledgeHint} value={profile.knowledgeFolderId ?? ''} onChange={event => {
               setProfile({ ...profile, knowledgeFolderId: event.currentTarget.value || undefined })
             }}>
               <option value="">全部知识库（群聊不读取）</option>
               {profile.knowledgeFolderId && !folders?.some(folder => folder.id === profile.knowledgeFolderId) &&
                 <option value={profile.knowledgeFolderId} disabled>{folders ? '已选文件夹不可用' : '已选文件夹'}</option>}
               {folders?.map(folder => <option value={folder.id} key={folder.id}>{folder.name}</option>)}
-            </select>
+            </AssistantSelect>
           </label>
           <p id={knowledgeHint}>{folders?.length === 0 ? '可在知识库中新建文件夹。' : ''}群成员可以看到回复中引用的知识库内容。</p>
           {folderError && <div className="im-assistant-model-status" role="status">暂时无法加载知识库
