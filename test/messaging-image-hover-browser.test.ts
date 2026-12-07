@@ -121,8 +121,30 @@ it('fits image message buttons and hover actions to the thumbnails, including in
     const firstUrl = (await preview.getAttribute('src'))!
     expect(await overlay.locator('[data-image-preview-counter]').textContent()).toBe('1 / 2')
     expect(await page.evaluate(() => Reflect.get(window, 'previewed'))).toBeUndefined()
-    await page.keyboard.press('ArrowRight')
+    await preview.evaluate((image: HTMLImageElement) => image.decode())
+    const zoom = overlay.getByRole('combobox', { name: '缩放比例' })
+    const stage = overlay.locator('[data-image-preview-viewport]')
+    const fit = (await preview.boundingBox())!
+    expect(await zoom.inputValue()).toBe('fit')
+    await zoom.selectOption('200')
+    await expect.poll(async () => Math.round((await preview.boundingBox())!.width)).toBe(840)
+    const enlarged = (await preview.boundingBox())!
+    const frame = (await stage.boundingBox())!
+    const from = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 }
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(from.x + 28, from.y + 94, { steps: 5 })
+    await page.mouse.up()
+    await expect.poll(async () => {
+      const { x, y } = (await preview.boundingBox())!
+      return [Math.round(x - enlarged.x), Math.round(y - enlarged.y)]
+    }).toEqual([28, 94])
+    await zoom.selectOption('fit')
+    await expect.poll(() => preview.boundingBox()).toEqual(fit)
+    await zoom.selectOption('200')
+    await overlay.getByRole('button', { name: '下一张图片' }).click()
     await expect.poll(() => preview.getAttribute('alt')).toBe('portrait-detail.png')
+    expect(await zoom.inputValue()).toBe('fit')
     const secondUrl = (await preview.getAttribute('src'))!
     expect(await overlay.locator('[data-image-preview-counter]').textContent()).toBe('2 / 2')
     await page.keyboard.press('Escape')

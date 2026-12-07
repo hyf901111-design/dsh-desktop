@@ -120,9 +120,9 @@ export class MessagingStore {
         if (this.db.prepare('SELECT 1 FROM removed_conversations WHERE id=?').get(id)) continue
         this.upsertConversation({ id, title: room.name, kind: 'group', memberIds: room.memberIds, ownerId: room.ownerId }, 0)
       }
-      for (const contact of messagingDirectContacts(directory)) {
+      for (const contact of [directory.self, ...messagingDirectContacts(directory)]) {
         const id = messagingConversationId('direct', contact.id)
-        if (this.findConversation(id)) this.upsertConversation({ id, title: contact.name, kind: 'direct', memberIds: [contact.id, directory.self.id] }, 0)
+        if (this.findConversation(id)) this.upsertConversation({ id, title: contact.name, kind: 'direct', memberIds: [...new Set([contact.id, directory.self.id])] }, 0)
       }
     })
   }

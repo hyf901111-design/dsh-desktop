@@ -717,7 +717,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     if (epoch !== accountEpoch.current) return
     setDialog(current => current === target ? undefined : current)
     if (target.type === 'forward-many' && selected.current === target.sourceConversationId) endMessageSelection()
-    tell('已加入发送队列')
+    tell(conversationId === messagingConversationId('direct', accountId) ? '已发送给自己' : '已加入发送队列')
     await refresh()
   }
 
@@ -742,6 +742,10 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const externalIds = new Set(externalContacts.map(person => person.id))
   const searchTerm = contactQuery?.trim().toLowerCase() ?? ''
   const matchesSearch = (person: { name: string }) => person.name.toLowerCase().includes(searchTerm)
+  const selfId = snapshot.accountId ? messagingConversationId('direct', snapshot.accountId) : null
+  const self = snapshot.accountId ? { id: snapshot.accountId, name: directory?.self.name ||
+    (accountProfile?.id === snapshot.accountId ? accountProfile.displayName : '') || '我' } : undefined
+  const showSelfContact = self && (matchesSearch(self) || '自己'.includes(searchTerm))
   const personalContacts = directory?.personalContacts ?? []
   const addedIds = new Set([...snapshot.addedContactIds, ...externalContacts.filter(person => person.added).map(person => person.id),
     ...personalContacts.map(person => person.id)])
@@ -759,7 +763,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   }
   const groupContacts = messagingGroupContacts(directory)
   const current = snapshot.conversations.find(item => item.id === selection)
-  const conversationTitle = current?.title ?? '易沟通'
+  const conversationTitle = current?.id === selfId ? self?.name ?? current.title : current?.title ?? '易沟通'
   const groupRoom = current?.kind === 'group'
     ? directory?.rooms.find(room => messagingConversationId('group', room.id) === current.id) : undefined
   const people = groupRoom ? [
@@ -778,7 +782,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const permitted = signedIn && snapshot.status !== 'organization-required'
   const organizationTitle = athena ? '选择 Athena 开始对话' : '加入组织后开始沟通'
   const showWelcome = !current && permitted && snapshot.status !== 'connecting'
-  const canCompose = current?.id === MESSAGING_ATHENA ? !!snapshot.accountId : permitted &&
+  const canCompose = current?.id === MESSAGING_ATHENA || current?.id === selfId ? !!snapshot.accountId : permitted &&
     (current?.kind === 'group' ? !!groupRoom :
       snapshot.status !== 'online' || directContacts.some(person => messagingConversationId('direct', person.id) === current?.id))
 
@@ -927,6 +931,11 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
             aria-current={selection === MESSAGING_ATHENA ? 'true' : undefined} onClick={() => void select(MESSAGING_ATHENA)}>
             <Avatar name={ATHENA_PERSON.name} athena /><span>{ATHENA_PERSON.name}</span><small className="im-person-detail">个人助手</small>
           </button>}
+          {showSelfContact && <button type="button" className="im-person-row"
+            aria-current={selection === selfId ? 'true' : undefined} onClick={() => void createDirect(self.id)}>
+            <Avatar name={self.name} self image={accountProfile?.id === self.id ? accountProfile.image : undefined} />
+            <span>{self.name}</span><small className="im-person-detail">自己</small>
+          </button>}
           {addedContacts.length > 0 && <section className="im-added-contacts" aria-label="已添加联系人">
             <p className="im-org-label">已添加</p>
             {addedContacts.map(person => <PersonRow key={person.id} person={person}
@@ -947,7 +956,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           })}
           {ungroupedContacts.length > 0 && <OrganizationContacts name="组织联系人" people={ungroupedContacts}
             open={personId => void createDirect(personId)} />}
-          {!showAthenaContact && !addedContacts.length && !organizationContacts.length && <p className="im-sidebar-empty">{searchTerm ? '没有匹配的联系人' : '暂无联系人'}</p>}
+          {!showAthenaContact && !showSelfContact && !addedContacts.length && !organizationContacts.length && <p className="im-sidebar-empty">{searchTerm ? '没有匹配的联系人' : '暂无联系人'}</p>}
         </div>
       </>}
     </div>, sidebar)}
@@ -1103,7 +1112,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
         online={snapshot.status === 'online'} manage={change => manageGroup(dialog.conversationId, change)}
         errorText={error => errorMessage(error, '暂时无法更新群组，请重试。')} dismiss={() => setDialog(undefined)} />}
     {(dialog?.type === 'forward' || dialog?.type === 'forward-many') && <ForwardDialog conversations={recent.filter(item => !item.readOnly && item.id !== MESSAGING_ATHENA)}
-      additional={directContacts.filter(person => !recent.some(item => item.id === messagingConversationId('direct', person.id)))}
+      additional={[...(self ? [self] : []), ...directContacts].filter(person => !recent.some(item => item.id === messagingConversationId('direct', person.id)))}
       target={dialog} forward={(destination, mode) => forward(dialog, destination, mode)}
       errorText={error => errorMessage(error, '暂时无法转发，请重试。')} dismiss={() => setDialog(undefined)} />}
     {(dialog?.type === 'remove-conversation' || dialog?.type === 'remove-messages') &&

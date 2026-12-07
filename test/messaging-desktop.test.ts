@@ -80,6 +80,39 @@ function jsonRequest(init: RequestInit) {
 }
 
 describe('desktop messaging', () => {
+  it('keeps messages and attachments sent to yourself in that account on this device', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const transport = vi.fn<MessagingTransport>(async route => {
+      if (route !== '/directory') throw Error(`Unexpected route ${route}`)
+      return Response.json({ ...directory(identity.accountId), self: { id: identity.accountId, name: '验收用户' }, organization: null })
+    })
+    const service = setup(root, identity, transport)
+    await service.request({ action: 'refresh' })
+    const { id: conversationId, title, memberIds } = await service.request({ action: 'create-direct', userId: identity.accountId }) as MessagingConversation
+    expect({ title, memberIds }).toEqual({ title: '验收用户', memberIds: [identity.accountId] })
+    const draft = await service.request({ action: 'attach-data', conversationId, files: [{ name: '验收图.png', bytes: png }] }) as MessagingDraft
+    const attachment = draft.attachments[0]!
+    await expect(service.request({ action: 'send', conversationId, text: '发给自己的验收消息' })).resolves.toMatchObject({
+      status: 'sent', senderId: identity.accountId, attachments: [attachment]
+    })
+    const checkSelfChat = async (session: MessagingService) => {
+      const thread = await session.request({ action: 'thread', conversationId }) as MessagingThread
+      expect(thread.messages).toEqual([expect.objectContaining({ text: '发给自己的验收消息', status: 'sent', attachments: [attachment] })])
+      expect(thread.draft).toMatchObject({ text: '', attachments: [] })
+      await expect(session.request({ action: 'preview-attachment', attachmentId: attachment.id })).resolves.toMatchObject({ bytes: png })
+      await expect(session.request({ action: 'snapshot' })).resolves.toMatchObject({ unread: 0,
+        conversations: expect.arrayContaining([expect.objectContaining({ id: conversationId, unread: 0 })]) })
+    }
+    await checkSelfChat(service)
+    service.stop()
+    const reopened = setup(root, identity, transport)
+    await checkSelfChat(reopened)
+    identity.switchTo('account-b')
+    await expect(reopened.request({ action: 'thread', conversationId })).rejects.toThrow('请先打开一个有效会话。')
+    expect(transport.mock.calls.map(([route]) => route)).toEqual(['/directory'])
+  })
+
   it('renews Athena before dispatch and keeps the same message and earlier history', async () => {
     const root = makeRoot()
     const identity = account()

@@ -596,7 +596,8 @@ export class MessagingService {
     mentions: string[], replyTo: string | undefined) {
     const directory = session.store.directory()
     const athena = conversationId === MESSAGING_ATHENA
-    if (!athena && !directory?.organization) throw Error('当前账号尚未连接组织通讯录。')
+    const self = conversationId === messagingConversationId('direct', session.accountId)
+    if (!athena && !self && !directory?.organization) throw Error('当前账号尚未连接组织通讯录。')
     const conversation = session.store.conversation(conversationId)!
     if (conversation.readOnly) throw Error(inactiveRoom)
     const source = replyTo ? session.store.message(replyTo) : undefined
@@ -608,7 +609,7 @@ export class MessagingService {
     return {
       id: randomUUID(), senderId: session.accountId, senderName: directory?.self.name ?? '我',
       ...(!athena && (conversation.kind === 'direct' ? { recipientId: target } : { roomId: target })),
-      text, mentions, attachments, replyTo, createdAt: Date.now(), conversationId, status: athena ? 'sent' : 'queued'
+      text, mentions, attachments, replyTo, createdAt: Date.now(), conversationId, status: athena || self ? 'sent' : 'queued'
     } satisfies MessagingMessage
   }
 
@@ -720,7 +721,7 @@ export class MessagingService {
   private queue(session: Session, message: MessagingMessage, consumeDraft: boolean, files?: StoredAttachment[]) {
     session.store.enqueue(message, consumeDraft, files)
     this.options.changed()
-    void this.synchronize(session, !!message.roomId)
+    if (message.status === 'queued') void this.synchronize(session, !!message.roomId)
     return message
   }
 
@@ -888,10 +889,11 @@ export class MessagingService {
       case 'create-direct': {
         const userId = requireId(request.userId)
         const directory = store.directory()
-        const person = messagingDirectContacts(directory).find(contact => contact.id === userId)
-        if (!directory?.organization || !person) throw Error('请先在通讯录中找到或添加联系人。')
+        const self = userId === session.accountId
+        const person = self ? directory?.self ?? { id: userId, name: '我' } : messagingDirectContacts(directory).find(contact => contact.id === userId)
+        if (!person || (!self && !directory?.organization)) throw Error('请先在通讯录中找到或添加联系人。')
         const id = messagingConversationId('direct', userId)
-        const conversation = store.openConversation({ id, kind: 'direct', title: person.name, memberIds: [session.accountId, userId] }, Date.now())
+        const conversation = store.openConversation({ id, kind: 'direct', title: person.name, memberIds: self ? [userId] : [session.accountId, userId] }, Date.now())
         this.options.changed()
         return conversation
       }
@@ -995,7 +997,7 @@ export class MessagingService {
           return { message: { ...message, createdAt: createdAt + index, forwardBatchId }, files }
         })
         this.options.changed()
-        void this.synchronize(session, !!messages[0]?.roomId)
+        if (messages[0]?.status === 'queued') void this.synchronize(session, !!messages[0].roomId)
         return messages
       }
       case 'retry': {

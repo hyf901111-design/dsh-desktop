@@ -20,6 +20,8 @@ it('groups names by initial, independently collapses organizations and finds con
     let athenaPending = false
     let finishAthenaReply
     const conversation = {id:'direct:chen', title:'陈予安', kind:'direct', memberIds:['tester','chen'], updatedAt:now, unread:0}
+    const selfChat = {id:'direct:tester', title:'本地测试账号', kind:'direct', memberIds:['tester'], updatedAt:now, unread:0}
+    const selfMessages = []
     const snapshot = {status:'online', accountId:'tester', addedContactIds:[], conversations:[athena], refreshedAt:now, unread:0,
       directory:{self:{id:'tester', name:'本地测试账号'}, organization:primary, organizations:[primary, secondary],
         contacts:people, externalContacts:[], rooms:[]}}
@@ -28,11 +30,18 @@ it('groups names by initial, independently collapses organizations and finds con
         switch (request.action) {
           case 'snapshot': case 'refresh': case 'mark-read': return snapshot
           case 'create-direct':
-            if (request.userId !== 'chen') throw Error('Unexpected contact '+request.userId)
-            snapshot.conversations = [athena, conversation]
-            return conversation
+            const direct = { chen: conversation, tester: selfChat }[request.userId]
+            if (!direct) throw Error('Unexpected contact '+request.userId)
+            snapshot.conversations = [...snapshot.conversations.filter(item => item.id !== direct.id), direct]
+            return direct
           case 'save-draft': case 'set-visible-thread': return { ok:true }
           case 'send': {
+            if (request.conversationId === selfChat.id) {
+              const outgoing = { id:'self-1', senderId:'tester', senderName:selfChat.title, text:request.text,
+                createdAt:now, conversationId:selfChat.id, status:'sent', mentions:[], attachments:[] }
+              selfMessages.push(outgoing)
+              return outgoing
+            }
             if (request.conversationId !== athena.id) throw Error('Expected a local Athena conversation')
             const message = (id, senderId, senderName, text, createdAt) =>
               ({id,senderId,senderName,text,createdAt,conversationId:athena.id,status:'sent',mentions:[],attachments:[]})
@@ -52,6 +61,9 @@ it('groups names by initial, independently collapses organizations and finds con
             return outgoing
           }
           case 'thread':
+            if (request.conversationId === selfChat.id) return {
+              conversationId:selfChat.id, draft:{conversationId:selfChat.id, text:'', attachments:[], mentions:[]}, messages:selfMessages
+            }
             if (request.conversationId === athena.id) return {
               conversationId:athena.id, draft:{conversationId:athena.id, text:'', attachments:[], mentions:[]},
               messages:personalMessages, athenaPending
@@ -85,6 +97,13 @@ it('groups names by initial, independently collapses organizations and finds con
     ])
     const athena = page.locator('.im-contacts > button').first()
     await expect.poll(() => athena.innerText()).toContain('Athena')
+    const selfChat = page.locator('.im-contacts').getByRole('button', { name: '本地测试账号 自己' })
+    await selfChat.click()
+    await page.locator('.im-composer textarea').fill('给自己的消息')
+    await page.locator('.im-composer textarea').press('Enter')
+    await page.getByRole('region', { name: '消息记录' }).getByText('给自己的消息', { exact: true }).waitFor()
+    await page.getByRole('tab', { name: '联系人', exact: true }).click()
+    expect(await selfChat.getAttribute('aria-current')).toBe('true')
     await athena.click()
     await page.locator('.im-composer textarea').fill('查找合成资料')
     await page.locator('.im-composer textarea').press('Enter')
