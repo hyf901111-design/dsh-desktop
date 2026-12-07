@@ -659,15 +659,23 @@ export class MessagingStore {
     })
   }
 
-  removeConversation(conversationId: string) {
+  removeConversation(conversationId: string, { removeAssistant = false } = {}) {
+    const assistant = isMessagingAssistant(conversationId)
     return this.transaction(() => {
-      if (!this.db.prepare('DELETE FROM conversations WHERE id=?').run(conversationId).changes) return false
-      this.db.prepare('INSERT OR IGNORE INTO removed_conversations VALUES(?)').run(conversationId)
+      if (assistant && !removeAssistant) {
+        if (!this.db.prepare('UPDATE conversations SET updated_at=0 WHERE id=?').run(conversationId).changes) return false
+      } else {
+        if (!this.db.prepare('DELETE FROM conversations WHERE id=?').run(conversationId).changes) return false
+        this.db.prepare('INSERT OR IGNORE INTO removed_conversations VALUES(?)').run(conversationId)
+      }
       const deleted = this.deleteHistory(conversationId)
       const draft = this.draft(conversationId)
       this.db.prepare('DELETE FROM drafts WHERE conversation=?').run(conversationId)
-      if (isMessagingAssistant(conversationId)) this.db.prepare('DELETE FROM settings WHERE key IN (?, ?, ?)').run(
-        athenaKey('athena-profile', conversationId), athenaKey('athena-session', conversationId), athenaKey('athena-resume', conversationId))
+      if (assistant) {
+        this.db.prepare('DELETE FROM settings WHERE key IN (?, ?)').run(
+          athenaKey('athena-session', conversationId), athenaKey('athena-resume', conversationId))
+        if (removeAssistant) this.db.prepare('DELETE FROM settings WHERE key=?').run(athenaKey('athena-profile', conversationId))
+      }
       this.removeUnreferencedAttachments([...draft.attachments.map(attachment => attachment.id), ...deleted.attachmentIds])
       return true
     })

@@ -249,6 +249,50 @@ describe('desktop messaging', () => {
     expect(personalTurn(run.mock.calls[2]![0]).searchHistory('合成测试')).toEqual([])
   })
 
+  it('clears a personal assistant conversation and stops its current turn without deleting its profile', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const accountId = identity.accountId
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test',
+      retrieve: async () => ({}), navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false,
+      workspace: async () => ({}), insertImage: async () => ({}) })
+    const run = vi.spyOn(athena, 'run').mockResolvedValue({ text: '测试回复', files: [] })
+    const service = setup(root, identity, vi.fn<MessagingTransport>(async () => Response.json(directory(accountId))), { athena })
+    const profile = { character: 'apollo', name: '资料助手', persona: '先给出处' }
+    const child = await service.request({ action: 'create-assistant', accountId, profile }) as MessagingConversation
+    await service.request({ action: 'save-athena-profile', accountId, profile: { ...profile, name: '主助手' } })
+    const thread = (conversationId: string) => service.request({ action: 'thread', conversationId }) as Promise<MessagingThread>
+    await service.request({ action: 'send', conversationId: MESSAGING_ATHENA, text: '保留主助手记录' })
+    await vi.waitFor(async () => expect((await thread(MESSAGING_ATHENA)).messages).toHaveLength(2))
+
+    let complete!: (reply: Awaited<ReturnType<typeof athena.run>>) => void
+    run.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
+    await service.request({ action: 'send', conversationId: child.id, text: '正在处理的旧消息' })
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
+    const oldTurn = personalTurn(run.mock.calls[1]![0])
+    await service.request({ action: 'save-draft', conversationId: child.id, text: '旧草稿' })
+    const snapshot = await service.request({ action: 'remove-conversation', accountId, conversationId: child.id }) as MessagingSnapshot
+    expect(snapshot.conversations.find(item => item.id === child.id)?.lastMessage).toBeUndefined()
+    expect(snapshot.subAssistants).toEqual([{ id: child.id, name: profile.name, character: profile.character }])
+    expect(oldTurn.signal.aborted).toBe(true)
+    expect(service.pendingAssistants()).toEqual([])
+    complete({ text: '旧回复不能重新出现', files: [] })
+    await expect(thread(child.id)).resolves.toMatchObject({ messages: [], draft: { text: '' } })
+    await expect(service.request({ action: 'athena-profile', accountId, assistantId: child.id })).resolves.toEqual(profile)
+    expect((await thread(MESSAGING_ATHENA)).messages).toHaveLength(2)
+
+    await service.request({ action: 'send', conversationId: child.id, text: '重新打开会话' })
+    await vi.waitFor(async () => expect((await thread(child.id)).messages.map(message => message.text))
+      .toEqual(['重新打开会话', '测试回复']))
+    const nextTurn = personalTurn(run.mock.calls[2]![0])
+    expect(nextTurn.sessionId).not.toBe(oldTurn.sessionId)
+    expect(nextTurn.history).toBeUndefined()
+    await service.request({ action: 'remove-conversation', accountId, conversationId: MESSAGING_ATHENA })
+    await expect(thread(MESSAGING_ATHENA)).resolves.toMatchObject({ messages: [] })
+    await expect(service.request({ action: 'athena-profile', accountId })).resolves.toEqual({ ...profile, name: '主助手' })
+    expect((await thread(child.id)).messages).toHaveLength(2)
+  })
+
   it('creates, edits, and deletes a sub-assistant with its own model, context, and history', async () => {
     const root = makeRoot()
     const identity = account()

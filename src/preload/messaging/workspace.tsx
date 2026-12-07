@@ -30,15 +30,18 @@ type MessagingBridge = {
   filePath(file: File): string
   copyText(text: string): Promise<void>
 }
-type MenuLocation = { x: number; y: number; id: string; kind: MessageMenu | 'conversation'; trigger?: HTMLElement; attachmentId?: string }
+type ConversationMenu = 'conversation' | 'assistant-contact'
+type MenuLocation = { x: number; y: number; id: string; trigger?: HTMLElement } &
+  ({ kind: MessageMenu; attachmentId?: string } | { kind: ConversationMenu })
+type AssistantSettingsTarget = { type: 'assistant-settings'; accountId: string; assistantId?: string }
 type DeleteTarget = { type: 'remove-conversation'; conversation: MessagingConversation }
-  | { type: 'remove-assistant'; conversation: MessagingConversation }
+  | { type: 'remove-assistant'; conversation: MessagingConversation; settings?: AssistantSettingsTarget }
   | { type: 'remove-messages'; conversationId: string; messageIds: string[]; batch: boolean }
 type ForwardTarget = { type: 'forward'; message: MessagingMessage }
   | { type: 'forward-many'; sourceConversationId: string; messages: MessagingMessage[] }
 type ForwardMode = 'merged' | 'separate'
 type Dialog = { type: 'annotate'; file: MessagingAttachment } | { type: 'create-group' | 'add-contact' }
-  | { type: 'assistant-settings'; accountId: string; assistantId?: string }
+  | AssistantSettingsTarget
   | { type: 'group-details'; conversationId: string } | { type: 'reveal' | 'copy-image'; files: MessagingAttachment[] }
   | DeleteTarget | ForwardTarget
 const emptyDraft = (conversationId: string | null): MessagingDraft => ({ conversationId, text: '', attachments: [], mentions: [] })
@@ -46,6 +49,7 @@ const emptyThread = (conversationId: string | null): MessagingThread => ({ conve
 const initialSnapshot: MessagingSnapshot = { status: 'connecting', conversations: [], directory: null, addedContactIds: [], unread: 0, refreshedAt: null, accountId: null }
 
 const messagePageSize = 100
+const showInRecents = (item: MessagingConversation) => !isMessagingAssistant(item.id) || !!item.lastMessage
 type QuickSessions = {
   snapshot: MessagingSnapshot
   current: string | null
@@ -109,7 +113,7 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
       disposeQuickSwitcher?.()
       rail = next
       disposeQuickSwitcher = rail ? mountSidebarSessionSwitcher(rail, {
-        recentRows: () => (recent?.snapshot.conversations ?? []).map(item => ({
+        recentRows: () => (recent?.snapshot.conversations ?? []).filter(showInRecents).map(item => ({
           key: item.id, sessionId: item.id, title: item.title, unread: item.unread
         })),
         current: () => recent?.current,
@@ -875,11 +879,15 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     return !searchTerm || [identity.name, role?.name, role?.englishName].some(name => name?.toLowerCase().includes(searchTerm))
   })
   const assistant = current && assistants.get(current.id)
-  const recent = snapshot.conversations.filter(item => !isMessagingAssistant(item.id) || item.lastMessage)
+  const recent = snapshot.conversations.filter(showInRecents)
   const quickConversations = quickRows.length ? new Map(recent.map(item => [item.id, item])) : null
-  const chosenMessage = menu && menu.kind !== 'conversation' ? thread.messages.find(message => message.id === menu.id) : undefined
-  const chosenConversation = menu?.kind === 'conversation' ? snapshot.conversations.find(item => item.id === menu.id) : undefined
-  const deletingAssistant = chosenConversation && isMessagingAssistant(chosenConversation.id)
+  const messageMenu = menu && (menu.kind === 'context' || menu.kind === 'more') ? menu : undefined
+  const chosenMessage = messageMenu && thread.messages.find(message => message.id === messageMenu.id)
+  const chosenConversation = menu && !messageMenu ? snapshot.conversations.find(item => item.id === menu.id) : undefined
+  const deletingAssistant = menu?.kind === 'assistant-contact'
+  const settings = dialog?.type === 'assistant-settings' ? dialog : dialog?.type === 'remove-assistant' ? dialog.settings : undefined
+  const settingsAssistant = settings?.assistantId && settings.assistantId !== MESSAGING_ATHENA
+    ? snapshot.conversations.find(item => item.id === settings.assistantId) : undefined
   const signedIn = snapshot.status !== 'signed-out'
   const permitted = signedIn && snapshot.status !== 'organization-required'
   const organizationTitle = athena ? `选择 ${athena.title} 开始对话` : '加入组织后开始沟通'
@@ -964,26 +972,26 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       y: Math.max(8, Math.min(y, win.innerHeight - height - 8)) })
   }
 
-  function showConversationMenu(id: string, trigger: HTMLElement, point?: { x: number; y: number }) {
+  function showConversationMenu(id: string, kind: ConversationMenu, trigger: HTMLElement, point?: { x: number; y: number }) {
     const anchor = trigger.getBoundingClientRect()
-    setMenu({ id, kind: 'conversation', trigger,
+    setMenu({ id, kind, trigger,
       x: Math.max(8, Math.min(point?.x ?? anchor.left, win.innerWidth - 192)),
       y: Math.max(8, Math.min(point?.y ?? anchor.bottom, win.innerHeight - 56)) })
   }
 
-  function conversationMenuProps(id: string): React.ButtonHTMLAttributes<HTMLButtonElement> {
-    if (id === MESSAGING_ATHENA) return {}
+  function conversationMenuProps(id: string, kind: ConversationMenu = 'conversation'): React.ButtonHTMLAttributes<HTMLButtonElement> {
+    if (kind === 'assistant-contact' && id === MESSAGING_ATHENA) return {}
     return {
       'aria-haspopup': 'menu',
-      'aria-expanded': menu?.kind === 'conversation' && menu.id === id,
+      'aria-expanded': menu?.kind === kind && menu.id === id,
       onContextMenu: event => {
         event.preventDefault()
-        showConversationMenu(id, event.currentTarget, event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined)
+        showConversationMenu(id, kind, event.currentTarget, event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined)
       },
       onKeyDown: event => {
         if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
         event.preventDefault()
-        showConversationMenu(id, event.currentTarget)
+        showConversationMenu(id, kind, event.currentTarget)
       }
     }
   }
@@ -1050,7 +1058,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
             <div className="im-organized-members" id={assistantContactsId} hidden={!assistantsExpanded}>
               {assistantsExpanded && assistantContacts.map(([id, identity]) => <div className="im-assistant-contact-row" key={id}>
                 <button type="button" className="im-person-row im-athena-contact"
-                  aria-current={selection === id ? 'true' : undefined} onClick={() => void select(id)} {...conversationMenuProps(id)}>
+                  aria-current={selection === id ? 'true' : undefined} onClick={() => void select(id)} {...conversationMenuProps(id, 'assistant-contact')}>
                   <Avatar name={identity.name} athena character={identity.character} />
                   <span className="im-assistant-name"><span>{identity.name}</span><AssistantBadge id={id} /></span>
                 </button>
@@ -1181,7 +1189,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       {status && <div className="im-toast" role="status">{status}</div>}
     </div>
     {menu && (chosenMessage || chosenConversation) && active && createPortal(<div className="im-context" ref={menuBox} role="menu"
-      aria-label={chosenConversation ? `${chosenConversation.title}会话操作` : '消息操作'}
+      aria-label={chosenConversation ? `${chosenConversation.title}${deletingAssistant ? '智能体操作' : '会话操作'}` : '消息操作'}
       style={{ left: menu.x, top: menu.y }} onKeyDown={event => {
         if (event.key === 'Escape') {
           event.preventDefault()
@@ -1197,18 +1205,19 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length
         buttons[next]?.focus()
       }}>
-      {chosenMessage && menu.kind !== 'conversation' && messageActions(chosenMessage, menu.kind, canCompose, snapshot.accountId, menu.attachmentId)
+      {chosenMessage && messageMenu && messageActions(chosenMessage, messageMenu.kind, canCompose, snapshot.accountId, messageMenu.attachmentId)
         .map(item => <button key={item.action} type="button" role="menuitem" data-danger={item.action === 'remove'} disabled={!!item.unavailable} title={item.unavailable}
-          onClick={() => perform(chosenMessage, item.action, menu.attachmentId)}><MessagingIcon name={item.icon} />{item.label}</button>)}
+          onClick={() => perform(chosenMessage, item.action, messageMenu.attachmentId)}><MessagingIcon name={item.icon} />{item.label}</button>)}
       {chosenConversation && <button type="button" role="menuitem" data-danger="true" onClick={() => {
         setMenu(undefined); setDialog({ type: deletingAssistant ? 'remove-assistant' : 'remove-conversation', conversation: chosenConversation })
       }}><MessagingIcon name="trash" />{deletingAssistant ? '删除智能体' : '删除会话'}</button>}
     </div>, doc.body)}
-    {dialog?.type === 'assistant-settings' && dialog.accountId === accountId &&
-      <AssistantSettings key={dialog.assistantId ?? 'new'} accountId={dialog.accountId} assistantId={dialog.assistantId} request={bridge.request}
-        dismiss={() => setDialog(current => current === dialog ? undefined : current)}
+    {settings && settings.accountId === accountId &&
+      <AssistantSettings key={settings.assistantId ?? 'new'} accountId={settings.accountId} assistantId={settings.assistantId} request={bridge.request}
+        dismiss={() => setDialog(current => current === settings ? undefined : current)}
+        remove={settingsAssistant ? () => setDialog({ type: 'remove-assistant', conversation: settingsAssistant, settings }) : undefined}
         saved={created => {
-          setDialog(current => current === dialog ? undefined : current)
+          setDialog(current => current === settings ? undefined : current)
           if (created) {
             snapshotSerial.current++
             selectView('contacts'); setContactQuery(null)
@@ -1256,7 +1265,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       target={dialog} forward={(destination, mode) => forward(dialog, destination, mode)}
       errorText={error => errorMessage(error, '暂时无法转发，请重试。')} dismiss={() => setDialog(undefined)} />}
     {(dialog?.type === 'remove-conversation' || dialog?.type === 'remove-assistant' || dialog?.type === 'remove-messages') &&
-      <DeleteDialog target={dialog} dismiss={() => setDialog(undefined)} confirm={deleteLocal}
+      <DeleteDialog target={dialog} dismiss={() => setDialog(dialog.type === 'remove-assistant' ? dialog.settings : undefined)} confirm={deleteLocal}
         errorText={error => errorMessage(error, '暂时无法删除，请重试。')} />}
   </ContactAvatars.Provider>
 }
@@ -1275,7 +1284,9 @@ function DeleteDialog({ target, dismiss, confirm, errorText }: {
       ? assistant ? `将删除「${target.conversation.title}」及其在这台设备的易沟通聊天记录和草稿。`
         : `将「${target.conversation.title}」从会话列表移除，并清空这台设备上的聊天记录和草稿。`
       : target.batch ? `将从这台设备删除所选的 ${target.messageIds.length} 条消息。` : '将从这台设备删除这条消息。'}
-    {!assistant && '其他成员仍可查看自己的记录。'}</p>
+    {target.type === 'remove-conversation' && isMessagingAssistant(target.conversation.id)
+      ? '智能体及其设置会保留，你可以从联系人重新发起会话。'
+      : !assistant && '其他成员仍可查看自己的记录。'}</p>
     {error && <p className="im-contact-error" role="alert">{error}</p>}
     <footer><button type="button" className="im-secondary" autoFocus disabled={busy} onClick={close}>取消</button>
       <button type="button" className="im-primary im-danger" disabled={busy} onClick={async () => {

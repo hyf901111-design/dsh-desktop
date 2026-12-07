@@ -1093,6 +1093,16 @@ export class MessagingService {
     return { contact, external, added }
   }
 
+  private removeConversation(session: Session, id: string, removeAssistant = false) {
+    if (!session.store.removeConversation(id, { removeAssistant })) return
+    if (isMessagingAssistant(id)) {
+      session.assistantTurns.get(id)?.abort.abort()
+      session.assistantTurns.delete(id)
+      if (session.visibleThread === id) session.visibleThread = undefined
+    }
+    this.unreadStateChanged(session)
+  }
+
   async request(raw: unknown) {
     if (!raw || typeof raw !== 'object' || !('action' in raw)) throw Error('无效的易沟通请求。')
     const request = raw as MessagingRequest
@@ -1152,12 +1162,7 @@ export class MessagingService {
         if (request.action === 'remove-assistant') {
           const { assistantId } = request
           if (!isMessagingAssistant(assistantId) || assistantId === MESSAGING_ATHENA) throw Error('只能删除自己创建的子智能体。')
-          if (store.removeConversation(assistantId)) {
-            session.assistantTurns.get(assistantId)?.abort.abort()
-            session.assistantTurns.delete(assistantId)
-            if (session.visibleThread === assistantId) session.visibleThread = undefined
-            this.unreadStateChanged(session)
-          }
+          this.removeConversation(session, assistantId, true)
           return this.snapshot(session)
         }
         const creating = request.action === 'create-assistant'
@@ -1423,11 +1428,9 @@ export class MessagingService {
       case 'remove-conversation': {
         if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新选择会话。')
         if (!conversationId) throw Error('请先打开一个有效会话。')
-        if (request.action === 'remove-conversation' && isMessagingAssistant(conversationId)) throw Error('请在联系人列表管理智能体。')
-        const changed = request.action === 'remove-messages'
-          ? store.removeMessages(conversationId, ids(request.messageIds, Number.MAX_SAFE_INTEGER))
-          : store.removeConversation(conversationId)
-        if (changed) {
+        if (request.action === 'remove-conversation') {
+          this.removeConversation(session, conversationId)
+        } else if (store.removeMessages(conversationId, ids(request.messageIds, Number.MAX_SAFE_INTEGER))) {
           if (isMessagingAssistant(conversationId)) store.athenaSessionId('resume', conversationId)
           this.unreadStateChanged(session)
         }

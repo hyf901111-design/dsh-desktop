@@ -4,6 +4,101 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { expect, it } from 'vitest'
 
+it('offers separate deletion actions for assistant conversations, contacts, and settings', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
+    import { mountMessagingWorkspace } from './src/preload/messaging/workspace'
+    import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
+    import { MESSAGING_ATHENA } from './src/shared/messaging'
+    const child = { id: 'athena:12345678-1234-4234-8234-123456789abc', name: 'Apollo', character: 'apollo' }
+    const main = { id: MESSAGING_ATHENA, name: 'Athena', character: 'athena' }
+    let subAssistants = [child]
+    const localHistory = new Map([main, child].map(agent => [agent.id, {
+      id: agent.id + '-old', conversationId: agent.id, status: 'sent', senderId: agent.id, senderName: agent.name,
+      text: '此前的回复', createdAt: Date.now(), mentions: [], attachments: []
+    }]))
+    const snapshot = () => ({
+      status: 'online', accountId: 'self', addedContactIds: [], unread: 0, refreshedAt: Date.now(),
+      assistant: main, subAssistants, directory: null,
+      conversations: [main, ...subAssistants].map(agent => ({
+        id: agent.id, title: agent.name, kind: 'direct', memberIds: ['self', agent.id],
+        updatedAt: Date.now(), unread: 0, lastMessage: localHistory.get(agent.id)
+      }))
+    })
+    window.deletionActions = []
+    const app = mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
+      filePath: () => '', copyText: async () => {},
+      request: async ({ action, conversationId, assistantId }) => {
+        if (action === 'remove-conversation') localHistory.delete(conversationId)
+        if (action === 'remove-assistant') subAssistants = subAssistants.filter(agent => agent.id !== assistantId)
+        if (action.startsWith('remove-')) window.deletionActions.push(action)
+        if (action === 'athena-profile') return { ...(assistantId === child.id ? child : main), persona: '' }
+        if (action === 'athena-models' || action === 'athena-knowledge-folders') return []
+        if (action === 'list-reactions') return { messages: [], recent: [] }
+        if (action === 'thread') return { conversationId, messages: [localHistory.get(conversationId)].filter(Boolean),
+          draft: { conversationId, text: '', mentions: [], attachments: [] } }
+        return snapshot()
+      },
+    })
+    app.open()
+  ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.webp': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
+  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  try {
+    const page = await browser.newPage({ viewport: { width: 900, height: 525 }, reducedMotion: 'reduce' })
+    page.setDefaultTimeout(4000)
+    await page.setContent('<style>body{display:flex;height:100vh}aside{width:245px}main{flex:1;position:relative}</style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div data-srb-navigation-scroll></div></aside><main class="pI_x6G_centerCol"></main>')
+    await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
+    for (const name of ['Apollo', 'Athena']) {
+      const row = page.getByRole('button', { name, exact: true })
+      await row.click({ button: 'right' })
+      const menu = page.getByRole('menu', { name: `${name}会话操作` })
+      expect(await menu.getByRole('menuitem').allTextContents()).toEqual(['删除会话'])
+      await menu.getByRole('menuitem', { name: '删除会话' }).click()
+      const dialog = page.getByRole('dialog', { name: '删除会话' })
+      await dialog.getByText(/智能体及其设置会保留/).waitFor()
+      await dialog.getByRole('button', { name: '确认删除' }).click()
+      await row.waitFor({ state: 'detached' })
+    }
+    await page.getByRole('tab', { name: '联系人' }).click()
+    const child = page.getByRole('button', { name: 'Apollo 子智能体' })
+    await child.press('Shift+F10')
+    const menu = page.getByRole('menu', { name: 'Apollo智能体操作' })
+    expect(await menu.getByRole('menuitem').allTextContents()).toEqual(['删除智能体'])
+    await menu.getByRole('menuitem', { name: '删除智能体' }).click()
+    const removeDialog = page.getByRole('dialog', { name: '删除智能体' })
+    await removeDialog.getByRole('button', { name: '取消' }).click()
+    await child.click()
+    await page.getByRole('textbox', { name: /输入消息/ }).waitFor()
+    expect(await page.getByText('此前的回复', { exact: true }).count()).toBe(0)
+    const settings = page.getByRole('dialog', { name: '助手设置', exact: true })
+    await page.getByRole('button', { name: 'Athena 主智能体' }).hover()
+    await page.getByRole('button', { name: '助手设置', exact: true }).click()
+    await settings.getByRole('textbox', { name: '助手名称' }).waitFor()
+    expect(await settings.getByRole('button', { name: '删除智能体' }).count()).toBe(0)
+    await settings.getByRole('button', { name: '关闭', exact: true }).click()
+    await settings.waitFor({ state: 'detached' })
+
+    await child.hover()
+    await page.getByRole('button', { name: 'Apollo 的助手设置' }).click()
+    const name = settings.getByRole('textbox', { name: '助手名称' })
+    await name.fill('未保存的名字')
+    const remove = settings.getByRole('button', { name: '删除智能体' })
+    const cancel = settings.getByRole('button', { name: '取消', exact: true })
+    expect((await remove.boundingBox())!.x).toBeLessThan((await cancel.boundingBox())!.x)
+    await remove.click()
+    await removeDialog.getByRole('button', { name: '取消' }).click()
+    expect(await name.inputValue()).toBe('未保存的名字')
+    await remove.click()
+    await removeDialog.getByRole('button', { name: '确认删除' }).click()
+    await settings.waitFor({ state: 'detached' })
+    await child.waitFor({ state: 'detached' })
+    expect(await page.evaluate(() => Reflect.get(window, 'deletionActions')))
+      .toEqual(['remove-conversation', 'remove-conversation', 'remove-assistant'])
+  } finally {
+    await browser.close()
+  }
+}, 15000)
+
 it('keeps the signed-out messaging login hover neutral in both themes and opens account sign-in', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `

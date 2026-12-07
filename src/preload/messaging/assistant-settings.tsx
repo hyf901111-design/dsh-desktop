@@ -98,11 +98,12 @@ function AssistantModelSelect({ accountId, request, model, onChange }: {
   </>
 }
 
-export function AssistantSettings({ accountId, assistantId, request, dismiss, saved }: {
+export function AssistantSettings({ accountId, assistantId, request, dismiss, remove, saved }: {
   accountId: string
   assistantId?: string
   request: ProfileRequest
   dismiss: () => void
+  remove?: () => void
   saved: (created?: MessagingConversation) => void
 }) {
   const creating = assistantId === undefined
@@ -187,6 +188,9 @@ export function AssistantSettings({ accountId, assistantId, request, dismiss, sa
       </div>
       {error && <p className="im-contact-error" role="alert">{error}</p>}
       <footer>
+        {remove && <button className="im-secondary im-assistant-remove" type="button" disabled={saving} onClick={remove}>
+          <MessagingIcon name="trash" />删除智能体
+        </button>}
         <button className="im-secondary" type="button" disabled={saving} onClick={close}>取消</button>
         <button className="im-primary" type="submit" disabled={saving}>{creating ? saving ? '正在添加…' : '添加' : saving ? '正在保存…' : '保存'}</button>
       </footer>
