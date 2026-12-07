@@ -1,3 +1,4 @@
+import { MESSAGING_ATHENA } from '../../shared/messaging'
 import React, { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type UIEvent } from 'react'
 import { canRecallMessagingMessage, messagingContactOrganizations, messagingOrganizations,
   type MessagingAttachment, type MessagingDirectory, type MessagingForwardedBundle, type MessagingForwardedChild,
@@ -113,8 +114,8 @@ function ForwardedDetails({ bundle, children, attachments, load, preview, dismis
   </>
 }
 
-function MessageProfile({ name, self, image, organization, username, anchor, dismiss }: {
-  name: string; self: boolean; image?: string; organization?: string; username?: string;
+function MessageProfile({ name, self, image, athena, organization, username, anchor, dismiss }: {
+  name: string; self: boolean; image?: string; athena: boolean; organization?: string; username?: string;
   anchor: HTMLButtonElement; dismiss: () => void
 }) {
   const card = useRef<HTMLDivElement>(null)
@@ -167,7 +168,7 @@ function MessageProfile({ name, self, image, organization, username, anchor, dis
     <button type="button" className="im-profile-close" ref={close} aria-label="关闭用户资料" title="关闭" onClick={closeCard}>
       <MessagingIcon name="close" />
     </button>
-    <Avatar name={name} self={self} image={image} />
+    <Avatar name={name} self={self} image={image} athena={athena} />
     <div className="im-profile-person"><strong>{name}</strong>{self && <span>你</span>}</div>
     {(organization || username) && <dl>
       {organization && <div><dt>所属组织</dt><dd>{organization}</dd></div>}
@@ -330,7 +331,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
               aria-expanded={profileMessage?.id === message.id}
               aria-label={mine ? '查看我的资料' : `查看${message.senderName}的资料`}
               onClick={event => setProfile(profileMessage?.id === message.id ? undefined : { messageId: message.id, anchor: event.currentTarget })}>
-              <Avatar name={message.senderName} self={mine} image={mine ? ownProfile?.image : undefined} />
+              <Avatar name={message.senderName} athena={message.senderId === MESSAGING_ATHENA} self={mine} image={mine ? ownProfile?.image : undefined} />
             </button>}
             <div className="im-message-body">
               {group && !mine && !continued && <span className="im-sender" title={message.senderName}>{message.senderName}</span>}
@@ -383,7 +384,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
       attachments={openedForward.attachments} load={load}
       preview={file => { setForwardedId(undefined); preview(file) }} dismiss={() => setForwardedId(undefined)} />}
     {!selecting && activeProfile && profilePersonId && <MessageProfile key={profileMessage?.id ?? profilePersonId} anchor={activeProfile.anchor} dismiss={dismissProfile}
-      self={profileIsMine} name={profileName} image={profileIsMine ? ownProfile?.image : undefined}
+      self={profileIsMine} athena={profilePersonId === MESSAGING_ATHENA} name={profileName} image={profileIsMine ? ownProfile?.image : undefined}
       organization={profileOrganization} username={username} />}
   </div>
 }

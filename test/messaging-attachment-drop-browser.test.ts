@@ -5,7 +5,7 @@ import { expect, it } from 'vitest'
 it('stages drops from Finder and knowledge anywhere in the dialogue without sending', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: VIRTUAL_CLIENT },
-    bundle: true, format: 'iife', write: false, loader: { '.css': 'text', '.svg': 'dataurl' } })
+    bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
   const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   try {
     const page = await browser.newPage({ viewport: { width: 1020, height: 600 } })

@@ -1,3 +1,4 @@
+import { ATHENA_PERSON, MESSAGING_ATHENA } from '../../shared/messaging'
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
@@ -53,7 +54,7 @@ function SessionRowContent({ conversation, namesById }: {
   const { title, kind, lastMessage, unread, updatedAt } = conversation
   return <span className="im-session-content">
     <span className="im-session-avatar" aria-hidden="true">
-      <Avatar name={title} group={kind === 'group'} />
+      <Avatar name={title} group={kind === 'group'} athena={conversation.id === MESSAGING_ATHENA} />
       {unread > 0 && <span className="im-session-unread">{unread > 99 ? '99+' : unread}</span>}
     </span>
     <span className="im-session-text">
@@ -749,15 +750,19 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   ] : []
   const allPeople = directory ? [directory.self, ...(groupRoom ? people : directContacts)] : []
   const groupExternalIds = new Set([...externalIds, ...(groupRoom?.externalMembers ?? []).map(person => person.id)])
-  const recent = snapshot.conversations
+  const athena = snapshot.conversations.find(item => item.id === MESSAGING_ATHENA)
+  const showAthenaContact = athena && (!searchTerm || ATHENA_PERSON.name.toLowerCase().includes(searchTerm) || '雅典娜'.includes(searchTerm))
+  const recent = snapshot.conversations.filter(item => item.id !== MESSAGING_ATHENA || item.lastMessage)
   const quickConversations = quickRows.length ? new Map(recent.map(item => [item.id, item])) : null
   const chosenMessage = menu && menu.kind !== 'conversation' ? thread.messages.find(message => message.id === menu.id) : undefined
   const chosenConversation = menu?.kind === 'conversation' ? recent.find(item => item.id === menu.id) : undefined
   const signedIn = snapshot.status !== 'signed-out'
   const permitted = signedIn && snapshot.status !== 'organization-required'
+  const organizationTitle = athena ? '选择 Athena 开始对话' : '加入组织后开始沟通'
   const showWelcome = !current && permitted && snapshot.status !== 'connecting'
-  const canCompose = permitted && (current?.kind === 'group' ? !!groupRoom :
-    snapshot.status !== 'online' || directContacts.some(person => messagingConversationId('direct', person.id) === current?.id))
+  const canCompose = current?.id === MESSAGING_ATHENA ? !!snapshot.accountId : permitted &&
+    (current?.kind === 'group' ? !!groupRoom :
+      snapshot.status !== 'online' || directContacts.some(person => messagingConversationId('direct', person.id) === current?.id))
 
   useEffect(() => {
     if (dialog?.type === 'group-details' && (!groupRoom || current?.id !== dialog.conversationId)) setDialog(undefined)
@@ -836,6 +841,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   }
 
   function showConversationMenu(item: MessagingConversation, trigger: HTMLElement, point?: { x: number; y: number }) {
+    if (item.id === MESSAGING_ATHENA) return
     const anchor = trigger.getBoundingClientRect()
     setMenu({ id: item.id, kind: 'conversation', trigger,
       x: Math.max(8, Math.min(point?.x ?? anchor.left, win.innerWidth - 192)),
@@ -870,7 +876,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       {view === 'recent' ? <div className="im-recent" aria-label="最近会话">
         {recent.map(item => <button key={item.id} type="button" className="im-session" aria-current={item.id === selection ? 'true' : undefined}
           aria-label={item.unread ? `${item.title}，${item.unread} 条未读` : item.title} onClick={() => void select(item.id)}
-          aria-haspopup="menu" aria-expanded={menu?.kind === 'conversation' && menu.id === item.id}
+          aria-haspopup={item.id !== MESSAGING_ATHENA ? 'menu' : undefined} aria-expanded={item.id !== MESSAGING_ATHENA && menu?.kind === 'conversation' && menu.id === item.id}
           onContextMenu={event => {
             event.preventDefault()
             showConversationMenu(item, event.currentTarget, event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined)
@@ -899,6 +905,10 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           </div>
         </div>
         <div className="im-contacts" aria-label="联系人">
+          {showAthenaContact && <button type="button" className="im-person-row im-athena-contact"
+            aria-current={selection === MESSAGING_ATHENA ? 'true' : undefined} onClick={() => void select(MESSAGING_ATHENA)}>
+            <Avatar name={ATHENA_PERSON.name} athena /><span>{ATHENA_PERSON.name}</span><small className="im-person-detail">个人助手</small>
+          </button>}
           {addedContacts.length > 0 && <section className="im-added-contacts" aria-label="已添加联系人">
             <p className="im-org-label">已添加</p>
             {addedContacts.map(person => <PersonRow key={person.id} person={person}
@@ -919,7 +929,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           })}
           {ungroupedContacts.length > 0 && <OrganizationContacts name="组织联系人" people={ungroupedContacts}
             open={personId => void createDirect(personId)} />}
-          {!addedContacts.length && !organizationContacts.length && <p className="im-sidebar-empty">{searchTerm ? '没有匹配的联系人' : '暂无联系人'}</p>}
+          {!showAthenaContact && !addedContacts.length && !organizationContacts.length && <p className="im-sidebar-empty">{searchTerm ? '没有匹配的联系人' : '暂无联系人'}</p>}
         </div>
       </>}
     </div>, sidebar)}
@@ -976,6 +986,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
               canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} selectedMenu={chosenMessage?.id} load={load}
               selectedMessages={selectedMessages} toggleMessage={toggleMessage}
               preview={preview} menu={showMenu} perform={perform} earlier={() => void earlier()} locateReply={earlier} />
+            {current.id === MESSAGING_ATHENA && snapshot.athenaPending && <div className="im-athena-status" role="status">Athena 正在回复…</div>}
             {selectedMessages ? <div className="im-selection-bar im-reading" role="group" aria-label="批量消息操作">
               <span role="status">已选 {selectedMessages.size} 条消息</span>
               <button type="button" className="im-secondary" onClick={endMessageSelection}>取消多选</button>
@@ -1007,7 +1018,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
               {showWelcome ? <WelcomeOrbs />
                 : <span className="im-empty-icon"><MessagingIcon name={snapshot.status === 'organization-required' ? 'people' : 'chat'} /></span>}
               <strong className={showWelcome ? 'im-welcome-label' : undefined}>{snapshot.status === 'signed-out' ? '登录后使用易沟通' : snapshot.status === 'organization-required'
-                ? '加入组织后开始沟通' : snapshot.status === 'connecting' ? '正在加载易沟通…' : '选择会话开始沟通'}</strong>
+                ? organizationTitle : snapshot.status === 'connecting' ? '正在加载易沟通…' : '选择会话开始沟通'}</strong>
               {snapshot.status === 'organization-required' && <p>可通过左侧加号添加联系人。加入组织后可发起会话。</p>}
               {snapshot.status === 'signed-out' && <button type="button" className="im-primary im-login" onClick={() => win.dispatchEvent(new win.CustomEvent('sherlock:account-open'))}>登录</button>}
             </div>}
@@ -1073,7 +1084,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
         contacts={groupContacts} externalIds={groupExternalIds}
         online={snapshot.status === 'online'} manage={change => manageGroup(dialog.conversationId, change)}
         errorText={error => errorMessage(error, '暂时无法更新群组，请重试。')} dismiss={() => setDialog(undefined)} />}
-    {(dialog?.type === 'forward' || dialog?.type === 'forward-many') && <ForwardDialog conversations={recent.filter(item => !item.readOnly)}
+    {(dialog?.type === 'forward' || dialog?.type === 'forward-many') && <ForwardDialog conversations={recent.filter(item => !item.readOnly && item.id !== MESSAGING_ATHENA)}
       additional={directContacts.filter(person => !recent.some(item => item.id === messagingConversationId('direct', person.id)))}
       target={dialog} forward={(destination, mode) => forward(dialog, destination, mode)}
       errorText={error => errorMessage(error, '暂时无法转发，请重试。')} dismiss={() => setDialog(undefined)} />}

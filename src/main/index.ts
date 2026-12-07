@@ -1,3 +1,4 @@
+import { AthenaService } from './messaging/athena'
 import { HistorySearch } from './history/search'
 import { KnowledgeSearch } from './knowledge/search'
 import { KnowledgeEmbedding } from './knowledge/embedding'
@@ -1720,7 +1721,7 @@ async function bootstrap(): Promise<void> {
   const historySearch = new HistorySearch({
     rpc: harnessRpc(() => runtime?.snapshot().url),
     identity: () => JSON.stringify([knowledgeIdentity(), runtime?.snapshot().url]),
-    allowed: id => !researchBoardsService?.isSharedSession(id) && !isScheduledSession(id),
+    allowed: id => !id.startsWith('athena-') && !researchBoardsService?.isSharedSession(id) && !isScheduledSession(id),
     progress: {
       path: join(dshHome, 'session-search-progress.json'),
       publish: percentage => {
@@ -1760,7 +1761,16 @@ async function bootstrap(): Promise<void> {
 
   const researchPdfRenderer = new ResearchPdfRenderer()
   app.once('before-quit', () => researchPdfRenderer.dispose())
+  let athena: AthenaService | undefined
+  const athenaNavigation = new Map<string, (ok: boolean) => void>()
+  registerTrustedMainWindowHandler(ipcMain, 'athena:navigation-result', () => mainWindow, (_event, id: string, ok: unknown) => {
+    athenaNavigation.get(id)?.(ok === true)
+  })
   researchContextBridge = new ResearchContextBridge({
+    athenaAction: (value, signal) => {
+      if (!athena) throw Error('Athena 服务尚未就绪。')
+      return athena.action(value, signal)
+    },
     appFactoryGoal: (sessionId,signal)=>{
       if(!factoryGoalScope)throw Error('应用项目服务尚未就绪。')
       return prepareFactoryGoalView(sessionId,signal,()=>mainWindow,()=>factoryGoalScope?.(sessionId))
@@ -1771,7 +1781,7 @@ async function bootstrap(): Promise<void> {
     scheduledTask: value => scheduledTaskRequest(value),
     clientCapability:(value,signal)=>clientCapabilities.request(value,signal),
     sessionCompleted: ({ sessionId, seq, title, preview }) => {
-      if (isScheduledSession(sessionId) || seq <= (notifiedSessionTurns.get(sessionId) ?? -1)) return
+      if (sessionId.startsWith('athena-') || isScheduledSession(sessionId) || seq <= (notifiedSessionTurns.get(sessionId) ?? -1)) return
       queueKnowledgeHistory(sessionId)
       notifiedSessionTurns.delete(sessionId)
       notifiedSessionTurns.set(sessionId, seq)
@@ -1823,8 +1833,51 @@ async function bootstrap(): Promise<void> {
     }
   })
   const accountEndpoint = await accountService.start()
+  athena = new AthenaService({
+    root: join(app.getPath('userData'), 'athena'),
+    runtime: () => runtime?.snapshot().url,
+    token: researchContext.token,
+    async retrieve(source, query, offset, sessionId, signal) {
+      const identity = knowledgeIdentity()
+      const current = () => {
+        const now = knowledgeIdentity()
+        return accountService?.authenticated === true && identity.owner === now.owner && identity.generation === now.generation
+      }
+      if (!current()) throw Error('EWork 账号已切换。')
+      const context = { owner: identity.owner, sessionId, documentId: sessionId, mode: 'knowledge' as const, editable: false, selectedBlockIds: [] }
+      const handlers = knowledgeCapabilityHandlers(knowledge, knowledgeShared, knowledgeContent, knowledgeView, current, knowledgeSearch)
+      if (source === 'knowledge') return (await handlers.searchLocalKnowledge!({ query, offset, limit: 8, scope: 'content' }, context, signal)).data
+      if (source === 'shared') return (await handlers.searchSharedKnowledge!({ query, offset, scope: 'content' }, context, signal)).data
+      if (source === 'document') return (await handlers.readKnowledgeDocument!({ id: query, offset }, context, signal)).data
+      if (source === 'sessions') return historySearch.search(query, { currentId: sessionId, limit: 10, waitForIndex: true }, signal)
+      const memory = await memoryService?.request({ type: 'snapshot', query })
+      if (!current()) throw Error('EWork 账号已切换。')
+      return { items: memory?.settings.use ? memory.rows.filter(row => row.status === 'active' && (!row.expiresAt || row.expiresAt > Date.now()))
+        .slice(0, 10).map(({ title, content, kind, updatedAt }) => ({ title, content: content.slice(0, 2000), kind, updatedAt })) : [] }
+    },
+    navigate(command, turnSignal) {
+      const window = mainWindow
+      if (!window || window.isDestroyed()) throw Error('客户端窗口不可用。')
+      const signal = AbortSignal.any([turnSignal, AbortSignal.timeout(9000)])
+      signal.throwIfAborted()
+      const id = randomUUID()
+      const done = new Promise<boolean>((resolve, reject) => {
+        const abort = () => reject(Error('未能确认客户端操作结果。'))
+        signal.addEventListener('abort', abort, { once: true })
+        athenaNavigation.set(id, ok => {
+          signal.removeEventListener('abort', abort)
+          resolve(ok)
+        })
+        window.webContents.send('athena:navigate', { id, ...command })
+      })
+      return done.then(ok => {
+        if (!ok) throw Error('客户端操作未完成。')
+        return { succeeded: true, ...command }
+      }).finally(() => athenaNavigation.delete(id))
+    }
+  })
   const disposeMessaging = registerMessaging({
-    ipcMain, account: accountService, root: join(app.getPath('userData'), 'messaging'), getWindow: () => mainWindow,
+    ipcMain, account: accountService, athena, root: join(app.getPath('userData'), 'messaging'), getWindow: () => mainWindow,
     async readKnowledgeAttachment(id, signal) {
       if (id.length === 32) {
         const { document, data } = await knowledgeShared.read(id, AbortSignal.any([signal, AbortSignal.timeout(20_000)]))

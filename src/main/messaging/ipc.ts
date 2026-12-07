@@ -17,6 +17,7 @@ export function registerMessaging(options: {
   account: AccountService
   root: string
   getWindow: () => BrowserWindow | undefined
+  athena?: import('./athena').AthenaService
   received(notice: MessagingIncomingNotice): void
   readKnowledgeAttachment(id: string, signal: AbortSignal): Promise<StoredAttachment>
 }) {
@@ -57,6 +58,7 @@ export function registerMessaging(options: {
   const service = new MessagingService({
     root,
     account,
+    athena: options.athena,
     received: options.received,
     readKnowledgeAttachment: options.readKnowledgeAttachment,
     cloud: new MessagingCloud((route, init, signal) => account.messagingRequest(route, init, signal)),

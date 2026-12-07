@@ -68,9 +68,9 @@ export function canOpen(file: StoredAttachment) {
   return bytes[0] === 0x50 && bytes[1] === 0x4b && (bytes[2] === 3 || bytes[2] === 5)
 }
 
-export function packageAttachment(originalName: string, bytes: Uint8Array): StoredAttachment {
+export function packageAttachment(originalName: string, bytes: Uint8Array, maxBytes = MESSAGING_ATTACHMENT_LIMIT): StoredAttachment {
   if (!bytes.length) throw Error('不能添加空文件。')
-  if (bytes.length > MESSAGING_ATTACHMENT_LIMIT) throw Error('附件最大支持 20 MB。')
+  if (bytes.length > maxBytes) throw Error(`附件最大支持 ${maxBytes / (1024 * 1024)} MB。`)
   const name = attachmentName(originalName)
   const mime = detectedMime(bytes) ?? downloadTypes[extname(name).toLowerCase()] ?? 'application/octet-stream'
   return { attachment: { id: randomUUID(), name, mime, size: bytes.byteLength }, bytes }

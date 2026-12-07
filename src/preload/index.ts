@@ -1,4 +1,4 @@
-import { MESSAGING_CHANGED, MESSAGING_OPEN_CONVERSATION, MESSAGING_REQUEST } from '../shared/messaging'
+import { ATHENA_APPS, MESSAGING_CHANGED, MESSAGING_OPEN_CONVERSATION, MESSAGING_REQUEST } from '../shared/messaging'
 import { mountMessagingWorkspace } from './messaging/workspace'
 import {bindFactoryGoalRequests} from './app-factory/goal'
 import { configureFactoryAssetStorage } from './app-factory/board'
@@ -849,6 +849,36 @@ function initializeUi(): void {
     else if (app === 'plugin') window.dispatchEvent(new CustomEvent('sherlock:integrations-open'))
     else await scheduledView.open()
   }
+  const navigateFromAthena = async (_event: unknown, value: { id?: string; app?: unknown; operation?: unknown }) => {
+    if (typeof value?.id !== 'string') return
+    let ok = false
+    try {
+      if (!ATHENA_APPS.some(app => app === value.app) || workspaceSurfaceHost.current()?.surface !== 'messaging') return
+      const signal = AbortSignal.timeout(8000)
+      if (value.operation === 'open') {
+        const app = value.app as typeof ATHENA_APPS[number]
+        const welcome = app === 'note' || app === 'spreadsheet' || app === 'presentation' || app === 'research'
+        const expectedSurface = welcome ? 'app-welcome' : app === 'plugin' ? 'integrations' : app
+        await openNavigationApp(app, signal)
+        while (!signal.aborted) {
+          const surface = workspaceSurfaceHost.current()
+          if (surface?.surface === expectedSurface && (!welcome || surface.route === app)) {
+            ok = true
+            break
+          }
+          if (surface && surface.surface !== 'messaging' && surface.surface !== expectedSurface) break
+          await new Promise(resolve => setTimeout(resolve, 40))
+        }
+      }
+      if (value.operation === 'create' &&
+          (value.app === 'note' || value.app === 'spreadsheet' || value.app === 'presentation' || value.app === 'research')) {
+        ok = !!await openSidebarDocument(value.app, signal)
+      }
+    } catch { ok = false }
+    finally { void ipcRenderer.invoke('athena:navigation-result', value.id, ok).catch(() => {}) }
+  }
+  ipcRenderer.on('athena:navigate', navigateFromAthena)
+  window.addEventListener('unload', () => ipcRenderer.removeListener('athena:navigate', navigateFromAthena), { once: true })
   const disposeSessionWorkspaceViews = mountSessionWorkspaceViewShortcuts(document,
     () => workspaceSurfaceHost.revealConversation(), (app, signal, sessionId) => openNavigationApp(app, signal, 'top', sessionId))
   const disposeHomeAppShortcuts = mountHomeAppShortcuts(document, (app, signal) => openNavigationApp(app, signal, 'home'))

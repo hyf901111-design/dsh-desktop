@@ -15,8 +15,10 @@ it('groups names by initial, independently collapses organizations and finds con
       {id:'numeric', name:'42号', organizationIds:['fund']}, {id:'shan', name:'单小满', organizationIds:['fund']},
       {id:'ling', name:'林知果', organizationIds:['fund']}, {id:'emile', name:'Émile', organizationIds:['fund']}]
     const now = Date.now()
+    const athena = {id:'athena:personal', title:'Athena', kind:'direct', memberIds:['tester','athena:personal'], updatedAt:0, unread:0}
+    let personalMessages = []
     const conversation = {id:'direct:chen', title:'陈予安', kind:'direct', memberIds:['tester','chen'], updatedAt:now, unread:0}
-    const snapshot = {status:'online', accountId:'tester', addedContactIds:[], conversations:[], refreshedAt:now, unread:0,
+    const snapshot = {status:'online', accountId:'tester', addedContactIds:[], conversations:[athena], refreshedAt:now, unread:0,
       directory:{self:{id:'tester', name:'本地测试账号'}, organization:primary, organizations:[primary, secondary],
         contacts:people, externalContacts:[], rooms:[]}}
     const app = mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
@@ -25,9 +27,26 @@ it('groups names by initial, independently collapses organizations and finds con
           case 'snapshot': case 'refresh': case 'mark-read': return snapshot
           case 'create-direct':
             if (request.userId !== 'chen') throw Error('Unexpected contact '+request.userId)
-            snapshot.conversations = [conversation]
+            snapshot.conversations = [athena, conversation]
             return conversation
-          case 'thread': return {conversationId:conversation.id,
+          case 'save-draft': case 'set-visible-thread': return { ok:true }
+          case 'send': {
+            if (request.conversationId !== athena.id) throw Error('Expected a local Athena conversation')
+            personalMessages = [
+              {id:'a1',senderId:'tester',senderName:'测试用户',text:request.text},
+              {id:'a2',senderId:athena.id,senderName:'Athena',text:'找到了合成资料。'}
+            ].map((message,index)=>({...message,conversationId:athena.id,status:'sent',createdAt:now+index,mentions:[],attachments:[]}))
+            athena.lastMessage = personalMessages[1]
+            snapshot.conversations = [...snapshot.conversations]
+            app.changed()
+            return personalMessages[0]
+          }
+          case 'thread':
+            if (request.conversationId === athena.id) return {
+              conversationId:athena.id, draft:{conversationId:athena.id, text:'', attachments:[], mentions:[]},
+              messages:personalMessages
+            }
+            return {conversationId:conversation.id,
             draft:{conversationId:conversation.id, text:'', attachments:[], mentions:[]},
             messages:[{id:'m1', conversationId:conversation.id, senderId:'chen', senderName:'陈予安',
               text:'你收到第二个组织的消息了。', mentions:[], attachments:[], createdAt:now, status:'sent'}]}
@@ -40,7 +59,7 @@ it('groups names by initial, independently collapses organizations and finds con
       app.changed()
     }
     app.open()
-  ` }, bundle: true, format: 'iife', write: false, loader: { '.css': 'text', '.svg': 'dataurl' } })
+  ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
   const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 800 }, reducedMotion: 'reduce' })
@@ -53,6 +72,14 @@ it('groups names by initial, independently collapses organizations and finds con
     await expect.poll(() => page.locator('.im-contacts .im-org-label').allTextContents()).toEqual([
       '易方达基金管理有限公司', '炸鸡汉堡研究所'
     ])
+    const athena = page.locator('.im-contacts > button').first()
+    await expect.poll(() => athena.innerText()).toContain('Athena')
+    await expect.poll(() => athena.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(381)
+    await athena.click()
+    await page.locator('.im-composer textarea').fill('查找合成资料')
+    await page.locator('.im-composer textarea').press('Enter')
+    await page.getByRole('region', { name: '消息记录' }).getByText('找到了合成资料。', { exact: true }).waitFor()
+    expect(await page.locator('.im-message .im-athena-avatar img').count()).toBe(1)
     const primary = page.getByRole('region', { name: '易方达基金管理有限公司', exact: true })
     const secondary = page.getByRole('region', { name: '炸鸡汉堡研究所', exact: true })
     expect(await primary.getByRole('button', { name: '林知夏', exact: true }).count()).toBe(1)

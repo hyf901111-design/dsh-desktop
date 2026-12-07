@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { MessagingAttachment, MessagingMessage, MessagingPerson, MessagingPreview } from '../../shared/messaging'
+import { MESSAGING_ATHENA } from '../../shared/messaging'
+import athenaAvatar from './athena-avatar.png?inline'
 import { MessagingIcon, type IconName } from './icons'
 
 export type ReadAttachment = (id: string) => Promise<MessagingPreview>
@@ -44,7 +46,10 @@ export function IconButton({ icon, label, children, className = '', ...props }: 
   </button>
 }
 
-export function Avatar({ name, group = false, self = false, image }: { name: string; group?: boolean; self?: boolean; image?: string }) {
+export function Avatar({ name, group = false, self = false, image, athena = false }: { name: string; group?: boolean; self?: boolean; image?: string; athena?: boolean }) {
+  if (athena) return <span className="im-avatar im-athena-avatar" aria-hidden="true">
+    <img src={athenaAvatar} alt="" draggable={false} />
+  </span>
   const swatch = ['#5170a9', '#51866e', '#9c5887', '#976e51', '#6e62a0', '#527b97']
   const index = Array.from(name).reduce((value, char) => value + (char.codePointAt(0) ?? 0), 0) % swatch.length
   return <span className="im-avatar" data-group={group} data-self={self}
@@ -113,7 +118,7 @@ export function PersonRow({ person, detail, selected, disabled, onClick }: {
   person: MessagingPerson; detail?: string; selected?: boolean; disabled?: boolean; onClick: () => void
 }) {
   return <button type="button" className="im-person-row" onClick={onClick} aria-pressed={selected} disabled={disabled}>
-    <Avatar name={person.name} /><span>{person.name}</span>
+    <Avatar name={person.name} athena={person.id === MESSAGING_ATHENA} /><span>{person.name}</span>
     {detail && <small className="im-person-detail">{detail}</small>}
     {selected !== undefined && <span className="im-check">{selected && <MessagingIcon name="check" />}</span>}
   </button>

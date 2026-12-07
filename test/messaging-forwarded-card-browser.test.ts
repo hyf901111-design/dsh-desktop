@@ -68,7 +68,7 @@ it('opens forwarded records from a compact message card and previews their origi
       }
       createRoot(document.getElementById('root')).render(<Fixture />)
     ` },
-    bundle: true, format: 'iife', write: false, loader: { '.css': 'text' },
+    bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.css': 'text' },
   })
   const browser = await playwright.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   try {

@@ -52,7 +52,7 @@ it('fits image message buttons and hover actions to the thumbnails, including in
       }
       createRoot(document.getElementById('app')).render(<Fixture />)
     ` },
-    bundle: true, format: 'iife', write: false, loader: { '.css': 'text' }
+    bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.css': 'text' }
   })
   const browser = await playwright.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   try {

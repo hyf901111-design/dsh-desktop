@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -247,6 +247,36 @@ export class MessagingStore {
       ...(recalledIds?.length ? { recalledIds } : {}),
       ...(removedIds?.length ? { removedIds } : {})
     }
+  }
+
+  athenaSessionId() {
+    const key = 'athena-session'
+    const existing = this.db.prepare('SELECT payload FROM settings WHERE key=?').get(key)?.payload
+    if (typeof existing === 'string') return existing
+    const id = 'athena-' + randomBytes(32).toString('hex')
+    this.db.prepare('INSERT INTO settings VALUES(?, ?)').run(key, id)
+    return id
+  }
+
+  searchMessages(query: string, title?: string, offset = 0) {
+    const term = query.toLowerCase()
+    const group = title?.toLowerCase() ?? null
+    return this.db.prepare(`
+      SELECT m.payload, json_extract(c.payload, '$.title') AS title
+      FROM messages m JOIN conversations c ON c.id = m.conversation
+      WHERE m.status = 'sent' AND coalesce(json_extract(m.payload, '$.recalled'), 0) = 0
+        AND (instr(lower(json_extract(m.payload, '$.text')), ?) > 0
+          OR instr(lower(json_extract(m.payload, '$.senderName')), ?) > 0
+          OR instr(lower(coalesce(json_extract(m.payload, '$.forwarded'), '')), ?) > 0)
+        AND (? IS NULL OR instr(lower(json_extract(c.payload, '$.title')), ?) > 0)
+      ORDER BY m.created_at DESC, m.id DESC LIMIT 15 OFFSET ?
+    `).all(term, term, term, group, group, offset).map(row => {
+      const message = this.unpack<MessagingMessage>(row)!
+      return {
+        id: message.id, conversation: String(row.title), sender: message.senderName, createdAt: message.createdAt,
+        text: (message.forwarded ? message.forwarded.messages.map(entry => entry.senderName + '：' + entry.text).join('\n') : message.text).slice(0, 1200), attachments: message.attachments.map(file => file.name)
+      }
+    })
   }
 
   message(id: string): MessagingMessage | undefined {

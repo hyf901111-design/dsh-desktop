@@ -1,3 +1,7 @@
+export const MESSAGING_ATHENA = 'athena:personal'
+export const ATHENA_PERSON = { id: MESSAGING_ATHENA, name: 'Athena' } as const
+export const ATHENA_APPS = ['browser', 'knowledge', 'image-factory', 'research', 'note', 'spreadsheet', 'presentation', 'scheduled', 'app-factory', 'plugin'] as const
+export type AthenaApp = typeof ATHENA_APPS[number]
 export const MESSAGING_REQUEST = 'messaging:request'
 export const MESSAGING_CHANGED = 'messaging:changed'
 export const MESSAGING_OPEN_CONVERSATION = 'messaging:open-conversation'
@@ -91,6 +95,7 @@ export type MessagingSnapshot = {
   conversations: MessagingConversation[]
   unread: number
   refreshedAt: number | null
+  athenaPending?: true
   recording?: true
   recordingPreview?: true
   error?: string

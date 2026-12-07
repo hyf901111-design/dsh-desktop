@@ -13,6 +13,7 @@ import {imageFactoryNeedsCanvas} from './image-canvas-intent.js'
 import {requestedVideo, requestedVideoDurationRevision} from './seedance-profile.js'
 
 const modes = {
+  athena: '易沟通中的个人助手 Athena。',
   conversation: '对话。用户要在回复里放组件时，用 conversation.components.create 保存完整 artifact。',
   research: '研究看板。新增组件由主智能体规划并分发，执行已有的工作台创建协议。查看或调整现有卡片用当前研究画布工具。',
   notes: '笔记。用户要求读取或更改笔记时，用 notes.blocks.read 取得授权范围、块标识和 revision，再按请求操作。',
@@ -417,6 +418,15 @@ export function routeModeTools(request, turn) {
     const tools = turn.offline || turn.localOnly ? [] : request.tools.filter(tool => tool.name === 'video_generate')
     return { ...request, tools }
   }
+  if (turn.mode === 'athena') return { ...request, tools: request.tools.flatMap(tool => {
+    if (tool.name === 'athena_context' || tool.name === 'athena_client') return [tool]
+    if (tool.name === 'image_generate' && imageToolAllowed(turn, tool.name)) return [tool]
+    if (!turn.offline && !turn.localOnly && publicWebTools.includes(tool.name)) {
+      const web = scopedWebTool(tool, turn)
+      return web ? [web] : []
+    }
+    return []
+  }) }
   const entries = turnCapabilities(turn)
   const wantsBrowser = turn.mode === 'browser' || /(?:浏览器|打开.{0,20}(?:网页|网址|网站|https?:)|\bbrowser\b)/iu.test(turn.text)
   const research = turn.mode === 'research' || turn.create?.kind === 'workbench'
@@ -472,11 +482,13 @@ export function disallowedModeTool(turn, name, args) {
     if (name === 'client_capabilities' && entries.length || name === 'client_action' && entries.some(item => item.id === args?.capability)) return
     return '本轮易沟通协作仅可使用当前会话的授权能力。'
   }
+  if (turn.mode === 'athena' && !['athena_context', 'athena_client', 'image_generate', 'video_generate', ...publicWebTools].includes(name))
+    return '此工具不在 Athena 当前会话的权限内。'
   if (turn.video && name !== 'video_generate') return '本轮使用 EWork 内置视频生成，请按实际回执汇报结果。'
   if(name===workspaceAttachmentTool && (turn.localOnly||turn.offline||!allowsWorkspaceAttachment(turn.text,turn.appFactory)))return '本轮没有授予在会话工作区保存公开文件的权限。'
   if (turn.offline && isExternalLookup(name) && !permitsWebCall(turn,name,args)) return '本轮按用户限定的本地资料作答。'
   if (turn.offlineShared) return '他人共享文件需要联网，本轮只允许离线。'
-  if ((turn.localOnly || turn.offlineLocal) && !['client_action','run_code',...(turn.workspaceTargets?.length?['client_capabilities']:[])].includes(name)) return '请用本轮的本机知识库检索能力取得真实匹配回执。'
+  if ((turn.localOnly || turn.offlineLocal) && !['client_action','run_code',...(turn.mode === 'athena' ? ['athena_context'] : []),...(turn.workspaceTargets?.length?['client_capabilities']:[])].includes(name)) return '请用本轮的本机知识库检索能力取得真实匹配回执。'
   if (name === 'video_generate' && (!turn.video || turn.offline)) return '本轮未授权使用云端生成实际视频。'
   if (imageTools.has(name) && !imageToolAllowed(turn, name)) return '本轮没有要求生成或修改图片；请直接回答用户的问题。'
   if (name === 'client_action' && !turnCapabilities(turn).some(item => item.id === args?.capability))

@@ -16,7 +16,7 @@ it('keeps the signed-out messaging login hover neutral in both themes and opens 
       filePath: () => '', copyText: async () => {},
     })
     app.open()
-  ` }, bundle: true, format: 'iife', write: false, loader: { '.css': 'text', '.svg': 'dataurl' } })
+  ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
   const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   try {
     const page = await browser.newPage({ reducedMotion: 'reduce' })
@@ -84,7 +84,7 @@ it('jumps to a quoted message, loads earlier pages when needed and handles a mis
       }
     })
     app.open()
-  ` }, bundle:true, format:'iife', write:false, loader:{'.css':'text','.svg':'dataurl'} })
+  ` }, bundle:true, format:'iife', write:false, loader:{'.png':'dataurl','.css':'text','.svg':'dataurl'} })
   const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   try {
     const page = await browser.newPage({ viewport:{width:900,height:525}, reducedMotion:'reduce' })
@@ -137,7 +137,7 @@ it('lets an account without an organization add a personal contact from the fros
       }
     })
     app.open()
-  ` }, bundle:true, format:'iife', write:false, loader:{'.css':'text','.svg':'dataurl'} })
+  ` }, bundle:true, format:'iife', write:false, loader:{'.png':'dataurl','.css':'text','.svg':'dataurl'} })
   const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   try {
     const page = await browser.newPage({ viewport: { width: 1020, height: 600 } })
@@ -394,7 +394,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       if(id==='messaging')app.open()
       if(id==='new-chat')host.closeAll()
     })
-  ` }, bundle: true, format: 'iife', write: false, loader: { '.css': 'text', '.svg': 'dataurl' } })
+  ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
   const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 840 }, reducedMotion: 'reduce' })

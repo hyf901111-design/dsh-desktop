@@ -42,6 +42,19 @@ function installOfficeSessionHost(source) {
   return source
 }
 
+// Personal assistant logs are owned by the messaging account, outside the regular session catalog.
+export function patchAthenaSessionCatalog(source) {
+  const marker = '/* ework:athena-session-catalog */'
+  if (source.includes(marker)) return source
+  const live = 'const items = ctx.sessions.list().map(summarizeAttached);'
+  const cold = 'filter((meta) => !attached.has(meta.id) && meta.cwd !== void 0);'
+  const scoped = '.filter(item => !ctx.workspaceRegistry?.deletedSessionIds?.includes(item.sessionId)) : await listVisibleSessionSummaries(signal)'
+  const visible = '!/^athena-[a-f0-9]{64}$/.test'
+  source = replaceOnce(source, live, marker + '\nconst items = ctx.sessions.list().filter(session => ' + visible + '(session.id)).map(summarizeAttached);')
+  source = replaceOnce(source, cold, 'filter((meta) => ' + visible + '(meta.id) && !attached.has(meta.id) && meta.cwd !== void 0);')
+  return replaceOnce(source, scoped, scoped.replace('item => ', 'item => ' + visible + '(item.sessionId) && '))
+}
+
 export function patchOfficeSessionHost(source) {
   source = installOfficeSessionHost(source)
   const marker = '/* ework:office-presentation-title */'

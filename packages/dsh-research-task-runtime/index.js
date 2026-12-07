@@ -1,3 +1,4 @@
+import { registerAthenaRuntime } from './athena.js'
 import {registerWorkspaceWebAttachment} from './workspace-web-attachment.js'
 import {registerPublicModelSummary} from './public-model-summary.js'
 import {registerAppFactory} from './app-factory.js'
@@ -3799,6 +3800,7 @@ export async function apply(ctx) {
     const disposeAppFactory = registerAppFactory(ctx, {isTrustedRequest, hostedImage:hostedAi?.image})
     const disposeNotesAi = registerNotesAi(ctx, {isTrustedRequest, readJsonBody,loadFileText:loadResearchFileText,hostedImage:hostedAi?.image})
     const disposeImageGenerationTool = registerImageGenerationTool(ctx, {hosted: hostedAi?.image})
+    const disposeAthena = registerAthenaRuntime(ctx, { isTrustedRequest, readJsonBody, loadFileText: loadResearchFileText })
     const disposeVideoGenerationTool = registerVideoGenerationTool(ctx, hostedAi?.video, { isTrustedRequest })
     const disposeImageRegionDispatch = registerImageRegionDispatch(ctx)
     const disposeWebAttachment = registerWorkspaceWebAttachment(ctx)
@@ -3826,6 +3828,7 @@ export async function apply(ctx) {
       disposeImageGenerationTool()
       disposeVideoGenerationTool()
       hostedAi?.dispose()
+      disposeAthena()
       disposeAppFactory()
       disposeRoutes()
       disposeScheduledTitle()
@@ -3870,6 +3873,7 @@ export async function apply(ctx) {
       disposeVideoGenerationTool()
       hostedAi?.dispose()
       await context.dispose()
+      disposeAthena()
       disposeAppFactory()
       disposeRoutes()
       disposeScheduledTitle()

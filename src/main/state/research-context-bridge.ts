@@ -21,6 +21,7 @@ type Options = {
   sessionCompleted?(value: { sessionId: string; seq: number; title: string; preview: string }): void
   appFactoryGoal?(sessionId:string,signal:AbortSignal):Promise<{projectId:string|null;turnId?:string}>
   canvasAction?(value: unknown,signal?:AbortSignal): Promise<unknown>
+  athenaAction?(value: unknown, signal: AbortSignal): Promise<unknown>
   clientCapability?(value:unknown,signal?:AbortSignal):Promise<unknown>
   researchPdf?(html: string, signal?: AbortSignal): Promise<unknown>
   scheduledTask?(value: unknown): Promise<unknown>
@@ -150,7 +151,7 @@ export class ResearchContextBridge {
         res.end(serialized)
       }
       if (!this.authorized(req)) return send(403, { error: '资料请求被拒绝。' })
-      if (!['/snapshot','/image-task-title','/board-authority','/app-factory-goal','/canvas-actions','/client-capabilities','/session-completed','/scheduled-tasks','/research-pdf'].includes(req.url??'') || req.method !== 'POST') return send(404, { error: '资料请求无效。' })
+      if (!['/snapshot','/image-task-title','/board-authority','/app-factory-goal','/canvas-actions','/client-capabilities','/athena-action','/session-completed','/scheduled-tasks','/research-pdf'].includes(req.url??'') || req.method !== 'POST') return send(404, { error: '资料请求无效。' })
       const isPdf = req.url === '/research-pdf'
       // Reject concurrent uploads before collecting their potentially large HTML bodies.
       if (isPdf && this.pdfRequestActive) return send(429, { error: 'PDF 生成忙碌，请稍后重试。' })
@@ -166,6 +167,14 @@ export class ResearchContextBridge {
           chunks.push(chunk)
         }
         const raw=JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        if (req.url === '/athena-action') {
+          if (!this.options.athenaAction) return send(503, { error: 'Athena 服务未就绪。' })
+          const controller = new AbortController()
+          res.once('close', () => controller.abort())
+          const result = await this.options.athenaAction(raw, controller.signal)
+          if (!res.destroyed) return send(200, result)
+          return
+        }
         if (isPdf) {
           if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).length !== 1 || typeof raw.html !== 'string' || !raw.html.trim() || Buffer.byteLength(raw.html, 'utf8') > MAX_PDF_HTML_BYTES) return send(400, { error: 'PDF 仅接受不超过 4 MiB 的 HTML 内容。' })
           if (!this.options.researchPdf) return send(503, { error: 'PDF 生成服务未就绪。' })

@@ -1,6 +1,6 @@
 import {patchResidentConversationClient,stripResidentConversationClient} from './lib/resident-conversation-client.mjs'
 import {patchOfficeCatalogTable, patchOfficeCatalogJson, patchOfficeCatalogTransport} from './lib/office-catalog-checkpoints.mjs'
-import {patchOfficeSessionHost, patchOfficeSessionClient, patchOfficeProjectionCache} from './lib/office-session-scope.mjs'
+import {patchAthenaSessionCatalog, patchOfficeSessionHost, patchOfficeSessionClient, patchOfficeProjectionCache} from './lib/office-session-scope.mjs'
 import { patchKnowledgeSharedResearch, stripKnowledgeSharedResearch } from './lib/knowledge-shared-research.mjs'
 import {patchKnowledgeConversation, stripKnowledgeConversation} from './lib/knowledge-client.mjs'
 import {patchSpreadsheetClient,stripSpreadsheetClient,hideTrajectoryTab} from './lib/spreadsheet-client.mjs'
@@ -384,7 +384,7 @@ writeFileSync(modeRuntimePath, patchStandardModeRuntime(readFileSync(modeRuntime
 
 const noteHostPath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-host-apiproxy/lib/index.js')
 const hostSource = patchOfficeSessionHost(patchSessionIdentityList(patchNoteForkHost(patchNoteSessionHost(readFileSync(noteHostPath, 'utf8')))))
-writeFileSync(noteHostPath, patchModelCatalogSchema(patchHostModelCatalog(patchOfficeCatalogTransport(hostSource))))
+writeFileSync(noteHostPath, patchModelCatalogSchema(patchHostModelCatalog(patchOfficeCatalogTransport(patchAthenaSessionCatalog(hostSource)))))
 for (const [name, patch] of [['dsh-storage-domain', patchOfficeCatalogTable], ['dsh-storage-json', patchOfficeCatalogJson]]) {
   const path = join(process.cwd(), 'node_modules/@deepseek-ai', name, 'lib/index.js')
   writeFileSync(path, patch(readFileSync(path, 'utf8')))

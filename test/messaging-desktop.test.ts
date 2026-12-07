@@ -8,6 +8,8 @@ import type {
 } from '../src/shared/messaging'
 import { packageAttachment, canOpen, canPreview, readAttachment } from '../src/main/messaging/attachments'
 import { MessagingCloud, type MessagingTransport } from '../src/main/messaging/cloud'
+import { AthenaService } from '../src/main/messaging/athena'
+import { MESSAGING_ATHENA } from '../src/shared/messaging'
 import { MessagingService } from '../src/main/messaging/service'
 import { MessagingStore, type StoredAttachment } from '../src/main/messaging/store'
 import { screenshotCrop } from '../src/main/messaging/capture-geometry'
@@ -54,7 +56,7 @@ function setup(
   root: string,
   identity: ReturnType<typeof account>,
   fetch: MessagingTransport,
-  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'readKnowledgeAttachment' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received' | 'foreground' | 'unreadChanged'>> = {}
+  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'readKnowledgeAttachment' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received' | 'foreground' | 'unreadChanged' | 'athena'>> = {}
 ) {
   const service = new MessagingService({
     root,
@@ -78,6 +80,36 @@ function jsonRequest(init: RequestInit) {
 }
 
 describe('desktop messaging', () => {
+  it('keeps Athena local, sends without an organization, and drops a reply from a signed-out account', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test',
+      retrieve: async () => ({}), navigate: async () => ({}) })
+    const run = vi.spyOn(athena, 'run').mockResolvedValueOnce({ text: '合成测试回复', files: [] })
+    let release: (value: Awaited<ReturnType<typeof athena.run>>) => void = () => {}
+    run.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    const transport = vi.fn<MessagingTransport>(async () => Response.json({ ...directory(identity.accountId), organization: null }))
+    const service = setup(root, identity, transport, { athena })
+    const send = (text: string) => service.request({ action: 'send', conversationId: MESSAGING_ATHENA, text })
+    const thread = () => service.request({ action: 'thread', conversationId: MESSAGING_ATHENA }) as Promise<MessagingThread>
+    const snapshot = await service.request({ action: 'refresh' }) as MessagingSnapshot
+    expect(snapshot.conversations).toEqual([expect.objectContaining({ id: MESSAGING_ATHENA, title: 'Athena' })])
+    expect(await send('查找合成资料')).toMatchObject({ status: 'sent', senderId: identity.accountId })
+    await vi.waitFor(async () => expect((await thread()).messages.map(item => item.text)).toEqual(['查找合成资料', '合成测试回复']))
+    expect(run.mock.calls[0]![0].messages('合成资料')).toMatchObject([{ text: '查找合成资料' }])
+    expect(transport.mock.calls.every(([route]) => route === '/directory')).toBe(true)
+    await send('这条属于原账户')
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
+    const old = run.mock.calls[1]![0]
+    identity.switchTo('account-b')
+    expect(old.signal.aborted).toBe(true)
+    release({ text: '旧账户迟到的回复', files: [] })
+    expect((await thread()).messages).toEqual([])
+    await send('这条属于新账户')
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(3))
+    expect(run.mock.calls[2]![0].sessionId).not.toBe(old.sessionId)
+  })
+
   it.each([true, false])('receives without reloading the directory on each poll (foreground: %s)', async foreground => {
     vi.useFakeTimers()
     const identity = account()

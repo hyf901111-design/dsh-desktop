@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { isKnowledgeFileId } from '../../shared/knowledge-drag'
 import {
-  canRecallMessagingMessage, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
+  ATHENA_PERSON, MESSAGING_ATHENA, canRecallMessagingMessage, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
   MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingForwardedChild,
   type MessagingForwardedEntry, type MessagingForwardedRecord, type MessagingGroupChange,
@@ -26,6 +26,7 @@ type Session = {
   directoryRevision: number
   roomOperations: Map<string, Promise<MessagingRoom | null>>
   visibleThread?: string
+  athenaRun?: Promise<void>
   error?: string
   pending?: { done: Promise<void>; refreshesDirectory: boolean }
 }
@@ -45,6 +46,7 @@ type Options = {
     readonly authenticated: boolean
     subscribeSessionChanged(listener: () => void): () => void
   }
+  athena?: import('./athena').AthenaService
   cloud: MessagingCloud
   changed(): void
   unreadChanged?(count: number): void
@@ -111,6 +113,7 @@ const directoryRefreshInterval = 30_000
 
 function conversationTarget(request: { conversationId?: unknown }): string | null {
   if (request.conversationId === null || request.conversationId === undefined) return null
+  if (request.conversationId === MESSAGING_ATHENA) return MESSAGING_ATHENA
   if (typeof request.conversationId !== 'string' || !/^(direct|group):[\w-]{1,128}$/u.test(request.conversationId))
     throw Error('会话标识无效。')
   return request.conversationId
@@ -166,6 +169,7 @@ export class MessagingService {
   }
 
   capabilityScope(conversationId: string): MessagingCapabilityScope | undefined {
+    if (conversationId === MESSAGING_ATHENA) return undefined
     const session = this.ensureSession()
     const conversation = session?.store.conversation(conversationId)
     if (!session || !conversation) return undefined
@@ -257,6 +261,9 @@ export class MessagingService {
       directoryRevision: 0,
       roomOperations: new Map()
     }
+    if (this.options.athena) session.store.openConversation({
+      id: MESSAGING_ATHENA, kind: 'direct', title: ATHENA_PERSON.name, memberIds: [account.accountId, ATHENA_PERSON.id]
+    }, 0)
     this.publishUnread(session)
     return session
   }
@@ -297,6 +304,7 @@ export class MessagingService {
       conversations,
       unread: conversations.reduce((total, conversation) => total + conversation.unread, 0),
       refreshedAt: session.refreshedAt,
+      ...(session.athenaRun && { athenaPending: true }),
       ...(this.options.recordingActive?.() ? { recording: true } : {}),
       ...(this.options.recordingPreviewAvailable?.() ? { recordingPreview: true } : {}),
       error: session.error
@@ -587,7 +595,8 @@ export class MessagingService {
   private compose(session: Session, conversationId: string, text: string, attachments: MessagingAttachment[],
     mentions: string[], replyTo: string | undefined) {
     const directory = session.store.directory()
-    if (!directory?.organization) throw Error('当前账号尚未连接组织通讯录。')
+    const athena = conversationId === MESSAGING_ATHENA
+    if (!athena && !directory?.organization) throw Error('当前账号尚未连接组织通讯录。')
     const conversation = session.store.conversation(conversationId)!
     if (conversation.readOnly) throw Error(inactiveRoom)
     const source = replyTo ? session.store.message(replyTo) : undefined
@@ -597,10 +606,57 @@ export class MessagingService {
     if (!text.trim() && !attachments.length) throw Error('请输入消息或添加附件。')
     const target = conversationId.slice(conversation.kind.length + 1)
     return {
-      id: randomUUID(), senderId: session.accountId, senderName: directory.self.name,
-      ...(conversation.kind === 'direct' ? { recipientId: target } : { roomId: target }),
-      text, mentions, attachments, replyTo, createdAt: Date.now(), conversationId, status: 'queued'
+      id: randomUUID(), senderId: session.accountId, senderName: directory?.self.name ?? '我',
+      ...(!athena && (conversation.kind === 'direct' ? { recipientId: target } : { roomId: target })),
+      text, mentions, attachments, replyTo, createdAt: Date.now(), conversationId, status: athena ? 'sent' : 'queued'
     } satisfies MessagingMessage
+  }
+
+  private sendToAthena(session: Session, message: MessagingMessage) {
+    const athena = this.options.athena
+    if (!athena) throw Error('Athena 当前不可用。')
+    const store = session.store
+    const files = message.attachments.map(file => store.attachment(file.id)).filter(file => file !== undefined)
+    const source = message.replyTo ? store.message(message.replyTo)?.text : undefined
+    store.enqueue(message, true)
+    const signal = session.abort.signal
+    const run = (session.athenaRun ?? Promise.resolve()).then(async () => {
+      this.current(session)
+      const active = AbortSignal.any([signal, AbortSignal.timeout(15 * 60_000)])
+      let reply: Awaited<ReturnType<typeof athena.run>>
+      try {
+        reply = await athena.run({
+          sessionId: store.athenaSessionId(), id: message.id, text: message.text, source, files,
+          messages: (query, title, offset) => {
+            this.current(session)
+            return store.searchMessages(query, title, offset)
+          },
+          isVisible: () => session.visibleThread === MESSAGING_ATHENA && this.options.foreground(),
+          signal: active
+        })
+      } catch {
+        reply = { text: '这次没能完成回复。请稍后重新发送。', files: [] }
+      }
+      this.current(session)
+      const conversation = store.conversation(MESSAGING_ATHENA)!
+      const { id, title, kind, memberIds } = conversation
+      store.storeReceived({
+        id: randomUUID(), senderId: ATHENA_PERSON.id, senderName: ATHENA_PERSON.name, conversationId: id,
+        createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'sent', mentions: [],
+        text: reply.text.slice(0, MESSAGING_TEXT_LIMIT),
+        attachments: reply.files.map(file => file.attachment)
+      }, { id, title, kind, memberIds }, reply.files, session.visibleThread !== id)
+      this.unreadStateChanged(session)
+    }).catch(error => {
+      if (!signal.aborted) console.warn('[messaging] could not store Athena reply', error instanceof Error ? error.message : 'unknown error')
+    }).finally(() => {
+      if (session.athenaRun !== run) return
+      session.athenaRun = undefined
+      if (!signal.aborted) this.options.changed()
+    })
+    session.athenaRun = run
+    this.options.changed()
+    return message
   }
 
   private queue(session: Session, message: MessagingMessage, consumeDraft: boolean, files?: StoredAttachment[]) {
@@ -839,10 +895,12 @@ export class MessagingService {
         })
         const mentions = request.mentions === undefined ? draft.mentions : ids(request.mentions, 30)
         const reply = request.replyTo === undefined ? draft.replyTo : optionalReply(request.replyTo)
-        return this.queue(session, this.compose(session, id, requireText(request.text, MESSAGING_TEXT_LIMIT, '消息'), attachments, mentions, reply), true)
+        const message = this.compose(session, id, requireText(request.text, MESSAGING_TEXT_LIMIT, '消息'), attachments, mentions, reply)
+        return id === MESSAGING_ATHENA ? this.sendToAthena(session, message) : this.queue(session, message, true)
       }
       case 'forward': {
         const id = this.requireConversation(session, conversationId)
+        if (id === MESSAGING_ATHENA) throw Error('请直接向 Athena 发送消息。')
         const original = store.message(requireId(request.messageId))
         if (!original || original.recalled) throw Error('找不到要转发的消息。')
         const { message, files } = this.prepareForward(session, id, original)
@@ -852,6 +910,7 @@ export class MessagingService {
       case 'forward-many': {
         if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新选择会话。')
         const id = this.requireConversation(session, conversationId)
+        if (id === MESSAGING_ATHENA) throw Error('请直接向 Athena 发送消息。')
         const sourceId = conversationTarget({ conversationId: request.sourceConversationId })
         const source = sourceId && store.conversation(sourceId)
         if (!source) throw Error('找不到要转发的源会话。')
@@ -896,6 +955,7 @@ export class MessagingService {
       case 'remove-conversation': {
         if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新选择会话。')
         if (!conversationId) throw Error('请先打开一个有效会话。')
+        if (request.action === 'remove-conversation' && conversationId === MESSAGING_ATHENA) throw Error('Athena 是内置联系人。')
         const changed = request.action === 'remove-messages'
           ? store.removeMessages(conversationId, ids(request.messageIds, Number.MAX_SAFE_INTEGER))
           : store.removeConversation(conversationId)
