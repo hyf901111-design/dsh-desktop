@@ -455,7 +455,7 @@ export class ScheduledTaskView {
     const slot = this.document.querySelector('[data-scheduled-panel-slot]')
     if (slot && this.detail && this.detail.parentElement !== slot) slot.append(this.detail)
   }
-  async open() {
+  async open(taskId?: string) {
     if (this.componentMode) this.close()
     const revision = ++this.viewRevision
     this.closeMenu()
@@ -492,6 +492,8 @@ export class ScheduledTaskView {
     this.render()
     await this.refresh()
     if (revision !== this.viewRevision || !this.root) return
+    const task = taskId && this.tasks.find(item => item.id === taskId)
+    if (task) this.selectTask(task)
     clearInterval(this.poll)
     this.poll = setInterval(() => void this.refresh(), 5000)
   }
@@ -787,16 +789,17 @@ export class ScheduledTaskView {
     list.querySelectorAll<HTMLElement>('.st-row').forEach((row) => {
       const t = this.tasks.find((t) => t.id === row.dataset.id)!
       row.querySelector<HTMLButtonElement>('.st-quick-toggle')!.onclick = () => void this.action(t, t.state === 'paused' ? 'resume' : 'pause')
-      row.querySelector<HTMLButtonElement>('.st-row-main')!.onclick = () => {
-        this.selected = t.id
-        this.draftId = t.id
-        this.draft = structuredClone(t)
-        this.detailOpen = true
-        this.render()
-      }
+      row.querySelector<HTMLButtonElement>('.st-row-main')!.onclick = () => this.selectTask(t)
       row.querySelector<HTMLButtonElement>('.st-row-more')!.onclick = (e) =>
         this.taskMenu(e.currentTarget as HTMLElement, t)
     })
+  }
+  private selectTask(task: ScheduledTask) {
+    this.selected = task.id
+    this.draftId = task.id
+    this.draft = structuredClone(task)
+    this.detailOpen = true
+    this.render()
   }
   private newDraft() {
     if (!this.draft || this.draftId) {

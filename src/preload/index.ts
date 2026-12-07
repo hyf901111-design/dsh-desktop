@@ -1,4 +1,7 @@
 import { ATHENA_APPS, MESSAGING_CHANGED, MESSAGING_OPEN_CONVERSATION, MESSAGING_REQUEST } from '../shared/messaging'
+import { MENU_BAR_OPEN, MENU_BAR_RECENCY, type MenuBarTarget } from '../shared/menu-bar-tasks'
+import { sidebarUsageTimes, subscribeSidebarUsage } from '../../scripts/lib/sidebar-session-recency.mjs'
+import { requestBoardPageAction } from './research-board-dialogs'
 import { mountMessagingWorkspace } from './messaging/workspace'
 import {bindFactoryGoalRequests} from './app-factory/goal'
 import { configureFactoryAssetStorage } from './app-factory/board'
@@ -730,6 +733,28 @@ function initializeUi(): void {
     openWorkspaceApp: app => navigationShortcuts?.openSidebar(app),
     pinApp: app => navigationShortcuts?.pinSidebar(app)})
   scheduledView.mount()
+  if (process.platform === 'darwin') {
+    const publishUsage = () => void ipcRenderer.invoke(MENU_BAR_RECENCY,
+      Object.entries(sidebarUsageTimes()).sort(([, a], [, b]) => b - a).slice(0, 60)).catch(() => {})
+    const unsubscribeUsage = subscribeSidebarUsage(publishUsage)
+    const openMenuBarTarget = (_event: unknown, target: MenuBarTarget) => {
+      void (async () => {
+        await flushBeforeCreate()
+        if (target.kind === 'scheduled') await scheduledView.open(target.id)
+        else if (target.kind === 'messaging') messaging.open()
+        else if (target.kind === 'session') {
+          await requestBoardPageAction(document, 'open-session', target.id)
+          workspaceSurfaceHost.revealConversation()
+        }
+      })().catch(() => {})
+    }
+    publishUsage()
+    ipcRenderer.on(MENU_BAR_OPEN, openMenuBarTarget)
+    window.addEventListener('unload', () => {
+      unsubscribeUsage()
+      ipcRenderer.removeListener(MENU_BAR_OPEN, openMenuBarTarget)
+    }, { once: true })
+  }
   const imageFactory = mountImageFactory(document, workspaceSurfaceHost, {
     storage: {
       read: scope => ipcRenderer.invoke('image-factory:canvas-read', scope),

@@ -19,6 +19,7 @@ export function registerMessaging(options: {
   getWindow: () => BrowserWindow | undefined
   athena?: import('./athena').AthenaService
   received(notice: MessagingIncomingNotice): void
+  unreadChanged?(count: number): void
   readKnowledgeAttachment(id: string, signal: AbortSignal): Promise<StoredAttachment>
 }) {
   const { ipcMain, account, root, getWindow } = options
@@ -64,6 +65,7 @@ export function registerMessaging(options: {
     cloud: new MessagingCloud((route, init, signal) => account.messagingRequest(route, init, signal)),
     changed,
     unreadChanged(count) {
+      options.unreadChanged?.(count)
       if (process.platform !== 'darwin' && process.platform !== 'linux') return
       try { app.setBadgeCount(count) }
       catch (error) { console.warn('[messaging] unable to update system badge', error) }

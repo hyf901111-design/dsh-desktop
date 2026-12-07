@@ -27,7 +27,7 @@ import { StateDot, Modal, Button, IconTrashOutline16, Menu, IconPlusOutline16, I
 import { admitSharedDraft } from './shared-send-draft'
 import { projectSkillText } from '../shared/skill-display.mjs'
 import { promoteSidebarOrder } from './sidebar-manual-order'
-import {recordSidebarSessionUse,sidebarUsageSnapshot,sidebarUsageTimes,subscribeSidebarUsage} from '../../scripts/lib/sidebar-session-recency.mjs'
+import {recordSidebarDirectoryUse,recordSidebarSessionUse,sidebarUsageSnapshot,sidebarUsageTimes,subscribeSidebarUsage} from '../../scripts/lib/sidebar-session-recency.mjs'
 import { sidebarSearchResults, showSidebarSessionSearch, type SidebarSearchResult } from './sidebar-session-search'
 import { mountSidebarSessionSwitcher, type SwitcherActivitySlot, type SwitcherGroup } from './sidebar-session-switcher'
 import { SidebarRecentSessions, recentSidebarRows, trackSidebarEdits } from './sidebar-recent-sessions'
@@ -1934,7 +1934,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
       !p ||
       typeof p.requestId !== 'string' ||
       p.requestId.length > 128 ||
-      !['open', 'login', 'prepare-update'].includes(p.action)
+      !['open', 'login', 'prepare-update', 'open-session'].includes(p.action)
     )
       return
     if (p.action === 'prepare-update') {
@@ -1944,6 +1944,14 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     if (p.action === 'login') {
       win.dispatchEvent(new win.CustomEvent('sherlock:account-open'))
       response(p.requestId, true)
+      return
+    }
+    if (p.action === 'open-session') {
+      if (typeof p.sessionId !== 'string' || p.sessionId.length > 128) return
+      void openSourceSession(p.sessionId).then(ok => {
+        if (ok) recordSidebarDirectoryUse(p.sessionId)
+        response(p.requestId, ok)
+      }, error => response(p.requestId, false, error.message))
       return
     }
     if (typeof p.boardId !== 'string' || p.boardId.length > 128) return

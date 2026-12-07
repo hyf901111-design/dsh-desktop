@@ -88,7 +88,9 @@ import { AccountAvatars, isAccountAvatarAction } from './account-avatars'
 import { registerMessaging } from './messaging/ipc'
 import { packageAttachment, readAttachment } from './messaging/attachments'
 import { DesktopNotifications } from './desktop-notifications'
-import { MESSAGING_OPEN_CONVERSATION, type MessagingNotificationTarget } from '../shared/messaging'
+import { MESSAGING_ATHENA, MESSAGING_OPEN_CONVERSATION, type MessagingNotificationTarget } from '../shared/messaging'
+import { MENU_BAR_OPEN, MENU_BAR_RECENCY, type MenuBarTarget } from '../shared/menu-bar-tasks'
+import { MenuBarStatus, menuBarTasks } from './menu-bar-status'
 import { CollaborationClient } from './collaboration-client'
 import { ResearchBoardsStore } from './state/research-boards-store'
 import { OPEN_NOTIFICATION_CENTER, type NotificationCenterTarget } from '../shared/research-boards'
@@ -1742,6 +1744,9 @@ async function bootstrap(): Promise<void> {
   registerTrustedMainWindowHandler(ipcMain, 'history:open-source', () => mainWindow, (_event, id: unknown, seq: unknown) =>
     historySearch.open(id, seq))
   let messagingService: ReturnType<typeof registerMessaging>['service'] | undefined
+  let menuBar: MenuBarStatus | undefined
+  let messageUnread = 0, centerUnread = 0
+  const refreshMenuBarBadge = () => menuBar?.setUnread(messageUnread, centerUnread)
   const sessionNotifications = new DesktopNotifications()
   const messagingNotifications = new DesktopNotifications()
   const centerNotifications = new DesktopNotifications()
@@ -2042,6 +2047,7 @@ async function bootstrap(): Promise<void> {
       signal.throwIfAborted()
       return readAttachment(path, document.name)
     },
+    unreadChanged(count) { messageUnread = count; refreshMenuBarBadge() },
     received: ({ accountId, count, title, message }) => {
       const english = harnessLocale() === 'en'
       const fallback = english ? 'New message' : '新消息'
@@ -2072,6 +2078,9 @@ async function bootstrap(): Promise<void> {
   const unsubscribeMessagingNotifications = accountService.subscribeSessionChanged(() => {
     messagingNotifications.clear()
     centerNotifications.clear()
+    centerUnread = 0
+    menuBar?.resetTasks()
+    refreshMenuBarBadge()
     prepareMessagingNotifications()
   })
   app.once('before-quit', () => {
@@ -2079,6 +2088,8 @@ async function bootstrap(): Promise<void> {
     messagingNotifications.clear()
     centerNotifications.clear()
     updateNotifications.clear()
+    menuBar?.dispose()
+    menuBar = undefined
     disposeMessaging()
   })
   const collaborationClient=new CollaborationClient(accountService, { origin: acceptanceOrigin })
@@ -2110,6 +2121,10 @@ async function bootstrap(): Promise<void> {
     service: researchBoardsService
   })
   researchBoardsService.subscribe(event => {
+    if (event.type === 'state') {
+      centerUnread = event.state.account.user ? event.state.notifications.unreadCount : 0
+      refreshMenuBarBadge()
+    }
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('research:boards:event', event)
     }
@@ -2524,6 +2539,51 @@ async function bootstrap(): Promise<void> {
     return dependencyIndex.preflight(task.id, task.integrationBindings)
   }, watchExecutor)
   const scheduledTaskService = createScheduledTaskService({store: scheduledStore, runner: scheduledRunner, owner: () => integrationOwner() || 'local', readCanvas: id => readStoredResearchCanvas(researchCanvasStorage, id), isShared: id => researchBoardsService?.isSharedSession(id) === true})
+  if (process.platform === 'darwin') {
+    const recency = new Map<string, number>()
+    registerTrustedMainWindowHandler(ipcMain, MENU_BAR_RECENCY, () => mainWindow, (_event, values: unknown) => {
+      if (!Array.isArray(values) || values.length > 60) return
+      recency.clear()
+      for (const pair of values) if (Array.isArray(pair) && typeof pair[0] === 'string' && pair[0].length <= 128 &&
+          typeof pair[1] === 'number' && Number.isSafeInteger(pair[1]) && pair[1] > 0) recency.set(pair[0], pair[1])
+    })
+    const openTask = async (target: MenuBarTarget) => {
+      const generation = accountService?.generation
+      const window = await revealNotificationWindow()
+      if (!window || window.isDestroyed() || window.webContents.isDestroyed() || generation !== accountService?.generation) return
+      const accountId = accountService?.accountId
+      if (target.kind === 'messaging' && target.id === MESSAGING_ATHENA && accountId) {
+        window.webContents.send(MESSAGING_OPEN_CONVERSATION, { accountId, conversationId: MESSAGING_ATHENA })
+      } else window.webContents.send(MENU_BAR_OPEN, target)
+    }
+    try {
+      menuBar = new MenuBarStatus({
+        iconPath: desktopResourcePath('brand/odyssey-menu-bar.png'),
+        english: () => harnessLocale() === 'en',
+        openApp: () => void revealNotificationWindow().catch(showUnexpectedError),
+        openCenter: () => void openNotificationCenter().catch(showUnexpectedError),
+        openMessaging: () => void openTask({ kind: 'messaging', id: '' }).catch(showUnexpectedError),
+        openTask: target => void openTask(target).catch(showUnexpectedError),
+        async tasks() {
+          const owner = integrationOwner() || 'local'
+          const generation = accountService?.generation
+          const scheduled = scheduledStore.list().filter(task => !task.watch || task.watch.ownerAccountId === owner)
+          const signal = AbortSignal.timeout(4500)
+          const [catalog, workspaces, athenaThread] = await Promise.all([
+            taskRpc<{ items: SessionSummary[] }>('session.list', {}, undefined, signal),
+            taskRpc<{ archivedSessionIds: string[] }>('workspace.list', {}, undefined, signal),
+            disposeMessaging.service.request({ action: 'thread', conversationId: MESSAGING_ATHENA }).catch(() => undefined)
+          ])
+          if (generation !== accountService?.generation) return []
+          const tasks = menuBarTasks(catalog.items, new Set(workspaces.archivedSessionIds), recency, scheduled, harnessLocale() === 'en')
+          if (athenaThread && typeof athenaThread === 'object' && 'athenaPending' in athenaThread && athenaThread.athenaPending)
+            tasks.unshift({ target: { kind: 'messaging', id: MESSAGING_ATHENA }, title: 'Athena', time: Date.now(), running: true })
+          return tasks
+        }
+      })
+      refreshMenuBarBadge()
+    } catch (error) { console.warn('[menu-bar] unable to mount status item', error) }
+  }
   scheduledTaskRequest = value => scheduledLoadError ? Promise.reject(Error('定时任务数据读取失败，原数据已保留，请检查日志')) : scheduledTaskService.request(value)
   ipcMain.handle('scheduled-tasks:request', async (event, method: unknown, payload: any) => {
     assertTrustedMainWindowEvent(event, mainWindow)

@@ -260,8 +260,8 @@ export function boardDialog(doc: Document, title: string) {
 /** Page-world navigation uses correlated, bounded DOM requests, never crosses runtime objects. */
 export function requestBoardPageAction(
   doc: Document,
-  action: 'open' | 'login',
-  boardId?: string
+  action: 'open' | 'login' | 'open-session',
+  targetId?: string
 ): Promise<void> {
   const win = doc.defaultView!
   const requestId = win.crypto.randomUUID()
@@ -283,7 +283,7 @@ export function requestBoardPageAction(
     win.addEventListener('sherlock:boards:reply', reply)
     win.dispatchEvent(
       new win.CustomEvent('sherlock:boards:request', {
-        detail: { requestId, action, ...(boardId ? { boardId } : {}) }
+        detail: { requestId, action, ...(targetId ? (action === 'open-session' ? { sessionId: targetId } : { boardId: targetId }) : {}) }
       })
     )
   })

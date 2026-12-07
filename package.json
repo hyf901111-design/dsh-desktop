@@ -230,6 +230,10 @@
         "to": "icon.png"
       },
       {
+        "from": "build/brand/odyssey-menu-bar.png",
+        "to": "brand/odyssey-menu-bar.png"
+      },
+      {
         "from": "build/harness-node-entry.mjs",
         "to": "harness-node-entry.mjs"
       },
