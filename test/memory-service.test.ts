@@ -653,6 +653,7 @@ it('routes chat memories to the authenticated assistant across chats and restart
   const owner = 'test-owner', main = 'athena:personal', child = 'athena:11111111-1111-4111-8111-111111111111'
   const privateId = 'athena-' + 'a'.repeat(64), newTopic = 'athena-' + 'b'.repeat(64)
   const childId = 'athena-' + 'c'.repeat(64), groupId = 'athena-' + 'd'.repeat(64)
+  const ownerGroupId = 'athena-' + 'e'.repeat(64), groupWorkId = 'athena-work-' + 'f'.repeat(64)
   const available = () => true
   let registry = new AssistantMemories(memoryRoot, encryption)
   let endpoint = await startMemoryBridge(service, registry)
@@ -699,13 +700,36 @@ it('routes chat memories to the authenticated assistant across chats and restart
     await expect(registry.request(owner, main, available, {
       type: 'document-save', expectedHash: initial.hash, content: '旧草稿'
     })).rejects.toThrow('记忆文档已更新')
-    const revised = learned.content.replace('周三', '周四')
-    await registry.request(owner, main, available, { type: 'document-save', expectedHash: learned.hash, content: revised })
+    registry.bind(owner, main, ownerGroupId, available, true)
+    registry.bindWork(ownerGroupId, groupWorkId)
+    for (const sessionId of [ownerGroupId, groupWorkId]) {
+      expect(await post('recall', { sessionId, query })).toMatchObject({
+        groupMemory: true, candidates: [expect.objectContaining({ content: source })]
+      })
+    }
+    const groupFact = '我习惯把群里的每周汇报写成三段。'
+    const groupAnchor = await post('recall', { sessionId: ownerGroupId, query: groupFact })
+    const groupCapture = await post('capture', {
+      sessionId: ownerGroupId, turnId: '1', anchor: groupAnchor, events: [{ seq: 1, role: 'user', text: groupFact }]
+    })
+    await post('commit', { sessionId: ownerGroupId, captureId: groupCapture.captureId, candidates: [
+      { title: '每周汇报格式', content: groupFact, evidence: groupFact, kind: 'preference', scope: 'global', sourceSeq: 1, explicit: true }
+    ] })
+    expect(await post('recall', { sessionId: privateId, query: groupFact })).toMatchObject({
+      candidates: expect.arrayContaining([expect.objectContaining({ content: groupFact })])
+    })
+    expect(await post('recall', { sessionId: groupId, query: groupFact })).toMatchObject({ unbound: true, candidates: [] })
+    const sharedMemory = await open()
+    const revised = sharedMemory.content.replace('周三', '周四')
+    await registry.request(owner, main, available, { type: 'document-save', expectedHash: sharedMemory.hash, content: revised })
     registry.bind(owner, main, newTopic, available)
     expect(await post('recall', { sessionId: newTopic, query })).toMatchObject({
-      candidates: [expect.objectContaining({ content: '星桥项目约定每周四上午十点开会。' })]
+      candidates: expect.arrayContaining([expect.objectContaining({ content: '星桥项目约定每周四上午十点开会。' })])
     })
 
+    const restartAnchor = await post('recall', { sessionId: ownerGroupId, query })
+    await post('capture', { sessionId: ownerGroupId, turnId: '2', anchor: restartAnchor,
+      events: [{ seq: 8, role: 'user', text: '另一条等待整理的群消息。' }] })
     await registry.clear()
     expect(await post('recall', { sessionId: privateId, query })).toMatchObject({ unbound: true, candidates: [] })
     await endpoint.dispose()
@@ -713,6 +737,13 @@ it('routes chat memories to the authenticated assistant across chats and restart
     endpoint = await startMemoryBridge(service, registry)
     registry.bind(owner, main, newTopic, available)
     expect((await open()).content).toBe(revised)
+    const pending = await post('pending', { sessionId: newTopic })
+    expect(pending.items).toHaveLength(1)
+    expect(pending.items[0].turn.sessionId).toBe(ownerGroupId)
+    expect(await post('recall', { sessionId: ownerGroupId, query })).toMatchObject({ unbound: true, candidates: [] })
+    const recovered = await post('capture', pending.items[0].turn)
+    expect(recovered.enabled).toBe(true)
+    await post('commit', { sessionId: ownerGroupId, captureId: recovered.captureId, candidates: [] })
     await registry.request(owner, main, available, { type: 'settings', use: false })
     expect(await post('recall', { sessionId: newTopic, query })).toMatchObject({ enabled: false, autoEnabled: false, candidates: [] })
     expect((await open()).content).toBe(revised)

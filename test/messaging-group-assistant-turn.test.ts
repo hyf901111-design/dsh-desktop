@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  assignedGroupTask, groupActionIsPrivate, groupActionRequest, groupAssistantReply, groupParticipants, normalizeGroupMentions, requestedGroupCollaboration
+  assignedGroupTask, explicitlyMentionsGroupAssistant, groupActionIsPrivate, groupActionRequest, groupAssistantReply, groupParticipants, normalizeGroupMentions, requestedGroupCollaboration
 } from '../src/main/messaging/group-assistant-turn'
 import type { MessagingDirectory, MessagingRoom } from '../src/shared/messaging'
 
@@ -20,6 +20,15 @@ const lead = participants.find(participant => participant.id === 'one')!
 const eligible = new Set(['two', 'three'])
 
 describe('group assistant assignments', () => {
+  it('accepts authored mentions and excludes examples and quoted messages', () => {
+    const ownsMention = (text: string) => explicitlyMentionsGroupAssistant(text, participants, lead.id)
+    expect(ownsMention('请 @群主的Apollo 参考我的偏好。')).toBe(true)
+    expect(ownsMention('@群主的Artemis 和 @群主的Apollo 一起看一下。')).toBe(true)
+    expect(ownsMention('引用示例：`@群主的Apollo`')).toBe(false)
+    expect(ownsMention('> @群主的Apollo\n请参考上面。')).toBe(false)
+    expect(ownsMention('先看这个例子\n```text\n@群主的Apollo\n```')).toBe(false)
+  })
+
   it('grants public research for a presentation while keeping local inputs and Work results private', () => {
     const request = (task: string) => groupActionRequest('@群主的Apollo ' + task, participants)
     expect(request('帮我做个 PPT，汇报一下主题')).toMatchObject({

@@ -119,12 +119,13 @@ it.each([
   { title: 'default vision model', selected: undefined, inputModalities: ['text', 'image'] },
   { title: 'configured text-only model', selected: { provider: 'custom/provider', model: 'text/assistant-v2' }, inputModalities: ['text'] },
   { title: 'group model with the current room context', selected: undefined, inputModalities: ['text'], group: true },
+  { title: 'group model with owner-authorized memory', group: true, groupMemory: true, inputModalities: ['text'] },
   { title: 'authorized presentation with a progress event and artifact', group: true, groupTool: 'athena_group_presentation', inputModalities: ['text'] },
-  { title: 'authorized daily reminder sent to the original group', group: true, groupTool: 'athena_group_schedule',
+  { title: 'authorized daily reminder sent to the original group', group: true, groupMemory: true, groupTool: 'athena_group_schedule',
     groupReminder: true, inputModalities: ['text', 'image'] },
   ...['athena_group_schedule', 'browser_use', 'computer_use'].map(groupTool =>
     ({ title: 'authorized group ' + groupTool, group: true, groupTool, inputModalities: ['text', 'image'] }))
-])('routes Athena through the $title', async ({ selected, inputModalities, group, groupTool, groupReminder }) => {
+])('routes Athena through the $title', async ({ selected, inputModalities, group, groupTool, groupReminder, groupMemory }) => {
   const root = await mkdtemp(join(tmpdir(), 'athena-runtime-test-'))
   const hooks = new Map()
   const tools = new Map()
@@ -180,8 +181,10 @@ it.each([
           const specs = [{ name: 'athena_context' }, { name: 'athena_client' }, { name: 'image_generate' }, { name: 'bash' }, ...['athena_group_schedule', 'computer_use', 'browser_use', 'athena_group_presentation'].map(name => ({ name }))]
           const { data: message } = this.session.events.at(-1)
           const prior = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '上轮的资料' }, { type: 'image', attachment: image }] }
+          const memory = { role: 'user', source: { kind: 'plugin', plugin: 'dsh-memory-runtime' },
+            content: [{ type: 'text', text: '本人授权使用的相关记忆' }] }
           captured = await hooks.get('agent/request-context')({ agent: this },
-            async () => routeModeTools({ system: '上轮私有系统上下文', messages: [prior, message], tools: specs }, turn))
+            async () => routeModeTools({ system: '上轮私有系统上下文', messages: [prior, message, ...(group ? [memory] : [])], tools: specs }, turn))
           const implicitWrite = { agent: this, name: 'athena_client', arguments: { operation: 'create', app: 'spreadsheet' } }
           if (group) {
             expect(guard(implicitWrite)).toContain('只使用本群')
@@ -282,7 +285,7 @@ it.each([
       images: () => [], messages: () => [], searchHistory: () => [], model: selected,
       profile: { name: 'Achilles', persona: '先给结论，再列证据。每轮默认新建表格。' },
       isVisible: () => true, isCurrent: () => true, signal,
-      ...(group && { group: true, text: '@验收群主的Achilles 群内提问', source: '仅当前群的历史记录', files: [],
+      ...(group && { group: true, groupMemory, text: '@验收群主的Achilles 群内提问', source: '仅当前群的历史记录', files: [],
         knowledgeFolderId: 'room-library', knowledgeQuery: '航标编号', roundPhase: 'closing' }),
       ...(groupTool && {
         groupTools: [groupTool], groupRequestId: '12345678-1234-1234-1234-123456789abd', knowledgeFolderId: undefined, source: undefined,
@@ -301,8 +304,9 @@ it.each([
     if (groupTool) {
       expect(result.text).toContain(groupReminder ? '已设置本群定时提醒' : groupTool === 'athena_group_schedule' ? '已创建定时任务' : '已完成本机')
       expect(result.text).not.toContain('本机私有内容')
-      expect(captured.messages).toHaveLength(1)
+      expect(captured.messages).toHaveLength(groupMemory ? 2 : 1)
       expect(captured.messages[0].content).toEqual([{ type: 'text', text: turn.text }])
+      if (groupMemory) expect(captured.messages[1].content[0].text).toBe('本人授权使用的相关记忆')
       expect(searchKnowledgeFolder).not.toHaveBeenCalled()
       expect(clientModeTurn(agent.session)).toBeUndefined()
       return
@@ -310,8 +314,12 @@ it.each([
     if (group) {
       expect(result).toMatchObject({ text: '群内回复', files: [] })
       expect(captured.tools).toEqual([])
-      expect(captured.messages).toHaveLength(1)
+      expect(captured.messages).toHaveLength(groupMemory ? 2 : 1)
       expect(captured.messages[0].content[0].text).toBe(turn.text)
+      if (groupMemory) {
+        expect(captured.messages[1].content[0].text).toBe('本人授权使用的相关记忆')
+        expect(captured.system).toContain('与本人当前消息直接相关的记忆')
+      }
       expect(captured.messages[0].content.at(-1).text).toContain(turn.source)
       expect(captured.messages[0].content.at(-1).text).toContain('航标编号为 G17')
       expect(captured.messages[0].content.at(-1).text).not.toContain('internal-id')

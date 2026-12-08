@@ -37,6 +37,11 @@ export function normalizeGroupMentions(text: string, participants: Participant[]
   return { text: normalized.length <= MESSAGING_TEXT_LIMIT ? normalized : text, mentions: [...mentions] }
 }
 
+export function explicitlyMentionsGroupAssistant(text: string, participants: Participant[], assistantId: string) {
+  const authored = text.replace(/```[\s\S]*?```|^\s*>[^\n]*$|`[^`\n]*`/gmu, '')
+  return normalizeGroupMentions(authored, participants).mentions.includes(assistantId)
+}
+
 export type GroupActionTool = 'athena_group_schedule' | 'browser_use' | 'computer_use' |
   'athena_local_files' | 'athena_share_local_file' | 'athena_client' | 'athena_group_presentation' | 'web_search' | 'web_fetch' | 'athena_work'
 

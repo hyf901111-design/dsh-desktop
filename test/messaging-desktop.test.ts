@@ -56,7 +56,7 @@ function setup(
   root: string,
   identity: ReturnType<typeof account>,
   fetch: MessagingTransport,
-  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'readKnowledgeAttachment' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received' | 'foreground' | 'unreadChanged' | 'athena'>> = {}
+  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'readKnowledgeAttachment' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received' | 'foreground' | 'unreadChanged' | 'athena' | 'assistantMemories'>> = {}
 ) {
   const service = new MessagingService({
     root,
@@ -398,7 +398,10 @@ describe('desktop messaging', () => {
       }
       throw Error('Unexpected route ' + route)
     })
-    const service = setup(root, identity, transport, { athena })
+    const bindMemory = vi.fn()
+    const assistantMemories = { bind: bindMemory, clear: async () => {}, forget: vi.fn() } as unknown as
+      NonNullable<ConstructorParameters<typeof MessagingService>[0]['assistantMemories']>
+    const service = setup(root, identity, transport, { athena, assistantMemories })
     await service.request({ action: 'refresh' })
     await expect(service.request({ action: 'athena-knowledge-folders', accountId })).resolves.toEqual(folders)
     await expect(service.request({ action: 'create-assistant', accountId,
@@ -444,6 +447,8 @@ describe('desktop messaging', () => {
     expect(groupTurn).toMatchObject({ group: true, profile: { name: 'Apollo', persona: '' }, text: mention.text, files: [],
       knowledgeFolderId, knowledgeQuery: '帮我看一下' })
     expect(groupTurn.sessionId).not.toBe(run.mock.calls[0]![0].sessionId)
+    expect(groupTurn).not.toHaveProperty('groupMemory', true)
+    expect(bindMemory).toHaveBeenCalledTimes(1)
     expect(groupTurn.source).toContain(groupLine.text)
     expect(groupTurn.source).not.toContain('仅限私聊')
     expect(groupTurn).not.toHaveProperty('messages')
@@ -458,6 +463,11 @@ describe('desktop messaging', () => {
       expect(sent.filter(item => item.assistantId === agent.id)).toHaveLength(2)
     })
     expect(run).toHaveBeenCalledTimes(3)
+    const ownedTurn = run.mock.calls[2]![0]
+    expect(ownedTurn).toMatchObject({ group: true, groupMemory: true })
+    expect(ownedTurn.sessionId).not.toBe(groupTurn.sessionId)
+    expect(ownedTurn.sessionId).not.toBe(run.mock.calls[0]![0].sessionId)
+    expect(bindMemory).toHaveBeenLastCalledWith(accountId, child.id, ownedTurn.sessionId, expect.any(Function), true)
     const originalReply = (await thread()).messages.find(message => message.senderId === agent.id && message.replyTo === mention.id)!
     const followUp = await service.request({ action: 'send', conversationId: group.id, replyTo: originalReply.id,
       text: '展开刚才引用的方案' }) as MessagingMessage
@@ -467,6 +477,9 @@ describe('desktop messaging', () => {
       expect(sent.filter(item => item.assistantId === agent.id && item.replyTo === followUp.id)).toHaveLength(1)
     })
     expect(run).toHaveBeenCalledTimes(4)
+    expect(run.mock.calls[3]![0]).toMatchObject({ sessionId: groupTurn.sessionId })
+    expect(run.mock.calls[3]![0]).not.toHaveProperty('groupMemory', true)
+    expect(bindMemory).toHaveBeenCalledTimes(2)
     expect(run.mock.calls[3]![0].source).toContain('"quotedMessage":{"sender":"群主的Apollo","text":"收到群内提问"}')
     run.mockImplementationOnce(async turn => {
       const roster = JSON.parse(turn.source!.split('\n')[1]!.split('：')[1]!) as Array<{ key: string; name: string }>

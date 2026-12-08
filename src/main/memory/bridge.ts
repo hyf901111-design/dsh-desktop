@@ -42,7 +42,10 @@ export async function startMemoryBridge(service:RuntimeService, assistants?: Ass
       if(!input||typeof input!=='object'||Array.isArray(input))return send(400,{error:'记忆调用无效。'})
       if (route && isAssistantRuntimeSession(input.sessionId)) {
         if (path === '/pending') return send(200, await assistants?.pending(input.sessionId) ?? unboundResponses[path])
-        const target = await assistants?.forSession(input.sessionId)
+        const capture = ['/capture', '/attempt', '/commit', '/failure'].includes(path)
+        const target = await assistants?.forSession(input.sessionId, capture)
+        if (target && path === '/recall' && assistants?.isGroupSession(input.sessionId))
+          return send(200, { ...await target.recall(input), groupMemory: true })
         return send(200, target ? await route(target, input) : unboundResponses[path] ?? { ok: false })
       }
       send(200, await (route ?? summary!)(service, input))

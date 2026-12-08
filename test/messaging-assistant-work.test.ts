@@ -6,12 +6,13 @@ import { readAssistantDeliverables, runAssistantWork } from '../src/main/messagi
 import { readGroupTaskFiles, shareGroupTaskFile } from '../src/main/messaging/group-task-files'
 import type { Rpc } from '../src/main/scheduled/task-runner'
 
-it('runs the original owner task as normal Work and uses the actual tool event as progress', async () => {
+it.each([undefined, 'athena-work-' + 'e'.repeat(64)])('runs the original owner task and reports real tool progress with session %s', async requestedSessionId => {
+  const workSessionId = requestedSessionId ?? 'work-session'
   const progress = vi.fn()
   let requestId: string | undefined
   let polls = 0
   const rpc = vi.fn(async (method, _args, id) => {
-    if (method === 'session.create') return { sessionId: 'work-session' }
+    if (method === 'session.create') return { sessionId: workSessionId }
     if (method === 'session.models') return { current: 'selected' }
     if (method === 'session.prompt') { requestId = id; return {} }
     if (method === 'session.history') return { events: [
@@ -25,9 +26,10 @@ it('runs the original owner task as normal Work and uses the actual tool event a
     return {}
   })
   const signal = new AbortController().signal
-  const result = await runAssistantWork(rpc as Rpc, 'workspace', '整理任务资料', () => {}, signal, progress)
+  const result = await runAssistantWork(rpc as Rpc, 'workspace', '整理任务资料', () => {}, signal, progress, undefined, requestedSessionId)
+  expect(rpc.mock.calls[0]?.[1]).toEqual({ workspaceId: 'workspace', ...(requestedSessionId && { sessionId: requestedSessionId }) })
   expect(rpc.mock.calls.find(([method]) => method === 'session.prompt')?.[1])
-    .toEqual({ sessionId: 'work-session', mode: 'queue', clientMode: 'conversation', content: [{ type: 'text', text: '整理任务资料' }] })
+    .toEqual({ sessionId: workSessionId, mode: 'queue', clientMode: 'conversation', content: [{ type: 'text', text: '整理任务资料' }] })
   expect(progress.mock.calls).toEqual([['正在启动工作'], ['正在查找公开资料']])
   expect(result).toMatchObject({ completed: true, text: expect.stringContaining('执行结果') })
   expect(rpc.mock.calls.some(([method]) => method === 'session.cancel')).toBe(false)

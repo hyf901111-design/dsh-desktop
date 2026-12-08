@@ -28,14 +28,14 @@ const progressLabels: Record<string, string> = {
 }
 
 export async function runAssistantWork(rpc: Rpc, workspaceId: string, text: string,
-  current: () => void, signal: AbortSignal, progress?: (label: string) => void, outputFolder?: string) {
+  current: () => void, signal: AbortSignal, progress?: (label: string) => void, outputFolder?: string, requestedSessionId?: string) {
   const rpcId = randomUUID()
   const call: Rpc = (method, args, id) => {
     current()
     return rpc(method, args, id, AbortSignal.any([signal, AbortSignal.timeout(15_000)]))
   }
-  const { sessionId } = await call<{ sessionId: string }>('session.create', { workspaceId })
-  if (typeof sessionId !== 'string' || !sessionId) throw Error('工作会话没有创建成功。')
+  const { sessionId } = await call<{ sessionId: string }>('session.create', { workspaceId, ...(requestedSessionId && { sessionId: requestedSessionId }) })
+  if (typeof sessionId !== 'string' || !sessionId || (requestedSessionId && sessionId !== requestedSessionId)) throw Error('工作会话没有创建成功。')
   const title = '来自聊天的工作 · ' + text.replace(/\s+/gu, ' ').slice(0, 45)
   let dispatched = false
   const submittedAt = Date.now()

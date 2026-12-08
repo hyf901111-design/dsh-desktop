@@ -148,7 +148,7 @@ function AssistantMemorySettings({ accountId, assistantId, request, back }: {
         void change({ type: 'document-save', content: draft, expectedHash: memory.hash })
     }}>
       <div className="im-assistant-memory-switch-row">
-        <div><strong>使用记忆</strong><p>在你与此智能体的私聊中提炼和使用长期记忆。</p></div>
+        <div><strong>使用记忆</strong><p>在私聊或你在群里 @ 此智能体时，提炼和使用它的长期记忆。</p></div>
         <button type="button" role="switch" aria-label="使用记忆" aria-checked={memory.enabled}
           className="im-assistant-memory-switch" disabled={working}
           onClick={() => void change({ type: 'settings', use: !memory.enabled })} />

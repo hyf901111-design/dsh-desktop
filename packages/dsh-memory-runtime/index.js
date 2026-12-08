@@ -1,5 +1,5 @@
 import { evidenceInput, selectEvidence, packMemoryEvidence, EVIDENCE_PROMPT } from './evidence.js'
-import { memoryRequestPolicy } from './context.js'
+import { groupMemoryPolicy, memoryRequestPolicy } from './context.js'
 import { MEMORY_EXTRACTION_PROMPT } from './capture.js'
 import { BlockAssembler, createUserMessage, deepFreeze } from '@deepseek-ai/dsh-llm'
 
@@ -71,7 +71,7 @@ function boundedText(text, maxBytes) {
   return result
 }
 
-const isAssistantSession = id => /^athena-[a-f0-9]{64}$/u.test(id)
+const isAssistantSession = id => /^athena-(?:work-)?[a-f0-9]{64}$/u.test(id)
 const assistantExtractionPrompt = prompt.replace('Global scope requires a lasting personal preference.',
   'This memory belongs only to the current assistant. Use scope global for all eligible facts, including lasting project decisions and repeatable workflows. Include the relevant project or subject in the evidence.')
 
@@ -212,7 +212,7 @@ export function createMemoryRuntime(ctx, { env = process.env, fetch: fetchReques
         deadline.signal.throwIfAborted()
         const blocks=assembler.blocks()
         if(assembler.finish.kind!=='stop'||blocks.some(block=>!['text','reasoning'].includes(block.type)))throw Error(recallFailure)
-        return packMemoryEvidence(selectEvidence(blocks.filter(block=>block.type==='text').map(block=>block.text).join(''),input).map(entry=>({...entry,reason:'已核对当前问题的原文依据'})))
+        return packMemoryEvidence(selectEvidence(blocks.filter(block=>block.type==='text').map(block=>block.text).join(''),input,snapshot.groupMemory === true).map(entry=>({...entry,reason:'已核对当前问题的原文依据'})))
       })()])
     }finally{clearTimeout(timer);deadline.signal.removeEventListener('abort',aborted);signal?.removeEventListener('abort',cancel);abort.signal.removeEventListener('abort',stop)}
   }
@@ -249,7 +249,8 @@ export function createMemoryRuntime(ctx, { env = process.env, fetch: fetchReques
     // Status is transient host policy, not a saved fact. It must also reach the
     // model when no evidence is injected, without changing its normal tools.
     const compose = (status, message) => {
-      const policy = memoryRequestPolicy(status, state.snapshot?.autoEnabled), meter = ctx.get?.('tokenMeter')
+      const policy = [memoryRequestPolicy(status, state.snapshot?.autoEnabled), state.snapshot?.groupMemory ? groupMemoryPolicy : ''].filter(Boolean).join('\n')
+      const meter = ctx.get?.('tokenMeter')
       const baseline = meter ? meter.measure(agent.session, agent.session.requestHeader()).totalTokens : bytes(JSON.stringify({ messages: original.messages, system: original.system, tools: original.tools }))
       const policyMessage = createUserMessage({ content: [{ type: 'text', text: policy }], source: { kind: 'plugin', plugin: name } })
       const charge = value => meter ? meter.estimateMessage(value) : bytes(textOf(value)) + 16

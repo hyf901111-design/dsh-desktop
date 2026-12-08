@@ -5,7 +5,7 @@ import { MemoryService } from './service'
 import type { MemoryEncryption } from './store'
 
 export function isAssistantRuntimeSession(value: unknown): value is string {
-  return typeof value === 'string' && /^athena-[a-f0-9]{64}$/u.test(value)
+  return typeof value === 'string' && /^athena-(?:work-)?[a-f0-9]{64}$/u.test(value)
 }
 
 export const unboundAssistantRecall: MemoryRecall & { unbound: true } = {
@@ -21,10 +21,12 @@ type Scope = {
   service?: Promise<MemoryService>
 }
 
-/** Only a locally sent, authenticated private turn binds a runtime session to an assistant. */
+/** Messaging binds only private turns and group turns explicitly addressed by the assistant’s owner. */
 export class AssistantMemories {
   private readonly profiles = new Map<string, Scope>()
   private readonly sessions = new Map<string, Scope>()
+  private readonly groupSessions = new Set<string>()
+  private readonly captureOnlySessions = new Set<string>()
   private closing = Promise.resolve()
 
   constructor(private readonly root: string, private readonly encryption: MemoryEncryption) {}
@@ -63,25 +65,43 @@ export class AssistantMemories {
     return scope.service
   }
 
-  bind(accountId: string, assistantId: string, sessionId: string, available: () => boolean) {
+  bind(accountId: string, assistantId: string, sessionId: string, available: () => boolean, group = false) {
     const scope = this.profile(accountId, assistantId, available)
-    if (isAssistantRuntimeSession(sessionId) && this.canUse(scope)) this.sessions.set(sessionId, scope)
+    if (!isAssistantRuntimeSession(sessionId) || !this.canUse(scope)) return
+    this.sessions.set(sessionId, scope)
+    this.captureOnlySessions.delete(sessionId)
+    if (group) this.groupSessions.add(sessionId)
   }
 
-  forSession(sessionId: string) {
+  bindWork(chatSessionId: string, workSessionId: string) {
+    const scope = this.sessions.get(chatSessionId)
+    if (!scope || !this.canUse(scope) || !this.groupSessions.has(chatSessionId) || !/^athena-work-[a-f0-9]{64}$/u.test(workSessionId)) return
+    this.sessions.set(workSessionId, scope)
+    this.groupSessions.add(workSessionId)
+  }
+
+  isGroupSession(sessionId: string) {
+    return this.groupSessions.has(sessionId)
+  }
+
+  forSession(sessionId: string, capture = false) {
     const scope = this.sessions.get(sessionId)
-    return scope && this.canUse(scope) ? this.open(scope) : undefined
+    return scope && this.canUse(scope) && (capture || !this.captureOnlySessions.has(sessionId)) ? this.open(scope) : undefined
   }
 
   async pending(sessionId: string) {
     const scope = this.sessions.get(sessionId)
-    if (!scope || !this.canUse(scope)) return { items: [] }
+    if (!scope || !this.canUse(scope) || this.captureOnlySessions.has(sessionId)) return { items: [] }
     const result = await (await this.open(scope)).pending()
     if (!this.canUse(scope)) return { items: [] }
     // These older session IDs came from this assistant's own persisted capture jobs.
     const items = result.items.filter(({ turn }) => isAssistantRuntimeSession(turn.sessionId) &&
       (!this.sessions.has(turn.sessionId) || this.sessions.get(turn.sessionId) === scope))
-    for (const { turn } of items) this.sessions.set(turn.sessionId, scope)
+    for (const { turn } of items) {
+      if (this.sessions.has(turn.sessionId)) continue
+      this.sessions.set(turn.sessionId, scope)
+      this.captureOnlySessions.add(turn.sessionId)
+    }
     return { items }
   }
 
@@ -110,7 +130,12 @@ export class AssistantMemories {
   private revoke(scope: Scope) {
     scope.revoked = true
     this.profiles.delete(scope.owner)
-    for (const [id, value] of this.sessions) if (value === scope) this.sessions.delete(id)
+    for (const [id, value] of this.sessions) {
+      if (value !== scope) continue
+      this.sessions.delete(id)
+      this.groupSessions.delete(id)
+      this.captureOnlySessions.delete(id)
+    }
     if (scope.service) {
       const service = scope.service
       this.closing = Promise.all([this.closing, service.then(value => value.close()).catch(() => {})]).then(() => {})

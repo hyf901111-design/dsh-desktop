@@ -15,7 +15,7 @@ import { attachmentName, canPreview, canOpen, packageAttachment, readAttachment 
 import { AthenaModelUnavailable, AthenaSessionRenewal } from './athena'
 import { MessagingCloud, MessagingCloudError, validAvatarRevision, validIdentifier, validateMergedMessage } from './cloud'
 import { MessagingStore, type StoredAttachment } from './store'
-import { assignedGroupTask, groupActionIsPrivate, groupActionRequest, groupAssistantReply, groupParticipants, normalizeGroupMentions, ownerActionTools, requestedGroupCollaboration } from './group-assistant-turn'
+import { assignedGroupTask, explicitlyMentionsGroupAssistant, groupActionIsPrivate, groupActionRequest, groupAssistantReply, groupParticipants, normalizeGroupMentions, ownerActionTools, requestedGroupCollaboration } from './group-assistant-turn'
 import type { MessagingCapabilityScope } from './capabilities'
 
 type Session = {
@@ -638,6 +638,11 @@ export class MessagingService {
         const activeSeats = new Set(room.assistants?.filter(canParticipate).map(item => item.id))
         const participants = groupParticipants(room, store.directory()).filter(participant => activeSeats.has(participant.id))
         const lead = participants.find(item => item.id === assistantId)!
+        const memories = this.options.assistantMemories
+        const groupMemory = !!memories && message.senderId === accountId && message.mentions.includes(assistantId) &&
+          explicitlyMentionsGroupAssistant(message.text, participants, assistantId)
+        // Keep owner-addressed turns out of the runtime session used for other members and handoffs.
+        const runtimeSeat = groupMemory ? 'group-memory:' + assistantId : assistantId
         const primary = message.mentions.find(target => isMessagingGroupAssistant(target))
         const requested = !isMessagingGroupAssistant(message.senderId) && primary === assistantId
           ? requestedGroupCollaboration(message.text, lead, participants) : undefined
@@ -663,22 +668,26 @@ export class MessagingService {
           return !!latest && latest.knowledgeFolderId === profile.knowledgeFolderId
         }
         const typing = this.beginGroupTyping(session, roomId, conversationId, assistantId, id)
-        const request = (sessionId: string) => athena.run({
-          group: true, sessionId, id: replyId, owner: accountId, text: groupAction?.task ?? instruction, source: groupAction ? undefined : source, files: [],
-          groupTools: groupAction?.tools, progress: groupAction ? typing.progress : undefined,
-          groupRequestId: groupAction ? id : undefined,
-          groupRoom: groupAction ? { roomId, assistantId } : undefined,
-          collaborationRequested: !groupAction && !!requested && eligible.size > 0 || undefined,
-          roundPhase: groupAction ? undefined : roundPhase,
-          profile: { name: profile.name, persona: '' }, model: profile.model, signal: active,
-          isVisible: () => session.visibleThread === conversationId && this.options.foreground(),
-          knowledgeFolderId: groupAction ? undefined : profile.knowledgeFolderId, knowledgeQuery: instruction.replaceAll(`@${assistant.name}`, '').trim(),
-          isCurrent: () => {
-            if (signal.aborted || !member() || !scopeCurrent()) return false
-            const current = store.message(id)
-            return !!current && !current.recalled
-          }
-        })
+        const request = (sessionId: string) => {
+          if (groupMemory) memories.bind(accountId, assistant.profileId, sessionId,
+            () => this.assistantMemoryAvailable(session, assistant.profileId), true)
+          return athena.run({
+            group: true, groupMemory: groupMemory || undefined, sessionId, id: replyId, owner: accountId, text: groupAction?.task ?? instruction, source: groupAction ? undefined : source, files: [],
+            groupTools: groupAction?.tools, progress: groupAction ? typing.progress : undefined,
+            groupRequestId: groupAction ? id : undefined,
+            groupRoom: groupAction ? { roomId, assistantId } : undefined,
+            collaborationRequested: !groupAction && !!requested && eligible.size > 0 || undefined,
+            roundPhase: groupAction ? undefined : roundPhase,
+            profile: { name: profile.name, persona: '' }, model: profile.model, signal: active,
+            isVisible: () => session.visibleThread === conversationId && this.options.foreground(),
+            knowledgeFolderId: groupAction ? undefined : profile.knowledgeFolderId, knowledgeQuery: instruction.replaceAll(`@${assistant.name}`, '').trim(),
+            isCurrent: () => {
+              if (signal.aborted || !member() || !scopeCurrent()) return false
+              const current = store.message(id)
+              return !!current && !current.recalled
+            }
+          })
+        }
         let reply: MessagingMessage | undefined
         let groupFiles: StoredAttachment[] = []
         let privateDelivery: MessagingMessage | undefined
@@ -686,10 +695,10 @@ export class MessagingService {
           let response: Pick<MessagingMessage, 'text' | 'mentions' | 'groupAssignments'>
           try {
             let result: Awaited<ReturnType<typeof request>>
-            try { result = await request(store.athenaSessionId(undefined, assistantId)) }
+            try { result = await request(store.athenaSessionId(undefined, runtimeSeat)) }
             catch (error) {
               if (!(error instanceof AthenaSessionRenewal) || active.aborted) throw error
-              result = await request(store.athenaSessionId('fresh', assistantId))
+              result = await request(store.athenaSessionId('fresh', runtimeSeat))
             }
             response = groupAssistantReply(result.text, participants, groupAction ? new Set() : eligibleIds(), groupAction ? undefined : requested)
             if (groupAction && result.files.length) {

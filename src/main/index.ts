@@ -2012,7 +2012,10 @@ async function bootstrap(): Promise<void> {
       const { workspace, created } = await taskRpc<{ workspace: { workspaceId: string }; created: boolean }>('workspace.create', { path }, undefined, signal)
       check()
       if (created) await taskRpc('workspace.rename', { workspaceId: workspace.workspaceId, title: '来自聊天的工作' }, undefined, signal)
-      const result = await runAssistantWork(taskRpc, workspace.workspaceId, task, check, signal, turn.progress, outputFolder)
+      const memorySessionId = turn.group && turn.groupMemory
+        ? 'athena-work-' + createHash('sha256').update(randomUUID()).digest('hex') : undefined
+      if (memorySessionId) assistantMemories.bindWork(turn.sessionId, memorySessionId)
+      const result = await runAssistantWork(taskRpc, workspace.workspaceId, task, check, signal, turn.progress, outputFolder, memorySessionId)
       check()
       const { files, omitted } = result.completed ? await readAssistantDeliverables(root, check) : { files: [], omitted: false }
       const text = turn.group
