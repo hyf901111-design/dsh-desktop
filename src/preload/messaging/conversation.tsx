@@ -1,4 +1,4 @@
-import { isMessagingAssistant, isMessagingGroupAssistant } from '../../shared/messaging'
+import { isMessagingAssistant, isMessagingGroupAssistant, parseProactiveAgentMessage } from '../../shared/messaging'
 import { DEFAULT_ATHENA_PROFILE, type AthenaIdentity } from '../../shared/athena-profile'
 import React, { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type UIEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -462,6 +462,9 @@ export function Messages({ messages, accountId, conversationId, group, people, d
         const showTime = timeSeparator(message, previousMessage)
         const continued = !showTime && previousMessage?.senderId === message.senderId && !previousMessage.recalled &&
           message.createdAt - previousMessage.createdAt <= consecutiveMessageGap
+        const parsedAgent = !message.recalled && message.text ? parseProactiveAgentMessage(message.text) : undefined
+        const agentSender = parsedAgent?.agentName
+        const displayMessage = agentSender ? { ...message, text: parsedAgent.body } : message
         const bubble = message.recalled ? <article className="im-message-recalled" data-message-id={message.id}
             data-reply-highlight={highlighted} tabIndex={-1}
             onContextMenu={event => { event.preventDefault(); menu(message, event) }}>
@@ -470,6 +473,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
               onClick={event => menu(message, event)} />
           </article> :
           <article className="im-message" data-mine={mine} data-message-id={message.id} data-menu={selectedMenu === message.id || openReactions?.id === message.id}
+            data-agent-sent={agentSender ? 'true' : undefined}
             data-reply-highlight={highlighted} tabIndex={-1}
             data-continued={continued} aria-label={continued ? `${mine ? '你' : message.senderName}的消息` : undefined}
             onContextMenu={event => {
@@ -499,11 +503,16 @@ export function Messages({ messages, accountId, conversationId, group, people, d
                   : <>
                     {message.attachments.map(file => <AttachmentCard key={file.id} attachment={file} load={load} thumbnailSizes={thumbnailSizes}
                       open={() => openAttachment(file, message.attachments, message.id)} />)}
-                    {(message.text || message.replyTo) && <div className="im-bubble">
+                    {(displayMessage.text || message.replyTo) && <div className="im-bubble">
                       {message.replyTo && <button type="button" className="im-quote"
                         aria-label={`定位引用消息：${quoteText}`} title={quoteText}
                         disabled={loadingEarlier && !quote} onClick={() => void jumpToReply(message.replyTo!)}>{quoteText}</button>}
-                      {message.text && <RenderText message={message} people={people} />}
+                      {displayMessage.text && <RenderText message={displayMessage} people={people} />}
+                      {agentSender && <div className="im-agent-sent-badge"
+                        title={mine ? `由你的智能体「${agentSender}」代为发送` : `由对方的智能体「${agentSender}」代为发送`}>
+                        <span className="im-agent-sent-sparkle" aria-hidden="true">✦</span>
+                        <span>{mine ? `由 ${agentSender} 代发` : `由对方智能体 · ${agentSender} 代发`}</span>
+                      </div>}
                     </div>}
                   </>}
                 {mine && message.status !== 'sent' && <div className="im-message-status" data-failed={message.status === 'failed'}>

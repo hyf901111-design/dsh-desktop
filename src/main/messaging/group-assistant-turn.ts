@@ -1,5 +1,5 @@
 import { requestsWebLookup, restrictsWebLookup } from '../../../packages/dsh-research-task-runtime/client-web-scope.js'
-import { allowsAthenaApp } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
+import { allowsAthenaApp, allowsAthenaSendMessage } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
 import { ATHENA_APPS, MESSAGING_GROUP_TASK_LIMIT, MESSAGING_TEXT_LIMIT, messagingDirectContacts,
   type MessagingDirectory, type MessagingGroupAssignment, type MessagingRoom, type MessagingRoomAssistant } from '../../shared/messaging'
 
@@ -42,7 +42,7 @@ export function explicitlyMentionsGroupAssistant(text: string, participants: Par
   return normalizeGroupMentions(authored, participants).mentions.includes(assistantId)
 }
 
-export type GroupActionTool = 'athena_group_schedule' | 'browser_use' | 'computer_use' |
+export type GroupActionTool = 'athena_group_schedule' | 'athena_messaging' | 'browser_use' | 'computer_use' |
   'athena_local_files' | 'athena_share_local_file' | 'athena_client' | 'athena_group_presentation' | 'web_search' | 'web_fetch' | 'athena_work'
 
 export function groupActionIsPrivate(tools: GroupActionTool[]) {
@@ -58,7 +58,10 @@ export function groupActionRequest(text: string, participants: Participant[], re
   const assistantId = address ? target && recipient(target.name, participants, false)?.id : replyTarget
   const task = address ? target && target.rest.replace(/^[:：,，]\s*/u, '') : instruction
   if (!assistantId || !task || /^[＠@]/u.test(task)) return
-  const tools: GroupActionTool[] = requestsGroupFileShare(task) ? ['athena_share_local_file'] : ownerActionTools(task)
+  const inGroupOrSelfReminder = /(?:提醒我|通知我|发给我|在本群|群里|群内|本群|这个群|这群|咱们群|提醒大家|通知大家|告诉大家|提醒群成员|通知群成员)|\b(?:remind me|in (?:this|the) group|remind everyone|notify the group)\b/iu.test(task)
+  const tools: GroupActionTool[] = requestsGroupFileShare(task) ? ['athena_share_local_file'] :
+    address && !inGroupOrSelfReminder && allowsAthenaSendMessage(task) ? ['athena_messaging'] :
+    ownerActionTools(task)
   if (tools.length) return { assistantId, task, tools }
 }
 

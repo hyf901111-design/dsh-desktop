@@ -253,6 +253,21 @@ export function canRecallMessagingMessage(message: MessagingMessage, accountId: 
     (message.recallUntil ?? 0) > Date.now()
 }
 
+const PROACTIVE_AGENT_PREFIX = /^【(?:由\s*)?([^\n【】]{1,48}?)\s*代发】(?:\r?\n|\s+)/u
+
+export function formatProactiveAgentMessage(text: string, assistantName?: string): string {
+  const body = text.trim()
+  if (PROACTIVE_AGENT_PREFIX.test(body)) return body
+  const label = (assistantName ?? '').trim().replace(/[【】\r\n]/gu, '').slice(0, 48) || '智能体'
+  return `【由 ${label} 代发】\n${body}`
+}
+
+export function parseProactiveAgentMessage(text: string): { agentName?: string; body: string } {
+  const match = PROACTIVE_AGENT_PREFIX.exec(text)
+  if (!match) return { body: text }
+  return { agentName: match[1]!.trim(), body: text.slice(match[0].length) }
+}
+
 export function recalledMessagingMessage(message: MessagingMessage): MessagingMessage {
   return { ...message, text: '', mentions: [], groupAssignments: undefined, attachments: [], replyTo: undefined, forwarded: undefined, forwardedChildren: undefined, recallUntil: undefined,
     recalled: true, status: 'sent', error: undefined }

@@ -18,9 +18,19 @@ export type MarketWatchResult = {
   waitingForQuote?: boolean
 }
 export type GroupTaskOrigin = { ownerAccountId: string; messageId: string }
+export type MessagingDelivery = {
+  ownerAccountId: string
+  targetId: string
+  targetName: string
+  kind: 'direct' | 'group'
+  text: string
+  requestId: string
+  assistantName?: string
+}
 export type TaskInput = {
   groupOrigin?: GroupTaskOrigin
   cloudGroupReminder?: true
+  messagingDelivery?: MessagingDelivery
   integrationBindings?: IntegrationBinding[]
   component?: ComponentTarget
   watch?: MarketWatch
@@ -83,7 +93,7 @@ export function validateTask(value: unknown): TaskInput {
     throw new Error('请输入执行指令（最多 20000 字）')
   if (
     typeof v.workspaceId !== 'string' ||
-    (!v.workspaceId && !v.component && !v.watch) ||
+    (!v.workspaceId && !v.component && !v.watch && !v.messagingDelivery) ||
     v.workspaceId.length > 512
   )
     throw new Error('请选择工作区')
@@ -100,10 +110,23 @@ export function validateTask(value: unknown): TaskInput {
       || typeof w.requestDigest !== 'string' || !/^[a-f0-9]{64}$/.test(w.requestDigest)) throw Error('行情提醒规则无效（支持 1–12 个沪深标的）')
   }
   const origin = v.groupOrigin
-  if (origin !== undefined && (!origin || v.watch || v.component ||
+  if (origin !== undefined && (!origin || v.watch || v.component || v.messagingDelivery ||
       typeof origin.ownerAccountId !== 'string' || !origin.ownerAccountId || origin.ownerAccountId.length > 256 ||
       typeof origin.messageId !== 'string' || !/^[a-f0-9-]{36}$/u.test(origin.messageId)))
     throw Error('群聊定时任务来源无效')
+  const delivery = v.messagingDelivery
+  if (delivery !== undefined) {
+    if (!delivery || v.watch || v.component || v.groupOrigin ||
+      typeof delivery.ownerAccountId !== 'string' || !delivery.ownerAccountId.trim() || delivery.ownerAccountId.length > 256 ||
+      typeof delivery.targetId !== 'string' || !/^(?:direct|group):[^\s\u0000-\u001f]{1,200}$/u.test(delivery.targetId) ||
+      typeof delivery.targetName !== 'string' || !delivery.targetName.trim() || delivery.targetName.length > 160 ||
+      !['direct', 'group'].includes(delivery.kind) ||
+      !delivery.targetId.startsWith(delivery.kind + ':') ||
+      typeof delivery.text !== 'string' || !delivery.text.trim() || delivery.text.length > 8000 ||
+      typeof delivery.requestId !== 'string' || !delivery.requestId.trim() || delivery.requestId.length > 128 ||
+      (delivery.assistantName !== undefined && (typeof delivery.assistantName !== 'string' || delivery.assistantName.length > 64)))
+      throw Error('定时发消息目标或内容无效')
+  }
   validateSchedule(v.schedule)
   return {
     integrationBindings: validateIntegrationBindings(v.integrationBindings),
@@ -115,6 +138,15 @@ export function validateTask(value: unknown): TaskInput {
     ...(v.component ? { component: { sessionId: v.component.sessionId, nodeId: v.component.nodeId, title: v.component.title, boardTitle: v.component.boardTitle } } : {}),
     ...(v.watch ? { watch: structuredClone(v.watch) } : {}),
     ...(origin ? { groupOrigin: { ownerAccountId: origin.ownerAccountId, messageId: origin.messageId } } : {}),
+    ...(delivery ? { messagingDelivery: {
+      ownerAccountId: delivery.ownerAccountId.trim(),
+      targetId: delivery.targetId,
+      targetName: delivery.targetName.trim(),
+      kind: delivery.kind,
+      text: delivery.text.trim(),
+      requestId: delivery.requestId.trim(),
+      ...(delivery.assistantName?.trim() ? { assistantName: delivery.assistantName.trim() } : {})
+    } } : {}),
   }
 }
 
