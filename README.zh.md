@@ -28,9 +28,11 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。它把研究、�
 
 ### 聊天
 
-从组织通讯录发起单聊或群聊，也可以按用户 ID 添加跨组织联系人。消息支持引用、转发、表情、附件和截屏录屏。右侧助手可总结讨论、提取待办和起草回复。个人智能体可配置角色、模型、知识库与独立记忆，并加入群聊接收交办、发回文件或代发提醒，代发消息带有智能体标识。
+从组织通讯录发起单聊或群聊，也可以按用户 ID 添加跨组织联系人。消息支持引用、转发、表情、附件和截屏录屏。右侧助手可总结讨论、提取待办和起草回复。可从聊天侧栏创建个人智能体，自选头像、名称、角色、模型和知识库。智能体拥有独立记忆，也可进群接收交办、发回文件或代发带标识的提醒。
 
 ![联系人、子智能体和群内协作对话](https://github.com/user-attachments/assets/34c34fed-7eb1-420d-94c3-a8f5ac6bb429)
+
+![创建智能体设置页中的头像、名称、模型、知识库和角色设定](https://github.com/user-attachments/assets/9d64b16c-938a-4fad-9826-517db2b75b45)
 
 ### 研究看板
 
@@ -38,7 +40,17 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。它把研究、�
 
 ![市场指数、自选组合和联动行情](https://github.com/user-attachments/assets/d3471c36-b051-4f20-963d-34f8c25724f7)
 
+先确认研究范围、页签与数据口径，再生成各个组件。规划卡片和生成进度卡片都能在工作台里查看。
+
+![研究工作台画布中的规划卡片和右侧需求](https://github.com/user-attachments/assets/3e5d02e9-6fdb-4c05-badf-957d6f4af495)
+
+![工作台分批生成组件，画布中的卡片显示生成进度](https://github.com/user-attachments/assets/db940951-5fed-478a-aac7-d373155d013f)
+
 ![多页签研究工作台中的公司披露、指标和资讯](https://github.com/user-attachments/assets/9219b5a2-1176-4c90-89a6-a3265a3729c3)
+
+生成看板时可以直接指定易方达主题。已有看板也可通过工具栏切换，扫光会在画板上依次揭示新主题。
+
+![研究看板从深色切到易方达主题时的扫光动效中段](https://github.com/user-attachments/assets/c98f28d8-24f4-4032-8952-8a606f7bf1ff)
 
 ### 浏览器
 
@@ -64,11 +76,11 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。它把研究、�
 
 ![易方达模板中的幻灯片缩略图、编辑画布和讲稿](https://github.com/user-attachments/assets/6998b13f-9ca1-470b-9350-88e1bf65b4fa)
 
-![易方达模板的全屏放映，提供逐页播放与讲稿朗读控制](https://github.com/user-attachments/assets/6f887519-1db4-4d3b-bdec-646f4cfe1b0f)
-
 ### 图像
 
-从提示词、现有图片或模板开始制作海报、会议背景和长图。画布保留可编辑的文字、图片和品牌元素，右侧助手可以按当前画布或框选区域修改文案、主图和排版。结果可逐层核对、继续编辑和导出，已保存作品可从知识库的「我的图像」找回。
+可在灵感画廊挑选海报、会议背景或长图模板，也可从提示词或现有图片开始。画布保留可编辑的文字、图片和品牌元素，右侧助手可以按当前画布或框选区域修改文案、主图和排版。结果可逐层核对、继续编辑和导出，已保存作品可从知识库的「我的图像」找回。
+
+![图像应用的灵感画廊，展示多种画幅模板和创建入口](https://github.com/user-attachments/assets/27952a92-f063-49d0-bb75-fac876468c42)
 
 ![图像画布中的品牌海报、可编辑图层与右侧修改记录](https://github.com/user-attachments/assets/3903bf44-5dd4-4b02-a49a-e223124a848f)
 
@@ -100,11 +112,25 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。它把研究、�
 
 ![放大后的文档比对原型画板，清楚显示旧稿、新稿和差异列表三栏](https://github.com/user-attachments/assets/63f7284b-5699-4dad-84f6-34f6704f6edb)
 
+**生成与修改**
+
+根据原型生成应用时，界面展示正在编写的代码。调整应用时，蒙版显示当前修改状态，右侧保留修改要求。
+
+![蓝色呼吸边框内正在生成应用代码，右侧保留从原型生成应用的指令](https://github.com/user-attachments/assets/a18df148-7b97-4fd2-8500-321cbf326693)
+
+![修改应用时的进度蒙版与右侧修改指令](https://github.com/user-attachments/assets/f81a6264-ee78-400f-8031-38ae8596f646)
+
 **生成后的文档比对应用**
 
 文档比对由「创建新应用」生成。它支持并排查看 PDF、Word 和文本，联动滚动、按类型筛选差异、跳回原文、用模型解读改动，并导出差异 CSV。
 
 ![生成后的文档比对应用并排显示两版 PDF，并高亮差异和提供智能解读](https://github.com/user-attachments/assets/c04f5b10-a7a7-42fd-ab98-ac8455886ad7)
+
+**部署已有项目**
+
+「极品卡车」展示了部署已有 GitHub 项目后，可在 Odyssey 工作区直接运行和交互。原作品由 Bruno Simon 创作。 [原项目](https://bruno-simon.com/)
+
+![极品卡车在白天的三维场景中行驶，左侧栏收起，右侧工作区展开](https://github.com/user-attachments/assets/5b35d463-3d2f-4002-a00f-521a48f7ded8)
 
 ### 管理我的应用
 

@@ -28,9 +28,11 @@ Start from a local or project workspace, attach files, reference material from t
 
 ### Chat
 
-Start a direct or group chat from the directory or add a cross-organization contact by user ID. Quote, forward, and react to messages, preview attachments, and share screen captures or recordings. The assistant can summarize discussions, extract tasks, and draft replies. Personal agents can have separate roles, models, knowledge, and memory. Invite them to groups to take on tasks, return files, or send reminders with an agent label.
+Start a direct or group chat from the directory or add a cross-organization contact by user ID. Quote, forward, and react to messages, preview attachments, and share screen captures or recordings. The assistant can summarize discussions, extract tasks, and draft replies. Create a personal agent from the Chat sidebar and choose its avatar, name, role, model, and knowledge base. Agents have separate memory and can join groups to accept tasks, return files, or send labeled reminders.
 
 ![Contacts, personal agents, and group collaboration](https://github.com/user-attachments/assets/34c34fed-7eb1-420d-94c3-a8f5ac6bb429)
+
+![Create Agent settings with an avatar, name, model, knowledge base, and role](https://github.com/user-attachments/assets/9d64b16c-938a-4fad-9826-517db2b75b45)
 
 ### Research boards
 
@@ -38,7 +40,17 @@ Put indices, watchlists, quotes, news, and filings on one board. Linked widgets 
 
 ![Market indices, a watchlist, and linked quotes](https://github.com/user-attachments/assets/d3471c36-b051-4f20-963d-34f8c25724f7)
 
+Plan the research scope, tabs, and data definitions, then generate the components. The workbench shows both the planning card and component progress.
+
+![Planning card on the research canvas with the requirements in the Work pane](https://github.com/user-attachments/assets/3e5d02e9-6fdb-4c05-badf-957d6f4af495)
+
+![Workbench components being generated in batches with a progress card on the canvas](https://github.com/user-attachments/assets/db940951-5fed-478a-aac7-d373155d013f)
+
 ![Company filings, metrics, and news in a multi-tab research workbench](https://github.com/user-attachments/assets/9219b5a2-1176-4c90-89a6-a3265a3729c3)
+
+Ask for the E Fund theme when generating a board, or apply it to an existing board from the toolbar. A light sweep reveals the new theme across the canvas.
+
+![Midway through the light sweep as the research board switches from dark to the E Fund theme](https://github.com/user-attachments/assets/c98f28d8-24f4-4032-8952-8a606f7bf1ff)
 
 ### Browser
 
@@ -64,11 +76,11 @@ Open or import a PPTX and edit slide text, tables, charts, and speaker notes. Th
 
 ![Slide thumbnails, editing canvas, and speaker notes in an E Fund deck](https://github.com/user-attachments/assets/6998b13f-9ca1-470b-9350-88e1bf65b4fa)
 
-![Full-screen E Fund slideshow with slide navigation and narration controls](https://github.com/user-attachments/assets/6f887519-1db4-4d3b-bdec-646f4cfe1b0f)
-
 ### Images
 
-Start with a prompt, existing artwork, or a template to prepare a poster, event backdrop, or long graphic. Text, artwork, and brand elements remain editable on the canvas. Ask the agent to update the copy, artwork, or layout using the current composition or a marked region. Review changes layer by layer, then edit or export the result and find saved work under My Images.
+Browse the inspiration gallery for posters, event backdrops, and long graphics, or start with a prompt or existing artwork. Text, artwork, and brand elements remain editable on the canvas. Ask the agent to update the copy, artwork, or layout using the current composition or a marked region. Review changes layer by layer, then edit or export the result and find saved work under My Images.
+
+![Image inspiration gallery with templates in several formats and creation options](https://github.com/user-attachments/assets/27952a92-f063-49d0-bb75-fac876468c42)
 
 ![Branded poster canvas with editable layers and the revision conversation](https://github.com/user-attachments/assets/3903bf44-5dd4-4b02-a49a-e223124a848f)
 
@@ -100,11 +112,25 @@ Lay out the old document, new document, and change list side by side to define f
 
 ![Zoomed-in Document Compare prototype canvas with three columns for the old document, new document, and changes](https://github.com/user-attachments/assets/63f7284b-5699-4dad-84f6-34f6704f6edb)
 
+**Generation and revision**
+
+The generation screen shows code as it is written from the prototype. A revision overlay shows the current status while the requested changes remain visible in the Work pane.
+
+![Application code generation inside a blue pulsing frame, with the build request in the Work pane](https://github.com/user-attachments/assets/a18df148-7b97-4fd2-8500-321cbf326693)
+
+![Application revision overlay with the requested changes in the Work pane](https://github.com/user-attachments/assets/f81a6264-ee78-400f-8031-38ae8596f646)
+
 **The generated Document Compare app**
 
 Document Compare was built with Create new app. It opens PDF, Word, and text files side by side, synchronizes scrolling, filters changes by type, jumps to the original text, explains changes with an available model, and exports a CSV change log.
 
 ![The generated Document Compare app showing two PDFs side by side, highlighted changes, and AI analysis](https://github.com/user-attachments/assets/c04f5b10-a7a7-42fd-ab98-ac8455886ad7)
+
+**Deploy an existing project**
+
+Truck Demo shows an existing GitHub project running interactively inside the Odyssey workspace. The original was created by Bruno Simon. [Original project](https://bruno-simon.com/)
+
+![Truck Demo during daytime gameplay with the left sidebar collapsed and the Work pane open](https://github.com/user-attachments/assets/5b35d463-3d2f-4002-a00f-521a48f7ded8)
 
 ### Manage my apps
 
