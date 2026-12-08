@@ -33,7 +33,7 @@ beforeAll(async()=>{
  window.fixture={bundle,workspace,registry,render};render();`
  script=(await build({stdin:{contents:entry,resolveDir:process.cwd()},bundle:true,write:false,format:'iife',platform:'browser',define:{'process.env.NODE_ENV':'"production"'},logLevel:'silent'})).outputFiles[0].text
  const pw=await import(/* @vite-ignore */pathToFileURL(process.env.SHERLOCK_TEST_PLAYWRIGHT||'/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js').href)
- browser=await (pw.chromium||pw.default.chromium).launch({headless:true,args:['--enable-unsafe-swiftshader'],executablePath:process.env.SHERLOCK_TEST_CHROMIUM||'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
+ browser=await (pw.chromium||pw.default.chromium).launch({headless:true,args:['--enable-unsafe-swiftshader'],ignoreDefaultArgs:['--hide-scrollbars'],executablePath:process.env.SHERLOCK_TEST_CHROMIUM||'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
 },30000)
 afterAll(async()=>browser?.close())
 
@@ -100,17 +100,19 @@ it('leans in, then reveals each palette through the Liquid Glass band and settle
  const {page,trigger,menu,errors}=await fixture({reducedMotion:'no-preference'})
  const canvas=page.locator('[data-research-canvas]')
  const sweeping=page.locator('[data-research-canvas][data-workbench-transition]')
- const band=canvas.locator('[data-workbench-theme-band]')
+ const band=page.locator('[data-workbench-theme-band]')
  const choose=async mode=>{
   await trigger.click()
   await menu.locator(`[data-workbench-style-option="${mode}"]`).click()
  }
  try{
+  await page.addStyleTag({content:'[data-research-canvas]{scrollbar-gutter:stable both-edges!important;zoom:.92!important}'})
+  expect(await canvas.evaluate(board=>board.offsetWidth-board.clientWidth)).toBeGreaterThan(0)
   const bounds=await canvas.boundingBox()
   await page.evaluate(()=>{
-   const board=document.querySelector('[data-research-canvas]'),start=board.startViewTransition.bind(board)
+   const scope=document.querySelector('[data-research-canvas]').parentElement,start=scope.startViewTransition.bind(scope)
    window.themeSweeps=[]
-   board.startViewTransition=update=>{
+   scope.startViewTransition=update=>{
     const transition=start(update)
     window.themeSweeps.push(transition)
     return transition
@@ -120,11 +122,13 @@ it('leans in, then reveals each palette through the Liquid Glass band and settle
   for(const mode of ['dark','openterminal','enterprise','light']){
    await choose(mode)
    await band.waitFor()
+   const overlayBounds=await band.boundingBox()
+   for(const key of ['x','y','width','height'])expect(overlayBounds[key],key).toBeCloseTo(bounds[key],0)
    expect(await canvas.getAttribute('data-workbench-style')).toBe(previous)
    expect(await band.evaluate(el=>Boolean(el.getContext('webgl')))).toBe(true)
    await page.waitForFunction(()=>{
-    const board=document.querySelector('[data-research-canvas]')
-    return getComputedStyle(board,'::view-transition-old(root)').maskImage.startsWith('url(')
+    const scope=document.querySelector('[data-workbench-sweep-scope]')
+    return scope && getComputedStyle(scope,'::view-transition-old(ework-theme-board)').maskImage.startsWith('url(')
    })
    expect(await canvas.getAttribute('data-workbench-style')).toBe(mode)
    expect(await canvas.boundingBox()).toEqual(bounds)

@@ -11,10 +11,27 @@ const themeTurn = {
 export function startWorkbenchThemeSweep(board, mode, control, apply) {
   const doc = board.ownerDocument, view = doc.defaultView
   const motion = view.matchMedia('(prefers-reduced-motion: reduce)')
-  const width = board.clientWidth, height = board.clientHeight
-  if (motion.matches || doc.hidden || !width || !height || typeof board.startViewTransition !== 'function') return
+  const scope = board.parentElement
+  if (motion.matches || doc.hidden || !scope?.offsetWidth || !scope.offsetHeight ||
+    typeof scope.startViewTransition !== 'function' || scope.hasAttribute('data-workbench-sweep-scope')) return
 
+  // Scoped view transitions apply layout containment. Establish it before
+  // measuring so collapsed margins cannot offset the shader on capture.
+  const contain = view.getComputedStyle(scope).contain
+  const sweepContain = /\b(?:layout|content|strict)\b/.test(contain) ? contain : contain === 'none' ? 'layout' : contain + ' layout'
+  scope.style.setProperty('--ew-theme-sweep-contain', sweepContain)
+  scope.dataset.workbenchSweepScope = ''
+  const resetScope = () => {
+    delete scope.dataset.workbenchSweepScope
+    for (const property of ['--ew-theme-sweep-contain', '--ew-theme-lean', '--ew-theme-veil', '--ew-theme-veil-size', '--ew-theme-veil-top']) {
+      scope.style.removeProperty(property)
+    }
+  }
   const box = board.getBoundingClientRect()
+  const scopeBox = scope.getBoundingClientRect()
+  const scaleX = scopeBox.width / scope.offsetWidth, scaleY = scopeBox.height / scope.offsetHeight
+  const width = box.width / scaleX, height = box.height / scaleY
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {resetScope(); return}
   const trigger = control?.getBoundingClientRect()
   const clamp = (value, min = 0, max = 1) => Math.max(min, Math.min(max, value))
   const ease = value => value * value * (3 - 2 * value)
@@ -25,17 +42,20 @@ export function startWorkbenchThemeSweep(board, mode, control, apply) {
   const zone = turn.soft * 0.5 * height / Math.sqrt(turn.tight)
   const gone = (1 + turn.curve + zone / height - start) / (end - start)
   const veil = workbenchThemeVeil(doc, {zone, height, lag: turn.curve * height, center: x / width})
-  if (!veil) return
+  if (!veil) {resetScope(); return}
 
   const palette = mode === 'dark' || mode === 'openterminal' ? turn.dark : turn.light
   const band = createWorkbenchThemeBand(doc, view, {width, height, x, y, start, end, turn, palette})
-  if (!band) return
+  if (!band) {resetScope(); return}
   const lean = createWorkbenchThemeLean(doc, {width, height, x, y})
   const mask = new view.Image()
   mask.src = veil.url
   const canvas = band.canvas
-  canvas.style.left = board.scrollLeft + 'px'
-  canvas.style.top = board.scrollTop + 'px'
+  // The scrollport clips children at its gutters. Keep the shader in the
+  // parent and align it with the border box captured by the browser.
+  canvas.style.left = (box.left - scopeBox.left) / scaleX + scope.scrollLeft - scope.clientLeft + 'px'
+  canvas.style.top = (box.top - scopeBox.top) / scaleY + scope.scrollTop - scope.clientTop + 'px'
+  canvas.style.borderRadius = view.getComputedStyle(board).borderRadius
   board.dataset.workbenchTransition = mode
   board.dataset.workbenchSweep = ''
   let transition, frame = 0, stopped = false, committed = false, began, revealStarted
@@ -53,9 +73,7 @@ export function startWorkbenchThemeSweep(board, mode, control, apply) {
     lean?.element.remove()
     delete board.dataset.workbenchTransition
     delete board.dataset.workbenchSweep
-    for (const property of ['--ew-theme-lean', '--ew-theme-veil', '--ew-theme-veil-size', '--ew-theme-veil-top']) {
-      board.style.removeProperty(property)
-    }
+    resetScope()
     motion.removeEventListener('change', interrupt)
     view.removeEventListener('resize', interrupt)
     doc.removeEventListener('visibilitychange', interrupt)
@@ -87,8 +105,8 @@ export function startWorkbenchThemeSweep(board, mode, control, apply) {
     } else {
       if (revealStarted === undefined) {
         revealStarted = time
-        board.style.setProperty('--ew-theme-veil', 'url("' + veil.url + '")')
-        board.style.setProperty('--ew-theme-veil-size', width + 'px ' + veil.length + 'px')
+        scope.style.setProperty('--ew-theme-veil', 'url("' + veil.url + '")')
+        scope.style.setProperty('--ew-theme-veil-size', '100% ' + (veil.length / height * 100) + '%')
         commit()
       }
       const elapsed = time - revealStarted
@@ -96,7 +114,8 @@ export function startWorkbenchThemeSweep(board, mode, control, apply) {
       gather = Math.max(0, 1 - elapsed / turn.release) ** 2
       progress = turn.peek + (1 - turn.peek) * (1 - (1 - t) ** 2.4)
       strength = (1 - t) ** 1.2
-      board.style.setProperty('--ew-theme-veil-top', ((start + (end - start) * progress) * height - veil.crest) + 'px')
+      const top = (start + (end - start) * progress) * height - veil.crest
+      scope.style.setProperty('--ew-theme-veil-top', (top / (height - veil.length) * 100) + '%')
       if (progress >= gone && transition) {
         const old = transition
         transition = undefined
@@ -109,13 +128,13 @@ export function startWorkbenchThemeSweep(board, mode, control, apply) {
     frame = view.requestAnimationFrame(tick)
   }
 
-  if (lean) board.style.setProperty('--ew-theme-lean', 'url(#' + lean.id + ')')
-  board.append(canvas)
+  if (lean) scope.style.setProperty('--ew-theme-lean', 'url(#' + lean.id + ')')
+  scope.append(canvas)
   if (lean) doc.body.append(lean.element)
   // The new snapshot is live. Capture both layers before the lead-in and update
   // the live canvas at the reference midpoint, leaving the old palette above it.
   try {
-    transition = board.startViewTransition(() => {})
+    transition = scope.startViewTransition(() => {})
   } catch {
     stop()
     return
@@ -242,9 +261,11 @@ function createWorkbenchThemeLean(doc, {width, height, x, y}) {
       const distance = Math.hypot(dx, dy)
       const near = Math.exp(-distance / (0.45 * span))
       const within = 1 - smooth(0.6 * reach, reach, distance)
+      const edgeX = Math.min(column + 0.5, size - column - 0.5) * width / size
+      const edgeY = Math.min(row + 0.5, size - row - 0.5) * height / size
       const offset = (row * size + column) * 4
-      map.data[offset] = 127.5 + 255 * (0.16 * dx * near * within) / maximum
-      map.data[offset + 1] = 127.5 + 255 * (0.16 * dy * near * within) / maximum
+      map.data[offset] = 127.5 + 255 * (0.16 * dx * near * within * smooth(0, maximum, edgeX)) / maximum
+      map.data[offset + 1] = 127.5 + 255 * (0.16 * dy * near * within * smooth(0, maximum, edgeY)) / maximum
       map.data[offset + 2] = 255 * near * near * smooth(48, 48 + 0.22 * span, distance) * within
       map.data[offset + 3] = 255
     }
@@ -264,7 +285,8 @@ function createWorkbenchThemeLean(doc, {width, height, x, y}) {
   const softMask = make('feColorMatrix', {in: 'field', type: 'matrix', values: '0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 1 0 0', result: 'softMask'})
   const softness = make('feComposite', {in: 'blur', in2: 'softMask', operator: 'in', result: 'softness'})
   const merge = make('feMerge', {})
-  merge.append(make('feMergeNode', {in: 'warp'}), make('feMergeNode', {in: 'softness'}))
+  // Retain the same theme under antialiased pixels at the filter's boundary.
+  merge.append(make('feMergeNode', {in: 'SourceGraphic'}), make('feMergeNode', {in: 'warp'}), make('feMergeNode', {in: 'softness'}))
   filter.append(field, warp, blur, softMask, softness, merge)
   element.append(filter)
   return {element, id, draw(strength) {
