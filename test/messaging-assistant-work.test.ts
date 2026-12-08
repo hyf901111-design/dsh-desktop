@@ -1,0 +1,50 @@
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it, vi } from 'vitest'
+import { runAssistantWork } from '../src/main/messaging/assistant-work'
+import { readGroupTaskFiles } from '../src/main/messaging/group-task-files'
+import type { Rpc } from '../src/main/scheduled/task-runner'
+
+it('runs the original owner task as normal Work and uses the actual tool event as progress', async () => {
+  const progress = vi.fn()
+  let requestId: string | undefined
+  let polls = 0
+  const rpc = vi.fn(async (method, _args, id) => {
+    if (method === 'session.create') return { sessionId: 'work-session' }
+    if (method === 'session.models') return { current: 'selected' }
+    if (method === 'session.prompt') { requestId = id; return {} }
+    if (method === 'session.history') return { events: [
+      { event: { type: 'user/message', data: { message: { source: { rpcId: requestId } } } } },
+      { event: { type: 'tool/call', data: { name: 'web_search' } } },
+      ...(polls++ === 0 ? [] : [
+        { event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '执行结果' }] } } } },
+        { event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } }
+      ])
+    ] }
+    return {}
+  })
+  const signal = new AbortController().signal
+  const result = await runAssistantWork(rpc as Rpc, 'workspace', '整理任务资料', () => {}, signal, progress)
+  expect(rpc.mock.calls.find(([method]) => method === 'session.prompt')?.[1])
+    .toEqual({ sessionId: 'work-session', mode: 'queue', clientMode: 'conversation', content: [{ type: 'text', text: '整理任务资料' }] })
+  expect(progress.mock.calls).toEqual([['正在启动工作'], ['正在查找公开资料']])
+  expect(result).toContain('执行结果')
+  expect(rpc.mock.calls.some(([method]) => method === 'session.cancel')).toBe(false)
+})
+
+it('lists a requested local folder and reads only explicitly named regular files', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'athena-owner-files-'))
+  const signal = new AbortController().signal
+  try {
+    await mkdir(join(home, 'Desktop'))
+    await writeFile(join(home, 'Desktop', 'summary.txt'), '验收文件内容')
+    await symlink(join(home, 'Desktop', 'summary.txt'), join(home, 'Desktop', 'link.txt'))
+    const list = await readGroupTaskFiles('桌面上有哪些文件？', { kind: 'list', path: '~/Desktop' }, signal, home)
+    expect(list).toEqual({ items: [{ name: 'summary.txt', type: 'file' }], truncated: false })
+    await expect(readGroupTaskFiles('读取 ~/Desktop/summary.txt', { kind: 'read', path: '~/Desktop/summary.txt' }, signal, home))
+      .resolves.toEqual({ name: 'summary.txt', text: '验收文件内容', truncated: false })
+    await expect(readGroupTaskFiles('读取桌面文件', { kind: 'read', path: '~/Desktop/summary.txt' }, signal, home)).rejects.toThrow('完整路径')
+    await expect(readGroupTaskFiles('读取 ~/Desktop/link.txt', { kind: 'read', path: '~/Desktop/link.txt' }, signal, home)).rejects.toThrow('链接')
+  } finally { await rm(home, { recursive: true, force: true }) }
+})

@@ -218,12 +218,13 @@ function MessageProfile({ name, self, image, athena, character, personId, organi
 }
 
 export function Messages({ messages, accountId, conversationId, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
-  athenaPending = false, groupAssistantTyping, assistant = DEFAULT_ATHENA_PROFILE, joinNotice, joinNotices, selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier, locateReply,
+  athenaPending = false, groupAssistantTyping, groupAssistantProgress, assistant = DEFAULT_ATHENA_PROFILE, joinNotice, joinNotices, selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier, locateReply,
   loading = false, readingPosition, onReadingPosition, thumbnailSizes, reactionApi, report }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
   directory: MessagingDirectory | null; accountProfile?: MessageAccountProfile; active: boolean;
   athenaPending?: boolean; canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
   groupAssistantTyping?: string[];
+  groupAssistantProgress?: { assistantId: string; label: string };
   assistant?: AthenaIdentity;
   joinNotice?: MessagingPerson[]; joinNotices?: MessagingGroupJoinNotice[];
   selectedMessages?: ReadonlySet<string>; toggleMessage: (id: string) => void;
@@ -537,13 +538,19 @@ export function Messages({ messages, accountId, conversationId, group, people, d
           </div> : bubble}
         </Fragment>
       })}
-      {typingPeople.map(person => <div key={person.id} className="im-message im-athena-typing" role="status" aria-label={person.name + ' 正在回复'}>
-        <span className="im-message-avatar"><Avatar name={person.name} athena character={person.assistantCharacter} /></span>
-        <div className="im-message-body">
-          {group && <span className="im-sender">{person.name}</span>}
-          <div className="im-bubble" aria-hidden="true"><span /><span /><span /></div>
+      {typingPeople.map(person => {
+        const step = groupAssistantProgress?.assistantId === person.id ? groupAssistantProgress.label : undefined
+        return <div key={person.id} className="im-message im-athena-typing" role="status" aria-label={person.name + ' ' + (step ?? '正在回复')}>
+          <span className="im-message-avatar"><Avatar name={person.name} athena character={person.assistantCharacter} /></span>
+          <div className="im-message-body">
+            {group && <span className="im-sender">{person.name}</span>}
+            <div className="im-bubble">
+              <span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" />
+              {step && <small className="im-athena-step">{step}</small>}
+            </div>
+          </div>
         </div>
-      </div>)}
+      })}
     </div>
     {openReactions && <MessageReactionPicker anchor={openReactions.button} recent={reaction.recent} dismiss={dismissReactions}
       select={emoji => { dismissReactions(); void reaction.toggle(openReactions.id, emoji) }} />}

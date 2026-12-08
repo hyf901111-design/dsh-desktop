@@ -15,7 +15,7 @@ import { attachmentName, canPreview, canOpen, packageAttachment, readAttachment 
 import { AthenaModelUnavailable, AthenaSessionRenewal } from './athena'
 import { MessagingCloud, MessagingCloudError, validAvatarRevision, validIdentifier, validateMergedMessage } from './cloud'
 import { MessagingStore, type StoredAttachment } from './store'
-import { assignedGroupTask, groupActionRequest, groupAssistantReply, groupParticipants, normalizeGroupMentions, requestedGroupCollaboration } from './group-assistant-turn'
+import { assignedGroupTask, groupActionIsPrivate, groupActionRequest, groupAssistantReply, groupParticipants, normalizeGroupMentions, ownerActionTools, requestedGroupCollaboration } from './group-assistant-turn'
 import type { MessagingCapabilityScope } from './capabilities'
 
 type Session = {
@@ -33,12 +33,12 @@ type Session = {
   athenaQueue?: Promise<void>
   localGroupActions: Map<string, NonNullable<ReturnType<typeof groupActionRequest>> & { expiresAt: number }>
   groupAssistantQueue?: Promise<void>
-  localGroupTyping?: { conversationId: string; assistantId: string; messageId: string }
+  localGroupTyping?: { conversationId: string; assistantId: string; messageId: string; progress?: string }
   remoteGroupTyping?: { conversationId: string; assistantIds: string[] }
   groupTypingUnsupported?: true
   reactionRevision?: number
   reactionUnavailableUntil?: number
-  assistantTurns: Map<string, { abort: AbortController; tail: Promise<void> }>
+  assistantTurns: Map<string, { abort: AbortController; tail: Promise<void>; progress?: string }>
   error?: string
   pending?: { done: Promise<void>; refreshesDirectory: boolean }
 }
@@ -536,7 +536,7 @@ export class MessagingService {
   }
 
   private beginGroupTyping(session: Session, roomId: string, conversationId: string, assistantId: string, messageId: string) {
-    const typing = { conversationId, assistantId, messageId }
+    const typing: NonNullable<Session['localGroupTyping']> = { conversationId, assistantId, messageId }
     session.localGroupTyping = typing
     this.options.changed()
     const signal = session.abort.signal
@@ -554,11 +554,18 @@ export class MessagingService {
     }
     publish(true)
     const heartbeat = setInterval(() => publish(true), 15_000)
-    return () => {
-      clearInterval(heartbeat)
-      session.localGroupTyping = undefined
-      publish(false)
-      if (!signal.aborted) this.options.changed()
+    return {
+      progress: (label: string) => {
+        if (signal.aborted || session.localGroupTyping !== typing || typing.progress === label) return
+        typing.progress = label
+        this.options.changed()
+      },
+      stop: () => {
+        clearInterval(heartbeat)
+        if (session.localGroupTyping === typing) session.localGroupTyping = undefined
+        publish(false)
+        if (!signal.aborted) this.options.changed()
+      }
     }
   }
 
@@ -642,14 +649,15 @@ export class MessagingService {
           quotedMessage: quote && excerpt(quote, 1200), recent: recent.map(entry => excerpt(entry, 420)) })
         const source = [`原始请求：${originalRequest}`, `本轮可继续交办的智能体：${JSON.stringify(candidates)}`,
           progress && `本轮协作结果：${progress}`, history].filter(Boolean).join('\n').slice(0, MESSAGING_TEXT_LIMIT)
-        const active = AbortSignal.any([signal, AbortSignal.timeout(5 * 60_000)])
+        const active = AbortSignal.any([signal, AbortSignal.timeout((groupAction ? 15 : 5) * 60_000)])
         const scopeCurrent = () => {
           const latest = store.athenaProfile(assistant.profileId)
           return !!latest && latest.knowledgeFolderId === profile.knowledgeFolderId
         }
+        const typing = this.beginGroupTyping(session, roomId, conversationId, assistantId, id)
         const request = (sessionId: string) => athena.run({
           group: true, sessionId, id: replyId, owner: accountId, text: groupAction?.task ?? instruction, source: groupAction ? undefined : source, files: [],
-          groupTools: groupAction?.tools,
+          groupTools: groupAction?.tools, progress: groupAction ? typing.progress : undefined,
           groupRequestId: groupAction ? id : undefined,
           groupRoom: groupAction ? { roomId, assistantId } : undefined,
           collaborationRequested: !groupAction && !!requested && eligible.size > 0 || undefined,
@@ -663,8 +671,8 @@ export class MessagingService {
             return !!current && !current.recalled
           }
         })
-        const stopTyping = this.beginGroupTyping(session, roomId, conversationId, assistantId, id)
         let reply: MessagingMessage | undefined
+        let privateDelivery: { message: MessagingMessage; files: StoredAttachment[] } | undefined
         try {
           let response: Pick<MessagingMessage, 'text' | 'mentions' | 'groupAssignments'>
           try {
@@ -675,6 +683,20 @@ export class MessagingService {
               result = await request(store.athenaSessionId('fresh', assistantId))
             }
             response = groupAssistantReply(result.text, participants, groupAction ? new Set() : eligibleIds(), groupAction ? undefined : requested)
+            if (groupAction && (groupActionIsPrivate(groupAction.tools) || result.files.length)) {
+              privateDelivery = {
+                message: {
+                  id: randomUUID(), senderId: assistant.profileId, senderName: profile.name, conversationId: assistant.profileId,
+                  status: 'sent', createdAt: Math.max(Date.now(), message.createdAt + 1), mentions: [],
+                  text: result.files.length ? '群聊任务已生成演示文稿。' : response.text || '已结束本轮操作。',
+                  attachments: result.files.map(file => file.attachment)
+                },
+                files: result.files
+              }
+              response = { text: result.files.length ? '演示文稿已生成，文件已放到请求者与我的私聊。' : '本轮操作结果已放到请求者与我的私聊。', mentions: [] }
+            } else if (groupAction?.tools.includes('athena_group_presentation')) {
+              response = { text: '这次没有生成可交付的演示文稿。', mentions: [] }
+            }
           } catch {
             response = groupAssistantReply('暂时无法回复，请稍后再试。', participants, groupAction ? new Set() : eligibleIds(), groupAction ? undefined : requested)
           }
@@ -686,9 +708,10 @@ export class MessagingService {
             ...response, attachments: [], createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'queued',
             ...(!groupAction && profile.knowledgeFolderId && { groupKnowledgeScope: profile.knowledgeFolderId })
           } : undefined
-          store.finishGroupAssistantRequest(id, assistantId, reply)
+          const delivered = store.finishGroupAssistantRequest(id, assistantId, reply, reply ? privateDelivery : undefined)
+          if (delivered && privateDelivery) this.unreadStateChanged(session)
         } finally {
-          stopTyping()
+          typing.stop()
         }
         if (reply) {
           await this.synchronize(session)
@@ -902,6 +925,8 @@ export class MessagingService {
     const profile = store.athenaProfile(assistantId)
     if (!athena || !profile) throw Error('当前智能体不可用。')
     const { name, persona, model, knowledgeFolderId } = profile
+    const requestedTools = session.visibleThread === assistantId && this.options.foreground() ? ownerActionTools(message.text) : []
+    const needsOwnerScope = requestedTools.some(tool => !['athena_client', 'web_search', 'web_fetch'].includes(tool))
     const files = sticker ? [sticker] : message.attachments.map(file => store.attachment(file.id)).filter(file => file !== undefined)
     const quoted = message.replyTo ? store.message(message.replyTo) : undefined
     const source = quoted?.text
@@ -942,8 +967,17 @@ export class MessagingService {
             (item.createdAt <= message.createdAt || item.senderId === assistantId)).slice(-8).map(item => ({ id: item.id,
               speaker: item.senderId === assistantId ? name : '用户', text: item.text.slice(0, 420) })) : undefined
           return athena.run({
-            sessionId: target, id: message.id, owner: session.accountId, text: instruction, source, files, history,
-            profile: { name, persona }, model, knowledgeFolderId,
+            sessionId: target, id: message.id, owner: session.accountId, text: instruction,
+            source: needsOwnerScope ? undefined : source, files, history: needsOwnerScope ? undefined : history,
+            groupTools: needsOwnerScope ? requestedTools.filter(tool => !(source || files.length) || !['web_search', 'web_fetch'].includes(tool)) : undefined,
+            groupRequestId: needsOwnerScope ? message.id : undefined,
+            progress: label => {
+              const pending = assistantTurns.get(assistantId)
+              if (signal.aborted || !pending || pending.abort !== abort || pending.progress === label) return
+              pending.progress = label
+              this.options.changed()
+            },
+            profile: { name, persona }, model, knowledgeFolderId: needsOwnerScope ? undefined : knowledgeFolderId,
             searchHistory: (query, offset) => {
               this.current(session)
               return store.athenaHistory(query, offset, assistantId)
@@ -999,14 +1033,17 @@ export class MessagingService {
       if (!signal.aborted) console.warn('[messaging] could not store Athena reply', error instanceof Error ? error.message : 'unknown error')
     }).finally(() => {
       if (session.athenaQueue === run) session.athenaQueue = undefined
-      const settled = assistantTurns.get(assistantId)?.tail === run
+      const pending = assistantTurns.get(assistantId)
+      const settled = pending?.tail === run
+      const cleared = pending?.abort === abort && !!pending.progress
       if (settled) assistantTurns.delete(assistantId)
+      else if (pending && cleared) pending.progress = undefined
       if (signal.aborted) return
       if (received) this.unreadStateChanged(session)
-      else if (settled) this.options.changed()
+      else if (settled || cleared) this.options.changed()
     })
     session.athenaQueue = run
-    assistantTurns.set(assistantId, { tail: run, abort })
+    assistantTurns.set(assistantId, { tail: run, abort, progress: assistantTurns.get(assistantId)?.progress })
     this.options.changed()
     return message
   }
@@ -1311,7 +1348,11 @@ export class MessagingService {
           throw Error('消息分页位置无效。')
         const reconcileIds = request.reconcileIds === undefined ? undefined : ids(request.reconcileIds, Number.MAX_SAFE_INTEGER)
         const thread = store.thread(conversationId, before, reconcileSince, reconcileIds)
-        if (!before && conversationId && session.assistantTurns.has(conversationId)) thread.athenaPending = true
+        const pending = !before && conversationId ? session.assistantTurns.get(conversationId) : undefined
+        if (pending && conversationId) {
+          thread.athenaPending = true
+          if (pending.progress) thread.groupAssistantProgress = { assistantId: conversationId, label: pending.progress }
+        }
         if (!before && conversationId?.startsWith('group:')) {
           const room = store.activeRoom(conversationId)
           const local = session.localGroupTyping
@@ -1320,7 +1361,11 @@ export class MessagingService {
           const typing = room?.assistants?.filter(assistant => assistant.ownerId === session.accountId
             ? local?.assistantId === assistant.id && trigger && !trigger.recalled
             : remote?.conversationId === conversationId && remote.assistantIds.includes(assistant.id))
-          if (typing?.length) thread.groupAssistantTyping = typing.map(assistant => assistant.id)
+          if (typing?.length) {
+            thread.groupAssistantTyping = typing.map(assistant => assistant.id)
+            if (local?.progress && thread.groupAssistantTyping.includes(local.assistantId))
+              thread.groupAssistantProgress = { assistantId: local.assistantId, label: local.progress }
+          }
         }
         return thread
       }

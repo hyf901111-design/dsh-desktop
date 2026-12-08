@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  assignedGroupTask, groupAssistantReply, groupParticipants, normalizeGroupMentions, requestedGroupCollaboration
+  assignedGroupTask, groupActionIsPrivate, groupActionRequest, groupAssistantReply, groupParticipants, normalizeGroupMentions, requestedGroupCollaboration
 } from '../src/main/messaging/group-assistant-turn'
 import type { MessagingDirectory, MessagingRoom } from '../src/shared/messaging'
 
@@ -20,6 +20,21 @@ const lead = participants.find(participant => participant.id === 'one')!
 const eligible = new Set(['two', 'three'])
 
 describe('group assistant assignments', () => {
+  it('grants public research for a presentation while keeping local inputs and Work results private', () => {
+    const request = (task: string) => groupActionRequest('@群主的Apollo ' + task, participants)
+    expect(request('帮我做个 PPT，汇报一下主题')).toMatchObject({
+      assistantId: lead.id, tools: ['athena_group_presentation', 'web_search', 'web_fetch']
+    })
+    const local = request('根据本机文件做个 PPT')!
+    expect(local.tools).toEqual(['athena_local_files', 'athena_group_presentation'])
+    expect(groupActionIsPrivate(local.tools)).toBe(true)
+    expect(request('我电脑上有什么文件？')?.tools).toEqual(['athena_local_files'])
+    expect(request('用工作模式完成这项任务')?.tools).toEqual(['athena_work'])
+    expect(request('帮我在本机运行统计脚本')?.tools).toEqual(['athena_work'])
+    expect(request('请打开 EWork 的表格应用')?.tools).toEqual(['athena_client'])
+    expect(request('别做 PPT')).toBeUndefined()
+  })
+
   it('matches a full name or a unique short name and leaves ambiguous mentions and email addresses alone', () => {
     expect(normalizeGroupMentions('@Artemis 请核对；邮箱是 user@Apollo；＠Apollo 请复核', participants)).toEqual({
       text: '@Artemis 请核对；邮箱是 user@Apollo；@群主的Apollo 请复核', mentions: ['one']

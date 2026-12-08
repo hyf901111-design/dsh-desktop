@@ -87,6 +87,8 @@ import { AccountService } from './account-service'
 import { AccountAvatars, isAccountAvatarAction } from './account-avatars'
 import { registerMessaging } from './messaging/ipc'
 import { packageAttachment, readAttachment } from './messaging/attachments'
+import { runAssistantWork } from './messaging/assistant-work'
+import { workRequest } from './messaging/group-assistant-turn'
 import { MessagingCloud } from './messaging/cloud'
 import { DesktopNotifications } from './desktop-notifications'
 import { isMessagingAssistant, MESSAGING_OPEN_CONVERSATION, type MessagingNotificationTarget } from '../shared/messaging'
@@ -103,6 +105,8 @@ import {
 } from './research-boards-service'
 import { installPresentation } from './presentation/service'
 import { PresentationStore } from './presentation/store'
+import { assistantPresentation } from './presentation/assistant-presentation'
+import { renderPresentationArchive } from './presentation/archive-renderer'
 import { handleEditorAsset } from './presentation/protocol'
 import { installSpreadsheet } from './spreadsheet/ipc'
 import { SpreadsheetStore } from './spreadsheet/store'
@@ -1987,6 +1991,32 @@ async function bootstrap(): Promise<void> {
       return view
     },
     isWorkspaceCurrent: visibleAthenaView,
+    async work(turn) {
+      const signal = turn.signal
+      const generation = accountService?.generation
+      const check = () => {
+        signal.throwIfAborted()
+        if (!turn.isCurrent() || !accountService?.authenticated ||
+            generation !== accountService.generation || integrationOwner() !== turn.owner) throw Error('当前聊天任务的授权已结束。')
+      }
+      const task = turn.text.trim().replace(workRequest, '').trim()
+      if (!task) return '请在「用工作模式」后填写要执行的任务。'
+      check()
+      const path = join(app.getPath('userData'), 'assistant-workspaces', createHash('sha256').update(turn.owner).digest('hex'))
+      await mkdir(path, { recursive: true, mode: 0o700 })
+      check()
+      const { workspace, created } = await taskRpc<{ workspace: { workspaceId: string }; created: boolean }>('workspace.create', { path }, undefined, signal)
+      check()
+      if (created) await taskRpc('workspace.rename', { workspaceId: workspace.workspaceId, title: '来自聊天的工作' }, undefined, signal)
+      return runAssistantWork(taskRpc, workspace.workspaceId, task, check, signal, turn.progress)
+    },
+    async groupPresentation(input, check) {
+      const deck = assistantPresentation(input)
+      check()
+      const bytes = await renderPresentationArchive(deck, 'pptx')
+      check()
+      return packageAttachment(deck.title.replace(/[\/:*?"<>|\p{Cc}]/gu, ' ').slice(0, 110) + '.pptx', bytes)
+    },
     groupSchedule(input, assertCurrent, signal) {
       if (!saveGroupSchedule) throw Error('定时任务服务尚未就绪。')
       return saveGroupSchedule(input, assertCurrent, signal)

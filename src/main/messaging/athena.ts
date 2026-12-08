@@ -9,6 +9,7 @@ import { ATHENA_APPS, type AthenaApp, MESSAGING_ATTACHMENT_COUNT } from '../../s
 import { label as workbookName } from '../../shared/spreadsheet/workbook'
 import { allowsAthenaApp } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
 import { packageAttachment } from './attachments'
+import { readGroupTaskFiles } from './group-task-files'
 import { harnessRpc } from '../scheduled/task-runner'
 import type { Schedule } from '../../shared/scheduled-tasks'
 import type { GroupActionTool } from './group-assistant-turn'
@@ -39,10 +40,13 @@ type Turn = {
   source?: string
   history?: Array<{ id: string; speaker: string; text: string }>
   files: StoredAttachment[]
+  groupTools?: GroupActionTool[]
+  groupRequestId?: string
+  progress?(label: string): void
   isCurrent(): boolean
   isVisible(): boolean
   signal: AbortSignal
-} & ({ group: true; knowledgeQuery?: string; collaborationRequested?: true; roundPhase?: 'working' | 'closing'; groupTools?: GroupActionTool[]; groupRequestId?: string; groupRoom?: { roomId: string; assistantId: string } } | {
+} & ({ group: true; knowledgeQuery?: string; collaborationRequested?: true; roundPhase?: 'working' | 'closing'; groupRoom?: { roomId: string; assistantId: string } } | {
   group?: undefined
   messages: MessagingStore['searchMessages']
   searchHistory: MessagingStore['athenaHistory']
@@ -52,6 +56,7 @@ type Turn = {
 type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?: string; inserted: Map<string, unknown>;
   receipts: Map<string, { fingerprint: string; receipt: unknown }>
   groupSchedule?: { taskId: string; nextRun: number; timezone: string; groupReminder?: true }
+  groupPresentation?: StoredAttachment
   groupDeviceStarted?: boolean
   groupBrowser?: (input: unknown, signal: AbortSignal) => Promise<unknown>
 }
@@ -77,6 +82,8 @@ export class AthenaService {
     isWorkspaceCurrent(view: AthenaView, owner: string): boolean
     workspace(view: AthenaView, action: AthenaWorkspaceAction, turn: Turn, signal: AbortSignal): Promise<unknown>
     insertImage(view: AthenaView, file: StoredAttachment, page: number, turn: Turn, signal: AbortSignal): Promise<unknown>
+    work?(turn: Turn): Promise<string>
+    groupPresentation?(input: unknown, check: () => void): Promise<StoredAttachment>
     groupSchedule?(input: { owner: string; messageId: string; text: string; schedule: Schedule; title: unknown; groupReminder?: { roomId: string; assistantId: string; body: string } },
       assertCurrent: () => void, signal: AbortSignal): Promise<NonNullable<ActiveTurn['groupSchedule']>>
     finish?(turn: Turn): void
@@ -93,7 +100,7 @@ export class AthenaService {
   }
 
   private groupAction(active: ActiveTurn | undefined, tool: unknown) {
-    if (!active?.turn.group || !active.turn.groupTools?.some(name => name === tool) || !active.turn.isCurrent())
+    if (!active?.turn.groupTools?.some(name => name === tool) || !active.turn.isCurrent())
       throw Error('当前群聊消息未授权此操作，或操作已结束。')
     active.turn.signal.throwIfAborted()
     return active
@@ -143,15 +150,52 @@ export class AthenaService {
     const { turn } = active
     const signal = AbortSignal.any([requestSignal, turn.signal])
     signal.throwIfAborted()
-    if (turn.group) {
-      if (operation !== 'group-schedule' || !turn.groupRequestId || !this.options.groupSchedule)
+    if (operation === 'group-progress') {
+      this.groupAction(active, capability)
+      const labels: Record<GroupActionTool, string> = {
+        athena_group_schedule: '正在设置定时任务',
+        browser_use: '正在操作浏览器',
+        computer_use: '正在操作本机',
+        athena_client: '正在操作 EWork',
+        athena_local_files: '正在读取本机文件',
+        athena_group_presentation: '正在制作演示文稿',
+        web_search: '正在查找公开资料',
+        web_fetch: '正在核对公开来源',
+        athena_work: '正在工作模式执行'
+      }
+      turn.progress?.(labels[capability as GroupActionTool])
+      return { ok: true }
+    }
+    if (operation === 'group-files' || operation === 'group-presentation') {
+      const tool = operation === 'group-files' ? 'athena_local_files' : 'athena_group_presentation'
+      const check = () => { signal.throwIfAborted(); this.groupAction(active, tool) }
+      check()
+      if (active.operation) throw Error('请等待本轮的上一项操作完成。')
+      active.operation = operation
+      try {
+        if (operation === 'group-files') {
+          const result = await readGroupTaskFiles(turn.text, args, signal)
+          check()
+          return result
+        }
+        if (!this.options.groupPresentation) throw Error('演示文稿导出暂不可用。')
+        if (!active.groupPresentation) {
+          const file = await this.options.groupPresentation(args, check)
+          check()
+          active.groupPresentation = file
+        }
+        return { status: 'succeeded', file: active.groupPresentation.attachment.name }
+      } finally { active.operation = undefined }
+    }
+    if (operation === 'group-schedule') {
+      if (!turn.groupRequestId || !this.options.groupSchedule)
         throw Error('群聊的这项能力不可用。')
       const assertCurrent = () => { signal.throwIfAborted(); this.groupAction(active, 'athena_group_schedule') }
       assertCurrent()
       if (active.groupSchedule) return active.groupSchedule
       const { groupMessage, ...schedule } = (args ?? {}) as Schedule & { groupMessage?: unknown }
       let groupReminder: { roomId: string; assistantId: string; body: string } | undefined
-      if (asksForGroupReminder(turn.text)) {
+      if (turn.group && asksForGroupReminder(turn.text)) {
         if (!turn.groupRoom || typeof groupMessage !== 'string' || !groupMessage.trim() || groupMessage.length > 1000)
           throw Error('请提供发到本群的提醒正文。')
         groupReminder = { ...turn.groupRoom, body: groupMessage.trim() }
@@ -160,7 +204,12 @@ export class AthenaService {
         owner: turn.owner, messageId: turn.groupRequestId, text: turn.text, title, schedule, groupReminder
       }, assertCurrent, signal)
     }
-    if (operation === 'images') return { items: turn.images() }
+    if (turn.group || turn.groupTools?.length) {
+      this.groupAction(active, 'athena_client')
+      if (!['open', 'create', 'use', 'catalog', 'execute'].includes(String(operation)))
+        throw Error('这项 EWork 操作仅在本人智能体私聊中可用。')
+    }
+    if (!turn.group && operation === 'images') return { items: turn.images() }
     if (operation === 'open' || operation === 'create' || operation === 'use' || operation === 'catalog' || operation === 'execute' || operation === 'insert_image') {
       if (active.operation) throw Error('请等待上一项客户端操作完成，再继续下一步。')
       const from = active.view
@@ -169,6 +218,7 @@ export class AthenaService {
       const current = () => turn.isCurrent() && (from ? this.options.isWorkspaceCurrent(from, turn.owner) : turn.isVisible())
       if (!current()) throw Error('工作区或账号已切换。请回到 Athena 对话后重试。')
       active.operation = operation
+      turn.progress?.(from?.app === 'presentation' || app === 'presentation' ? '正在操作演示文稿' : '正在操作 EWork')
       try {
         if (operation === 'open' || operation === 'create' || operation === 'use') {
           if (!ATHENA_APPS.some(item => item === app) || operation !== 'open' && !documentApps.some(item => item === app) ||
@@ -215,7 +265,7 @@ export class AthenaService {
         return receipt
       } finally { active.operation = undefined }
     }
-    if (operation !== 'search' || !sources.some(item => item === source) ||
+    if (turn.group || operation !== 'search' || !sources.some(item => item === source) ||
         typeof query !== 'string' || (!query.trim() && !(source === 'messaging' && typeof title === 'string' && title.trim())) || query.length > 400 || query.includes('\0') ||
         typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0 || offset > 10_000 ||
         (title !== undefined && (typeof title !== 'string' || title.length > 180))) throw Error('Athena 检索参数无效。')
@@ -249,6 +299,10 @@ export class AthenaService {
   }
 
   async run(turn: Turn): Promise<{ text: string; files: StoredAttachment[]; rotate?: boolean }> {
+    if (turn.groupTools?.includes('athena_work')) {
+      if (!turn.isCurrent() || !turn.isVisible() || !this.options.work) throw Error('请在此电脑上打开聊天并发起工作。')
+      return { text: await this.options.work(turn), files: [] }
+    }
     const host = this.options.runtime()
     if (!host) throw Error('Athena 正在连接，请稍后重试。')
     const sessionId = turn.sessionId
@@ -268,7 +322,7 @@ export class AthenaService {
         method: 'POST', redirect: 'error', signal: turn.signal,
         headers: { authorization: 'Bearer ' + this.options.token, 'content-type': 'application/json' },
         body: JSON.stringify({ sessionId, cwd, transfer, id: turn.id, text: turn.text, profile: turn.profile, model: turn.model,
-          group: turn.group, groupTools: turn.group ? turn.groupTools : undefined,
+          group: turn.group, groupTools: turn.groupTools,
           groupReminder: turn.group && turn.groupTools?.includes('athena_group_schedule') && asksForGroupReminder(turn.text) || undefined,
           knowledgeScoped: !!turn.knowledgeFolderId || undefined, knowledge,
           collaborationRequested: turn.group ? turn.collaborationRequested : undefined,
@@ -297,8 +351,8 @@ export class AthenaService {
         throw Error('Athena 暂时无法完成回复。')
       }
       const result = await response.json() as { text?: string; media?: { name: string; file: string }[]; rotate?: boolean }
-      const files: StoredAttachment[] = []
-      for (const media of (result.media ?? []).slice(0, MESSAGING_ATTACHMENT_COUNT)) {
+      const files: StoredAttachment[] = active.groupPresentation ? [active.groupPresentation] : []
+      for (const media of (turn.group ? [] : result.media ?? []).slice(0, MESSAGING_ATTACHMENT_COUNT)) {
         if (!/^output-[0-3]$/u.test(media.file) || typeof media.name !== 'string') continue
         const path = join(transfer, media.file)
         const stat = await lstat(path)
@@ -309,6 +363,10 @@ export class AthenaService {
       const text = typeof result.text === 'string' ? result.text : ''
       if (!text.trim() && !files.length) throw Error('Athena 没有返回可显示的内容。')
       return { text, files, ...(result.rotate === true && { rotate: true }) }
+    } catch (error) {
+      if (active.groupPresentation && !turn.signal.aborted && turn.isCurrent())
+        return { text: '演示文稿已生成。', files: [active.groupPresentation] }
+      throw error
     } finally {
       this.active.delete(turn.id)
       this.options.finish?.(turn)

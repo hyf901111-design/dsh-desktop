@@ -23,7 +23,7 @@ const athenaKey = (key: string, id: string) => id === MESSAGING_ATHENA ? key : `
 export class MessagingStore {
   private readonly db: DatabaseSync
 
-  constructor(root: string, owner: string) {
+  constructor(root: string, private readonly owner: string) {
     const directory = join(root, createHash('sha256').update(owner).digest('hex'))
     mkdirSync(directory, { recursive: true, mode: 0o700 })
     const path = join(directory, 'messages.sqlite')
@@ -577,10 +577,22 @@ export class MessagingStore {
     `).all(requestId, conversationId, MESSAGING_GROUP_MEMBER_LIMIT).map(row => this.unpack<MessagingMessage>(row)!)
   }
 
-  finishGroupAssistantRequest(messageId: string, assistantId: string, reply?: MessagingMessage) {
-    this.transaction(() => {
+  finishGroupAssistantRequest(messageId: string, assistantId: string, reply?: MessagingMessage,
+    privateDelivery?: { message: MessagingMessage; files: StoredAttachment[] }) {
+    return this.transaction(() => {
       const removed = this.db.prepare('DELETE FROM group_assistant_requests WHERE message_id=? AND assistant_id=?').run(messageId, assistantId)
-      if (removed.changes && reply) this.writeMessage(reply, false)
+      if (!removed.changes || !reply) return false
+      if (privateDelivery) {
+        const { message } = privateDelivery
+        this.db.prepare('DELETE FROM removed_conversations WHERE id=?').run(message.conversationId)
+        if (!this.findConversation(message.conversationId)) this.upsertConversation({
+          id: message.conversationId, title: message.senderName, kind: 'direct', memberIds: [this.owner, message.senderId]
+        }, message.createdAt)
+        for (const file of privateDelivery.files) this.insertAttachment(file)
+        this.writeMessage(privateDelivery.message, true)
+      }
+      this.writeMessage(reply, false)
+      return !!privateDelivery
     })
   }
 

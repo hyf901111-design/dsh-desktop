@@ -572,6 +572,23 @@ describe('desktop messaging', () => {
       })
       expect(turn.isCurrent()).toBe(true)
     }
+    let finishFileTask!: (reply: Awaited<ReturnType<typeof athena.run>>) => void
+    run.mockImplementationOnce(turn => new Promise(resolve => {
+      turn.progress?.('正在读取本机文件')
+      finishFileTask = resolve
+    }))
+    const fileTask = await service.request({ action: 'send', conversationId: group.id, text: `@${agent.name} 我电脑上有什么文件？` }) as MessagingMessage
+    await vi.waitFor(async () => expect((await thread()).groupAssistantProgress).toEqual({ assistantId: agent.id, label: '正在读取本机文件' }))
+    finishFileTask({ text: '{"status":"resolved","reply":"验收私有文件.txt","handoffs":[]}', files: [] })
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sent.some(item => item.replyTo === fileTask.id && item.text === '本轮操作结果已放到请求者与我的私聊。')).toBe(true)
+    })
+    expect((await thread()).groupAssistantProgress).toBeUndefined()
+    expect(sent.some(item => String(item.text).includes('验收私有文件'))).toBe(false)
+    const privateThread = await service.request({ action: 'thread', conversationId: child.id }) as MessagingThread
+    expect(privateThread.messages.at(-1)?.text).toBe('验收私有文件.txt')
+
     const quoteOnly = await checkTurn('在我的浏览器打开 https://example.com', originalReply.id)
     expect(quoteOnly.turn.group && quoteOnly.turn.groupTools).toBeUndefined()
     for (const senderId of ['contact-b', accountId, peer.id]) {

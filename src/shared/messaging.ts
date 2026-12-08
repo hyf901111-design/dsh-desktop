@@ -134,6 +134,7 @@ export type MessagingThread = {
   draft: MessagingDraft
   athenaPending?: true
   groupAssistantTyping?: string[]
+  groupAssistantProgress?: { assistantId: string; label: string }
   joinNotice?: MessagingPerson[]
   joinNotices?: MessagingGroupJoinNotice[]
   recalledIds?: string[]

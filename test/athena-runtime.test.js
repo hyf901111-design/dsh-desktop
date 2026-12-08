@@ -119,6 +119,7 @@ it.each([
   { title: 'default vision model', selected: undefined, inputModalities: ['text', 'image'] },
   { title: 'configured text-only model', selected: { provider: 'custom/provider', model: 'text/assistant-v2' }, inputModalities: ['text'] },
   { title: 'group model with the current room context', selected: undefined, inputModalities: ['text'], group: true },
+  { title: 'authorized presentation with a progress event and artifact', group: true, groupTool: 'athena_group_presentation', inputModalities: ['text'] },
   { title: 'authorized daily reminder sent to the original group', group: true, groupTool: 'athena_group_schedule',
     groupReminder: true, inputModalities: ['text', 'image'] },
   ...['athena_group_schedule', 'browser_use', 'computer_use'].map(groupTool =>
@@ -152,6 +153,12 @@ it.each([
   })
   const retrieve = vi.fn(async () => ({ items: [{ text: '合成知识库命中' }] }))
   const searchKnowledgeFolder = vi.fn(async () => ({ documents: [{ id: 'internal-id', name: '验收流程.md', excerpt: '航标编号为 G17。' }] }))
+  const progress = vi.fn()
+  const groupPresentation = vi.fn(async (input, check) => {
+    check()
+    expect(input).toEqual({ title: '项目报告', slides: [{ heading: '结果', text: '合成正文。' }] })
+    return { attachment: { name: '项目报告.pptx' }, bytes: Buffer.from('test export receipt') }
+  })
   const insertImage = vi.fn(async () => ({ status: 'succeeded' }))
   const ctx = {
     webServer: { register(route) { handler = route.handler; return () => {} } },
@@ -170,7 +177,7 @@ it.each([
         },
         async whenIdle() {
           const turn = clientModeTurn(this.session)
-          const specs = [{ name: 'athena_context' }, { name: 'athena_client' }, { name: 'image_generate' }, { name: 'bash' }, ...['athena_group_schedule', 'computer_use', 'browser_use'].map(name => ({ name }))]
+          const specs = [{ name: 'athena_context' }, { name: 'athena_client' }, { name: 'image_generate' }, { name: 'bash' }, ...['athena_group_schedule', 'computer_use', 'browser_use', 'athena_group_presentation'].map(name => ({ name }))]
           const { data: message } = this.session.events.at(-1)
           const prior = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '上轮的资料' }, { type: 'image', attachment: image }] }
           captured = await hooks.get('agent/request-context')({ agent: this },
@@ -191,6 +198,14 @@ it.each([
                 await expect(tools.get(groupTool).execute(args, { agent: this })).resolves.toMatchObject({ taskId: 'saved-task' })
                 await expect(tools.get(groupTool).execute(args, { agent: this })).resolves.toMatchObject({ taskId: 'saved-task' })
                 expect(groupSchedule).toHaveBeenCalledTimes(1)
+              } else if (groupTool === 'athena_group_presentation') {
+                const args = { title: '项目报告', slides: [{ heading: '结果', text: '合成正文。' }] }
+                const execute = () => tools.get(groupTool).execute(args, { agent: this })
+                await expect(hooks.get('tools/execute')({ agent: this, name: groupTool, arguments: args }, execute))
+                  .resolves.toEqual({ status: 'succeeded', file: '项目报告.pptx' })
+                await expect(execute()).resolves.toMatchObject({ status: 'succeeded' })
+                expect(groupPresentation).toHaveBeenCalledTimes(1)
+                expect(progress).toHaveBeenCalledWith('正在制作演示文稿')
               } else {
                 const args = { op: groupTool === 'computer_use' ? 'call' : 'open' }
                 const requestSignal = new AbortController().signal
@@ -257,7 +272,7 @@ it.each([
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     const url = 'http://127.0.0.1:' + server.address().port
     service = new AthenaService({ root, token, runtime: () => url, retrieve, searchKnowledgeFolder, navigate: async command => ({ app: command.app, ...(command.app !== 'browser' && { sessionId: 'ppt' }) }),
-      isWorkspaceCurrent: () => true, insertImage, groupSchedule })
+      isWorkspaceCurrent: () => true, insertImage, groupSchedule, groupPresentation })
     const unauthorized = await fetch(url + '/sherlock/athena/turn', { method: 'POST' })
     expect(unauthorized.status).toBe(403)
     const signal = new AbortController().signal
@@ -271,7 +286,7 @@ it.each([
         knowledgeFolderId: 'room-library', knowledgeQuery: '航标编号', roundPhase: 'closing' }),
       ...(groupTool && {
         groupTools: [groupTool], groupRequestId: '12345678-1234-1234-1234-123456789abd', knowledgeFolderId: undefined, source: undefined,
-        isCurrent: () => current, groupRoom: { roomId: 'source-room', assistantId: 'own-agent' },
+        progress, isCurrent: () => current, groupRoom: { roomId: 'source-room', assistantId: 'own-agent' },
         text: groupReminder ? '每天在群里晚上8点提醒大家看新闻' :
           groupTool === 'athena_group_schedule' ? '每天九点提醒我喝水' : '打开我这台电脑上的页面。'
       })
@@ -279,6 +294,10 @@ it.each([
     await expect(service.run({ ...turn, model: { provider: 'custom/provider', model: 'unavailable' } })).rejects.toBeInstanceOf(AthenaModelUnavailable)
     expect(agent).toBeUndefined()
     const result = await service.run(turn)
+    if (groupTool === 'athena_group_presentation') {
+      expect(result.files).toEqual([{ attachment: { name: '项目报告.pptx' }, bytes: Buffer.from('test export receipt') }])
+      return
+    }
     if (groupTool) {
       expect(result.text).toContain(groupReminder ? '已设置本群定时提醒' : groupTool === 'athena_group_schedule' ? '已创建定时任务' : '已完成本机')
       expect(result.text).not.toContain('本机私有内容')
