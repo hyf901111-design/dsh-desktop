@@ -180,8 +180,8 @@ body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHe
 /* Keep the main home composer legible over the wallpaper. The shared reading
    stylesheet consumes these card-local material tokens. */
 body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) {
-  --odyssey-composer-fill:linear-gradient(165deg,#fafafa,#f2f2f2);
-  --odyssey-composer-backdrop:none;
+  --odyssey-composer-fill:var(--odyssey-home-input);
+  --odyssey-composer-backdrop:blur(12px);
   --odyssey-home-rim-rest:rgb(0 0 0 / .09);
   --odyssey-home-rim-focus:rgb(0 0 0 / .17);
   --odyssey-home-beam:rgb(0 0 0 / .25);
@@ -206,11 +206,10 @@ body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([
   }
 }
 body[data-ds-dark-theme] .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) {
-  --odyssey-composer-fill:linear-gradient(165deg,#1d1d1d,#202020);
   --odyssey-home-rim-rest:rgb(255 255 255 / .07);
   --odyssey-home-rim-focus:rgb(255 255 255 / .15);
   --odyssey-home-beam:rgb(255 255 255 / .35);
-  --odyssey-composer-shadow:inset 0 0 0 1px var(--odyssey-home-rim,var(--odyssey-home-rim-rest)), inset 0 0 24px rgb(255 255 255 / .025);
+  --odyssey-composer-shadow:inset 0 0 0 1px var(--odyssey-home-rim,var(--odyssey-home-rim-rest)), inset 0 0 24px rgb(210 210 210 / .09);
 }
 /* Keep native button states with a translucent wash over the home surface. */
 body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) :is(.uV2eYG_add,.dsh-paperclip) {
