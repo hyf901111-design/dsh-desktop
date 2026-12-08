@@ -20,7 +20,7 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。人可以在这�
 
 工作首页是开始一项工作的地方。选定本机或项目工作区，拖入文件、引用知识库内容，选择模型和工具权限，再用文字或语音交代任务。左侧可以找回看板、项目和会话，中央可直达应用。重新打开会话时，可以继续使用上次的应用模式和右侧页签，也可从搜索结果回到过去的消息。
 
-![工作首页的工作区选择、输入区与应用快捷入口](docs/images/odyssey/work-home.webp)
+![工作首页的工作区选择、输入区与应用快捷入口](https://github.com/user-attachments/assets/bbef9076-a085-412c-8304-21adf1a2c4bd)
 
 **用例**　将两期渠道数据拖入工作对话，请智能体按统一口径生成对照表并交付 Excel 和 PPTX。需要制作动态素材时，具备 Seedance 服务权限的账号也可引用图片生成视频，查看进度并下载 MP4。
 
@@ -34,7 +34,7 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。人可以在这�
 
 **用例**　在投委会材料群里 @ 投研助手，汇总讨论并列出会前要核对的数据和来源。智能体可以把生成文件交回原群，也能按明确委托发送群提醒。
 
-![投委会材料群中，投研助手引用任务、列出核对项，随后有带标识的代发提醒](docs/images/odyssey/chat-group.webp)
+![投委会材料群中，投研助手引用任务、列出核对项，随后有带标识的代发提醒](https://github.com/user-attachments/assets/4afb271e-cdae-4661-89de-1bf18f7ed708)
 
 ### 研究看板
 
@@ -116,7 +116,7 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。人可以在这�
 
 **内置用例**　「从 0 开始构建文档比对应用」先画出旧稿、新稿和差异栏，再把草图变成可导入文件、点击差异和发布的工具。
 
-![应用工厂中的三栏文档比对原型，以及生成和修改原型的右侧对话](docs/images/odyssey/app-factory-prototype.webp)
+![应用工厂中的三栏文档比对原型，以及生成和修改原型的右侧对话](https://github.com/user-attachments/assets/0aba470b-7497-49b7-84da-19c662b679ac)
 
 ### 管理我的应用
 
@@ -132,15 +132,15 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。人可以在这�
 
 **内置用例**　比对两版数据留存制度，核对留存期限与临时访问权限的变化，同时查看原文标记和变更解读。
 
-![文档比对成品并排展示新旧 PDF，标出变化并在右侧解释差异](docs/images/odyssey/document-compare.webp)
+![文档比对成品并排展示新旧 PDF，标出变化并在右侧解释差异](https://github.com/user-attachments/assets/8cf97dd0-428c-404a-a6c4-1d6f5872bcfc)
 
 ## 探索与内置用例
 
 「探索」汇集快速开始、应用程序和主题壁纸。快速开始可以回放完整的样例流程，切换页面后可回到原会话续播。应用程序页可以浏览和打开内置应用，以及自己从应用工厂发布的工具。探索还提供会话搜索入口，方便找到已有项目并继续工作。
 
-![探索的快速开始展示研究、笔记、演示和研报等案例](docs/images/odyssey/explore.webp)
+![探索的快速开始展示研究、笔记、演示和研报等案例](https://github.com/user-attachments/assets/9abe191f-ded6-4409-b9c7-9ab66d0944e1)
 
-![探索的应用程序页，列出客户端内置应用和应用工厂入口](docs/images/odyssey/application-catalog.webp)
+![探索的应用程序页，列出客户端内置应用和应用工厂入口](https://github.com/user-attachments/assets/9de526cf-a268-42d2-943e-5091cbf793db)
 
 | 客户端用例 | 可以看到的工作流程 |
 | --- | --- |
@@ -168,7 +168,7 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。人可以在这�
 
 **用例**　用城市夜景作为参考，预览沿主体轮廓排布的 ASCII 字符动效，再保存到自己的壁纸库。
 
-![自定义壁纸编辑面板，左侧为 ASCII 动效预览，右侧为参考图、风格和保存选项](docs/images/odyssey/animated-wallpaper.webp)
+![自定义壁纸编辑面板，左侧为 ASCII 动效预览，右侧为参考图、风格和保存选项](https://github.com/user-attachments/assets/91753801-4cd5-47df-afa4-0d582bfc49f1)
 
 ## 消息中心与设置
 
@@ -176,9 +176,9 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。人可以在这�
 
 **用例**　研究员收到协作邀请后在消息中心查看详情。团队成员需要确认可用模型或新版功能时，可在设置中查看模型列表和版本说明。
 
-![客户端消息中心与全部、未读筛选](docs/images/odyssey/notifications.webp)
+![客户端消息中心与全部、未读筛选](https://github.com/user-attachments/assets/74bb0195-e5e0-4b55-9134-3fe28377fa3b)
 
-![客户端设置界面及账号、模型和关于等入口](docs/images/odyssey/settings.webp)
+![客户端设置界面及账号、模型和关于等入口](https://github.com/user-attachments/assets/cf0fac1d-0612-46d1-bb22-bdd868b832c6)
 
 ## 安装与更新
 

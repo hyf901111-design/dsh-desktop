@@ -20,7 +20,7 @@ Research boards provide a financial research harness for securities, quotes, fil
 
 Start from a local or project workspace. Attach files, reference material from the Knowledge Base, choose a model and the tools it can use, and describe the task in text or by voice. The sidebar leads back to boards, projects, and conversations. Application shortcuts are available below the composer. Reopen a session to resume its previous mode and side tab, or follow a search result back to the original message.
 
-![Work home showing workspace selection, the composer, and application shortcuts](docs/images/odyssey/work-home.webp)
+![Work home showing workspace selection, the composer, and application shortcuts](https://github.com/user-attachments/assets/bbef9076-a085-412c-8304-21adf1a2c4bd)
 
 **Example.** Add two quarters of channel data to a Work conversation. Ask the agent for a like-for-like comparison and an editable Excel file and PowerPoint deck. With Seedance access, you can also reference an image, track video generation, and download an MP4.
 
@@ -34,7 +34,7 @@ Start a direct or group chat from the organization directory or add a cross-orga
 
 **Example.** Mention a research agent in the investment committee group. Ask it to recap the discussion, list the figures and sources to review, deliver its files in the group, or send a reminder when explicitly asked.
 
-![An investment committee group with the research agent’s quoted assignment, review checklist, and labeled reminder](docs/images/odyssey/chat-group.webp)
+![An investment committee group with the research agent’s quoted assignment, review checklist, and labeled reminder](https://github.com/user-attachments/assets/4afb271e-cdae-4661-89de-1bf18f7ed708)
 
 ### Research boards
 
@@ -116,7 +116,7 @@ Select Create new app from Work home. Describe a tool in chat or lay out its int
 
 **Built-in example.** Build Document Compare from scratch. Start with a three-column prototype for the old file, new file, and change list. Turn it into an app that accepts files, navigates to a change, and can be published.
 
-![The three-column Document Compare prototype in App Factory with the side conversation that built it](docs/images/odyssey/app-factory-prototype.webp)
+![The three-column Document Compare prototype in App Factory with the side conversation that built it](https://github.com/user-attachments/assets/0aba470b-7497-49b7-84da-19c662b679ac)
 
 ### Manage my apps
 
@@ -132,15 +132,15 @@ Document Compare is the working app delivered by the App Factory walkthrough. Lo
 
 **Built-in example.** Compare two versions of a data retention policy. Check the changes to retention periods and temporary access limits in the original pages and the analysis pane.
 
-![The working Document Compare app showing two PDFs, change marks, and an explanation](docs/images/odyssey/document-compare.webp)
+![The working Document Compare app showing two PDFs, change marks, and an explanation](https://github.com/user-attachments/assets/8cf97dd0-428c-404a-a6c4-1d6f5872bcfc)
 
 ## Explore and built-in examples
 
 Explore brings together Quick Start, Applications, and Theme Wallpapers. Quick Start replays complete workflows and can resume in the original conversation after you navigate away. Browse the Applications tab to open built-in and published apps. Explore also offers conversation search so you can find a project and pick up its work.
 
-![Quick Start in Explore showing guided examples for research, notes, presentations, and reports](docs/images/odyssey/explore.webp)
+![Quick Start in Explore showing guided examples for research, notes, presentations, and reports](https://github.com/user-attachments/assets/9abe191f-ded6-4409-b9c7-9ab66d0944e1)
 
-![The Explore application catalog with built-in apps and the app creation entry](docs/images/odyssey/application-catalog.webp)
+![The Explore application catalog with built-in apps and the app creation entry](https://github.com/user-attachments/assets/9de526cf-a268-42d2-943e-5091cbf793db)
 
 | Built-in example | Workflow |
 | --- | --- |
@@ -168,7 +168,7 @@ On macOS and Linux, use Explore to browse themes and preview their motion, or ge
 
 **Example.** Use a nighttime city photo and preview the ASCII animation tracing its main shapes. Save the wallpaper to the personal collection.
 
-![Custom wallpaper editor showing the ASCII preview, reference image, style selector, and save action](docs/images/odyssey/animated-wallpaper.webp)
+![Custom wallpaper editor showing the ASCII preview, reference image, style selector, and save action](https://github.com/user-attachments/assets/91753801-4cd5-47df-afa4-0d582bfc49f1)
 
 ## Notifications and settings
 
@@ -176,9 +176,9 @@ Notifications brings together task results, announcements, and board invitations
 
 **Example.** Review an invitation in Notifications, then check available models or the latest version notes in Settings when preparing a new workspace.
 
-![Desktop Notification Center with All and Unread filters](docs/images/odyssey/notifications.webp)
+![Desktop Notification Center with All and Unread filters](https://github.com/user-attachments/assets/74bb0195-e5e0-4b55-9134-3fe28377fa3b)
 
-![Desktop Settings with account, model, and About navigation](docs/images/odyssey/settings.webp)
+![Desktop Settings with account, model, and About navigation](https://github.com/user-attachments/assets/cf0fac1d-0612-46d1-bb22-bdd868b832c6)
 
 ## Installation and updates
 
