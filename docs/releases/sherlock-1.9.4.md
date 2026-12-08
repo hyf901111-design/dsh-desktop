@@ -28,3 +28,18 @@
 - Linux x64 提供 AppImage 和 Debian 安装包。
 - Windows x64 通过现有 EWork Odyssey Dev 更新通道提供。
 - 三端统一为 1.9.4。
+
+## 下载
+
+- [macOS Apple Silicon 安装包](https://updates.evanarts.com/releases/v1.9.4/sherlock-mac-arm64.dmg)
+- Linux x64 [AppImage](https://updates.evanarts.com/releases/v1.9.4/sherlock-linux-x64.AppImage) 和 [Debian 安装包](https://updates.evanarts.com/releases/v1.9.4/sherlock-linux-x64.deb)
+- [Windows x64 Dev 安装包](https://updates.evanarts.com/preview/windows/releases/v1.9.4/sherlock-dev-windows-x64-setup.exe)
+
+## 发布验证
+
+- 三端更新入口已开放 1.9.4，发布归档均由提交 78c4f2b728fddabbc627bd42beb248e077620d6a 生成。
+- 用最终安装包验证三端真实主界面及聊天入口。Linux 实测 AppImage 和 UOS Debian 包。Windows 从 1.9.3 原位升级，核对含空格的安装目录、可执行文件、快捷方式和用户数据。
+- 核对公开安装包的大小、校验值、单段 Range 和缓存规则。macOS DMG 完整下载后验证映像及 Developer ID 签名，按要求跳过 Apple 公证。Windows Dev 更新清单通过 Ed25519 验证，安装器和应用均为未签名预览包。
+- macOS 和 Linux 从 1.9.2、Windows Dev 从 1.9.3 重建差分产物，SHA-512 均与 1.9.4 发布归档一致。传输量为 macOS Developer ID 102.0 MiB、macOS 兼容签名 151.4 MiB、Linux x64 AppImage 40.5 MiB、Windows x64 Dev 37.8 MiB。
+- Homebrew Cask 已同步并从公开软件源核验。Tap 提交为 ae1967b1a1e9bd9b8608903159950ce593ec4ccb，DMG SHA-256 为 ebc06082356a080cc6367122fd0f817608e5130ef6cbb08c352d22e967519274。
+- 归档清理了 1.9.1 的 6 个完整安装资源，并核验保留的差分索引。
