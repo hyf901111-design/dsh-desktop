@@ -601,6 +601,30 @@ for(const kind of ['ppt','report'])for(const width of [1000,620])it('points at t
   const snapshot=await page.evaluate(()=>window.probe.shell.snapshot);expect(snapshot.occurrences.map(ref=>ref.source)).toEqual(kind==='ppt'?['ework-managed-skill','chat-file']:['ework-managed-skill']);expect(snapshot.draft).not.toContain('\n');expect(f.sent).toEqual([]);expect(await page.locator('[data-home-guide-input-caret]').count()).toBe(0);expect(f.errors).toEqual([])
  }finally{await f.close()}
 },20000)
+it('repoints at the report caret when the skill chip reflows without moving the composer',async()=>{
+ const f=await fixture({kind:'report',brief:'核对研究资料。'}),{page}=f
+ try{
+  await page.evaluate(()=>{document.documentElement.dataset.homeGuidePointerRun='run-1';window.probe.holdAtCue='填写研究问题'})
+  await page.evaluate(()=>window.probe.mount());await page.evaluate(()=>window.probe.play(true))
+  await page.evaluate(()=>{window.probe.pending=window.probe.step('brief').then(()=>true,()=>false)})
+  const caretCues=()=>page.evaluate(()=>window.probe.cues.filter(cue=>cue.label==='填写研究问题'))
+  await expect.poll(async()=>(await caretCues()).length,{timeout:6000}).toBe(1)
+  await page.evaluate(()=>{
+   const cue=window.probe.cues.at(-1)
+   const input=document.querySelector('textarea[data-odyssey-file-reference-session]')
+   const backdrop=input.closest('.uV2eYG_root').querySelector('.uV2eYG_backdrop')
+   backdrop.style.setProperty('transform','translateX(12px)','important')
+   window.probe.holdAtCue=undefined
+   window.probe.autoAck=true
+   window.dispatchEvent(new CustomEvent('sherlock:home-guide-cue-reply',{detail:{runId:'run-1',requestId:cue.requestId,ok:true}}))
+  })
+  expect(await page.evaluate(()=>window.probe.pending)).toBe(true)
+  const cues=await caretCues();expect(cues).toHaveLength(2)
+  expect(cues[1].targetRect.x).toBeGreaterThan(cues[0].targetRect.x+8)
+  expect(await page.evaluate(()=>window.probe.shell.snapshot.draft)).toContain('核对研究资料。')
+  expect(f.sent).toEqual([]);expect(f.errors).toEqual([])
+ }finally{await f.close()}
+},12000)
 it.each(['moved','inert'])('does not type when the native composer becomes %s after its precise caret cue',async mutation=>{
  const f=await fixture({kind:'report'}),{page}=f
  try{
