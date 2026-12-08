@@ -20,7 +20,7 @@ Research boards provide a financial research harness for securities, quotes, fil
 
 Start from a local or project workspace. Attach files, reference material from the Knowledge Base, choose a model and the tools it can use, and describe the task in text or by voice. The sidebar leads back to boards, projects, and conversations. Application shortcuts are available below the composer. Reopen a session to resume its previous mode and side tab, or follow a search result back to the original message.
 
-![Work home showing workspace selection, the composer, and application shortcuts](https://github.com/user-attachments/assets/f20a7107-c0a0-4bd4-8824-b613b29e8b65)
+![Dark Work home with example projects and sessions on the left, plus the composer and app shortcuts](https://github.com/user-attachments/assets/64573346-4113-4c88-80dd-6a6452a8a784)
 
 **Example.** Add two quarters of channel data to a Work conversation. Ask the agent for a like-for-like comparison and an editable Excel file and PowerPoint deck. With Seedance access, you can also reference an image, track video generation, and download an MP4.
 
@@ -34,7 +34,7 @@ Start a direct or group chat from the organization directory or add a cross-orga
 
 **Example.** Mention a research agent in the investment committee group. Ask it to recap the discussion, list the figures and sources to review, deliver its files in the group, or send a reminder when explicitly asked.
 
-![An investment committee group with the research agent’s quoted assignment, review checklist, and labeled reminder](https://github.com/user-attachments/assets/d3bb8fae-0158-4d57-9b8a-586ec3f7297c)
+![Investment committee group with Contacts and My Agents on the left, and three agents reviewing and updating the briefing](https://github.com/user-attachments/assets/34c34fed-7eb1-420d-94c3-a8f5ac6bb429)
 
 ### Research boards
 
@@ -50,9 +50,9 @@ Put indices, watchlists, quotes, news, and filings on one board. Linked widgets 
 
 Use the embedded browser to find and verify sources while the project conversation and files remain in the side pane. Tabs, bookmarks, history, and downloads make it easier to return to the original material. Locate dates and passages in the page, then ask the agent to read or interact with the page where authorized. Bring the evidence and its source back to the workspace for review.
 
-**Example.** Open the annual report and earnings announcement in two tabs, verify their reporting period and definitions, and bring the links and relevant passages into a research note.
+**Example.** Open your company email sign-in page in the embedded browser and keep the project conversation available on the right. You can also compare a filing and an earnings announcement across tabs and carry their sources into a research note.
 
-![Dark browser workspace with tabs, bookmarks, recent visits, and the side conversation](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/browser.png)
+![The E Fund company email sign-in page in the dark embedded browser with the sidebar collapsed and the Work pane open](https://github.com/user-attachments/assets/010e7ffd-843b-4840-8f5d-99f57e089286)
 
 ### Spreadsheets
 
@@ -142,17 +142,59 @@ Explore brings together Quick Start, Applications, and Theme Wallpapers. Quick S
 
 ![The Explore application catalog with built-in apps and the app creation entry](https://github.com/user-attachments/assets/d0bea475-b879-4c93-838a-a43a7af43af9)
 
-| Built-in example | Workflow |
-| --- | --- |
-| Quickly create a market dashboard | Add quote and filing widgets and link them to a watchlist. |
-| Generate your research workbench | Create a multi-tab board for the baijiu industry. |
-| Simplify complex spreadsheets | Clean financial data, chart trends, and test cash collections. |
-| Explore AI-assisted documents | Question an assumption, verify a fact, and add the summary to a note. |
-| Explore presentation creation | Turn a research report into an editable, company-style deck. |
-| Brief the investment committee | Revise a deck, prepare notes, and start the slide show. |
-| From question to report | Set research scope, review evidence, and deliver a report. |
-| Adapt a template into a fund poster | Edit the copy, image, and layers of a design. |
-| Build a document comparison app from scratch | Prototype, build, compare PDFs, interpret changes, and publish. |
+### Quickly create a market dashboard
+
+Put market indices, a watchlist, quotes, and filings on one board. Select a symbol to update the linked views.
+
+![Completed market dashboard showing indices, a watchlist, and a linked daily candlestick chart](https://github.com/user-attachments/assets/d3471c36-b051-4f20-963d-34f8c25724f7)
+
+### Generate your research workbench
+
+Build a multi-tab workbench for the baijiu industry, with an industry overview, company views, and follow-up research.
+
+![The completed baijiu research workbench with multiple analysis tabs](https://github.com/user-attachments/assets/9219b5a2-1176-4c90-89a6-a3265a3729c3)
+
+### Simplify complex spreadsheets
+
+Organize eight quarters of filings for three companies, compare profits with operating cash flow, and test collections in the cash-flow component.
+
+![Charts, worksheets, and the cash collection calculator after spreadsheet analysis](https://github.com/user-attachments/assets/f2688d49-3e2c-4ba3-b020-63f35bf27863)
+
+### Explore AI-assisted documents
+
+Ask the agent to question a research judgment and check its citations, then insert the reviewed summary into the note.
+
+![The finished research note with the original analysis, follow-up questions, and reviewed summary](https://github.com/user-attachments/assets/be4c6f51-bb19-463c-8fe1-46a7ab7604d0)
+
+### Explore presentation creation
+
+Turn a report into an editable E Fund presentation and retain the PPTX alongside the source report for review.
+
+![The delivered E Fund presentation and its source research report](https://github.com/user-attachments/assets/fa13211c-0b63-4fb5-8d1e-5939a4787749)
+
+### Brief the investment committee
+
+Import the briefing, prepare speaker notes, and revise specific charts and titles before reviewing or presenting the deck.
+
+![The revised E Fund briefing in slideshow mode alongside the conversation about chart and speaker-note edits](https://github.com/user-attachments/assets/df3156f3-a3ef-415f-b5bc-fc2879e8554d)
+
+### From question to report
+
+Start from a dated research question, review evidence and valuation assumptions, and deliver the complete report in the original Work session.
+
+![The completed Tencent report alongside its original Work session](https://github.com/user-attachments/assets/5e2c85e8-b18c-4c02-86c9-5a692b0d8167)
+
+### Adapt a template into a fund poster
+
+Keep the branded layout and review the replaced main image, product name, and copy on the canvas.
+
+![The finished fund product poster and its editable layers](https://github.com/user-attachments/assets/d3f24aa5-d9f0-4297-b2e2-3e440d1344ce)
+
+### Build a document comparison app from scratch
+
+Turn a three-column prototype into an app, import two PDFs, review changes, and publish the tool.
+
+![The completed comparison app showing two PDFs and AI interpretation of five changes](https://github.com/user-attachments/assets/c04f5b10-a7a7-42fd-ab98-ac8455886ad7)
 
 ### Research reports
 
@@ -166,9 +208,9 @@ Begin with a research question and establish the company, as-of date, and assump
 
 On macOS and Linux, use Explore to browse themes and preview their motion, or generate a custom animated wallpaper from a prompt or reference image. Select a style, preview the result, and save it to use across the workspace. Custom previews and applied backgrounds follow the client’s light or dark appearance.
 
-**Example.** Use a nighttime city photo and preview the ASCII animation tracing its main shapes. Save the wallpaper to the personal collection.
+**Example.** Choose the blue Star Trails wallpaper, then return to Work home to see it in motion behind the composer.
 
-![Custom wallpaper editor showing the ASCII preview, reference image, style selector, and save action](https://github.com/user-attachments/assets/91753801-4cd5-47df-afa4-0d582bfc49f1)
+![The blue Star Trails animated wallpaper on the dark Work home with example sessions](https://github.com/user-attachments/assets/0530485e-44c3-4dc6-812d-178e45c5c3f6)
 
 ## Notifications and settings
 
