@@ -9,6 +9,10 @@ it('dismisses sidebar More across the shell and sandbox while delivering the ori
     stdin: { resolveDir: process.cwd(), contents: `
       import { ScheduledTaskView } from './src/preload/scheduled/view'
       import { mountAppFactoryPreview } from './src/preload/app-factory/runtime'
+      import editingStyles from './src/preload/navigation-shortcuts.css'
+      const editingStyle = document.createElement('style')
+      editingStyle.textContent = editingStyles
+      document.head.append(editingStyle)
       const status = document.getElementById('status')
       const view = new ScheduledTaskView(document, {}, undefined, undefined, {
         newNote: async () => { status.textContent = '已创建笔记' },
@@ -105,6 +109,27 @@ it('dismisses sidebar More across the shell and sandbox while delivering the ori
       await page.keyboard.press('Escape')
       await closed()
       expect(await more.evaluate((el: HTMLElement) => document.activeElement === el)).toBe(true)
+
+      await open()
+      const pin = menu.getByRole('menuitem', { name: '置顶笔记到侧栏', exact: true })
+      const topLayer = await pin.evaluate((el: HTMLElement) => {
+        document.body.setAttribute('data-navigation-editing', '')
+        const layer = document.createElement('div')
+        layer.setAttribute('data-navigation-deletes', '')
+        const badge = document.createElement('button')
+        badge.setAttribute('data-navigation-delete', '')
+        const { x, y, width, height } = el.getBoundingClientRect()
+        const centerX = x + width / 2, centerY = y + height / 2
+        badge.style.left = `${centerX - 10}px`
+        badge.style.top = `${centerY - 10}px`
+        layer.append(badge)
+        document.body.append(layer)
+        return document.elementFromPoint(centerX, centerY)?.closest('button') === el
+      })
+      expect(topLayer, 'The menu pin, not the remove badge underneath, receives the click').toBe(true)
+      await pin.click()
+      await closed('pin with sidebar editing active')
+      expect(await status.textContent()).toBe('已置顶 note')
       expect(errors).toEqual([])
       await page.close()
     }
