@@ -612,7 +612,7 @@ try {
   const renamedRoom = { ...managedRoom, name: '产品评审' }
   assert.deepEqual(await expectJson(await manage('alice', managedRoom.id, 'rename', rename)), { room: renamedRoom })
   assert.deepEqual(await expectJson(await manage('alice', managedRoom.id, 'rename', rename)), { room: renamedRoom })
-  await error(manage('bob', managedRoom.id, 'invite', { memberIds: ['dave'] }), 403, 'ROOM_MANAGEMENT_FORBIDDEN')
+  await error(manage('dave', managedRoom.id, 'invite', { memberIds: ['dave'] }), 404, 'ROOM_NOT_FOUND')
   await error(manage('bob', managedRoom.id, 'remove', { memberId: 'carla' }), 403, 'ROOM_MANAGEMENT_FORBIDDEN')
   await error(manage('alice', managedRoom.id, 'remove', { memberId: 'alice' }), 400, 'INVALID_REQUEST')
   await error(manage('alice', managedRoom.id, 'invite', { memberIds: ['disabled'] }), 403, 'ROOM_MEMBERS_UNAVAILABLE')
@@ -634,7 +634,7 @@ try {
   assert.deepEqual(await inbox('carla'), [groupBeforeRemoval])
   assert.equal((await request('/attachments/' + groupFile.id, 'carla')).status, 200)
   const daveAdded = { ...renamedRoom, memberIds: ['alice', 'bob', 'carla', 'dave'] }
-  const { room: afterInvite } = await expectJson(await manage('alice', managedRoom.id, 'invite', { memberIds: ['bob', 'dave', 'bob'] }))
+  const { room: afterInvite } = await expectJson(await manage('carla', managedRoom.id, 'invite', { memberIds: ['bob', 'dave', 'bob'] }))
   const { joinNotices, ...rosterAfterInvite } = afterInvite
   assert.deepEqual(rosterAfterInvite, daveAdded)
   assert.equal(joinNotices?.length, 1)
@@ -648,7 +648,7 @@ try {
     id: managedRoom.id, memberIds: [], assistants: [assistant], ...fields
   })
   await error(inviteAssistants('outsider'), 404, 'ROOM_NOT_FOUND')
-  await error(inviteAssistants('bob', { memberIds: ['neighbor'] }), 403, 'ROOM_MANAGEMENT_FORBIDDEN')
+  await error(inviteAssistants('bob', { memberIds: ['neighbor'] }), 403, 'ROOM_MEMBERS_UNAVAILABLE')
   const { room: withAssistant } = await expectJson(await inviteAssistants('bob'))
   assert.deepEqual(withAssistant.assistants?.map(({ id, profileId, ownerId }) => ({ id, profileId, ownerId })),
     [{ id: assistant.id, profileId: assistant.profileId, ownerId: 'bob' }])
@@ -711,6 +711,18 @@ try {
   assert.deepEqual(reowned, { ...renamedRoom, memberIds: ['alice', 'dave'], ownerId: 'dave', joinNotices: transferNotices })
   await addMember('bob', 'A')
   assert.deepEqual((await getDirectory('bob')).rooms, [])
+  const mixedInviteRoom = (await expectJson(await post('/rooms', 'alice', {
+    name: '普通成员同时邀请联系人和智能体', memberIds: ['bob']
+  }), 201)).room
+  const { room: mixedInvite } = await expectJson(await inviteAssistants('bob', {
+    id: mixedInviteRoom.id, memberIds: ['carla']
+  }))
+  assert.deepEqual(mixedInvite.memberIds, ['alice', 'bob', 'carla'])
+  assert.equal(mixedInvite.ownerId, 'alice')
+  assert.equal(mixedInvite.assistants[0].ownerId, 'bob')
+  assert.deepEqual(mixedInvite.joinNotices[0].people.map(person => person.id), ['carla', assistant.id])
+  assert.deepEqual((await getDirectory('carla')).rooms.find(room => room.id === mixedInviteRoom.id).joinNotices,
+    mixedInvite.joinNotices)
   await removeExpired(db, bucket, Date.now())
 
   const addAssignment = (id, org) => db.prepare(

@@ -784,7 +784,7 @@ export class MessagingService {
         if (change.operation === 'leave') return null
         throw Error(inactiveRoom)
       }
-      const requiresOwner = change.operation !== 'leave' && (change.operation !== 'invite' || change.memberIds.length > 0)
+      const requiresOwner = change.operation !== 'leave' && change.operation !== 'invite'
       if (requiresOwner && room.ownerId && room.ownerId !== session.accountId)
         throw new MessagingCloudError(403, 'ROOM_MANAGEMENT_FORBIDDEN')
       if (change.operation === 'remove' && change.memberId === session.accountId)

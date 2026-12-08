@@ -1628,7 +1628,7 @@ describe('desktop messaging', () => {
     ])
   })
 
-  it('invites the signed-in member’s own assistant and keeps synced join notices in local history', async () => {
+  it('invites a contact and the signed-in member’s own assistant and keeps synced join notices in local history', async () => {
     const root = makeRoot()
     const identity = account()
     const athena = new AthenaService({ root, runtime: () => undefined, token: 'test', retrieve: vi.fn(),
@@ -1641,12 +1641,12 @@ describe('desktop messaging', () => {
       if (route === '/inbox') return Response.json({ messages: [] })
       if (route === '/rooms/invite-with-assistants') {
         const { assistants, memberIds } = jsonRequest(init)
-        expect(memberIds).toEqual([])
+        expect(memberIds).toEqual(['contact-c'])
         const [input] = assistants
         expect(input).toMatchObject({ profileId: MESSAGING_ATHENA })
         const seat = { ...input, name: '我的' + input.name, ownerId: accountId }
-        room = { ...room, assistants: [seat], joinNotices: [{ id: 'later-invite', createdAt: 12,
-          people: [{ id: seat.id, name: seat.name, assistantCharacter: seat.character }] }] }
+        room = { ...room, memberIds: [...room.memberIds, ...memberIds], assistants: [seat], joinNotices: [{ id: 'later-invite', createdAt: 12,
+          people: [{ id: 'contact-c', name: '同事丙' }, { id: seat.id, name: seat.name, assistantCharacter: seat.character }] }] }
         return Response.json({ room })
       }
       throw Error('Unexpected route ' + route)
@@ -1656,8 +1656,8 @@ describe('desktop messaging', () => {
     const manage = (change: MessagingGroupChange) => service.request({ action: 'manage-group', conversationId, change })
     await expect(manage({ operation: 'invite', memberIds: [], assistantIds: ['athena:11111111-1111-4111-8111-111111111111'] }))
       .rejects.toThrow('只能添加自己账号中的智能体')
-    await expect(manage({ operation: 'invite', memberIds: [], assistantIds: [MESSAGING_ATHENA] }))
-      .resolves.toMatchObject({ assistants: [{ profileId: MESSAGING_ATHENA, ownerId: accountId }] })
+    await expect(manage({ operation: 'invite', memberIds: ['contact-c'], assistantIds: [MESSAGING_ATHENA] }))
+      .resolves.toMatchObject({ memberIds: [accountId, 'contact-b', 'contact-c'], assistants: [{ profileId: MESSAGING_ATHENA, ownerId: accountId }] })
     await service.request({ action: 'refresh' })
     expect(await service.request({ action: 'thread', conversationId })).toMatchObject({
       joinNotice: [{ id: 'contact-b', name: '同事乙' }], joinNotices: room.joinNotices

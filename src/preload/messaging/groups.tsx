@@ -101,7 +101,7 @@ export function GroupDetailsDialog({ room, self, people, contacts, assistants, e
   const joinedProfiles = new Set(room.assistants?.filter(seat => seat.ownerId === self.id).map(seat => seat.profileId))
   const invitees = [
     ...assistants.filter(person => !joinedProfiles.has(person.id)),
-    ...(owner ? contacts.filter(person => !memberIds.has(person.id)) : [])
+    ...contacts.filter(person => !memberIds.has(person.id))
   ]
   const totalMembers = room.memberIds.length + (room.assistants?.length ?? 0)
   const capacity = Math.max(0, MESSAGING_GROUP_MEMBER_LIMIT - totalMembers)
@@ -153,10 +153,10 @@ export function GroupDetailsDialog({ room, self, people, contacts, assistants, e
         <button type="button" className="im-secondary im-group-leave" disabled={!editable} onClick={() => show({ type: 'leave' })}>退出群组</button>
         {owner && <button type="button" className="im-secondary" disabled={!editable}
           onClick={() => show({ type: 'rename' })}>修改群名</button>}
-        {(owner || assistants.length > 0) && <button type="button" className="im-primary"
+        <button type="button" className="im-primary"
           disabled={!editable || capacity === 0 || !invitees.length} onClick={() => show({ type: 'invite' })}>
-          {owner ? '邀请成员' : '邀请智能体'}
-        </button>}
+          邀请成员
+        </button>
       </footer>}
     </> : <form className="im-group-form" aria-busy={busy} onSubmit={event => {
       event.preventDefault()

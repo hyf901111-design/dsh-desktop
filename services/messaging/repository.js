@@ -332,7 +332,6 @@ const roomInvite = `
     )
   ), eligibility AS (
     SELECT room.id, room.membership_id, CASE
-      WHEN json_array_length(?3) > 0 AND NOT room.is_owner THEN 'forbidden'
       WHEN (SELECT COUNT(*) FROM requested) <> json_array_length(?3) THEN 'members'
       WHEN EXISTS (
         SELECT 1 FROM new_assistants candidate JOIN yigoutong_room_assistants existing

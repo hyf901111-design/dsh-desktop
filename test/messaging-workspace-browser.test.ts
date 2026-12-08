@@ -323,7 +323,7 @@ it('lets an account without an organization add a personal contact from the fros
   }
 }, 15000)
 
-it('shows later group joins in the timeline and lets group members invite their own assistant', async () => {
+it('lets a group member invite contacts and their own assistant and shows the joins in the timeline', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
     import { mountMessagingWorkspace } from './src/preload/messaging/workspace'
@@ -334,15 +334,16 @@ it('shows later group joins in the timeline and lets group members invite their 
     const now = Date.now()
     const owner = { id: 'owner', name: '群主沈诺' }
     const contact = { id: 'contact', name: '周宁' }
+    const guest = { id: 'guest', name: '林远' }
     const assistant = { id: 'athena:12345678-1234-4234-8234-123456789abc', name: 'Apollo', character: 'apollo' }
     const main = { id: MESSAGING_ATHENA, name: 'Athena', character: 'athena' }
-    const room = { id: 'existing', name: '已有群聊', ownerId: 'owner', memberIds: ['self', 'owner'] }
+    const room = { id: 'existing', name: '已有群聊', ownerId: 'owner', memberIds: ['self', 'owner', contact.id] }
     const message = { id: 'prior', senderId: owner.id, senderName: owner.name, conversationId: id, roomId: room.id,
       createdAt: now, status: 'sent', text: '邀请前的消息', mentions: [], attachments: [] }
     const messages = [message]
     const joinNotices = []
     const snapshot = () => ({ status: 'online', accountId: 'self', assistant: main, subAssistants: [assistant],
-      directory: { self: { id: 'self', name: '我' }, organization: { id: 'org', name: '组织' }, contacts: [owner, contact], rooms: [room] },
+      directory: { self: { id: 'self', name: '我' }, organization: { id: 'org', name: '组织' }, contacts: [owner, contact, guest], rooms: [room] },
       conversations: [{ id, kind: 'group', title: room.name, memberIds: room.memberIds, updatedAt: now, unread: 0, lastMessage: messages.at(-1) },
         { id: MESSAGING_ATHENA, kind: 'direct', title: main.name, memberIds: ['self'], updatedAt: 0, unread: 0 }],
       addedContactIds: [], unread: 0, refreshedAt: now })
@@ -354,8 +355,10 @@ it('shows later group joins in the timeline and lets group members invite their 
           window.groupInvites.push(change)
           const seat = { id: 'assistant-98765432-1111-4111-8111-0123456789ab',
             profileId: assistant.id, ownerId: 'self', name: '我的Apollo', character: assistant.character }
+          room.memberIds = [...room.memberIds, ...change.memberIds]
           room.assistants = [seat]
           joinNotices.push({ id: 'invite-2', createdAt: now + 20, people: [
+            guest,
             { id: seat.id, name: seat.name, assistantCharacter: seat.character }
           ] })
           return room
@@ -385,23 +388,26 @@ it('shows later group joins in the timeline and lets group members invite their 
     await expect.poll(() => timeline.allTextContents()).toEqual(['群主沈诺 加入群聊', '邀请前的消息', '周宁 加入群聊'])
     await page.getByRole('button', { name: '群资料和成员' }).click()
     const details = page.getByRole('dialog', { name: '群资料' })
-    await details.getByRole('button', { name: '邀请智能体' }).click()
+    await details.getByRole('button', { name: '邀请成员' }).click()
     const invite = page.getByRole('dialog', { name: '邀请成员' })
     expect(await invite.getByRole('button', { name: '周宁', exact: true }).count()).toBe(0)
+    await invite.getByRole('button', { name: '林远', exact: true }).click()
     await invite.getByRole('button', { name: 'Apollo', exact: true }).click()
     await invite.getByRole('button', { name: '确认邀请' }).click()
     await details.getByText('我的Apollo', { exact: true }).waitFor()
+    await details.getByText('林远', { exact: true }).waitFor()
     expect(await page.evaluate(() => (window as any).groupInvites)).toEqual([
-      { operation: 'invite', memberIds: [], assistantIds: ['athena:12345678-1234-4234-8234-123456789abc'] }
+      { operation: 'invite', memberIds: ['guest'], assistantIds: ['athena:12345678-1234-4234-8234-123456789abc'] }
     ])
-    await details.getByRole('button', { name: '邀请智能体' }).click()
+    await details.getByRole('button', { name: '邀请成员' }).click()
     expect(await invite.getByRole('button', { name: 'Apollo', exact: true }).count()).toBe(0)
+    expect(await invite.getByRole('button', { name: '林远', exact: true }).count()).toBe(0)
     await page.keyboard.press('Escape')
     await page.getByRole('button', { name: '提及群成员' }).click()
     await page.locator('.im-mentions').getByRole('button', { name: '我的Apollo', exact: true }).waitFor()
     await page.evaluate(() => (window as any).addLaterMessage())
     await expect.poll(() => timeline.allTextContents()).toEqual([
-      '群主沈诺 加入群聊', '邀请前的消息', '周宁 加入群聊', '我的Apollo 加入群聊', '邀请后的消息'
+      '群主沈诺 加入群聊', '邀请前的消息', '周宁 加入群聊', '林远、我的Apollo 加入群聊', '邀请后的消息'
     ])
   } finally { await browser.close() }
 }, 20000)
@@ -903,7 +909,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const otherGroup = page.getByRole('dialog', { name: '群资料', exact: true })
     await otherGroup.getByText('群主', { exact: true }).waitFor()
     expect(await otherGroup.getByRole('button', { name: '修改群名' }).count()).toBe(0)
-    expect(await otherGroup.getByRole('button', { name: '邀请成员' }).count()).toBe(0)
+    await otherGroup.getByRole('button', { name: '邀请成员' }).waitFor()
     await otherGroup.getByRole('button', { name: '关闭', exact: true }).click()
     const fileAtRight = async () => {
       const [header, files, group] = await Promise.all([imHeader.boundingBox(), fileTab.boundingBox(), members.boundingBox()])
