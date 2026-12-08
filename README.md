@@ -18,11 +18,11 @@ Research boards bring financial data and research tools into one interactive can
 
 ## Work home
 
-Start from a local or project workspace, attach files, reference material from the Knowledge Base, and choose a model and its tool permissions. Give the task by text or voice. The sidebar brings together boards, projects, sessions, and search. Reopen a session to restore its application mode and side tab. Deliverables can be previewed or downloaded. With Seedance access, you can generate a video from a reference image and export it as MP4.
+Start from a local or project workspace, attach files, reference material from the Knowledge Base, and choose a model and its tool permissions. Give the task by text or voice. The sidebar brings together boards, projects, sessions, and search. Reopen a session to restore its application mode and side tab. The session retains its source materials, skills, and task progress. Preview deliverables in the side pane, download them, or continue editing in the relevant application. With Seedance access, you can generate a video from a reference image and export it as MP4.
 
 ![Work home with Nebula Storm and a populated project sidebar](https://github.com/user-attachments/assets/93042017-84e9-4386-9261-433283960293)
 
-![Structured results and deliverable cards in a Work session](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/conversation.png)
+![Work session with an attached PDF, presentation skill, completed tasks, and an editable PPTX preview](https://github.com/user-attachments/assets/b141937b-f303-4af1-9aa2-5df965737b08)
 
 ## Application modes
 
@@ -56,23 +56,21 @@ Import Excel or CSV files and work with worksheets, cells, and formulas. A selec
 
 A note keeps the evidence, assumptions, and reasoning behind a decision. Start from a blank note or import PDF, Word, TXT, or Markdown. Work with text, images, and tables while the side chat refers to the current note or selected passages. Ask for a fact check or a revision, or append an analysis to the note. Review changes against the existing material in the editor. You can ask the agent to challenge a judgment and insert the reviewed summary into the note.
 
-![Research note, source chart, and AI revision history](https://github.com/user-attachments/assets/be4c6f51-bb19-463c-8fe1-46a7ab7604d0)
+![Research note, inline chart, and revision history with the session sidebar collapsed](https://github.com/user-attachments/assets/69fd10cc-1426-4607-86c8-fcf487dce050)
 
 ### Presentations
 
 Open or import a PPTX and edit slide text, tables, charts, and speaker notes. The side chat can work from the deck, current slide, or a selected object, and can use annotations to target changes. Rehearse in full screen with optional narration and automatic slide advance. Save the reviewed PowerPoint or PDF to the Knowledge Base for later work. Agents can also generate editable decks from project materials.
 
-![E Fund template, slide thumbnails, and canvas in the presentation editor](https://github.com/user-attachments/assets/609a3e08-3cea-4a0a-82eb-8c57bfeca97b)
+![Slide thumbnails, editing canvas, and speaker notes in an E Fund deck](https://github.com/user-attachments/assets/6998b13f-9ca1-470b-9350-88e1bf65b4fa)
 
-![Editable PPTX, source material, and presentation preview](https://github.com/user-attachments/assets/fa13211c-0b63-4fb5-8d1e-5939a4787749)
-
-![Slideshow with the corresponding work conversation](https://github.com/user-attachments/assets/df3156f3-a3ef-415f-b5bc-fc2879e8554d)
+![Full-screen E Fund slideshow with slide navigation and narration controls](https://github.com/user-attachments/assets/6f887519-1db4-4d3b-bdec-646f4cfe1b0f)
 
 ### Images
 
 Start with a prompt, existing artwork, or a template to prepare a poster, event backdrop, or long graphic. Text, artwork, and brand elements remain editable on the canvas. Ask the agent to update the copy, artwork, or layout using the current composition or a marked region. Review changes layer by layer, then edit or export the result and find saved work under My Images.
 
-![Branded poster canvas, editable layers, and editing conversation](https://github.com/user-attachments/assets/d3f24aa5-d9f0-4297-b2e2-3e440d1344ce)
+![Branded poster canvas with editable layers and the revision conversation](https://github.com/user-attachments/assets/3903bf44-5dd4-4b02-a49a-e223124a848f)
 
 ### Knowledge Base
 
@@ -102,9 +100,7 @@ Select Create new app from Work home. Describe a tool in chat or lay out its int
 
 The app manager lists the drafts and published apps you created. Return to a draft, check its version and listing status, or change its name, description, and icon. When an app is published, open it from Work home or the Explore catalog, and add it to the shortcuts when it needs to become part of a regular workflow.
 
-![App management with name, icon, version, and publication status](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@1ab2a5190e1b6e29b326fb06fb5fee728d600f81/docs/odyssey/app-factory-truck-manage.png)
-
-The pictured app was created by Bruno Simon. [Original project](https://bruno-simon.com/)
+![Published app management with name, description, icon, and version settings](https://github.com/user-attachments/assets/cf6a92f0-e71f-4163-8198-13c8d629e09b)
 
 ### Document Compare
 
@@ -116,7 +112,7 @@ Compare two versions of a PDF, Word document, or text file side by side. Follow 
 
 Begin with a research question and establish the company, as-of date, and assumptions in Work. The agent can gather and organize disclosures and other sources into an account of the financial performance, valuation, risks, and follow-up questions. Review the sources and calculation basis after delivery, and use the report and its original conversation when updating the research. Reports can be delivered as HTML and PDF.
 
-![HTML and PDF report deliverables with a document preview](https://github.com/user-attachments/assets/5e2c85e8-b18c-4c02-86c9-5a692b0d8167)
+![Report conclusions, HTML and PDF deliverables, and the PDF preview with the session sidebar collapsed](https://github.com/user-attachments/assets/6d4bd7e4-3699-4c4a-8d5c-20aa56018451)
 
 ## Explore and personalization
 

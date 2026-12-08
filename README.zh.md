@@ -18,11 +18,11 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。它把研究、�
 
 ## 工作首页
 
-从工作首页选择本机或项目工作区，附加文件、引用知识库资料，再选择模型和工具权限，用文字或语音发起任务。侧栏提供看板、项目、会话和搜索入口，打开会话时可恢复应用模式与右侧页签。对话中的交付物可预览或下载。具备 Seedance 权限时，也可引用图片生成视频并导出 MP4。
+从工作首页选择本机或项目工作区，附加文件、引用知识库资料，再选择模型和工具权限，用文字或语音发起任务。侧栏提供看板、项目、会话和搜索入口，打开会话时可恢复应用模式与右侧页签。会话会保留引用的资料、技能和任务进度，可在右侧预览交付物，也可下载或交给相应应用继续编辑。具备 Seedance 权限时，也可引用图片生成视频并导出 MP4。
 
 ![星云风暴主题下的工作首页与左侧项目会话](https://github.com/user-attachments/assets/93042017-84e9-4386-9261-433283960293)
 
-![工作会话中的结构化结果和文件交付卡片](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/conversation.png)
+![工作会话中引用 PDF 和演示技能，查看任务进度并在右侧预览交付的可编辑 PPTX](https://github.com/user-attachments/assets/b141937b-f303-4af1-9aa2-5df965737b08)
 
 ## 应用模式
 
@@ -56,23 +56,21 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。它把研究、�
 
 笔记保存证据、假设和形成结论的过程。可新建笔记，也可导入 PDF、Word、TXT 或 Markdown。正文支持图文和表格，右侧对话可以引用当前笔记、针对选中段落核查和建议修改，也可把一条分析追加到正文。作者在原文中审阅修订，保留已有的材料和观点。也可以追问判断依据，并在确认预览后把总结写回正文。
 
-![研究笔记正文、来源图表和 AI 修订记录](https://github.com/user-attachments/assets/be4c6f51-bb19-463c-8fe1-46a7ab7604d0)
+![收起外层会话栏后的研究笔记、正文图表和右侧修订记录](https://github.com/user-attachments/assets/69fd10cc-1426-4607-86c8-fcf487dce050)
 
 ### 演示
 
 演示支持打开或导入 PPTX，逐页编辑文字、表格、图表和演讲者备注。右侧助手可以参考整份文稿、当前页或所选对象生成内容，也能按批注修改指定位置。排练时可全屏放映、朗读逐页讲稿并自动翻页，确认后的 PPTX 或 PDF 可以存回知识库。可依据项目资料生成可编辑的演示文稿。
 
-![演示编辑器内的易方达模板、页面缩略图与幻灯片画布](https://github.com/user-attachments/assets/609a3e08-3cea-4a0a-82eb-8c57bfeca97b)
+![易方达模板中的幻灯片缩略图、编辑画布和讲稿](https://github.com/user-attachments/assets/6998b13f-9ca1-470b-9350-88e1bf65b4fa)
 
-![可编辑的 PPTX、原始资料与演示预览](https://github.com/user-attachments/assets/fa13211c-0b63-4fb5-8d1e-5939a4787749)
-
-![演示放映与右侧工作记录](https://github.com/user-attachments/assets/df3156f3-a3ef-415f-b5bc-fc2879e8554d)
+![易方达模板的全屏放映，提供逐页播放与讲稿朗读控制](https://github.com/user-attachments/assets/6f887519-1db4-4d3b-bdec-646f4cfe1b0f)
 
 ### 图像
 
 从提示词、现有图片或模板开始制作海报、会议背景和长图。画布保留可编辑的文字、图片和品牌元素，右侧助手可以按当前画布或框选区域修改文案、主图和排版。结果可逐层核对、继续编辑和导出，已保存作品可从知识库的「我的图像」找回。
 
-![品牌海报画布、可编辑图层与修改对话](https://github.com/user-attachments/assets/d3f24aa5-d9f0-4297-b2e2-3e440d1344ce)
+![图像画布中的品牌海报、可编辑图层与右侧修改记录](https://github.com/user-attachments/assets/3903bf44-5dd4-4b02-a49a-e223124a848f)
 
 ### 知识库
 
@@ -102,9 +100,7 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。它把研究、�
 
 「管理我的应用」集中列出自己创建的草稿和已发布应用。可以继续编辑草稿，查看版本和上架状态，修改应用名称、说明和图标。发布后的应用可以从工作首页或探索的应用目录打开，也可加入快捷区，方便把经过验证的临时工具用于后续工作。
 
-![应用管理中的名称、图标、版本和发布状态](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@1ab2a5190e1b6e29b326fb06fb5fee728d600f81/docs/odyssey/app-factory-truck-manage.png)
-
-配图应用由 Bruno Simon 制作。[项目来源](https://bruno-simon.com/)
+![已发布应用的管理面板与名称、说明、图标和版本设置](https://github.com/user-attachments/assets/cf6a92f0-e71f-4163-8198-13c8d629e09b)
 
 ### 文档比对
 
@@ -116,7 +112,7 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。它把研究、�
 
 从研究问题出发，在工作会话中明确标的、研究时点和分析口径。智能体可检索并组织公司披露及相关资料，把财务表现、估值、风险和待验证事项写入同一份报告。交付后可以对照原始来源和计算口径审阅，每期报告也能作为下一次研究的起点。支持交付 HTML 和 PDF。
 
-![HTML 与 PDF 研报交付及右侧报告预览](https://github.com/user-attachments/assets/5e2c85e8-b18c-4c02-86c9-5a692b0d8167)
+![关闭外层会话栏后的研报结论、HTML 与 PDF 交付文件和报告预览](https://github.com/user-attachments/assets/6d4bd7e4-3699-4c4a-8d5c-20aa56018451)
 
 ## 探索与个性化
 
