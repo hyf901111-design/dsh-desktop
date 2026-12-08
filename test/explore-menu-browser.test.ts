@@ -771,7 +771,7 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
     expect(await ids()).toEqual([...builtins,'manage-apps','app-factory'])
     await page.evaluate(()=>{document.documentElement.dataset.odysseyLocale='en'})
     await uiExpect(page.getByRole('tab',{name:'Applications',exact:true})).toHaveAttribute('aria-selected','true')
-    await uiExpect(panel.getByRole('button',{name:'Messaging',exact:true})).toBeVisible()
+    await uiExpect(panel.getByRole('button',{name:'Chat',exact:true})).toBeVisible()
     await panel.getByRole('button',{name:'Browser',exact:true}).click()
     await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe('browser')
     expect(f.errors).toEqual([])
