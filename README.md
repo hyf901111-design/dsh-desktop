@@ -1,167 +1,198 @@
 # EWork Odyssey
 
-English · [简体中文](README.zh.md) · [Application modes](#application-modes) · [Install on Mac](#install-and-update-on-mac) · [Windows and Linux downloads](https://updates.evanarts.com/download/ework-odyssey)
+English · [简体中文](README.zh.md) · [Work home](#work-home) · [Application modes](#application-modes) · [Built-in examples](#explore-and-built-in-examples) · [Installation and updates](#installation-and-updates)
 
-## Product overview
+## A work operating system for people and agents
 
-EWork Odyssey is an **AI work OS for financial institutions**. Its shared execution environment, or **Harness**, brings project files, conversations, models, tools, and editable applications into one place. An analyst can start with a question, verify a filing and a workbook, and deliver a report, presentation, or app before coordinating the next steps in a group chat.
+EWork Odyssey is an AI work operating system for financial institutions. People can look up information, conduct research, prepare documents, spreadsheets, and presentations, work with colleagues, and build apps for their own processes. Agents work in the same environment. Within their permissions they can act on the actual work object, such as reading a worksheet selection, editing a note, or drafting speaker notes for the current slide. People can review sources, make changes, and decide what to deliver in the same workspace.
 
-![EWork Odyssey Work home with research boards, workspaces, and a composer with file and model controls](docs/images/odyssey/work-home.webp)
+### Context is all you need
 
-## Why a financial institution needs its own Harness
+When you inherit an investment committee deck, the slides tell you the conclusion. Finding the accounting basis, who checked the figures, or which risk remains open often takes a trip through the original filing, the working papers, and the project chat. That trail of evidence, judgment, and collaboration is the context Odyssey is designed to carry forward.
 
-Before an investment committee meeting, an analyst is asked to explain a company's earnings growth. A model can read a filing. For this meeting it also needs to know the reporting period, how the team treats exceptional items, what the analyst concluded last quarter, and what the committee needs to decide. **Models will change. The institution still needs its sources, definitions, and reasoning.** Odyssey is designed to keep that context available for review and reuse as the work proceeds.
+A workspace keeps project files, conversations, and deliverables together. When you switch applications, the work can carry its context forward. Each application makes the active object and permitted actions clear. Bring a filing into the browser, verify a figure against a worksheet selection, record the reasoning in a note, and update the relevant slide. The next reviewer can return to the materials and the original conversation. An institution can also turn reviewed methods into skills that future tasks can use with the appropriate permissions.
 
-**The institution-level Harness holds the common ground for a task.** A workspace identifies the project and its files. Conversations record the question, references, decisions, and deliverables. Models provide reasoning, while plugins, MCP connections, and skills supply tools and working methods. An analyst can bring the latest disclosure and last quarter's working papers into a conversation, specify a cutoff date and accounting basis, then decide which findings are sound enough to retain.
+### Research, extensibility, and team collaboration
 
-**Each vertical application has its own Harness for the work it handles.** What object is in scope? Which actions apply to it? Where can a person inspect the result? Research understands securities, data widgets, and links between them. Spreadsheets work with sheets, cells, and selections. Presentations work with slides, text, and charts. The same finding can become an evidence card on a board, a paragraph in a note, or speaker notes for a selected slide.
+Research boards provide a financial research harness for securities, quotes, filings, industries, and portfolios. App Factory turns a team’s own requirements into working tools, such as an app for reviewing contract revisions. Chat brings conversations and decisions into the same OS so they can be traced and referenced. Personal agents can already summarize group discussions, take on authorized tasks, and return files to the original group. Richer handoffs between people, agents, and their colleagues are an area for further exploration.
 
-**Switching modes carries the task forward and changes the active object.** Move from Research to Spreadsheets in the same conversation and the earlier discussion and files are still available. Reference the current worksheet to check a number. In Presentation, reference the current slide instead. To resume work in a different conversation, find a collected artifact in the knowledge library and choose what to bring along. People still review the evidence and decide which methods are ready to share with a team.
+## Work home
 
-## Application modes
+Start from a local or project workspace. Attach files, reference material from the Knowledge Base, choose a model and the tools it can use, and describe the task in text or by voice. The sidebar leads back to boards, projects, and conversations. Application shortcuts are available below the composer. Reopen a session to resume its previous mode and side tab, or follow a search result back to the original message.
 
-### Work and workspace files
+![Work home showing workspace selection, the composer, and application shortcuts](https://github.com/user-attachments/assets/bbef9076-a085-412c-8304-21adf1a2c4bd)
 
-Choose a workspace and drag a file from the Files panel or knowledge library into the composer. Specify the comparison, the calculation basis, and the deliverable you need. The fictional channel review below compares three channels in one table and ends with cards for an editable Excel workbook and PowerPoint deck. Returning to the conversation brings up both the files and the question that led to them.
+**Example.** Add two quarters of channel data to a Work conversation. Ask the agent for a like-for-like comparison and an editable Excel file and PowerPoint deck. With Seedance access, you can also reference an image, track video generation, and download an MP4.
 
 ![Quarterly channel review with the question, comparison, and two deliverable cards](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/conversation.png)
 
-Work restores the last app mode and side tab when you return to a conversation. Search across past conversations and follow a citation back to the original message, or search the Knowledge Library and preview a source file in the side pane. Signed-in users with access to Seedance can generate video from text or a referenced image. Specify the duration, aspect ratio, resolution, and audio, then track progress and play or download the MP4 from the result card. The Work composer also supports dictation.
+## Application modes
 
-### Chat and personal agents
+### Chat
 
-Use the organization directory to start a direct or group chat, or add a contact from another organization by user ID. New messages can show desktop notifications and unread badges. Quote a message in a reply, react, forward a selection as a bundle, preview attachments, or share an annotated screenshot or screen recording. The side chat can summarize a discussion, extract action items, and put a suggested reply in the composer for your review.
+Start a direct or group chat from the organization directory or add a cross-organization contact by user ID. Quote messages, forward a bundle, react, preview attachments, and share screen captures or recordings. The assistant can summarize a conversation, extract action items, or draft a reply. Configure personal agents with separate roles, models, knowledge, and memory, then invite them into groups. Messages sent on your behalf carry an agent label.
 
-Create personal agents with their own models, roles, assigned knowledge libraries, and editable memories. Invite your own agents into a group and assign work by mentioning them or replying to their messages. Within their permissions, they can summarize visible group history, delegate to other agents in the group, show live progress, and deliver files back to the same group. You can also authorize your agent to operate your desktop or the EWork browser, or ask it to send a specific local file back to the group. Starting in 1.9.5, you can explicitly ask your agent to send a text message to a contact or a group you've joined, either immediately or on a schedule. Messages carry an agent label, and group reminders can arrive while the desktop client is closed. Ask Athena to create a named presentation or spreadsheet and read back any images or values it adds.
+**Example.** Mention a research agent in the investment committee group. Ask it to recap the discussion, list the figures and sources to review, deliver its files in the group, or send a reminder when explicitly asked.
 
-![An investment committee group chat with a quoted task, the research agent's review checklist, and a labeled reminder](docs/images/odyssey/chat-group.webp)
+![An investment committee group with the research agent’s quoted assignment, review checklist, and labeled reminder](https://github.com/user-attachments/assets/4afb271e-cdae-4661-89de-1bf18f7ed708)
 
 ### Research boards
 
-On first launch, open **Boards → Personal boards → 自选研究看板** (Watchlist Research Board). Five stocks and two indices are already in the watchlist. Read the market indices across the top, then select a security to compare daily candles, volume, and moving averages. XCMG is selected below. Change the list to match your coverage and rearrange the widgets. Use the side chat to build a research workspace around an industry, event, or portfolio, or invite colleagues to a shared board.
+Put indices, watchlists, quotes, news, and filings on one board. Linked widgets follow the selected security, and researchers can check sources and disclosure dates in place. Build from the component library or describe an industry, portfolio, or event in the side chat and let the agent assemble a workspace. Invite colleagues to a shared board when research needs to continue as a team.
+
+**Built-in example.** Follow the market-dashboard walkthrough. In the preloaded watchlist, inspect XCMG’s candles and moving averages, then select China Yangtze Power to see its related filings. The workbench case expands this workflow into a multi-tab look at the baijiu industry.
 
 ![The built-in watchlist board with market indices, seven watchlist entries, and XCMG daily candles](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/watchlist.png)
-
-The board shows how a research Harness organizes evidence around a security. Select China Yangtze Power and the linked quote, news, and company filings follow the selection. Open a filing to check the original disclosure. The source and retrieval time under each widget help you establish what was known at the time. Prices pictured here are snapshots.
 
 ![Quotes, news, and company filings for China Yangtze Power, with source and retrieval information](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/watchlist-sources.png)
 
 ### Browser
 
-Keep source documents in separate browser tabs while the project conversation stays on the right. Bookmark a recurring disclosure site and use recent visits or downloads to find material again. For example, while preparing working papers, check the publication date and reporting period against the original filing and note which passage supports the argument. You can return to the same source when a later disclosure changes the comparison.
+Use the embedded browser to find and verify sources while the project conversation and files remain in the side pane. Tabs, bookmarks, history, and downloads make it easier to return to the original material. Locate dates and passages in the page, then ask the agent to read or interact with the page where authorized. Bring the evidence and its source back to the workspace for review.
+
+**Example.** Open the annual report and earnings announcement in two tabs, verify their reporting period and definitions, and bring the links and relevant passages into a research note.
 
 ![Dark browser workspace with tabs, bookmarks, recent visits, and the side conversation](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/browser.png)
 
-### Knowledge library
-
-The library makes a delivered file available for another task. Browse collected research, notes, spreadsheets, images, or favorites. Project entries show the workspace or source conversation. For next month's channel report, find the prior workbook here, inspect its origin, then drag it into a new conversation. That preserves the distinction between selecting a useful source and assuming that every old conclusion still applies.
-
-![Collected workbooks and presentations with their workspace or source conversation](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/knowledge.png)
-
 ### Spreadsheets
 
-Import an Excel workbook or CSV, edit cells, select a range, and discuss the current worksheet or selection. In the example, organic search rises from 320 to 440 orders while total orders rise from 800 to 960. The **75% is a share of additional orders**: 120 out of the 160 gained. The reviewer can check the rows and denominator before the figure appears in a presentation.
+Import Excel or CSV files and work with worksheets, cells, and formulas. A selected range can scope the agent’s work. Ask it to clean data, write formulas, chart a series, or build an interactive component. Review the resulting cells and preserve the source sheet so colleagues can retrace the transformation and calculation basis. Carry the verified figures into a note or presentation.
+
+**Built-in example.** Clean eight quarters of financial statements for three companies, chart the divergence between profit and operating cash flow, and use a cash-flow component to test a collection scenario. The pictured channel review shows how to check growth and contribution separately.
 
 ![Quarterly orders, net growth, and share of new orders in the sheet beside the conversation](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/spreadsheet.png)
 
-### Notes and documents
+### Notes
 
-Notes retain the reasoning behind a result. Start with a blank note or import a PDF, Word (.docx), TXT, or Markdown file. Choose “Add to note” under a reply, then edit the table and prose, record sources, or identify an open question. In the channel review, the 120 additional orders are a checked fact. Whether the channel merits more spending is a question for the next review. The side conversation can reference the current note to help examine that argument, and the author decides what to revise.
+A note keeps the evidence, assumptions, and reasoning behind a decision. Start from a blank note or import PDF, Word, TXT, or Markdown. Work with text, images, and tables while the side chat refers to the current note or selected passages. Ask for a fact check or a revision, or append an analysis to the note. Review changes against the existing material in the editor.
+
+**Built-in example.** Open the research review in Notes Copilot. Ask the agent to question an assumption and identify what still needs evidence. Review the resulting summary before inserting it into the note.
 
 ![Editable channel analysis in a note with the original conversation alongside it](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/notes.png)
 
-### Company research reports
-
-Open the guided research report under Explore to follow a report from brief to delivery. The built-in Tencent example establishes an as-of date, distinguishes disclosures from calculations and scenario assumptions, and organizes the financial analysis, valuation, risks, and follow-up questions. It delivers HTML and PDF versions for review against the underlying evidence and calculations. This dated, prerecorded example illustrates the workflow and its output.
-
-![Built-in Tencent research example showing completed tasks, report deliverables, and the PDF preview](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/report.png)
-
 ### Presentations
 
-Choose “Open in Presentation” on a PPTX card to inspect and edit the deck slide by slide. Decide what the audience should remember, select the slide that makes that point, and reference it when asking for speaker notes. Edit text, charts, and speaker notes directly. Present full screen, have Odyssey read the notes and advance the slides, or save a PowerPoint or PDF copy to the Knowledge Library. The example slide emphasizes the 75% contribution. Its speaker notes can explain the denominator and why conversion rates still need checking.
+Open or import a PPTX and edit slide text, tables, charts, and speaker notes. The side chat can work from the deck, current slide, or a selected object, and can use annotations to target changes. Rehearse in full screen with optional narration and automatic slide advance. Save the reviewed PowerPoint or PDF to the Knowledge Base for later work.
+
+**Built-in examples.** Turn a research report into a company-style deck. In the investment committee example, start with an existing deck, revise charts and titles, prepare the notes, then run the presentation.
 
 ![Channel review with the current slide, thumbnails, and a draft request for speaker notes](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/presentation.png)
 
 ### Images
 
-Use the image app to turn reviewed material into a poster, event backdrop, or long-form graphic. Choose a template in the right format and open it on the canvas to edit layers, text, and layout, or start from a prompt. A research conference can have a wide stage backdrop and a separate mobile graphic, each with its own editable composition. Ask the side chat to revise a title or background and watch the edits appear layer by layer on the canvas. Saved work is available under My Images in the knowledge library.
+Start with a prompt, existing artwork, or a template to prepare a poster, event backdrop, or long graphic. Text, artwork, and brand elements remain editable on the canvas. Ask the agent to update the copy, artwork, or layout using the current composition or a marked region. Review changes layer by layer, then edit or export the result and find saved work under My Images.
+
+**Built-in example.** Adapt a vertical template into a fund poster. Keep its layout and brand mark, then use the side chat to replace the product name, copy, and main image.
 
 ![Dark image gallery with templates, aspect ratios, and actions to use a design](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/image.png)
 
-### App Factory
+### Knowledge Base
 
-Select **Create new app** in the home screen shortcuts. Describe what you need in the side chat, or sketch a layout on the prototype canvas. The agent can read and edit the current prototype and build an interactive preview from it. The same entry point can deploy supported Vite projects from GitHub and build and preview full-stack Next.js apps from public GitHub repositories.
+Keep project materials and past deliverables available for reuse. Browse by type or favorite, preview files, and trace items to their source conversation when available. Drag a file into Work or open it in a compatible app. Search the library from the side chat and follow a result back to the source so references stay connected to the work they support.
 
-![Editable document comparison prototype showing three columns and file import controls alongside the conversation that created it](docs/images/odyssey/app-factory-prototype.webp)
+**Example.** Before the next channel review, find the previous workbook and open its source conversation. Reuse the original worksheet to apply the same year-over-year calculation.
 
-**极品卡车** (Truck Demo) shows an existing project running inside Odyssey. Use the arrow keys to drive and press M to open the map. [Bruno Simon's interactive 3D portfolio](https://bruno-simon.com/)
-
-![A red truck in the interactive 3D scene running inside EWork Odyssey](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@1ab2a5190e1b6e29b326fb06fb5fee728d600f81/docs/odyssey/app-factory-truck-run.png)
-
-To request a change, select a control or mark a region in the preview and send the annotation to chat. Once ready, publish the app to open it from the home screen. App management shows the version and listing status and lets you update the name, description, and icon.
-
-![Truck Demo app management showing the name, description, truck icon, version, and listing status](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@1ab2a5190e1b6e29b326fb06fb5fee728d600f81/docs/odyssey/app-factory-truck-manage.png)
-
-### Document Compare
-
-Select the Document Compare case under **Explore → Quick Start** to see the workflow from prototyping and generating the app to reviewing two PDFs and publishing. The app compares PDF, Word, and text documents side by side. It highlights additions, removals, and edits, synchronizes scrolling, and supports continuous PDF viewing. Review each change, ask an available model to interpret the differences, and export the results to CSV for review.
-
-![Document Compare showing two PDF versions side by side, with changes highlighted and explained](docs/images/odyssey/document-compare.webp)
-
-### Explore and theme wallpapers
-
-Explore includes guided cases for research boards, freeform building, spreadsheets, notes, presentation generation and editing, research reports, posters, and document comparison. Return to the original conversation to resume a case after navigating away. Open **Explore → Applications** to browse and launch built-in apps or your own.
-
-![Explore's built-in workflow demos, with the Document Compare case selected](docs/images/odyssey/explore.webp)
-
-On macOS and Linux, open **Explore → Theme Wallpapers** to generate a custom animated wallpaper from a prompt or reference image. Choose an animation style, preview it, then save and apply the wallpaper. Its thumbnail and applied background follow the client's light or dark theme.
-
-![Custom wallpaper preview with animated ASCII characters tracing the image subject](docs/images/odyssey/animated-wallpaper.webp)
+![Collected workbooks and presentations with their workspace or source conversation](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/knowledge.png)
 
 ### Plugins, MCP, and skills
 
-Extensions bring an institution's tools and methods into the workflow. The plugin manager shows what is installed and enabled. MCP connections expose external tools, while skills describe how a task should be performed and what it should deliver. For example, a research skill can specify the evidence a report needs, an enabled data tool can retrieve it, and a reviewer can check the definitions and findings before delivery. Enter `/feedback` in Work to report an issue with optional screenshots and the current conversation's diagnostic log. The confirmation appears in the same conversation.
+Manage the extensions installed and enabled in the client. MCP connections give workflows access to external tools and data, while skills capture a task’s methods, definitions, and output requirements. A team can record reviewed research procedures, presentation conventions, or validation steps and have agents use them with the relevant permissions. Reviewers can still check the sources and the result.
+
+**Example.** Choose the company presentation skill and an enabled data tool to develop investment committee materials, then review the figures, sources, and charts in Presentations.
 
 ![Plugin manager showing enabled capabilities and the MCP and skills entries](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/plugins.png)
 
 ### Scheduled tasks
 
-Give recurring work a workspace and a dedicated conversation, then set its frequency, time zone, notification condition, and permitted tools. A research team might schedule a weekday review of company announcements and ask for a notification when something important changes. The run history and output let a reviewer trace the reason for an alert. Local scheduled tasks run while the client is open. Agent reminders scheduled in Chat can still be delivered to their group after the desktop client closes.
+Give recurring work a workspace, dedicated conversation, schedule, time zone, tool permissions, and notification conditions. Use the run history and conversation to review the result or trace an alert to its evidence. Local schedules run while the client is open. Group reminders created by Chat agents can reach the original group when the desktop client is closed.
+
+**Example.** Review watchlist filings after each trading day. Notify the researcher when a result meets the task’s conditions, and keep the summary and original links in the task conversation.
 
 ![Dark task editor with the target workspace, recurrence, notification conditions, and tool permissions](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/scheduled.png)
 
-## What carries into the next review
+### App Factory
 
-After a report is delivered, a colleague needs to know what supported the conclusion and what evidence could change it. Project files, conversations, and editable outputs provide that starting point today. The longer-term aim is for institutions to turn reviewed methods into shared templates, skills, and workflows that future models can use within the appropriate permissions. A practical test comes with the next earnings release: can the team find the original evidence, apply the same definitions, and explain why its judgment changed?
+Select Create new app from Work home. Describe a tool in chat or lay out its interface on the prototype canvas. The agent can read and edit the prototype and build a working preview. Mark regions in the preview to request changes, then publish the result to the app launcher. You can also deploy supported GitHub Vite projects or build and preview Next.js projects from public repositories.
 
-## Install and update on Mac
+**Built-in example.** Build Document Compare from scratch. Start with a three-column prototype for the old file, new file, and change list. Turn it into an app that accepts files, navigates to a change, and can be published.
 
-[Download the Apple Silicon DMG](https://updates.evanarts.com/download/EWork-Odyssey-mac-arm64.dmg) for a manual installation.
+![The three-column Document Compare prototype in App Factory with the side conversation that built it](https://github.com/user-attachments/assets/0aba470b-7497-49b7-84da-19c662b679ac)
 
-The Homebrew cask supports Apple Silicon Macs running macOS 12 Monterey or later. With [Homebrew](https://brew.sh/) installed, run:
+### Manage my apps
+
+The app manager lists the drafts and published apps you created. Return to a draft, check its version and listing status, or change its name, description, and icon. When an app is published, open it from Work home or the Explore catalog, and add it to the shortcuts when it needs to become part of a regular workflow.
+
+**Example.** Deploy an existing supported Vite project. The Truck Demo illustrates the published app’s name, icon, version, and management controls. [Original project by Bruno Simon](https://bruno-simon.com/)
+
+![Truck Demo app management showing the name, description, truck icon, version, and listing status](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@1ab2a5190e1b6e29b326fb06fb5fee728d600f81/docs/odyssey/app-factory-truck-manage.png)
+
+### Document Compare
+
+Document Compare is the working app delivered by the App Factory walkthrough. Load an old and a new PDF, Word, or text file side by side. Review additions, removals, and edits, synchronize scrolling, read continuous PDF pages, and jump from a change to its location. Ask an available model to interpret the changes or export the difference list to CSV.
+
+**Built-in example.** Compare two versions of a data retention policy. Check the changes to retention periods and temporary access limits in the original pages and the analysis pane.
+
+![The working Document Compare app showing two PDFs, change marks, and an explanation](https://github.com/user-attachments/assets/8cf97dd0-428c-404a-a6c4-1d6f5872bcfc)
+
+## Explore and built-in examples
+
+Explore brings together Quick Start, Applications, and Theme Wallpapers. Quick Start replays complete workflows and can resume in the original conversation after you navigate away. Browse the Applications tab to open built-in and published apps. Explore also offers conversation search so you can find a project and pick up its work.
+
+![Quick Start in Explore showing guided examples for research, notes, presentations, and reports](https://github.com/user-attachments/assets/9abe191f-ded6-4409-b9c7-9ab66d0944e1)
+
+![The Explore application catalog with built-in apps and the app creation entry](https://github.com/user-attachments/assets/9de526cf-a268-42d2-943e-5091cbf793db)
+
+| Built-in example | Workflow |
+| --- | --- |
+| Quickly create a market dashboard | Add quote and filing widgets and link them to a watchlist. |
+| Generate your research workbench | Create a multi-tab board for the baijiu industry. |
+| Simplify complex spreadsheets | Clean financial data, chart trends, and test cash collections. |
+| Explore AI-assisted documents | Question an assumption, verify a fact, and add the summary to a note. |
+| Explore presentation creation | Turn a research report into an editable, company-style deck. |
+| Brief the investment committee | Revise a deck, prepare notes, and start the slide show. |
+| From question to report | Set research scope, review evidence, and deliver a report. |
+| Adapt a template into a fund poster | Edit the copy, image, and layers of a design. |
+| Build a document comparison app from scratch | Prototype, build, compare PDFs, interpret changes, and publish. |
+
+### Research reports
+
+Begin with a research question and establish the company, as-of date, and assumptions in Work. The agent can gather and organize disclosures and other sources into an account of the financial performance, valuation, risks, and follow-up questions. Review the sources and calculation basis after delivery, and use the report and its original conversation when updating the research.
+
+**Built-in example.** Follow the dated Tencent case from sourcing through financial and valuation assumptions to open risks and further work. The workflow delivers readable HTML and PDF files.
+
+![Built-in Tencent research example showing completed tasks, report deliverables, and the PDF preview](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/report.png)
+
+### Theme wallpapers
+
+On macOS and Linux, use Explore to browse themes and preview their motion, or generate a custom animated wallpaper from a prompt or reference image. Select a style, preview the result, and save it to use across the workspace. Custom previews and applied backgrounds follow the client’s light or dark appearance.
+
+**Example.** Use a nighttime city photo and preview the ASCII animation tracing its main shapes. Save the wallpaper to the personal collection.
+
+![Custom wallpaper editor showing the ASCII preview, reference image, style selector, and save action](https://github.com/user-attachments/assets/91753801-4cd5-47df-afa4-0d582bfc49f1)
+
+## Notifications and settings
+
+Notifications brings together task results, announcements, and board invitations with unread filters and links back to their details. Enter `/feedback` in Work to report an issue with screenshots and the conversation’s diagnostic log. Manage accounts, models, appearance, and other preferences in Settings. About shows the installed version, offers updates, and replays the introduction.
+
+**Example.** Review an invitation in Notifications, then check available models or the latest version notes in Settings when preparing a new workspace.
+
+![Desktop Notification Center with All and Unread filters](https://github.com/user-attachments/assets/74bb0195-e5e0-4b55-9134-3fe28377fa3b)
+
+![Desktop Settings with account, model, and About navigation](https://github.com/user-attachments/assets/cf0fac1d-0612-46d1-bb22-bdd868b832c6)
+
+## Installation and updates
+
+- **macOS Apple Silicon** supports macOS 12 Monterey or later, with a manual installer and a Homebrew cask. [Download the DMG](https://updates.evanarts.com/download/EWork-Odyssey-mac-arm64.dmg)
+- **Linux x64** offers AppImage and Debian packages. [Downloads](https://updates.evanarts.com/download/ework-odyssey) · [Linux desktop guide](docs/sherlock-linux.md)
+- **Windows x64** uses the EWork Odyssey Dev preview. Check for updates in **Settings → About**. [Download the preview](https://updates.evanarts.com/download/ework-odyssey)
 
 ```sh
 brew tap awake-ai-lab/tap
 brew install --cask ework-odyssey
 ```
 
-Open EWork Odyssey from Applications. To update, quit the client and run:
-
-```sh
-brew update
-brew upgrade --cask ework-odyssey
-```
-
-The client also offers in-app updates. [Read the release notes](docs/releases/). If you installed it manually, follow the [Homebrew migration guide](docs/sherlock-homebrew.md).
-
-## Linux x86_64
-
-Linux uses the shared EWork Odyssey source and builds AppImage and Debian packages. See the [Linux desktop guide](docs/sherlock-linux.md) for installation, builds, updates, and platform support.
-
-## Windows x64 development preview
-
-Windows uses the EWork Odyssey Dev preview channel. Check for updates under **Settings → About**. [Windows and Linux downloads](https://updates.evanarts.com/download/ework-odyssey)
+The client supports in-app updates. Homebrew users can also quit the app and run `brew update` followed by `brew upgrade --cask ework-odyssey`. [Installation and migration guide](docs/sherlock-homebrew.md) · [Release notes](docs/releases/)
 
 ## Local development
 
-Run `npm ci` after cloning. Follow the [local test build guide](docs/sherlock-local-test-runbook.md) to build and launch the macOS client. The source is available under the [MIT License](LICENSE). The client integrates [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Third-party components retain their own licenses.
+Run `npm ci` and follow the macOS build and launch guide. The client integrates DeepSeek Harness and the source is available under the MIT License. [Local test build guide](docs/sherlock-local-test-runbook.md) · [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) · [MIT License](LICENSE)
