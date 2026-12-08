@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { DEFAULT_ATHENA_PROFILE, type AthenaProfile } from '../../shared/athena-profile'
 import {
   messagingConversationId, messagingDirectContacts, messagingRoomAssistantPeople, recalledMessagingMessage, isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT, MESSAGING_GROUP_MEMBER_LIMIT,
-  type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft, type MessagingReaction, type MessagingReactionState,
+  type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft, type MessagingGroupJoinNotice, type MessagingReaction, type MessagingReactionState,
   MESSAGING_STICKER_COUNT, type MessagingMessage, type MessagingPerson, type MessagingRoom, type MessagingSticker,
   type MessagingStickerImage, type MessagingThread, type MessagingWireMessage
 } from '../../shared/messaging'
@@ -44,6 +44,10 @@ export class MessagingStore {
       CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY, payload TEXT NOT NULL, data BLOB NOT NULL);
       CREATE TABLE IF NOT EXISTS stickers(id TEXT PRIMARY KEY, name TEXT NOT NULL, data BLOB NOT NULL);
       CREATE TABLE IF NOT EXISTS group_join_notices(conversation TEXT PRIMARY KEY, payload TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS group_join_events(
+        id TEXT PRIMARY KEY, conversation TEXT NOT NULL, created_at INTEGER NOT NULL, payload TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS group_join_events_timeline ON group_join_events(conversation, created_at, id);
       CREATE TABLE IF NOT EXISTS attachment_paths(
         id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE, path TEXT NOT NULL
       );
@@ -180,8 +184,11 @@ export class MessagingStore {
     this.transaction(() => {
       this.db.prepare("INSERT OR REPLACE INTO settings VALUES('directory', ?)").run(JSON.stringify(directory))
       const people = new Map(messagingDirectContacts(directory).map(person => [person.id, person]))
+      const saveJoin = this.db.prepare('INSERT OR IGNORE INTO group_join_events VALUES(?, ?, ?, ?)')
+      const saveInitialRoster = this.db.prepare('INSERT OR IGNORE INTO group_join_notices VALUES(?, ?)')
       for (const room of directory.rooms) {
         const id = messagingConversationId('group', room.id)
+        for (const notice of room.joinNotices ?? []) saveJoin.run(notice.id, id, notice.createdAt, JSON.stringify(notice))
         if (this.db.prepare('SELECT 1 FROM removed_conversations WHERE id=?').get(id)) continue
         this.upsertConversation({ id, title: room.name, kind: 'group', memberIds: room.memberIds, ownerId: room.ownerId }, 0)
         const external = new Map(room.externalMembers?.map(person => [person.id, person]))
@@ -190,7 +197,8 @@ export class MessagingStore {
           return person ? [{ id: person.id, name: person.name }] : []
         })
         joined.push(...messagingRoomAssistantPeople(room))
-        if (joined.length) this.db.prepare('INSERT OR IGNORE INTO group_join_notices VALUES(?, ?)').run(id, JSON.stringify(joined))
+        const laterJoiners = new Set(room.joinNotices?.flatMap(notice => notice.people.map(person => person.id)))
+        saveInitialRoster.run(id, JSON.stringify(joined.filter(person => !laterJoiners.has(person.id))))
       }
       for (const contact of [directory.self, ...messagingDirectContacts(directory)]) {
         const id = messagingConversationId('direct', contact.id)
@@ -341,11 +349,16 @@ export class MessagingStore {
     const joinNotice = conversationId?.startsWith('group:') && !before
       ? this.unpack<MessagingPerson[]>(this.db.prepare('SELECT payload FROM group_join_notices WHERE conversation=?').get(conversationId))
       : undefined
+    const joinNotices = conversationId?.startsWith('group:') && !before
+      ? this.db.prepare('SELECT payload FROM group_join_events WHERE conversation=? ORDER BY created_at, id').all(conversationId)
+        .map(row => this.unpack<MessagingGroupJoinNotice>(row)!)
+      : undefined
     return {
       conversationId,
       messages: rows.reverse().map(row => this.unpack<MessagingMessage>(row)!),
       draft: this.draft(conversationId),
       ...(joinNotice?.length ? { joinNotice } : {}),
+      ...(joinNotices?.length ? { joinNotices } : {}),
       ...(recalledIds?.length ? { recalledIds } : {}),
       ...(removedIds?.length ? { removedIds } : {})
     }

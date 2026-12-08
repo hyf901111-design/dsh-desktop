@@ -5,7 +5,7 @@ import {
   isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_FORWARD_BYTES,
   MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_GROUP_TASK_LIMIT, MESSAGING_REACTION_LIMIT, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDirectory,
-  type MessagingGroupChange, type MessagingOrganizationContact, type MessagingPerson,
+  type MessagingGroupChange, type MessagingGroupJoinNotice, type MessagingOrganizationContact, type MessagingPerson,
   type MessagingReaction, type MessagingReactionState, type MessagingRoom, type MessagingRoomAssistantInput, type MessagingWireMessage
 } from '../../shared/messaging'
 import { isMessagingEmoji } from '../../shared/messaging-emoji'
@@ -13,7 +13,7 @@ import { readForwardedRecord } from '../../shared/messaging-forwarded'
 import { limitedResponse } from './attachments'
 import type { StoredAttachment } from './store'
 
-export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/assistant-typing' | '/rooms/assistant-reminders' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/messages/react' | '/messages/reactions' | '/avatar' | `/avatars/${string}` | `/attachments/${string}`
+export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/invite-with-assistants' | '/rooms/assistant-typing' | '/rooms/assistant-reminders' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/messages/react' | '/messages/reactions' | '/avatar' | `/avatars/${string}` | `/attachments/${string}`
 export type MessagingTransport = (route: MessagingCloudRoute, init: RequestInit, signal: AbortSignal) => Promise<Response>
 
 export class MessagingCloudError extends Error {
@@ -69,13 +69,23 @@ const organizationContact = (value: unknown): value is MessagingOrganizationCont
   const ids = (value as Partial<MessagingOrganizationContact>).organizationIds
   return ids === undefined || (Array.isArray(ids) && ids.length > 0 && ids.every(validIdentifier))
 }
+const groupJoinNotice = (value: unknown): value is MessagingGroupJoinNotice => {
+  const item = value as Partial<MessagingGroupJoinNotice> | null
+  return validIdentifier(item?.id) && validTime(item.createdAt) && Array.isArray(item.people) &&
+    item.people.length > 0 && item.people.length < MESSAGING_GROUP_MEMBER_LIMIT && item.people.every(guest =>
+      isMessagingGroupAssistant(guest?.id)
+        ? bounded(guest.name, 209) && !!guest.name && typeof guest.assistantCharacter === 'string' && /^[a-z-]{1,24}$/u.test(guest.assistantCharacter)
+        : person(guest))
+}
 const room = (value: unknown): value is MessagingRoom => {
   const item = value as Partial<MessagingRoom> | null
   const members = item?.memberIds
   const owner = item?.ownerId
   const assistants = item?.assistants
+  const joinNotices = item?.joinNotices
   return person(item) && Array.isArray(members) && members.length <= MESSAGING_GROUP_MEMBER_LIMIT &&
     members.every(validIdentifier) && (owner === undefined || validIdentifier(owner)) &&
+    (joinNotices === undefined || (Array.isArray(joinNotices) && joinNotices.length <= 50 && joinNotices.every(groupJoinNotice))) &&
     (assistants === undefined || (Array.isArray(assistants) && members.length + assistants.length <= MESSAGING_GROUP_MEMBER_LIMIT &&
       new Set(assistants.map(assistant => assistant?.id)).size === assistants.length && assistants.every(assistant =>
         isMessagingGroupAssistant(assistant?.id) && isMessagingAssistant(assistant.profileId) && members.includes(assistant.ownerId) &&
@@ -217,10 +227,15 @@ export class MessagingCloud {
     return saved
   }
 
-  async manageRoom(id: string, change: MessagingGroupChange, signal: AbortSignal): Promise<MessagingRoom | null> {
-    const result = await this.json<{ room: unknown }>('/rooms/manage', signal, { id, ...change }).catch(error => {
-      if (error instanceof MessagingCloudError && error.status === 404 && error.code === 'NOT_FOUND')
+  async manageRoom(id: string, change: Exclude<MessagingGroupChange, { operation: 'invite' }> |
+    { operation: 'invite'; memberIds: string[]; assistants?: MessagingRoomAssistantInput[] }, signal: AbortSignal): Promise<MessagingRoom | null> {
+    const invitedAssistants = change.operation === 'invite' ? change.assistants : undefined
+    const path = invitedAssistants?.length ? '/rooms/invite-with-assistants' : '/rooms/manage'
+    const result = await this.json<{ room: unknown }>(path, signal, { id, ...change }).catch(error => {
+      if (error instanceof MessagingCloudError && error.status === 404 && error.code === 'NOT_FOUND') {
+        if (path === '/rooms/invite-with-assistants') throw new MessagingCloudError(404, 'ROOM_ASSISTANTS_UNAVAILABLE')
         throw Error('当前服务暂未开通群聊管理。')
+      }
       throw error
     })
     if (change.operation === 'leave' && result?.room === null) return null

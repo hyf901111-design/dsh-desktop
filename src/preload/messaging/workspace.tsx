@@ -208,7 +208,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const earlierOperation = useRef<{ revision: number }>()
   const selected = useRef(selection)
   const rendered = useRef(thread)
-  const readingPositions = useRef(new Map<string, { position: MessageReadingPosition; messages: MessagingMessage[]; joinNotice?: MessagingPerson[] }>())
+  const readingPositions = useRef(new Map<string, { position: MessageReadingPosition; messages: MessagingMessage[]; joinNotice?: MessagingThread['joinNotice']; joinNotices?: MessagingThread['joinNotices'] }>())
   const thumbnailSizes = useRef<ThumbnailSizes>(new Map())
   const edits = useRef(new Map<string, MessagingDraft>())
   const timers = useRef(new Map<string, number>())
@@ -221,7 +221,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const operation = useRef(false)
   const rememberReadingPosition = useCallback((position: MessageReadingPosition | undefined) => {
     if (!selection || rendered.current.conversationId !== selection) return
-    if (position) readingPositions.current.set(selection, { position, messages: rendered.current.messages, joinNotice: rendered.current.joinNotice })
+    if (position) readingPositions.current.set(selection, { position, messages: rendered.current.messages, joinNotice: rendered.current.joinNotice, joinNotices: rendered.current.joinNotices })
     else readingPositions.current.delete(selection)
   }, [selection])
 
@@ -278,7 +278,11 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
 
   function applyThread(next: MessagingThread) {
     const reading = next.conversationId ? readingPositions.current.get(next.conversationId) : undefined
-    if (reading) { reading.messages = next.messages; reading.joinNotice = next.joinNotice }
+    if (reading) {
+      reading.messages = next.messages
+      reading.joinNotice = next.joinNotice
+      reading.joinNotices = next.joinNotices
+    }
     rendered.current = next
     setThread(next)
   }
@@ -497,7 +501,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       setLoadingThread(!reading); setExhausted(false); setLoadingEarlier(false)
       const local = edits.current.get(id)
       applyThread({ ...emptyThread(id), ...(local ? { draft: local } : {}),
-        ...(reading ? { messages: reading.messages, joinNotice: reading.joinNotice } : {}) })
+        ...(reading ? { messages: reading.messages, joinNotice: reading.joinNotice, joinNotices: reading.joinNotices } : {}) })
     }
     try {
       await readThread(id, alreadySelected || !!reading)
@@ -1140,7 +1144,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           {current && signedIn ? mode === 'dialogue' ? <>
             <Messages key={`${accountId}:${current.id}`} messages={displayedMessages} accountId={snapshot.accountId ?? directory?.self.id}
               conversationId={current.id} group={current.kind === 'group'} people={allPeople} directory={directory}
-              joinNotice={thread.joinNotice}
+              joinNotice={thread.joinNotice} joinNotices={thread.joinNotices}
               groupAssistantTyping={thread.groupAssistantTyping}
               reactionApi={reactionApi} report={error => tell(errorMessage(error, '暂时无法添加表情回应。'))}
               accountProfile={accountProfile} active={active} canSend={canCompose} athenaPending={thread.athenaPending} assistant={assistant}
@@ -1257,7 +1261,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       }} />}
     {dialog?.type === 'group-details' && directory && groupRoom && current?.id === dialog.conversationId &&
       <GroupDetailsDialog key={dialog.conversationId} room={groupRoom} self={directory.self} people={people}
-        contacts={groupContacts} externalIds={groupExternalIds}
+        contacts={groupContacts} assistants={myAssistants} externalIds={groupExternalIds}
         online={snapshot.status === 'online'} manage={change => manageGroup(dialog.conversationId, change)}
         errorText={error => errorMessage(error, '暂时无法更新群组，请重试。')} dismiss={() => setDialog(undefined)} />}
     {(dialog?.type === 'forward' || dialog?.type === 'forward-many') && <ForwardDialog conversations={recent.filter(item => !item.readOnly && !isMessagingAssistant(item.id))}

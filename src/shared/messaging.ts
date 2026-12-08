@@ -31,13 +31,17 @@ export type MessagingContactMatch = { contact: MessagingPerson; external: boolea
 export type MessagingExternalContact = MessagingPerson & { added: boolean }
 export type MessagingRoomAssistantInput = { id: string; profileId: string; name: string; character: string }
 export type MessagingRoomAssistant = MessagingRoomAssistantInput & { ownerId: string }
-export type MessagingRoom = { id: string; name: string; memberIds: string[]; ownerId?: string; externalMembers?: MessagingPerson[]; assistants?: MessagingRoomAssistant[] }
+export type MessagingGroupJoinNotice = { id: string; createdAt: number; people: MessagingPerson[] }
+export type MessagingRoom = {
+  id: string; name: string; memberIds: string[]; ownerId?: string; externalMembers?: MessagingPerson[];
+  assistants?: MessagingRoomAssistant[]; joinNotices?: MessagingGroupJoinNotice[];
+}
 export function messagingRoomAssistantPeople(room: MessagingRoom | undefined): MessagingPerson[] {
   return (room?.assistants ?? []).map(({ id, name, character }) => ({ id, name, assistantCharacter: character }))
 }
 export type MessagingGroupChange =
   | { operation: 'rename'; name: string }
-  | { operation: 'invite'; memberIds: string[] }
+  | { operation: 'invite'; memberIds: string[]; assistantIds?: string[] }
   | { operation: 'remove'; memberId: string }
   | { operation: 'leave' }
 export type MessagingDirectory = {
@@ -131,6 +135,7 @@ export type MessagingThread = {
   athenaPending?: true
   groupAssistantTyping?: string[]
   joinNotice?: MessagingPerson[]
+  joinNotices?: MessagingGroupJoinNotice[]
   recalledIds?: string[]
   removedIds?: string[]
 }

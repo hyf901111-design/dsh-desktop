@@ -153,27 +153,34 @@ function inboxResponse(messages, recalls, assistantTyping) {
   return new Response(opening + page.join(',') + closing, { headers: { ...privateHeaders, 'content-type': 'application/json' } })
 }
 
-async function postRoom(request, db, user, actor, withAssistants) {
-  const { id = crypto.randomUUID(), name, memberIds, assistants = [] } = await readJson(request)
-  requireRequest(isId(id) && isRoomName(name))
-  const members = readIds(memberIds, isAccountId, MAX_ROOM_MEMBERS)
-  const roster = [...new Set([user.id, ...members])].sort()
-  requireRequest(Array.isArray(assistants) && (withAssistants ? assistants.length > 0 : assistants.length === 0) &&
-    roster.length + assistants.length >= 2 && roster.length + assistants.length <= MAX_ROOM_MEMBERS)
+function readRoomAssistants(assistants) {
+  requireRequest(Array.isArray(assistants) && assistants.length <= MAX_ROOM_MEMBERS)
   const entries = assistants.map(value => {
     requireRequest(isObject(value) && isAssistantId(value.id) && isAssistantProfile(value.profileId) &&
       isName(value.name) && value.name.length <= 48 && typeof value.character === 'string' && /^[a-z-]{1,24}$/.test(value.character))
     return { id: value.id, profileId: value.profileId, name: value.name.trim(), character: value.character }
   }).sort((left, right) => left.id.localeCompare(right.id))
   requireRequest(new Set(entries.map(entry => entry.id)).size === entries.length && new Set(entries.map(entry => entry.profileId)).size === entries.length)
+  return entries
+}
+
+async function postRoom(request, db, user, actor, withAssistants) {
+  const { id = crypto.randomUUID(), name, memberIds, assistants = [] } = await readJson(request)
+  requireRequest(isId(id) && isRoomName(name))
+  const members = readIds(memberIds, isAccountId, MAX_ROOM_MEMBERS)
+  const roster = [...new Set([user.id, ...members])].sort()
+  const entries = readRoomAssistants(assistants)
+  requireRequest((withAssistants ? entries.length > 0 : entries.length === 0) &&
+    roster.length + entries.length >= 2 && roster.length + entries.length <= MAX_ROOM_MEMBERS)
   const { result, room } = await createRoom(db, actor, { id, name: name.trim(), memberIds: roster, assistants: entries }, Date.now())
   if (result === 'unavailable') return authError('ROOM_MEMBERS_UNAVAILABLE', 403)
   if (result === 'conflict') return authError('ROOM_ID_CONFLICT', 409)
   return json({ room }, result === 'created' ? 201 : 200)
 }
 
-async function postRoomManagement(request, db, actor) {
+async function postRoomManagement(request, db, actor, withAssistants) {
   const change = await readJson(request)
+  if (withAssistants) change.operation = 'invite'
   requireRequest(isId(change.id))
   switch (change.operation) {
     case 'rename':
@@ -182,7 +189,9 @@ async function postRoomManagement(request, db, actor) {
       break
     case 'invite':
       change.memberIds = readIds(change.memberIds, isAccountId, MAX_ROOM_MEMBERS)
-      requireRequest(change.memberIds.length > 0)
+      change.assistants = withAssistants ? readRoomAssistants(change.assistants) : []
+      requireRequest(withAssistants ? change.assistants.length > 0 : change.memberIds.length > 0)
+      requireRequest(change.memberIds.length + change.assistants.length <= MAX_ROOM_MEMBERS)
       break
     case 'remove':
       requireRequest(isAccountId(change.memberId) && change.memberId !== actor.user_id)
@@ -192,7 +201,7 @@ async function postRoomManagement(request, db, actor) {
     default:
       throw new RequestError('INVALID_REQUEST')
   }
-  const { result, room } = await manageRoom(db, actor, change, MAX_ROOM_MEMBERS)
+  const { result, room } = await manageRoom(db, actor, change, MAX_ROOM_MEMBERS, Date.now())
   if (result === 'missing') return authError('ROOM_NOT_FOUND', 404)
   if (result === 'forbidden') return authError('ROOM_MANAGEMENT_FORBIDDEN', 403)
   if (result === 'members') return authError('ROOM_MEMBERS_UNAVAILABLE', 403)
@@ -280,7 +289,8 @@ export async function handleMessaging(request, env) {
   const method = request.method
   const expectedMethod = ({
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST',
-    '/rooms': 'POST', '/rooms/with-assistants': 'POST', '/rooms/manage': 'POST', '/rooms/assistant-reminders': method === 'GET' ? 'GET' : 'POST', '/rooms/assistant-typing': 'POST', '/inbox': 'GET', '/ack': 'POST',
+    '/rooms': 'POST', '/rooms/with-assistants': 'POST', '/rooms/manage': 'POST', '/rooms/invite-with-assistants': 'POST',
+    '/rooms/assistant-reminders': method === 'GET' ? 'GET' : 'POST', '/rooms/assistant-typing': 'POST', '/inbox': 'GET', '/ack': 'POST',
     '/messages': 'POST', '/messages/merged': 'POST', '/messages/merged/nested': 'POST', '/messages/recall': 'POST',
     '/messages/react': 'POST', '/messages/reactions': 'POST'
   })[path]
@@ -315,7 +325,8 @@ export async function handleMessaging(request, env) {
       case '/rooms/with-assistants':
         return await postRoom(request, db, user, actor, path === '/rooms/with-assistants')
       case '/rooms/manage':
-        return await postRoomManagement(request, db, actor)
+      case '/rooms/invite-with-assistants':
+        return await postRoomManagement(request, db, actor, path === '/rooms/invite-with-assistants')
       case '/rooms/assistant-reminders': {
         const result = await groupReminderRequest(db, actor, method === 'GET' ? { action: 'list' } : await readJson(request), Date.now())
         return result.error ? authError(result.error, result.status) : json(result)

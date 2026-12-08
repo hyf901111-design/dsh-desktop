@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import { EworkGalleryImage, EworkImageLightbox, IMAGE_PREVIEW_CSS } from '../../shared/image-lightbox.mjs'
 import { canRecallMessagingMessage, messagingContactOrganizations, messagingOrganizations,
   type MessagingAttachment, type MessagingDirectory, type MessagingForwardedBundle, type MessagingForwardedChild,
-  type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
+  type MessagingGroupJoinNotice, type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
 import { AttachmentCard, Avatar, IconButton, imageMime, messageText, Modal, summary, timeLabel, type ReadAttachment, type ThumbnailSizes } from './components'
 import { MessagingIcon, type IconName } from './icons'
 import { MessageReactionPicker, ReactionChips, useMessageReactions, type MessageReactionApi } from './reactions'
@@ -218,14 +218,14 @@ function MessageProfile({ name, self, image, athena, character, personId, organi
 }
 
 export function Messages({ messages, accountId, conversationId, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
-  athenaPending = false, groupAssistantTyping, assistant = DEFAULT_ATHENA_PROFILE, joinNotice, selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier, locateReply,
+  athenaPending = false, groupAssistantTyping, assistant = DEFAULT_ATHENA_PROFILE, joinNotice, joinNotices, selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier, locateReply,
   loading = false, readingPosition, onReadingPosition, thumbnailSizes, reactionApi, report }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
   directory: MessagingDirectory | null; accountProfile?: MessageAccountProfile; active: boolean;
   athenaPending?: boolean; canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
   groupAssistantTyping?: string[];
   assistant?: AthenaIdentity;
-  joinNotice?: MessagingPerson[];
+  joinNotice?: MessagingPerson[]; joinNotices?: MessagingGroupJoinNotice[];
   selectedMessages?: ReadonlySet<string>; toggleMessage: (id: string) => void;
   preview: (file: MessagingAttachment) => void; menu: (message: MessagingMessage, event: MouseEvent<HTMLElement>, attachmentId?: string) => void;
   perform: (message: MessagingMessage, action: MessageAction) => void; earlier: () => void
@@ -252,17 +252,20 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     return URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: file.mime }))
   }, [load])
   const [profile, setProfile] = useState<
-    { messageId: string; anchor: HTMLButtonElement } | { personId: string; anchor: HTMLButtonElement }
+    { messageId: string; anchor: HTMLButtonElement } | { person: MessagingPerson; noticeId: string; anchor: HTMLButtonElement }
   >()
   const dismissProfile = React.useCallback(() => setProfile(undefined), [])
   const previous = useRef({ conversationId: '', first: '', last: '', height: 0, viewport: 0, top: 0, typing: '', active: false })
   const byId = new Map(messages.map(message => [message.id, message]))
   const emptyMessage = !canSend ? '暂无本机消息记录' : group ? '暂无消息' : '发一条消息，开始沟通'
   const joinedPeople = !canLoadEarlier && !loading ? joinNotice ?? [] : []
+  const firstCreatedAt = messages[0]?.createdAt ?? 0
+  const visibleNotices = loading ? [] : joinNotices?.filter(notice => !canLoadEarlier || notice.createdAt >= firstCreatedAt) ?? []
+  const timeline = visibleNotices.length ? [...messages, ...visibleNotices].sort((left, right) =>
+    left.createdAt - right.createdAt || Number('people' in left) - Number('people' in right)) : messages
   const activeProfile = active && profile?.anchor.isConnected ? profile : undefined
   const profileMessage = activeProfile && 'messageId' in activeProfile ? byId.get(activeProfile.messageId) : undefined
-  const profilePerson = activeProfile && 'personId' in activeProfile
-    ? joinedPeople.find(person => person.id === activeProfile.personId) : undefined
+  const profilePerson = activeProfile && 'person' in activeProfile ? activeProfile.person : undefined
   const profilePersonId = profilePerson?.id ?? profileMessage?.senderId
   const author = profilePerson ?? people.find(person => person.id === profilePersonId)
   const groupAssistantCharacters = new Map(people.filter(person => person.assistantCharacter).map(person => [person.id, person.assistantCharacter]))
@@ -420,29 +423,41 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     old.top = port.scrollTop
   }
 
+  function renderJoinNotice(noticeId: string, joined: MessagingPerson[]) {
+    return <p key={noticeId} className="im-message-empty">
+      {joined.map((person, index) => {
+        const open = !!activeProfile && 'noticeId' in activeProfile && activeProfile.noticeId === noticeId &&
+          activeProfile.person.id === person.id
+        return <Fragment key={person.id}>
+          {index > 0 && '、'}
+          <button type="button" className="im-join-person" aria-haspopup="dialog" aria-expanded={open}
+            onClick={event => setProfile(open ? undefined : { person, noticeId, anchor: event.currentTarget })}>
+            {person.name}
+          </button>
+        </Fragment>
+      })}
+      {' '}<span>加入群聊</span>
+    </p>
+  }
+
   return <div className="im-messages-scroller" ref={view} onScroll={onScroll} role="region" aria-label="消息记录" aria-busy={loading || undefined} tabIndex={0}>
     <div className="im-reading" ref={content}>
       {canLoadEarlier && <button type="button" className="im-more-messages" onClick={earlier} disabled={loadingEarlier}>
         {loadingEarlier ? '正在加载…' : '查看更早的消息'}
       </button>}
-      {joinedPeople.length > 0 ? <p className="im-message-empty">
-        {joinedPeople.map((person, index) => <Fragment key={person.id}>
-          {index > 0 && '、'}
-          <button type="button" className="im-join-person" aria-haspopup="dialog" aria-expanded={profilePerson?.id === person.id}
-            onClick={event => setProfile(profilePerson?.id === person.id ? undefined : { personId: person.id, anchor: event.currentTarget })}>
-            {person.name}
-          </button>
-        </Fragment>)}
-        {' '}<span>加入群聊</span>
-      </p> : !loading && !messages.length && !typing && <p className="im-message-empty">{emptyMessage}</p>}
-      {messages.map((message, index) => {
+      {joinedPeople.length > 0 && renderJoinNotice('initial-join', joinedPeople)}
+      {!loading && !timeline.length && !joinedPeople.length && !typing && <p className="im-message-empty">{emptyMessage}</p>}
+      {timeline.map((entry, index) => {
+        if ('people' in entry) return renderJoinNotice(entry.id, entry.people)
+        const message = entry
         const mine = message.senderId === accountId
         const messageReactions = reaction.rows.get(message.id)
         const canReact = !!reactionApi && canSend && message.status === 'sent'
         const quote = message.replyTo ? byId.get(message.replyTo) : undefined
         const quoteText = quote ? `${quote.senderName} · ${summary(quote)}` : '引用消息'
         const highlighted = replyHighlight?.id === message.id
-        const previousMessage = messages[index - 1]
+        const previousEntry = timeline[index - 1]
+        const previousMessage = previousEntry && !('people' in previousEntry) ? previousEntry : undefined
         const showTime = timeSeparator(message, previousMessage)
         const continued = !showTime && previousMessage?.senderId === message.senderId && !previousMessage.recalled &&
           message.createdAt - previousMessage.createdAt <= consecutiveMessageGap

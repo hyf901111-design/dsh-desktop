@@ -283,6 +283,89 @@ it('lets an account without an organization add a personal contact from the fros
   }
 }, 15000)
 
+it('shows later group joins in the timeline and lets group members invite their own assistant', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
+    import { mountMessagingWorkspace } from './src/preload/messaging/workspace'
+    import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
+    import { MESSAGING_ATHENA } from './src/shared/messaging'
+
+    const id = 'group:existing'
+    const now = Date.now()
+    const owner = { id: 'owner', name: '群主沈诺' }
+    const contact = { id: 'contact', name: '周宁' }
+    const assistant = { id: 'athena:12345678-1234-4234-8234-123456789abc', name: 'Apollo', character: 'apollo' }
+    const main = { id: MESSAGING_ATHENA, name: 'Athena', character: 'athena' }
+    const room = { id: 'existing', name: '已有群聊', ownerId: 'owner', memberIds: ['self', 'owner'] }
+    const message = { id: 'prior', senderId: owner.id, senderName: owner.name, conversationId: id, roomId: room.id,
+      createdAt: now, status: 'sent', text: '邀请前的消息', mentions: [], attachments: [] }
+    const messages = [message]
+    const joinNotices = []
+    const snapshot = () => ({ status: 'online', accountId: 'self', assistant: main, subAssistants: [assistant],
+      directory: { self: { id: 'self', name: '我' }, organization: { id: 'org', name: '组织' }, contacts: [owner, contact], rooms: [room] },
+      conversations: [{ id, kind: 'group', title: room.name, memberIds: room.memberIds, updatedAt: now, unread: 0, lastMessage: messages.at(-1) },
+        { id: MESSAGING_ATHENA, kind: 'direct', title: main.name, memberIds: ['self'], updatedAt: 0, unread: 0 }],
+      addedContactIds: [], unread: 0, refreshedAt: now })
+    window.groupInvites = []
+    const app = mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
+      filePath: () => '', copyText: async () => {},
+      request: async ({ action, conversationId, change }) => {
+        if (action === 'manage-group') {
+          window.groupInvites.push(change)
+          const seat = { id: 'assistant-98765432-1111-4111-8111-0123456789ab',
+            profileId: assistant.id, ownerId: 'self', name: '我的Apollo', character: assistant.character }
+          room.assistants = [seat]
+          joinNotices.push({ id: 'invite-2', createdAt: now + 20, people: [
+            { id: seat.id, name: seat.name, assistantCharacter: seat.character }
+          ] })
+          return room
+        }
+        if (action === 'list-reactions') return { messages: [], recent: [] }
+        if (action === 'thread') return { conversationId, messages, joinNotice: [owner], joinNotices,
+          draft: { conversationId, text: '', mentions: [], attachments: [] } }
+        return snapshot()
+      }
+    })
+    window.addLaterMessage = () => {
+      messages.push({ ...message, id: 'later', createdAt: now + 30, text: '邀请后的消息' })
+      app.changed()
+    }
+    joinNotices.push({ id: 'invite-1', createdAt: now + 10, people: [contact] })
+    app.open()
+  ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.webp': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
+  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  try {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 750 }, reducedMotion: 'reduce' })
+    page.setDefaultTimeout(4000)
+    await page.setContent('<style>body{display:flex;height:100vh}aside{width:245px}main{flex:1;position:relative}</style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div data-srb-navigation-scroll></div></aside><main class="pI_x6G_centerCol"></main>')
+    await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
+    await page.getByRole('button', { name: '已有群聊', exact: true }).click()
+    const history = page.getByRole('region', { name: '消息记录' })
+    const timeline = history.locator('.im-message-empty, .im-bubble')
+    await expect.poll(() => timeline.allTextContents()).toEqual(['群主沈诺 加入群聊', '邀请前的消息', '周宁 加入群聊'])
+    await page.getByRole('button', { name: '群资料和成员' }).click()
+    const details = page.getByRole('dialog', { name: '群资料' })
+    await details.getByRole('button', { name: '邀请智能体' }).click()
+    const invite = page.getByRole('dialog', { name: '邀请成员' })
+    expect(await invite.getByRole('button', { name: '周宁', exact: true }).count()).toBe(0)
+    await invite.getByRole('button', { name: 'Apollo', exact: true }).click()
+    await invite.getByRole('button', { name: '确认邀请' }).click()
+    await details.getByText('我的Apollo', { exact: true }).waitFor()
+    expect(await page.evaluate(() => (window as any).groupInvites)).toEqual([
+      { operation: 'invite', memberIds: [], assistantIds: ['athena:12345678-1234-4234-8234-123456789abc'] }
+    ])
+    await details.getByRole('button', { name: '邀请智能体' }).click()
+    expect(await invite.getByRole('button', { name: 'Apollo', exact: true }).count()).toBe(0)
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: '提及群成员' }).click()
+    await page.locator('.im-mentions').getByRole('button', { name: '我的Apollo', exact: true }).waitFor()
+    await page.evaluate(() => (window as any).addLaterMessage())
+    await expect.poll(() => timeline.allTextContents()).toEqual([
+      '群主沈诺 加入群聊', '邀请前的消息', '周宁 加入群聊', '我的Apollo 加入群聊', '邀请后的消息'
+    ])
+  } finally { await browser.close() }
+}, 20000)
+
 it('uses the native sidebar and routes files and fixed AI chat to the shared right screen', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const evidence = process.env.SHERLOCK_TEST_EVIDENCE_DIR

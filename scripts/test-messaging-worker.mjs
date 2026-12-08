@@ -125,6 +125,7 @@ try {
   await applyMigration('0021_yigoutong_assistant_typing.sql')
   await applyMigration('0022_yigoutong_reactions.sql')
   await applyMigration('0023_yigoutong_group_reminders.sql')
+  await applyMigration('0024_yigoutong_room_join_notices.sql')
   const legacyOwner = await db.prepare(`
     SELECT member.user_id FROM yigoutong_rooms room
     JOIN yigoutong_organization_members member ON member.membership_id = room.owner_membership_id
@@ -333,7 +334,9 @@ try {
   await expectJson(await manage('alice', cross.id, 'remove', { memberId: 'outsider' }))
   assert.deepEqual((await getDirectory('outsider')).rooms, [])
   const invitedCross = (await expectJson(await manage('alice', cross.id, 'invite', { memberIds: ['outsider'] }))).room
-  assert.deepEqual(invitedCross, cross)
+  const { joinNotices: crossJoinNotices, ...invitedCrossRoster } = invitedCross
+  assert.deepEqual(invitedCrossRoster, cross)
+  assert.deepEqual(crossJoinNotices[0].people, [{ id: 'outsider', name: 'outsider' }])
   await expectJson(await manage('alice', cross.id, 'leave'))
   await expectJson(await manage('bob', cross.id, 'leave'))
   assert.equal((await getDirectory('outsider')).rooms[0].ownerId, 'outsider')
@@ -631,8 +634,30 @@ try {
   assert.deepEqual(await inbox('carla'), [groupBeforeRemoval])
   assert.equal((await request('/attachments/' + groupFile.id, 'carla')).status, 200)
   const daveAdded = { ...renamedRoom, memberIds: ['alice', 'bob', 'carla', 'dave'] }
-  assert.deepEqual(await expectJson(await manage('alice', managedRoom.id, 'invite', { memberIds: ['bob', 'dave', 'bob'] })), { room: daveAdded })
-  assert.deepEqual(await expectJson(await manage('alice', managedRoom.id, 'invite', { memberIds: ['bob', 'dave'] })), { room: daveAdded })
+  const { room: afterInvite } = await expectJson(await manage('alice', managedRoom.id, 'invite', { memberIds: ['bob', 'dave', 'bob'] }))
+  const { joinNotices, ...rosterAfterInvite } = afterInvite
+  assert.deepEqual(rosterAfterInvite, daveAdded)
+  assert.equal(joinNotices?.length, 1)
+  assert.ok(joinNotices[0].createdAt >= groupBeforeRemoval.createdAt)
+  assert.deepEqual(joinNotices[0].people.map(person => person.id), ['bob', 'dave'])
+  assert.deepEqual((await getDirectory('carla')).rooms.find(room => room.id === managedRoom.id).joinNotices, joinNotices)
+  assert.deepEqual(await expectJson(await manage('alice', managedRoom.id, 'invite', { memberIds: ['bob', 'dave'] })), { room: afterInvite })
+
+  const assistant = { id: 'assistant-' + randomUUID(), profileId: 'athena:personal', name: 'Apollo', character: 'apollo' }
+  const inviteAssistants = (user, fields = {}) => post('/rooms/invite-with-assistants', user, {
+    id: managedRoom.id, memberIds: [], assistants: [assistant], ...fields
+  })
+  await error(inviteAssistants('outsider'), 404, 'ROOM_NOT_FOUND')
+  await error(inviteAssistants('bob', { memberIds: ['neighbor'] }), 403, 'ROOM_MANAGEMENT_FORBIDDEN')
+  const { room: withAssistant } = await expectJson(await inviteAssistants('bob'))
+  assert.deepEqual(withAssistant.assistants?.map(({ id, profileId, ownerId }) => ({ id, profileId, ownerId })),
+    [{ id: assistant.id, profileId: assistant.profileId, ownerId: 'bob' }])
+  assert.deepEqual(withAssistant.joinNotices.at(-1).people, [{
+    id: assistant.id, name: withAssistant.assistants[0].name, assistantCharacter: 'apollo'
+  }])
+  assert.deepEqual(await expectJson(await inviteAssistants('bob', { assistants: [{ ...assistant, id: 'assistant-' + randomUUID() }] })),
+    { room: withAssistant })
+  await expectJson(await manage('alice', managedRoom.id, 'remove', { memberId: assistant.id }))
   assert.deepEqual(await inbox('bob'), [independentDirect])
   await error(request('/attachments/' + groupFile.id, 'bob'), 404, 'ATTACHMENT_NOT_FOUND')
   await ack('bob', independentDirect.id)
@@ -655,7 +680,10 @@ try {
   assert.equal((await request('/attachments/' + leaveFile.id, 'bob')).status, 200)
   await ack('bob', awaitingOwner.id)
   const ownerTransferred = { ...renamedRoom, memberIds: ['alice', 'bob', 'dave'], ownerId: 'bob' }
-  assert.deepEqual(await expectJson(await manage('bob', managedRoom.id, 'invite', { memberIds: ['alice'] })), { room: ownerTransferred })
+  const { room: afterTransfer } = await expectJson(await manage('bob', managedRoom.id, 'invite', { memberIds: ['alice'] }))
+  const { joinNotices: transferNotices, ...rosterAfterTransfer } = afterTransfer
+  assert.deepEqual(rosterAfterTransfer, ownerTransferred)
+  assert.deepEqual(transferNotices.at(-1).people.map(person => person.id), ['alice'])
   await error(manage('alice', managedRoom.id, 'rename', rename), 403, 'ROOM_MANAGEMENT_FORBIDDEN')
 
   const capacityAccounts = Array.from({ length: 28 }, (_, index) => `capacity_${index}`)
@@ -680,7 +708,7 @@ try {
 
   await revokeMember('bob')
   const reowned = (await getDirectory('alice')).rooms.find(candidate => candidate.id === managedRoom.id)
-  assert.deepEqual(reowned, { ...renamedRoom, memberIds: ['alice', 'dave'], ownerId: 'dave' })
+  assert.deepEqual(reowned, { ...renamedRoom, memberIds: ['alice', 'dave'], ownerId: 'dave', joinNotices: transferNotices })
   await addMember('bob', 'A')
   assert.deepEqual((await getDirectory('bob')).rooms, [])
   await removeExpired(db, bucket, Date.now())

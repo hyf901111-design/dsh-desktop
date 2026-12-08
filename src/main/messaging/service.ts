@@ -105,8 +105,15 @@ function ids(value: unknown, max: number) {
   return [...new Set(value.map(requireId))]
 }
 
+function groupAssistantIds(value: unknown): string[] {
+  if (value === undefined) return []
+  if (!Array.isArray(value) || value.length >= MESSAGING_GROUP_MEMBER_LIMIT || !value.every(isMessagingAssistant))
+    throw Error('所选智能体无效。')
+  return [...new Set(value)]
+}
+
 function groupChange(value: unknown): MessagingGroupChange {
-  const change = value as Partial<{ operation: string; name: unknown; memberId: unknown; memberIds: unknown }> | null
+  const change = value as Partial<{ operation: string; name: unknown; memberId: unknown; memberIds: unknown; assistantIds: unknown }> | null
   switch (change?.operation) {
     case 'rename': {
       const name = requireText(change.name, 120, '群聊名称').trim()
@@ -115,8 +122,10 @@ function groupChange(value: unknown): MessagingGroupChange {
     }
     case 'invite': {
       const memberIds = ids(change.memberIds, MESSAGING_GROUP_MEMBER_LIMIT - 1)
-      if (!memberIds.length) throw Error('请选择要邀请的联系人。')
-      return { operation: 'invite', memberIds }
+      const assistantIds = groupAssistantIds(change.assistantIds)
+      if (!memberIds.length && !assistantIds.length) throw Error('请选择要邀请的联系人或智能体。')
+      if (memberIds.length + assistantIds.length >= MESSAGING_GROUP_MEMBER_LIMIT) throw new MessagingCloudError(409, 'ROOM_MEMBER_LIMIT_REACHED')
+      return { operation: 'invite', memberIds, assistantIds }
     }
     case 'remove':
       return { operation: 'remove', memberId: requireId(change.memberId) }
@@ -711,6 +720,14 @@ export class MessagingService {
     })
   }
 
+  private groupAssistantInputs(store: MessagingStore, profileIds: string[]) {
+    return profileIds.map(profileId => {
+      const profile = this.options.athena && store.athenaProfile(profileId)
+      if (!profile) throw Error('只能添加自己账号中的智能体。')
+      return { id: `assistant-${randomUUID()}`, profileId, name: profile.name, character: profile.character }
+    })
+  }
+
   private async manageRoom(session: Session, conversationId: string, change: MessagingGroupChange) {
     if (!conversationId.startsWith('group:')) throw Error('只能管理群聊。')
     const pending = session.roomOperations.get(conversationId)
@@ -723,15 +740,24 @@ export class MessagingService {
         if (change.operation === 'leave') return null
         throw Error(inactiveRoom)
       }
-      if (change.operation !== 'leave' && room.ownerId && room.ownerId !== session.accountId)
+      const requiresOwner = change.operation !== 'leave' && (change.operation !== 'invite' || change.memberIds.length > 0)
+      if (requiresOwner && room.ownerId && room.ownerId !== session.accountId)
         throw new MessagingCloudError(403, 'ROOM_MANAGEMENT_FORBIDDEN')
       if (change.operation === 'remove' && change.memberId === session.accountId)
         throw Error('如需离开群聊，请使用退出群聊。')
-      if (change.operation === 'invite' && change.memberIds.some(id => !messagingGroupContacts(directory).some(person => person.id === id)))
-        throw new MessagingCloudError(403, 'ROOM_MEMBERS_UNAVAILABLE')
+      let request: Parameters<MessagingCloud['manageRoom']>[1]
+      if (change.operation === 'invite') {
+        const { memberIds, assistantIds = [] } = change
+        if (memberIds.some(id => !messagingGroupContacts(directory).some(person => person.id === id)))
+          throw new MessagingCloudError(403, 'ROOM_MEMBERS_UNAVAILABLE')
+        const newProfiles = assistantIds.filter(id => !room.assistants?.some(seat => seat.ownerId === session.accountId && seat.profileId === id))
+        const assistants = this.groupAssistantInputs(session.store, newProfiles)
+        if (!memberIds.length && !assistants.length) return room
+        request = { operation: 'invite', memberIds, ...(assistants.length && { assistants }) }
+      } else request = change
       let updated: MessagingRoom | null
       try {
-        updated = await this.options.cloud.manageRoom(room.id, change, session.abort.signal)
+        updated = await this.options.cloud.manageRoom(room.id, request, session.abort.signal)
       } catch (error) {
         this.current(session)
         if (error instanceof MessagingCloudError && ['ROOM_NOT_FOUND', 'ROOM_MANAGEMENT_FORBIDDEN', 'ROOM_MEMBERS_UNAVAILABLE'].includes(error.code))
@@ -1259,14 +1285,7 @@ export class MessagingService {
         const directory = store.directory()
         const title = requireText(request.title, 120, '群聊名称').trim()
         const members = ids(request.userIds, MESSAGING_GROUP_MEMBER_LIMIT - 1).filter(id => id !== session.accountId)
-        const selected = request.assistantIds ?? []
-        if (!Array.isArray(selected) || selected.length > MESSAGING_GROUP_MEMBER_LIMIT - 1 || !selected.every(isMessagingAssistant))
-          throw Error('所选智能体无效。')
-        const assistants = [...new Set(selected)].map(profileId => {
-          const profile = this.options.athena && store.athenaProfile(profileId)
-          if (!profile) throw Error('只能添加自己账号中的智能体。')
-          return { id: `assistant-${randomUUID()}`, profileId, name: profile.name, character: profile.character }
-        })
+        const assistants = this.groupAssistantInputs(store, groupAssistantIds(request.assistantIds))
         if (!directory?.organization || !title || members.length + assistants.length < 1 ||
           members.length + assistants.length >= MESSAGING_GROUP_MEMBER_LIMIT ||
           members.some(id => !messagingGroupContacts(directory).some(contact => contact.id === id)))
