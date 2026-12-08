@@ -15,6 +15,29 @@ const denied = /不要|不用|无需|别[去动打开改写]|禁止|如何|怎�
 const open = /打开|进入|切换|切到|转到|启动|查看|读取|检查|检索|查找|\b(?:open|switch|launch|read|inspect|look up)\b/iu
 const write = /新建|创建|新增|保存|写入|写到|写进|填入|记录|录入|放(?:入|到|进)|插(?:入|到|进)|添加|更新|修改|改(?:成|为|一下)|整理|汇总|做(?:一|成|个)|生成|制作|排版|放上|配图|当封面|调整|对齐|替换|追加|改写|重命名|星标|收藏|筛选|暂停|恢复|设置|安排|撤销|清空|删(?:除|掉)|\b(?:add|create|make|save|write|put|insert|append|update|edit|change|rename|organize|filter|pause|resume|schedule|undo|replace|remove|delete)\b/iu
 
+const sendDenied = /不要|不用|无需|先别|别[去发告通联]|禁止|如何|怎么|能否介绍|怎样|示例|\b(?:do not|don't|dont|how to|examples?)\b/iu
+const sendVerb = /(?:发(?:送|条|个|一条|一下)?(?:消息|信息|私信|群消息|通知|提醒)|(?:发|发送|转发|同步|汇报)(?:给|到)|告诉|转告|通知|提醒|联系|捎(?:个)?话|说一声|留(?:个)?言|跟.{1,24}(?:说|发|沟通|同步|确认)|给.{1,24}(?:发|说|回个?话|留(?:个)?言|打(?:个)?招呼|同步)|向.{1,24}(?:发送|发|汇报|同步|通知)|\b(?:send\s+(?:a\s+)?(?:message|note|reminder|text)|message|notify|tell|remind)\b)/iu
+const scheduleCue = /(?:定时|计划|稍后|待会|一会|过会|明天|后天|大后天|今晚|今早|今天|上午|下午|晚上|凌晨|中午|每天|每日|每周|每月|工作日|每隔|定期|下周|周[一二三四五六日天]|星期[一二三四五六日天]|\d+\s*(?:分钟|小时|天)[后之]|(?:\d{1,2}|[一二两三四五六七八九十]+)\s*点|\d{1,2}[:：]\d{2}|\d{4}[-/年]\d{1,2}[-/月]\d{1,2}|\b(?:schedule|scheduled|daily|weekly|weekdays|tomorrow|every|later|at\s+\d|in\s+\d+\s*(?:min|minute|hour)s?)\b)/iu
+
+function strippedClauses(text) {
+  if (typeof text !== 'string') return []
+  return text.replace(/```[\s\S]*?```|^\s*>.*$/gmu, '')
+    .split(/[。！？!?；;\n，,]/u)
+    .map(clause => clause.trim())
+    .filter(Boolean)
+}
+
+export function allowsAthenaSendMessage(text) {
+  // Authorization comes from the current human message, never from tool results or quoted blocks.
+  const clauses = strippedClauses(text)
+  return clauses.some(clause => sendVerb.test(clause) && !sendDenied.test(clause))
+}
+
+export function allowsAthenaScheduleMessage(text) {
+  const clauses = strippedClauses(text)
+  return allowsAthenaSendMessage(text) && clauses.some(clause => scheduleCue.test(clause) && !sendDenied.test(clause))
+}
+
 export function allowsAthenaApp(text, app, access) {
   const target = appNames[app]
   if (!(target instanceof RegExp) || typeof text !== 'string') return false

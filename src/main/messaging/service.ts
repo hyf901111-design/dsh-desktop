@@ -317,6 +317,113 @@ export class MessagingService {
     return result
   }
 
+  private proactiveSession(owner: string) {
+    const session = this.ensureSession()
+    if (!session || session.accountId !== owner) throw Error('EWork 账号已切换，本次操作已取消。')
+    const directory = session.store.directory()
+    if (!directory?.organization) throw Error('当前账号尚未连接组织通讯录，暂无法发送给其他联系人或群聊。')
+    return { session, directory }
+  }
+
+  listProactiveRecipients(owner: string, query?: string) {
+    const { session, directory } = this.proactiveSession(owner)
+    const orgNames = new Map((directory.organizations ?? [directory.organization!]).map(org => [org.id, org.name]))
+    const externalIds = new Set((directory.externalContacts ?? []).map(person => person.id))
+    const seen = new Set<string>()
+    const items: Array<{ targetId: string; kind: 'direct' | 'group'; name: string; detail?: string; memberCount?: number }> = []
+    for (const person of messagingDirectContacts(directory)) {
+      if (person.id === session.accountId || isMessagingAssistant(person.id) || seen.has(person.id)) continue
+      seen.add(person.id)
+      const orgs = 'organizationIds' in person && Array.isArray(person.organizationIds)
+        ? person.organizationIds.map(id => orgNames.get(id)).filter((name): name is string => !!name)
+        : []
+      const detail = orgs.length ? orgs.join(' / ') : externalIds.has(person.id) ? '外部联系人' : directory.organization?.name
+      items.push({ targetId: messagingConversationId('direct', person.id), kind: 'direct', name: person.name, ...(detail ? { detail } : {}) })
+    }
+    for (const room of directory.rooms) {
+      if (!room.memberIds.includes(session.accountId)) continue
+      items.push({ targetId: messagingConversationId('group', room.id), kind: 'group', name: room.name, memberCount: room.memberIds.length })
+    }
+    const needle = typeof query === 'string' ? query.trim().normalize('NFKC').toLowerCase() : ''
+    if (!needle) return { items: items.slice(0, 30), total: items.length }
+    const score = (item: typeof items[number]) => {
+      const name = item.name.normalize('NFKC').toLowerCase()
+      const detail = (item.detail ?? '').normalize('NFKC').toLowerCase()
+      const rawId = item.targetId.slice(item.kind.length + 1).toLowerCase()
+      if (name === needle || rawId === needle || item.targetId.toLowerCase() === needle) return 0
+      if (name.startsWith(needle)) return 1
+      if (name.includes(needle)) return 2
+      if (detail.includes(needle) || rawId.includes(needle)) return 3
+      return 99
+    }
+    const matched = items.map(item => ({ item, rank: score(item) })).filter(entry => entry.rank < 99)
+      .sort((a, b) => a.rank - b.rank || a.item.name.localeCompare(b.item.name, 'zh-CN'))
+      .map(entry => entry.item)
+    return { items: matched.slice(0, 30), total: matched.length }
+  }
+
+  private resolveProactiveTarget(session: Session, directory: MessagingDirectory, targetId: string) {
+    if (typeof targetId !== 'string' || (!targetId.startsWith('direct:') && !targetId.startsWith('group:')))
+      throw Error('收件人标识无效，请先查询联系人或群聊列表。')
+    if (targetId.startsWith('direct:')) {
+      const userId = targetId.slice('direct:'.length)
+      if (!userId || userId === session.accountId || isMessagingAssistant(targetId))
+        throw Error('只能发给通讯录中的其他联系人或群聊。')
+      const person = messagingDirectContacts(directory).find(contact => contact.id === userId)
+      if (!person) throw Error('通讯录中找不到该联系人，请先核对收件人。')
+      const existing = session.store.conversation(targetId)
+      if (!existing) {
+        session.store.openConversation({ id: targetId, kind: 'direct', title: person.name, memberIds: [session.accountId, userId] }, Date.now())
+      }
+      return { targetId, conversationId: targetId, kind: 'direct' as const, targetName: person.name }
+    }
+    const roomId = targetId.slice('group:'.length)
+    const room = directory.rooms.find(item => item.id === roomId && item.memberIds.includes(session.accountId))
+    if (!room) throw Error('找不到该群聊，或你已不在群聊中。')
+    const existing = session.store.conversation(targetId)
+    if (existing?.readOnly) throw Error(inactiveRoom)
+    if (!existing) {
+      session.store.openConversation({ id: targetId, kind: 'group', title: room.name, memberIds: room.memberIds, ownerId: room.ownerId }, Date.now())
+    }
+    return { targetId, conversationId: targetId, kind: 'group' as const, targetName: room.name }
+  }
+
+  resolveProactiveRecipient(owner: string, targetId: string) {
+    const { session, directory } = this.proactiveSession(owner)
+    const target = this.resolveProactiveTarget(session, directory, targetId)
+    return { targetId: target.targetId, kind: target.kind, targetName: target.targetName }
+  }
+
+  async sendProactiveMessage(owner: string, targetId: string, text: string, signal?: AbortSignal) {
+    signal?.throwIfAborted()
+    const { session, directory } = this.proactiveSession(owner)
+    const body = requireText(text, MESSAGING_TEXT_LIMIT, '消息').trim()
+    if (!body) throw Error('消息内容不能为空。')
+    const target = this.resolveProactiveTarget(session, directory, targetId)
+    const message = this.compose(session, target.conversationId, body, [], [], undefined)
+    this.queue(session, message, false)
+    if (message.status === 'queued') {
+      try {
+        await this.synchronize(session, target.kind === 'group')
+      } catch {
+        // Offline or transient failure leaves the message safely queued in outbox.
+      }
+    }
+    this.current(session)
+    const saved = session.store.message(message.id)
+    if (saved?.status === 'failed') throw Error('消息发送失败，请检查网络或对方状态后重试。')
+    const status: 'sent' | 'queued' = saved?.status === 'sent' ? 'sent' : 'queued'
+    return {
+      status,
+      messageId: message.id,
+      conversationId: target.conversationId,
+      targetId: target.targetId,
+      targetName: target.targetName,
+      kind: target.kind,
+      createdAt: message.createdAt
+    }
+  }
+
   private current(session: Session) {
     if (session !== this.session || session.abort.signal.aborted ||
         session.accountId !== this.options.account.accountId || session.generation !== this.options.account.generation)
@@ -937,6 +1044,18 @@ export class MessagingService {
             messages: (query, title, offset) => {
               this.current(session)
               return store.searchMessages(query, title, offset, assistantId)
+            },
+            listRecipients: query => {
+              this.current(session)
+              return this.listProactiveRecipients(session.accountId, query)
+            },
+            resolveRecipient: targetId => {
+              this.current(session)
+              return this.resolveProactiveRecipient(session.accountId, targetId)
+            },
+            sendMessage: (targetId, text, sendSignal) => {
+              this.current(session)
+              return this.sendProactiveMessage(session.accountId, targetId, text, sendSignal)
             },
             isVisible: () => session.visibleThread === assistantId && this.options.foreground(),
             signal: active
