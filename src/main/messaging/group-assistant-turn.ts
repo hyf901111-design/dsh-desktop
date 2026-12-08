@@ -66,7 +66,7 @@ export function requestsGroupFileShare(task: string) {
   const namedFile = /\.[\da-z]{1,8}(?=$|[\s。，“”「」`'"）】]|发|上传)/iu
   const request = task.replace(/\x60{3}[\s\S]*?\x60{3}|^\s*>[^\n]*$/gmu, '').trim()
   if (/^(?:请\s*)?(?:不要|不用|无需|先别|别|如何|怎么|示例|例如|假设|do not|don't|how (?:do|can|to))/iu.test(request) ||
-      /(?:不要|禁止|不用|无需|不必|请勿).{0,8}(?:发送|上传|共享|发到|发给)|\b(?:don't|do not|never)\s+(?:send|share|attach|upload)\b/iu.test(request)) return false
+      /(?:不(?:要|用|必|可|能|应|允许)?|禁止|无需|请勿|别)\s*(?:(?:直接|自动|再|对外)\s*)?(?:发|上传|分享|共享|贴)|(?:只|仅).{0,6}(?:发给我|私聊|私下)|(?:有没有|是否|已经|曾经).{0,12}(?:发送|上传|分享|发到)|\b(?:don't|do not|never)\s+(?:send|share|attach|upload)\b/iu.test(request)) return false
   const createsFile = /(?:制作|生成|新建|做成|做一份|做个|导出)|\b(?:generate|create|make|export)\b/iu.test(request)
   return share.test(request) && (local.test(request) || namedFile.test(request)) &&
     (!createsFile || /(?:原文件|原件|\boriginal file\b).{0,20}(?:发|上传|分享|send|share)/iu.test(request))

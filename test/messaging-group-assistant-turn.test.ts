@@ -41,6 +41,8 @@ describe('group assistant assignments', () => {
     expect(request('把「总结.txt」发到本群')?.tools).toEqual(['athena_share_local_file'])
     expect(request('查找本机「~/Desktop/总结.txt」，不要发到群里')?.tools).toEqual(['athena_local_files'])
     expect(request('把「~/Desktop/总结.txt」发给我')?.tools).toEqual(['athena_local_files'])
+    expect(request('这份本机文件「~/Desktop/总结.txt」不发群里，只给我')?.tools).toEqual(['athena_local_files'])
+    expect(request('确认一下「~/Desktop/总结.txt」有没有被发送到本群')?.tools).toEqual(['athena_local_files'])
     expect(request('帮我做一份 PPT，把生成的文件直接发送到本群')?.tools)
       .toEqual(['athena_group_presentation', 'web_search', 'web_fetch'])
   })
