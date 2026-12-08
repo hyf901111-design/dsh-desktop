@@ -87,7 +87,7 @@ export class AthenaService {
     groupSchedule?(input: { owner: string; messageId: string; text: string; schedule: Schedule; title: unknown; groupReminder?: { roomId: string; assistantId: string; body: string } },
       assertCurrent: () => void, signal: AbortSignal): Promise<NonNullable<ActiveTurn['groupSchedule']>>
     scheduleMessage?(input: {
-      owner: string; requestId: string; targetId: string; targetName: string; kind: 'direct' | 'group'; text: string; title: unknown; schedule: Schedule
+      owner: string; requestId: string; targetId: string; targetName: string; kind: 'direct' | 'group'; text: string; title: unknown; schedule: Schedule; assistantName?: string
     }, assertCurrent: () => void, signal: AbortSignal): Promise<{ taskId: string; nextRun: number; timezone: string }>
     finish?(turn: Turn): void
   }) {}
@@ -226,7 +226,7 @@ export class AthenaService {
       }
       const saved = await this.options.scheduleMessage({
         owner: turn.owner, requestId, targetId: target.targetId, targetName: target.targetName,
-        kind: target.kind, text: text.trim(), title, schedule: schedule as Schedule
+        kind: target.kind, text: text.trim(), title, schedule: schedule as Schedule, assistantName: turn.profile?.name
       }, assertCurrent, signal)
       const receipt = { status: 'scheduled', ...saved, targetId: target.targetId, targetName: target.targetName, kind: target.kind }
       active.messagingReceipts.set(requestId, { fingerprint, receipt })

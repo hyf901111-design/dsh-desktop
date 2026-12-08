@@ -9,6 +9,7 @@ import { groupActionRequest, groupParticipants } from '../src/main/messaging/gro
 import { MessagingService } from '../src/main/messaging/service'
 import { TaskRunner } from '../src/main/scheduled/task-runner'
 import { TaskStore } from '../src/main/scheduled/task-store'
+import { formatProactiveAgentMessage, parseProactiveAgentMessage } from '../src/shared/messaging'
 import { validateTask } from '../src/shared/scheduled-tasks'
 
 it('enforces send and schedule-send intent strictly from current human text', () => {
@@ -105,7 +106,13 @@ it('lists recipients, preserves drafts, and sends direct and group messages proa
 
     const bobThread = await service.request({ action: 'thread', conversationId: 'direct:u-bob' }) as any
     expect(bobThread.draft.text).toBe('我还没写完的草稿')
-    expect(bobThread.messages.some((m: any) => m.text === '下午三点开会')).toBe(true)
+    const bobSent = bobThread.messages.find((m: any) => m.text.includes('下午三点开会'))
+    expect(bobSent).toBeDefined()
+    expect(parseProactiveAgentMessage(bobSent.text)).toEqual({ agentName: '智能体', body: '下午三点开会' })
+    expect(parseProactiveAgentMessage(formatProactiveAgentMessage('测试正文', 'Athena'))).toEqual({
+      agentName: 'Athena', body: '测试正文'
+    })
+    expect(parseProactiveAgentMessage('普通人类消息')).toEqual({ body: '普通人类消息' })
 
     const aliceReceipt = await service.sendProactiveMessage('u-self', 'direct:u-alice', '资料已准备好')
     expect(aliceReceipt).toMatchObject({ status: 'sent', targetId: 'direct:u-alice', targetName: '张三', kind: 'direct' })

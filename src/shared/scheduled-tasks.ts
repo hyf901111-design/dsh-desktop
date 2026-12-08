@@ -25,6 +25,7 @@ export type MessagingDelivery = {
   kind: 'direct' | 'group'
   text: string
   requestId: string
+  assistantName?: string
 }
 export type TaskInput = {
   groupOrigin?: GroupTaskOrigin
@@ -122,7 +123,8 @@ export function validateTask(value: unknown): TaskInput {
       !['direct', 'group'].includes(delivery.kind) ||
       !delivery.targetId.startsWith(delivery.kind + ':') ||
       typeof delivery.text !== 'string' || !delivery.text.trim() || delivery.text.length > 8000 ||
-      typeof delivery.requestId !== 'string' || !delivery.requestId.trim() || delivery.requestId.length > 128)
+      typeof delivery.requestId !== 'string' || !delivery.requestId.trim() || delivery.requestId.length > 128 ||
+      (delivery.assistantName !== undefined && (typeof delivery.assistantName !== 'string' || delivery.assistantName.length > 64)))
       throw Error('定时发消息目标或内容无效')
   }
   validateSchedule(v.schedule)
@@ -142,7 +144,8 @@ export function validateTask(value: unknown): TaskInput {
       targetName: delivery.targetName.trim(),
       kind: delivery.kind,
       text: delivery.text.trim(),
-      requestId: delivery.requestId.trim()
+      requestId: delivery.requestId.trim(),
+      ...(delivery.assistantName?.trim() ? { assistantName: delivery.assistantName.trim() } : {})
     } } : {}),
   }
 }

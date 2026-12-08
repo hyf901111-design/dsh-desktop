@@ -2590,7 +2590,8 @@ async function bootstrap(): Promise<void> {
         targetName: value.targetName,
         kind: value.kind,
         text: value.text,
-        requestId: value.requestId
+        requestId: value.requestId,
+        ...(value.assistantName ? { assistantName: value.assistantName } : {})
       },
       schedule: {
         frequency: schedule?.frequency,
@@ -2669,7 +2670,7 @@ async function bootstrap(): Promise<void> {
     if (!delivery) return
     if (!messagingService || !accountService?.authenticated || integrationOwner() !== delivery.ownerAccountId)
       throw Error('当前未登录对应 EWork 账号，无法发送定时消息。')
-    await messagingService.sendProactiveMessage(delivery.ownerAccountId, delivery.targetId, delivery.text)
+    await messagingService.sendProactiveMessage(delivery.ownerAccountId, delivery.targetId, delivery.text, undefined, delivery.assistantName)
   })
   const scheduledTaskService = createScheduledTaskService({store: scheduledStore, runner: scheduledRunner, owner: () => integrationOwner() || 'local', readCanvas: id => readStoredResearchCanvas(researchCanvasStorage, id), isShared: id => researchBoardsService?.isSharedSession(id) === true})
   if (process.platform === 'darwin') {

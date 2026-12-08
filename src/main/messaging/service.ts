@@ -4,7 +4,7 @@ import { isKnowledgeFileId } from '../../shared/knowledge-drag'
 import { normalizeAthenaProfile } from '../../shared/athena-profile'
 import { isMessagingEmoji } from '../../shared/messaging-emoji'
 import {
-  ATHENA_PERSON, MESSAGING_ATHENA, canRecallMessagingMessage, isMessagingAssistant, isMessagingGroupAssistant, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
+  ATHENA_PERSON, MESSAGING_ATHENA, canRecallMessagingMessage, formatProactiveAgentMessage, isMessagingAssistant, isMessagingGroupAssistant, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
   MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_REACTION_BATCH, MESSAGING_REACTION_LIMIT, MESSAGING_STICKER_BYTES, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingForwardedChild,
   type MessagingForwardedEntry, type MessagingForwardedRecord, type MessagingGroupChange,
@@ -394,11 +394,12 @@ export class MessagingService {
     return { targetId: target.targetId, kind: target.kind, targetName: target.targetName }
   }
 
-  async sendProactiveMessage(owner: string, targetId: string, text: string, signal?: AbortSignal) {
+  async sendProactiveMessage(owner: string, targetId: string, text: string, signal?: AbortSignal, assistantName?: string) {
     signal?.throwIfAborted()
     const { session, directory } = this.proactiveSession(owner)
-    const body = requireText(text, MESSAGING_TEXT_LIMIT, '消息').trim()
-    if (!body) throw Error('消息内容不能为空。')
+    const raw = requireText(text, MESSAGING_TEXT_LIMIT, '消息').trim()
+    if (!raw) throw Error('消息内容不能为空。')
+    const body = requireText(formatProactiveAgentMessage(raw, assistantName), MESSAGING_TEXT_LIMIT, '消息')
     const target = this.resolveProactiveTarget(session, directory, targetId)
     const message = this.compose(session, target.conversationId, body, [], [], undefined)
     this.queue(session, message, false)
@@ -761,7 +762,7 @@ export class MessagingService {
             },
             sendMessage: (targetId: string, text: string, sendSignal: AbortSignal) => {
               this.current(session)
-              return this.sendProactiveMessage(accountId, targetId, text, sendSignal)
+              return this.sendProactiveMessage(accountId, targetId, text, sendSignal, profile.name)
             }
           } : {}),
           collaborationRequested: !groupAction && !!requested && eligible.size > 0 || undefined,
@@ -1073,7 +1074,7 @@ export class MessagingService {
             },
             sendMessage: (targetId, text, sendSignal) => {
               this.current(session)
-              return this.sendProactiveMessage(session.accountId, targetId, text, sendSignal)
+              return this.sendProactiveMessage(session.accountId, targetId, text, sendSignal, name)
             },
             isVisible: () => session.visibleThread === assistantId && this.options.foreground(),
             signal: active
