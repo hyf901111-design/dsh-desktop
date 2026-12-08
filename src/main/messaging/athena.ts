@@ -38,6 +38,7 @@ type Turn = {
   knowledgeFolderId?: string
   source?: string
   history?: Array<{ id: string; speaker: string; text: string }>
+  recentUserTexts?: string[]
   files: StoredAttachment[]
   isCurrent(): boolean
   isVisible(): boolean
@@ -181,7 +182,8 @@ export class AthenaService {
     }
     if (operation === 'messaging-send') {
       if (!turn.sendMessage) throw Error('当前会话不支持主动发送易沟通消息。')
-      if (!allowsAthenaSendMessage(turn.text))
+      const recent = turn.group ? [] : (turn.recentUserTexts ?? [])
+      if (!allowsAthenaSendMessage(turn.text, recent))
         throw Error('当前用户消息未明确要求发送消息给其他联系人或群聊。')
       const { targetId, text } = (args ?? {}) as Record<string, unknown>
       if (typeof targetId !== 'string' || !targetId.trim() || targetId.length > 220 ||
@@ -202,7 +204,8 @@ export class AthenaService {
     if (operation === 'messaging-schedule-send') {
       if (!turn.resolveRecipient || !this.options.scheduleMessage)
         throw Error('当前会话不支持定时发送易沟通消息。')
-      if (!allowsAthenaScheduleMessage(turn.text))
+      const recent = turn.group ? [] : (turn.recentUserTexts ?? [])
+      if (!allowsAthenaScheduleMessage(turn.text, recent))
         throw Error('当前用户消息未明确要求定时发送消息给其他联系人或群聊。')
       const { targetId, text, ...schedule } = (args ?? {}) as Record<string, unknown>
       if (typeof targetId !== 'string' || !targetId.trim() || targetId.length > 220 ||
@@ -343,7 +346,7 @@ export class AthenaService {
           knowledgeScoped: !!turn.knowledgeFolderId || undefined, knowledge,
           collaborationRequested: turn.group ? turn.collaborationRequested : undefined,
           roundPhase: turn.group ? turn.roundPhase : undefined,
-          source: turn.source, history: turn.history, input })
+          source: turn.source, history: turn.history, recentUserTexts: turn.group ? undefined : turn.recentUserTexts, input })
       })
       if (active.groupSchedule) {
         await response.body?.cancel()

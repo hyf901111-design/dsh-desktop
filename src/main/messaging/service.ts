@@ -1036,8 +1036,12 @@ export class MessagingService {
           const history = store.athenaResume(assistantId) ? recent.filter(item => !item.recalled && !!item.text.trim() && item.id !== message.id &&
             (item.createdAt <= message.createdAt || item.senderId === assistantId)).slice(-8).map(item => ({ id: item.id,
               speaker: item.senderId === assistantId ? name : '用户', text: item.text.slice(0, 420) })) : undefined
+          const recentUserTexts = recent
+            .filter(item => !item.recalled && item.senderId === session.accountId && item.id !== message.id && item.createdAt <= message.createdAt && !!item.text.trim())
+            .slice(-3)
+            .map(item => item.text.slice(0, 500))
           return athena.run({
-            sessionId: target, id: message.id, owner: session.accountId, text: instruction, source, files, history,
+            sessionId: target, id: message.id, owner: session.accountId, text: instruction, source, files, history, recentUserTexts,
             profile: { name, persona }, model, knowledgeFolderId,
             searchHistory: (query, offset) => {
               this.current(session)
