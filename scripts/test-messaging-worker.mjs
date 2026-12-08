@@ -868,7 +868,7 @@ try {
   assert.deepEqual(await inbox('dave'), [])
   await error(setReaction('outsider', followed.id, '👍', true), 404, 'MESSAGE_REACTION_UNAVAILABLE')
   assert.deepEqual(await expectJson(await setReaction('neighbor', followed.id, '👍', false)), { reactions: [] })
-  const myTask = { ...mentioned, id: randomUUID(), text: '@验收群主的Apollo 请生成一份报告。' }
+  const myTask = { ...mentioned, id: randomUUID(), replyTo: reply.id, text: '那你做个 PPT 给我。' }
   const othersTask = { ...myTask, id: randomUUID() }
   const generated = await put(randomUUID(), '报告.txt', '智能体生成的报告', 'dave')
   const report = { ...reply, id: randomUUID(), replyTo: myTask.id, mentions: [], text: '报告已生成。', attachments: [generated] }

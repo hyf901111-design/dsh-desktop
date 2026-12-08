@@ -50,19 +50,21 @@ export function groupActionIsPrivate(tools: GroupActionTool[]) {
     tools.includes('athena_group_presentation') && (tools.includes('computer_use') || tools.includes('browser_use'))
 }
 
-export function groupActionRequest(text: string, participants: Participant[]) {
-  // Only a directly addressed instruction can confer access. Quoted content,
-  // examples, and an implicit mention from replying to a bubble never do.
+export function groupActionRequest(text: string, participants: Participant[], replyTarget?: string) {
+  // The caller validates the reply target. Authorize the new instruction only.
   const instruction = text.replace(/```[\s\S]*?```|^\s*>[^\n]*$/gmu, '').trim()
   const address = /^(?:请\s*|please\s+)?[@＠]/iu.exec(instruction)
-  if (!address) return
-  const names = namesByPrefix(participants)
-  const target = takeName(instruction.slice(address[0].length), names)
-  const assistant = target && recipient(target.name, participants, false)
-  const task = target?.rest.replace(/^[:：,，]\s*/u, '')
-  if (!assistant || !task || /^[＠@]/u.test(task)) return
+  const target = address && takeName(instruction.slice(address[0].length), namesByPrefix(participants))
+  const assistantId = address ? target && recipient(target.name, participants, false)?.id : replyTarget
+  const task = address ? target && target.rest.replace(/^[:：,，]\s*/u, '') : instruction
+  if (!assistantId || !task || /^[＠@]/u.test(task)) return
   const tools: GroupActionTool[] = requestsGroupFileShare(task) ? ['athena_share_local_file'] : ownerActionTools(task)
-  if (tools.length) return { assistantId: assistant.id, task, tools }
+  if (tools.length) return { assistantId, task, tools }
+}
+
+export function asksForGroupHistory(task: string) {
+  return /总结|概括|归纳|整理|梳理|回顾|汇总|提炼|纪要|\b(?:recap|summari[sz]e|summary)\b/iu.test(task) &&
+    /群|聊天|对话|消息|发言|讨论|记录|聊了|\b(?:room|group|chat|thread|conversation|discussion|messages?)\b/iu.test(task)
 }
 
 export function requestsGroupFileShare(task: string) {

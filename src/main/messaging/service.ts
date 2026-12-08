@@ -5,7 +5,7 @@ import { normalizeAthenaProfile } from '../../shared/athena-profile'
 import { isMessagingEmoji } from '../../shared/messaging-emoji'
 import {
   ATHENA_PERSON, MESSAGING_ATHENA, canRecallMessagingMessage, isMessagingAssistant, isMessagingGroupAssistant, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
-  MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_REACTION_BATCH, MESSAGING_REACTION_LIMIT, MESSAGING_STICKER_BYTES, MESSAGING_TEXT_LIMIT,
+  MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_CONTEXT_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_REACTION_BATCH, MESSAGING_REACTION_LIMIT, MESSAGING_STICKER_BYTES, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingForwardedChild,
   type MessagingForwardedEntry, type MessagingForwardedRecord, type MessagingGroupChange,
   type MessagingMessage, type MessagingRequest, type MessagingRoom,
@@ -15,7 +15,7 @@ import { attachmentName, canPreview, canOpen, packageAttachment, readAttachment 
 import { AthenaModelUnavailable, AthenaSessionRenewal } from './athena'
 import { MessagingCloud, MessagingCloudError, validAvatarRevision, validIdentifier, validateMergedMessage } from './cloud'
 import { MessagingStore, type StoredAttachment } from './store'
-import { assignedGroupTask, explicitlyMentionsGroupAssistant, groupActionIsPrivate, groupActionRequest, groupAssistantReply, groupParticipants, normalizeGroupMentions, ownerActionTools, requestedGroupCollaboration } from './group-assistant-turn'
+import { asksForGroupHistory, assignedGroupTask, explicitlyMentionsGroupAssistant, groupActionIsPrivate, groupActionRequest, groupAssistantReply, groupParticipants, normalizeGroupMentions, ownerActionTools, requestedGroupCollaboration } from './group-assistant-turn'
 import type { MessagingCapabilityScope } from './capabilities'
 
 type Session = {
@@ -607,8 +607,6 @@ export class MessagingService {
           store.finishGroupAssistantRequest(id, assistantId)
           continue
         }
-        const recent = store.thread(conversationId).messages.filter(entry => entry.id !== id && entry.id !== quote?.id && entry.createdAt <= message.createdAt &&
-          entry.status === 'sent' && !entry.recalled && entry.text.trim()).slice(-10)
         const excerpt = (entry: MessagingMessage, limit: number) => ({ sender: entry.senderName.slice(0, 120), text: entry.text.slice(0, limit) })
         let root = message
         for (let hop = 0; hop < MESSAGING_GROUP_MEMBER_LIMIT; hop++) {
@@ -658,10 +656,28 @@ export class MessagingService {
         const roundPhase = activeMembers.length > 1 ? awaiting.length ? 'working' : 'closing' : undefined
         const originalRequest = JSON.stringify(excerpt(root, 1200))
         const progress = roundPhase && JSON.stringify({ awaiting, reports: reports.map(report => excerpt(report, 380)) })
-        const history = JSON.stringify({ handoffMessage: task ? excerpt(message, 1600) : undefined,
-          quotedMessage: quote && excerpt(quote, 1200), recent: recent.map(entry => excerpt(entry, 420)) })
-        const source = [`原始请求：${originalRequest}`, `本轮可继续交办的智能体：${JSON.stringify(candidates)}`,
-          progress && `本轮协作结果：${progress}`, history].filter(Boolean).join('\n').slice(0, MESSAGING_TEXT_LIMIT)
+        const presentation = groupAction?.tools.includes('athena_group_presentation')
+        let source: string | undefined
+        if (!groupAction || presentation) {
+          const context = [`原始请求：${originalRequest}`, `本轮可继续交办的智能体：${JSON.stringify(candidates)}`,
+            progress && `本轮协作结果：${progress}`].filter(Boolean).join('\n')
+          const expanded = presentation || asksForGroupHistory(instruction)
+          const limit = expanded ? 200 : 10
+          const history = store.groupAssistantHistory(message, quote?.id, limit + 1)
+          const recent: ReturnType<typeof excerpt>[] = []
+          const evidence = { handoffMessage: task ? excerpt(message, 1600) : undefined,
+            quotedMessage: quote && excerpt(quote, 1200), recent, olderMessagesOmitted: true }
+          let remaining = MESSAGING_GROUP_CONTEXT_LIMIT - context.length - JSON.stringify(evidence).length - 1
+          for (const entry of history.slice(0, limit)) {
+            const item = excerpt(entry, expanded ? 900 : 420)
+            remaining -= JSON.stringify(item).length + 1
+            if (remaining < 0) break
+            recent.push(item)
+          }
+          evidence.olderMessagesOmitted = recent.length < history.length
+          recent.reverse()
+          source = context + '\n' + JSON.stringify(evidence)
+        }
         const active = AbortSignal.any([signal, AbortSignal.timeout((groupAction ? 15 : 5) * 60_000)])
         const scopeCurrent = () => {
           const latest = store.athenaProfile(assistant.profileId)
@@ -672,7 +688,7 @@ export class MessagingService {
           if (groupMemory) memories.bind(accountId, assistant.profileId, sessionId,
             () => this.assistantMemoryAvailable(session, assistant.profileId), true)
           return athena.run({
-            group: true, groupMemory: groupMemory || undefined, sessionId, id: replyId, owner: accountId, text: groupAction?.task ?? instruction, source: groupAction ? undefined : source, files: [],
+            group: true, groupMemory: groupMemory || undefined, sessionId, id: replyId, owner: accountId, text: groupAction?.task ?? instruction, source, files: [],
             groupTools: groupAction?.tools, progress: groupAction ? typing.progress : undefined,
             groupRequestId: groupAction ? id : undefined,
             groupRoom: groupAction ? { roomId, assistantId } : undefined,
@@ -704,11 +720,11 @@ export class MessagingService {
             if (groupAction && result.files.length) {
               groupFiles = result.files
               response = {
-                text: groupAction.tools.includes('athena_group_presentation') ? '演示文稿已生成。'
+                text: presentation ? '演示文稿已生成。'
                   : groupAction.tools.includes('athena_share_local_file') ? '已找到指定的本机文件。' : result.text || '已生成以下文件。',
                 mentions: []
               }
-            } else if (groupAction?.tools.includes('athena_group_presentation')) {
+            } else if (presentation) {
               response = { text: '这次没有生成可交付的演示文稿。', mentions: [] }
             } else if (groupAction && groupActionIsPrivate(groupAction.tools)) {
               privateDelivery = {
@@ -1074,8 +1090,14 @@ export class MessagingService {
   private queue(session: Session, message: MessagingMessage, consumeDraft: boolean, files?: StoredAttachment[]) {
     session.store.enqueue(message, consumeDraft, files)
     if (consumeDraft && message.roomId && message.mentions.length && session.visibleThread === message.conversationId && this.options.foreground()) {
-      const action = groupActionRequest(message.text, groupParticipants(session.store.activeRoom(message.conversationId), session.store.directory()))
-      const owner = session.store.activeRoom(message.conversationId)?.assistants?.find(assistant => assistant.id === action?.assistantId)?.ownerId
+      const room = session.store.activeRoom(message.conversationId)
+      const participants = groupParticipants(room, session.store.directory())
+      const quote = message.replyTo && session.store.message(message.replyTo)
+      const replyTarget = quote && quote.status === 'sent' && !quote.recalled && quote.conversationId === message.conversationId &&
+        participants.some(participant => participant.id === quote.senderId) &&
+        message.mentions.every(id => id === quote.senderId || !isMessagingGroupAssistant(id)) ? quote.senderId : undefined
+      const action = groupActionRequest(message.text, participants, replyTarget)
+      const owner = room?.assistants?.find(assistant => assistant.id === action?.assistantId)?.ownerId
       if (action && owner === session.accountId && message.mentions.includes(action.assistantId)) {
         const local = session.localGroupActions
         if (local.size >= 64) local.delete(local.keys().next().value!)

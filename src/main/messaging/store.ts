@@ -577,6 +577,18 @@ export class MessagingStore {
     `).all(requestId, conversationId, MESSAGING_GROUP_MEMBER_LIMIT).map(row => this.unpack<MessagingMessage>(row)!)
   }
 
+  groupAssistantHistory(message: MessagingMessage, quotedId: string | undefined, limit: number) {
+    return this.db.prepare(`
+      SELECT payload FROM messages
+      WHERE conversation=? AND created_at<=? AND id<>? AND id<>? AND status='sent'
+        AND json_extract(payload, '$.recalled') IS NOT 1
+        AND trim(json_extract(payload, '$.text'))<>''
+      ORDER BY created_at DESC, id DESC LIMIT ?
+    `).all(message.conversationId, message.createdAt, message.id, quotedId ?? '', limit)
+      .map(row => this.unpack<MessagingMessage>(row)!)
+      .filter(entry => entry.text.trim())
+  }
+
   finishGroupAssistantRequest(messageId: string, assistantId: string, reply?: MessagingMessage,
     files: StoredAttachment[] = [], privateDelivery?: MessagingMessage) {
     return this.transaction(() => {

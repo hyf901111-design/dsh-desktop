@@ -232,9 +232,11 @@ it.each([
                 expect(projected.messages.map(item => item.id)).toEqual([message.id, 'tool-1'])
               }
             }
+            if (!groupTool) this.session.events.push(
+              { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '{"status":"resolved","reply":"","handoffs":[]}' }] } } })
             this.session.events.push(
               { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: groupTool
-                ? '{"status":"resolved","reply":"本机私有内容","handoffs":[]}' : '群内回复' }] } } },
+                ? '{"status":"resolved","reply":"本机私有内容","handoffs":[]}' : '{"status":"resolved","reply":"群内回复","handoffs":[]}' }] } } },
               { type: 'turn/end', data: { reason: { kind: 'completed' } } })
             return
           }
@@ -285,10 +287,11 @@ it.each([
       images: () => [], messages: () => [], searchHistory: () => [], model: selected,
       profile: { name: 'Achilles', persona: '先给结论，再列证据。每轮默认新建表格。' },
       isVisible: () => true, isCurrent: () => true, signal,
-      ...(group && { group: true, groupMemory, text: '@验收群主的Achilles 群内提问', source: '仅当前群的历史记录', files: [],
+      ...(group && { group: true, groupMemory, text: '@验收群主的Achilles 群内提问', source: '仅当前群的历史记录' + '项'.repeat(8100), files: [],
         knowledgeFolderId: 'room-library', knowledgeQuery: '航标编号', roundPhase: 'closing' }),
       ...(groupTool && {
-        groupTools: [groupTool], groupRequestId: '12345678-1234-1234-1234-123456789abd', knowledgeFolderId: undefined, source: undefined,
+        groupTools: [groupTool], groupRequestId: '12345678-1234-1234-1234-123456789abd', knowledgeFolderId: undefined,
+        source: groupTool === 'athena_group_presentation' ? '引用了同一群内的青松项目' : undefined,
         progress, isCurrent: () => current, groupRoom: { roomId: 'source-room', assistantId: 'own-agent' },
         text: groupReminder ? '每天在群里晚上8点提醒大家看新闻' :
           groupTool === 'athena_group_schedule' ? '每天九点提醒我喝水' : '打开我这台电脑上的页面。'
@@ -299,6 +302,7 @@ it.each([
     const result = await service.run(turn)
     if (groupTool === 'athena_group_presentation') {
       expect(result.files).toEqual([{ attachment: { name: '项目报告.pptx' }, bytes: Buffer.from('test export receipt') }])
+      expect(captured.messages[0].content.at(-1).text).toContain(turn.source)
       return
     }
     if (groupTool) {
@@ -312,7 +316,8 @@ it.each([
       return
     }
     if (group) {
-      expect(result).toMatchObject({ text: '群内回复', files: [] })
+      expect(JSON.parse(result.text)).toEqual({ status: 'resolved', reply: '群内回复', handoffs: [] })
+      expect(result.files).toEqual([])
       expect(captured.tools).toEqual([])
       expect(captured.messages).toHaveLength(groupMemory ? 2 : 1)
       expect(captured.messages[0].content[0].text).toBe(turn.text)
