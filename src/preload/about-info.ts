@@ -19,6 +19,14 @@ type ManualUpdateChecker = () => Promise<UpdateStatus>
 const releaseNotes: Record<SherlockAboutLocale, SherlockReleaseNote[]> = {
   zh: [
     {
+      "version": "1.9.3",
+      "date": "2026-12-08",
+      "title": "Windows 安装修复",
+      "items": [
+        "修复 Windows 安装目录含空格时，客户端更新后无法自动重启、快捷方式找不到程序的问题。"
+      ]
+    },
+    {
       "version": "1.9.2",
       "date": "2026-12-07",
       "items": [
@@ -971,6 +979,14 @@ const releaseNotes: Record<SherlockAboutLocale, SherlockReleaseNote[]> = {
     }
   ],
   en: [
+    {
+      "version": "1.9.3",
+      "date": "2026-12-08",
+      "title": "Windows installer fix",
+      "items": [
+        "Fixed an issue where updating from an installation directory containing spaces could leave the app unable to restart and its shortcuts broken."
+      ]
+    },
     {
       "version": "1.9.2",
       "date": "2026-12-07",
