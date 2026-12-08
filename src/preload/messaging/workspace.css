@@ -72,7 +72,17 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 .im-sidebar-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 0 4px 5px 0; min-height: 34px; }
 .im-sidebar-tabs { display: flex; gap: 7px; min-width: 0; }
-.im-sidebar-tabs button { min-height: 28px; padding: 0 5px; font-size: 13px; color: var(--im-muted); }
+.im-sidebar-tabs button { position: relative; min-height: 28px; padding: 0 5px; font-size: 13px; color: var(--im-muted); }
+.im-recent-unread {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d83c46;
+  pointer-events: none;
+}
 .im-sidebar-tabs button[aria-selected=true] { color: var(--im-ink); font-weight: 550; }
 .im-sidebar-actions { display: flex; flex: none; gap: 2px; }
 .im-sidebar-actions .im-icon-button { height: 28px; }

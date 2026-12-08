@@ -405,6 +405,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       }
     }
     const changed = () => { void refresh() }
+    const showRecent = () => selectView('recent')
     const openConversation = (event: Event) => {
       const { accountId, conversationId } = (event as CustomEvent<MessagingNotificationTarget>).detail
       if (!activeRef.current || (account.current && account.current !== accountId)) return
@@ -452,6 +453,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     }
     doc.addEventListener('sherlock:workspace-surface-change', surfaceChanged)
     doc.addEventListener('sherlock:messaging-changed', changed)
+    doc.addEventListener('sherlock:messaging-show-recent', showRecent)
     doc.addEventListener('sherlock:messaging-open-conversation', openConversation)
     doc.addEventListener('sherlock:messaging-ai-draft-ready', aiDraftReady)
     doc.addEventListener('focusout', flushDraftOnFocusChange)
@@ -468,6 +470,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       doc.body.removeAttribute('data-messaging-unread')
       doc.removeEventListener('sherlock:workspace-surface-change', surfaceChanged)
       doc.removeEventListener('sherlock:messaging-changed', changed)
+      doc.removeEventListener('sherlock:messaging-show-recent', showRecent)
       doc.removeEventListener('sherlock:messaging-open-conversation', openConversation)
       doc.removeEventListener('sherlock:messaging-ai-draft-ready', aiDraftReady)
       doc.removeEventListener('focusout', flushDraftOnFocusChange)
@@ -1015,7 +1018,11 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
             event.currentTarget.querySelectorAll<HTMLButtonElement>('[role=tab]')[next === 'recent' ? 0 : 1]?.focus()
           }
         }}>
-          <button type="button" role="tab" aria-selected={view === 'recent'} tabIndex={view === 'recent' ? 0 : -1} onClick={() => selectView('recent')}>最近会话</button>
+          <button type="button" role="tab" aria-selected={view === 'recent'} tabIndex={view === 'recent' ? 0 : -1}
+            aria-label={view === 'contacts' && snapshot.unread > 0 ? `最近会话，${snapshot.unread} 条未读消息` : undefined}
+            onClick={() => selectView('recent')}>
+            最近会话{view === 'contacts' && snapshot.unread > 0 && <span className="im-recent-unread" aria-hidden="true" />}
+          </button>
           <button type="button" role="tab" aria-selected={view === 'contacts'} tabIndex={view === 'contacts' ? 0 : -1} onClick={() => selectView('contacts')}>联系人</button>
         </div>
         <div className="im-sidebar-actions">

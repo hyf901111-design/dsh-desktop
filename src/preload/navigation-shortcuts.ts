@@ -70,6 +70,8 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   messaging.append(messagingGlyph)
   messaging.addEventListener('click', () => {
     if (editing) setEditing(false)
+    if (Number(doc.body.dataset.messagingUnread) > 0)
+      doc.dispatchEvent(new doc.defaultView!.Event('sherlock:messaging-show-recent'))
     openSidebar('messaging')
   })
   const deletes = doc.createElement('div')
