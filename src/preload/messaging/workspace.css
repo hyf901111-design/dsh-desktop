@@ -291,6 +291,19 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   white-space: pre-wrap; overflow-wrap: anywhere; text-align: start; user-select: text; cursor: text;
 }
 .im-message[data-mine=true] .im-bubble { background: var(--im-own); }
+.im-message[data-agent-sent=true] .im-bubble {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--im-accent) 30%, var(--im-line));
+}
+.im-agent-sent-badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  margin-top: 8px; padding-top: 6px; width: 100%;
+  border-top: 1px dashed color-mix(in srgb, var(--im-accent) 26%, var(--im-line));
+  color: var(--im-muted); font-size: 11px; line-height: 16px;
+  user-select: none;
+}
+.im-agent-sent-sparkle {
+  color: var(--im-accent); font-size: 11px; line-height: 1;
+}
 .im-workspace .im-forwarded-card {
   display: grid; grid-template-columns: minmax(0,1fr); justify-content: stretch; align-items: start; gap: 8px;
   width: 276px; max-width: 100%;

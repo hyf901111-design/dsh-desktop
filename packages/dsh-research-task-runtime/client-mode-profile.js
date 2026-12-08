@@ -437,7 +437,7 @@ export function routeModeTools(request, turn) {
   if (turn.mode === 'athena' && turn.athenaGroupTools)
     return { ...request, tools: request.tools.filter(tool => turn.athenaGroupTools.includes(tool.name)) }
   if (turn.mode === 'athena') return { ...request, tools: request.tools.flatMap(tool => {
-    if (tool.name === 'athena_context' || tool.name === 'athena_client') return [tool]
+    if (tool.name === 'athena_context' || tool.name === 'athena_client' || tool.name === 'athena_messaging') return [tool]
     if (tool.name === 'video_generate' && turn.video && !turn.offline && !turn.localOnly) return [tool]
     if (tool.name === 'image_generate' && imageToolAllowed(turn, tool.name)) return [tool]
     if (!turn.offline && !turn.localOnly && publicWebTools.includes(tool.name)) {
@@ -503,7 +503,7 @@ export function disallowedModeTool(turn, name, args) {
   }
   if (turn.mode === 'athena' && turn.athenaGroupTools)
     return turn.athenaGroupTools.includes(name) ? undefined : '此工具不在当前群聊消息的授权范围内。'
-  if (turn.mode === 'athena' && !['athena_context', 'athena_client', 'image_generate', 'video_generate', ...publicWebTools].includes(name))
+  if (turn.mode === 'athena' && !['athena_context', 'athena_client', 'athena_messaging', 'image_generate', 'video_generate', ...publicWebTools].includes(name))
     return '此工具不在 Athena 当前会话的权限内。'
   if (turn.mode !== 'athena' && turn.video && name !== 'video_generate') return '本轮使用 EWork 内置视频生成，请按实际回执汇报结果。'
   if(name===workspaceAttachmentTool && (turn.localOnly||turn.offline||!allowsWorkspaceAttachment(turn.text,turn.appFactory)))return '本轮没有授予在会话工作区保存公开文件的权限。'

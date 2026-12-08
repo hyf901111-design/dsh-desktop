@@ -1,5 +1,6 @@
 import { MESSAGING_GROUP_TASK_LIMIT, MESSAGING_TEXT_LIMIT, messagingDirectContacts,
   type MessagingDirectory, type MessagingGroupAssignment, type MessagingRoom, type MessagingRoomAssistant } from '../../shared/messaging'
+import { allowsAthenaSendMessage } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
 
 type Participant = Pick<MessagingRoomAssistant, 'id' | 'name'> & { key: string; alias?: string }
 type Handoffs = Map<string, string>
@@ -35,7 +36,7 @@ export function normalizeGroupMentions(text: string, participants: Participant[]
   return { text: normalized.length <= MESSAGING_TEXT_LIMIT ? normalized : text, mentions: [...mentions] }
 }
 
-export type GroupActionTool = 'athena_group_schedule' | 'browser_use' | 'computer_use'
+export type GroupActionTool = 'athena_group_schedule' | 'athena_messaging' | 'browser_use' | 'computer_use'
 
 export function groupActionRequest(text: string, participants: Participant[]) {
   // Only a directly addressed instruction can confer access. Quoted content,
@@ -49,11 +50,13 @@ export function groupActionRequest(text: string, participants: Participant[]) {
   const task = target?.rest.replace(/^[:：,，]\s*/u, '')
   if (!assistant || !task || /^[＠@]/u.test(task) ||
       /^(?:不要|不用|无需|先别|别|如何|怎么|能否介绍|怎样|do not|dont|don't|how (?:do|can|to))/iu.test(task)) return
+  const inGroupOrSelfReminder = /(?:提醒我|通知我|发给我|在本群|群里|群内|本群|这个群|这群|咱们群|提醒大家|通知大家|告诉大家|提醒群成员|通知群成员)|\b(?:remind me|in (?:this|the) group|remind everyone|notify the group)\b/iu.test(task)
+  const externalMessage = !inGroupOrSelfReminder && allowsAthenaSendMessage(task)
   const schedule = /(?:设置|设定|创建|安排|添加|新增|开启|帮我设).{0,18}(?:定时|提醒|计划任务)|(?:每天|每周|每月|工作日|明天|每隔|定期).{0,50}(?:提醒|通知|执行|检查|打开|运行)|\b(?:schedule|remind me|set (?:a|an) (?:timer|reminder|scheduled task))\b/iu.test(task)
   const browser = /浏览器|当前(?:网页|标签页)|网页|网址|网站|https?:\/\/|\bbrowser\b/iu.test(task)
   const computer = /(?:我的|这台|这部|本机|本地|电脑|桌面|计算机).{0,12}(?:电脑|计算机|桌面|系统|窗口|应用|程序)|电脑|计算机|桌面|访达|系统设置|计算器|记事本|任务管理器|\b(?:computer|desktop|finder)\b/iu.test(task)
   const action = /^(?:(?:请|麻烦|帮我|能不能|能否|please|can you|could you)\s*)*(?:用|在|从|通过|把|将|打开|查看|切换|检查|操作|控制|点击|输入|滚动|翻页|刷新|阅读|关闭|启动|选择|移动|返回|访问|查找|\b(?:open|visit|observe|inspect|check|control|click|type|scroll|switch|close|launch|navigate|select|find|read)\b)/iu.test(task)
-  const tools: GroupActionTool[] = schedule ? ['athena_group_schedule'] : action ? [
+  const tools: GroupActionTool[] = externalMessage ? ['athena_messaging'] : schedule ? ['athena_group_schedule'] : action ? [
     ...(browser ? ['browser_use' as const] : []),
     ...(computer && (!browser || /(?:电脑|桌面|计算机)[、，,及和与]|(?:同时|再|然后).{0,12}(?:电脑|桌面|计算机)/u.test(task)) ? ['computer_use' as const] : [])
   ] : []

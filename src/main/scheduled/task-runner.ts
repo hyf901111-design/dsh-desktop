@@ -49,6 +49,7 @@ export class TaskRunner {
     private integrationPreflight?: TaskIntegrationPreflight,
     private watchExecutor?: MarketWatchExecutor,
     private groupTaskOwner?: () => string | undefined,
+    private messagingDeliveryExecutor?: (task: ScheduledTask, run: TaskRun) => Promise<void>,
   ) {}
   start() {
     this.timer = setInterval(() => void this.tick().catch(console.error), 15000)
@@ -58,7 +59,10 @@ export class TaskRunner {
     clearInterval(this.timer)
   }
   private canRun(task: ScheduledTask) {
-    return !task.groupOrigin || task.groupOrigin.ownerAccountId === this.groupTaskOwner?.()
+    const owner = this.groupTaskOwner?.()
+    if (task.groupOrigin && task.groupOrigin.ownerAccountId !== owner) return false
+    if (task.messagingDelivery && task.messagingDelivery.ownerAccountId !== owner) return false
+    return true
   }
   async tick() {
     if (this.ticking || !this.ready()) return
@@ -113,6 +117,12 @@ export class TaskRunner {
           if(watchResult.waitingForQuote&&task.schedule.frequency==='once')watchResult.summary+=' 一次性计划已暂停；新报价到来后可在任务菜单“立即运行”重试。'
           await this.store.updateRun(task.id,run.id,{watchResult})
           await this.finish(task,{...run,watchResult},watchResult.waitingForQuote?'blocked':'success',watchResult.waitingForQuote?watchResult.summary:undefined,watchResult.noChange)
+          return
+        }
+        if (task.messagingDelivery) {
+          if (!this.messagingDeliveryExecutor) throw Error('易沟通定时发送服务未就绪')
+          await this.messagingDeliveryExecutor(task, run)
+          await this.finish(task, run, 'success', undefined, false)
           return
         }
         if (task.integrationBindings?.length && !this.integrationPreflight) {

@@ -1906,6 +1906,7 @@ async function bootstrap(): Promise<void> {
     return check
   }
   let saveGroupSchedule: ConstructorParameters<typeof AthenaService>[0]['groupSchedule']
+  let saveMessagingSchedule: ConstructorParameters<typeof AthenaService>[0]['scheduleMessage']
   let isGroupScheduledSession = (_id: unknown) => false
   athena = new AthenaService({
     root: join(app.getPath('userData'), 'athena'),
@@ -1990,6 +1991,10 @@ async function bootstrap(): Promise<void> {
     groupSchedule(input, assertCurrent, signal) {
       if (!saveGroupSchedule) throw Error('定时任务服务尚未就绪。')
       return saveGroupSchedule(input, assertCurrent, signal)
+    },
+    scheduleMessage(input, assertCurrent, signal) {
+      if (!saveMessagingSchedule) throw Error('定时任务服务尚未就绪。')
+      return saveMessagingSchedule(input, assertCurrent, signal)
     },
     async workspace(view, action, turn, signal) {
       if (view.app === 'presentation' && view.generation) {
@@ -2563,6 +2568,44 @@ async function bootstrap(): Promise<void> {
     if (task.nextRun === null) throw Error('此请求已保存，可在本机定时任务中查看。')
     return { taskId: task.id, nextRun: task.nextRun, timezone: task.schedule.timezone }
   }
+  saveMessagingSchedule = async (value, assertCurrent) => {
+    const authorized = () => {
+      assertCurrent()
+      if (!accountService?.authenticated || integrationOwner() !== value.owner) throw Error('账户已切换。')
+    }
+    authorized()
+    if (scheduledLoadError) throw Error('定时任务数据读取失败。')
+    const { schedule } = value
+    if (schedule?.frequency === 'weekly' && schedule.weekday === undefined)
+      throw Error('请指定每周的星期几。')
+    const defaultTitle = `定时发消息给${value.targetName}`.slice(0, 120)
+    const input = validateTask({
+      title: typeof value.title === 'string' && value.title.trim() ? value.title.trim().slice(0, 120) : defaultTitle,
+      prompt: `向「${value.targetName}」发送消息：${value.text}`,
+      workspaceId: '',
+      notification: 'always',
+      messagingDelivery: {
+        ownerAccountId: value.owner,
+        targetId: value.targetId,
+        targetName: value.targetName,
+        kind: value.kind,
+        text: value.text,
+        requestId: value.requestId,
+        ...(value.assistantName ? { assistantName: value.assistantName } : {})
+      },
+      schedule: {
+        frequency: schedule?.frequency,
+        time: schedule?.time ?? (schedule?.frequency === 'interval' ? '00:00' : ''),
+        timezone: schedule?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+        date: schedule?.date ?? '',
+        weekday: schedule?.weekday ?? 1,
+        ...(schedule?.frequency === 'interval' && { intervalMinutes: schedule.intervalMinutes })
+      }
+    })
+    const task = await scheduledStore.save(input, undefined, authorized)
+    if (task.nextRun === null) throw Error('定时发送时间已过或无效，请重新指定未来的时间。')
+    return { taskId: task.id, nextRun: task.nextRun, timezone: task.schedule.timezone }
+  }
   for (const task of scheduledStore.list()) {
     if (task.deletedAt) await dependencyIndex?.removeTask(task.id)
     else try{await dependencyIndex?.syncBindings(task.id, task.integrationBindings ?? [])}catch{console.warn('[integrations] task dependency index update unavailable')}
@@ -2608,7 +2651,7 @@ async function bootstrap(): Promise<void> {
   }, async target => {if(!componentDataService)throw Error('数据刷新服务不可用');const result=await componentDataService.request(target.sessionId,{action:'refresh',nodeId:target.nodeId});if(Array.isArray(result))throw Error('刷新结果无效');return result})
   const watchExecutor = new ScheduledMarketWatchExecutor({owner: () => integrationOwner() || 'local', publicData: createPublicDataClient({root: bundledSkillDirectory()})})
   scheduledRunner = new TaskRunner(scheduledStore, taskRpc, () => !scheduledLoadError && runtime.snapshot().phase === 'ready', (task, run) => {
-    if (Notification.isSupported()) new Notification({ title: task.title, body: run.watchResult?.summary ?? (run.status === 'success' ? (task.component ? '组件已按计划更新' : '定时任务已完成，打开专属对话查看结果') : `定时任务需要处理：${run.error}`) }).show()
+    if (Notification.isSupported()) new Notification({ title: task.title, body: run.watchResult?.summary ?? (run.status === 'success' ? (task.messagingDelivery ? `已向「${task.messagingDelivery.targetName}」发送定时消息` : task.component ? '组件已按计划更新' : '定时任务已完成，打开专属对话查看结果') : `定时任务需要处理：${run.error}`) }).show()
   }, Date.now, componentExecutor, async task => {
     if (!task.integrationBindings?.length) return { ready: true, issues: [] }
     if (!dependencyIndex || !integrationService) return { ready: false, issues: [{ message: '连接检查服务暂不可用' }] }
@@ -2622,7 +2665,13 @@ async function bootstrap(): Promise<void> {
       return { ready: false, issues: [{ message: '部分工具未获当前账户或任务工作区授权，请重新选择连接范围' }] }
     }
     return dependencyIndex.preflight(task.id, task.integrationBindings)
-  }, watchExecutor, integrationOwner)
+  }, watchExecutor, integrationOwner, async task => {
+    const delivery = task.messagingDelivery
+    if (!delivery) return
+    if (!messagingService || !accountService?.authenticated || integrationOwner() !== delivery.ownerAccountId)
+      throw Error('当前未登录对应 EWork 账号，无法发送定时消息。')
+    await messagingService.sendProactiveMessage(delivery.ownerAccountId, delivery.targetId, delivery.text, undefined, delivery.assistantName)
+  })
   const scheduledTaskService = createScheduledTaskService({store: scheduledStore, runner: scheduledRunner, owner: () => integrationOwner() || 'local', readCanvas: id => readStoredResearchCanvas(researchCanvasStorage, id), isShared: id => researchBoardsService?.isSharedSession(id) === true})
   if (process.platform === 'darwin') {
     const recency = new Map<string, number>()

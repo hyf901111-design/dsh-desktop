@@ -384,7 +384,7 @@ writeFileSync(modeRuntimePath, patchStandardModeRuntime(readFileSync(modeRuntime
 
 const noteHostPath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-host-apiproxy/lib/index.js')
 const hostSource = patchOfficeSessionHost(patchSessionIdentityList(patchNoteForkHost(patchNoteSessionHost(readFileSync(noteHostPath, 'utf8')))))
-writeFileSync(noteHostPath, patchModelCatalogSchema(patchHostModelCatalog(patchOfficeCatalogTransport(patchAthenaSessionCatalog(hostSource)))))
+writeFileSync(noteHostPath, patchModelCatalogSchema(patchHostModelCatalog(patchOfficeCatalogTransport(hostSource))))
 for (const [name, patch] of [['dsh-storage-domain', patchOfficeCatalogTable], ['dsh-storage-json', patchOfficeCatalogJson]]) {
   const path = join(process.cwd(), 'node_modules/@deepseek-ai', name, 'lib/index.js')
   writeFileSync(path, patch(readFileSync(path, 'utf8')))
@@ -483,3 +483,5 @@ for (const [part, file] of Object.entries(sessionManagementTargets)) {
   const path = join(process.cwd(), 'node_modules/@deepseek-ai', file)
   writeFileSync(path, patchWorkspaceSessionManagement(readFileSync(path, 'utf8'), part))
 }
+// Athena catalog filtering anchors on workspace session management's deleted-session filter.
+writeFileSync(noteHostPath, patchAthenaSessionCatalog(readFileSync(noteHostPath, 'utf8')))
