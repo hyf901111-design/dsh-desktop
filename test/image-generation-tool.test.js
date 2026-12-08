@@ -1,6 +1,7 @@
 import {afterEach, expect, it, vi} from 'vitest'
 import {markAgentLoopRequest} from '@deepseek-ai/dsh-llm'
 import {registerImageGenerationTool,registerImageRegionDispatch,conversationImageReferences} from '../packages/dsh-research-task-runtime/image-generation-tool.js'
+import {clientModeTurn,routeModeTools} from '../packages/dsh-research-task-runtime/client-mode-profile.js'
 import {imageFactoryPrompt} from '../packages/dsh-research-task-runtime/image-factory-context.js'
 import {apply as applySpillPolicy} from '@deepseek-ai/dsh-spill-policy'
 import {readImageLayerReceipts} from '../scripts/lib/image-factory-layer-references.mjs'
@@ -46,6 +47,26 @@ it('edits only images already present in this session',async()=>{
  expect(url).toContain('/images/edits');expect(init.body).toBeInstanceOf(FormData);expect(init.body.get('image[]')).toBeInstanceOf(Blob)
  await expect(f.call({reference_image_ids:['another-session-image']})).rejects.toThrow(/当前会话/)
  expect(f.request).toHaveBeenCalledTimes(1)
+})
+it.each(['帮我把图片中的水印去除掉','去掉水印'])('routes the work conversation edit to the attached image bytes: %s',async prompt=>{
+ const f=fixture({uploaded:true}),message=f.agent.session.events[1].data
+ message.source.clientMode='conversation'
+ message.content[0].text=prompt
+ const schemas=['image_generate','Bash','read_image'].map(name=>({name}))
+ const wire=routeModeTools({tools:schemas},clientModeTurn(f.agent.session))
+ expect(wire.tools.map(tool=>tool.name)).toEqual(['image_generate'])
+ const result=await f.call({prompt})
+ expect(f.reads).toEqual([f.ref])
+ const [url,init]=f.request.mock.calls[0]
+ expect(url).toContain('/images/edits')
+ expect(Buffer.from(await init.body.get('image[]').arrayBuffer())).toEqual(png)
+ expect(result.image.attachmentId).toBe('generated-1')
+})
+it.each(['告诉我如何去除图片水印','帮我看看截图，不要去掉水印'])('keeps an attached screenshot read-only when an edit was not requested: %s',text=>{
+ const f=fixture({uploaded:true}),message=f.agent.session.events[1].data
+ message.source.clientMode='conversation'
+ message.content[0].text=text
+ expect(clientModeTurn(f.agent.session).image).toBe(false)
 })
 it('routes the factory crop and concludes a standalone edit through the native turn lifecycle',async()=>{
  const f=fixture({uploaded:true}),content=f.agent.session.events[1].data.content
