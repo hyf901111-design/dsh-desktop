@@ -37,8 +37,8 @@ beforeAll(async()=>{
 },30000)
 afterAll(async()=>browser?.close())
 
-async function fixture({width=1000,dark=false,english=false}={}){
- const page=await browser.newPage({viewport:{width,height:720},reducedMotion:'reduce'}),errors=[]
+async function fixture({width=1000,dark=false,english=false,reducedMotion='reduce'}={}){
+ const page=await browser.newPage({viewport:{width,height:720},reducedMotion}),errors=[]
  page.on('pageerror',error=>errors.push(error.message))
  await page.route('https://theme-menu.test/',route=>route.fulfill({contentType:'text/html',body:`<style>${canvasCss}\nhtml,body{margin:0}#host{height:680px;width:100vw}[data-research-canvas]{height:620px!important}</style><div id="host"></div><button id="outside">outside</button>`}))
  await page.goto('https://theme-menu.test/')
@@ -92,6 +92,61 @@ it('opens the four production theme modes from one compact trigger and persists 
   await page.reload();await page.addScriptTag({content:script});await trigger.waitFor()
   expect(await trigger.getAttribute('data-current-workbench-style')).toBe('enterprise')
   await trigger.click();expect(await menu.getByRole('menuitemradio',{checked:true}).textContent()).toBe('易方达模式')
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+})
+
+it('reveals each palette through a scoped sweep and settles on the latest selection',async()=>{
+ const {page,trigger,menu,errors}=await fixture({reducedMotion:'no-preference'})
+ const canvas=page.locator('[data-research-canvas]')
+ const sweeping=page.locator('[data-research-canvas][data-workbench-transition]')
+ const choose=async mode=>{
+  await trigger.click()
+  await menu.locator(`[data-workbench-style-option="${mode}"]`).click()
+ }
+ try{
+  const bounds=await canvas.boundingBox()
+  await page.evaluate(()=>{
+   const board=document.querySelector('[data-research-canvas]'),start=board.startViewTransition.bind(board)
+   window.themeSweeps=[]
+   board.startViewTransition=update=>{
+    const transition=start(update)
+    window.themeSweeps.push(transition)
+    return transition
+   }
+  })
+  for(const mode of ['dark','openterminal','enterprise','light']){
+   await choose(mode)
+   const snapshots=await canvas.evaluate(async board=>{
+    const transition=window.themeSweeps.at(-1)
+    await transition.ready
+    return {
+     mode:board.dataset.workbenchStyle,
+     oldMask:getComputedStyle(board,'::view-transition-old(root)').maskImage,
+     newMask:getComputedStyle(board,'::view-transition-new(root)').maskImage,
+     animation:getComputedStyle(board,'::view-transition-image-pair(root)').animationName
+    }
+   })
+   expect(snapshots.mode).toBe(mode)
+   expect(snapshots.oldMask).toContain('linear-gradient')
+   expect(snapshots.newMask).toContain('linear-gradient')
+   expect(snapshots.animation).toBe('ew-workbench-style-sweep')
+   expect(await canvas.boundingBox()).toEqual(bounds)
+   await sweeping.waitFor({state:'detached'})
+  }
+  await choose('light')
+  expect(await page.evaluate(()=>window.themeSweeps.length)).toBe(4)
+  await page.evaluate(()=>{
+   fixture.workspace().setWorkbenchStyle('openterminal')
+   fixture.workspace().setWorkbenchStyle('enterprise')
+  })
+  await sweeping.waitFor({state:'detached'})
+  expect(await canvas.getAttribute('data-workbench-style')).toBe('enterprise')
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await choose('dark')
+  expect(await canvas.getAttribute('data-workbench-style')).toBe('dark')
+  expect(await canvas.getAttribute('data-workbench-transition')).toBeNull()
+  expect(await page.evaluate(()=>window.themeSweeps.length)).toBe(6)
   expect(errors).toEqual([])
  }finally{await page.close()}
 })
