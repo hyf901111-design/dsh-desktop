@@ -11,8 +11,13 @@ const themeTurn = {
 export function startWorkbenchThemeSweep(board, mode, control, apply) {
   const doc = board.ownerDocument, view = doc.defaultView
   const motion = view.matchMedia('(prefers-reduced-motion: reduce)')
-  const scope = board.parentElement
-  if (motion.matches || doc.hidden || !scope?.offsetWidth || !scope.offsetHeight ||
+  if (motion.matches || doc.hidden) return
+
+  // The conversation slot uses display: contents. Anchor the band in the
+  // nearest ancestor with a layout box, outside the board's scroll gutters.
+  let scope = board.parentElement
+  while (scope && view.getComputedStyle(scope).display === 'contents') scope = scope.parentElement
+  if (!scope?.offsetWidth || !scope.offsetHeight ||
     typeof scope.startViewTransition !== 'function' || scope.hasAttribute('data-workbench-sweep-scope')) return
 
   // Scoped view transitions apply layout containment. Establish it before

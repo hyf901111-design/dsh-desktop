@@ -40,7 +40,7 @@ afterAll(async()=>browser?.close())
 async function fixture({width=1000,dark=false,english=false,reducedMotion='reduce'}={}){
  const page=await browser.newPage({viewport:{width,height:720},reducedMotion}),errors=[]
  page.on('pageerror',error=>errors.push(error.message))
- await page.route('https://theme-menu.test/',route=>route.fulfill({contentType:'text/html',body:`<style>${canvasCss}\nhtml,body{margin:0}#host{height:680px;width:100vw}[data-research-canvas]{height:620px!important}</style><div id="host"></div><button id="outside">outside</button>`}))
+ await page.route('https://theme-menu.test/',route=>route.fulfill({contentType:'text/html',body:`<style>${canvasCss}\nhtml,body{margin:0}#shell{height:680px;width:100vw;display:flex;flex-direction:column;overflow:hidden}#host{display:contents}[data-research-canvas]{height:620px!important}</style><div id="shell"><div id="host" data-slot="conversation.view"></div></div><button id="outside">outside</button>`}))
  await page.goto('https://theme-menu.test/')
  await page.evaluate(({dark,english})=>{document.body.toggleAttribute('data-ds-dark-theme',dark);document.documentElement.dataset.odysseyLocale=english?'en':'zh'},{dark,english})
  await page.addScriptTag({content:script});await page.waitForSelector('[data-ework-toolbar]')
@@ -110,7 +110,7 @@ it('leans in, then reveals each palette through the Liquid Glass band and settle
   expect(await canvas.evaluate(board=>board.offsetWidth-board.clientWidth)).toBeGreaterThan(0)
   const bounds=await canvas.boundingBox()
   await page.evaluate(()=>{
-   const scope=document.querySelector('[data-research-canvas]').parentElement,start=scope.startViewTransition.bind(scope)
+   const scope=document.querySelector('#shell'),start=scope.startViewTransition.bind(scope)
    window.themeSweeps=[]
    scope.startViewTransition=update=>{
     const transition=start(update)
@@ -121,7 +121,7 @@ it('leans in, then reveals each palette through the Liquid Glass band and settle
   let previous='light'
   for(const mode of ['dark','openterminal','enterprise','light']){
    await choose(mode)
-   await band.waitFor()
+   await band.waitFor({timeout:3000})
    const overlayBounds=await band.boundingBox()
    for(const key of ['x','y','width','height'])expect(overlayBounds[key],key).toBeCloseTo(bounds[key],0)
    expect(await canvas.getAttribute('data-workbench-style')).toBe(previous)
