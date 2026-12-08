@@ -15,6 +15,7 @@ import {emitHomeGuideEntryDiagnostic,type HomeGuideEntryDenial} from '../shared/
 import {homeGuideSessionTitle,isHomeGuideSessionTitle} from '../../packages/dsh-research-task-runtime/home-guide-session-titles.js'
 import { compareDemoReplayModel } from '../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 import { imagePosterReplayModel } from '../../packages/dsh-research-task-runtime/image-poster-guide-copy.js'
+import { homeSpreadsheetReplayModel } from '../../packages/dsh-research-task-runtime/home-spreadsheet-guide-contract.js'
 import { researchBoardRunning } from './research-board-activity'
 import { orderBoardConversationGroups } from './research-board-conversation-order'
 import { mergeSessionFeedbackReplies, type SessionFeedbackReply } from '../shared/session-feedback-reply.mjs'
@@ -1209,9 +1210,10 @@ export function createResearchBoardsPage(deps: PageDependencies) {
       flight = (async () => {
         if (previous) { await ensureGuideWorkspace(previous, valid); return previous }
         let sourceModel: ComposerModelSnapshot | undefined
-        if (kind === 'ppt' || kind === 'report' || kind === 'presentation-edit' || kind === 'workbench' || kind === 'image-poster')
+        if (kind === 'ppt' || kind === 'report' || kind === 'presentation-edit' || kind === 'workbench' || kind === 'image-poster' || kind === 'spreadsheet')
           sourceModel = currentGuideModel()
         if (kind === 'image-poster' && !sourceModel) sourceModel = replayModelSnapshot(imagePosterReplayModel)
+        if (kind === 'spreadsheet' && !sourceModel) sourceModel = replayModelSnapshot(homeSpreadsheetReplayModel)
         const title = homeGuideSessionTitle(kind,replay)
         const basePath = await defaultDirectory(); valid()
         const directory = await call<{ directoryId: string; path: string }>('local.directory', { mode: 'reserve', title, basePath }); valid()

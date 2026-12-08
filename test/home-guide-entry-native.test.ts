@@ -136,12 +136,12 @@ it.each(['ppt','report'] as const)('opens the prepared %s session at the collaps
  expect(f.ordinary.snapshot.draft).toBe('用户未发送的文字')
  client.dispose()
 })
-it.each(['ppt','report','workbench'] as const)('keeps the source model and effort visible throughout the %s demonstration',async kind=>{
+it.each(['ppt','report','workbench','spreadsheet'] as const)('keeps the source model and effort visible throughout the %s demonstration',async kind=>{
  const snapshot = { current: { provider: 'custom', model: 'model-x', reasoningEffort: 'high' },
   groups: [{ id: 'custom', models: [{ id: 'model-x', name: 'Model X' }] }] }
  const composerModel = vi.fn((id?:string)=> id === 'A' ? snapshot : undefined)
  const f=await fixture({composerModel}),client=await f.client(kind),target=f.target(kind)
- const entry=await client.prepare(target,kind==='workbench'?'new-research':'new-chat')
+ const entry=await client.prepare(target,kind==='workbench'?'new-research':kind==='spreadsheet'?'new-spreadsheet':'new-chat')
  const modelFor=(f.win as any)[Symbol.for('sherlock:home-guide-model')]
  expect(modelFor(entry.sessionId)).toEqual(snapshot)
  expect(modelFor('A')).toBeUndefined()
@@ -152,6 +152,20 @@ it.each(['ppt','report','workbench'] as const)('keeps the source model and effor
   f.win.dispatchEvent(new f.win.CustomEvent('sherlock:home-guide-playback',{detail:{sessionId:entry.sessionId,playing}}))
   expect(modelFor(entry.sessionId).current.reasoningEffort).toBe('high')
  }
+ f.win.dispatchEvent(new f.win.CustomEvent('sherlock:home-guide-playback',{detail:{sessionId:entry.sessionId,ending:true}}))
+ expect(modelFor(entry.sessionId)).toBeUndefined()
+ client.dispose()
+})
+it('shows the offline spreadsheet replay model when no selected model is available',async()=>{
+ const f=await fixture(),client=await f.client('spreadsheet'),target=f.target('spreadsheet')
+ const entry=await client.prepare(target,'new-spreadsheet')
+ const modelFor=(f.win as any)[Symbol.for('sherlock:home-guide-model')]
+ expect(modelFor(entry.sessionId)).toEqual({
+  current:{provider:'sherlock-home-spreadsheet',model:'v1'},
+  groups:[{id:'sherlock-home-spreadsheet',models:[{id:'v1',name:'表格演示'}]}]
+ })
+ expect(modelFor('A')).toBeUndefined()
+ await client.commit(target)
  f.win.dispatchEvent(new f.win.CustomEvent('sherlock:home-guide-playback',{detail:{sessionId:entry.sessionId,ending:true}}))
  expect(modelFor(entry.sessionId)).toBeUndefined()
  client.dispose()
