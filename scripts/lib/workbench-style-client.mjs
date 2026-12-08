@@ -49,41 +49,7 @@ export function sendWorkbenchFramePresentation(frame) {
  frame.contentWindow.postMessage({type:'sherlock-workbench-locale',locale:frame.ownerDocument.documentElement.dataset.odysseyLocale==='en'?'en':'zh'},'*')
  frame.contentWindow.postMessage({type:'sherlock-theme',colorScheme:['dark','openterminal'].includes(message.mode)?'dark':'light'},'*')
 }
-export function animateWorkbenchStyle(root,mode,apply) {
- const doc=root.ownerDocument,view=doc.defaultView,motion=view.matchMedia?.('(prefers-reduced-motion: reduce)')
- if(motion?.matches){apply();return()=>{}}
- const bounds=root.getBoundingClientRect(),left=Math.max(0,bounds.left),top=Math.max(0,bounds.top),width=Math.min(view.innerWidth,bounds.right)-left,height=Math.min(view.innerHeight,bounds.bottom)-top
- if(width<=0||height<=0){apply();return()=>{}}
- root.dataset.workbenchTransition=mode
- if(typeof root.startViewTransition==='function'){
-  root.dataset.workbenchSweep=''
-  let stopped=false
-  const transition=root.startViewTransition(()=>{if(!stopped)apply()})
-  const finish=()=>{
-   if(stopped)return
-   stopped=true
-   delete root.dataset.workbenchSweep
-   delete root.dataset.workbenchTransition
-   motion?.removeEventListener?.('change',skip)
-  }
-  const skip=()=>transition.skipTransition()
-  transition.ready.catch(()=>{})
-  transition.finished.then(finish,finish)
-  motion?.addEventListener?.('change',skip,{once:true})
-  return()=>{finish();skip()}
- }
- const sweep=doc.createElement('div');sweep.className='ew-workbench-style-transition';sweep.dataset.mode=mode;sweep.setAttribute('aria-hidden','true')
- Object.assign(sweep.style,{position:'fixed',left:left+'px',top:top+'px',width:width+'px',height:height+'px',pointerEvents:'none'})
- // Install color transitions before changing the palette, without changing geometry.
- void root.offsetWidth
- doc.body.append(sweep)
- let timer,stopped=false
- const stop=()=>{if(stopped)return;stopped=true;view.clearTimeout(timer);sweep.remove();delete root.dataset.workbenchTransition;motion?.removeEventListener?.('change',stop)}
- sweep.addEventListener('animationend',stop,{once:true});motion?.addEventListener?.('change',stop,{once:true});timer=view.setTimeout(stop,700)
- apply()
- return stop
-}
-export function useWorkbenchStyle({rootRef,workspace}) {
+export function useWorkbenchStyle({rootRef,workspace,sessionId}) {
  const [,renderStyle]=react.useReducer(n=>n+1,0)
  react.useLayoutEffect(()=>{
   const root=rootRef.current;if(!root)return
@@ -108,10 +74,14 @@ export function useWorkbenchStyle({rootRef,workspace}) {
    if(hydrated&&root.dataset.workbenchStyle!==mode){
     stopTransition()
     pendingMode=mode
-    stopTransition=animateWorkbenchStyle(root,mode,()=>{
+    const commit=()=>{
      pendingMode=undefined
      applyStyle(mode,doc.body.hasAttribute('data-ds-dark-theme'))
-    })
+    }
+    const control=doc.querySelector('[data-ework-toolbar][data-ework-toolbar-owner="'+view.CSS.escape(sessionId)+'"] [data-workbench-theme-toggle]')
+    const stop=startWorkbenchThemeSweep(root,mode,control,commit)
+    stopTransition=stop??(()=>{})
+    if(!stop)commit()
    }else{
     if(pendingMode){stopTransition();pendingMode=undefined}
     applyStyle(mode,globalDark)

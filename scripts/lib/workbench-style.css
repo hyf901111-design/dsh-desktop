@@ -43,35 +43,29 @@ body[data-ds-dark-theme] .ew-workbench-mode-divider{background:#ffffff26}
 body[data-ds-dark-theme] .ew-workbench-mode-slot>[data-workbench-theme-toggle]{color:#ddd}
 body .ew-workbench-mode-slot>[data-workbench-theme-toggle][data-tool-tooltip]:is(:hover,:focus-visible)::after{content:attr(data-tool-tooltip);position:absolute;bottom:calc(100% + 12px);right:0;padding:6px 9px;border-radius:6px;background:#202124;color:#fff;font:12px/18px Inter,"Noto Sans SC",system-ui;white-space:nowrap;pointer-events:none}
 body .ew-workbench-mode-slot>[data-workbench-theme-toggle][aria-expanded=true]::after{display:none}
-@property --ew-workbench-sweep-position {
- syntax:"<percentage>";
- inherits:true;
- initial-value:-25%;
+/* The board and the live shader are separate layers of a scoped transition. */
+[data-workbench-theme-band] {
+ position:absolute;
+ z-index:80;
+ pointer-events:none;
+ view-transition-name:ework-theme-band;
 }
-@keyframes ew-workbench-style-sweep {
- to {--ew-workbench-sweep-position:125%}
+[data-workbench-theme-filter] {position:fixed;pointer-events:none}
+@keyframes ew-workbench-theme-hold {from {opacity:1} to {opacity:1}}
+[data-research-canvas][data-workbench-sweep]::view-transition {pointer-events:none}
+[data-research-canvas][data-workbench-sweep]::view-transition-group(*) {animation:ew-workbench-theme-hold 86400s linear both}
+[data-research-canvas][data-workbench-sweep]::view-transition-old(*),
+[data-research-canvas][data-workbench-sweep]::view-transition-new(*) {animation:none;mix-blend-mode:normal}
+[data-research-canvas][data-workbench-sweep]::view-transition-old(root) {
+ z-index:2;
+ filter:var(--ew-theme-lean,none);
+ mask-image:var(--ew-theme-veil,none);
+ mask-size:var(--ew-theme-veil-size);
+ mask-position:0 var(--ew-theme-veil-top,0px);
+ mask-repeat:no-repeat;
 }
-@media (prefers-reduced-motion:no-preference) {
- [data-research-canvas][data-workbench-sweep]::view-transition {pointer-events:none}
- [data-research-canvas][data-workbench-sweep]::view-transition-group(root) {animation:none}
- [data-research-canvas][data-workbench-sweep]::view-transition-image-pair(root), .ew-workbench-style-transition {
-  --ew-workbench-sweep-angle:174deg;
-  background:linear-gradient(var(--ew-workbench-sweep-angle),transparent calc(var(--ew-workbench-sweep-position) - 21%),#432096 calc(var(--ew-workbench-sweep-position) - 8%),#a451f5 var(--ew-workbench-sweep-position),#e5aafa calc(var(--ew-workbench-sweep-position) + 8%),transparent calc(var(--ew-workbench-sweep-position) + 21%));
-  animation:ew-workbench-style-sweep 650ms cubic-bezier(.4,0,.3,1) both;
- }
- [data-research-canvas][data-workbench-sweep]::view-transition-old(root),
- [data-research-canvas][data-workbench-sweep]::view-transition-new(root) {animation:none;mix-blend-mode:normal}
- [data-research-canvas][data-workbench-sweep]::view-transition-old(root) {
-  mask-image:linear-gradient(var(--ew-workbench-sweep-angle),transparent calc(var(--ew-workbench-sweep-position) - 5%),#0003 var(--ew-workbench-sweep-position),#000 calc(var(--ew-workbench-sweep-position) + 19%));
- }
- [data-research-canvas][data-workbench-sweep]::view-transition-new(root) {
-  mask-image:linear-gradient(var(--ew-workbench-sweep-angle),#000 calc(var(--ew-workbench-sweep-position) - 19%),#0003 var(--ew-workbench-sweep-position),transparent calc(var(--ew-workbench-sweep-position) + 5%));
- }
- .ew-workbench-style-transition{z-index:80;overflow:hidden;contain:strict;border-radius:0 0 14px 14px;opacity:.64}
- html:not([data-odyssey-window-resizing]) body [data-ework-grid][data-workbench-transition]:not([data-workbench-sweep]) [data-research-node-id]:not([data-grid-active]){transition:left 180ms cubic-bezier(.2,.8,.2,1),top 180ms cubic-bezier(.2,.8,.2,1),width 180ms cubic-bezier(.2,.8,.2,1),height 180ms cubic-bezier(.2,.8,.2,1),background-color 260ms cubic-bezier(.2,.7,.2,1),color 260ms cubic-bezier(.2,.7,.2,1),border-color 260ms cubic-bezier(.2,.7,.2,1)!important}
- body [data-ework-grid][data-workbench-transition]:not([data-workbench-sweep]),body [data-ework-grid][data-workbench-transition]:not([data-workbench-sweep]) *{transition:background-color 260ms cubic-bezier(.2,.7,.2,1),color 260ms cubic-bezier(.2,.7,.2,1),border-color 260ms cubic-bezier(.2,.7,.2,1)}
- body [data-ework-grid][data-workbench-transition]:not([data-workbench-sweep]) svg :is(rect,path,line,text,circle){transition:fill 260ms cubic-bezier(.2,.7,.2,1),stroke 260ms cubic-bezier(.2,.7,.2,1)}
-}
+[data-research-canvas][data-workbench-sweep]::view-transition-group(ework-theme-band) {z-index:3}
+[data-research-canvas][data-workbench-sweep]::view-transition-old(ework-theme-band) {display:none}
 
 @layer ework-workbench{
 body [data-ework-grid][data-workbench-style] [data-research-node-id]{--research-completed-surface:var(--grid-card)!important;--research-completed-inset:var(--grid-row)!important;--research-completed-row:var(--grid-row)!important;--research-completed-text:var(--grid-text)!important;--research-completed-muted:var(--grid-muted)!important;--research-completed-divider:var(--grid-border)!important;--research-completed-action:#168cf0!important;--research-completed-control:var(--sherlock-control-bg)!important;--research-completed-control-border:var(--sherlock-control-border)!important;--odyssey-content:var(--grid-card)!important;--odyssey-card:var(--grid-card)!important;--odyssey-card-text:var(--grid-text)!important;--odyssey-card-muted:var(--grid-muted)!important;--odyssey-card-border:var(--grid-border)!important}

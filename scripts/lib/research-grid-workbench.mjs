@@ -7,6 +7,7 @@ import {installWorkbenchChartMotion} from '../../packages/dsh-research-task-runt
 import {installWorkbenchTableColumns,createWorkbenchTableColumnState} from '../../packages/dsh-research-task-runtime/workbench-table-columns.js'
 import {WORKBENCH_ENGLISH,workbenchText,useWorkbenchLocale,localizedWorkbenchFunctions} from './workbench-localization.mjs'
 import * as workbenchStyle from './workbench-style-client.mjs'
+import { workbenchThemeSweepSource } from './workbench-theme-sweep.mjs'
 import {workbenchModeCss,workbenchStructureDepthCss} from '../../packages/dsh-research-task-runtime/workbench-style.js'
 import {readFileSync} from 'node:fs'
 import {createResearchGrid} from '../../packages/dsh-research-task-runtime/research-grid.js'
@@ -219,7 +220,7 @@ try{const saved=storage?.getItem(responsiveArrangeKey);if(saved==='auto'||saved=
   // workbench creates a real inline node before opening its demand editor.
   const hook=`
     useWorkbenchGrid({rootRef,workspace,sessionId,snapshot,toolRef:canvasToolRef,selectTool:selectCanvasTool,readOnly:sharedReadOnly});
-    useWorkbenchStyle({rootRef,workspace});
+    useWorkbenchStyle({rootRef,workspace,sessionId});
     const workbenchAsk=node=>{workspace.updateSelection([node.id],'replace');actions?.setResearchRightTab?.('conversation');window.requestAnimationFrame(()=>document.querySelector('.sRp_composer textarea')?.focus());};
     const workbenchSelectedDrafts=react.useRef(new Map());
     const workbenchSelectedState=node=>{
@@ -294,7 +295,7 @@ try{const saved=storage?.getItem(responsiveArrangeKey);if(saved==='auto'||saved=
   const changeAll=(from,to)=>{const count=source.split(from).length-1;if(!count)throw Error('Workbench repeated anchor missing: '+from);changes.push([from,to,count]);source=source.replaceAll(from,to)}
   installResearchPreviewMode(change,changeAll,()=>source)
   const definitions='const researchPreviewWorkspaces=new Map();const researchPreviewArrangeToken=Symbol("research-preview-arrange"),researchPreviewDataRefreshToken=Symbol("research-preview-data-refresh");\n'+createResearchPreviewModeState.toString()+'\n'+useResearchPreviewSession.toString()+'\n'+'const workbenchRefreshCss='+JSON.stringify(workbenchRefreshCss)+';\n'+[financialRecordsActionPayload,financialRecordsCsv,codeTemplatePayload,workbenchText,useWorkbenchLocale,createResearchGrid,createWorkbenchGridState,workbenchScrollExtent,createWorkbenchAutoArrangeState,installWorkbenchAutoArrange,serializeWorkbenchContent,installWorkbenchExport,isPassiveWorkbenchSvg,workbenchImageExportRequest,installWorkbenchRefresh,installWorkbenchChartMotion,installWorkbenchTableColumns,createWorkbenchTableColumnState,isWorkbenchScrollbarMessage,installWorkbenchScrollbars,workbenchSelectedCreateCells,WorkbenchSelectedCreateContext,WorkbenchSelectedCreateDraft,workbenchReadingCandidate,workbenchReadingOutline,WorkbenchReadingSections,componentWheelPan,...Object.values(ui),...Object.values(workbenchStyle)].map(fn=>fn.toString()).join('\n')
-  source=source.replace('function createResearchWorkspaceSession(storage, sessionId) {',begin+'\nconst researchGridNodeIds=new Set();\nconst WORKBENCH_ENGLISH='+JSON.stringify(WORKBENCH_ENGLISH)+';\n'+definitions+`\nif(typeof document!=='undefined'){let style=document.getElementById('ework-grid-workbench-style');if(!style){style=document.createElement('style');style.id='ework-grid-workbench-style';document.head.prepend(style);}style.textContent=${JSON.stringify(css)}}\n`+end+'\nfunction createResearchWorkspaceSession(storage, sessionId) {')
+  source=source.replace('function createResearchWorkspaceSession(storage, sessionId) {',begin+'\nconst researchGridNodeIds=new Set();\nconst WORKBENCH_ENGLISH='+JSON.stringify(WORKBENCH_ENGLISH)+';\n'+workbenchThemeSweepSource+'\n'+definitions+`\nif(typeof document!=='undefined'){let style=document.getElementById('ework-grid-workbench-style');if(!style){style=document.createElement('style');style.id='ework-grid-workbench-style';document.head.prepend(style);}style.textContent=${JSON.stringify(css)}}\n`+end+'\nfunction createResearchWorkspaceSession(storage, sessionId) {')
   change('d: "M3 3.5h10v9H3z"','d: "M9.5 2.25h-6a1.25 1.25 0 0 0-1.25 1.25v9a1.25 1.25 0 0 0 1.25 1.25H7M13.75 6.5v-3a1.25 1.25 0 0 0-1.25-1.25h-3"')
   change('d: "M8 5.5v5M5.5 8h5"','d: "M11.25 8v6.5M8 11.25h6.5"')
   for(const {before,after,name} of localizedWorkbenchFunctions(source)){

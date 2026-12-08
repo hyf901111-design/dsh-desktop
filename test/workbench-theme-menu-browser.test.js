@@ -33,7 +33,7 @@ beforeAll(async()=>{
  window.fixture={bundle,workspace,registry,render};render();`
  script=(await build({stdin:{contents:entry,resolveDir:process.cwd()},bundle:true,write:false,format:'iife',platform:'browser',define:{'process.env.NODE_ENV':'"production"'},logLevel:'silent'})).outputFiles[0].text
  const pw=await import(/* @vite-ignore */pathToFileURL(process.env.SHERLOCK_TEST_PLAYWRIGHT||'/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js').href)
- browser=await (pw.chromium||pw.default.chromium).launch({headless:true,executablePath:process.env.SHERLOCK_TEST_CHROMIUM||'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
+ browser=await (pw.chromium||pw.default.chromium).launch({headless:true,args:['--enable-unsafe-swiftshader'],executablePath:process.env.SHERLOCK_TEST_CHROMIUM||'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
 },30000)
 afterAll(async()=>browser?.close())
 
@@ -96,10 +96,11 @@ it('opens the four production theme modes from one compact trigger and persists 
  }finally{await page.close()}
 })
 
-it('reveals each palette through a scoped sweep and settles on the latest selection',async()=>{
+it('leans in, then reveals each palette through the Liquid Glass band and settles on the latest selection',async()=>{
  const {page,trigger,menu,errors}=await fixture({reducedMotion:'no-preference'})
  const canvas=page.locator('[data-research-canvas]')
  const sweeping=page.locator('[data-research-canvas][data-workbench-transition]')
+ const band=canvas.locator('[data-workbench-theme-band]')
  const choose=async mode=>{
   await trigger.click()
   await menu.locator(`[data-workbench-style-option="${mode}"]`).click()
@@ -115,24 +116,21 @@ it('reveals each palette through a scoped sweep and settles on the latest select
     return transition
    }
   })
+  let previous='light'
   for(const mode of ['dark','openterminal','enterprise','light']){
    await choose(mode)
-   const snapshots=await canvas.evaluate(async board=>{
-    const transition=window.themeSweeps.at(-1)
-    await transition.ready
-    return {
-     mode:board.dataset.workbenchStyle,
-     oldMask:getComputedStyle(board,'::view-transition-old(root)').maskImage,
-     newMask:getComputedStyle(board,'::view-transition-new(root)').maskImage,
-     animation:getComputedStyle(board,'::view-transition-image-pair(root)').animationName
-    }
+   await band.waitFor()
+   expect(await canvas.getAttribute('data-workbench-style')).toBe(previous)
+   expect(await band.evaluate(el=>Boolean(el.getContext('webgl')))).toBe(true)
+   await page.waitForFunction(()=>{
+    const board=document.querySelector('[data-research-canvas]')
+    return getComputedStyle(board,'::view-transition-old(root)').maskImage.startsWith('url(')
    })
-   expect(snapshots.mode).toBe(mode)
-   expect(snapshots.oldMask).toContain('linear-gradient')
-   expect(snapshots.newMask).toContain('linear-gradient')
-   expect(snapshots.animation).toBe('ew-workbench-style-sweep')
+   expect(await canvas.getAttribute('data-workbench-style')).toBe(mode)
    expect(await canvas.boundingBox()).toEqual(bounds)
+   previous=mode
    await sweeping.waitFor({state:'detached'})
+   expect(await band.count()).toBe(0)
   }
   await choose('light')
   expect(await page.evaluate(()=>window.themeSweeps.length)).toBe(4)
@@ -147,6 +145,16 @@ it('reveals each palette through a scoped sweep and settles on the latest select
   expect(await canvas.getAttribute('data-workbench-style')).toBe('dark')
   expect(await canvas.getAttribute('data-workbench-transition')).toBeNull()
   expect(await page.evaluate(()=>window.themeSweeps.length)).toBe(6)
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  await page.evaluate(()=>{
+   const getContext=HTMLCanvasElement.prototype.getContext
+   HTMLCanvasElement.prototype.getContext=function(type,...args){
+    return type==='webgl'?null:getContext.call(this,type,...args)
+   }
+  })
+  await choose('light')
+  expect(await canvas.getAttribute('data-workbench-style')).toBe('light')
+  expect(await band.count()).toBe(0)
   expect(errors).toEqual([])
  }finally{await page.close()}
 })
