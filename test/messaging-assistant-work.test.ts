@@ -1,8 +1,8 @@
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { runAssistantWork } from '../src/main/messaging/assistant-work'
+import { readAssistantDeliverables, runAssistantWork } from '../src/main/messaging/assistant-work'
 import { readGroupTaskFiles } from '../src/main/messaging/group-task-files'
 import type { Rpc } from '../src/main/scheduled/task-runner'
 
@@ -29,7 +29,7 @@ it('runs the original owner task as normal Work and uses the actual tool event a
   expect(rpc.mock.calls.find(([method]) => method === 'session.prompt')?.[1])
     .toEqual({ sessionId: 'work-session', mode: 'queue', clientMode: 'conversation', content: [{ type: 'text', text: '整理任务资料' }] })
   expect(progress.mock.calls).toEqual([['正在启动工作'], ['正在查找公开资料']])
-  expect(result).toContain('执行结果')
+  expect(result).toMatchObject({ completed: true, text: expect.stringContaining('执行结果') })
   expect(rpc.mock.calls.some(([method]) => method === 'session.cancel')).toBe(false)
 })
 
@@ -46,5 +46,19 @@ it('lists a requested local folder and reads only explicitly named regular files
       .resolves.toEqual({ name: 'summary.txt', text: '验收文件内容', truncated: false })
     await expect(readGroupTaskFiles('读取桌面文件', { kind: 'read', path: '~/Desktop/summary.txt' }, signal, home)).rejects.toThrow('完整路径')
     await expect(readGroupTaskFiles('读取 ~/Desktop/link.txt', { kind: 'read', path: '~/Desktop/link.txt' }, signal, home)).rejects.toThrow('链接')
+  } finally { await rm(home, { recursive: true, force: true }) }
+})
+
+it('collects only generated files in the designated delivery directory', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'athena-work-deliverables-'))
+  try {
+    const canonical = await realpath(home)
+    const delivery = join(canonical, 'delivery')
+    await mkdir(delivery)
+    await writeFile(join(canonical, 'private.txt'), '原始文件')
+    await writeFile(join(delivery, '报告.txt'), '生成结果')
+    await symlink(join(canonical, 'private.txt'), join(delivery, 'linked.txt'))
+    const result = await readAssistantDeliverables(delivery, () => {})
+    expect(result.files.map(file => [file.attachment.name, Buffer.from(file.bytes).toString()])).toEqual([['报告.txt', '生成结果']])
   } finally { await rm(home, { recursive: true, force: true }) }
 })

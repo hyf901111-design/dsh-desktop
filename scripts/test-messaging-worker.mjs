@@ -856,6 +856,24 @@ try {
   assert.deepEqual(await inbox('dave'), [])
   await error(setReaction('outsider', followed.id, '👍', true), 404, 'MESSAGE_REACTION_UNAVAILABLE')
   assert.deepEqual(await expectJson(await setReaction('neighbor', followed.id, '👍', false)), { reactions: [] })
+  const myTask = { ...mentioned, id: randomUUID(), text: '@验收群主的Apollo 请生成一份报告。' }
+  const othersTask = { ...myTask, id: randomUUID() }
+  const generated = await put(randomUUID(), '报告.txt', '智能体生成的报告', 'dave')
+  const report = { ...reply, id: randomUUID(), replyTo: myTask.id, mentions: [], text: '报告已生成。', attachments: [generated] }
+  await expectJson(await send('dave', myTask))
+  await expectJson(await send('neighbor', othersTask))
+  await error(send('dave', { ...report, id: randomUUID(), replyTo: othersTask.id }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  await ack('dave', othersTask.id)
+  await error(send('neighbor', report), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  await error(send('dave', { ...report, mentions: [peer.id] }), 400, 'INVALID_REQUEST')
+  const fileReply = (await expectJson(await send('dave', report))).message
+  assert.deepEqual(fileReply.attachments, [generated])
+  assert.equal(fileReply.senderId, member.id)
+  assert.deepEqual((await inbox('neighbor')).find(message => message.id === fileReply.id), fileReply)
+  assert.equal(await (await request('/attachments/' + generated.id, 'neighbor')).text(), '智能体生成的报告')
+  await error(request('/attachments/' + generated.id, 'outsider'), 404, 'ATTACHMENT_NOT_FOUND')
+  assert.deepEqual((await expectJson(await send('dave', report))).message, fileReply)
+  await ack('neighbor', myTask.id, fileReply.id)
   const alone = (await expectJson(await post('/rooms/with-assistants', 'dave', { name: '自己和智能体', memberIds: [], assistants: [member] }), 201)).room
   const soloMention = { id: randomUUID(), roomId: alone.id, text: '@验收群主的Apollo 你好。', mentions: [member.id] }
   await expectJson(await send('dave', soloMention))

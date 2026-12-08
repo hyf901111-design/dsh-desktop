@@ -578,18 +578,18 @@ export class MessagingStore {
   }
 
   finishGroupAssistantRequest(messageId: string, assistantId: string, reply?: MessagingMessage,
-    privateDelivery?: { message: MessagingMessage; files: StoredAttachment[] }) {
+    files: StoredAttachment[] = [], privateDelivery?: MessagingMessage) {
     return this.transaction(() => {
       const removed = this.db.prepare('DELETE FROM group_assistant_requests WHERE message_id=? AND assistant_id=?').run(messageId, assistantId)
       if (!removed.changes || !reply) return false
+      for (const file of files) this.insertAttachment(file)
       if (privateDelivery) {
-        const { message } = privateDelivery
-        this.db.prepare('DELETE FROM removed_conversations WHERE id=?').run(message.conversationId)
-        if (!this.findConversation(message.conversationId)) this.upsertConversation({
-          id: message.conversationId, title: message.senderName, kind: 'direct', memberIds: [this.owner, message.senderId]
-        }, message.createdAt)
-        for (const file of privateDelivery.files) this.insertAttachment(file)
-        this.writeMessage(privateDelivery.message, true)
+        const { conversationId, senderId, senderName, createdAt } = privateDelivery
+        this.db.prepare('DELETE FROM removed_conversations WHERE id=?').run(conversationId)
+        if (!this.findConversation(conversationId)) this.upsertConversation({
+          id: conversationId, title: senderName, kind: 'direct', memberIds: [this.owner, senderId]
+        }, createdAt)
+        this.writeMessage(privateDelivery, true)
       }
       this.writeMessage(reply, false)
       return !!privateDelivery

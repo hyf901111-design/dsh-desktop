@@ -41,7 +41,7 @@ export type GroupActionTool = 'athena_group_schedule' | 'browser_use' | 'compute
   'athena_local_files' | 'athena_client' | 'athena_group_presentation' | 'web_search' | 'web_fetch' | 'athena_work'
 
 export function groupActionIsPrivate(tools: GroupActionTool[]) {
-  return tools.includes('athena_work') || tools.includes('athena_local_files') || tools.includes('athena_client') ||
+  return tools.includes('athena_local_files') || tools.includes('athena_client') ||
     tools.includes('athena_group_presentation') && (tools.includes('computer_use') || tools.includes('browser_use'))
 }
 

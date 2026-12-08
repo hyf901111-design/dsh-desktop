@@ -367,6 +367,8 @@ describe('desktop messaging', () => {
     let inbox: MessagingWireMessage[] = []
     const sent: Record<string, unknown>[] = []
     const typing: Record<string, unknown>[] = []
+    const generated = { attachment: { id: 'b17b274d-ff96-4610-948c-c4f1d5e0f7a8', name: '验收交付.pptx',
+      mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', size: 3 }, bytes: Buffer.from([1, 2, 3]) }
     const transport = vi.fn<MessagingTransport>(async (route, init) => {
       if (route === '/directory') return Response.json({ ...directory(accountId), self: { id: accountId, name: '群主' }, rooms: room ? [room] : [] })
       if (route === '/rooms/with-assistants') {
@@ -380,6 +382,11 @@ describe('desktop messaging', () => {
       if (route === '/rooms/assistant-typing') {
         typing.push(jsonRequest(init))
         return Response.json({ ok: true })
+      }
+      if (route.startsWith('/attachments/')) {
+        expect(init.method).toBe('PUT')
+        expect(Buffer.from(init.body as Uint8Array)).toEqual(generated.bytes)
+        return Response.json({ attachment: generated.attachment })
       }
       if (route === '/messages') {
         const payload = jsonRequest(init)
@@ -588,6 +595,15 @@ describe('desktop messaging', () => {
     expect(sent.some(item => String(item.text).includes('验收私有文件'))).toBe(false)
     const privateThread = await service.request({ action: 'thread', conversationId: child.id }) as MessagingThread
     expect(privateThread.messages.at(-1)?.text).toBe('验收私有文件.txt')
+
+    run.mockResolvedValueOnce({ text: '已生成附件', files: [generated] })
+    const presentation = await checkTurn(`@${agent.name} 请用群里给的数据做一份 PPT`)
+    expect(sent.find(item => item.assistantId === agent.id && item.replyTo === presentation.sentMessage.id))
+      .toMatchObject({ attachments: [generated.attachment], text: '演示文稿已生成。' })
+    expect((await thread()).messages.find(item => item.replyTo === presentation.sentMessage.id))
+      .toMatchObject({ attachments: [generated.attachment], senderId: agent.id, status: 'sent' })
+    expect(((await service.request({ action: 'thread', conversationId: child.id })) as MessagingThread)
+      .messages.flatMap(item => item.attachments)).not.toContainEqual(generated.attachment)
 
     const quoteOnly = await checkTurn('在我的浏览器打开 https://example.com', originalReply.id)
     expect(quoteOnly.turn.group && quoteOnly.turn.groupTools).toBeUndefined()

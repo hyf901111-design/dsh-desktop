@@ -524,6 +524,9 @@ export async function sendMessage(db, actor, message, fingerprint, reminder) {
           AND root.expires_at>?7 AND root.recalled_at IS NULL
         WHERE a.room_id=?3 AND a.id=?11 AND a.owner_membership_id=actor.membership_id
           AND mention.message_id=?12 AND mention.reply_id IS NULL
+          AND (json_array_length(?10)=0 OR (
+            source.sender_membership_id=actor.membership_id AND mention.root_message_id IS NULL
+          ))
       )`})
       AND (?11 IS NOT NULL OR NOT EXISTS (
         SELECT 1 FROM json_each(?9) mention

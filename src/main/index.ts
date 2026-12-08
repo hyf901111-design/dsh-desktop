@@ -87,7 +87,7 @@ import { AccountService } from './account-service'
 import { AccountAvatars, isAccountAvatarAction } from './account-avatars'
 import { registerMessaging } from './messaging/ipc'
 import { packageAttachment, readAttachment } from './messaging/attachments'
-import { runAssistantWork } from './messaging/assistant-work'
+import { readAssistantDeliverables, runAssistantWork } from './messaging/assistant-work'
 import { workRequest } from './messaging/group-assistant-turn'
 import { MessagingCloud } from './messaging/cloud'
 import { DesktopNotifications } from './desktop-notifications'
@@ -122,7 +122,7 @@ import { localAcceptanceOrigin } from './local-acceptance-services'
 import { dirname, isAbsolute, join, normalize, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises'
 import { parse } from 'yaml'
 import {
   app,
@@ -2000,15 +2000,23 @@ async function bootstrap(): Promise<void> {
             generation !== accountService.generation || integrationOwner() !== turn.owner) throw Error('当前聊天任务的授权已结束。')
       }
       const task = turn.text.trim().replace(workRequest, '').trim()
-      if (!task) return '请在「用工作模式」后填写要执行的任务。'
+      if (!task) return { text: '请在「用工作模式」后填写要执行的任务。', files: [] }
       check()
       const path = join(app.getPath('userData'), 'assistant-workspaces', createHash('sha256').update(turn.owner).digest('hex'))
-      await mkdir(path, { recursive: true, mode: 0o700 })
+      const outputFolder = '交付-' + turn.id
+      await mkdir(join(path, outputFolder), { recursive: true, mode: 0o700 })
+      const root = join(await realpath(path), outputFolder)
       check()
       const { workspace, created } = await taskRpc<{ workspace: { workspaceId: string }; created: boolean }>('workspace.create', { path }, undefined, signal)
       check()
       if (created) await taskRpc('workspace.rename', { workspaceId: workspace.workspaceId, title: '来自聊天的工作' }, undefined, signal)
-      return runAssistantWork(taskRpc, workspace.workspaceId, task, check, signal, turn.progress)
+      const result = await runAssistantWork(taskRpc, workspace.workspaceId, task, check, signal, turn.progress, outputFolder)
+      check()
+      const { files, omitted } = result.completed ? await readAssistantDeliverables(root, check) : { files: [], omitted: false }
+      const text = turn.group
+        ? result.completed ? files.length ? '已生成以下文件。' : '工作已完成，执行记录可在「来自聊天的工作」查看。' : '工作尚未完成，执行记录可在「来自聊天的工作」查看。'
+        : result.text
+      return { files, text: omitted ? text + '部分文件超出聊天附件限制，可在工作中查看。' : text }
     },
     async groupPresentation(input, check) {
       const deck = assistantPresentation(input)

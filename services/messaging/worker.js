@@ -103,7 +103,8 @@ async function postMessage(request, db, user, actor, path) {
   requireRequest(new Set(files.map(file => file.id)).size === files.length && (text.trim() || files.length))
   const mentionIds = readIds(mentions, isAccountId, MAX_ROOM_MEMBERS)
   const merged = path !== '/messages'
-  requireRequest(assistantId === undefined || (!merged && isAssistantId(assistantId) && roomId && replyTo && !files.length && mentionIds.every(isAssistantId)))
+  requireRequest(assistantId === undefined || (!merged && isAssistantId(assistantId) && roomId && replyTo &&
+    mentionIds.every(isAssistantId) && (!files.length || !mentionIds.length)))
   requireRequest(groupAssignments === undefined || (assistantId && Array.isArray(groupAssignments) &&
     groupAssignments.length > 0 && groupAssignments.length === mentionIds.length &&
     groupAssignments.every(item => isObject(item) && mentionIds.includes(item.assistantId) &&

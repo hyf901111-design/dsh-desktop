@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto'
+import { lstat, readdir, realpath } from 'node:fs/promises'
+import { join } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
+import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT } from '../../shared/messaging'
+import { readAttachment } from './attachments'
+import type { StoredAttachment } from './store'
 import type { Rpc } from '../scheduled/task-runner'
 
 type WorkEvent = {
@@ -23,7 +28,7 @@ const progressLabels: Record<string, string> = {
 }
 
 export async function runAssistantWork(rpc: Rpc, workspaceId: string, text: string,
-  current: () => void, signal: AbortSignal, progress?: (label: string) => void) {
+  current: () => void, signal: AbortSignal, progress?: (label: string) => void, outputFolder?: string) {
   const rpcId = randomUUID()
   const call: Rpc = (method, args, id) => {
     current()
@@ -38,11 +43,13 @@ export async function runAssistantWork(rpc: Rpc, workspaceId: string, text: stri
   try {
     await call('session.rename', { sessionId, title })
     const models = await call<{ current?: unknown }>('session.models', { sessionId })
-    if (!models.current) return '已创建工作「' + title + '」。请在工作中选择模型后执行。'
+    if (!models.current) return { text: '已创建工作「' + title + '」。请在工作中选择模型后执行。', completed: false }
     progress?.('正在启动工作')
     dispatched = true
     try {
-      await call('session.prompt', { sessionId, mode: 'queue', clientMode: 'conversation', content: [{ type: 'text', text }] }, rpcId)
+      const instruction = outputFolder ? text + '\n\n交付文件请保存到当前工作区的「' + outputFolder +
+        '/」目录，最多 4 个文件，每个不超过 20 MB。只在交付目录保存本轮新生成的最终文件，现有原始资料和中间文件保留原处。' : text
+      await call('session.prompt', { sessionId, mode: 'queue', clientMode: 'conversation', content: [{ type: 'text', text: instruction }] }, rpcId)
     } catch (error) {
       // A timed-out request may have been accepted. Poll it by ID and never submit it again.
       if (!(error instanceof TypeError || error instanceof Error && error.name === 'TimeoutError')) throw error
@@ -74,7 +81,8 @@ export async function runAssistantWork(rpc: Rpc, workspaceId: string, text: stri
           const completed = turn[end]?.data?.reason?.kind === 'completed'
           const body = turn.slice(0, end).filter(event => event.type === 'assistant/message').at(-1)?.data?.message?.content
             ?.filter(item => item.type === 'text').map(item => item.text).filter(Boolean).join('\n')
-          return (completed ? '工作已完成' : '工作在完成前停止') + '。执行记录及交付物见「' + title + '」。' + (body ? '\n\n' + body : '')
+          return { completed, text: (completed ? '工作已完成' : '工作在完成前停止') + '。执行记录及交付物见「' +
+            title + '」。' + (body ? '\n\n' + body : '') }
         }
         const tool = turn.filter(event => event.type === 'tool/call').at(-1)?.data?.name
         const label = (tool && Object.hasOwn(progressLabels, tool) ? progressLabels[tool] : undefined) ?? '正在工作模式执行'
@@ -92,4 +100,29 @@ export async function runAssistantWork(rpc: Rpc, workspaceId: string, text: stri
 
 function requestMatches(event: WorkEvent, rpcId: string) {
   return event.type === 'user/message' && (event.data?.message?.source ?? event.data?.source)?.rpcId === rpcId
+}
+
+export async function readAssistantDeliverables(root: string, check: () => void) {
+  const files: StoredAttachment[] = []
+  let omitted = false
+  const canonical = await realpath(root).catch(() => undefined)
+  if (!canonical || canonical !== root) return { files, omitted }
+  const entries = await readdir(root, { withFileTypes: true })
+  for (const entry of entries) {
+    if (!entry.isFile() || entry.name.startsWith('.')) continue
+    check()
+    const path = join(root, entry.name)
+    try {
+      const stat = await lstat(path)
+      if (!stat.isFile() || !stat.size || stat.size > MESSAGING_ATTACHMENT_LIMIT || files.length === MESSAGING_ATTACHMENT_COUNT) {
+        omitted = true
+        continue
+      }
+      const file = await readAttachment(path, entry.name, true)
+      if (await realpath(path) !== path) { omitted = true; continue }
+      files.push(file)
+    } catch { omitted = true }
+  }
+  check()
+  return { files, omitted }
 }

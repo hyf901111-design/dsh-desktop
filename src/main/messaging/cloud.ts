@@ -34,6 +34,7 @@ export class MessagingCloudError extends Error {
       MESSAGE_RECALL_UNAVAILABLE: '这条消息已无法撤回。',
       MESSAGE_REACTION_UNAVAILABLE: '这条消息已无法添加表情回应。',
       MESSAGE_REACTION_LIMIT: '同一条消息最多添加 8 种表情回应。',
+      MESSAGING_ASSISTANT_ATTACHMENTS_UNAVAILABLE: '聊天服务尚未支持智能体发送文件，更新服务后可重试。',
       MESSAGING_REACTIONS_UNAVAILABLE: '当前聊天服务尚未开通表情回应。',
       MESSAGE_RECALLED: '这条消息已撤回。',
       MESSAGING_MERGED_UNAVAILABLE: '当前聊天服务尚不支持合并转发。',
@@ -331,6 +332,9 @@ export class MessagingCloud {
         error.status === 400 && error.code === 'INVALID_REQUEST') {
         return this.json<{ message: unknown }>(path, signal, { ...payload, mentions: [], groupAssignments: undefined })
       }
+      if (payload.assistantId && attachments.length && error instanceof MessagingCloudError &&
+          error.status === 400 && error.code === 'INVALID_REQUEST')
+        throw new MessagingCloudError(400, 'MESSAGING_ASSISTANT_ATTACHMENTS_UNAVAILABLE')
       if (forwarded === undefined || !(error instanceof MessagingCloudError)) throw error
       if (error.status === 404) {
         throw new MessagingCloudError(404, forwardedChildren ? 'MESSAGING_NESTED_FORWARD_UNAVAILABLE' : 'MESSAGING_MERGED_UNAVAILABLE')
@@ -343,7 +347,7 @@ export class MessagingCloud {
       result.message.recipientId !== recipientId || result.message.roomId !== roomId ||
       !isDeepStrictEqual(result.message.forwarded, forwarded) ||
       !isDeepStrictEqual(result.message.forwardedChildren, forwardedChildren) ||
-      (forwarded !== undefined && !isDeepStrictEqual(result.message.attachments, attachments)))
+      !isDeepStrictEqual(result.message.attachments, attachments))
       throw Error('消息发送返回了无效数据。')
     return result.message
   }

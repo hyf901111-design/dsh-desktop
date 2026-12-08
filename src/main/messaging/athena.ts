@@ -82,7 +82,7 @@ export class AthenaService {
     isWorkspaceCurrent(view: AthenaView, owner: string): boolean
     workspace(view: AthenaView, action: AthenaWorkspaceAction, turn: Turn, signal: AbortSignal): Promise<unknown>
     insertImage(view: AthenaView, file: StoredAttachment, page: number, turn: Turn, signal: AbortSignal): Promise<unknown>
-    work?(turn: Turn): Promise<string>
+    work?(turn: Turn): Promise<{ text: string; files: StoredAttachment[] }>
     groupPresentation?(input: unknown, check: () => void): Promise<StoredAttachment>
     groupSchedule?(input: { owner: string; messageId: string; text: string; schedule: Schedule; title: unknown; groupReminder?: { roomId: string; assistantId: string; body: string } },
       assertCurrent: () => void, signal: AbortSignal): Promise<NonNullable<ActiveTurn['groupSchedule']>>
@@ -301,7 +301,7 @@ export class AthenaService {
   async run(turn: Turn): Promise<{ text: string; files: StoredAttachment[]; rotate?: boolean }> {
     if (turn.groupTools?.includes('athena_work')) {
       if (!turn.isCurrent() || !turn.isVisible() || !this.options.work) throw Error('请在此电脑上打开聊天并发起工作。')
-      return { text: await this.options.work(turn), files: [] }
+      return this.options.work(turn)
     }
     const host = this.options.runtime()
     if (!host) throw Error('Athena 正在连接，请稍后重试。')

@@ -672,7 +672,8 @@ export class MessagingService {
           }
         })
         let reply: MessagingMessage | undefined
-        let privateDelivery: { message: MessagingMessage; files: StoredAttachment[] } | undefined
+        let groupFiles: StoredAttachment[] = []
+        let privateDelivery: MessagingMessage | undefined
         try {
           let response: Pick<MessagingMessage, 'text' | 'mentions' | 'groupAssignments'>
           try {
@@ -683,19 +684,21 @@ export class MessagingService {
               result = await request(store.athenaSessionId('fresh', assistantId))
             }
             response = groupAssistantReply(result.text, participants, groupAction ? new Set() : eligibleIds(), groupAction ? undefined : requested)
-            if (groupAction && (groupActionIsPrivate(groupAction.tools) || result.files.length)) {
-              privateDelivery = {
-                message: {
-                  id: randomUUID(), senderId: assistant.profileId, senderName: profile.name, conversationId: assistant.profileId,
-                  status: 'sent', createdAt: Math.max(Date.now(), message.createdAt + 1), mentions: [],
-                  text: result.files.length ? '群聊任务已生成演示文稿。' : response.text || '已结束本轮操作。',
-                  attachments: result.files.map(file => file.attachment)
-                },
-                files: result.files
+            if (groupAction && result.files.length) {
+              groupFiles = result.files
+              response = {
+                text: groupAction.tools.includes('athena_group_presentation') ? '演示文稿已生成。' : result.text || '已生成以下文件。',
+                mentions: []
               }
-              response = { text: result.files.length ? '演示文稿已生成，文件已放到请求者与我的私聊。' : '本轮操作结果已放到请求者与我的私聊。', mentions: [] }
             } else if (groupAction?.tools.includes('athena_group_presentation')) {
               response = { text: '这次没有生成可交付的演示文稿。', mentions: [] }
+            } else if (groupAction && groupActionIsPrivate(groupAction.tools)) {
+              privateDelivery = {
+                id: randomUUID(), senderId: assistant.profileId, senderName: profile.name, conversationId: assistant.profileId,
+                status: 'sent', createdAt: Math.max(Date.now(), message.createdAt + 1), mentions: [],
+                text: response.text || '已结束本轮操作。', attachments: []
+              }
+              response = { text: '本轮操作结果已放到请求者与我的私聊。', mentions: [] }
             }
           } catch {
             response = groupAssistantReply('暂时无法回复，请稍后再试。', participants, groupAction ? new Set() : eligibleIds(), groupAction ? undefined : requested)
@@ -705,10 +708,10 @@ export class MessagingService {
           const original = store.message(id)
           reply = response.text && available && original && !original.recalled && scopeCurrent() ? {
             id: replyId, senderId: assistantId, senderName: available.name, roomId, conversationId, replyTo: id,
-            ...response, attachments: [], createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'queued',
+            ...response, attachments: groupFiles.map(file => file.attachment), createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'queued',
             ...(!groupAction && profile.knowledgeFolderId && { groupKnowledgeScope: profile.knowledgeFolderId })
           } : undefined
-          const delivered = store.finishGroupAssistantRequest(id, assistantId, reply, reply ? privateDelivery : undefined)
+          const delivered = store.finishGroupAssistantRequest(id, assistantId, reply, groupFiles, privateDelivery)
           if (delivered && privateDelivery) this.unreadStateChanged(session)
         } finally {
           typing.stop()
