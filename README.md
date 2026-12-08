@@ -90,23 +90,27 @@ Give recurring work a workspace, dedicated conversation, schedule, time zone, to
 
 ![Execution location, repeat rules, notifications, and permissions](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/scheduled.png)
 
-### App Factory
+### Create new app
 
 Select Create new app from Work home. Describe a tool in chat or lay out its interface on the prototype canvas. The agent can read and edit the prototype and build a working preview. Mark regions in the preview to request changes, then publish the result to the app launcher. You can also deploy supported GitHub Vite projects or build and preview Next.js projects from public repositories.
 
-![Application prototype canvas and agent edits](https://github.com/user-attachments/assets/24578e27-05a9-48fc-ad90-b6d8140a661b)
+**Prototype canvas**
+
+Lay out the old document, new document, and change list side by side to define file import, search, and navigation to individual changes.
+
+![Zoomed-in Document Compare prototype canvas with three columns for the old document, new document, and changes](https://github.com/user-attachments/assets/63f7284b-5699-4dad-84f6-34f6704f6edb)
+
+**The generated Document Compare app**
+
+Document Compare was built with Create new app. It opens PDF, Word, and text files side by side, synchronizes scrolling, filters changes by type, jumps to the original text, explains changes with an available model, and exports a CSV change log.
+
+![The generated Document Compare app showing two PDFs side by side, highlighted changes, and AI analysis](https://github.com/user-attachments/assets/c04f5b10-a7a7-42fd-ab98-ac8455886ad7)
 
 ### Manage my apps
 
 The app manager lists the drafts and published apps you created. Return to a draft, check its version and listing status, or change its name, description, and icon. When an app is published, open it from Work home or the Explore catalog, and add it to the shortcuts when it needs to become part of a regular workflow.
 
 ![Published app management with name, description, icon, and version settings](https://github.com/user-attachments/assets/cf6a92f0-e71f-4163-8198-13c8d629e09b)
-
-### Document Compare
-
-Compare two versions of a PDF, Word document, or text file side by side. Follow additions, deletions, and revisions with synchronized scrolling and jump from a change to the original page. Filter the changes by type and inspect their context. Use an available model for interpretation or export a CSV change log.
-
-![Side-by-side PDFs, marked changes, and AI analysis](https://github.com/user-attachments/assets/c04f5b10-a7a7-42fd-ab98-ac8455886ad7)
 
 ## Research reports
 
