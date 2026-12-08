@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { readAssistantDeliverables, runAssistantWork } from '../src/main/messaging/assistant-work'
-import { readGroupTaskFiles } from '../src/main/messaging/group-task-files'
+import { readGroupTaskFiles, shareGroupTaskFile } from '../src/main/messaging/group-task-files'
 import type { Rpc } from '../src/main/scheduled/task-runner'
 
 it('runs the original owner task as normal Work and uses the actual tool event as progress', async () => {
@@ -60,5 +60,25 @@ it('collects only generated files in the designated delivery directory', async (
     await symlink(join(canonical, 'private.txt'), join(delivery, 'linked.txt'))
     const result = await readAssistantDeliverables(delivery, () => {})
     expect(result.files.map(file => [file.attachment.name, Buffer.from(file.bytes).toString()])).toEqual([['报告.txt', '生成结果']])
+  } finally { await rm(home, { recursive: true, force: true }) }
+})
+
+it('shares exact original bytes only for an unambiguous requested file', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'athena-owner-share-'))
+  const signal = new AbortController().signal
+  const bytes = Buffer.from([0, 47, 81, 255, 42])
+  try {
+    await mkdir(join(home, 'Desktop', 'project'), { recursive: true })
+    await writeFile(join(home, 'Desktop', 'project', '验收文件.dat'), bytes)
+    await writeFile(join(home, 'Desktop', '其他文件.dat'), '其他内容')
+    const exact = await shareGroupTaskFile('请发送「~/Desktop/project/验收文件.dat」到本群', { path: '~/Desktop/project/验收文件.dat' }, signal, home)
+    expect(Buffer.from(exact.bytes)).toEqual(bytes)
+    const found = await shareGroupTaskFile('找到桌面的「验收文件.dat」并发到本群', { filename: '验收文件.dat' }, signal, home)
+    expect(Buffer.from(found.bytes)).toEqual(bytes)
+    await expect(shareGroupTaskFile('找到桌面的「验收文件.dat」并发到本群', { filename: '其他文件.dat' }, signal, home)).rejects.toThrow('明确给出')
+    await writeFile(join(home, 'Desktop', '验收文件.dat'), '同名文件')
+    await expect(shareGroupTaskFile('找到桌面的「验收文件.dat」并发到本群', { filename: '验收文件.dat' }, signal, home)).rejects.toThrow('找到同名')
+    await symlink(join(home, 'Desktop', '其他文件.dat'), join(home, 'Desktop', '链接.dat'))
+    await expect(shareGroupTaskFile('发送「~/Desktop/链接.dat」到本群', { path: '~/Desktop/链接.dat' }, signal, home)).rejects.toThrow('链接')
   } finally { await rm(home, { recursive: true, force: true }) }
 })

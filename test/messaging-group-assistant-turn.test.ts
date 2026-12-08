@@ -35,6 +35,16 @@ describe('group assistant assignments', () => {
     expect(request('别做 PPT')).toBeUndefined()
   })
 
+  it('uses a dedicated group tool only for an explicitly requested original file', () => {
+    const request = (task: string) => groupActionRequest('@群主的Apollo ' + task, participants)
+    expect(request('查找本机「~/Desktop/总结.txt」，作为附件发送到本群')?.tools).toEqual(['athena_share_local_file'])
+    expect(request('把「总结.txt」发到本群')?.tools).toEqual(['athena_share_local_file'])
+    expect(request('查找本机「~/Desktop/总结.txt」，不要发到群里')?.tools).toEqual(['athena_local_files'])
+    expect(request('把「~/Desktop/总结.txt」发给我')?.tools).toEqual(['athena_local_files'])
+    expect(request('帮我做一份 PPT，把生成的文件直接发送到本群')?.tools)
+      .toEqual(['athena_group_presentation', 'web_search', 'web_fetch'])
+  })
+
   it('matches a full name or a unique short name and leaves ambiguous mentions and email addresses alone', () => {
     expect(normalizeGroupMentions('@Artemis 请核对；邮箱是 user@Apollo；＠Apollo 请复核', participants)).toEqual({
       text: '@Artemis 请核对；邮箱是 user@Apollo；@群主的Apollo 请复核', mentions: ['one']

@@ -687,7 +687,8 @@ export class MessagingService {
             if (groupAction && result.files.length) {
               groupFiles = result.files
               response = {
-                text: groupAction.tools.includes('athena_group_presentation') ? '演示文稿已生成。' : result.text || '已生成以下文件。',
+                text: groupAction.tools.includes('athena_group_presentation') ? '演示文稿已生成。'
+                  : groupAction.tools.includes('athena_share_local_file') ? '已找到指定的本机文件。' : result.text || '已生成以下文件。',
                 mentions: []
               }
             } else if (groupAction?.tools.includes('athena_group_presentation')) {

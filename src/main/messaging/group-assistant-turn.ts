@@ -38,7 +38,7 @@ export function normalizeGroupMentions(text: string, participants: Participant[]
 }
 
 export type GroupActionTool = 'athena_group_schedule' | 'browser_use' | 'computer_use' |
-  'athena_local_files' | 'athena_client' | 'athena_group_presentation' | 'web_search' | 'web_fetch' | 'athena_work'
+  'athena_local_files' | 'athena_share_local_file' | 'athena_client' | 'athena_group_presentation' | 'web_search' | 'web_fetch' | 'athena_work'
 
 export function groupActionIsPrivate(tools: GroupActionTool[]) {
   return tools.includes('athena_local_files') || tools.includes('athena_client') ||
@@ -56,8 +56,20 @@ export function groupActionRequest(text: string, participants: Participant[]) {
   const assistant = target && recipient(target.name, participants, false)
   const task = target?.rest.replace(/^[:：,，]\s*/u, '')
   if (!assistant || !task || /^[＠@]/u.test(task)) return
-  const tools = ownerActionTools(task)
+  const tools: GroupActionTool[] = requestsGroupFileShare(task) ? ['athena_share_local_file'] : ownerActionTools(task)
   if (tools.length) return { assistantId: assistant.id, task, tools }
+}
+
+export function requestsGroupFileShare(task: string) {
+  const share = /(?:发(?:送|给)?|上传|共享|贴).{0,12}(?:到|给|在)?(?:本群|群里|群内|这个群|群聊|群成员|全群|大家)|(?:作为|当作|随).{0,8}(?:群附件|群聊附件)|\b(?:send|share|attach|upload).{0,60}\b(?:to (?:this|the) group|in (?:this|the) group|to everyone)\b/iu
+  const local = /本机|本地|电脑|桌面|下载目录|文稿目录|原文件|原件|~\/|\/(?:Users|home)\/|[A-Za-z]:\\|\b(?:local|desktop|original file)\b/iu
+  const namedFile = /\.[\da-z]{1,8}(?=$|[\s。，“”「」`'"）】]|发|上传)/iu
+  const request = task.replace(/\x60{3}[\s\S]*?\x60{3}|^\s*>[^\n]*$/gmu, '').trim()
+  if (/^(?:请\s*)?(?:不要|不用|无需|先别|别|如何|怎么|示例|例如|假设|do not|don't|how (?:do|can|to))/iu.test(request) ||
+      /(?:不要|禁止|不用|无需|不必|请勿).{0,8}(?:发送|上传|共享|发到|发给)|\b(?:don't|do not|never)\s+(?:send|share|attach|upload)\b/iu.test(request)) return false
+  const createsFile = /(?:制作|生成|新建|做成|做一份|做个|导出)|\b(?:generate|create|make|export)\b/iu.test(request)
+  return share.test(request) && (local.test(request) || namedFile.test(request)) &&
+    (!createsFile || /(?:原文件|原件|\boriginal file\b).{0,20}(?:发|上传|分享|send|share)/iu.test(request))
 }
 
 export const workRequest = /^(?:\/工作(?=\s|[：:]|$)|(?:(?:请|帮我)\s*)?(?:用|使用|通过)\s*(?:EWork\s*)?工作模式(?:执行|完成|处理)?)[\s：:]*/iu

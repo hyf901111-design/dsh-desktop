@@ -9,10 +9,10 @@ import { ATHENA_APPS, type AthenaApp, MESSAGING_ATTACHMENT_COUNT } from '../../s
 import { label as workbookName } from '../../shared/spreadsheet/workbook'
 import { allowsAthenaApp } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
 import { packageAttachment } from './attachments'
-import { readGroupTaskFiles } from './group-task-files'
+import { readGroupTaskFiles, shareGroupTaskFile } from './group-task-files'
 import { harnessRpc } from '../scheduled/task-runner'
 import type { Schedule } from '../../shared/scheduled-tasks'
-import type { GroupActionTool } from './group-assistant-turn'
+import { requestsGroupFileShare, type GroupActionTool } from './group-assistant-turn'
 import type { MessagingStore, StoredAttachment } from './store'
 
 const outputLimit = 64 * 1024 * 1024
@@ -57,6 +57,7 @@ type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?:
   receipts: Map<string, { fingerprint: string; receipt: unknown }>
   groupSchedule?: { taskId: string; nextRun: number; timezone: string; groupReminder?: true }
   groupPresentation?: StoredAttachment
+  sharedLocalFile?: StoredAttachment
   groupDeviceStarted?: boolean
   groupBrowser?: (input: unknown, signal: AbortSignal) => Promise<unknown>
 }
@@ -158,6 +159,7 @@ export class AthenaService {
         computer_use: '正在操作本机',
         athena_client: '正在操作 EWork',
         athena_local_files: '正在读取本机文件',
+        athena_share_local_file: '正在查找本机文件',
         athena_group_presentation: '正在制作演示文稿',
         web_search: '正在查找公开资料',
         web_fetch: '正在核对公开来源',
@@ -165,6 +167,23 @@ export class AthenaService {
       }
       turn.progress?.(labels[capability as GroupActionTool])
       return { ok: true }
+    }
+    if (operation === 'group-share-file') {
+      this.groupAction(active, 'athena_share_local_file')
+      if (!turn.group || !turn.groupRoom || !turn.groupRequestId || !requestsGroupFileShare(turn.text))
+        throw Error('这条消息没有授权将本机文件发到本群。')
+      if (active.operation) throw Error('请等待本轮的上一项操作完成。')
+      active.operation = operation
+      try {
+        if (!active.sharedLocalFile) {
+          const file = await shareGroupTaskFile(turn.text, args, signal)
+          signal.throwIfAborted()
+          this.groupAction(active, 'athena_share_local_file')
+          active.sharedLocalFile = file
+          turn.progress?.('正在准备群附件')
+        }
+        return { status: 'succeeded', name: active.sharedLocalFile.attachment.name }
+      } finally { active.operation = undefined }
     }
     if (operation === 'group-files' || operation === 'group-presentation') {
       const tool = operation === 'group-files' ? 'athena_local_files' : 'athena_group_presentation'
@@ -351,7 +370,8 @@ export class AthenaService {
         throw Error('Athena 暂时无法完成回复。')
       }
       const result = await response.json() as { text?: string; media?: { name: string; file: string }[]; rotate?: boolean }
-      const files: StoredAttachment[] = active.groupPresentation ? [active.groupPresentation] : []
+      const artifact = active.groupPresentation ?? active.sharedLocalFile
+      const files: StoredAttachment[] = artifact ? [artifact] : []
       for (const media of (turn.group ? [] : result.media ?? []).slice(0, MESSAGING_ATTACHMENT_COUNT)) {
         if (!/^output-[0-3]$/u.test(media.file) || typeof media.name !== 'string') continue
         const path = join(transfer, media.file)
@@ -364,8 +384,9 @@ export class AthenaService {
       if (!text.trim() && !files.length) throw Error('Athena 没有返回可显示的内容。')
       return { text, files, ...(result.rotate === true && { rotate: true }) }
     } catch (error) {
-      if (active.groupPresentation && !turn.signal.aborted && turn.isCurrent())
-        return { text: '演示文稿已生成。', files: [active.groupPresentation] }
+      const artifact = active.groupPresentation ?? active.sharedLocalFile
+      if (artifact && !turn.signal.aborted && turn.isCurrent())
+        return { text: active.groupPresentation ? '演示文稿已生成。' : '已找到指定文件。', files: [artifact] }
       throw error
     } finally {
       this.active.delete(turn.id)

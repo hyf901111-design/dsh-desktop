@@ -605,6 +605,12 @@ describe('desktop messaging', () => {
     expect(((await service.request({ action: 'thread', conversationId: child.id })) as MessagingThread)
       .messages.flatMap(item => item.attachments)).not.toContainEqual(generated.attachment)
 
+    run.mockResolvedValueOnce({ text: '已找到指定文件', files: [generated] })
+    const original = await checkTurn(`@${agent.name} 把「~/Desktop/验收交付.pptx」发到本群`)
+    expect(original.turn.groupTools).toEqual(['athena_share_local_file'])
+    expect(sent.find(item => item.assistantId === agent.id && item.replyTo === original.sentMessage.id))
+      .toMatchObject({ attachments: [generated.attachment], text: '已找到指定的本机文件。' })
+
     const quoteOnly = await checkTurn('在我的浏览器打开 https://example.com', originalReply.id)
     expect(quoteOnly.turn.group && quoteOnly.turn.groupTools).toBeUndefined()
     for (const senderId of ['contact-b', accountId, peer.id]) {
