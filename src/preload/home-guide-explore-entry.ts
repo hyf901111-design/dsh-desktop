@@ -60,8 +60,12 @@ export async function playExploreHomeGuideEntry(document:Document,kind:HomeGuide
   // shortcut directly so opening an intermediate Welcome cannot rebind it.
   const activeResearch=mode==='research'&&!document.body.dataset.workspaceSurface&&
    !!document.querySelector('.pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="research"]:not([hidden],[data-odyssey-subagent-panel] *)')
-  const nativeAppEntry=imagePoster||kind==='spreadsheet'||kind==='presentation-edit'||activeResearch
-  if(nativeAppEntry||!create()){
+  const welcomeCreate=create()
+  // Switching the source session to Notes would rebind its mode-specific draft
+  // before the lease can open the isolated demo. Consume the sidebar entry directly.
+  const directAction: HomeGuideEntryAction | undefined=imagePoster?'open-images':kind==='spreadsheet'?'new-spreadsheet':
+   kind==='presentation-edit'?'new-presentation':activeResearch?'new-research':kind==='note'&&!welcomeCreate?'new-note':undefined
+  if(directAction||!welcomeCreate){
    const sidebar=await wait(()=>unique(document.querySelectorAll<HTMLElement>('[data-dsh-sidebar-root]')))
    const isEntry=imagePoster?isSidebarImageEntry:mode==='spreadsheet'?isSidebarNewSpreadsheetEntry:mode==='presentation'?isSidebarNewPresentationEntry:
     (target:HTMLElement)=>isSidebarNewSessionEntry(target,mode==='notes'?'new-note':'new-research')
@@ -72,9 +76,8 @@ export async function playExploreHomeGuideEntry(document:Document,kind:HomeGuide
     await openMore()
     launcher=await wait(()=>matching(document.querySelectorAll<HTMLButtonElement>(sidebarMoreItemSelector)))
    }
-   // These demos begin on the app's own landing surface.
-   if(nativeAppEntry){
-    await activate(launcher,imagePoster?'open-images':kind==='spreadsheet'?'new-spreadsheet':activeResearch?'new-research':'new-presentation')
+   if(directAction){
+    await activate(launcher,directAction)
     return
    }
    await click(launcher)
