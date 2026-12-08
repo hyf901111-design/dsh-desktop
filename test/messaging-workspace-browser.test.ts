@@ -640,12 +640,13 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const homeHeader = page.locator('.workspace-home-topbar')
     const toggleOffset = (header: any) => header.evaluate((node: HTMLElement) => {
       const toggle = node.querySelector('.eb-workspace-toggle')!
-      return toggle.getBoundingClientRect().left - node.getBoundingClientRect().left
+      const title = node.querySelector('.workspace-app-title')!
+      return toggle.getBoundingClientRect().left - title.getBoundingClientRect().right
     })
     const homeOffset = await toggleOffset(homeHeader)
     expect(await entry.evaluate((node: HTMLElement) => node.previousElementSibling?.hasAttribute('data-sidebar-chat-entry'))).toBe(true)
     const sidebarRail = page.locator('[data-dsh-sidebar-root]')
-    const quickSessions = page.getByRole('navigation', { name: '切换易沟通会话' })
+    const quickSessions = page.getByRole('navigation', { name: '切换聊天会话' })
     await sidebarRail.evaluate((node: HTMLElement) => { node.dataset.dshSidebarWide = 'false' })
     await expect.poll(() => entry.evaluate((node: HTMLElement) => node.previousElementSibling?.hasAttribute('data-sidebar-home'))).toBe(true)
     await entry.hover()
@@ -759,7 +760,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await toggle.waitFor()
     expect(await toggleOffset(imHeader)).toBeCloseTo(homeOffset, 0)
     const dock = page.getByRole('complementary', { name: '客户端右侧屏' })
-    expect(await dock.getByRole('button', { name: '对话', exact: true }).getAttribute('aria-pressed')).toBe('true')
+    expect(await dock.getByRole('button', { name: '工作', exact: true }).getAttribute('aria-pressed')).toBe('true')
     await page.getByRole('tab', { name: '联系人', exact: true }).click()
     expect(await page.getByText('易沟通验收组织', { exact: true }).isVisible()).toBe(true)
     const sidebar = page.locator('.im-sidebar')
@@ -850,7 +851,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const heading = imHeader.locator('.workspace-app-title')
     await heading.getByText('产品体验小组', { exact: true }).waitFor()
     const localTabs = imHeader.getByRole('tablist', { name: '会话内容' })
-    const chatTab = localTabs.getByRole('tab', { name: '沟通', exact: true })
+    const chatTab = localTabs.getByRole('tab', { name: '聊天', exact: true })
     const fileTab = localTabs.getByRole('tab', { name: '文件', exact: true })
     expect(await localTabs.getByRole('tab').locator('svg').count()).toBe(0)
     const members = imHeader.getByRole('button', { name: '群资料和成员' })
@@ -874,9 +875,9 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await toggle.click()
     await expect.poll(() => imHeader.getByRole('navigation', { name: '工作区视图' }).getAttribute('aria-hidden')).toBe('false')
     await fileAtRight()
-    await imHeader.getByRole('button', { name: '切换到对话', exact: true }).click()
-    await homeHeader.getByText('新对话', { exact: true }).waitFor()
-    await homeHeader.getByRole('button', { name: '切换到易沟通', exact: true }).click()
+    await imHeader.getByRole('button', { name: '切换到工作', exact: true }).click()
+    await homeHeader.getByText('新工作', { exact: true }).waitFor()
+    await homeHeader.getByRole('button', { name: '切换到聊天', exact: true }).click()
     await heading.getByText('产品体验小组', { exact: true }).waitFor()
     const thumb = localTabs.locator('.odyssey-segmented-thumb')
     expect((await thumb.boundingBox())!.x).toBeCloseTo((await chatTab.boundingBox())!.x, 1)
@@ -1118,14 +1119,14 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(await editor.getAttribute('data-tab-type')).toBe('editor')
     expect(await editor.getAttribute('aria-pressed')).toBe('true')
     expect(await page.locator('.im-preview').count()).toBe(0)
-    expect(await dock.getByRole('button', { name: '对话', exact: true }).count()).toBe(1)
+    expect(await dock.getByRole('button', { name: '工作', exact: true }).count()).toBe(1)
     if (evidence) {
       await mkdir(evidence, { recursive: true })
       await page.screenshot({ path: join(evidence, 'shared-right-preview-tab.png') })
     }
-    await dock.getByRole('button', { name: '对话', exact: true }).click()
+    await dock.getByRole('button', { name: '工作', exact: true }).click()
     expect(await editor.getAttribute('aria-pressed')).toBe('false')
-    await localTabs.getByRole('tab', { name: '沟通', exact: true }).click()
+    await localTabs.getByRole('tab', { name: '聊天', exact: true }).click()
     if (evidence) await page.screenshot({ path: join(evidence, 'chat.png') })
 
     await page.getByRole('button', { name: '表情', exact: true }).click()

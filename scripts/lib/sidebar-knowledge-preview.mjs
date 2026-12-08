@@ -19,7 +19,7 @@ function useKnowledgeEditorSource(fileId, scope, tab, sidebar) {
     let source
     const shared = fileId.length === 32
     const messaging = fileId.startsWith('messaging:')
-    const errorMessage = () => messaging ? '附件预览已失效，请从易沟通重新打开。' :
+    const errorMessage = () => messaging ? '附件预览已失效，请从聊天重新打开。' :
       shared ? '该文件已取消共享或不可用。' : '此知识库文件已不可用。'
     const clear = (message) => {
       request++
@@ -78,7 +78,7 @@ function useKnowledgeEditorSource(fileId, scope, tab, sidebar) {
         }
       }
     }
-    const accountChanged = () => clear(messaging ? '账号已切换，请从易沟通重新打开附件。' : '账号已切换，请从知识库重新打开文件。')
+    const accountChanged = () => clear(messaging ? '账号已切换，请从聊天重新打开附件。' : '账号已切换，请从知识库重新打开文件。')
     const reopen = event => {
       if (event.detail !== fileId) return
       if (failed) void load()

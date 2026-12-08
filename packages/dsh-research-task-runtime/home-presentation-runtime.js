@@ -111,7 +111,7 @@ export function createHomePresentationRuntime(ctx,{env=process.env}={}){
    else if(n===2){run.milestones.get('layout').resolve();await wait(run,()=>run.playing&&run.allowed>=3,request.signal);yield*emitTool(TOOL,{},'home-publish')}
    else if(n===3){if(!run.published)throw Error('预置文件未能保存。');yield*emitTool('todo_write',{todos:todo(run,3)},'home-complete')}
    else if(n===4){yield*emitText(run,run.replay.delivery,request.signal,1500);yield{type:'finish',reason:{kind:'stop'}};run.complete=true;run.milestones.get('deliver').resolve()}
-   else throw Error('预置示例已结束，请在普通新对话中继续。')
+   else throw Error('预置示例已结束，请新建工作继续。')
   }
  }
  const offAdapter=ctx.llm.registerAdapter([PROVIDER],new PresetAdapter())

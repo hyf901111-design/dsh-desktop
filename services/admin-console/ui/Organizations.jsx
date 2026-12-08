@@ -189,7 +189,7 @@ export function Organizations({revision, refresh, onToast}) {
   }, [resource])
 
   return <>
-    <Header title="组织管理" description="管理易沟通组织和成员。同一组织的成员可在客户端互相联系。">
+    <Header title="组织管理" description="管理聊天组织和成员。同一组织的成员可在客户端互相联系。">
       <Button icon="plus" className="primary" onClick={() => setDialog({kind:'create'})}>创建组织</Button>
     </Header>
     <section className="panel">

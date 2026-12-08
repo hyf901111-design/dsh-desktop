@@ -179,10 +179,10 @@ export class MessagingService {
 
   previewAttachment(attachmentId: string) {
     const session = this.ensureSession()
-    if (!session) throw Error('请登录 EWork 后查看易沟通附件。')
+    if (!session) throw Error('请登录 EWork 后查看聊天附件。')
     this.current(session)
     const file = session.store.attachment(requireId(attachmentId))
-    if (!file) throw Error('本机未下载该易沟通附件，或附件已移除。')
+    if (!file) throw Error('本机未下载该聊天附件，或附件已移除。')
     return {
       file,
       available: () => {
@@ -230,7 +230,7 @@ export class MessagingService {
       conversation: () => {
         ensureCurrent()
         const current = store.conversation(conversationId)
-        if (!current) throw Error('易沟通会话已失效。')
+        if (!current) throw Error('聊天会话已失效。')
         return { title: current.title, kind: current.kind }
       },
       messages: before => {
@@ -252,7 +252,7 @@ export class MessagingService {
       },
       save: draft => {
         ensureCurrent()
-        if (draft.conversationId !== conversationId) throw Error('易沟通会话已变化。')
+        if (draft.conversationId !== conversationId) throw Error('聊天会话已变化。')
         if (conversation.kind === 'group' && !store.activeRoom(conversationId)) throw Error(inactiveRoom)
         store.saveDraft(draft)
         this.options.changed()
@@ -410,7 +410,7 @@ export class MessagingService {
       directory = await this.options.cloud.directory(signal)
       this.current(session)
     } while (revision !== session.directoryRevision)
-    if (directory.self.id !== session.accountId) throw Error('易沟通账号与当前账号不一致。')
+    if (directory.self.id !== session.accountId) throw Error('聊天账号与当前账号不一致。')
     const previous = session.store.directory()
     const changed = JSON.stringify(previous) !== JSON.stringify(directory)
     if (changed) session.store.saveDirectory(directory)
@@ -1162,7 +1162,7 @@ export class MessagingService {
   }
 
   async request(raw: unknown) {
-    if (!raw || typeof raw !== 'object' || !('action' in raw)) throw Error('无效的易沟通请求。')
+    if (!raw || typeof raw !== 'object' || !('action' in raw)) throw Error('无效的聊天请求。')
     const request = raw as MessagingRequest
     const session = this.ensureSession()
     if (request.action === 'snapshot') return this.snapshot(session)
@@ -1578,7 +1578,7 @@ export class MessagingService {
         this.options.showRecordingPreview?.()
         return { ok: true }
       default:
-        throw Error('无效的易沟通请求。')
+        throw Error('无效的聊天请求。')
     }
   }
 }

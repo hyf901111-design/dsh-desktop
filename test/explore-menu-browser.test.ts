@@ -723,7 +723,7 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
     await selectApps()
     const builtins=['messaging','browser','knowledge','image-factory','plugin','scheduled','research','note','spreadsheet','presentation']
     const ids=()=>tiles.evaluateAll((items:HTMLElement[])=>items.map(item=>item.dataset.exploreApp))
-    const messaging=panel.getByRole('button',{name:'易沟通',exact:true})
+    const messaging=panel.getByRole('button',{name:'聊天',exact:true})
     await uiExpect(messaging).toBeVisible({timeout:1500})
     expect(await messaging.locator('i').evaluate((icon:HTMLElement)=>icon.style.maskImage)).toBe(`url("${messagingAppIcon}")`)
     await messaging.click()

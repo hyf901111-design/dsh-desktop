@@ -4,7 +4,7 @@ import {patchBoardFileOwnership} from '../scripts/lib/board-directory-picker.mjs
 import {patchSidebarSystemTitles,systemTabTitle} from '../scripts/lib/sidebar-system-titles.mjs'
 it('keeps builtin titles live in both directions without translating user file names',()=>{
  for (const english of [true,false,true,false]) {
-  expect(systemTabTitle({type:'sherlock-research-conversation',title:'Conversation'},english)).toBe(english?'Chat':'对话')
+  expect(systemTabTitle({type:'sherlock-research-conversation',title:'Conversation'},english)).toBe(english?'Work':'工作')
   expect(systemTabTitle({type:'editor',title:'Files'},english)).toBe(english?'Files':'文件')
   expect(systemTabTitle({type:'editor',path:'Files',title:'Files'},english)).toBe('Files')
  }

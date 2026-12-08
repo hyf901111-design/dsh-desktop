@@ -49,6 +49,8 @@ it('opens both named packs and compresses an uploaded sticker for repeated sendi
       expect(await menuBounds()).toEqual(bounds)
     }
     await activePanel.getByRole('button', { name: '狂喜', exact: true }).waitFor()
+    expect(await activePanel.getByRole('button', { name: '谢谢', exact: true }).count()).toBe(0)
+    await activePanel.getByRole('button', { name: 'CIO 万岁', exact: true }).waitFor()
     const motion = activePanel.locator('.im-sticker-grid')
     expect(await motion.evaluate((node: HTMLElement) => getComputedStyle(node).animationName)).toBe('none')
     await page.emulateMedia({ reducedMotion: 'no-preference' })

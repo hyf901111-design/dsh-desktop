@@ -101,7 +101,7 @@ function ResidentConversation({sessionId,mode,owner,composerHost,seatResizeRef,r
   const welcome = mode === 'app-factory' ? react.createElement(EWorkFactoryWelcome,{sessionId}) :
     mode === 'image-factory' ? react.createElement(EWorkImageFactoryWelcome) :
     eworkModeWelcome[mode] ? react.createElement(EWorkModeWelcome,{sessionId,mode}) :
-    react.createElement('div',{className:'sRp_emptyState','data-research-empty-state':''},document.documentElement.dataset.odysseyLocale === 'en' ? 'Start a conversation' : '开始一段新对话')
+    react.createElement('div',{className:'sRp_emptyState','data-research-empty-state':''},document.documentElement.dataset.odysseyLocale === 'en' ? 'Start new work' : '开始一项新工作')
   return react.createElement(react.Fragment,null,
     showWelcomeSkeleton && react.createElement(ResidentWelcomeSkeleton,{mode,sessionId,label:t('chat.loadingHistory')}),
     vacant && welcome,slot('conversation.session',{residentMessagesOnly:true}),
@@ -260,8 +260,8 @@ export function patchResidentConversationMenu(source) {
   let bar=source.slice(start,end)
   const menuIcon='icon:researchTabIcon(residentChat,react_jsx_runtime.jsx)'
   if(bar.includes(marker)) {
-    if(bar.includes(menuIcon)) return source
-    return source.slice(0,start)+replaceOne(bar,'icon:getTabIcon(residentChat)',menuIcon)+source.slice(end)
+    if(!bar.includes(menuIcon)) bar=replaceOne(bar,'icon:getTabIcon(residentChat)',menuIcon)
+    return source.slice(0,start)+bar.replace("label:systemEnglish?'New chat':'新对话'", "label:systemEnglish?'New work':'新建工作'")+source.slice(end)
   }
   const anchor="const residentChat = tabs.find(tab => tab.id === 'sherlock-research-conversation');"
   bar=replaceOne(bar,anchor,anchor+`
@@ -272,7 +272,7 @@ export function patchResidentConversationMenu(source) {
     },()=>document.body.dataset.eworkResidentChatMode,()=>undefined);
     const canStartResident=!!residentChat&&!!residentMode;`)
   const opts='items: newTabOptions.map((option) => ({'
-  bar=replaceOne(bar,opts,`items:(canStartResident?[{id:'sherlock-new-resident-conversation',label:systemEnglish?'New chat':'新对话',${menuIcon}},...newTabOptions]:newTabOptions).map((option) => ({`)
+  bar=replaceOne(bar,opts,`items:(canStartResident?[{id:'sherlock-new-resident-conversation',label:systemEnglish?'New work':'新建工作',${menuIcon}},...newTabOptions]:newTabOptions).map((option) => ({`)
   bar=replaceOne(bar,'onNewTab(id);',`if(id==='sherlock-new-resident-conversation'&&canStartResident){
     onActivate(residentChat.id);
     document.dispatchEvent(new CustomEvent('sherlock:resident-new-chat',{cancelable:true}));

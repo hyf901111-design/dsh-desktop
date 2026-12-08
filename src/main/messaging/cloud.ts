@@ -26,24 +26,24 @@ export class MessagingCloudError extends Error {
       ROOM_MANAGEMENT_FORBIDDEN: '只有群主可以管理群聊。',
       ROOM_MEMBER_LIMIT_REACHED: '群聊人数已达上限，最多 30 人。',
       ROOM_NOT_FOUND: '当前群聊已不可用。',
-      GROUP_REMINDERS_NOT_AVAILABLE: '当前易沟通服务尚未提供群聊定时提醒。',
+      GROUP_REMINDERS_NOT_AVAILABLE: '当前聊天服务尚未提供群聊定时提醒。',
       INVALID_GROUP_REMINDER: '提醒内容或执行时间无效，请检查执行时间和提醒正文。',
       GROUP_REMINDER_UNAVAILABLE: '群聊或智能体已不可用，或这条消息未授权设置群提醒。',
-      ROOM_ASSISTANTS_UNAVAILABLE: '当前易沟通服务还未开通群聊智能体。',
+      ROOM_ASSISTANTS_UNAVAILABLE: '当前聊天服务还未开通群聊智能体。',
       MESSAGE_TARGET_UNAVAILABLE: '会话成员或消息附件已不可用。',
       MESSAGE_RECALL_UNAVAILABLE: '这条消息已无法撤回。',
       MESSAGE_REACTION_UNAVAILABLE: '这条消息已无法添加表情回应。',
       MESSAGE_REACTION_LIMIT: '同一条消息最多添加 8 种表情回应。',
-      MESSAGING_REACTIONS_UNAVAILABLE: '当前易沟通服务尚未开通表情回应。',
+      MESSAGING_REACTIONS_UNAVAILABLE: '当前聊天服务尚未开通表情回应。',
       MESSAGE_RECALLED: '这条消息已撤回。',
-      MESSAGING_MERGED_UNAVAILABLE: '当前易沟通服务尚不支持合并转发。',
-      MESSAGING_NESTED_FORWARD_UNAVAILABLE: '当前易沟通服务尚不支持转发嵌套聊天记录。',
+      MESSAGING_MERGED_UNAVAILABLE: '当前聊天服务尚不支持合并转发。',
+      MESSAGING_NESTED_FORWARD_UNAVAILABLE: '当前聊天服务尚不支持转发嵌套聊天记录。',
       MESSAGING_MERGED_INVALID: '合并转发的聊天记录或附件无效。',
       MESSAGING_MERGED_TOO_LARGE: '聊天记录超过 64 KiB，请减少所选消息后再试。',
       ATTACHMENT_NOT_FOUND: '附件暂时无法下载。',
       ATTACHMENT_UNAVAILABLE: '附件暂时无法上传。',
       MESSAGING_SERVICE_BUSY: '消息发送较频繁，稍后会自动重试。'
-    }[code] ?? (status === 401 ? '登录已过期，请重新登录 EWork。' : '易沟通服务暂时无法完成请求。'))
+    }[code] ?? (status === 401 ? '登录已过期，请重新登录 EWork。' : '聊天服务暂时无法完成请求。'))
   }
 
   get permanent() {

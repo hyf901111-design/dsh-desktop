@@ -71,7 +71,7 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
     const top = list.scrollTop, fragment = doc.createDocumentFragment()
     const activitySlots: SwitcherActivitySlot[] = []
     const rowSlots: SwitcherRowSlot[] = []
-    list.setAttribute('aria-label', messaging ? (en ? 'Switch messaging conversation' : '切换易沟通会话') :
+    list.setAttribute('aria-label', messaging ? (en ? 'Switch chat conversation' : '切换聊天会话') :
       (en ? 'Switch conversation' : '切换会话'))
     for (const group of groups) {
       const section = doc.createElement('section'), rows = doc.createElement('div')

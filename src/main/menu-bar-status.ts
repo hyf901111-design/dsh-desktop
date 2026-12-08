@@ -114,7 +114,7 @@ export class MenuBarStatus {
         return rows.length ? rows : [{ label: this.pending && !this.tasks.length ? t('正在读取任务…', 'Loading tasks…') : empty, enabled: false }]
       }
       const menu: MenuItemConstructorOptions[] = [{ label: t('打开 EWork Odyssey', 'Open EWork Odyssey'), click: this.options.openApp }]
-      if (this.messageCount) menu.push({ label: t(`易沟通 · ${this.messageCount} 条未读`, `Messaging · ${this.messageCount} unread`), click: this.options.openMessaging })
+      if (this.messageCount) menu.push({ label: t(`聊天 · ${this.messageCount} 条未读`, `Chat · ${this.messageCount} unread`), click: this.options.openMessaging })
       if (this.centerCount) menu.push({ label: t(`消息中心 · ${this.centerCount} 条未读`, `Notifications · ${this.centerCount} unread`), click: this.options.openCenter })
       menu.push({ type: 'separator' }, { label: t('正在进行', 'Running'), enabled: false },
         ...list(true, t('暂无进行中的任务', 'No tasks running')), { type: 'separator' },

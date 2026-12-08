@@ -93,7 +93,7 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
   mountSegmentedTabStyles(doc)
   const scope = doc.createElement('section')
   scope.className = 'im-workspace'
-  scope.setAttribute('aria-label', '易沟通')
+  scope.setAttribute('aria-label', '聊天')
   const sidebar = doc.createElement('div')
   sidebar.className = 'im-sidebar-root'
   sidebar.dataset.messagingSidebar = ''
@@ -121,7 +121,7 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
         empty: english => {
           const status = recent?.snapshot.status ?? 'connecting'
           if (status === 'connecting') return english ? 'Loading…' : '正在加载…'
-          if (status === 'signed-out') return english ? 'Sign in to use messaging' : '登录后使用易沟通'
+          if (status === 'signed-out') return english ? 'Sign in to use Chat' : '登录后使用聊天'
           return english ? 'No conversations yet' : '暂无会话'
         },
         subscribe(refresh) {
@@ -387,7 +387,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       }
     } catch (error) {
       if (epoch === accountEpoch.current && serial === snapshotSerial.current && activeRef.current && network)
-        tell(errorMessage(error, '暂时无法连接易沟通'))
+        tell(errorMessage(error, '暂时无法连接聊天'))
     }
   }
 
@@ -863,7 +863,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
         bridge.request({ action: 'set-reaction', accountId, conversationId: id, messageId, emoji, active })
     }
   }, [accountId, bridge, current?.id])
-  const conversationTitle = current?.id === selfId ? self?.name ?? current.title : current?.title ?? '易沟通'
+  const conversationTitle = current?.id === selfId ? self?.name ?? current.title : current?.title ?? '聊天'
   const groupRoom = current?.kind === 'group'
     ? directory?.rooms.find(room => messagingConversationId('group', room.id) === current.id) : undefined
   const people = groupRoom ? [
@@ -1005,9 +1005,9 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       const item = quickConversations?.get(key)
       return item && createPortal(<SessionRowContent conversation={item} namesById={namesById} selfAvatar={selfAvatar} assistant={assistants.get(item.id)} />, host, key)
     })}
-    {createPortal(active && <div className="im-sidebar" aria-label="易沟通会话和联系人">
+    {createPortal(active && <div className="im-sidebar" aria-label="聊天会话和联系人">
       <div className="im-sidebar-heading">
-        <div className="im-sidebar-tabs" role="tablist" aria-label="易沟通侧边栏" onKeyDown={event => {
+        <div className="im-sidebar-tabs" role="tablist" aria-label="聊天侧边栏" onKeyDown={event => {
           if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
             event.preventDefault()
             const next = view === 'recent' ? 'contacts' : 'recent'
@@ -1119,7 +1119,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
             <span className="odyssey-segmented-thumb" aria-hidden="true" />
             <button type="button" role="tab" id={`${tabsId}-dialogue`} aria-controls={`${tabsId}-panel`}
               aria-selected={mode === 'dialogue'} tabIndex={mode === 'dialogue' ? 0 : -1} onClick={() => setMode('dialogue')}>
-              沟通
+              聊天
             </button>
             <button type="button" role="tab" id={`${tabsId}-files`} aria-controls={`${tabsId}-panel`}
               aria-selected={mode === 'files'} tabIndex={mode === 'files' ? 0 : -1}
@@ -1183,8 +1183,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
             <div className="im-empty">
               {showWelcome ? <WelcomeOrbs />
                 : <span className="im-empty-icon"><MessagingIcon name={snapshot.status === 'organization-required' ? 'people' : 'chat'} /></span>}
-              <strong className={showWelcome ? 'im-welcome-label' : undefined}>{snapshot.status === 'signed-out' ? '登录后使用易沟通' : snapshot.status === 'organization-required'
-                ? organizationTitle : snapshot.status === 'connecting' ? '正在加载易沟通…' : '选择会话开始沟通'}</strong>
+              <strong className={showWelcome ? 'im-welcome-label' : undefined}>{snapshot.status === 'signed-out' ? '登录后使用聊天' : snapshot.status === 'organization-required'
+                ? organizationTitle : snapshot.status === 'connecting' ? '正在加载聊天…' : '选择会话开始沟通'}</strong>
               {snapshot.status === 'organization-required' && <p>可通过左侧加号添加联系人。加入组织后可发起会话。</p>}
               {snapshot.status === 'signed-out' && <button type="button" className="im-primary im-login" onClick={() => win.dispatchEvent(new win.CustomEvent('sherlock:account-open'))}>登录</button>}
             </div>}
@@ -1285,7 +1285,7 @@ function DeleteDialog({ target, dismiss, confirm, errorText }: {
   const close = () => { if (!busy) dismiss() }
   return <Modal name={name} dismiss={close}>
     <p className="im-dialog-text">{whole
-      ? assistant ? `将删除「${target.conversation.title}」及其在这台设备的易沟通聊天记录和草稿。`
+      ? assistant ? `将删除「${target.conversation.title}」及其在这台设备上的聊天记录和草稿。`
         : `将「${target.conversation.title}」从会话列表移除，并清空这台设备上的聊天记录和草稿。`
       : target.batch ? `将从这台设备删除所选的 ${target.messageIds.length} 条消息。` : '将从这台设备删除这条消息。'}
     {target.type === 'remove-conversation' && isMessagingAssistant(target.conversation.id)

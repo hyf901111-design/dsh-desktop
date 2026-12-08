@@ -34,7 +34,6 @@ import ape13 from '../../../build/brand/messaging-stickers/ape-13.webp?inline'
 import ape14 from '../../../build/brand/messaging-stickers/ape-14.webp?inline'
 import ape15 from '../../../build/brand/messaging-stickers/ape-15.webp?inline'
 import ape16 from '../../../build/brand/messaging-stickers/ape-16.webp?inline'
-import ape17 from '../../../build/brand/messaging-stickers/ape-17.webp?inline'
 import ape18 from '../../../build/brand/messaging-stickers/ape-18.webp?inline'
 import ape19 from '../../../build/brand/messaging-stickers/ape-19.webp?inline'
 import ape20 from '../../../build/brand/messaging-stickers/ape-20.webp?inline'
@@ -85,7 +84,6 @@ export const stickerPacks = [
       { name: '坠落', src: ape14 },
       { name: '落地成盒', src: ape15 },
       { name: '红包', src: ape16 },
-      { name: '谢谢', src: ape17 },
       { name: '谢谢戴', src: ape18 },
       { name: '谢谢老板', src: ape19 },
       { name: '起飞', src: ape20 },

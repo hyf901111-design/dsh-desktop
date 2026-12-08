@@ -20,7 +20,7 @@ it.each([{entry:'sidebar',warm:false,initial:true},{entry:'workspace',warm:false
  const {page,errors}=await fixture(options)
  try{
   const before=await page.evaluate(()=>JSON.stringify(window.newChatFixture.shellFor('current').snapshot));await page.evaluate(()=>{window.newChatFixture.pageFrames=[]})
-  if(options.entry==='sidebar')await page.getByRole('button',{name:'新建对话',exact:true}).click();else{await page.locator('[aria-label="工作区“当前工作区”的操作"]').locator('xpath=ancestor::*[@role="treeitem"][1]').hover();await page.getByRole('button',{name:'在“当前工作区”中新建会话',exact:true}).click()}
+  if(options.entry==='sidebar')await page.getByRole('button',{name:'新建工作',exact:true}).click();else{await page.locator('[aria-label="工作区“当前工作区”的操作"]').locator('xpath=ancestor::*[@role="treeitem"][1]').hover();await page.getByRole('button',{name:'在“当前工作区”中新建工作',exact:true}).click()}
   await expect.poll(()=>page.evaluate(()=>window.newChatFixture.sessions.list.getSnapshot().current)).toBe('target').catch(async error=>{await writeFile(out+'/fixture-diagnostic-'+options.entry+'.json',JSON.stringify(await page.evaluate(()=>({events:window.newChatFixture.events,current:window.newChatFixture.sessions.list.getSnapshot(),workspace:window.newChatFixture.workspaces.list.getSnapshot(),body:document.body.innerText})),null,2));throw error})
   await expect.poll(()=>page.locator('.wSkVaW_root[data-odyssey-page=home]').count()).toBe(1).catch(async error=>{await writeFile(out+'/view-red-'+options.entry+'-'+options.warm+'.json',JSON.stringify(await page.evaluate(()=>{const f=window.newChatFixture;return{current:f.sessions.list.getSnapshot().current,page:document.querySelector('.wSkVaW_root')?.getAttribute('data-odyssey-page'),view:f.storeFor('target').getSnapshot().view,frames:f.pageFrames,marker:sessionStorage.getItem('sherlock.conversation.initial-research-session.v1')}}),null,2));throw error})
   await page.waitForFunction(()=>window.newChatFixture.pageFrames.some(frame=>frame.current==='target'))
@@ -34,13 +34,13 @@ it.each([{entry:'sidebar',warm:false,initial:true},{entry:'workspace',warm:false
 it('selects Chat on the currently mounted empty Research without clearing its draft',async()=>{
  const {page,errors}=await fixture({warm:true});try{
   await page.evaluate(()=>window.newChatFixture.open('target'));await expect.poll(()=>page.locator('.wSkVaW_root[data-odyssey-page=research]').count()).toBe(1)
-  const before=await page.evaluate(()=>JSON.stringify(window.newChatFixture.shellFor('target').snapshot));await page.getByRole('button',{name:'新建对话',exact:true}).click();await expect.poll(()=>page.locator('.wSkVaW_root[data-odyssey-page=home]').count()).toBe(1)
+  const before=await page.evaluate(()=>JSON.stringify(window.newChatFixture.shellFor('target').snapshot));await page.getByRole('button',{name:'新建工作',exact:true}).click();await expect.poll(()=>page.locator('.wSkVaW_root[data-odyssey-page=home]').count()).toBe(1)
   expect(await page.evaluate(()=>window.newChatFixture.sessions.list.getSnapshot().current)).toBe('target');expect(await page.evaluate(()=>JSON.stringify(window.newChatFixture.shellFor('target').snapshot))).toBe(before);expect(errors).toEqual([])
  }finally{await page.close()}
 })
 it('retains the Chat intent while the desktop preference write is awaiting acknowledgement',async()=>{
  const {page,errors}=await fixture({warm:true,initial:true});try{
-  await page.evaluate(()=>window.newChatFixture.setAck(false));await page.getByRole('button',{name:'新建对话',exact:true}).click();await expect.poll(()=>page.locator('.wSkVaW_root[data-odyssey-page=home]').count()).toBe(1)
+  await page.evaluate(()=>window.newChatFixture.setAck(false));await page.getByRole('button',{name:'新建工作',exact:true}).click();await expect.poll(()=>page.locator('.wSkVaW_root[data-odyssey-page=home]').count()).toBe(1)
   const state=await page.evaluate(()=>{const f=window.newChatFixture;return{view:f.chatStore.create('target').getSnapshot().view,durable:f.values.get('ework.session.view.v1:target'),pending:JSON.parse(localStorage.getItem('ework.session.view.v1:target.pending-native'))}})
   expect(state.view).toBe('chat');expect(state.durable).toBe('research');expect(state.pending.view).toBe('chat');expect(errors).toEqual([])
  }finally{await page.close()}
@@ -55,7 +55,7 @@ it('keeps New Research explicit and restores another saved Notes session on ordi
 it.each([{entry:'sidebar',engagedCurrent:false},{entry:'workspace',engagedCurrent:false},{entry:'sidebar',engagedCurrent:true}])('does not reuse an empty pinned Board as New Chat from $entry (fresh=$engagedCurrent)',async({entry,engagedCurrent})=>{
  const {page,errors}=await fixture({warm:true,pinned:true,engagedCurrent});try{
   await page.evaluate(()=>{window.newChatFixture.events.length=0})
-  if(entry==='sidebar')await page.getByRole('button',{name:'新建对话',exact:true}).click();else{await page.locator('[aria-label="工作区“当前工作区”的操作"]').locator('xpath=ancestor::*[@role="treeitem"][1]').hover();await page.getByRole('button',{name:'在“当前工作区”中新建会话',exact:true}).click()}
+  if(entry==='sidebar')await page.getByRole('button',{name:'新建工作',exact:true}).click();else{await page.locator('[aria-label="工作区“当前工作区”的操作"]').locator('xpath=ancestor::*[@role="treeitem"][1]').hover();await page.getByRole('button',{name:'在“当前工作区”中新建工作',exact:true}).click()}
   await page.waitForFunction(()=>window.newChatFixture.events.some(event=>event.open))
   await expect.poll(()=>page.locator('.wSkVaW_root[data-odyssey-page=home]').count()).toBe(1)
   const state=await page.evaluate(()=>{const f=window.newChatFixture;return{current:f.sessions.list.getSnapshot().current,archived:f.workspaces.list.getSnapshot().archivedSessionIds,pinnedView:f.storeFor('target').getSnapshot().view,pinnedPreference:f.values.get('ework.session.view.v1:target'),pinnedDraft:f.storeFor('target').getSnapshot().draft,newDraft:f.shellFor(f.sessions.list.getSnapshot().current).snapshot.draft,nodes:f.registry.for(f.sessions.list.getSnapshot().current).getSnapshot().artifacts.length,opened:f.events.filter(e=>e.open).map(e=>e.open),created:f.events.filter(e=>e.create)}})
@@ -83,7 +83,7 @@ it('starts a new Research session in the displayed project even when the last ma
 it('uses the explicit directory workspace instead of the current Notes workspace',async()=>{
  const {page,errors}=await fixture({warm:true});try{
   await page.evaluate(()=>window.newChatFixture.open('elsewhere'));const noteDraft=await page.evaluate(()=>JSON.stringify(window.newChatFixture.shellFor('elsewhere').snapshot))
-  await page.locator('[aria-label="工作区“当前工作区”的操作"]').locator('xpath=ancestor::*[@role="treeitem"][1]').hover();await page.getByRole('button',{name:'在“当前工作区”中新建会话',exact:true}).click()
+  await page.locator('[aria-label="工作区“当前工作区”的操作"]').locator('xpath=ancestor::*[@role="treeitem"][1]').hover();await page.getByRole('button',{name:'在“当前工作区”中新建工作',exact:true}).click()
   await expect.poll(()=>page.evaluate(()=>window.newChatFixture.sessions.list.getSnapshot().current)).toBe('target');await expect.poll(()=>page.locator('.wSkVaW_root[data-odyssey-page=home]').count()).toBe(1)
   expect(await page.evaluate(()=>window.newChatFixture.storeFor('elsewhere').getSnapshot().view)).toBe('notes');expect(await page.evaluate(()=>JSON.stringify(window.newChatFixture.shellFor('elsewhere').snapshot))).toBe(noteDraft);expect(errors).toEqual([])
  }finally{await page.close()}
@@ -91,7 +91,7 @@ it('uses the explicit directory workspace instead of the current Notes workspace
 it('fails closed to native fresh creation for an asynchronous reuse predicate',async()=>{
  const {page,errors}=await fixture({warm:true});try{
   await page.evaluate(()=>{window.newChatFixture.events.length=0;window[Symbol.for('sherlock:initial-chat-reuse')].canReuse=()=>Promise.resolve(true)})
-  await page.getByRole('button',{name:'新建对话',exact:true}).click();await page.waitForFunction(()=>window.newChatFixture.events.some(event=>event.open))
+  await page.getByRole('button',{name:'新建工作',exact:true}).click();await page.waitForFunction(()=>window.newChatFixture.events.some(event=>event.open))
   const state=await page.evaluate(()=>{const f=window.newChatFixture;return{current:f.sessions.list.getSnapshot().current,creates:f.events.filter(e=>e.create),oldView:f.storeFor('target').getSnapshot().view}})
   expect(state.current).toMatch(/^fresh-/);expect(state.creates).toHaveLength(1);expect(state.creates[0].create.workspaceId).toBe('active');expect(state.oldView).toBe('research');await expect.poll(()=>page.locator('.wSkVaW_root[data-odyssey-page=home]').count()).toBe(1);expect(errors).toEqual([])
  }finally{await page.close()}
@@ -104,7 +104,7 @@ it('opens a fresh Chat when existing blank sessions use a different default perm
     prepareReuse:async()=>async id=>{window.newChatFixture.events.push({checkedPermission:id});return false}
    }
   })
-  await page.getByRole('button',{name:'新建对话',exact:true}).click()
+  await page.getByRole('button',{name:'新建工作',exact:true}).click()
   await expect.poll(()=>page.evaluate(()=>window.newChatFixture.sessions.list.getSnapshot().current)).toMatch(/^fresh-/)
   await expect.poll(()=>page.locator('.wSkVaW_root[data-odyssey-page=home]').count()).toBe(1)
   const events=await page.evaluate(()=>window.newChatFixture.events)
@@ -113,7 +113,7 @@ it('opens a fresh Chat when existing blank sessions use a different default perm
   expect(events).not.toContainEqual({open:'target'})
   await expect.poll(()=>page.evaluate(()=>window.newChatFixture.workspaces.list.getSnapshot().items.find(w=>w.workspaceId==='active').sessionIds)).toContain('fresh-1')
   const row=page.locator('#sidebar [role=treeitem][aria-selected=true]')
-  await expect.poll(()=>row.innerText()).toContain('新对话')
+  await expect.poll(()=>row.innerText()).toContain('新工作')
   expect(await page.evaluate(()=>window.newChatFixture.sessions.list.getSnapshot().byId['fresh-1'].title)).toBeUndefined()
   expect(errors).toEqual([])
  }finally{await page.close()}
@@ -122,7 +122,7 @@ it('keeps the current input and selection when the owned reuse predicate rejects
  const {page,errors}=await fixture({warm:true});try{
   const warnings=[];page.on('console',message=>{if(message.type()==='warning')warnings.push(message.text())});const draft=await page.evaluate(()=>JSON.stringify(window.newChatFixture.shellFor('current').snapshot))
   await page.evaluate(()=>{window.newChatFixture.events.length=0;window[Symbol.for('sherlock:initial-chat-reuse')].canReuse=()=>{throw Error('Board ownership unavailable')}})
-  await page.getByRole('button',{name:'新建对话',exact:true}).click();await expect.poll(()=>warnings.some(value=>value.includes('new session failed'))).toBe(true)
+  await page.getByRole('button',{name:'新建工作',exact:true}).click();await expect.poll(()=>warnings.some(value=>value.includes('new session failed'))).toBe(true)
   expect(await page.evaluate(()=>window.newChatFixture.sessions.list.getSnapshot().current)).toBe('current');expect(await page.evaluate(()=>JSON.stringify(window.newChatFixture.shellFor('current').snapshot))).toBe(draft);expect(await page.evaluate(()=>window.newChatFixture.events)).toEqual([]);expect(errors).toEqual([])
  }finally{await page.close()}
 })
@@ -131,7 +131,7 @@ it('keeps the current input and selection when the owned reuse predicate rejects
 it('opens an ordinary Chat in the chosen collapsed workspace beside a saved spreadsheet and keeps the selected row visible',async()=>{
  const {page,errors}=await fixture({warm:true})
  try {
-  await page.getByRole('button',{name:'新建对话',exact:true}).click()
+  await page.getByRole('button',{name:'新建工作',exact:true}).click()
   await expect.poll(()=>page.evaluate(()=>window.newChatFixture.sessions.list.getSnapshot().current)).toBe('target')
   await page.evaluate(()=>{const f=window.newChatFixture;f.storeFor('elsewhere').actions.setView('spreadsheet');f.events.length=0})
   const folder=page.locator('[aria-label="工作区“另一个工作区”的操作"]').locator('xpath=ancestor::*[@role="treeitem"][1]')
@@ -158,7 +158,7 @@ it('opens an ordinary Chat in the chosen collapsed workspace beside a saved spre
 it('keeps the selected New Chat visible below five more recent conversations',async()=>{
  const {page,errors}=await fixture({warm:true})
  try {
-  await page.getByRole('button',{name:'新建对话',exact:true}).click()
+  await page.getByRole('button',{name:'新建工作',exact:true}).click()
   await expect.poll(()=>page.evaluate(()=>window.newChatFixture.sessions.list.getSnapshot().current)).toBe('target')
   await page.evaluate(async()=>{
    const {sessions,workspaces}=window.newChatFixture
@@ -175,9 +175,9 @@ it('keeps the selected New Chat visible below five more recent conversations',as
   const selected=page.locator('#sidebar [role=treeitem][aria-selected=true]')
   const more=page.getByRole('button',{name:/展开其余|展开剩余|更多|展开.*[0-9]/})
   await expect.poll(()=>more.count()).toBe(1)
-  expect(await selected.innerText()).toContain('新对话')
+  expect(await selected.innerText()).toContain('新工作')
   await more.click()
-  expect(await selected.innerText()).toContain('新对话')
+  expect(await selected.innerText()).toContain('新工作')
   expect(await page.getByText('已保存 0',{exact:true}).isVisible()).toBe(true)
   expect(errors).toEqual([])
  }finally{await page.close()}

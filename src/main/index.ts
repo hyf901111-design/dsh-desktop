@@ -2675,7 +2675,7 @@ async function bootstrap(): Promise<void> {
     if (scheduledLoadError) throw new Error('定时任务数据读取失败，原数据已保留，请检查日志')
     const owner = integrationOwner() || 'local'
     const requestGroupReminder = async (input: Record<string, unknown>) => {
-      if (!messagingService || !accountService?.authenticated) throw Error('请先登录易沟通。')
+      if (!messagingService || !accountService?.authenticated) throw Error('请先登录聊天。')
       return messagingService.groupReminder(input, owner, input.action === 'list' ? AbortSignal.timeout(2500) : undefined)
     }
     if (method === 'list') {

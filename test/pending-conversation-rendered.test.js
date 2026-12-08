@@ -268,7 +268,7 @@ it.each(['empty button','button with draft','typed slash','research tab'])('hand
   await page.addScriptTag({content:script});
   const home=page.locator('#app [data-odyssey-page=home]');
   await home.getByText('研究项目 B',{exact:true}).waitFor();
-  expect(await home.getByRole('tab').allTextContents()).toEqual(['对话','研究','笔记','表格']);
+  expect(await home.getByRole('tab').allTextContents()).toEqual(['工作','研究','笔记','表格']);
   expect(await home.getByRole('button',{name:'命令',exact:true}).isEnabled()).toBe(true);
   expect(await page.evaluate(()=>window.pendingFixture.events)).toEqual([]);
   if(action==='research tab'){
@@ -308,7 +308,7 @@ it('keeps the selected right project local until the first send',async()=>{
   await page.goto('http://127.0.0.1/right-project-first')
   await page.setContent('<html><head><style>'+css+'body{margin:0;background:#eee}#app{height:100vh}#right{position:fixed;right:10px;top:10px;bottom:10px;width:340px}#right>.t8lSSG_workbench{height:100%}</style></head><body><div id="app" class="pI_x6G_centerCol"></div><aside id="right" class="t8lSSG_panel"><div id="right-body" class="t8lSSG_panelBody"></div></aside></body></html>');await page.evaluate(input=>window.pendingInput=input,input);await page.addScriptTag({content:script});await page.evaluate(()=>window.pendingFixture.openSurface('browser'));
   await page.locator('#right [data-mode-welcome=browser]').getByRole('button',{name:'总结当前页面',exact:true}).waitFor({timeout:5000}).catch(error=>{console.log('pending errors',errors);throw error})
-  expect(await page.locator('.sRp_composer .uV2eYG_accessory').count()).toBe(0);await page.evaluate(()=>{const root=document.createElement('section');root.className='eb-root';Object.assign(root.dataset,{currentPageUrl:'https://example.com/',currentPageTitle:'Example Domain'});document.body.append(root)});expect(await page.getByText('参考当前网页',{exact:false}).count()).toBe(0);expect(await page.locator('.sRp_composer .uV2eYG_accessory').count()).toBe(0);await page.getByRole('tab',{name:'对话',exact:true}).waitFor({state:'visible'});await page.getByRole('tab',{name:'文件',exact:true}).waitFor({state:'visible'});await page.screenshot({path:'/tmp/browser-pending-native-empty.png'});expect(await page.locator('[data-research-conversation-panel]').evaluate(el=>el.getBoundingClientRect().width)).toBe(340)
+  expect(await page.locator('.sRp_composer .uV2eYG_accessory').count()).toBe(0);await page.evaluate(()=>{const root=document.createElement('section');root.className='eb-root';Object.assign(root.dataset,{currentPageUrl:'https://example.com/',currentPageTitle:'Example Domain'});document.body.append(root)});expect(await page.getByText('参考当前网页',{exact:false}).count()).toBe(0);expect(await page.locator('.sRp_composer .uV2eYG_accessory').count()).toBe(0);await page.getByRole('tab',{name:'工作',exact:true}).waitFor({state:'visible'});await page.getByRole('tab',{name:'文件',exact:true}).waitFor({state:'visible'});await page.screenshot({path:'/tmp/browser-pending-native-empty.png'});expect(await page.locator('[data-research-conversation-panel]').evaluate(el=>el.getBoundingClientRect().width)).toBe(340)
   const project=page.locator('.sRp_composer .wSkVaW_heroWorkspaceRow .pXSMma_workspace');await project.click();await page.getByText('研究项目 B',{exact:true}).click();await project.getByText('研究项目 B',{exact:true}).waitFor()
   expect(await page.evaluate(()=>window.pendingFixture.events)).toEqual([])
   const textbox=page.locator('.sRp_composer textarea');await textbox.fill('请总结当前网页').catch(async error=>{throw Error(JSON.stringify({errors,right:await page.locator('#right').innerText(),center:(await page.locator('#app').innerText()).slice(0,240)}),{cause:error})});await page.getByRole('button',{name:'发送消息',exact:true}).click();await expect.poll(()=>page.evaluate(()=>window.pendingFixture.events)).toContainEqual({type:'create',workspaceId:'B'});await expect.poll(()=>page.evaluate(()=>window.pendingFixture.events)).toContainEqual({type:'send',text:'请总结当前网页',images:[]});expect(errors).toEqual([])
@@ -357,7 +357,7 @@ it.each(['back', 'home'])('restores the conversation homepage with the right pan
   const home=page.locator('#app [data-odyssey-page=home]');
   const center=home.locator('textarea');
   await center.waitFor({state:'visible'});
-  const chatTab=page.locator('#right').getByRole('tab',{name:'对话',exact:true});
+  const chatTab=page.locator('#right').getByRole('tab',{name:'工作',exact:true});
   const knowledgeTab=page.locator('#right [data-odyssey-panel-tab-id="sherlock-knowledge-library"]');
   const filesTab=page.locator('#right [role=tab]').filter({hasText:'文件'});
   await page.evaluate(()=>window.pendingFixture.setPaneOpen(false));
@@ -408,7 +408,7 @@ it('hides a retained right-hand Chat tab when an opened session returns to ordin
   await page.evaluate(input => window.pendingInput = { ...input, recentWorkspaceId: 'A', verifyRightProject: true, verifyHistory: true }, input);
   await page.addScriptTag({ content: script });
   const right = page.locator('#right');
-  const chatTab = right.getByRole('tab', { name: '对话', exact: true });
+  const chatTab = right.getByRole('tab', { name: '工作', exact: true });
   const filesTab = right.locator('[role=tab]').filter({ hasText: '文件' });
   await filesTab.waitFor();
   expect(await chatTab.count()).toBe(0);

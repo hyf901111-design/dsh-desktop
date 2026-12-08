@@ -601,8 +601,8 @@ describe('Sherlock sidebar new-session actions', () => {
     const startSession = vi.fn()
     const startResearchSession = vi.fn()
     const labels: Record<string, string> = {
-      'session.new': '新建对话',
-      'session.new.label': '新建对话',
+      'session.new': '新建工作',
+      'session.new.label': '新建工作',
       'session.newResearch': '新研究',
       'session.newResearch.label': '新建研究'
     }
@@ -620,9 +620,9 @@ describe('Sherlock sidebar new-session actions', () => {
         }))
       })
 
-      const chat = host.querySelector('button[aria-label="新建对话"]') as HTMLElement | null
+      const chat = host.querySelector('button[aria-label="新建工作"]') as HTMLElement | null
       const research = host.querySelector('button[aria-label="新建研究"]') as HTMLElement | null
-      expect(chat?.textContent).toContain('新建对话')
+      expect(chat?.textContent).toContain('新建工作')
       expect(research?.textContent).toContain('新研究')
       expect(chat?.querySelector('[data-test-icon="chat"]')).not.toBeNull()
       expect(research?.querySelector('[data-sherlock-research-icon]')).not.toBeNull()
@@ -775,7 +775,7 @@ describe('Sherlock sidebar new-session actions', () => {
             useSessions: (selector: (value: Record<string, unknown>) => unknown) => selector({
               byId: {
                 'session-new-research': {
-                  id: 'session-new-research', displayTitle: '新对话', origin: 'root'
+                  id: 'session-new-research', displayTitle: '新工作', origin: 'root'
                 }
               }
             }),

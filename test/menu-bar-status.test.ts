@@ -55,7 +55,7 @@ it('renders native menu groups, combines unread counts and routes item activatio
   expect(host.menu).toEqual(expect.arrayContaining([
     expect.objectContaining({ label: '正在进行' }), expect.objectContaining({ label: '最近任务' }), expect.objectContaining({ role: 'quit' })
   ]))
-  for (const label of ['验收中的任务', '易沟通 · 4 条未读', '消息中心 · 3 条未读']) {
+  for (const label of ['验收中的任务', '聊天 · 4 条未读', '消息中心 · 3 条未读']) {
     const activate = host.menu.find(entry => entry.label === label)?.click as (() => void) | undefined
     activate?.()
   }

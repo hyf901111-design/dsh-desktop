@@ -192,7 +192,7 @@ it('renders the shared welcome and fills the matching draft, and restores sheet 
     expect(await suggestion.isEnabled()).toBe(false)
     await page.evaluate(() => window.renderMessaging('direct:lin'))
     await suggestion.click()
-    const prompt = '已有 AI 草稿\n请总结当前易沟通会话的主要进展、已确认的决定和未解决的问题。'
+    const prompt = '已有 AI 草稿\n请总结当前聊天会话的主要进展、已确认的决定和未解决的问题。'
     await expect.poll(() => aiInput.inputValue()).toBe(prompt)
     await expect.poll(() => aiInput.evaluate(node => node === document.activeElement)).toBe(true)
     expect(await page.locator('[data-research-composer-host]:not(#odyssey-right-workspace-panel) textarea').inputValue()).toBe('中间输入内容')

@@ -193,7 +193,7 @@ export function mountMemoryUi(document: Document, bridge: MemoryBridge) {
     const focused=page.contains(document.activeElement)?document.activeElement?.getAttribute('aria-label'):undefined
     page.replaceChildren()
     const content=node('div',undefined,'ew-memory-content'),heading=node('header',undefined,'ew-memory-heading')
-    heading.append(node('h1',t('记忆')),node('p',t('记住你的偏好，让新对话接得上。')))
+    heading.append(node('h1',t('记忆')),node('p',t('记住你的偏好，让新工作接得上。')))
     const status=node('div',undefined,'ew-memory-notice');status.dataset.memoryNotice='';status.setAttribute('aria-live','polite')
     content.append(heading,status);page.append(content);setNotice(notice,noticeError)
     if(!data){content.append(node('p',t(noticeError?'已保存的记忆会保留。':'正在读取记忆…'),'ew-memory-muted'));if(noticeError)content.append(button(t('重试'),()=>void load(),'ew-memory-retry'));return}

@@ -52,7 +52,7 @@ const right=createRightProjectDrafts({globalDraft:record,makeDraft:(entry:any,ow
 if(data.verifyRightProject){current.current='existing-canvas';active.set('existing-canvas')}
 native.__testSetRightProjects(right)
 
-record.views={subscribe:()=>()=>{},version:()=>1,list:()=>[{id:'chat',label:'对话'},{id:'research',label:'研究'},{id:'notes',label:'笔记'},{id:'spreadsheet',label:'表格'}]}
+record.views={subscribe:()=>()=>{},version:()=>1,list:()=>[{id:'chat',label:'工作'},{id:'research',label:'研究'},{id:'notes',label:'笔记'},{id:'spreadsheet',label:'表格'}]}
 record.preferences=createPendingComposerPreferences({api:{llm:{models:async()=>({result:{ok:true,value:{groups:[],failures:[]}}})},settings:{describe:async()=>({result:{ok:true,value:{namespaces:[]}}})}}});native.__testSetPending(record)
 if(data.verifyModeWelcome)native.__testinstallModeWelcomeShortcuts(options.sessions,{shell:(id:string)=>imageInputs.get(id)??real})
 const NativePendingBar=new Function('eworkPendingConversation','react','react_jsx_runtime','InputBar','EWorkSharedInputBar','conversationController','return ('+data.wrapper+')')(record,React,jsx,native.__testInputBar,native.__testInputBar,{draftImages:()=>[],createDraftImages:()=>[],releaseDraftImage:()=>{},releaseDraftImages:()=>{}})

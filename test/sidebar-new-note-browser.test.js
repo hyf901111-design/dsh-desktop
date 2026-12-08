@@ -75,7 +75,7 @@ it('shows one collapsed Home action with a native tooltip and follows the visibl
   await page.evaluate(()=>{document.querySelector('.wSkVaW_root').dataset.odysseyPage='home'})
   await expect.poll(()=>home.getAttribute('aria-pressed')).toBe('true')
   await rail.locator('.st-more').click()
-  expect(await page.getByRole('menuitem').allTextContents()).toEqual(['新建工作区','新建对话','新建研究','新建笔记','新建表格','插件','定时任务'])
+  expect(await page.getByRole('menuitem').allTextContents()).toEqual(['新建工作区','新建工作','新建研究','新建笔记','新建表格','插件','定时任务'])
   await page.getByRole('menuitem',{name:'新建工作区',exact:true}).click()
   const directoryFlow=page.locator('[data-fixture-directory-flow]')
   await directoryFlow.waitFor({state:'attached'})
@@ -83,7 +83,7 @@ it('shows one collapsed Home action with a native tooltip and follows the visibl
   await directoryFlow.waitFor({state:'detached'})
   await page.evaluate(()=>window.newNoteFixture.setCollapsed(false))
   await expect.poll(()=>home.count()).toBe(0)
-  await page.getByRole('button',{name:'新建对话',exact:true}).waitFor()
+  await page.getByRole('button',{name:'新建工作',exact:true}).waitFor()
   await page.getByRole('button',{name:'新建研究',exact:true}).waitFor()
   await page.getByRole('button',{name:'添加工作区',exact:true}).waitFor()
  } finally {await page.close()}

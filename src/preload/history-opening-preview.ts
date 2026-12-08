@@ -4,7 +4,7 @@ type App = 'research' | 'notes' | 'spreadsheet' | 'presentation' | 'image' | 'ap
 type Mode = App | 'chat'
 
 const labels: Record<Mode, [string, string]> = {
-  chat: ['正在打开对话', 'Opening conversation'],
+  chat: ['正在打开工作', 'Opening work'],
   research: ['正在打开看板', 'Opening board'], notes: ['正在打开笔记', 'Opening note'],
   spreadsheet: ['正在打开表格', 'Opening spreadsheet'], presentation: ['正在打开演示', 'Opening presentation'],
   image: ['正在打开画布', 'Opening canvas'], 'app-factory': ['正在打开应用', 'Opening app']

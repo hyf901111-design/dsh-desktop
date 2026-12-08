@@ -1221,7 +1221,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
         const binding = deps.sessions.binding(sessionId)
         if (!binding?.session?.rename) throw Error('示例会话尚未就绪，请稍后重试。')
         const original=binding.session.projections?.faceOf?.('title')?.getSnapshot?.()??deps.sessions.list.getSnapshot().byId[sessionId]?.title??''
-        const placeholder=doc.documentElement.dataset.odysseyLocale==='en'?{board:'New Research',workbench:'New Research',note:'New Note',ppt:'New Session',report:'New Session',spreadsheet:'New Spreadsheet','presentation-edit':'New Presentation','image-poster':'New image'}[kind]:{board:'新研究',workbench:'新研究',note:'新笔记',ppt:'新会话',report:'新会话',spreadsheet:'新表格','presentation-edit':'新演示','image-poster':'新图像'}[kind]
+        const placeholder=doc.documentElement.dataset.odysseyLocale==='en'?{board:'New Research',workbench:'New Research',note:'New Note',ppt:'New work',report:'New work',spreadsheet:'New Spreadsheet','presentation-edit':'New Presentation','image-poster':'New image'}[kind]:{board:'新研究',workbench:'新研究',note:'新笔记',ppt:'新工作',report:'新工作',spreadsheet:'新表格','presentation-edit':'新演示','image-poster':'新图像'}[kind]
         // Native summaries otherwise fall back to the reserved directory name
         // as soon as composing begins. Keep the normal empty-session label.
         await Promise.all([

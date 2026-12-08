@@ -1675,10 +1675,10 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
     return () => observer.disconnect()
   }, [ownerHeader]), () => {
     const title = ownerHeader?.querySelector('.wSkVaW_crumbCurrent')?.textContent?.trim()
-    const placeholder = ownerHeader?.dataset.odysseyHomeHeader === 'true' && title === t('新会话', 'New Session')
-    if (placeholder && fromWorkspaceTopbar) return t('新对话', 'New chat')
+    const placeholder = ownerHeader?.dataset.odysseyHomeHeader === 'true' && title === t('新工作', 'New work')
+    if (placeholder && fromWorkspaceTopbar) return t('新工作', 'New work')
     if (title && !placeholder) return title
-    return savedTitle || (fromWorkspaceTopbar ? t('新对话', 'New chat') : t('图像', 'Images'))
+    return savedTitle || (fromWorkspaceTopbar ? t('新工作', 'New work') : t('图像', 'Images'))
   })
   const tabsLabel = workspaceExpanded ? t('收起工作区页签', 'Collapse workspace tabs') : t('展开工作区页签', 'Expand workspace tabs')
   const watermark = current?.aiWatermark ? aiWatermarkLayout(current, displayScale) : undefined
