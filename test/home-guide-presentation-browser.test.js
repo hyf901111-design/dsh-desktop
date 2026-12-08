@@ -10,9 +10,11 @@ import {presentationHostFixture} from './fixtures/home-presentation-host.js'
 import {reportRuntimeFixture} from './fixtures/home-report-runtime.js'
 import {createUserMessage} from '@deepseek-ai/dsh-llm'
 import {HOME_REPORT_PATH,HOME_REPORT_SKILL_ID} from '../packages/dsh-research-task-runtime/home-report-contract.js'
+import {HOME_PRESENTATION_SOURCE_FILE} from '../packages/dsh-research-task-runtime/home-presentation-runtime.js'
 import {patchAssistantReveal} from '../scripts/lib/assistant-reveal.mjs'
 import {patchHomeGuidePresentationNative} from '../scripts/lib/home-guide-presentation-native.mjs'
 import {patchDeliverableCards} from '../scripts/lib/deliverable-cards.mjs'
+import {KnowledgeStore} from '../src/main/knowledge/store'
 const evidence=process.env.SHERLOCK_TEST_DEMO_OUTPUT_EVIDENCE||'/tmp/home-demo-output-input-20261026'
 let browser,entry,conversationSource,runtimeSource,commandsSource,triggersSource,deliverySource,fileDropSource
 beforeAll(async()=>{
@@ -24,6 +26,7 @@ beforeAll(async()=>{
  fileDropSource=patchDshFileDropClientSource(await readFile('test/fixtures/dsh-file-drop-1.0.0-client.js','utf8'));if(!fileDropSource)throw Error('Actual file-drop fixture drifted')
  const output=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
  import{MarkdownText}from'@deepseek-ai/dsh-client-ui-primitives';import * as React from 'react';import * as jsx from 'react/jsx-runtime';import * as dom from 'react-dom';import {createRoot}from'react-dom/client';import{mountHomePresentationGuide}from'./src/preload/home-guide-presentation';import{mountHomeGuides,playHomeGuideFromOperations}from'./src/preload/home-guides';import{mountHomeOperations}from'./src/preload/home-operations';import{createHomeGuidePointer}from'./src/preload/home-guide-pointer';import{installSkillComposer}from'./src/preload/integrations/skill-composer';import{createSkillUseBridge}from'./src/preload/integrations/skill-use';import{installSkillCommandBridge}from'./src/preload/integrations/skill-command-bridge';import{installSkillCommand}from'./src/preload/integrations/skill-command';
+ import {mountKnowledgePanels} from './src/preload/knowledge/panel';
  let fake;fake=new Proxy(function(){},{get:()=>fake,apply:()=>fake,construct:()=>({})});const empty=()=>null;
  const primitives=new Proxy({useAnchoredMaxHeight:()=>400,Tooltip:({children})=>children,MarkdownText,Markdown:({text})=><MarkdownText text={text}/>},{get:(target,key)=>target[key]??empty});
  const cordis={Service:class{constructor(ctx){this.ctx=ctx}}};
@@ -32,6 +35,10 @@ beforeAll(async()=>{
  const rt=window.runtimeDescriptor.factory(modules),native=window.conversationDescriptor.factory(id=>id==='@deepseek-ai/dsh-client-runtime/client'?rt:modules(id));
  const nativeModule=descriptor=>descriptor.factory(id=>id==='@deepseek-ai/dsh-client-runtime/client'?rt:modules(id)),commands=nativeModule(window.commandsDescriptor),triggers=nativeModule(window.triggersDescriptor),delivery=nativeModule(window.deliveryDescriptor),fileDrop=nativeModule(window.fileDropDescriptor);
  const disposers=[],ctx={get:()=>undefined,reflect:{provide(){}},effect(start){const stop=start();if(typeof stop==='function')disposers.push(stop);return stop??(()=>{})}};
+ if(window.librarySource)disposers.push(mountKnowledgePanels(document,{snapshot:()=>window.knowledgeSnapshot()}));
+ const mountPresentation=(document,host,options)=>mountHomePresentationGuide(document,host,{
+  ...options,librarySource:options.fresh?window.librarySource:undefined
+ });
  let filePickSlot;fileDrop.apply({...ctx,slots:{inject:(_name,install)=>install(),register:(entry,Component)=>{if(entry.name==='conversation.input.left')filePickSlot=Component;return()=>{}}}});
  const events=new rt.ConversationEventRegistry(ctx),viewRegistry=new rt.ConversationViewRegistry(ctx);native.__register({...ctx,conversationEvents:events,conversationViews:viewRegistry});
  let deliverySlot;delivery.apply({...ctx,provide(){},get:name=>name==='connection'?{isLoopback:true}:name==='workspaces'?{openPath:async()=>{}}:undefined,conversationEvents:events,locale:{register:()=>()=>{},bind:()=>key=>key},slots:{inject:(_name,install)=>install(),register:(entry,Component)=>{deliverySlot={...entry,Component};return()=>{}}}});
@@ -67,7 +74,7 @@ beforeAll(async()=>{
  if(window.operationsCase){
   window.probe.autoAck=false;window.probe.entryFrames=[];
   const receive=event=>{const value=event.detail;window.dispatchEvent(new CustomEvent('sherlock:home-guide-session-reply',{detail:{requestId:value.requestId,ok:true,sessionId:sessionId,cwd:window.cwd,title:'公司风格演示示例',fresh:true}}))};window.addEventListener('sherlock:home-guide-session-request',receive);disposers.push(()=>window.removeEventListener('sherlock:home-guide-session-request',receive));
-  guideController=mountHomeGuides(document,{mountNotes:async()=>{throw Error('PPT fixture cannot mount Notes')},mountPresentation:mountHomePresentationGuide});
+  guideController=mountHomeGuides(document,{mountNotes:async()=>{throw Error('PPT fixture cannot mount Notes')},mountPresentation});
   disposeOperations=mountHomeOperations(document,{onExample:async(kind,context)=>{let frame;const capture=()=>{const hero=document.querySelector('.wSkVaW_composerHero');window.probe.entryFrames.push({inert:hero?.inert,state:document.querySelector('.pI_x6G_centerCol').dataset.odysseyHomeOperationsState,y:hero?.getBoundingClientRect().y});frame=requestAnimationFrame(capture)};capture();try{await playHomeGuideFromOperations(guideController,kind,context)}finally{cancelAnimationFrame(frame)}}});
  }
  window.probe.performCue=async value=>{const find=token=>[...document.querySelectorAll('[data-home-guide-cue-target]')].find(node=>node.getAttribute('data-home-guide-cue-target')===token),pointer=createHomeGuidePointer(document,{runId:'run-1',signal:window.probe.controller.signal,wait:ms=>new Promise(r=>setTimeout(r,ms)),waitUntilPlaying:async()=>{while(!window.probe.playing||document.hidden){if(window.probe.controller.signal.aborted)throw new DOMException('已取消','AbortError');await new Promise(r=>setTimeout(r,25))}}});try{await pointer.perform({action:value.action,target:find(value.targetToken),fromTarget:value.fromTargetToken?find(value.fromTargetToken):undefined});window.probe.lastPointer={...pointer.snapshot()};if(window.probe.captureCaret)await new Promise(resolve=>{window.probe.releaseCaretScreenshot=resolve});window.dispatchEvent(new CustomEvent('sherlock:home-guide-cue-reply',{detail:{runId:'run-1',requestId:value.requestId,ok:true}}))}finally{pointer.dispose()}};
@@ -75,7 +82,7 @@ beforeAll(async()=>{
  const insertFilePaths=shell.insertFilePaths.bind(shell);shell.insertFilePaths=paths=>{window.probe.fileInsertions.push([...paths]);return insertFilePaths(paths)};
  window.addEventListener('sherlock:home-guide-presentation-request',event=>window.probe.requests.push(JSON.parse(JSON.stringify(event.detail))));
  const timer=setInterval(()=>window.probe.refresh(),30);
- Object.assign(window.probe,{async mount(fresh=true){this.guide=await mountHomePresentationGuide(document,document.querySelector('#guide-host'),{signal:(this.controller=new AbortController()).signal,sessionId:sessionId,cwd:window.cwd,runId:'run-1',fresh,...(window.actorKind==='report'?{kind:'report'}:{})})},step:async step=>{window.probe.phase=step;window.probe.stageTimings.push({step,event:'start',time:performance.now()});try{const value=await window.probe.guide.runStep(step);window.probe.phase=step+':done';window.probe.stageTimings.push({step,event:'done',time:performance.now()});return value}catch(error){window.probe.phase=step+':error';throw error}},play(playing){this.playing=playing;window.dispatchEvent(new CustomEvent('sherlock:home-guide-playback',{detail:{sessionId:sessionId,runId:'run-1',playing}}))},dispose(){this.controller?.abort();this.guide?.dispose()},unmount(){disposeOperations();guideController?.dispose();clearInterval(timer);root.unmount();shell.dispose();disposers.reverse().forEach(fn=>fn())}});
+ Object.assign(window.probe,{async mount(fresh=true){this.guide=await mountPresentation(document,document.querySelector('#guide-host'),{signal:(this.controller=new AbortController()).signal,sessionId:sessionId,cwd:window.cwd,runId:'run-1',fresh,...(window.actorKind==='report'?{kind:'report'}:{})})},step:async step=>{window.probe.phase=step;window.probe.stageTimings.push({step,event:'start',time:performance.now()});try{const value=await window.probe.guide.runStep(step);window.probe.phase=step+':done';window.probe.stageTimings.push({step,event:'done',time:performance.now()});return value}catch(error){window.probe.phase=step+':error';throw error}},play(playing){this.playing=playing;window.dispatchEvent(new CustomEvent('sherlock:home-guide-playback',{detail:{sessionId:sessionId,runId:'run-1',playing}}))},dispose(){this.controller?.abort();this.guide?.dispose()},unmount(){disposeOperations();guideController?.dispose();clearInterval(timer);root.unmount();shell.dispose();disposers.reverse().forEach(fn=>fn())}});
  `},bundle:true,loader:{'.svg':'dataurl','.css':'empty'},platform:'browser',format:'iife',write:false,define:{'process.env.NODE_ENV':'"development"'},plugins:[homeGuidePlaybackFixture(),{name:'raw-css',setup(b){b.onResolve({filter:/\.css\?raw$/},args=>({path:resolve(args.resolveDir,args.path.slice(0,-4)),namespace:'raw-css'}));b.onLoad({filter:/.*/,namespace:'raw-css'},async args=>({contents:await readFile(args.path,'utf8'),loader:'text'}))}}]})
  entry=output.outputFiles[0].text
  const pw=await import(/* @vite-ignore */pathToFileURL('/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js').href)
@@ -86,6 +93,18 @@ afterAll(()=>browser?.close())
 async function fixture({operations=false,reducedMotion='reduce',kind='ppt',reportSchemaVersion=1,brief,sendGate}={}){
  const f=kind==='report'?await reportRuntimeFixture({schemaVersion:reportSchemaVersion}):await presentationHostFixture(),page=await browser.newPage({viewport:{width:1380,height:900},reducedMotion}),errors=[]
  page.on('pageerror',e=>errors.push(e.stack??e.message))
+ let librarySource
+ if(kind==='ppt'){
+  const library=new KnowledgeStore(join(f.root,'knowledge'),()=>({owner:'fixture-owner',generation:0}),()=>{})
+  librarySource=await library.ensurePresentationGuideSource(HOME_PRESENTATION_SOURCE_FILE,f.sourceBytes)
+  await page.exposeFunction('knowledgeSnapshot',()=>library.snapshot())
+ }
+ const knowledgePanel=librarySource?`
+  <button data-odyssey-panel-entry="right" aria-expanded="true" hidden></button>
+  <aside id="odyssey-right-workspace-panel" style="position:fixed;left:1020px;top:60px;width:350px;height:700px">
+   <div data-knowledge-panel-host data-knowledge-panel-session="${f.agent.id}" style="height:100%"></div>
+  </aside>`:''
+ const guideHost=operations?'':`<section data-home-guide="run-1" data-kind="${kind}"><div id="guide-host"></div></section>`
  const sent=[],http=[];
  const rawBackend=async input=>{
   if(input.action==='history')return f.request(f.api.sessions.history,{sessionId:f.agent.id,maxMessages:100})
@@ -100,9 +119,9 @@ async function fixture({operations=false,reducedMotion='reduce',kind='ppt',repor
   const url=new URL(route.request().url())
   if(url.origin!=='https://presentation.local')return route.abort()
   if(['/sherlock/home-guide/presentation',HOME_REPORT_PATH].includes(url.pathname)){http.push({path:url.pathname,...route.request().postDataJSON()});try{return route.fulfill({contentType:'application/json',body:JSON.stringify(await backend(route.request().postDataJSON()))})}catch(error){return route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({ok:false,message:error.message})})}}
-  return route.fulfill({contentType:url.pathname==='/'?'text/html':'application/json',body:url.pathname==='/'?'<meta charset="utf-8"><div class="pI_x6G_centerCol"><div id="native-root"></div>'+(!operations?'<section data-home-guide="run-1"><div id="guide-host"></div></section>':'')+'</div><aside id="right"></aside><script>window.__ModuleLoader__={load:d=>window.descriptor=d}</script>':'{}'})
+  return route.fulfill({contentType:url.pathname==='/'?'text/html':'application/json',body:url.pathname==='/'?`<meta charset="utf-8"><div class="pI_x6G_centerCol"><div id="native-root"></div>${guideHost}</div>${knowledgePanel}<aside id="right"></aside><script>window.__ModuleLoader__={load:d=>window.descriptor=d}</script>`:'{}'})
  })
- await page.goto('https://presentation.local/');await page.evaluate(value=>{window.cwd=value.cwd;window.operationsCase=value.operations;window.actorKind=value.kind},{cwd:f.cwd,operations,kind})
+ await page.goto('https://presentation.local/');await page.evaluate(value=>{window.cwd=value.cwd;window.operationsCase=value.operations;window.actorKind=value.kind;window.librarySource=value.librarySource},{cwd:f.cwd,operations,kind,librarySource})
  await page.addScriptTag({content:runtimeSource});await page.evaluate(()=>window.runtimeDescriptor=window.descriptor)
  await page.addScriptTag({content:conversationSource});await page.evaluate(()=>window.conversationDescriptor=window.descriptor)
  await page.addScriptTag({content:commandsSource});await page.evaluate(()=>window.commandsDescriptor=window.descriptor)
@@ -598,6 +617,11 @@ for(const kind of ['ppt','report'])for(const width of [1000,620])it('points at t
   if(cue.targetRect.y<measured.last.bottom)expect(cue.targetRect.x).toBeGreaterThan(measured.last.right-1);else expect(cue.targetRect.y).toBeGreaterThan(measured.last.bottom);expect(cue.targetRect.x).toBeGreaterThan(measured.input.x);expect(cue.targetRect.x).toBeLessThan(measured.input.right);expect(cue.targetRect.y).toBeGreaterThan(measured.last.top);expect(cue.targetRect.y).toBeLessThan(measured.input.bottom)
   await page.evaluate(cue=>{window.probe.captureCaret=true;window.probe.caretMotion=window.probe.performCue(cue.payload)},cue);await expect.poll(()=>page.evaluate(()=>typeof window.probe.releaseCaretScreenshot)).toBe('function');await mkdir(evidence,{recursive:true});await page.screenshot({path:evidence+'/'+kind+'-'+width+'-precise-caret.png'});await writeFile(evidence+'/'+kind+'-'+width+'-precise-caret.json',JSON.stringify({cue,measured,pointer:await page.evaluate(()=>window.probe.lastPointer)},null,2)+'\n');await page.evaluate(()=>window.probe.releaseCaretScreenshot());await page.evaluate(()=>window.probe.caretMotion);await page.evaluate(()=>window.probe.pending)
   expect(await page.evaluate(()=>window.probe.beforeFirstTyped)).toEqual(expect.objectContaining({focused:true}));expect(await page.evaluate(()=>{const v=window.probe.beforeFirstTyped;return v.selectionStart===v.length&&v.selectionEnd===v.length})).toBe(true)
+  if(kind==='ppt'){
+   const sourcePath=join(f.cwd,HOME_PRESENTATION_SOURCE_FILE)
+   expect(await page.evaluate(()=>window.probe.fileInsertions)).toEqual([[sourcePath]])
+   expect(await readFile(sourcePath)).toEqual(f.sourceBytes)
+  }
   const snapshot=await page.evaluate(()=>window.probe.shell.snapshot);expect(snapshot.occurrences.map(ref=>ref.source)).toEqual(kind==='ppt'?['ework-managed-skill','chat-file']:['ework-managed-skill']);expect(snapshot.draft).not.toContain('\n');expect(f.sent).toEqual([]);expect(await page.locator('[data-home-guide-input-caret]').count()).toBe(0);expect(f.errors).toEqual([])
  }finally{await f.close()}
 },20000)
