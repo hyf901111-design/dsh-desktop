@@ -449,7 +449,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       setCollapsedOrganizations(new Set())
       setAssistantsCollapsed(false)
       doc.body.removeAttribute('data-messaging-unread')
-      if (activeRef.current) void refresh(true)
+      // The navigation rail also shows recent conversations outside Chat.
+      void refresh(activeRef.current)
     }
     doc.addEventListener('sherlock:workspace-surface-change', surfaceChanged)
     doc.addEventListener('sherlock:messaging-changed', changed)

@@ -4,6 +4,59 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { expect, it } from 'vitest'
 
+it('loads the chat switcher outside Chat when the account is restored or changes', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
+    import { mountMessagingWorkspace } from './src/preload/messaging/workspace'
+    import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
+    let accountId = null
+    window.publishAccount = id => {
+      accountId = id
+      window.dispatchEvent(new CustomEvent('sherlock:account-state', { detail: { accountId: id } }))
+    }
+    window.actions = []
+    mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
+      filePath: () => '', copyText: async () => {},
+      request: async ({ action }) => {
+        window.actions.push(action)
+        if (action === 'set-visible-thread') return { ok: true }
+        const title = accountId === 'first' ? '看板协作群' : '第二个账号的会话'
+        return { accountId, status: accountId ? 'online' : 'signed-out', directory: null, addedContactIds: [],
+          unread: 0, refreshedAt: Date.now(), conversations: accountId ? [{
+            id: 'group:' + accountId, kind: 'group', title, unread: 0, memberIds: [accountId], updatedAt: Date.now()
+          }] : [] }
+      },
+    })
+  ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.webp': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
+  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(2500)
+    await page.setContent(`<aside data-dsh-sidebar-root data-dsh-sidebar-wide="false">
+      <button data-messaging-entry>聊天</button><div data-srb-navigation-scroll></div>
+      </aside><main class="pI_x6G_centerCol"><article data-odyssey-page="research">研究看板</article></main>`)
+    await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
+    await page.getByRole('button', { name: '聊天' }).press('ArrowDown')
+    const panel = page.getByRole('navigation', { name: '切换聊天会话' })
+    await panel.getByText('登录后使用聊天').waitFor()
+
+    const publish = (id: string | null) => page.evaluate((value: string | null) => Reflect.get(window, 'publishAccount')(value), id)
+    await publish('first')
+    const original = panel.getByRole('button', { name: '看板协作群' })
+    await original.locator('strong').waitFor()
+    await publish('second')
+    await panel.getByRole('button', { name: '第二个账号的会话' }).waitFor()
+    expect(await original.count()).toBe(0)
+    await publish(null)
+    await panel.getByText('登录后使用聊天').waitFor()
+    expect(await page.getByText('研究看板', { exact: true }).isVisible()).toBe(true)
+    expect(await page.locator('.im-workspace').isVisible()).toBe(false)
+    expect(await page.evaluate(() => Reflect.get(window, 'actions'))).not.toContain('refresh')
+  } finally {
+    await browser.close()
+  }
+}, 15000)
+
 it('offers separate deletion actions for assistant conversations, contacts, and settings', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
