@@ -996,6 +996,11 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     current: { provider, model: id },
     groups: [{ id: provider, models: [{ id, name: names[doc.documentElement.dataset.odysseyLocale === 'en' ? 'en' : 'zh'] }] }]
   })
+  const offlineGuideReplayModel = {
+    provider: 'sherlock-home-guide-preview',
+    id: 'replay',
+    names: { zh: '离线演示', en: 'Offline demo' }
+  }
   const setGuideModel = (value?: typeof guideModel) => {
     if (guideModel === value) return
     guideModel = value
@@ -1209,11 +1214,9 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     if (!flight) {
       flight = (async () => {
         if (previous) { await ensureGuideWorkspace(previous, valid); return previous }
-        let sourceModel: ComposerModelSnapshot | undefined
-        if (kind === 'ppt' || kind === 'report' || kind === 'presentation-edit' || kind === 'workbench' || kind === 'image-poster' || kind === 'spreadsheet')
-          sourceModel = currentGuideModel()
-        if (kind === 'image-poster' && !sourceModel) sourceModel = replayModelSnapshot(imagePosterReplayModel)
-        if (kind === 'spreadsheet' && !sourceModel) sourceModel = replayModelSnapshot(homeSpreadsheetReplayModel)
+        const replayModel = kind === 'image-poster' ? imagePosterReplayModel :
+          kind === 'spreadsheet' ? homeSpreadsheetReplayModel : offlineGuideReplayModel
+        const sourceModel = currentGuideModel() ?? replayModelSnapshot(replayModel)
         const title = homeGuideSessionTitle(kind,replay)
         const basePath = await defaultDirectory(); valid()
         const directory = await call<{ directoryId: string; path: string }>('local.directory', { mode: 'reserve', title, basePath }); valid()
@@ -1253,13 +1256,11 @@ export function createResearchBoardsPage(deps: PageDependencies) {
         const next = [...latest, entry]
         if (guideStorage().setItem(guidePrefix + encodeURIComponent(owner), JSON.stringify({ version: 1, scope: owner, entries: next })) !== true) throw Error('示例保存失败，已创建的会话仍保留在本地。')
         guideRecords.set(owner, next)
-        if (sourceModel) {
-          const preview = { sessionId, snapshot: sourceModel }
-          setGuideModel(preview)
-          requester?.signal?.addEventListener('abort', () => {
-            if (guideModel === preview) clearGuideModel()
-          }, { once: true })
-        }
+        const preview = { sessionId, snapshot: sourceModel }
+        setGuideModel(preview)
+        requester?.signal?.addEventListener('abort', () => {
+          if (guideModel === preview) clearGuideModel()
+        }, { once: true })
         notify()
         return entry
       })()
