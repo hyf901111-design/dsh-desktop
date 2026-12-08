@@ -20,7 +20,7 @@ Research boards provide a financial research harness for securities, quotes, fil
 
 Start from a local or project workspace. Attach files, reference material from the Knowledge Base, choose a model and the tools it can use, and describe the task in text or by voice. The sidebar leads back to boards, projects, and conversations. Application shortcuts are available below the composer. Reopen a session to resume its previous mode and side tab, or follow a search result back to the original message.
 
-![Work home showing workspace selection, the composer, and application shortcuts](https://github.com/user-attachments/assets/bbef9076-a085-412c-8304-21adf1a2c4bd)
+![Work home showing workspace selection, the composer, and application shortcuts](https://github.com/user-attachments/assets/f20a7107-c0a0-4bd4-8824-b613b29e8b65)
 
 **Example.** Add two quarters of channel data to a Work conversation. Ask the agent for a like-for-like comparison and an editable Excel file and PowerPoint deck. With Seedance access, you can also reference an image, track video generation, and download an MP4.
 
@@ -34,7 +34,7 @@ Start a direct or group chat from the organization directory or add a cross-orga
 
 **Example.** Mention a research agent in the investment committee group. Ask it to recap the discussion, list the figures and sources to review, deliver its files in the group, or send a reminder when explicitly asked.
 
-![An investment committee group with the research agent’s quoted assignment, review checklist, and labeled reminder](https://github.com/user-attachments/assets/4afb271e-cdae-4661-89de-1bf18f7ed708)
+![An investment committee group with the research agent’s quoted assignment, review checklist, and labeled reminder](https://github.com/user-attachments/assets/d3bb8fae-0158-4d57-9b8a-586ec3f7297c)
 
 ### Research boards
 
@@ -76,7 +76,7 @@ Open or import a PPTX and edit slide text, tables, charts, and speaker notes. Th
 
 **Built-in examples.** Turn a research report into a company-style deck. In the investment committee example, start with an existing deck, revise charts and titles, prepare the notes, then run the presentation.
 
-![Channel review with the current slide, thumbnails, and a draft request for speaker notes](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/presentation.png)
+![The E Fund–branded AI Cycles and Asset Allocation deck open in the dark presentation workspace, with slide thumbnails on the left](https://github.com/user-attachments/assets/609a3e08-3cea-4a0a-82eb-8c57bfeca97b)
 
 ### Images
 
@@ -116,7 +116,7 @@ Select Create new app from Work home. Describe a tool in chat or lay out its int
 
 **Built-in example.** Build Document Compare from scratch. Start with a three-column prototype for the old file, new file, and change list. Turn it into an app that accepts files, navigates to a change, and can be published.
 
-![The three-column Document Compare prototype in App Factory with the side conversation that built it](https://github.com/user-attachments/assets/0aba470b-7497-49b7-84da-19c662b679ac)
+![The three-column Document Compare prototype in App Factory with the side conversation that built it](https://github.com/user-attachments/assets/24578e27-05a9-48fc-ad90-b6d8140a661b)
 
 ### Manage my apps
 
@@ -132,15 +132,15 @@ Document Compare is the working app delivered by the App Factory walkthrough. Lo
 
 **Built-in example.** Compare two versions of a data retention policy. Check the changes to retention periods and temporary access limits in the original pages and the analysis pane.
 
-![The working Document Compare app showing two PDFs, change marks, and an explanation](https://github.com/user-attachments/assets/8cf97dd0-428c-404a-a6c4-1d6f5872bcfc)
+![The working Document Compare app showing two PDFs, change marks, and an explanation](https://github.com/user-attachments/assets/ac297df7-5707-44e9-aec6-928d5d48d4be)
 
 ## Explore and built-in examples
 
 Explore brings together Quick Start, Applications, and Theme Wallpapers. Quick Start replays complete workflows and can resume in the original conversation after you navigate away. Browse the Applications tab to open built-in and published apps. Explore also offers conversation search so you can find a project and pick up its work.
 
-![Quick Start in Explore showing guided examples for research, notes, presentations, and reports](https://github.com/user-attachments/assets/9abe191f-ded6-4409-b9c7-9ab66d0944e1)
+![Quick Start in Explore showing guided examples for research, notes, presentations, and reports](https://github.com/user-attachments/assets/363655b0-0a2c-47d1-a05b-8ac595b819de)
 
-![The Explore application catalog with built-in apps and the app creation entry](https://github.com/user-attachments/assets/9de526cf-a268-42d2-943e-5091cbf793db)
+![The Explore application catalog with built-in apps and the app creation entry](https://github.com/user-attachments/assets/d0bea475-b879-4c93-838a-a43a7af43af9)
 
 | Built-in example | Workflow |
 | --- | --- |
@@ -176,9 +176,9 @@ Notifications brings together task results, announcements, and board invitations
 
 **Example.** Review an invitation in Notifications, then check available models or the latest version notes in Settings when preparing a new workspace.
 
-![Desktop Notification Center with All and Unread filters](https://github.com/user-attachments/assets/74bb0195-e5e0-4b55-9134-3fe28377fa3b)
+![Desktop Notification Center with All and Unread filters](https://github.com/user-attachments/assets/e06f1aa8-66bc-45db-8ee2-4364c01ba91b)
 
-![Desktop Settings with account, model, and About navigation](https://github.com/user-attachments/assets/cf0fac1d-0612-46d1-bb22-bdd868b832c6)
+![Desktop Settings with account, model, and About navigation](https://github.com/user-attachments/assets/a8f86ad9-d5bf-4def-abab-e79b8ebf77dc)
 
 ## Installation and updates
 

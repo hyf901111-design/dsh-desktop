@@ -20,7 +20,7 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。人可以在这�
 
 工作首页是开始一项工作的地方。选定本机或项目工作区，拖入文件、引用知识库内容，选择模型和工具权限，再用文字或语音交代任务。左侧可以找回看板、项目和会话，中央可直达应用。重新打开会话时，可以继续使用上次的应用模式和右侧页签，也可从搜索结果回到过去的消息。
 
-![工作首页的工作区选择、输入区与应用快捷入口](https://github.com/user-attachments/assets/bbef9076-a085-412c-8304-21adf1a2c4bd)
+![工作首页的工作区选择、输入区与应用快捷入口](https://github.com/user-attachments/assets/f20a7107-c0a0-4bd4-8824-b613b29e8b65)
 
 **用例**　将两期渠道数据拖入工作对话，请智能体按统一口径生成对照表并交付 Excel 和 PPTX。需要制作动态素材时，具备 Seedance 服务权限的账号也可引用图片生成视频，查看进度并下载 MP4。
 
@@ -34,7 +34,7 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。人可以在这�
 
 **用例**　在投委会材料群里 @ 投研助手，汇总讨论并列出会前要核对的数据和来源。智能体可以把生成文件交回原群，也能按明确委托发送群提醒。
 
-![投委会材料群中，投研助手引用任务、列出核对项，随后有带标识的代发提醒](https://github.com/user-attachments/assets/4afb271e-cdae-4661-89de-1bf18f7ed708)
+![投委会材料群中，投研助手引用任务、列出核对项，随后有带标识的代发提醒](https://github.com/user-attachments/assets/d3bb8fae-0158-4d57-9b8a-586ec3f7297c)
 
 ### 研究看板
 
@@ -76,7 +76,7 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。人可以在这�
 
 **内置用例**　「了解 PPT 制作能力」从研报生成公司风格的演示。「把研究简报讲给投资委员会」则从已有演示准备讲稿、调整图表和标题，然后进入放映。
 
-![渠道简报的当前页、幻灯片缩略图，以及针对该页起草的讲稿要求](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/presentation.png)
+![深色演示工作区中的易方达模板成稿《人工智能周期与资产配置》，左侧显示幻灯片缩略图](https://github.com/user-attachments/assets/609a3e08-3cea-4a0a-82eb-8c57bfeca97b)
 
 ### 图像
 
@@ -116,7 +116,7 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。人可以在这�
 
 **内置用例**　「从 0 开始构建文档比对应用」先画出旧稿、新稿和差异栏，再把草图变成可导入文件、点击差异和发布的工具。
 
-![应用工厂中的三栏文档比对原型，以及生成和修改原型的右侧对话](https://github.com/user-attachments/assets/0aba470b-7497-49b7-84da-19c662b679ac)
+![应用工厂中的三栏文档比对原型，以及生成和修改原型的右侧对话](https://github.com/user-attachments/assets/24578e27-05a9-48fc-ad90-b6d8140a661b)
 
 ### 管理我的应用
 
@@ -132,15 +132,15 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。人可以在这�
 
 **内置用例**　比对两版数据留存制度，核对留存期限与临时访问权限的变化，同时查看原文标记和变更解读。
 
-![文档比对成品并排展示新旧 PDF，标出变化并在右侧解释差异](https://github.com/user-attachments/assets/8cf97dd0-428c-404a-a6c4-1d6f5872bcfc)
+![文档比对成品并排展示新旧 PDF，标出变化并在右侧解释差异](https://github.com/user-attachments/assets/ac297df7-5707-44e9-aec6-928d5d48d4be)
 
 ## 探索与内置用例
 
 「探索」汇集快速开始、应用程序和主题壁纸。快速开始可以回放完整的样例流程，切换页面后可回到原会话续播。应用程序页可以浏览和打开内置应用，以及自己从应用工厂发布的工具。探索还提供会话搜索入口，方便找到已有项目并继续工作。
 
-![探索的快速开始展示研究、笔记、演示和研报等案例](https://github.com/user-attachments/assets/9abe191f-ded6-4409-b9c7-9ab66d0944e1)
+![探索的快速开始展示研究、笔记、演示和研报等案例](https://github.com/user-attachments/assets/363655b0-0a2c-47d1-a05b-8ac595b819de)
 
-![探索的应用程序页，列出客户端内置应用和应用工厂入口](https://github.com/user-attachments/assets/9de526cf-a268-42d2-943e-5091cbf793db)
+![探索的应用程序页，列出客户端内置应用和应用工厂入口](https://github.com/user-attachments/assets/d0bea475-b879-4c93-838a-a43a7af43af9)
 
 | 客户端用例 | 可以看到的工作流程 |
 | --- | --- |
@@ -176,9 +176,9 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。人可以在这�
 
 **用例**　研究员收到协作邀请后在消息中心查看详情。团队成员需要确认可用模型或新版功能时，可在设置中查看模型列表和版本说明。
 
-![客户端消息中心与全部、未读筛选](https://github.com/user-attachments/assets/74bb0195-e5e0-4b55-9134-3fe28377fa3b)
+![客户端消息中心与全部、未读筛选](https://github.com/user-attachments/assets/e06f1aa8-66bc-45db-8ee2-4364c01ba91b)
 
-![客户端设置界面及账号、模型和关于等入口](https://github.com/user-attachments/assets/cf0fac1d-0612-46d1-bb22-bdd868b832c6)
+![客户端设置界面及账号、模型和关于等入口](https://github.com/user-attachments/assets/a8f86ad9-d5bf-4def-abab-e79b8ebf77dc)
 
 ## 安装与更新
 
