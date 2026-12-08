@@ -25,14 +25,25 @@ it('offers separate deletion actions for assistant conversations, contacts, and 
         updatedAt: Date.now(), unread: 0, lastMessage: localHistory.get(agent.id)
       }))
     })
+    const memories = new Map()
     window.deletionActions = []
     const app = mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
       filePath: () => '', copyText: async () => {},
-      request: async ({ action, conversationId, assistantId }) => {
+      request: async ({ action, conversationId, assistantId, command }) => {
         if (action === 'remove-conversation') localHistory.delete(conversationId)
         if (action === 'remove-assistant') subAssistants = subAssistants.filter(agent => agent.id !== assistantId)
         if (action.startsWith('remove-')) window.deletionActions.push(action)
         if (action === 'athena-profile') return { ...(assistantId === child.id ? child : main), persona: '' }
+        if (action === 'athena-memory') {
+          const current = memories.get(assistantId) ?? { enabled: true, hash: 'empty', content: '# 记忆', rows: [] }
+          if (command.type === 'document-save') {
+            if (command.expectedHash !== current.hash) throw new Error('文档已更新')
+            memories.set(assistantId, { ...current, hash: 'written', content: command.content,
+              rows: [{ id: 'report', title: '汇报方式', content: command.content }] })
+          }
+          if (command.type === 'settings') memories.set(assistantId, { ...current, enabled: command.use })
+          return memories.get(assistantId) ?? current
+        }
         if (action === 'athena-models' || action === 'athena-knowledge-folders') return []
         if (action === 'list-reactions') return { messages: [], recent: [] }
         if (action === 'thread') return { conversationId, messages: [localHistory.get(conversationId)].filter(Boolean),
@@ -82,6 +93,20 @@ it('offers separate deletion actions for assistant conversations, contacts, and 
     await page.getByRole('button', { name: 'Apollo 的助手设置' }).click()
     const name = settings.getByRole('textbox', { name: '助手名称' })
     await name.fill('未保存的名字')
+    const memoryEntry = settings.getByRole('button', { name: '查看与编辑记忆' })
+    expect((await settings.getByRole('combobox', { name: '知识库' }).boundingBox())!.x)
+      .toBeLessThan((await memoryEntry.boundingBox())!.x)
+    await memoryEntry.click()
+    const memory = page.getByRole('dialog', { name: '智能体记忆' })
+    await memory.getByText('还没有记忆。').waitFor()
+    await memory.getByRole('button', { name: '编辑', exact: true }).click()
+    await memory.getByRole('textbox', { name: '记忆内容' }).fill('汇报先写结论。')
+    await memory.getByRole('button', { name: '保存记忆' }).click()
+    await memory.getByText('汇报先写结论。', { exact: true }).waitFor()
+    await memory.getByRole('switch', { name: '使用记忆' }).click()
+    await memory.getByRole('switch', { name: '使用记忆', checked: false }).waitFor()
+    await memory.getByRole('button', { name: '返回设置' }).click()
+    expect(await name.inputValue()).toBe('未保存的名字')
     const remove = settings.getByRole('button', { name: '删除智能体' })
     const cancel = settings.getByRole('button', { name: '取消', exact: true })
     expect((await remove.boundingBox())!.x).toBeLessThan((await cancel.boundingBox())!.x)

@@ -71,7 +71,11 @@ function boundedText(text, maxBytes) {
   return result
 }
 
-function extractionInput(turn) {
+const isAssistantSession = id => /^athena-[a-f0-9]{64}$/u.test(id)
+const assistantExtractionPrompt = prompt.replace('Global scope requires a lasting personal preference.',
+  'This memory belongs only to the current assistant. Use scope global for all eligible facts, including lasting project decisions and repeatable workflows. Include the relevant project or subject in the evidence.')
+
+function extractionInput(turn, system) {
   const events = []
   // Keep exact leading excerpts; candidates cite their original durable sequence.
   for (const event of turn.events) {
@@ -81,7 +85,7 @@ function extractionInput(turn) {
     // longer rule set must not silently drop an otherwise eligible user turn.
     while(lower<=upper){
       const size=Math.floor((lower+upper)/2);next.text=boundedText(event.text,size)
-      if(bytes(prompt)+bytes(JSON.stringify({events:[...events,next]}))+384<=INPUT_BYTES){fitted=next.text;lower=size+1}else upper=size-1
+      if(bytes(system)+bytes(JSON.stringify({events:[...events,next]}))+384<=INPUT_BYTES){fitted=next.text;lower=size+1}else upper=size-1
     }
     if(fitted.trim())events.push({...next,text:fitted})
   }
@@ -106,6 +110,7 @@ export function createMemoryRuntime(ctx, { env = process.env, fetch: fetchReques
   const config = bridgeConfig(env), abort = new AbortController()
   const request = createBridge(config, fetchRequest, requestTimeoutMs, abort.signal)
   const states = new WeakMap(), turnAnchors = new WeakMap(), seen = new WeakMap(), listeners = []
+  const resumedAssistantScopes = new Set()
   let queue = Promise.resolve(), disposed = false
   const warn = message => {
     if (disposed) return
@@ -127,17 +132,19 @@ export function createMemoryRuntime(ctx, { env = process.env, fetch: fetchReques
 
   async function extract(turn) {
     if (!identifier(turn?.sessionId) || !identifier(turn.turnId) || !Array.isArray(turn.events) || turn.events.length > 1000 || turn.events.some(event => !integer(event.seq) || !['user', 'assistant'].includes(event.role) || typeof event.text !== 'string')) throw Error(genericFailure)
-    const input = extractionInput(turn)
+    const system = isAssistantSession(turn.sessionId) ? assistantExtractionPrompt : prompt
+    const input = extractionInput(turn, system)
     const capture = await request('/capture', { ...turn, events: input.events }, abort.signal)
     if (typeof capture?.enabled !== 'boolean') throw Error(genericFailure)
     if (!capture.enabled) return
     if (!identifier(capture.captureId)) throw Error(genericFailure)
+    const captureRef = { captureId: capture.captureId, sessionId: turn.sessionId }
     let candidates
     try {
       if (!identifier(turn.route?.provider) || !identifier(turn.route?.model)) throw Error(genericFailure)
       for (let attempt = 0; attempt < 2; attempt++) {
         // Reserve durably before dispatch; restart recovery cannot reset the two-call budget.
-        const reservation = await request('/attempt', { captureId: capture.captureId }, abort.signal)
+        const reservation = await request('/attempt', captureRef, abort.signal)
         if (reservation?.allowed !== true) throw Error(genericFailure)
         try {
           const deadline = new AbortController(), stop = () => deadline.abort(abort.signal.reason)
@@ -145,7 +152,7 @@ export function createMemoryRuntime(ctx, { env = process.env, fetch: fetchReques
           const timer = setTimeout(() => deadline.abort(), extractionTimeoutMs); timer.unref?.()
           try {
             if (abort.signal.aborted) stop()
-            const options = deepFreeze({ ...turn.route, messages: [createUserMessage({ content: [{ type: 'text', text: JSON.stringify(input) }], source: { kind: 'plugin', plugin: name } })], system: prompt, tools: [], maxTokens: 1000, sessionId: turn.sessionId, purpose: 'memory-extraction', signal: deadline.signal })
+            const options = deepFreeze({ ...turn.route, messages: [createUserMessage({ content: [{ type: 'text', text: JSON.stringify(input) }], source: { kind: 'plugin', plugin: name } })], system, tools: [], maxTokens: 1000, sessionId: turn.sessionId, purpose: 'memory-extraction', signal: deadline.signal })
             const assembler = new BlockAssembler()
             for await (const chunk of ctx.llm.stream(options)) { deadline.signal.throwIfAborted(); assembler.push(chunk) }
             deadline.signal.throwIfAborted()
@@ -157,12 +164,28 @@ export function createMemoryRuntime(ctx, { env = process.env, fetch: fetchReques
         } catch { if (abort.signal.aborted || attempt === 1) throw Error(genericFailure) }
       }
     } catch {
-      if (!disposed) { await request('/failure', { captureId: capture.captureId, message: genericFailure }, abort.signal).catch(() => {}); warn(genericFailure) }
+      if (!disposed) { await request('/failure', { ...captureRef, message: genericFailure }, abort.signal).catch(() => {}); warn(genericFailure) }
       return
     }
     // Commit is never retried: main validates owner, evidence, manual locks and deletion epoch.
-    try { await request('/commit', { captureId: capture.captureId, candidates }, abort.signal) }
-    catch { if (!disposed) { await request('/failure', { captureId: capture.captureId, message: genericFailure }, abort.signal).catch(() => {}); warn(genericFailure) } }
+    try { await request('/commit', { ...captureRef, candidates }, abort.signal) }
+    catch { if (!disposed) { await request('/failure', { ...captureRef, message: genericFailure }, abort.signal).catch(() => {}); warn(genericFailure) } }
+  }
+
+  function resumeAssistantCaptures(sessionId, snapshot) {
+    if (!isAssistantSession(sessionId) || !snapshot.autoEnabled || resumedAssistantScopes.has(snapshot.ownerEpoch)) return
+    const epoch = snapshot.ownerEpoch
+    resumedAssistantScopes.add(epoch)
+    enqueue(async () => {
+      try {
+        const pending = await request('/pending', { sessionId }, abort.signal)
+        if (!Array.isArray(pending?.items) || pending.items.length > 20) throw Error(genericFailure)
+        for (const item of pending.items) if (!disposed) await extract(item.turn)
+      } catch (error) {
+        resumedAssistantScopes.delete(epoch)
+        throw error
+      }
+    })
   }
 
   async function verifyEvidence(agent, snapshot, query, base, signal) {
@@ -206,7 +229,14 @@ export function createMemoryRuntime(ctx, { env = process.env, fetch: fetchReques
     if (!state || state.turn !== turn) { state = { turn, query: userText, snapshot: undefined }; states.set(agent, state) }
     else if (userText && userText!==state.query) {state.query = userText;state.selection=undefined;state.snapshot=undefined}
     if (!state.query) return decision
-    try { state.snapshot = await recall(agent, state.query, turn, signal);if(!turnAnchors.has(agent.session)||turnAnchors.get(agent.session).turn!==turn)turnAnchors.set(agent.session,{turn,anchor:{ownerEpoch:state.snapshot.ownerEpoch,scopeEpoch:state.snapshot.scopeEpoch,...(state.snapshot.projectId?{projectId:state.snapshot.projectId}:{})}}) }
+    try {
+      const snapshot = state.snapshot = await recall(agent, state.query, turn, signal)
+      if (snapshot.unbound) return decision
+      resumeAssistantCaptures(agent.id, snapshot)
+      if (snapshot.autoEnabled && turnAnchors.get(agent.session)?.turn !== turn)
+        turnAnchors.set(agent.session, { turn, anchor: { ownerEpoch: snapshot.ownerEpoch, scopeEpoch: snapshot.scopeEpoch,
+          ...(snapshot.projectId ? { projectId: snapshot.projectId } : {}) } })
+    }
     catch { state.snapshot = undefined; if (!signal.aborted) warn(recallFailure) }
     return decision
   }))
@@ -230,6 +260,7 @@ export function createMemoryRuntime(ctx, { env = process.env, fetch: fetchReques
       for (let attempt = 0; attempt < 2; attempt++) {
         let snapshot = state.snapshot
         if (!snapshot) snapshot = state.snapshot = await recall(agent, state.query, turn, signal)
+        if (snapshot.unbound) return original
         if (!snapshot.enabled) return compose('disabled') ?? original
         if (!await valid(agent, snapshot, signal)) { state.snapshot = undefined; continue }
         const selectionKey=JSON.stringify([snapshot.ownerEpoch,snapshot.scopeEpoch,snapshot.revision,state.query,base.provider,base.model,(snapshot.candidates??snapshot.entries).map(({id,revision})=>[id,revision])])

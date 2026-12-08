@@ -962,6 +962,33 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-assistant-model-status button { padding: 2px 5px; color: var(--im-ink); }
 .im-assistant-settings textarea { resize: vertical; min-height: 64px; max-height: 160px; }
 .im-assistant-settings fieldset > p { margin: -6px 0 0; color: var(--im-muted); font-size: 12px; }
+.im-assistant-resources { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.im-assistant-resources > label:only-child { grid-column: 1 / -1; }
+.im-assistant-memory-field { display: grid; gap: 6px; min-width: 0; }
+.im-workspace .im-assistant-memory-field button {
+  display: flex; align-items: center; justify-content: space-between; gap: 4px;
+  border: 1px solid var(--im-line); border-radius: 7px; padding: 8px 9px; background: var(--im-panel);
+}
+.im-workspace .im-assistant-memory-field button:hover { background: var(--im-active); }
+.im-assistant-memory-field .im-icon { flex: none; width: 16px; height: 16px; color: var(--im-muted); }
+.im-assistant-memory-switch-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.im-assistant-memory-switch-row p { margin: 3px 0 0; font-size: 12px; color: var(--im-muted); }
+.im-workspace .im-assistant-memory-switch {
+  flex: none; width: 34px; height: 20px; padding: 3px; border-radius: 10px; background: var(--im-muted);
+}
+.im-workspace .im-assistant-memory-switch[aria-checked=true] { background: #2075c4; }
+.im-assistant-memory-switch::after {
+  content: ''; display: block; width: 14px; height: 14px; border-radius: 50%; background: white;
+}
+.im-assistant-memory-switch[aria-checked=true]::after { transform: translateX(14px); }
+.im-assistant-memory-preview {
+  min-height: 124px; max-height: 46dvh; overflow: auto;
+  padding: 10px; border: 1px solid var(--im-line); border-radius: 7px; background: var(--im-panel);
+}
+.im-assistant-memory-preview article + article { border-top: 1px solid var(--im-line); padding-top: 10px; }
+.im-assistant-memory-preview p { margin: 4px 0 10px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.im-assistant-memory-preview > p, .im-assistant-memory-edit > span:last-child { color: var(--im-muted); font-size: 12px; }
+.im-assistant-memory .im-assistant-memory-edit textarea { min-height: 100px; height: 32dvh; max-height: 42dvh; }
 .im-athena-typing .im-bubble {
   display: inline-flex;
   align-items: center;

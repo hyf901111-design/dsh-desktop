@@ -149,12 +149,26 @@ export const MESSAGING_STICKER_BYTES = 96 * 1024
 export type MessagingStickerImage = { name: string; bytes: Uint8Array }
 export type MessagingSticker = MessagingStickerImage & { id: string }
 
+export type AssistantMemoryCommand =
+  | { type: 'document-read' }
+  | { type: 'document-save'; content: string; expectedHash: string }
+  | { type: 'settings'; use: boolean }
+
+export type AssistantMemoryDocument = {
+  enabled: boolean
+  content: string
+  hash: string
+  error?: string
+  rows: { id: string; title: string; content: string }[]
+}
+
 export type MessagingRequests = {
   snapshot: [{}, MessagingSnapshot]
   refresh: [{}, MessagingSnapshot]
   'athena-profile': [{ accountId: string; assistantId?: string }, AthenaProfile]
   'athena-models': [{ accountId: string }, ModelProviderGroup[]]
   'athena-knowledge-folders': [{ accountId: string }, KnowledgeFolder[]]
+  'athena-memory': [{ accountId: string; assistantId: string; command: AssistantMemoryCommand }, AssistantMemoryDocument]
   'save-athena-profile': [{ accountId: string; assistantId?: string; profile: AthenaProfile }, AthenaProfile]
   'create-assistant': [{ accountId: string; profile: AthenaProfile }, MessagingConversation]
   'remove-assistant': [{ accountId: string; assistantId: string }, MessagingSnapshot]

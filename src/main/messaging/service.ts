@@ -59,6 +59,7 @@ type Options = {
     subscribeSessionChanged(listener: () => void): () => void
   }
   athena?: import('./athena').AthenaService
+  assistantMemories?: import('../memory/assistant-memories').AssistantMemories
   cloud: MessagingCloud
   changed(): void
   unreadChanged?(count: number): void
@@ -265,6 +266,7 @@ export class MessagingService {
     const session = this.session
     this.session = undefined
     session?.abort.abort()
+    if (session) void this.options.assistantMemories?.clear()
     session?.store.close()
   }
 
@@ -330,6 +332,12 @@ export class MessagingService {
     if (session !== this.session || session.abort.signal.aborted ||
         session.accountId !== this.options.account.accountId || session.generation !== this.options.account.generation)
       throw Error('EWork 账号已切换，本次操作已取消。')
+  }
+
+  private assistantMemoryAvailable(session: Session, assistantId: string) {
+    return session === this.session && !session.abort.signal.aborted && this.options.account.authenticated &&
+      session.accountId === this.options.account.accountId && session.generation === this.options.account.generation &&
+      !!session.store.athenaProfile(assistantId)
   }
 
   private schedule(after: number) {
@@ -970,6 +978,8 @@ export class MessagingService {
           const history = store.athenaResume(assistantId) ? recent.filter(item => !item.recalled && !!item.text.trim() && item.id !== message.id &&
             (item.createdAt <= message.createdAt || item.senderId === assistantId)).slice(-8).map(item => ({ id: item.id,
               speaker: item.senderId === assistantId ? name : '用户', text: item.text.slice(0, 420) })) : undefined
+          if (!needsOwnerScope) this.options.assistantMemories?.bind(session.accountId, assistantId, target,
+            () => this.assistantMemoryAvailable(session, assistantId))
           return athena.run({
             sessionId: target, id: message.id, owner: session.accountId, text: instruction,
             source: needsOwnerScope ? undefined : source, files, history: needsOwnerScope ? undefined : history,
@@ -1195,6 +1205,7 @@ export class MessagingService {
   private removeConversation(session: Session, id: string, removeAssistant = false) {
     if (!session.store.removeConversation(id, { removeAssistant })) return
     if (isMessagingAssistant(id)) {
+      if (removeAssistant) this.options.assistantMemories?.forget(id)
       session.assistantTurns.get(id)?.abort.abort()
       session.assistantTurns.delete(id)
       if (session.visibleThread === id) session.visibleThread = undefined
@@ -1239,6 +1250,17 @@ export class MessagingService {
         const bytes = await this.options.cloud.avatar(session.abort.signal, personId, revision)
         this.current(session)
         return bytes && visible() ? { image: 'data:image/png;base64,' + bytes.toString('base64') } : {}
+      }
+      case 'athena-memory': {
+        if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新打开助手设置。')
+        const { assistantId, command } = request
+        if (!isMessagingAssistant(assistantId) || !store.athenaProfile(assistantId)) throw Error('找不到该智能体。')
+        const memories = this.options.assistantMemories
+        if (!memories) throw Error('本地记忆暂不可用。')
+        const document = await memories.request(session.accountId, assistantId,
+          () => this.assistantMemoryAvailable(session, assistantId), command)
+        this.current(session)
+        return document
       }
       case 'athena-profile':
       case 'athena-models':

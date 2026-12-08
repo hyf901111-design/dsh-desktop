@@ -12,7 +12,7 @@ import { canonicalMemoryKey, MemoryRetriever, normalizedMemoryText, MEMORY_BACKG
 
 type Summary = {signature:string;scopeEpoch:number;state:'pending'|'ready'|'failed';text?:string;updatedAt?:number;model?:string;attempts:number;ownerEpoch?:string}
 type State = { schemaVersion: 1; revision: number; scopeEpoch: number; secret: string; rows: Record<string,MemoryRecord>; versions: Record<string,MemoryRecord[]>; projects: Record<string,MemoryProject>; bindings: Record<string,string|null>; disabled: Record<string,boolean>; settings: MemorySettings; settingsVersion?:2; candidatePolicyVersion?:1; suppression: { key:string;content:string;sessionId?:string;seq?:number }[]; usages:MemoryUsage[]; jobs: Record<string,{turn:MemoryRuntimeTurn;state:'pending'|'done'|'failed';message?:string;attempts?:number}>; imported:string[]; documentHash?:string;documentSignature?:string;documentPending?:{previousHash?:string;targetHash:string;signature:string};summary?:Summary;summaryRoute?:{provider:string;model:string};warning?:string }
-type Options = {captureCloudMemory?(owner:string,evidence:string):Promise<void>;cloudMemory?(owner:string,query:string,remember:boolean):Promise<string[]>;root:string;encryption:MemoryEncryption;owner():string;isShared(sessionId:string):boolean;workspaceRoot(sessionId:string):Promise<string|null>;now?():number;legacyRoot?:string;changed?():void;semantic?:MemorySemanticProvider;semanticConfig?:LocalMemoryConfig}
+type Options = {captureCloudMemory?(owner:string,evidence:string):Promise<void>;cloudMemory?(owner:string,query:string,remember:boolean):Promise<string[]>;root:string;encryption:MemoryEncryption;assistantScoped?:boolean;owner():string;isShared(sessionId:string):boolean;workspaceRoot(sessionId:string):Promise<string|null>;now?():number;legacyRoot?:string;changed?():void;semantic?:MemorySemanticProvider;semanticConfig?:LocalMemoryConfig}
 type Capture = {owner:string;epoch:string;scopeEpoch:number;jobKey:string;turn:MemoryRuntimeTurn;projectId?:string}
 const kinds=new Set(['preference','background','decision','progress']), scopes=new Set(['global','project'])
 function fresh():State {return {schemaVersion:1,revision:0,scopeEpoch:0,secret:randomBytes(32).toString('hex'),rows:{},versions:{},projects:{},bindings:{},disabled:{},settings:{use:true,auto:true,semantic:true},settingsVersion:2,candidatePolicyVersion:1,suppression:[],usages:[],jobs:{},imported:[]}}
@@ -325,7 +325,7 @@ export class MemoryService {
       // Judge the complete source; an extractor cannot remove temporary qualifiers.
       if(/这次|本次|临时|这回|this time|for now|temporarily/iu.test(source.text))continue
       if(!kinds.has(candidate.kind)||!scopes.has(candidate.scope)||evidence.length>600)continue
-      if(candidate.scope==='global'&&candidate.kind!=='preference')continue
+      if(candidate.scope==='global'&&candidate.kind!=='preference'&&!this.options.assistantScoped)continue
       const scope=candidate.scope,projectId=scope==='project'?capture.projectId:undefined
       const confirmedProposal=/^(?:确认|好的|好|采用|就这样|同意|okay|yes|confirmed)[。.!！\s]*$/iu.test(evidence)&&typeof candidate.content==='string'&&candidate.content.length<=600&&capture.turn.events.some(e=>e.role==='assistant'&&e.text.includes(candidate.content))
       const content=confirmedProposal?candidate.content:evidence,key=canonicalMemoryKey(content,candidate.kind,candidate.semanticKey)

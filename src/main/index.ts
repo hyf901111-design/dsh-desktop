@@ -48,6 +48,7 @@ import { startIntegrationBridge } from './integrations/runtime-bridge'
 import { registerIntegrationIpc } from './integrations/ipc'
 import { MemoryService } from './memory/service'
 import { startMemoryBridge } from './memory/bridge'
+import { AssistantMemories } from './memory/assistant-memories'
 import { registerMemoryIpc } from './memory/ipc'
 import { resolveIntegrationContext } from './integrations/context'
 import { DependencyIndex } from './integrations/dependency-index'
@@ -1911,6 +1912,7 @@ async function bootstrap(): Promise<void> {
   }
   let saveGroupSchedule: ConstructorParameters<typeof AthenaService>[0]['groupSchedule']
   let isGroupScheduledSession = (_id: unknown) => false
+  const assistantMemories = new AssistantMemories(join(app.getPath('userData'), 'assistant-memory'), safeStorage)
   athena = new AthenaService({
     root: join(app.getPath('userData'), 'athena'),
     runtime: () => runtime?.snapshot().url,
@@ -1955,10 +1957,10 @@ async function bootstrap(): Promise<void> {
       if (source === 'shared') return (await handlers.searchSharedKnowledge!({ query, offset, scope: 'content' }, context, signal)).data
       if (source === 'document') return (await handlers.readKnowledgeDocument!({ id: query, offset }, context, signal)).data
       if (source === 'sessions') return historySearch.search(query, { currentId: sessionId, limit: 10, waitForIndex: true }, signal)
-      const memory = await memoryService?.request({ type: 'snapshot', query })
+      const memory = await (await assistantMemories.forSession(sessionId))?.recall({ sessionId, query })
+      signal.throwIfAborted()
       if (!current()) throw Error('EWork 账号已切换。')
-      return { items: memory?.settings.use ? memory.rows.filter(row => row.status === 'active' && (!row.expiresAt || row.expiresAt > Date.now()))
-        .slice(0, 10).map(({ title, content, kind, updatedAt }) => ({ title, content: content.slice(0, 2000), kind, updatedAt })) : [] }
+      return { items: memory?.candidates.slice(0, 10).map(({ title, content }) => ({ title, content })) ?? [] }
     },
     async navigate(command, turnSignal) {
       const window = mainWindow
@@ -2120,7 +2122,7 @@ async function bootstrap(): Promise<void> {
     finish(turn) { clientCapabilities.finishAthenaTurn(turn.id, turn.owner) }
   })
   const disposeMessaging = registerMessaging({
-    ipcMain, account: accountService, athena, root: join(app.getPath('userData'), 'messaging'), getWindow: () => mainWindow,
+    ipcMain, account: accountService, athena, assistantMemories, root: join(app.getPath('userData'), 'messaging'), getWindow: () => mainWindow,
     async readKnowledgeAttachment(id, signal) {
       if (id.length === 32) {
         const { document, data } = await knowledgeShared.read(id, AbortSignal.any([signal, AbortSignal.timeout(20_000)]))
@@ -2391,7 +2393,7 @@ async function bootstrap(): Promise<void> {
       semanticConfig: memoryEmbeddingConfig,
       changed: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('memory:changed') }
     })
-    memoryEndpoint = await startMemoryBridge(memoryService)
+    memoryEndpoint = await startMemoryBridge(memoryService, assistantMemories)
   } catch { console.error('[memory] 本地记忆暂不可用，原数据已保留') }
   registerMemoryIpc(ipcMain, () => mainWindow, memoryService ?? {request: async () => { throw Error('本地记忆暂不可用，原数据已保留。') }})
   registerTrustedMainWindowHandler(ipcMain,'memory:open-directory',()=>mainWindow,async()=>{
