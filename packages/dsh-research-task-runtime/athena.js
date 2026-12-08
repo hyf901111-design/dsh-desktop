@@ -14,7 +14,7 @@ const requestPattern = /^[a-f0-9-]{36}$/u
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 const scheduleTool = 'athena_group_schedule'
 const messagingTool = 'athena_messaging'
-const groupTools = [scheduleTool, 'browser_use', 'computer_use']
+const groupTools = [scheduleTool, messagingTool, 'browser_use', 'computer_use']
 const clientToolNames = ['athena_context', 'athena_client', messagingTool, scheduleTool]
 const compactAt = 60_000
 const rotateAt = 180_000
@@ -250,17 +250,20 @@ export function registerAthenaRuntime(ctx, { isTrustedRequest, readJsonBody, loa
     },
     output,
     execute: (args, exec) => {
-      if (args.operation === 'list_recipients') return call({ operation: 'messaging-recipients', query: args.query }, exec)
-      if (args.operation === 'send') return call({
-        operation: 'messaging-send', requestId: args.requestId, arguments: { targetId: args.targetId, text: args.text }
-      }, exec)
-      return call({
-        operation: 'messaging-schedule-send', requestId: args.requestId, title: args.title,
-        arguments: {
-          targetId: args.targetId, text: args.text, frequency: args.frequency, time: args.time,
-          date: args.date, weekday: args.weekday, intervalMinutes: args.intervalMinutes, timezone: args.timezone
-        }
-      }, exec)
+      const payload = args.operation === 'list_recipients'
+        ? { operation: 'messaging-recipients', query: args.query }
+        : args.operation === 'send'
+          ? { operation: 'messaging-send', requestId: args.requestId, arguments: { targetId: args.targetId, text: args.text } }
+          : {
+              operation: 'messaging-schedule-send', requestId: args.requestId, title: args.title,
+              arguments: {
+                targetId: args.targetId, text: args.text, frequency: args.frequency, time: args.time,
+                date: args.date, weekday: args.weekday, intervalMinutes: args.intervalMinutes, timezone: args.timezone
+              }
+            }
+      const group = groupTurn(exec, messagingTool)
+      if (group) return postAction(group, payload, AbortSignal.any([group.signal, ...(exec.signal ? [exec.signal] : [])]))
+      return call(payload, exec)
     }
   }))
   const groupTurn = (exec, name) => {
@@ -291,7 +294,7 @@ export function registerAthenaRuntime(ctx, { isTrustedRequest, readJsonBody, loa
   }))
   const offExecution = ctx.on('tools/execute', async (exec, next) => {
     const turn = groupTurn(exec, exec.name)
-    if (!turn || exec.name === scheduleTool) return next()
+    if (!turn || exec.name === scheduleTool || exec.name === messagingTool) return next()
     turn.deviceAttempted = true
     const result = await next()
     if (!result.isError && (exec.name !== 'computer_use' || exec.arguments?.op === 'call'))
@@ -320,7 +323,9 @@ export function registerAthenaRuntime(ctx, { isTrustedRequest, readJsonBody, loa
           ? `用 athena_group_schedule 设置本次计划。此电脑的当前时间是 ${turn.localTime}。当前时区是 ${turn.timezone}。未填写时间或频率时询问。收到保存回执后结束。${turn.groupReminder
             ? '用户明确要求在本群提醒成员。必须填写 groupMessage，写成到点时直接发送的提醒话术。例如「每天晚上八点提醒大家看新闻」的正文是「提醒大家，记得看新闻。」。不要在现在就发送提醒。'
             : '这次是个人任务，省略 groupMessage。'}`
-          : '网页操作使用 browser_use，桌面操作使用 computer_use。只需要打开电脑或网页时，在真实操作回执后回复。遇到登录、系统授权或无法判断的内容，应停止并请本人处理。',
+          : turn.groupTools.includes(messagingTool)
+            ? `用 athena_messaging 替设备所有者发消息或定时发消息。此电脑的当前时间是 ${turn.localTime}，当前时区是 ${turn.timezone}。先用 list_recipients 核实收件人并取得真实 targetId；若同名歧义、找不到联系人或缺少正文/时间，用 needs_input 并在 reply 中询问，绝不盲发；确认无误后即时发送用 send，定时发送用 schedule_send（每次使用唯一 requestId），按真实回执在 reply 中简短确认，不要在群聊中泄露通讯录其他联系人的额外信息。`
+            : '网页操作使用 browser_use，桌面操作使用 computer_use。只需要打开电脑或网页时，在真实操作回执后回复。遇到登录、系统授权或无法判断的内容，应停止并请本人处理。',
         '只输出 JSON 对象 {"status":"resolved","reply":"简短回复","handoffs":[]}。仅在所要求的操作确已完成时用 resolved，缺少时间、参数或能力时用 needs_input。如果工具列表缺少所需能力，直接说明用户需要在本机开启的能力。'
       ].join('\n') }
     }
@@ -350,7 +355,14 @@ export function registerAthenaRuntime(ctx, { isTrustedRequest, readJsonBody, loa
     if (!sessionPattern.test(exec.agent?.id ?? '')) return
     const turn = active.get(exec.agent.id)
     if (!turn || turn.agent !== exec.agent) return '请在易沟通里继续与 Athena 对话。'
-    if (turn.group) return groupTurn(exec, exec.name) ? undefined : '群聊智能体只使用本群消息和已授权的能力。'
+    if (turn.group) {
+      if (!groupTurn(exec, exec.name)) return '群聊智能体只使用本群消息和已授权的能力。'
+      if (exec.name === messagingTool && exec.arguments?.operation === 'send' && !allowsAthenaSendMessage(turn.text))
+        return '当前用户没有明确要求向其他联系人或群聊发送消息。'
+      if (exec.name === messagingTool && exec.arguments?.operation === 'schedule_send' && !allowsAthenaScheduleMessage(turn.text))
+        return '当前用户没有明确要求定时向其他联系人或群聊发送消息。'
+      return
+    }
     if (exec.name === scheduleTool) return '定时任务入口只用于当前明确 @ 自己智能体的群聊请求。'
     const args = exec.arguments
     if (exec.name === 'athena_client' && ['open', 'create', 'use'].includes(args?.operation) &&

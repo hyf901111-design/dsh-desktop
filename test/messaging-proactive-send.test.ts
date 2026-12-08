@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { allowsAthenaScheduleMessage, allowsAthenaSendMessage } from '../packages/dsh-research-task-runtime/athena-intent.js'
 import { AthenaService } from '../src/main/messaging/athena'
+import { groupActionRequest, groupParticipants } from '../src/main/messaging/group-assistant-turn'
 import { MessagingService } from '../src/main/messaging/service'
 import { TaskRunner } from '../src/main/scheduled/task-runner'
 import { TaskStore } from '../src/main/scheduled/task-store'
@@ -231,6 +232,94 @@ it('executes scheduled messagingDelivery tasks only for the owning account', asy
     expect(updated?.state).toBe('completed')
     expect(updated?.runs[0]?.status).toBe('success')
   } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('routes owner direct @assistant send requests to athena_messaging and blocks unauthorized group calls', async () => {
+  const participants = groupParticipants({
+    id: 'r-1', name: '项目群', memberIds: ['u-self', 'u-other'],
+    assistants: [{ id: 'a-1', ownerId: 'u-self', profileId: 'athena:personal', name: '我的Athena', character: 'athena' }]
+  }, {
+    self: { id: 'u-self', name: '我' }, organization: { id: 'org-1', name: '研发' },
+    contacts: [{ id: 'u-other', name: '同事' }], rooms: []
+  })
+
+  // Direct owner @assistant external message (immediate & scheduled) -> athena_messaging
+  expect(groupActionRequest('@我的Athena 帮我给张三发条消息说下午3点开会', participants)?.tools).toEqual(['athena_messaging'])
+  expect(groupActionRequest('@我的Athena 明天早上9点帮我给张三发消息提醒他提交周报', participants)?.tools).toEqual(['athena_messaging'])
+  // In-group reminder still routes to athena_group_schedule
+  expect(groupActionRequest('@我的Athena 每天晚上八点提醒大家看新闻', participants)?.tools).toEqual(['athena_group_schedule'])
+  // Negated or quoted instructions never authorize sending
+  expect(groupActionRequest('@我的Athena 不要给张三发消息', participants)).toBeUndefined()
+  expect(groupActionRequest('> @我的Athena 给张三发消息说开会', participants)).toBeUndefined()
+
+  // Verify AthenaService enforces groupTools authorization in group mode
+  const root = await mkdtemp(join(tmpdir(), 'ework-group-proactive-'))
+  const signal = new AbortController().signal
+  const sendMessage = vi.fn(async (targetId: string, text: string) => ({
+    status: 'sent' as const, messageId: 'm-1', conversationId: targetId,
+    targetId, targetName: '张三', kind: 'direct' as const, createdAt: 1700000000000
+  }))
+  let service!: AthenaService
+  let mode: 'authorized' | 'unauthorized' = 'authorized'
+  let failure: unknown
+  const idAuth = '11111111-1111-1111-1111-111111111111'
+  const idUnauth = '22222222-2222-2222-2222-222222222222'
+  const server = createServer(async (req, res) => {
+    try {
+      for await (const _chunk of req) { /* drain */ }
+      if (mode === 'authorized') {
+        const recipients = await service.action({ turnId: idAuth, operation: 'messaging-recipients', query: '张三' }, signal)
+        expect(recipients).toEqual({ items: [{ targetId: 'direct:u-1', kind: 'direct', name: '张三' }], total: 1 })
+        const sent = await service.action({
+          turnId: idAuth, operation: 'messaging-send', requestId: 'grp-req-1',
+          arguments: { targetId: 'direct:u-1', text: '下午3点开会' }
+        }, signal)
+        expect(sent).toMatchObject({ status: 'sent', targetId: 'direct:u-1' })
+      } else {
+        await expect(service.action({ turnId: idUnauth, operation: 'messaging-recipients', query: '张三' }, signal))
+          .rejects.toThrow('未授权')
+        await expect(service.action({
+          turnId: idUnauth, operation: 'messaging-send', requestId: 'grp-req-2',
+          arguments: { targetId: 'direct:u-1', text: '未授权消息' }
+        }, signal)).rejects.toThrow('未授权')
+      }
+      res.end(JSON.stringify({ text: '{"status":"resolved","reply":"已处理","handoffs":[]}' }))
+    } catch (error) {
+      failure = error
+      res.writeHead(500).end()
+    }
+  })
+  try {
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const port = (server.address() as { port: number }).port
+    service = new AthenaService({
+      root, token: 'test', runtime: () => `http://127.0.0.1:${port}`,
+      retrieve: vi.fn(), navigate: vi.fn(), isWorkspaceCurrent: () => true,
+      insertImage: vi.fn(), workspace: vi.fn()
+    })
+    // Owner-authorized group turn succeeds
+    await service.run({
+      group: true, id: idAuth, sessionId: 'athena-' + 'c'.repeat(64), owner: 'u-self',
+      text: '帮我给张三发条消息说下午3点开会', files: [],
+      groupTools: ['athena_messaging'], groupRequestId: idAuth, groupRoom: { roomId: 'r-1', assistantId: 'a-1' },
+      listRecipients: () => ({ items: [{ targetId: 'direct:u-1', kind: 'direct', name: '张三' }], total: 1 }),
+      resolveRecipient: () => ({ targetId: 'direct:u-1', kind: 'direct', targetName: '张三' }),
+      sendMessage, isCurrent: () => true, isVisible: () => true, signal
+    }).catch(error => { throw failure ?? error })
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+
+    // Non-owner / unauthorized group turn (no groupTools) is strictly blocked
+    mode = 'unauthorized'
+    await service.run({
+      group: true, id: idUnauth, sessionId: 'athena-' + 'd'.repeat(64), owner: 'u-self',
+      text: '帮我给张三发条消息说未授权消息', files: [],
+      isCurrent: () => true, isVisible: () => true, signal
+    }).catch(error => { throw failure ?? error })
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()))
     await rm(root, { recursive: true, force: true })
   }
 })

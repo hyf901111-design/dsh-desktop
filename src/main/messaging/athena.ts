@@ -42,17 +42,17 @@ type Turn = {
   isCurrent(): boolean
   isVisible(): boolean
   signal: AbortSignal
+  listRecipients?(query?: string): { items: Array<{ targetId: string; kind: 'direct' | 'group'; name: string; detail?: string; memberCount?: number }>; total: number }
+  resolveRecipient?(targetId: string): { targetId: string; kind: 'direct' | 'group'; targetName: string }
+  sendMessage?(targetId: string, text: string, signal: AbortSignal): Promise<{
+    status: 'sent' | 'queued'; messageId: string; conversationId: string; targetId: string; targetName: string; kind: 'direct' | 'group'; createdAt: number
+  }>
 } & ({ group: true; knowledgeQuery?: string; collaborationRequested?: true; roundPhase?: 'working' | 'closing'; groupTools?: GroupActionTool[]; groupRequestId?: string; groupRoom?: { roomId: string; assistantId: string } } | {
   group?: undefined
   messages: MessagingStore['searchMessages']
   searchHistory: MessagingStore['athenaHistory']
   images(): Array<{ id: string; name: string; context?: string }>
   image(id: string): StoredAttachment | undefined
-  listRecipients?(query?: string): { items: Array<{ targetId: string; kind: 'direct' | 'group'; name: string; detail?: string; memberCount?: number }>; total: number }
-  resolveRecipient?(targetId: string): { targetId: string; kind: 'direct' | 'group'; targetName: string }
-  sendMessage?(targetId: string, text: string, signal: AbortSignal): Promise<{
-    status: 'sent' | 'queued'; messageId: string; conversationId: string; targetId: string; targetName: string; kind: 'direct' | 'group'; createdAt: number
-  }>
 })
 type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?: string; inserted: Map<string, unknown>;
   receipts: Map<string, { fingerprint: string; receipt: unknown }>
@@ -153,23 +153,26 @@ export class AthenaService {
     const signal = AbortSignal.any([requestSignal, turn.signal])
     signal.throwIfAborted()
     if (turn.group) {
-      if (operation !== 'group-schedule' || !turn.groupRequestId || !this.options.groupSchedule)
-        throw Error('群聊的这项能力不可用。')
-      const assertCurrent = () => { signal.throwIfAborted(); this.groupAction(active, 'athena_group_schedule') }
-      assertCurrent()
-      if (active.groupSchedule) return active.groupSchedule
-      const { groupMessage, ...schedule } = (args ?? {}) as Schedule & { groupMessage?: unknown }
-      let groupReminder: { roomId: string; assistantId: string; body: string } | undefined
-      if (asksForGroupReminder(turn.text)) {
-        if (!turn.groupRoom || typeof groupMessage !== 'string' || !groupMessage.trim() || groupMessage.length > 1000)
-          throw Error('请提供发到本群的提醒正文。')
-        groupReminder = { ...turn.groupRoom, body: groupMessage.trim() }
+      if (operation === 'messaging-recipients' || operation === 'messaging-send' || operation === 'messaging-schedule-send') {
+        this.groupAction(active, 'athena_messaging')
+      } else {
+        if (operation !== 'group-schedule' || !turn.groupRequestId || !this.options.groupSchedule)
+          throw Error('群聊的这项能力不可用。')
+        const assertCurrent = () => { signal.throwIfAborted(); this.groupAction(active, 'athena_group_schedule') }
+        assertCurrent()
+        if (active.groupSchedule) return active.groupSchedule
+        const { groupMessage, ...schedule } = (args ?? {}) as Schedule & { groupMessage?: unknown }
+        let groupReminder: { roomId: string; assistantId: string; body: string } | undefined
+        if (asksForGroupReminder(turn.text)) {
+          if (!turn.groupRoom || typeof groupMessage !== 'string' || !groupMessage.trim() || groupMessage.length > 1000)
+            throw Error('请提供发到本群的提醒正文。')
+          groupReminder = { ...turn.groupRoom, body: groupMessage.trim() }
+        }
+        return active.groupSchedule = await this.options.groupSchedule({
+          owner: turn.owner, messageId: turn.groupRequestId, text: turn.text, title, schedule, groupReminder
+        }, assertCurrent, signal)
       }
-      return active.groupSchedule = await this.options.groupSchedule({
-        owner: turn.owner, messageId: turn.groupRequestId, text: turn.text, title, schedule, groupReminder
-      }, assertCurrent, signal)
     }
-    if (operation === 'images') return { items: turn.images() }
     if (operation === 'messaging-recipients') {
       if (!turn.listRecipients) throw Error('当前会话不支持查询易沟通联系人。')
       if (query !== undefined && (typeof query !== 'string' || query.length > 120 || query.includes('\0')))
@@ -226,6 +229,8 @@ export class AthenaService {
       active.messagingReceipts.set(requestId, { fingerprint, receipt })
       return receipt
     }
+    if (turn.group) throw Error('群聊的这项能力不可用。')
+    if (operation === 'images') return { items: turn.images() }
     if (operation === 'open' || operation === 'create' || operation === 'use' || operation === 'catalog' || operation === 'execute' || operation === 'insert_image') {
       if (active.operation) throw Error('请等待上一项客户端操作完成，再继续下一步。')
       const from = active.view

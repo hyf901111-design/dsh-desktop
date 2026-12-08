@@ -750,6 +750,20 @@ export class MessagingService {
           groupTools: groupAction?.tools,
           groupRequestId: groupAction ? id : undefined,
           groupRoom: groupAction ? { roomId, assistantId } : undefined,
+          ...(groupAction?.tools.includes('athena_messaging') ? {
+            listRecipients: (query?: string) => {
+              this.current(session)
+              return this.listProactiveRecipients(accountId, query)
+            },
+            resolveRecipient: (targetId: string) => {
+              this.current(session)
+              return this.resolveProactiveRecipient(accountId, targetId)
+            },
+            sendMessage: (targetId: string, text: string, sendSignal: AbortSignal) => {
+              this.current(session)
+              return this.sendProactiveMessage(accountId, targetId, text, sendSignal)
+            }
+          } : {}),
           collaborationRequested: !groupAction && !!requested && eligible.size > 0 || undefined,
           roundPhase: groupAction ? undefined : roundPhase,
           profile: { name: profile.name, persona: '' }, model: profile.model, signal: active,
