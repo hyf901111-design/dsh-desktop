@@ -1,0 +1,237 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261209-01",
+  "branch": "codex/integration/20261209-01",
+  "baseMainCommit": "86f888d90456f257131cdeb64b25ac39f65c213e",
+  "expectedMainCommit": "86f888d90456f257131cdeb64b25ac39f65c213e",
+  "createdAt": "2026-12-09T02:06:52.474Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "聊天账号历史与关于页 1.9.5 更新日志",
+        "branch": "codex/feat/messaging-account-history-20261209",
+        "baseCommit": "86f888d90456f257131cdeb64b25ac39f65c213e",
+        "tipCommit": "10e3ed0016ad4bfc6484e9798d9b408af243f6ea",
+        "commits": [
+          {
+            "commit": "184d50c5b59048196c3a5d0d3bfe1ef0e1f07925",
+            "parents": [
+              "86f888d90456f257131cdeb64b25ac39f65c213e"
+            ],
+            "subject": "补齐关于页的 1.9.5 双语日志与发布检查"
+          },
+          {
+            "commit": "10e3ed0016ad4bfc6484e9798d9b408af243f6ea",
+            "parents": [
+              "184d50c5b59048196c3a5d0d3bfe1ef0e1f07925"
+            ],
+            "subject": "实现聊天历史按账号云端保存和恢复"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "AGENTS.md"
+          },
+          {
+            "status": "M",
+            "path": "docs/sherlock-formal-release-runbook.md"
+          },
+          {
+            "status": "M",
+            "path": "scripts/start-native-acceptance-services.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/test-messaging-worker.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/accounts/migrations/0025_yigoutong_account_history.sql"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/README.md"
+          },
+          {
+            "status": "A",
+            "path": "services/messaging/history.js"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/repository.js"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/worker.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/account-service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/cloud.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/messaging/history-sync.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/store.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/about-info.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/messaging.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-desktop.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/update-release-notes.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "客户端类型检查通过",
+            "verifiedCommit": "10e3ed0016ad4bfc6484e9798d9b408af243f6ea",
+            "completedAt": "2026-12-09T02:06:09.743Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "聊天 Worker 投递、转发、附件、撤回及定时提醒回归通过",
+            "verifiedCommit": "10e3ed0016ad4bfc6484e9798d9b408af243f6ea",
+            "completedAt": "2026-12-09T02:06:09.744Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs",
+              "--history"
+            ],
+            "outcome": "passed",
+            "summary": "真实本机 Worker 与 D1/R2 验证历史、权限、附件与清理",
+            "verifiedCommit": "10e3ed0016ad4bfc6484e9798d9b408af243f6ea",
+            "completedAt": "2026-12-09T02:06:09.744Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/messaging-desktop.test.ts",
+              "test/messaging-proactive-send.test.ts",
+              "test/settings-about.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "55 项桌面聚焦测试通过，含双独立目录历史恢复",
+            "verifiedCommit": "10e3ed0016ad4bfc6484e9798d9b408af243f6ea",
+            "completedAt": "2026-12-09T02:06:09.744Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/update-release-notes.test.ts",
+              "-t",
+              "1\\.9\\.5|ships the current package version"
+            ],
+            "outcome": "passed",
+            "summary": "1.9.5 双语日志与当前版本门禁通过",
+            "verifiedCommit": "10e3ed0016ad4bfc6484e9798d9b408af243f6ea",
+            "completedAt": "2026-12-09T02:06:09.744Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "设置关于页渲染测试及桌面聊天正常入口聚焦验证通过。安装包待集成构建验证。"
+        },
+        "acceptanceCriteria": [
+          "另一设备登录同一账号可恢复历史和按需读取附件",
+          "不同账号隔离，群聊授权、撤回和账号删除同步有效",
+          "关于页显示 1.9.5 中文和英文完整发布日志"
+        ],
+        "risks": [
+          "服务器需应用 0025 迁移并部署 Worker，客户端需后续版本发布。"
+        ],
+        "generatedAt": "2026-12-09T02:06:23.869Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-messaging-worker.mjs"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-messaging-worker.mjs",
+        "--history"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/messaging-desktop.test.ts",
+        "test/messaging-proactive-send.test.ts",
+        "test/settings-about.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/update-release-notes.test.ts",
+        "-t",
+        "1\\.9\\.5|ships the current package version"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}
