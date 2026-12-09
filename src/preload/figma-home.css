@@ -1,13 +1,24 @@
 /* Home atmosphere is rendered locally; wallpaper controls live in the operations gallery. */
 body:has([data-odyssey-page="home"]) {
   --odyssey-shell: rgb(228 229 229 / .70);
-  --odyssey-home-input: rgb(255 255 255 / .49);
+  --odyssey-home-glass: rgb(217 229 240 / .35);
+  --odyssey-home-glass-radius: 30px;
+  --odyssey-home-glass-gap: 10px;
+  --odyssey-home-panel-radius: calc(var(--odyssey-home-glass-radius) - var(--odyssey-home-glass-gap));
+  --odyssey-home-composer-fill: rgb(248 250 253 / .77);
+  --odyssey-home-composer-ink: #212f3a;
+  --odyssey-home-composer-shadow: 0 6px 22px rgb(35 45 60 / .14);
+  --odyssey-home-placeholder: #536373;
   --odyssey-home-title: #15181b;
   --odyssey-home-control: #f5f6f7;
 }
 body[data-ds-dark-theme]:has([data-odyssey-page="home"]) {
   --odyssey-shell: rgb(7 9 9 / .70);
-  --odyssey-home-input: rgb(0 0 0 / .49);
+  --odyssey-home-glass: rgb(32 57 73 / .34);
+  --odyssey-home-composer-fill: rgb(9 12 18 / .76);
+  --odyssey-home-composer-ink: #f1f6fb;
+  --odyssey-home-composer-shadow: 0 6px 22px rgb(0 0 0 / .28);
+  --odyssey-home-placeholder: #d2dce5;
   --odyssey-home-title: #e7e9e8;
   --odyssey-home-control: rgb(255 255 255 / .09);
 }
@@ -165,19 +176,52 @@ body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHe
   border:0;
   border-radius:10.5px;
   box-shadow:none;
-  background:var(--odyssey-home-input);
-  backdrop-filter:blur(12px);
+  background:transparent;
   font-family:"OdysseyChipCell","Noto Sans SC",sans-serif;
 }
-/* Keep the main home composer legible over the wallpaper. The shared reading
-   stylesheet consumes these card-local material tokens. */
-body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) {
-  --odyssey-composer-fill:var(--odyssey-home-input);
-  --odyssey-composer-backdrop:blur(12px);
-  --odyssey-composer-shadow:inset 0 0 24px rgb(255 255 255 / .24);
+/* Keep the glass behind the controls so fixed overlays and drop targets can extend past it. */
+body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHero
+  :is([data-odyssey-composer-project], .uV2eYG_card:not([data-odyssey-composer-project] *)):not([data-odyssey-subagent-panel] *, .sRp_composer *) {
+  position:relative;
+  isolation:isolate;
 }
-body[data-ds-dark-theme] .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) {
-  --odyssey-composer-shadow:inset 0 0 24px rgb(210 210 210 / .09);
+body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHero
+  :is([data-odyssey-composer-project], .uV2eYG_card:not([data-odyssey-composer-project] *)):not([data-odyssey-subagent-panel] *, .sRp_composer *)::before {
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  pointer-events:none;
+  border-radius:var(--odyssey-home-glass-radius);
+  background:var(--odyssey-home-glass);
+  backdrop-filter:blur(26px) saturate(1.1);
+  -webkit-backdrop-filter:blur(26px) saturate(1.1);
+}
+body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHero [data-odyssey-composer-project]:not([data-odyssey-subagent-panel] *, .sRp_composer *) {
+  box-sizing:border-box;
+  padding:0 var(--odyssey-home-glass-gap) var(--odyssey-home-glass-gap);
+  border-radius:var(--odyssey-home-glass-radius);
+  box-shadow:var(--odyssey-home-composer-shadow);
+}
+body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) {
+  --odyssey-composer-fill:var(--odyssey-home-composer-fill);
+  --odyssey-composer-backdrop:none;
+  --odyssey-composer-shadow:none;
+  border-radius:var(--odyssey-home-panel-radius);
+  color:var(--odyssey-home-composer-ink);
+}
+body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHero
+  .uV2eYG_card:not([data-odyssey-composer-project] *, [data-odyssey-subagent-panel] *, .sRp_composer *)::before {
+  inset:calc(-1 * var(--odyssey-home-glass-gap));
+  box-shadow:var(--odyssey-home-composer-shadow);
+}
+body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *)
+  :is(.uV2eYG_mirror,.Sh0Q9G_trigger,._7KE1Ra_trigger) {
+  color:var(--odyssey-home-composer-ink);
+}
+body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_input:not([data-odyssey-subagent-panel] *, .sRp_composer *)::placeholder {
+  color:var(--odyssey-home-placeholder);
+  opacity:1;
 }
 /* Keep native button states with a translucent wash over the home surface. */
 body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) :is(.uV2eYG_add,.dsh-paperclip) {
@@ -186,16 +230,22 @@ body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([
   width:30px;
   height:30px;
   border-radius:50%;
-  box-shadow:inset 0 0 12px rgb(255 255 255 / .48);
+  box-shadow:none;
 }
 body[data-ds-dark-theme] .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) :is(.uV2eYG_add,.dsh-paperclip) {
   --dsw-specific-selector:rgb(255 255 255 / .09);
   --dsw-alias-interactive-bg-hover-solid:rgb(255 255 255 / .14);
-  box-shadow:inset 0 0 12px rgb(210 210 210 / .12);
 }
 body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) :is(.uV2eYG_add,.dsh-paperclip) > svg {
   width:14px;
   height:14px;
+}
+/* Narrow toolbars already use a compact gap. Tighten just this pair on wider ones. */
+@container (width > 320px) {
+  body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *)
+    .uV2eYG_tools > .uV2eYG_add + [data-slot="conversation.input.left"] .dsh-paperclip-wrap {
+    margin-inline-start:-8px;
+  }
 }
 .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_scroll { min-height:78px; }
 .wSkVaW_root[data-odyssey-page="home"] :is(.uV2eYG_input,.uV2eYG_mirror,.uV2eYG_backdrop) {
