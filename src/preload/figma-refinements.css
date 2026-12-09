@@ -124,12 +124,11 @@ body[data-ds-dark-theme] .wSkVaW_composerStack [data-odyssey-composer-workspace]
   --odyssey-project-bar:color-mix(in srgb,var(--odyssey-composer-solid) 72%,#101010);
 }
 body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page=home] .wSkVaW_composerHero [data-odyssey-composer-workspace]:not([data-odyssey-subagent-panel] *, .sRp_composer *) {
-  --odyssey-project-bar:var(--odyssey-home-composer-directory);
+  --odyssey-project-bar:transparent;
   align-items:center; gap:5px;
-  height:37px; min-height:37px; margin:0; padding:0 12px;
-  border-radius:var(--odyssey-home-composer-radius) var(--odyssey-home-composer-radius) 0 0;
+  height:37px; min-height:37px; margin:0; padding:0 7px;
+  border-radius:0;
   color:var(--odyssey-home-composer-ink);
-  box-shadow:inset 0 -1px var(--odyssey-home-composer-divider);
 }
 body .sRp_composer .wSkVaW_composerStack [data-odyssey-composer-workspace] {
   --odyssey-project-bar:#e8e8e8;

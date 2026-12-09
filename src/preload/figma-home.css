@@ -1,28 +1,25 @@
 /* Home atmosphere is rendered locally; wallpaper controls live in the operations gallery. */
 body:has([data-odyssey-page="home"]) {
   --odyssey-shell: rgb(228 229 229 / .70);
-  --odyssey-home-glass: rgb(239 246 252 / .64);
-  --odyssey-home-glass-rim: rgb(255 255 255 / .72);
-  --odyssey-home-composer-fill: rgb(214 225 235 / .28);
-  --odyssey-home-composer-directory: rgb(204 218 229 / .38);
-  --odyssey-home-composer-toolbar: rgb(200 215 229 / .20);
+  --odyssey-home-glass: rgb(217 229 240 / .35);
+  --odyssey-home-glass-rim: rgb(255 255 255 / .66);
+  --odyssey-home-glass-radius: 20px;
+  --odyssey-home-glass-gap: 5px;
+  --odyssey-home-panel-radius: calc(var(--odyssey-home-glass-radius) - var(--odyssey-home-glass-gap));
+  --odyssey-home-composer-fill: rgb(248 250 253 / .9);
   --odyssey-home-composer-ink: #212f3a;
   --odyssey-home-composer-shadow: 0 6px 22px rgb(35 45 60 / .14);
-  --odyssey-home-composer-divider: rgb(28 34 43 / .08);
   --odyssey-home-placeholder: #536373;
   --odyssey-home-title: #15181b;
   --odyssey-home-control: #f5f6f7;
 }
 body[data-ds-dark-theme]:has([data-odyssey-page="home"]) {
   --odyssey-shell: rgb(7 9 9 / .70);
-  --odyssey-home-glass: rgb(20 39 54 / .55);
-  --odyssey-home-glass-rim: rgb(218 244 255 / .34);
-  --odyssey-home-composer-fill: rgb(10 22 34 / .34);
-  --odyssey-home-composer-directory: rgb(8 20 31 / .46);
-  --odyssey-home-composer-toolbar: rgb(5 14 24 / .18);
+  --odyssey-home-glass: rgb(32 57 73 / .34);
+  --odyssey-home-glass-rim: rgb(218 244 255 / .22);
+  --odyssey-home-composer-fill: rgb(9 12 18 / .89);
   --odyssey-home-composer-ink: #f1f6fb;
   --odyssey-home-composer-shadow: 0 6px 22px rgb(0 0 0 / .28);
-  --odyssey-home-composer-divider: rgb(223 231 247 / .08);
   --odyssey-home-placeholder: #d2dce5;
   --odyssey-home-title: #e7e9e8;
   --odyssey-home-control: rgb(255 255 255 / .09);
@@ -197,30 +194,29 @@ body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHe
   inset:0;
   z-index:-1;
   pointer-events:none;
-  border-radius:inherit;
+  border-radius:var(--odyssey-home-glass-radius);
   background:var(--odyssey-home-glass);
   box-shadow:inset 0 0 0 1px var(--odyssey-home-glass-rim);
   backdrop-filter:blur(26px) saturate(1.1);
   -webkit-backdrop-filter:blur(26px) saturate(1.1);
 }
 body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHero [data-odyssey-composer-project]:not([data-odyssey-subagent-panel] *, .sRp_composer *) {
-  --odyssey-home-composer-radius:14px;
-  border-radius:var(--odyssey-home-composer-radius);
+  box-sizing:border-box;
+  padding:0 var(--odyssey-home-glass-gap) var(--odyssey-home-glass-gap);
+  border-radius:var(--odyssey-home-glass-radius);
   box-shadow:var(--odyssey-home-composer-shadow);
 }
 body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) {
   --odyssey-composer-fill:var(--odyssey-home-composer-fill);
   --odyssey-composer-backdrop:none;
-  --odyssey-composer-shadow:var(--odyssey-home-composer-shadow);
+  --odyssey-composer-shadow:none;
+  border-radius:var(--odyssey-home-panel-radius);
   color:var(--odyssey-home-composer-ink);
 }
-body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] [data-odyssey-composer-project] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) {
-  --odyssey-composer-shadow:none;
-  border-radius:0 0 var(--odyssey-home-composer-radius) var(--odyssey-home-composer-radius);
-}
-body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) .uV2eYG_row {
-  background:var(--odyssey-home-composer-toolbar);
-  border-radius:0 0 var(--odyssey-home-composer-radius,10.5px) var(--odyssey-home-composer-radius,10.5px);
+body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHero
+  .uV2eYG_card:not([data-odyssey-composer-project] *, [data-odyssey-subagent-panel] *, .sRp_composer *)::before {
+  inset:calc(-1 * var(--odyssey-home-glass-gap));
+  box-shadow:inset 0 0 0 1px var(--odyssey-home-glass-rim), var(--odyssey-home-composer-shadow);
 }
 body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *)
   :is(.uV2eYG_mirror,.Sh0Q9G_trigger,._7KE1Ra_trigger) {

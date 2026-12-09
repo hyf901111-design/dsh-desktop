@@ -138,18 +138,9 @@ it.each([true, false])('shows the local work location on home and right composer
     const card = row.parentElement.querySelector('[data-composer-card]')
     const a = row.getBoundingClientRect(), b = card.getBoundingClientRect()
     const style = getComputedStyle(row), cardStyle = getComputedStyle(card)
-    // Chromium can serialize a mixed color in color(srgb) syntax. Sample its
-    // effective opacity without depending on that serialization.
-    const pixel = new OffscreenCanvas(1, 1).getContext('2d')
-    pixel.fillStyle = style.backgroundColor
-    pixel.fillRect(0, 0, 1, 1)
-   const barOpacity = pixel.getImageData(0, 0, 1, 1).data[3] / 255
-   pixel.clearRect(0, 0, 1, 1)
-   pixel.fillStyle = cardStyle.backgroundColor
-   pixel.fillRect(0, 0, 1, 1)
     return { height: a.height, join: a.bottom - b.top, inset: a.left - b.left, blur: style.backdropFilter,
-      barFill: style.backgroundColor, barOpacity, cardOpacity: pixel.getImageData(0, 0, 1, 1).data[3] / 255,
-      cardFill: cardStyle.backgroundColor, cardOutline: cardStyle.boxShadow, borderWidth: cardStyle.borderTopWidth,
+      barFill: style.backgroundColor, cardFill: cardStyle.backgroundColor, cardOutline: cardStyle.boxShadow,
+      borderWidth: cardStyle.borderTopWidth,
       overflow: row.scrollWidth - row.clientWidth }
    })
    expect(layout.height).toBe(surface === 'home' ? 37 : 42)
@@ -161,9 +152,7 @@ it.each([true, false])('shows the local work location on home and right composer
    expect(layout.borderWidth).toBe('0px')
    if (surface === 'home') {
     expect(layout.blur).toBe('none')
-    expect(layout.cardOpacity).toBeGreaterThan(0)
-    expect(layout.barOpacity).toBeGreaterThan(layout.cardOpacity)
-    expect(layout.barOpacity).toBeLessThan(.6)
+    expect(layout.barFill).toBe('rgba(0, 0, 0, 0)')
     expect(await page.locator('#app [data-srb-session-header] .wSkVaW_crumbs').isVisible()).toBe(false)
     const headline = page.locator('#app .pXSMma_headline')
     expect(await headline.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m42)).toBe(-10)
@@ -217,7 +206,7 @@ it.each([true, false])('shows the local work location on home and right composer
   }
  } finally { await page.close() }
 }, 15000)
-it.each([false, true])('keeps one frosted Work composer with a readable inner tint and clean project label (dark: %s)', async dark => {
+it.each([false, true])('keeps a frosted Work composer with an inset solid-feeling panel and clean project label (dark: %s)', async dark => {
  const page = await browser.newPage({ viewport: { width: 960, height: 740 } })
  try {
   await page.setContent('<style>'+css+'body{margin:0}#app{height:100vh;width:100%;background:linear-gradient(90deg,#67efff 50%,#ffba83 50%)!important}</style><main id="app" class="pI_x6G_centerCol"></main><aside id="right"><div id="right-body"></div></aside>')
@@ -235,7 +224,7 @@ it.each([false, true])('keeps one frosted Work composer with a readable inner ti
    // The native fixture supplies no provider. Render the seat labels with
    // their production classes so their colors are checked on the real card.
    const seats = [
-    ['.uV2eYG_modes', 'Sh0Q9G_trigger', '只读'],
+    ['.uV2eYG_modes', 'Sh0Q9G_trigger', '完全访问'],
     ['.uV2eYG_trailing', '_7KE1Ra_trigger', 'DeepSeek V4.1']
    ]
    for (const [parent, className, title] of seats) {
@@ -249,40 +238,48 @@ it.each([false, true])('keeps one frosted Work composer with a readable inner ti
   const readPaint = target => target.evaluate(el => {
    const own = getComputedStyle(el), paint = getComputedStyle(el, '::before')
    return { own: own.backdropFilter, fill: own.backgroundColor, blur: paint.backdropFilter, rim: paint.boxShadow,
-     corner: paint.borderRadius, hit: paint.pointerEvents, overflow: own.overflow }
+     glassFill: paint.backgroundColor, panelCorner: own.borderRadius, corner: paint.borderRadius,
+     hit: paint.pointerEvents, overflow: own.overflow }
   })
+  const opacity = color => Number(color.match(/[\d.]+/g)[3] ?? 1)
   for (const width of [960, 390]) {
    await page.setViewportSize({ width, height: 740 })
    const surface = await readPaint(wrapper)
-   expect(surface).toMatchObject({ own: 'none', fill: 'rgba(0, 0, 0, 0)', corner: '14px', hit: 'none', overflow: 'visible' })
+   expect(surface).toMatchObject({ own: 'none', fill: 'rgba(0, 0, 0, 0)', corner: '20px', hit: 'none', overflow: 'visible' })
    expect(surface.blur).toMatch(/blur\(2[4-8]px\)/)
    expect(surface.rim).toContain('inset')
-   expect(await readPaint(card)).toMatchObject({ own: 'none', blur: 'none' })
-   expect((await readPaint(card)).fill).not.toBe('rgba(0, 0, 0, 0)')
-   expect(await row.evaluate(el => getComputedStyle(el).boxShadow)).toContain('inset')
+   const panel = await readPaint(card)
+   expect(panel).toMatchObject({ own: 'none', blur: 'none', panelCorner: '15px' })
+   expect(opacity(surface.glassFill)).toBeLessThan(0.45)
+   expect(opacity(panel.fill)).toBeGreaterThan(0.8)
+   expect(await row.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
    expect(await picker.evaluate(el => getComputedStyle(el, '::after').content)).toBe('none')
    const picture = PNG.sync.read(await page.screenshot())
    const box = await card.boundingBox()
+   const outerBox = await wrapper.boundingBox()
+   expect(box.x - outerBox.x).toBeCloseTo(5)
+   expect(outerBox.x + outerBox.width - box.x - box.width).toBeCloseTo(5)
+   expect(outerBox.y + outerBox.height - box.y - box.height).toBeCloseTo(5)
    const center = Math.round(width / 2), y = Math.round(box.y + 72)
+   const glassY = Math.round(outerBox.y + 6)
    const pixel = (x, row) => picture.data.slice((row * picture.width + x) * 4, (row * picture.width + x) * 4 + 3)
-   const red = x => pixel(x, y)[0]
-   const acrossWallpaper = red(center + 65) - red(center - 65)
-   expect(acrossWallpaper).toBeGreaterThan(16)
-   expect(red(center + 2) - red(center - 2)).toBeLessThan(acrossWallpaper / 3)
+   const redDifference = (distance, row) => pixel(center + distance, row)[0] - pixel(center - distance, row)[0]
+   const glassWallpaper = redDifference(65, glassY)
+   expect(glassWallpaper).toBeGreaterThan(45)
+   expect(redDifference(2, glassY)).toBeLessThan(glassWallpaper / 3)
+   expect(redDifference(65, y)).toBeLessThan(glassWallpaper / 4)
    const luminance = rgb => [...rgb].reduce((total, value, channel) => {
     const srgb = value / 255
     return total + [0.2126, 0.7152, 0.0722][channel] * (srgb <= .04045 ? srgb / 12.92 : ((srgb + .055) / 1.055) ** 2.4)
    }, 0)
    const footer = await card.locator('.uV2eYG_row').boundingBox()
-   const directory = await row.boundingBox()
    const backdrop = luminance(pixel(center - 65, y))
-   expect(luminance(pixel(center - 65, Math.round(directory.y + 4)))).toBeLessThan(backdrop)
    const toolbar = luminance(pixel(center - 65, Math.round(footer.y + footer.height - 6)))
-   expect(toolbar).toBeLessThan(backdrop)
+   expect(toolbar).toBeCloseTo(backdrop, 2)
    const contrast = (ink, background) => (Math.max(ink, background) + .05) / (Math.min(ink, background) + .05)
    const placeholder = await inputField.evaluate(el => getComputedStyle(el, '::placeholder').color.match(/\d+/g).slice(0, 3).map(Number))
    expect(contrast(luminance(placeholder), backdrop)).toBeGreaterThan(4.5)
-   for (const name of ['只读', 'DeepSeek V4.1']) {
+   for (const name of ['完全访问', 'DeepSeek V4.1']) {
     const button = card.getByRole('button', { name })
     expect(await button.isVisible()).toBe(true)
     const ink = await button.evaluate(el => {
