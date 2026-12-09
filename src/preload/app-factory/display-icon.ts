@@ -1,5 +1,6 @@
 import { traceFactoryIconMask } from '../../../packages/dsh-research-task-runtime/app-factory-icon-contours.js'
 import { currentFactoryLibraryIcon } from './icon-library'
+import { documentCompareIcon, legacyDocumentCompareIcon } from './document-compare/branding'
 
 const svgUri = 'data:image/svg+xml,'
 const scanlineHeader = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path transform="matrix('
@@ -35,6 +36,7 @@ function traceSavedScanlines(svg: string): string | undefined {
 
 // Presentation only. Persist and compare releases using their original bytes.
 export function displayFactoryIcon(icon: string): string {
+  if (icon === legacyDocumentCompareIcon) return documentCompareIcon
   if (!icon.startsWith(legacyPrefix) || icon.length > 32_768) return currentFactoryLibraryIcon(icon)
   const hit = converted.get(icon)
   if (hit) return hit

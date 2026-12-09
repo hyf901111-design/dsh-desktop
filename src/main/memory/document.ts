@@ -9,10 +9,17 @@ const kindLabels:Record<MemoryKind,string>={preference:'用户偏好',background
 const protect=(s:string)=>s.replaceAll('<!-- ework-','&lt;!-- ework-').replaceAll('<!-- /ework-memory -->','&lt;!-- /ework-memory --&gt;')
 const unprotect=(s:string)=>s.replaceAll('&lt;!-- ework-','<!-- ework-').replaceAll('&lt;!-- /ework-memory --&gt;','<!-- /ework-memory -->')
 export class MemoryDocument {
-  constructor(private root:string){}
+  constructor(private root:string, private assistantScoped=false){}
   location(owner:string){const directory=join(this.root,'documents',digest(owner));return {directory,file:join(directory,'记忆.md')}}
   private check(owner:string){const location=this.location(owner);for(const p of [this.root,join(this.root,'documents'),location.directory,location.file]){try{if(lstatSync(p).isSymbolicLink())throw Error('记忆目录或文件为符号链接，无法读取。')}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error}}return location}
-  raw(owner:string){const {file}=this.check(owner);if(!existsSync(file))return undefined;if(!lstatSync(file).isFile()||lstatSync(file).size>16*1024*1024)throw Error('记忆文件过大或不可读取，原文件已保留。');const value=readFileSync(file,'utf8');return {value,hash:digest(value)}}
+  raw(owner:string){
+    const {file}=this.check(owner)
+    if(!existsSync(file))return undefined
+    const stat=lstatSync(file)
+    if(!stat.isFile()||(!this.assistantScoped&&stat.size>16*1024*1024))throw Error('记忆文件过大或不可读取，原文件已保留。')
+    const value=readFileSync(file,'utf8')
+    return {value,hash:digest(value)}
+  }
   preserveConflict(owner:string){const raw=this.raw(owner);if(!raw)return;const {directory}=this.check(owner),file=join(directory,`记忆冲突-${randomUUID()}.md`);writeFileSync(file,raw.value,{flag:'wx',mode:0o600});return file}
   preserveBeforeCandidateCleanup(owner:string){
     const raw=this.raw(owner);if(!raw)throw Error('记忆文档暂不可备份，原有内容已保留。')
@@ -22,12 +29,12 @@ export class MemoryDocument {
     }
     chmodSync(file,0o600);return file
   }
-  read(owner:string){const {file}=this.check(owner);if(!existsSync(file))return undefined
-    if(!lstatSync(file).isFile()||lstatSync(file).size>16*1024*1024)throw Error('记忆文件过大或不可读取，原文件已保留。')
-    return this.parse(owner,readFileSync(file,'utf8'))
+  read(owner:string){
+    const raw=this.raw(owner)
+    return raw&&this.parse(owner,raw.value)
   }
   parse(owner:string,source:string){
-    if(typeof source!=='string'||Buffer.byteLength(source,'utf8')>16*1024*1024)throw Error('记忆文件过大，请精简后重试。')
+    if(typeof source!=='string'||(!this.assistantScoped&&Buffer.byteLength(source,'utf8')>16*1024*1024))throw Error('记忆文件过大，请精简后重试。')
     const value=source.replace(/^\uFEFF/u,'').replaceAll('\r\n','\n')
     const header=/<!-- ework-document:(.+?) -->/u.exec(value)
     if(!header)throw Error('记忆文件格式不完整，原文件已保留。')
@@ -51,13 +58,18 @@ export class MemoryDocument {
       if(extra.replace(groupPattern,'').split('\n').some(line=>line.trim()&&line!=='在这里添加三级标题（### 标题）和正文，新条目会保存为全局偏好。'))throw Error('新增记忆请使用“### 标题”和正文，原文件已保留。')
       for(const g of groups){if(!g[2]!.trim())throw Error('记忆正文不能为空，原文件已保留。');entries.push({title:g[1]!.trim(),content:g[2]!.trim(),kind:'preference',scope:'global',status:'active',pinned:false})}
     }
-    if(entries.length>5000)throw Error('记忆条目超过上限，请拆分。')
+    if(!this.assistantScoped&&entries.length>5000)throw Error('记忆条目超过上限，请拆分。')
     return {hash:digest(source),signature:meta.signature,entries}
   }
   prepare(owner:string,rows:readonly DocumentEntry[],projects:readonly MemoryProject[],signature:string){
     const parts=['# 记忆','修改条目正文可以更新记忆，删除整个条目可以移除记忆。原对话中的文字会保留。',`<!-- ework-document:${JSON.stringify({owner:digest(owner),signature})} -->`]
     const groups=new Map<string,DocumentEntry[]>()
-    for(const row of rows){const key=row.scope==='global'?'用户偏好':`项目 · ${projects.find(p=>p.id===row.projectId)?.name??'待确认归属'}`;groups.set(key,[...(groups.get(key)??[]),row])}
+    for(const row of rows){
+      const key=row.scope==='global'?'用户偏好':`项目 · ${projects.find(p=>p.id===row.projectId)?.name??'待确认归属'}`
+      const group=groups.get(key)
+      if(group)group.push(row)
+      else groups.set(key,[row])
+    }
     for(const [name,items]of groups){parts.push('## '+name.replace(/[\r\n]+/gu,' '));for(const row of items){const {title,content,...metadata}=row,titleHeading=title.replace(/[\r\n]+/gu,' ');const titleMeta=titleHeading===title?{}:{multilineTitle:title,titleHeading};parts.push(`<!-- ework-memory:${JSON.stringify({...metadata,...titleMeta})} -->\n### ${titleHeading}\n_状态：${labels[row.status]} · ${kindLabels[row.kind]}_\n\n${protect(content)}\n<!-- /ework-memory -->`)}}
     parts.push('## 手动补充','在这里添加三级标题（### 标题）和正文，新条目会保存为全局偏好。')
     const value=parts.join('\n\n')+'\n';return {value,hash:digest(value)}

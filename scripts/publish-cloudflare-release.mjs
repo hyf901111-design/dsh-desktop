@@ -19,6 +19,7 @@ import {
 } from './cloudflare-r2-multipart-client.mjs'
 
 import { DESKTOP_UPDATE_FEEDS, WINDOWS_STABLE_FEED } from './desktop-release-channels.mjs'
+import { reportMacReleaseDifferentials, verifyMacReleaseArchives } from './lib/macos-release-preflight.mjs'
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -83,6 +84,7 @@ export async function publishCloudflareRelease(options) {
   })
   if (options.dryRun) return plan
   if (production) await preflightProductionPublication(plan, options)
+  else await verifyMacReleaseArchives(plan)
 
   let uploads = await Promise.all(
     plan.map(async (entry) => ({
@@ -207,6 +209,7 @@ export function compareVersions(left, right) {
 }
 
 export async function preflightProductionPublication(plan, { version, resume }, fetchImpl = fetch) {
+  const macArchives = await verifyMacReleaseArchives(plan)
   const activation = plan.find(entry => entry.phase === 'activation')
   const feeds = activation
     ? Object.keys(JSON.parse(await readFile(activation.source, 'utf8')).feeds)
@@ -224,14 +227,18 @@ export async function preflightProductionPublication(plan, { version, resume }, 
     if (status !== 404) throw new Error('A previous Linux ARM64 feed or an unreadable feed requires an ARM64 release cohort.')
   }
 
+  const previousFeeds = new Map()
   await Promise.all(feeds.map(async key => {
     const { status, body } = await readPublicFeed(key, fetchImpl, feedOptions)
     if (status === 404 && !key.endsWith('latest-mac.yml')) return
     if (status !== 200) throw new Error(`Could not read the current update feed ${key}: HTTP ${status}.`)
-    const previous = parse(body.toString('utf8'))?.version
+    const metadata = parse(body.toString('utf8'))
+    const previous = metadata?.version
     if (typeof previous !== 'string' || !/^\d+\.\d+\.\d+$/.test(previous)) throw new Error(`Invalid current version in ${key}.`)
     if (compareVersions(version, previous) <= 0) throw new Error(`The release must be newer than ${previous} in ${key}.`)
+    previousFeeds.set(key, metadata)
   }))
+  await reportMacReleaseDifferentials(macArchives, plan, previousFeeds, { version, origin: RELEASE_ORIGIN, fetchImpl })
   await Promise.all(plan.filter(entry => entry.phase === 'immutable').map(async entry => {
     const response = await fetchImpl(new URL(entry.key, RELEASE_ORIGIN), { ...PUBLIC_REQUEST, method: 'HEAD' })
     if (response.headers.get('x-sherlock-release-route') !== 'r2') {

@@ -8,7 +8,7 @@ import { gunzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parse, stringify } from 'yaml'
 import { prepareMacosDualRelease } from '../scripts/prepare-macos-dual-release.mjs'
-import { normalizeZipTimestamps } from '../scripts/lib/normalize-zip-timestamps.mjs'
+import { normalizeZipTimestamps, verifyZipTimestamps } from '../scripts/lib/normalize-zip-timestamps.mjs'
 
 const execFile = promisify(execFileCallback)
 const roots: string[] = []
@@ -237,12 +237,26 @@ describe('final macOS release archive metadata', () => {
     await writeFile(file, original)
     expect(await normalizeZipTimestamps(file)).toEqual({ entries: 1, size: original.length })
     const result = await readFile(file)
+    expect(await verifyZipTimestamps(file)).toEqual({ entries: 1, size: result.length })
     expect(result.subarray(39 + 12, 39 + 20).readBigUInt64LE()).toBe(125911584000000000n)
     await execFile('/usr/bin/unzip', ['-t', file])
     expect((await execFile('/usr/bin/unzip', ['-p', file, 'hello.txt'])).stdout).toBe('hello')
     expect(result.subarray(-23).toString()).toBe('release archive comment')
     await normalizeZipTimestamps(file)
     expect(await readFile(file)).toEqual(result)
+  })
+
+  it('rejects a changed central timestamp even if the local ZIP header is normalized', async () => {
+    const input = await fixture()
+    const file = path.join(input.root, 'central-timestamp.zip')
+    await writeFile(file, storedZip())
+    await normalizeZipTimestamps(file)
+    const archive = await readFile(file)
+    const central = archive.readUInt32LE(archive.length - 22 + 16)
+    archive.writeUInt16LE(1, central + 12)
+    await writeFile(file, archive)
+    await expect(verifyZipTimestamps(file)).rejects.toThrow(/central.*timestamp/i)
+    expect(await readFile(file)).toEqual(archive)
   })
 
   it('validates every local record before modifying an archive', async () => {

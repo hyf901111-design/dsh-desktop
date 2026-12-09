@@ -75,6 +75,10 @@ export async function syncMessagingHistory(
   }
   for (const entry of pending) {
     if (entry.deleted) continue
+    if (entry.message?.groupPrivateResult) {
+      store.acknowledgeHistory(entry.seq)
+      continue
+    }
     if (entry.message?.roomId && !directory.rooms.some(room => room.id === entry.message?.roomId)) {
       // Previously cached group history stays on this device after leaving the group.
       store.acknowledgeHistory(entry.seq)

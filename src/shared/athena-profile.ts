@@ -7,9 +7,22 @@ export const ATHENA_NAME_LIMIT = 48
 export const ATHENA_PERSONA_LIMIT = 3000
 
 export type AthenaIdentity = { character: string; name: string }
-export type AthenaProfile = AthenaIdentity & { persona: string; model?: AthenaModel; knowledgeFolderId?: string }
+export type AthenaGroupPermissions = { readFiles: boolean; device: boolean; share: boolean; screenshot: boolean }
+export type AthenaProfile = AthenaIdentity & {
+  persona: string; model?: AthenaModel; knowledgeFolderId?: string; groupPermissions?: AthenaGroupPermissions
+}
+export type PortableAthenaProfile = Omit<AthenaProfile, 'groupPermissions'>
+
+const defaultGroupPermissions: AthenaGroupPermissions = { readFiles: true, device: true, share: true, screenshot: true }
+export function assistantGroupPermissions(profile: AthenaProfile): AthenaGroupPermissions {
+  return profile.groupPermissions ?? defaultGroupPermissions
+}
 
 export const DEFAULT_ATHENA_PROFILE: AthenaProfile = { character: 'athena', name: 'Athena', persona: '' }
+
+export function portableAthenaProfile({ character, name, persona, model, knowledgeFolderId }: AthenaProfile): PortableAthenaProfile {
+  return { character, name, persona, ...(model && { model }), ...(knowledgeFolderId && { knowledgeFolderId }) }
+}
 
 export function athenaCharacter(key: string) {
   return ATHENA_CHARACTERS.find(role => role.key === key)
@@ -24,6 +37,12 @@ export function normalizeAthenaProfile(value: unknown): AthenaProfile {
   const model = readAthenaModel(profile.model)
   const knowledgeFolderId = profile.knowledgeFolderId
   if (knowledgeFolderId !== undefined && !isKnowledgeFileId(knowledgeFolderId)) throw Error('所选知识库无效。')
+  const groupPermissions = profile.groupPermissions
+  if (groupPermissions !== undefined && (!groupPermissions || typeof groupPermissions !== 'object' ||
+      Object.keys(defaultGroupPermissions).some(key => typeof groupPermissions[key as keyof AthenaGroupPermissions] !== 'boolean')))
+    throw Error('群聊能力设置无效。')
   return { character: role.key, name: profile.name.trim() || role.englishName, persona: profile.persona.trim(),
-    ...(model && { model }), ...(knowledgeFolderId && { knowledgeFolderId }) }
+    ...(model && { model }), ...(knowledgeFolderId && { knowledgeFolderId }), ...(groupPermissions && { groupPermissions: {
+      readFiles: groupPermissions.readFiles, device: groupPermissions.device, share: groupPermissions.share, screenshot: groupPermissions.screenshot
+    } }) }
 }

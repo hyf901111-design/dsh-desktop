@@ -78,7 +78,6 @@ for (const dark of [false, true]) {
       </body>`)
       const fill = locator => locator.evaluate(node => getComputedStyle(node).backgroundColor)
       const shadow = locator => locator.evaluate(node => getComputedStyle(node).boxShadow)
-      const insetBlur = value => Number(value.match(/^rgba?\([^)]+\) -?\d+px -?\d+px (\d+)px 0px inset$/)?.[1])
       const rest = dark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(0, 0, 0, 0.04)'
       const hover = dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.075)'
       for (const type of ['command', 'attachment']) {
@@ -90,7 +89,7 @@ for (const dark of [false, true]) {
         expect(rect.width).toBe(30)
         expect(rect.height).toBe(30)
         expect(await button.evaluate(node => getComputedStyle(node).borderRadius)).toBe('50%')
-        expect(insetBlur(await shadow(button))).toBeGreaterThanOrEqual(10)
+        expect(await shadow(button)).toBe('none')
         expect(await button.locator('svg').evaluate(node => node.getBoundingClientRect().width)).toBe(14)
         expect(await button.evaluate(node => { const r = node.getBoundingClientRect(); return node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })).toBe(true)
         await page.mouse.move(700, 650)
@@ -98,7 +97,7 @@ for (const dark of [false, true]) {
         expect(await fill(page.locator('#side-' + type))).toMatch(/^rgb\(/)
         expect(await fill(page.locator('#child-' + type))).toMatch(/^rgb\(/)
       }
-      expect(insetBlur(await shadow(page.locator('#home-command').locator('..')))).toBeGreaterThanOrEqual(20)
+      expect(await shadow(page.locator('#home-command').locator('..'))).toBe('none')
       expect(await shadow(page.locator('#side-command').locator('..'))).toBe('none')
       expect(await shadow(page.locator('#child-command').locator('..'))).toBe('none')
     } finally { await page.close() }
@@ -196,7 +195,7 @@ for (const dark of [false, true]) {
       const results = await page.evaluate(() => {
         const main = document.querySelector('main'), root = document.querySelector('main .wSkVaW_root'), card = root.querySelector('.uV2eYG_card'), header = root.querySelector('header')
         const measure = () => ({ color: getComputedStyle(card).backgroundColor, blur: getComputedStyle(card).backdropFilter, headerBlur: getComputedStyle(header).backdropFilter, radius: getComputedStyle(main).borderRadius })
-        const home = measure()
+        const home = { ...measure(), glassBlur: getComputedStyle(card, '::before').backdropFilter }
         const compactHomeBlurs = ['compact', 'narrow'].map(layout => { header.dataset.odysseyHeaderLayout = layout; return measure().headerBlur })
         header.dataset.odysseyHeaderLayout = 'regular'
         const childBlur = getComputedStyle(document.querySelector('[data-odyssey-subagent-panel] header')).backdropFilter
@@ -209,7 +208,10 @@ for (const dark of [false, true]) {
         const childCard = getComputedStyle(document.querySelector('[data-odyssey-subagent-panel] .uV2eYG_card'))
         return { home, openRadius, reading, compactHomeBlurs, childHomeParent, childBlur, childColor: childCard.backgroundColor, childCardBlur: childCard.backdropFilter, sideColor: getComputedStyle(document.querySelector('aside .uV2eYG_card')).backgroundColor }
       })
-      expect(results.home).toEqual({ color: dark ? 'rgba(0, 0, 0, 0.49)' : 'rgba(255, 255, 255, 0.49)', blur: 'blur(12px)', headerBlur: 'none', radius: '12px' })
+      expect(results.home).toEqual({
+        color: dark ? 'rgba(12, 12, 12, 0.76)' : 'rgba(250, 250, 250, 0.77)',
+        blur: 'none', glassBlur: 'blur(26px) saturate(0.82)', headerBlur: 'none', radius: '12px'
+      })
       expect(results.openRadius).toBe('16px')
       expect(results.childBlur).toBe('blur(32px)')
       expect(results.compactHomeBlurs).toEqual(['none', 'none'])
@@ -221,7 +223,7 @@ for (const dark of [false, true]) {
     } finally { await page.close() }
   })
 
-  it(`${dark ? 'dark' : 'light'} homepage glass retains background color while softening its fine texture`, async () => {
+  it(`${dark ? 'dark' : 'light'} homepage glass stays neutral over gray and transmits light from a colorful backdrop`, async () => {
     const page = await browser.newPage({ viewport: { width: 720, height: 360 }, deviceScaleFactor: 1 })
     try {
       await page.route('**/*', route => route.abort())
@@ -233,29 +235,48 @@ for (const dark of [false, true]) {
           <div data-odyssey-home-theme-background><div class="pattern"></div></div>
           <div class="wSkVaW_root" data-odyssey-page="home" style="position:relative;height:360px">
             <div class="wSkVaW_composerHero" style="position:absolute;left:48px;top:120px;width:624px;padding:0;margin:0">
-              <div class="uV2eYG_card" style="height:126px"><textarea aria-label="首页输入" style="position:absolute;left:17px;top:15px;background:transparent;border:0;color:inherit">清晰的输入内容</textarea></div>
+              <div data-odyssey-composer-project>
+                <div style="height:34px"></div>
+                <div class="uV2eYG_card" style="height:126px"><textarea aria-label="首页输入" style="position:absolute;left:17px;top:15px;background:transparent;border:0;color:inherit">清晰的输入内容</textarea></div>
+              </div>
             </div>
           </div>
         </main>
       </body>`)
       const card = page.locator('.uV2eYG_card')
-      const image = async () => sharp(await card.screenshot()).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+      const glass = page.locator('[data-odyssey-composer-project]')
+      const image = async () => sharp(await glass.screenshot()).removeAlpha().raw().toBuffer({ resolveWithObject: true })
       const stats = ({ data, info }) => {
         const channel = (x, y, c) => data[(y * info.width + x) * info.channels + c]
-        const mean = (from, to) => [0, 1, 2].map(c => {
+        const mean = (from, to, top, bottom) => [0, 1, 2].map(c => {
           let total = 0
-          for (let y = 60; y < 96; y++) for (let x = from; x < to; x++) total += channel(x, y, c)
-          return total / ((to - from) * 36)
+          for (let y = top; y < bottom; y++) for (let x = from; x < to; x++) total += channel(x, y, c)
+          return total / ((to - from) * (bottom - top))
         })
         let edges = 0
-        for (let y = 60; y < 96; y++) for (let x = 40; x < 240; x++) for (let c = 0; c < 3; c++) edges += Math.abs(channel(x + 1, y, c) - channel(x, y, c))
-        return { left: mean(40, 240), right: mean(400, 600), texture: edges / (36 * 200 * 3) }
+        for (let y = 88; y < 124; y++) for (let x = 40; x < 240; x++) for (let c = 0; c < 3; c++) edges += Math.abs(channel(x + 1, y, c) - channel(x, y, c))
+        return {
+          outer: mean(40, 240, 10, 20),
+          innerLeft: mean(40, 240, 88, 124),
+          innerRight: mean(400, 600, 88, 124),
+          texture: edges / (36 * 200 * 3)
+        }
       }
+      const wallpaper = page.locator('.pattern')
+      await wallpaper.evaluate(node => { node.style.background = 'linear-gradient(90deg, #343434 50%, #626262 50%)' })
+      const neutral = stats(await image())
+      for (const region of [neutral.outer, neutral.innerLeft, neutral.innerRight]) {
+        expect(Math.max(...region) - Math.min(...region)).toBeLessThan(3)
+      }
+      await wallpaper.evaluate(node => node.style.removeProperty('background'))
       const blurred = stats(await image())
-      await card.evaluate(node => { node.style.setProperty('backdrop-filter', 'none', 'important'); node.style.setProperty('-webkit-backdrop-filter', 'none', 'important') })
+      await page.addStyleTag({ content: '[data-odyssey-composer-project]::before { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }' })
       const unblurred = stats(await image())
-      expect(blurred.left.reduce((difference, value, c) => difference + Math.abs(value - blurred.right[c]), 0)).toBeGreaterThan(20)
-      expect(unblurred.texture).toBeGreaterThan(8)
+      expect(blurred.outer[2] - blurred.outer[0]).toBeGreaterThan(10)
+      expect(blurred.innerLeft[2] - blurred.innerLeft[0]).toBeGreaterThan(2)
+      const brightness = ([red, green, blue]) => red * 0.2126 + green * 0.7152 + blue * 0.0722
+      expect(brightness(blurred.innerRight) - brightness(blurred.innerLeft)).toBeGreaterThan(3)
+      expect(unblurred.texture).toBeGreaterThan(4)
       expect(blurred.texture).toBeLessThan(unblurred.texture * .2)
       expect(await page.locator('textarea').inputValue()).toBe('清晰的输入内容')
       expect(await card.evaluate(node => getComputedStyle(node).filter)).toBe('none')

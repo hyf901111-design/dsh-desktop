@@ -7,8 +7,14 @@ const titleLine=(value:string)=>value.replace(/[\r\n]+/gu,' ')
 const scopePrefix=(row:DocumentEntry,projects:readonly MemoryProject[])=>row.scope==='project'?`项目「${titleLine(projects.find(p=>p.id===row.projectId)?.name??'待确认归属')}」 · `:''
 
 function headings(rows:readonly DocumentEntry[],projects:readonly MemoryProject[]){
-  const used=new Set<string>()
-  return rows.map(row=>{const base=statusLabels[row.status]+scopePrefix(row,projects)+titleLine(row.title);let title=base,n=2;while(used.has(title))title=`${base}（${n++}）`;used.add(title);return {title,row}})
+  const used=new Set<string>(),nextSuffix=new Map<string,number>()
+  return rows.map(row=>{
+    const base=statusLabels[row.status]+scopePrefix(row,projects)+titleLine(row.title)
+    let title=base,n=nextSuffix.get(base)??2
+    while(used.has(title))title=`${base}（${n++}）`
+    nextSuffix.set(base,n);used.add(title)
+    return {title,row}
+  })
 }
 // A document divider is only a divider outside fenced code. Escape literal dividers
 // in memory bodies so an unchanged Markdown round trip never splits an existing fact.
@@ -26,8 +32,8 @@ function bodyLines(content:string,escape:boolean){
 export function renderEditableMemory(rows:readonly DocumentEntry[],projects:readonly MemoryProject[]){
   return '# 记忆\n\n'+headings(rows,projects).map(({title,row})=>`## ${title}\n\n${bodyLines(row.content,true)}`).join('\n\n---\n\n')+(rows.length?'\n':'')
 }
-export function parseEditableMemory(content:string,rows:readonly DocumentEntry[],projects:readonly MemoryProject[]):DocumentEntry[]{
-  if(typeof content!=='string'||Buffer.byteLength(content,'utf8')>16*1024*1024)throw Error('记忆文档过大，请精简后重试。')
+export function parseEditableMemory(content:string,rows:readonly DocumentEntry[],projects:readonly MemoryProject[],assistantScoped=false):DocumentEntry[]{
+  if(typeof content!=='string'||(!assistantScoped&&Buffer.byteLength(content,'utf8')>16*1024*1024))throw Error('记忆文档过大，请精简后重试。')
   const source=content.replace(/^\uFEFF/u,'').replace(/\r\n?/gu,'\n').replace(/^# 记忆\s*(?:\n|$)/u,'')
   const sections:string[]=[],lines:string[]=[];let fence:{char:string;length:number}|undefined
   for(const line of source.split('\n')){
@@ -39,12 +45,13 @@ export function parseEditableMemory(content:string,rows:readonly DocumentEntry[]
   }
   sections.push(lines.join('\n'))
   const mapped=headings(rows,projects),used=new Set<string>(),entries:DocumentEntry[]=[]
+  const byHeading=new Map(mapped.map(item=>[item.title,item.row]))
   for(const section of sections){
     const block=section.trim();if(!block)continue
     const heading=/^## ([^\n]+)\n?/u.exec(block),title=heading?.[1]?.trim()??'手动记忆',body=bodyLines(heading?block.slice(heading[0].length).trim():block,false)
     if(!body)throw Error('记忆正文不能为空；删除标题和正文可以移除这段记忆。')
-    const match=mapped.find(item=>item.title===title&&!used.has(item.row.id!))
-    if(match){used.add(match.row.id!);entries.push({...match.row,content:body});continue}
+    const match=byHeading.get(title)
+    if(match&&!used.has(match.id!)){used.add(match.id!);entries.push({...match,content:body});continue}
     // Changing a title alone preserves its source, project and lifecycle metadata.
     const sameBody=mapped.filter(item=>item.row.content===body&&!used.has(item.row.id!))
     let status:DocumentEntry['status']='active',cleanTitle=title
@@ -59,6 +66,6 @@ export function parseEditableMemory(content:string,rows:readonly DocumentEntry[]
     const chunks=splitMemoryImport(body)
     for(let index=0;index<chunks.length;index++)entries.push({title:cleanTitle+(chunks.length>1?`（${index+1}/${chunks.length}）`:''),content:chunks[index]!,scope:project?'project':'global',projectId:project?.id,kind:project?'background':'preference',status,pinned:false})
   }
-  if(entries.length>5000)throw Error('记忆内容超过上限，请精简后重试。')
+  if(!assistantScoped&&entries.length>5000)throw Error('记忆内容超过上限，请精简后重试。')
   return entries
 }

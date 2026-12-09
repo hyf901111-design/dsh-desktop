@@ -9,11 +9,13 @@ import {
   type MessagingReaction, type MessagingReactionState, type MessagingRoom, type MessagingRoomAssistantInput, type MessagingWireMessage
 } from '../../shared/messaging'
 import { isMessagingEmoji } from '../../shared/messaging-emoji'
+import { readAssistantMemorySyncValue, type AssistantMemorySyncValue } from '../../shared/assistant-memory-sync'
 import { readForwardedRecord } from '../../shared/messaging-forwarded'
 import { limitedResponse } from './attachments'
 import type { StoredAttachment } from './store'
+import type { AssistantSyncKind, AssistantSyncRemote, AssistantSyncMetadata } from './assistant-sync'
 
-export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/invite-with-assistants' | '/rooms/assistant-typing' | '/rooms/assistant-reminders' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/messages/react' | '/messages/reactions' | '/history/import' | '/history/delete' | '/history/conversation/delete' | `/history?after=${number}` | `/history/attachments/${string}` | '/avatar' | `/avatars/${string}` | `/attachments/${string}`
+export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/invite-with-assistants' | '/rooms/assistant-typing' | '/rooms/assistant-reminders' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/messages/react' | '/messages/reactions' | '/history/import' | '/history/delete' | '/history/conversation/delete' | `/history?after=${number}` | `/history/attachments/${string}` | '/assistant-sync' | `/assistant-sync/${AssistantSyncKind}/${string}` | '/avatar' | `/avatars/${string}` | `/attachments/${string}`
 type MessagingHistoryEntryMessage = MessagingWireMessage & { recalled?: boolean; conversationId?: string }
 export type MessagingHistoryEntry = { seq: number } & (
   { conversationId: string; before: number } |
@@ -164,6 +166,58 @@ export class MessagingCloud {
     return JSON.parse((await limitedResponse(response, 6 * 1024 * 1024)).toString('utf8')) as T
   }
 
+  async assistantSyncList(signal: AbortSignal): Promise<AssistantSyncMetadata[]> {
+    const result = await this.json<{ items?: unknown }>('/assistant-sync', signal, undefined, { 'cache-control': 'no-cache' })
+    if (!Array.isArray(result.items) || !result.items.every(item => isMessagingAssistant(item?.assistantId) &&
+        (item.kind === 'profile' || item.kind === 'memory') && Number.isSafeInteger(item.revision) && item.revision > 0 &&
+        typeof item.deleted === 'boolean' && (!item.deleted || item.kind === 'profile' && item.assistantId !== 'athena:personal')))
+      throw Error('智能体同步清单无效。')
+    return result.items
+  }
+
+  async assistantSyncRead(kind: AssistantSyncKind, assistantId: string, signal: AbortSignal): Promise<AssistantSyncRemote> {
+    const result = await this.json<AssistantSyncRemote>(`/assistant-sync/${kind}/${encodeURIComponent(assistantId)}`, signal)
+    if (!result || !Number.isSafeInteger(result.revision) || result.revision < 1 || !Object.hasOwn(result, 'value'))
+      throw Error('智能体云端记录无效。')
+    return result
+  }
+
+  async assistantSyncWrite(kind: AssistantSyncKind, assistantId: string, revision: number, value: unknown, signal: AbortSignal): Promise<number> {
+    const result = await this.assistantSyncPut(`/assistant-sync/${kind}/${encodeURIComponent(assistantId)}`, { revision, value }, signal)
+    if (result?.revision !== revision + 1) throw Error('智能体同步回执无效。')
+    return result.revision
+  }
+
+  private async assistantSyncPut(path: MessagingCloudRoute, body: unknown, signal: AbortSignal) {
+    const response = await this.request(path, {
+      method: 'PUT', body: JSON.stringify(body), headers: { 'content-type': 'application/json' }
+    }, signal)
+    return JSON.parse((await limitedResponse(response, 64 * 1024)).toString('utf8')) as { revision?: unknown; part?: unknown } | null
+  }
+
+  async assistantMemoryPage(assistantId: string, part: number, revision: number | undefined, signal: AbortSignal) {
+    const cursor = revision === undefined ? '' : `&revision=${revision}`
+    const result = await this.json<AssistantSyncRemote & { nextPart?: unknown }>(
+      `/assistant-sync/memory/${encodeURIComponent(assistantId)}?part=${part}${cursor}`, signal)
+    if (!result || !Number.isSafeInteger(result.revision) || result.revision < 1 ||
+        (revision !== undefined && result.revision !== revision) || (result.nextPart !== null && result.nextPart !== part + 1))
+      throw Error('智能体云端记忆分页无效。')
+    return { revision: result.revision, value: readAssistantMemorySyncValue(result.value), more: result.nextPart !== null }
+  }
+
+  async stageAssistantMemory(assistantId: string, uploadId: string, part: number, revision: number, value: AssistantMemorySyncValue, signal: AbortSignal) {
+    const result = await this.assistantSyncPut(`/assistant-sync/memory/${encodeURIComponent(assistantId)}/parts/${uploadId}/${part}`,
+      { revision, value }, signal)
+    if (result?.part !== part) throw Error('智能体云端记忆上传回执无效。')
+  }
+
+  async commitAssistantMemory(assistantId: string, uploadId: string, parts: number, revision: number, signal: AbortSignal) {
+    const result = await this.assistantSyncPut(`/assistant-sync/memory/${encodeURIComponent(assistantId)}/commit`,
+      { revision, uploadId, parts }, signal)
+    if (result?.revision !== revision + 1) throw Error('智能体云端记忆同步回执无效。')
+    return result.revision
+  }
+
   async avatar(signal: AbortSignal, personId?: string, revision?: string) {
     const response = await this.request(personId ? `/avatars/${personId}` : '/avatar', { cache: 'no-store' }, signal).catch(error => {
       if (error instanceof MessagingCloudError && error.status === 404) return undefined
@@ -190,7 +244,10 @@ export class MessagingCloud {
 
   async directory(signal: AbortSignal) {
     const value = await this.json<MessagingDirectory>('/directory', signal)
-    if (!person(value?.self) || (value.historySync !== undefined && value.historySync !== true) || !(value.organization === null || person(value.organization)) ||
+    if (!person(value?.self) || (value.historySync !== undefined && value.historySync !== true) ||
+        (value.assistantSync !== undefined && value.assistantSync !== true) ||
+        (value.assistantMemoryPages !== undefined && value.assistantMemoryPages !== true) ||
+        !(value.organization === null || person(value.organization)) ||
       (value.organizations !== undefined && (!Array.isArray(value.organizations) || !value.organizations.every(person))) ||
       !Array.isArray(value.contacts) || !value.contacts.every(organizationContact) ||
       (value.externalContacts !== undefined && (!Array.isArray(value.externalContacts) ||

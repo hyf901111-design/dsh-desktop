@@ -48,6 +48,8 @@ export type MessagingGroupChange =
 export type MessagingDirectory = {
   self: MessagingPerson
   historySync?: true
+  assistantSync?: true
+  assistantMemoryPages?: true
   organization: MessagingPerson | null
   organizations?: MessagingPerson[]
   contacts: MessagingOrganizationContact[]
@@ -74,6 +76,21 @@ export type MessagingForwardedChild = MessagingForwardedRecord & { index: number
 export type MessagingGroupAssignment = { assistantId: string; task: string }
 export type MessagingReaction = { emoji: string; userId: string; name: string }
 export type MessagingReactionState = { id: string; reactions: MessagingReaction[] }
+export type MessagingDirectoryResult = {
+  items: Array<{ name: string; type: 'directory' | 'file' | 'application' }>
+  counts: { directories: number; files: number; applications: number }
+  total: number
+  truncated: boolean
+}
+export type MessagingGroupPrivateResult = {
+  roomId: string
+  roomName: string
+  assistantId: string
+  requestId: string
+} & ({ kind: 'directory'; directory: MessagingDirectoryResult }
+  | { kind: 'screenshot' }
+  | { kind: 'file-choice'; candidates: string[] })
+
 export type MessagingWireMessage = {
   id: string
   senderId: string
@@ -97,6 +114,7 @@ export type MessagingMessage = MessagingWireMessage & {
   recalled?: boolean
   forwardBatchId?: string
   groupKnowledgeScope?: string
+  groupPrivateResult?: MessagingGroupPrivateResult
 }
 export type MessagingDraft = {
   conversationId: string | null
@@ -126,6 +144,7 @@ export type MessagingSnapshot = {
   refreshedAt: number | null
   assistant?: AthenaIdentity
   subAssistants?: Array<AthenaIdentity & { id: string }>
+  assistantAccountSync?: { status: 'pending' | 'synced'; revision: number }
   recording?: true
   recordingPreview?: true
   error?: string
@@ -171,7 +190,7 @@ export type MessagingRequests = {
   'athena-models': [{ accountId: string }, ModelProviderGroup[]]
   'athena-knowledge-folders': [{ accountId: string }, KnowledgeFolder[]]
   'athena-memory': [{ accountId: string; assistantId: string; command: AssistantMemoryCommand }, AssistantMemoryDocument]
-  'save-athena-profile': [{ accountId: string; assistantId?: string; profile: AthenaProfile }, AthenaProfile]
+  'save-athena-profile': [{ accountId: string; assistantId?: string; profile: AthenaProfile; initialProfile?: AthenaProfile }, AthenaProfile]
   'create-assistant': [{ accountId: string; profile: AthenaProfile }, MessagingConversation]
   'remove-assistant': [{ accountId: string; assistantId: string }, MessagingSnapshot]
   directory: [{ query?: string }, MessagingDirectory | null]
@@ -189,6 +208,8 @@ export type MessagingRequests = {
   'mark-read': [{ conversationId: string }, MessagingSnapshot]
   'save-draft': [MessagingTarget & { text: string; replyTo?: string | null; mentions?: string[] }, MessagingDraft]
   send: [{ conversationId: string; text: string; attachmentIds?: string[]; replyTo?: string | null; mentions?: string[] }, MessagingMessage]
+  'choose-group-result-file': [{ accountId: string; messageId: string }, MessagingMessage | null]
+  'share-group-result': [{ accountId: string; messageId: string }, MessagingMessage]
   'list-stickers': [{ accountId: string }, MessagingSticker[]]
   'save-sticker': [{ accountId: string; image: MessagingStickerImage }, MessagingSticker]
   'remove-sticker': [{ accountId: string; stickerId: string }, { ok: true }]

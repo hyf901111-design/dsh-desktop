@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { boundedAthenaHistory, registerAthenaRuntime } from '../packages/dsh-research-task-runtime/athena.js'
 import { clientModeTurn, disallowedModeTool, routeModeTools } from '../packages/dsh-research-task-runtime/client-mode-profile.js'
@@ -66,6 +66,98 @@ it('enforces a configured folder for private knowledge search and document reads
   }
 })
 
+it('passes distinct group knowledge states across the runtime boundary and discards a stale lookup', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'athena-group-knowledge-'))
+  const signal = new AbortController().signal
+  const calls = []
+  let current = true
+  const server = createServer(async (req, res) => {
+    calls.push(await readJsonBody(req))
+    res.end(JSON.stringify({ text: '收到。' }))
+  })
+  const searchKnowledgeFolder = vi.fn(async (_folder, query) => {
+    if (query === 'offline') throw Error('private fallback route')
+    if (query === 'stale') current = false
+    if (query === 'no hit') return { documents: [], coverage: { indexed: 1 } }
+    if (query === 'pending') return { documents: [], coverage: { pending: 1 } }
+    return { documents: [{ id: 'private-id', name: '验收流程.md', excerpt: '编号 G17。', page: 2 }] }
+  })
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    const service = new AthenaService({ root, token: 'test', runtime: () => 'http://127.0.0.1:' + server.address().port,
+      retrieve: vi.fn(), searchKnowledgeFolder, navigate: vi.fn(), isWorkspaceCurrent: () => true,
+      insertImage: vi.fn(), workspace: vi.fn() })
+    const turn = { group: true, groupContext: 'current', id: '12345678-1234-1234-1234-123456789abc',
+      sessionId: 'athena-' + 'a'.repeat(64), owner: 'alice', text: '查找验收流程', files: [],
+      signal, isCurrent: () => current, isVisible: () => false }
+    await service.run(turn)
+    const scoped = { ...turn, knowledgeFolderId: 'owner-folder' }
+    await service.run(scoped)
+    for (const query of ['found', 'no hit', 'pending', 'offline']) await service.run({ ...scoped, knowledgeQuery: query })
+    await expect(service.run({ ...scoped, knowledgeQuery: 'stale' })).rejects.toThrow('知识库配置已变化')
+    expect(calls.every(call => call.groupContext === 'current')).toBe(true)
+    expect(calls.map(call => call.knowledge)).toEqual([
+      { status: 'unconfigured' },
+      { status: 'ready' },
+      { status: 'ready', citations: [{ name: '验收流程.md', excerpt: '编号 G17。', page: 2 }] },
+      { status: 'no_hit' },
+      { status: 'unavailable' },
+      { status: 'unavailable' }
+    ])
+    expect(searchKnowledgeFolder.mock.calls.map(([folder, query, offset, owner]) => [folder, query, offset, owner]))
+      .toEqual(['found', 'no hit', 'pending', 'offline', 'stale'].map(query => ['owner-folder', query, 0, 'alice']))
+  } finally {
+    await new Promise(resolve => server.close(resolve))
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('reports the host share failure even if the model invents a successful delivery', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'athena-group-share-'))
+  const signal = new AbortController().signal
+  const id = '12345678-1234-1234-1234-123456789abc'
+  let service, refusal
+  const server = createServer(async (req, res) => {
+    await readJsonBody(req)
+    try {
+      await service.action({ turnId: id, operation: 'group-share-file', arguments: {} }, signal)
+    } catch (error) { refusal = error.message }
+    res.end(JSON.stringify({ text: '已经发送文件。' }))
+  })
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    service = new AthenaService({ root, token: 'test', runtime: () => 'http://127.0.0.1:' + server.address().port,
+      retrieve: vi.fn(), navigate: vi.fn(), isWorkspaceCurrent: () => true, insertImage: vi.fn(), workspace: vi.fn() })
+    const result = await service.run({ group: true, id, sessionId: 'athena-' + 'a'.repeat(64), owner: 'alice',
+      text: '请把本机原文件「验收甲.txt」或「验收乙.txt」发到本群', files: [], signal, isCurrent: () => true, isVisible: () => true,
+      groupTools: ['athena_share_local_file'], groupRoom: { roomId: 'room', assistantId: 'assistant' }, groupRequestId: id })
+    expect(refusal).toContain('文件名')
+    expect(result).toMatchObject({ text: '', files: [], actionError: refusal })
+  } finally {
+    await new Promise(resolve => server.close(resolve))
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('looks up a literal path for an authorized share without requiring a model', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'athena-literal-share-'))
+  const signal = new AbortController().signal
+  const id = '12345678-1234-1234-1234-123456789abc'
+  const runtime = vi.fn(() => undefined)
+  try {
+    const service = new AthenaService({ root, token: 'test', runtime, retrieve: vi.fn(), navigate: vi.fn(),
+      isWorkspaceCurrent: () => true, insertImage: vi.fn(), workspace: vi.fn() })
+    const response = await service.run({ group: true, id, sessionId: 'athena-' + 'a'.repeat(64), owner: 'alice',
+      text: `请把本机原文件「~/sherlock-missing-${basename(root)}.txt」发到本群`, files: [], signal,
+      isCurrent: () => true, isVisible: () => true, groupTools: ['athena_share_local_file'],
+      groupRoom: { roomId: 'room', assistantId: 'assistant' }, groupRequestId: id })
+    expect(response).toEqual({ text: '', files: [], actionError: '找不到指定文件，或该路径指向链接。' })
+    expect(runtime).not.toHaveBeenCalled()
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 it('keeps one task authorized from a chat image to a saved presentation, then a spreadsheet', async () => {
   const root = await mkdtemp(join(tmpdir(), 'athena-workspace-test-'))
   const signal = new AbortController().signal
@@ -123,9 +215,10 @@ it.each([
   { title: 'authorized presentation with a progress event and artifact', group: true, groupTool: 'athena_group_presentation', inputModalities: ['text'] },
   { title: 'authorized daily reminder sent to the original group', group: true, groupMemory: true, groupTool: 'athena_group_schedule',
     groupReminder: true, inputModalities: ['text', 'image'] },
+  { title: 'group browser claim without a tool receipt', group: true, groupTool: 'browser_use', skipDeviceOperation: true, inputModalities: ['text', 'image'] },
   ...['athena_group_schedule', 'browser_use', 'computer_use'].map(groupTool =>
     ({ title: 'authorized group ' + groupTool, group: true, groupTool, inputModalities: ['text', 'image'] }))
-])('routes Athena through the $title', async ({ selected, inputModalities, group, groupTool, groupReminder, groupMemory }) => {
+])('routes Athena through the $title', async ({ selected, inputModalities, group, groupTool, groupReminder, groupMemory, skipDeviceOperation }) => {
   const root = await mkdtemp(join(tmpdir(), 'athena-runtime-test-'))
   const hooks = new Map()
   const tools = new Map()
@@ -209,7 +302,7 @@ it.each([
                 await expect(execute()).resolves.toMatchObject({ status: 'succeeded' })
                 expect(groupPresentation).toHaveBeenCalledTimes(1)
                 expect(progress).toHaveBeenCalledWith('正在制作演示文稿')
-              } else {
+              } else if (!skipDeviceOperation) {
                 const args = { op: groupTool === 'computer_use' ? 'call' : 'open' }
                 const requestSignal = new AbortController().signal
                 const runTool = async () => {
@@ -305,6 +398,11 @@ it.each([
       expect(captured.messages[0].content.at(-1).text).toContain(turn.source)
       return
     }
+    if (skipDeviceOperation) {
+      expect(result.text).toContain('未能确认本机操作完成')
+      expect(result.text).not.toContain('本机私有内容')
+      return
+    }
     if (groupTool) {
       expect(result.text).toContain(groupReminder ? '已设置本群定时提醒' : groupTool === 'athena_group_schedule' ? '已创建定时任务' : '已完成本机')
       expect(result.text).not.toContain('本机私有内容')
@@ -327,6 +425,7 @@ it.each([
       }
       expect(captured.messages[0].content.at(-1).text).toContain(turn.source)
       expect(captured.messages[0].content.at(-1).text).toContain('航标编号为 G17')
+      expect(captured.messages[0].content.at(-1).text).toContain('"citations"')
       expect(captured.messages[0].content.at(-1).text).not.toContain('internal-id')
       expect(captured.system).toContain('用文件名注明依据')
       expect(captured.system).toContain('本轮最后一位待答复的智能体')

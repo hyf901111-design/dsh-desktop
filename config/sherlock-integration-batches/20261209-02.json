@@ -1,0 +1,214 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261209-02",
+  "branch": "codex/integration/20261209-02",
+  "baseMainCommit": "2f53932ac72331f510ccc60544e0c96ba2ad4eec",
+  "expectedMainCommit": "74a96e8898ec4e943d0371922c4da66d2d44cc4d",
+  "createdAt": "2026-12-09T08:15:50.404Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "修正工作首页附件插槽的按钮间距",
+        "branch": "codex/feat/group-assistant-delivery-20261209",
+        "baseCommit": "80a6cba36f94826c1e4c0a8744228ddf66aaccd1",
+        "tipCommit": "2c73ea984525aa2055d0492e2a1da782653601d3",
+        "commits": [
+          {
+            "commit": "2c73ea984525aa2055d0492e2a1da782653601d3",
+            "parents": [
+              "80a6cba36f94826c1e4c0a8744228ddf66aaccd1"
+            ],
+            "subject": "修复：在真实附件插槽中缩小首页工具按钮间距"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/figma-home.css"
+          },
+          {
+            "status": "M",
+            "path": "test/pending-conversation-rendered.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "frosted Work composer|shows the local work location|provides a home drag region|works without a project through the home composer"
+            ],
+            "outcome": "passed",
+            "summary": "6 项聚焦测试覆盖玻璃留白、按钮距离、工作区切换、无项目发送和拖动区域",
+            "verifiedCommit": "2c73ea984525aa2055d0492e2a1da782653601d3",
+            "completedAt": "2026-12-09T11:10:08Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "使用客户端真实附件插槽层级复现宽窗口 16 px 间距，修正后明暗主题和宽窄窗口的 6 项聚焦检查通过。"
+        },
+        "acceptanceCriteria": [
+          "外圈去描边，内外圆角和间距加大，输入面板更透明。",
+          "采用真实附件插槽层级，桌面斜杠与附件按钮边缘间距从 16 px 收至 8 px。",
+          "亮色壁纸下的输入和控件仍清楚，工作区名称无固定省略号。"
+        ],
+        "risks": [
+          "聚焦浏览器测试依赖已生成的侧栏插件。"
+        ],
+        "generatedAt": "2026-12-09T11:10:08Z"
+      },
+      "merged": {
+        "mergeCommit": "e8df5582aadc4a205787bf3a993f754c51f6f529",
+        "verificationCommit": "e8df5582aadc4a205787bf3a993f754c51f6f529",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "e8df5582aadc4a205787bf3a993f754c51f6f529",
+            "completedAt": "2026-12-09T11:10:13.921Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/messaging-desktop.test.ts",
+              "test/messaging-group-delivery.test.ts",
+              "test/messaging-group-assistant-turn.test.ts",
+              "test/messaging-group-task-files.test.ts",
+              "test/messaging-assistant-work.test.ts",
+              "test/athena-runtime.test.js",
+              "test/messaging-ai-capabilities.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/messaging-desktop.test.ts test/messaging-group-delivery.test.ts test/messaging-group-assistant-turn.test.ts test/messaging-group-task-files.test.ts test/messaging-assistant-work.test.ts test/athena-runtime.test.js test/messaging-ai-capabilities.test.ts",
+            "verifiedCommit": "e8df5582aadc4a205787bf3a993f754c51f6f529",
+            "completedAt": "2026-12-09T11:10:13.921Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/messaging-workspace-browser.test.ts",
+              "-t",
+              "previews private directory|offers separate deletion actions"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts -t previews private directory|offers separate deletion actions",
+            "verifiedCommit": "e8df5582aadc4a205787bf3a993f754c51f6f529",
+            "completedAt": "2026-12-09T11:10:13.921Z",
+            "timeoutMs": 90000
+          }
+        ],
+        "recordedAt": "2026-12-09T11:10:13.921Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/messaging-desktop.test.ts",
+        "test/messaging-group-delivery.test.ts",
+        "test/messaging-group-assistant-turn.test.ts",
+        "test/messaging-group-task-files.test.ts",
+        "test/messaging-assistant-work.test.ts",
+        "test/athena-runtime.test.js",
+        "test/messaging-ai-capabilities.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/messaging-workspace-browser.test.ts",
+        "-t",
+        "previews private directory|offers separate deletion actions"
+      ],
+      "timeoutMs": 90000
+    }
+  ],
+  "mainSynchronizations": [
+    {
+      "previousMainCommit": "2f53932ac72331f510ccc60544e0c96ba2ad4eec",
+      "mainCommit": "74a96e8898ec4e943d0371922c4da66d2d44cc4d",
+      "mergeCommit": "0e550152dd8a32ac078807af22dd2b72c3f99862",
+      "verificationCommit": "0e550152dd8a32ac078807af22dd2b72c3f99862",
+      "checks": [
+        {
+          "argv": [
+            "npm",
+            "run",
+            "typecheck"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run typecheck",
+          "verifiedCommit": "0e550152dd8a32ac078807af22dd2b72c3f99862",
+          "completedAt": "2026-12-09T12:24:51.494Z",
+          "timeoutMs": 180000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "test/messaging-desktop.test.ts",
+            "test/messaging-group-delivery.test.ts",
+            "test/messaging-group-assistant-turn.test.ts",
+            "test/messaging-group-task-files.test.ts",
+            "test/messaging-assistant-work.test.ts",
+            "test/athena-runtime.test.js",
+            "test/messaging-ai-capabilities.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- test/messaging-desktop.test.ts test/messaging-group-delivery.test.ts test/messaging-group-assistant-turn.test.ts test/messaging-group-task-files.test.ts test/messaging-assistant-work.test.ts test/athena-runtime.test.js test/messaging-ai-capabilities.test.ts",
+          "verifiedCommit": "0e550152dd8a32ac078807af22dd2b72c3f99862",
+          "completedAt": "2026-12-09T12:24:51.494Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "test/messaging-workspace-browser.test.ts",
+            "-t",
+            "previews private directory|offers separate deletion actions"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts -t previews private directory|offers separate deletion actions",
+          "verifiedCommit": "0e550152dd8a32ac078807af22dd2b72c3f99862",
+          "completedAt": "2026-12-09T12:24:51.494Z",
+          "timeoutMs": 90000
+        }
+      ],
+      "recordedAt": "2026-12-09T12:24:51.494Z"
+    }
+  ]
+}
