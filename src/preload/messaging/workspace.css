@@ -947,7 +947,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 
 .im-workspace .im-private-result-button { display: block; margin-top: 8px; }
-.im-group-permissions { display: grid; gap: 8px; min-height: 0; overflow-y: auto; }
+.im-group-permissions { display: grid; gap: 6px; width: min(100%,320px); justify-self: end; scroll-margin-block: 8px; }
 .im-group-permissions p { margin: 0; color: var(--im-muted); font-size: 12px; }
 .im-group-permission-list { display: grid; border: 1px solid var(--im-line); border-radius: 8px; background: var(--im-panel); }
 .im-workspace .im-group-permission-row {
@@ -1002,6 +1002,8 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-workspace .im-assistant-resource-field button:hover { background: var(--im-active); }
 .im-assistant-resource-field button > span { overflow: hidden; text-overflow: ellipsis; }
 .im-assistant-resource-field .im-icon { flex: none; width: 16px; height: 16px; color: var(--im-muted); }
+.im-assistant-resource-field button[aria-expanded] .im-icon { rotate: 90deg; }
+.im-assistant-resource-field button[aria-expanded=true] .im-icon { rotate: -90deg; }
 .im-assistant-memory-switch-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
 .im-assistant-memory-switch-row p { margin: 3px 0 0; font-size: 12px; color: var(--im-muted); }
 .im-workspace .im-assistant-switch {

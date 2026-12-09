@@ -329,8 +329,7 @@ it('groups names by initial, independently collapses organizations and finds con
       expect(box.width).toBeCloseTo(libraryBox.width, 0)
     }
     expect(await settings.getByRole('switch').count()).toBe(0)
-    const permissionDialog = page.getByRole('dialog', { name: '群聊本机权限' })
-    const permissions = permissionDialog.getByRole('group', { name: '权限选项' })
+    const permissions = settings.getByRole('group', { name: '群聊本机权限' })
     const permissionSwitches = permissions.getByRole('switch')
     const screenshotPermission = permissions.getByRole('switch', { name: '截图并私聊预览' })
     const settingsSpacing = await settings.evaluate((node: HTMLElement) => {
@@ -428,6 +427,12 @@ it('groups names by initial, independently collapses organizations and finds con
     expect(await model.inputValue()).toBe(JSON.stringify(['custom/provider', 'doubao-test']))
     await settings.getByLabel('角色设定').fill('先给结论，再列证据。')
     await permissionEntry.click()
+    expect(await permissionEntry.getAttribute('aria-expanded')).toBe('true')
+    expect(await page.getByRole('dialog').count()).toBe(1)
+    const entryBounds = (await permissionEntry.boundingBox())!
+    const permissionBounds = (await permissions.boundingBox())!
+    expect(permissionBounds.y).toBeGreaterThan(entryBounds.y + entryBounds.height)
+    expect(permissionBounds.x + permissionBounds.width).toBeCloseTo(entryBounds.x + entryBounds.width, 0)
     expect(await permissionSwitches.allTextContents()).toEqual([
       '读取文件和文件夹', '操作电脑和应用', '截图并私聊预览', '确认后分享结果到群'
     ])
@@ -440,11 +445,12 @@ it('groups names by initial, independently collapses organizations and finds con
       nodes.map(node => node.getAttribute('aria-checked')))).toEqual(['true', 'true', 'true', 'true'])
     await screenshotPermission.press('Space')
     expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
-    await permissionDialog.getByRole('button', { name: '取消', exact: true }).click()
+    await screenshotPermission.press('Escape')
+    expect(await permissions.isVisible()).toBe(false)
+    expect(await permissionEntry.evaluate((node: HTMLElement) => node === document.activeElement)).toBe(true)
     await permissionEntry.click()
-    expect(await screenshotPermission.getAttribute('aria-checked')).toBe('true')
-    await screenshotPermission.click()
-    await permissionDialog.getByRole('button', { name: '完成', exact: true }).click()
+    expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
+    await permissionEntry.click()
     expect(await settings.getByLabel('角色设定').inputValue()).toBe('先给结论，再列证据。')
     await settings.getByRole('button', { name: '保存', exact: true }).click()
     await expect.poll(() => athena.innerText()).toContain('我的研究助理')
@@ -461,7 +467,6 @@ it('groups names by initial, independently collapses organizations and finds con
     expect(await achilles.getAttribute('aria-pressed')).toBe('true')
     await permissionEntry.click()
     expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
-    await permissionDialog.getByRole('button', { name: '取消', exact: true }).click()
     await settings.getByRole('button', { name: '取消', exact: true }).click()
     await page.getByRole('button', { name: '会话操作', exact: true }).click()
     await page.getByRole('menuitem', { name: '创建智能体', exact: true }).click()
