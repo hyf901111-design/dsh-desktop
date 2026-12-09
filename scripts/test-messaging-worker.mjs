@@ -174,12 +174,37 @@ try {
     await removeExpired(db, bucket, Date.now() + 2 * 86_400_000)
     assert.equal((await bucket.list({ prefix: 'history/' })).objects.length, 0)
 
+    const deletedFile = await put(randomUUID(), '整段删除.txt', bytes)
+    const older = (await expectJson(await send('alice', {
+      id: randomUUID(), recipientId: 'bob', text: '只在云端的旧消息', attachments: [deletedFile]
+    }))).message
+    const brother = (await expectJson(await send('alice', { id: randomUUID(), recipientId: 'bob', text: '旧设备缓存' }))).message
+    const beforeDelete = (await snapshot('bob')).items.at(-1).seq
+    const before = Date.now()
+    await expectJson(await post('/history/conversation/delete', 'bob', { conversationId: 'direct:alice', before }))
+    assert.deepEqual((await snapshot('bob', beforeDelete)).items.map(({ conversationId, before }) => ({ conversationId, before })),
+      [{ conversationId: 'direct:alice', before }])
+    assert.equal((await snapshot('bob')).items.some(item => item.id === older.id || item.id === brother.id), false)
+    assert.equal((await snapshot('alice')).items.some(item => item.id === older.id), true)
+    assert.equal((await inbox('bob')).some(item => item.id === older.id), false)
+    await error(request('/history/attachments/' + deletedFile.id, 'bob'), 404, 'ATTACHMENT_NOT_FOUND')
+    await error(request('/attachments/' + deletedFile.id, 'bob'), 404, 'ATTACHMENT_NOT_FOUND')
+    assert.equal((await request('/history/attachments/' + deletedFile.id, 'alice')).status, 200)
+    const staleId = randomUUID()
+    await expectJson(await post('/history/import', 'bob', {
+      message: { ...legacy, id: staleId, attachments: [] }, title: 'Alice'
+    }))
+    assert.equal((await snapshot('bob')).items.some(item => item.id === staleId), false)
+    const fresh = (await expectJson(await send('alice', { id: randomUUID(), recipientId: 'bob', text: '删除后重新发出的消息' }))).message
+    await expectJson(await post('/history/conversation/delete', 'bob', { conversationId: 'direct:alice', before }))
+    assert.equal((await snapshot('bob')).items.some(item => item.id === fresh.id), true)
+
     const roomMessage = (await expectJson(await send('dave', { id: randomUUID(), roomId: legacyRoomId, text: '群历史' }))).message
     assert.equal((await snapshot('carla')).items.some(item => item.id === roomMessage.id), true)
     assert.equal((await snapshot('outsider')).items.some(item => item.id === roomMessage.id), false)
     await expectJson(await manage('dave', legacyRoomId, 'remove', { memberId: 'carla' }))
     assert.equal((await snapshot('carla')).items.some(item => item.id === roomMessage.id), false)
-    console.log('Messaging history: delivery, account and group isolation, recall, attachment recovery and legacy import passed.')
+    console.log('Messaging history: delivery, account and group isolation, recall, attachment recovery, legacy import and whole-conversation deletion passed.')
   } else {
   const legacyOwner = await db.prepare(`
     SELECT member.user_id FROM yigoutong_rooms room

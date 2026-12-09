@@ -8,7 +8,7 @@ import type {
   MessagingThread, MessagingWireMessage
 } from '../src/shared/messaging'
 import { packageAttachment, canOpen, canPreview, readAttachment } from '../src/main/messaging/attachments'
-import { MessagingCloud, type MessagingTransport } from '../src/main/messaging/cloud'
+import { MessagingCloud, type MessagingHistoryEntry, type MessagingTransport } from '../src/main/messaging/cloud'
 import { AthenaService, AthenaSessionRenewal } from '../src/main/messaging/athena'
 import { MESSAGING_ATHENA } from '../src/shared/messaging'
 import { MessagingService } from '../src/main/messaging/service'
@@ -99,14 +99,14 @@ describe('desktop messaging', () => {
       text: '原设备聊天', attachments: [file.attachment], mentions: [], createdAt: Date.now(), status: 'sent' }, false, [file])
     local.close()
 
-    const data = new Map<string, { id: string; seq: number; message?: MessagingMessage; deleted?: true }>()
+    const data = new Map<string, MessagingHistoryEntry>()
     let sequence = 0
     let bytes: ArrayBuffer | undefined
     const transport = (current: ReturnType<typeof account>): MessagingTransport => async (route, init) => {
       if (route === '/directory') return Response.json({ ...directory(current.accountId), organization: null, historySync: true })
       if (route.startsWith('/history?after=')) {
         const after = Number(route.split('=').at(-1))
-        return Response.json({ items: current.accountId === owner ? [...data.values()].filter(item => item.seq > after) : [] })
+        return Response.json({ items: current.accountId === owner ? [...data.values()].filter(item => item.seq > after).sort((a, b) => a.seq - b.seq) : [] })
       }
       if (current.accountId !== owner) throw Error('账号错误')
       if (route === '/history/import') {
@@ -116,6 +116,14 @@ describe('desktop messaging', () => {
       }
       if (route === '/history/delete') {
         for (const id of jsonRequest(init).ids) data.set(id, { id, seq: ++sequence, deleted: true })
+        return Response.json({ ok: true })
+      }
+      if (route === '/history/conversation/delete') {
+        const { conversationId, before } = jsonRequest(init)
+        for (const [key, entry] of data) {
+          if ('message' in entry && entry.message.conversationId === conversationId && entry.message.createdAt <= before) data.delete(key)
+        }
+        data.set(conversationId, { seq: ++sequence, conversationId, before })
         return Response.json({ ok: true })
       }
       if (route.startsWith('/history/attachments/')) {
@@ -148,10 +156,30 @@ describe('desktop messaging', () => {
     await expect(messages(receiver)).rejects.toThrow('有效会话')
     await sender.request({ action: 'remove-messages', conversationId, accountId: owner, messageIds: [id] })
     await sender.request({ action: 'refresh' })
-    await vi.waitFor(() => expect(data.get(id)?.deleted).toBe(true))
+    await vi.waitFor(() => expect(data.get(id)).toMatchObject({ deleted: true }))
     secondIdentity.switchTo(owner)
     await receiver.request({ action: 'refresh' })
     await vi.waitFor(async () => expect(await messages(receiver)).toEqual([]))
+
+    const cloudOnly = randomUUID()
+    const newer = randomUUID()
+    const historyMessage = (id: string, createdAt: number) => ({
+      id, conversationId, senderId: owner, senderName: owner, recipientId: owner,
+      createdAt, text: id === cloudOnly ? '只在另一台设备恢复的旧消息' : '删除之后的新消息', mentions: [], attachments: []
+    })
+    data.set(cloudOnly, { id: cloudOnly, seq: ++sequence, message: historyMessage(cloudOnly, Date.now() - 500) })
+    await receiver.request({ action: 'refresh' })
+    await vi.waitFor(async () => expect(await messages(receiver)).toMatchObject([{ id: cloudOnly }]))
+    expect(await messages(sender)).toEqual([])
+    await sender.request({ action: 'remove-conversation', conversationId, accountId: owner })
+    await sender.request({ action: 'refresh' })
+    await vi.waitFor(() => expect(data.get(conversationId)).toMatchObject({ conversationId }))
+    expect(data.has(cloudOnly)).toBe(false)
+    await receiver.request({ action: 'refresh' })
+    await vi.waitFor(() => expect(messages(receiver)).rejects.toThrow('有效会话'))
+    data.set(newer, { id: newer, seq: ++sequence, message: historyMessage(newer, Date.now() + 100) })
+    await receiver.request({ action: 'refresh' })
+    await vi.waitFor(async () => expect(await messages(receiver)).toMatchObject([{ id: newer }]))
   })
 
   it('keeps reusable stickers per account and sends a copy without consuming the current draft', async () => {
@@ -835,11 +863,11 @@ describe('desktop messaging', () => {
     await service.request({ action: 'refresh' })
     await service.request({ action: 'mark-read', conversationId: 'direct:contact-b' })
     await service.request({ action: 'remove-conversation', accountId: 'account-a', conversationId: 'direct:contact-c' })
-    messages = [{ ...second, id: 'reopened-message' }]
+    messages = [{ ...second, id: 'reopened-message', createdAt: Date.now() + 1 }]
     await service.request({ action: 'refresh' })
     recalls = ['reopened-message']
     await service.request({ action: 'refresh' })
-    messages = [{ ...second, id: 'persisted-message' }]
+    messages = [{ ...second, id: 'persisted-message', createdAt: Date.now() + 1 }]
     await service.request({ action: 'refresh' })
     expect(unreadChanged.mock.calls.flat()).toEqual([0, 2, 1, 0, 1, 0, 1])
 
@@ -968,7 +996,7 @@ describe('desktop messaging', () => {
     const peerSnapshot = await peerDevice.request({ action: 'snapshot' }) as MessagingSnapshot
     expect(peerSnapshot.conversations.find(item => item.id === conversationId)?.lastMessage?.id).toBe('review-102')
 
-    inbox = [messages[0]!, { ...messages[0]!, id: 'review-new', createdAt: now + 200 }]
+    inbox = [messages[0]!, { ...messages[0]!, id: 'review-new', createdAt: Math.max(now + 200, Date.now() + 1) }]
     const reopened = await restarted.request({ action: 'refresh' }) as MessagingSnapshot
     expect(reopened.conversations[0]).toMatchObject({ id: conversationId, title: roomName, ownerId: room.ownerId, unread: 1 })
     await expect(restarted.request({ action: 'thread', conversationId })).resolves.toMatchObject({

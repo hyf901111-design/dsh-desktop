@@ -8,7 +8,7 @@ import {
   manageRoom, messagingDisplayName, ownedRoomAssistant, readAccountAvatar, readAssistantTyping, readDirectory, readInbox, readMessageReactions, readRecalls, recallMessage, removeExpired, reserveAttachment, sendMessage, setAssistantTyping, setMessageReaction, writeAccountAvatar
 } from './repository.js'
 
-import { deleteHistory, findHistoryFile, importHistory, readHistory, saveHistoryFile } from './history.js'
+import { deleteHistory, deleteHistoryConversation, findHistoryFile, importHistory, readHistory, saveHistoryFile } from './history.js'
 import { groupReminderRequest, sendDueGroupReminders } from './group-reminders.js'
 
 const PREFIX = '/v1/messaging'
@@ -323,12 +323,20 @@ async function historyRequest(request, db, bucket, owner, path, url) {
     requireRequest([...url.searchParams.keys()].every(key => key === 'after') && url.searchParams.getAll('after').length <= 1 &&
       /^\d+$/.test(after) && Number.isSafeInteger(Number(after)))
     const items = await readHistory(db, owner, Number(after))
-    return json({ items: items.map(item => item.deleted ? item : { ...item, message: projectGroupAssignments(item.message) }) })
+    return json({ items: items.map(item => 'message' in item ? { ...item, message: projectGroupAssignments(item.message) } : item) })
   }
   if (path === '/history/import') return postHistory(request, db, owner)
   if (path === '/history/delete') {
     const { ids } = await readJson(request)
     await deleteHistory(db, owner, readIds(ids, isId, MAX_ACK_IDS))
+    return json({ ok: true })
+  }
+  if (path === '/history/conversation/delete') {
+    const { conversationId, before } = await readJson(request)
+    requireRequest(typeof conversationId === 'string' &&
+      (isAssistantProfile(conversationId) || /^(direct|group):[A-Za-z0-9_-]{1,128}$/u.test(conversationId)) &&
+      Number.isSafeInteger(before) && before >= 0)
+    await deleteHistoryConversation(db, owner, conversationId, Math.min(before, Date.now()))
     return json({ ok: true })
   }
   const attachmentId = path.slice('/history/attachments/'.length)
@@ -357,7 +365,7 @@ export async function handleMessaging(request, env) {
     '/rooms/assistant-reminders': method === 'GET' ? 'GET' : 'POST', '/rooms/assistant-typing': 'POST', '/inbox': 'GET', '/ack': 'POST',
     '/messages': 'POST', '/messages/merged': 'POST', '/messages/merged/nested': 'POST', '/messages/recall': 'POST',
     '/messages/react': 'POST', '/messages/reactions': 'POST',
-    '/history': 'GET', '/history/import': 'POST', '/history/delete': 'POST'
+    '/history': 'GET', '/history/import': 'POST', '/history/delete': 'POST', '/history/conversation/delete': 'POST'
   })[path]
   const avatarRequest = path === '/avatar' || isAccountId(avatarOwner)
   if (!expectedMethod && !avatarRequest && !isId(attachmentId) && !isId(historyAttachmentId)) return authError('NOT_FOUND', 404)
@@ -375,7 +383,7 @@ export async function handleMessaging(request, env) {
     if (!user) return authError('LOGIN_REQUIRED')
     if (avatarRequest) return await accountAvatar(request, db, user, avatarOwner ?? user.id, privateHeaders, env.MESSAGING_WRITE_LIMITER)
     if (path === '/directory') return json({ ...await readDirectory(db, user), historySync: true })
-    if (path === '/history' || path === '/history/import' || path === '/history/delete' || historyAttachmentId) {
+    if (path === '/history' || path === '/history/import' || path === '/history/delete' || path === '/history/conversation/delete' || historyAttachmentId) {
       if (method !== 'GET' && env.MESSAGING_WRITE_LIMITER) {
         const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: `history:${user.id}` })
         if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)

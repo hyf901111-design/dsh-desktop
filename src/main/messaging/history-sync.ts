@@ -15,6 +15,7 @@ type HistoryContext = {
 }
 
 function restore(store: MessagingStore, owner: string, directory: MessagingDirectory, entry: MessagingHistoryEntry) {
+  if ('before' in entry) return store.restoreHistoryConversationDeletion(entry.conversationId, entry.before)
   if ('deleted' in entry) return store.restoreHistoryDeletion(entry.id)
   const wire = entry.message
   const peer = wire.senderId === owner ? wire.recipientId : wire.recipientId === owner ? wire.senderId : undefined
@@ -43,6 +44,11 @@ export async function syncMessagingHistory(
   initialDirectory: MessagingDirectory,
   refreshDirectory: () => Promise<MessagingDirectory>
 ) {
+  for (const deletion of store.pendingConversationDeletions()) {
+    await cloud.deleteHistoryConversation(deletion.id, deletion.before, signal)
+    current()
+    store.acknowledgeConversationDeletion(deletion.id, deletion.before)
+  }
   let directory = initialDirectory
   for (let page = 0; page < 3; page++) {
     const items = await cloud.history(store.historyCursor(), signal)
