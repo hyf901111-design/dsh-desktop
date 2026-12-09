@@ -2,11 +2,10 @@
 body:has([data-odyssey-page="home"]) {
   --odyssey-shell: rgb(228 229 229 / .70);
   --odyssey-home-glass: rgb(217 229 240 / .35);
-  --odyssey-home-glass-rim: rgb(255 255 255 / .66);
-  --odyssey-home-glass-radius: 20px;
-  --odyssey-home-glass-gap: 5px;
+  --odyssey-home-glass-radius: 30px;
+  --odyssey-home-glass-gap: 10px;
   --odyssey-home-panel-radius: calc(var(--odyssey-home-glass-radius) - var(--odyssey-home-glass-gap));
-  --odyssey-home-composer-fill: rgb(248 250 253 / .9);
+  --odyssey-home-composer-fill: rgb(248 250 253 / .77);
   --odyssey-home-composer-ink: #212f3a;
   --odyssey-home-composer-shadow: 0 6px 22px rgb(35 45 60 / .14);
   --odyssey-home-placeholder: #536373;
@@ -16,8 +15,7 @@ body:has([data-odyssey-page="home"]) {
 body[data-ds-dark-theme]:has([data-odyssey-page="home"]) {
   --odyssey-shell: rgb(7 9 9 / .70);
   --odyssey-home-glass: rgb(32 57 73 / .34);
-  --odyssey-home-glass-rim: rgb(218 244 255 / .22);
-  --odyssey-home-composer-fill: rgb(9 12 18 / .89);
+  --odyssey-home-composer-fill: rgb(9 12 18 / .76);
   --odyssey-home-composer-ink: #f1f6fb;
   --odyssey-home-composer-shadow: 0 6px 22px rgb(0 0 0 / .28);
   --odyssey-home-placeholder: #d2dce5;
@@ -196,7 +194,6 @@ body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHe
   pointer-events:none;
   border-radius:var(--odyssey-home-glass-radius);
   background:var(--odyssey-home-glass);
-  box-shadow:inset 0 0 0 1px var(--odyssey-home-glass-rim);
   backdrop-filter:blur(26px) saturate(1.1);
   -webkit-backdrop-filter:blur(26px) saturate(1.1);
 }
@@ -216,7 +213,7 @@ body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([
 body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHero
   .uV2eYG_card:not([data-odyssey-composer-project] *, [data-odyssey-subagent-panel] *, .sRp_composer *)::before {
   inset:calc(-1 * var(--odyssey-home-glass-gap));
-  box-shadow:inset 0 0 0 1px var(--odyssey-home-glass-rim), var(--odyssey-home-composer-shadow);
+  box-shadow:var(--odyssey-home-composer-shadow);
 }
 body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *)
   :is(.uV2eYG_mirror,.Sh0Q9G_trigger,._7KE1Ra_trigger) {
@@ -242,6 +239,13 @@ body[data-ds-dark-theme] .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"
 body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) :is(.uV2eYG_add,.dsh-paperclip) > svg {
   width:14px;
   height:14px;
+}
+/* Narrow toolbars already use a compact gap. Tighten just this pair on wider ones. */
+@container (width > 320px) {
+  body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *)
+    .uV2eYG_tools > .uV2eYG_add + .dsh-paperclip-wrap {
+    margin-inline-start:-8px;
+  }
 }
 .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_scroll { min-height:78px; }
 .wSkVaW_root[data-odyssey-page="home"] :is(.uV2eYG_input,.uV2eYG_mirror,.uV2eYG_backdrop) {
