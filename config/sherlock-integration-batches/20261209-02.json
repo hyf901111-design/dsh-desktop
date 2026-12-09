@@ -9,17 +9,17 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "工作首页无描边双层玻璃与按钮间距",
+        "featureName": "修正工作首页附件插槽的按钮间距",
         "branch": "codex/feat/group-assistant-delivery-20261209",
-        "baseCommit": "baef57f3ea095ffcb4d17123d0446c089d254a80",
-        "tipCommit": "80a6cba36f94826c1e4c0a8744228ddf66aaccd1",
+        "baseCommit": "80a6cba36f94826c1e4c0a8744228ddf66aaccd1",
+        "tipCommit": "2c73ea984525aa2055d0492e2a1da782653601d3",
         "commits": [
           {
-            "commit": "80a6cba36f94826c1e4c0a8744228ddf66aaccd1",
+            "commit": "2c73ea984525aa2055d0492e2a1da782653601d3",
             "parents": [
-              "baef57f3ea095ffcb4d17123d0446c089d254a80"
+              "80a6cba36f94826c1e4c0a8744228ddf66aaccd1"
             ],
-            "subject": "优化：调整工作首页玻璃圆角、留白和按钮间距"
+            "subject": "修复：在真实附件插槽中缩小首页工具按钮间距"
           }
         ],
         "files": [
@@ -44,77 +44,24 @@
             ],
             "outcome": "passed",
             "summary": "6 项聚焦测试覆盖玻璃留白、按钮距离、工作区切换、无项目发送和拖动区域",
-            "verifiedCommit": "80a6cba36f94826c1e4c0a8744228ddf66aaccd1",
-            "completedAt": "2026-12-09T10:56:08Z",
+            "verifiedCommit": "2c73ea984525aa2055d0492e2a1da782653601d3",
+            "completedAt": "2026-12-09T11:10:08Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "明暗主题及 960/390 像素宽度下检查透明度、真实间距和外框描边，输入、权限和模型标签可读。"
+          "summary": "使用客户端真实附件插槽层级复现宽窗口 16 px 间距，修正后明暗主题和宽窄窗口的 6 项聚焦检查通过。"
         },
         "acceptanceCriteria": [
           "外圈去描边，内外圆角和间距加大，输入面板更透明。",
-          "斜杠和附件按钮靠近，点击面积不变。",
+          "采用真实附件插槽层级，桌面斜杠与附件按钮边缘间距从 16 px 收至 8 px。",
           "亮色壁纸下的输入和控件仍清楚，工作区名称无固定省略号。"
         ],
         "risks": [
           "聚焦浏览器测试依赖已生成的侧栏插件。"
         ],
-        "generatedAt": "2026-12-09T10:56:08Z"
-      },
-      "merged": {
-        "mergeCommit": "1a19a4dc47b3682866bf551f61d6ec6fda90b1db",
-        "verificationCommit": "1a19a4dc47b3682866bf551f61d6ec6fda90b1db",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "1a19a4dc47b3682866bf551f61d6ec6fda90b1db",
-            "completedAt": "2026-12-09T10:56:13.924Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-desktop.test.ts",
-              "test/messaging-group-delivery.test.ts",
-              "test/messaging-group-assistant-turn.test.ts",
-              "test/messaging-group-task-files.test.ts",
-              "test/messaging-assistant-work.test.ts",
-              "test/athena-runtime.test.js",
-              "test/messaging-ai-capabilities.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-desktop.test.ts test/messaging-group-delivery.test.ts test/messaging-group-assistant-turn.test.ts test/messaging-group-task-files.test.ts test/messaging-assistant-work.test.ts test/athena-runtime.test.js test/messaging-ai-capabilities.test.ts",
-            "verifiedCommit": "1a19a4dc47b3682866bf551f61d6ec6fda90b1db",
-            "completedAt": "2026-12-09T10:56:13.924Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "-t",
-              "previews private directory|offers separate deletion actions"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts -t previews private directory|offers separate deletion actions",
-            "verifiedCommit": "1a19a4dc47b3682866bf551f61d6ec6fda90b1db",
-            "completedAt": "2026-12-09T10:56:13.924Z",
-            "timeoutMs": 90000
-          }
-        ],
-        "recordedAt": "2026-12-09T10:56:13.924Z"
+        "generatedAt": "2026-12-09T11:10:08Z"
       }
     }
   ],
