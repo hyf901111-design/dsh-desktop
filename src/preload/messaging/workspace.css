@@ -945,6 +945,17 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 @media (prefers-reduced-motion: reduce) {
   .im-assistant-avatar-track { transition: none; }
 }
+
+.im-workspace .im-private-result-button { display: block; margin-top: 8px; }
+.im-group-permissions { display: grid; gap: 8px; }
+.im-group-permissions p { margin: 0; color: var(--im-muted); }
+.im-group-permissions label { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.im-group-private-result { width: min(460px, calc(100vw - 32px)); }
+.im-group-result-list { display: grid; gap: 6px; max-height: min(40vh, 300px); overflow: auto; margin: 12px 0; padding: 0; list-style: none; }
+.im-group-result-list li { display: flex; align-items: baseline; gap: 8px; padding: 5px 0; overflow-wrap: anywhere; }
+.im-group-result-list small { min-width: 3em; color: var(--im-muted); }
+.im-group-result-pages, .im-group-result-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 10px; }
+.im-group-result-actions { justify-content: end; }
 .im-workspace .im-assistant-characters button {
   display: grid; justify-items: center; align-content: center; gap: 5px; min-width: 0; padding: 8px 1px 6px;
   border: 1px solid transparent; min-height: 66px; font-size: 11px;

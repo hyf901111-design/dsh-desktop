@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type {
@@ -493,6 +493,9 @@ describe('desktop messaging', () => {
         return Response.json({ ok: true })
       }
       if (route.startsWith('/attachments/')) {
+        if (route === '/attachments/' + generated.attachment.id && init.method === undefined) {
+          return new Response(new Uint8Array(generated.bytes))
+        }
         expect(init.method).toBe('PUT')
         expect(Buffer.from(init.body as Uint8Array)).toEqual(generated.bytes)
         return Response.json({ attachment: generated.attachment })
@@ -549,10 +552,11 @@ describe('desktop messaging', () => {
       .toContainEqual({ id: agent.id, name: agent.name, assistantCharacter: 'apollo' })
     const groupLine = { id: 'group-context', roomId: room!.id, senderId: 'contact-b', senderName: '同事乙', text: '群里可见的上下文',
       mentions: [], attachments: [], createdAt: 5 }
+    const attachmentOnly = { ...groupLine, id: 'group-file-only', text: '', attachments: [generated.attachment] }
     const mention = { ...groupLine, id: 'group-question', text: '@群主的Apollo 总结下这个群的消息', mentions: [agent.id], createdAt: 6 }
     let finish!: (reply: Awaited<ReturnType<typeof athena.run>>) => void
     run.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    inbox = [groupLine, mention]
+    inbox = [groupLine, attachmentOnly, mention]
     await service.request({ action: 'refresh' })
     await vi.waitFor(async () => expect((await thread()).groupAssistantTyping).toEqual([agent.id]))
     expect(typing).toContainEqual({ roomId: room!.id, assistantId: agent.id, messageId: mention.id, active: true })
@@ -564,12 +568,13 @@ describe('desktop messaging', () => {
     expect((await thread()).groupAssistantTyping).toBeUndefined()
     await vi.waitFor(() => expect(typing).toContainEqual({ roomId: room!.id, assistantId: agent.id, messageId: mention.id, active: false }))
     const groupTurn = run.mock.calls.at(-1)![0]
-    expect(groupTurn).toMatchObject({ group: true, profile: { name: 'Apollo', persona: '' }, text: mention.text, files: [],
-      knowledgeFolderId, knowledgeQuery: '总结下这个群的消息' })
+    expect(groupTurn).toMatchObject({ group: true, groupContext: 'summary', profile: { name: 'Apollo', persona: '' }, text: mention.text, files: [],
+      knowledgeFolderId, knowledgeQuery: undefined })
     expect(groupTurn.sessionId).not.toBe(run.mock.calls[0]![0].sessionId)
     expect(groupTurn).not.toHaveProperty('groupMemory', true)
     expect(bindMemory).toHaveBeenCalledTimes(1)
     expect(groupTurn.source).toContain(groupLine.text)
+    expect(groupTurn.source).toContain(generated.attachment.name)
     expect(groupTurn.source).toContain(earlier.text)
     expect(groupTurn.source).not.toContain('其他会话不得引用')
     expect(groupTurn.source).not.toContain('仅限私聊')
@@ -602,7 +607,10 @@ describe('desktop messaging', () => {
     expect(run.mock.calls[3]![0]).toMatchObject({ sessionId: groupTurn.sessionId })
     expect(run.mock.calls[3]![0]).not.toHaveProperty('groupMemory', true)
     expect(bindMemory).toHaveBeenCalledTimes(2)
-    expect(run.mock.calls[3]![0].source).toContain('"quotedMessage":{"sender":"群主的Apollo","text":"收到群内提问"}')
+    const followEvidence = JSON.parse(run.mock.calls[3]![0].source!.split('\n').at(-1)!)
+    expect(followEvidence.quotedMessage).toMatchObject({
+      messageId: originalReply.id, sender: '群主的Apollo', text: '收到群内提问', attachments: []
+    })
     run.mockImplementationOnce(async turn => {
       const roster = JSON.parse(turn.source!.split('\n')[1]!.split('：')[1]!) as Array<{ key: string; name: string }>
       return { text: JSON.stringify({ status: 'handoff', reply: '第一项已完成。第二项还要核对。',
@@ -762,6 +770,7 @@ describe('desktop messaging', () => {
     const quoteOnly = await checkTurn('在我的浏览器打开 https://example.com', originalReply.id)
     expect(quoteOnly.turn.group && quoteOnly.turn.groupTools).toEqual(['browser_use'])
     for (const senderId of ['contact-b', accountId, peer.id]) {
+      const priorRuns = run.mock.calls.length
       const mirrored = { ...mention, id: `from-${senderId}`, senderId, createdAt: Date.now(),
         text: '请在我的电脑上打开访达', replyTo: originalReply.id }
       inbox = [mirrored]
@@ -770,10 +779,83 @@ describe('desktop messaging', () => {
         await service.request({ action: 'refresh' })
         expect(sent.some(item => item.assistantId === agent.id && item.replyTo === mirrored.id)).toBe(true)
       })
-      const turn = run.mock.lastCall![0]
-      expect(turn.group && turn.groupTools).toBeUndefined()
+      expect(run.mock.calls.length).toBe(priorRuns)
+      expect(sent.find(item => item.replyTo === mirrored.id)?.text).toContain('本机操作需由此智能体的所有者')
     }
 
+  })
+
+  it('previews a directory on the owner device and shares once, only after the owner confirms', async () => {
+    const root = makeRoot()
+    const localDirectory = mkdtempSync(join(homedir(), 'ework-group-directory-test-'))
+    cleanups.push(() => rmSync(localDirectory, { recursive: true, force: true }))
+    mkdirSync(join(localDirectory, '测试文件夹'))
+    mkdirSync(join(localDirectory, '测试.app'))
+    writeFileSync(join(localDirectory, '验收清单.txt'), '合成测试')
+    const identity = account()
+    const accountId = identity.accountId
+    const seat = { id: 'assistant-11111111-1111-4111-8111-111111111111', name: '我的Athena',
+      profileId: MESSAGING_ATHENA, character: 'athena', ownerId: accountId }
+    const room = { id: '22222222-2222-4222-8222-222222222222', name: '验收预览群', memberIds: [accountId, 'contact-b'], assistants: [seat] }
+    const group = 'group:' + room.id
+    const sends: Record<string, unknown>[] = []
+    const capture = vi.fn(async () => packageAttachment('验收截图.png', png))
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test', retrieve: vi.fn(),
+      navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false, workspace: vi.fn(), insertImage: vi.fn() })
+    const run = vi.spyOn(athena, 'run')
+    const transport = vi.fn<MessagingTransport>(async (route, init) => {
+      if (route === '/directory') return Response.json({ ...directory(accountId), rooms: [room] })
+      if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/rooms/assistant-typing') return Response.json({ ok: true })
+      if (route === '/messages') {
+        const body = jsonRequest(init)
+        sends.push(body)
+        return Response.json({ message: { ...body, senderId: body.assistantId ?? accountId,
+          senderName: body.assistantId ? seat.name : accountId, createdAt: Date.now() } })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    const service = setup(root, identity, transport, { athena, capture })
+    await service.request({ action: 'refresh' })
+    await service.request({ action: 'set-visible-thread', conversationId: group })
+    await service.request({ action: 'send', conversationId: group,
+      text: `@${seat.name} 列出「${localDirectory}」的文件列表并发到群里` })
+    const privateThread = async () => await service.request({ action: 'thread', conversationId: MESSAGING_ATHENA }) as MessagingThread
+    await vi.waitFor(async () => expect((await privateThread()).messages.at(-1)?.groupPrivateResult).toMatchObject({
+      kind: 'directory', roomName: room.name, directory: { total: 3, counts: { directories: 1, files: 1, applications: 1 } }
+    }))
+    expect(run).not.toHaveBeenCalled()
+    const item = (await privateThread()).messages.at(-1)!
+    expect(sends.some(post => String(post.text).includes('验收清单.txt'))).toBe(false)
+    await expect(service.request({ action: 'share-group-result', accountId, messageId: item.id })).rejects.toThrow('私聊')
+    await service.request({ action: 'set-visible-thread', conversationId: MESSAGING_ATHENA })
+    await expect(service.request({ action: 'forward', conversationId: group, messageId: item.id })).rejects.toThrow('分享按钮')
+    const confirmation = { action: 'share-group-result', accountId, messageId: item.id }
+    const sent = await service.request(confirmation) as MessagingMessage
+    expect(sent.text).toContain('验收清单.txt')
+    expect(sent.text).not.toContain(localDirectory)
+    await expect(service.request(confirmation)).resolves.toMatchObject({ id: sent.id })
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sends.filter(post => post.id === sent.id)).toHaveLength(1)
+    })
+    await service.request({ action: 'set-visible-thread', conversationId: group })
+    const ask = await service.request({ action: 'send', conversationId: group,
+      text: `@${seat.name} 给我的桌面截张图发群里` }) as MessagingMessage
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sends.find(post => post.replyTo === ask.id)?.text).toContain('截图已关闭')
+    })
+    expect(capture).not.toHaveBeenCalled()
+    const profile = await service.request({ action: 'athena-profile', accountId, assistantId: MESSAGING_ATHENA })
+    await service.request({ action: 'save-athena-profile', accountId, assistantId: MESSAGING_ATHENA,
+      profile: { ...profile, groupPermissions: { readFiles: true, device: true, share: true, screenshot: true } } })
+    await service.request({ action: 'send', conversationId: group, text: `@${seat.name} 给我的桌面截张图发群里` })
+    await vi.waitFor(async () => expect((await privateThread()).messages.at(-1)).toMatchObject({
+      groupPrivateResult: { kind: 'screenshot' }, attachments: [{ name: '验收截图.png' }]
+    }))
+    expect(capture).toHaveBeenCalledOnce()
+    expect(sends.every(post => !(post.attachments as MessagingMessage['attachments']).some(item => item.name === '验收截图.png'))).toBe(true)
   })
 
   it('reads group assistant typing for the visible room and clears it when the remote turn ends', async () => {

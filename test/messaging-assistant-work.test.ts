@@ -43,7 +43,10 @@ it('lists a requested local folder and reads only explicitly named regular files
     await writeFile(join(home, 'Desktop', 'summary.txt'), '验收文件内容')
     await symlink(join(home, 'Desktop', 'summary.txt'), join(home, 'Desktop', 'link.txt'))
     const list = await readGroupTaskFiles('桌面上有哪些文件？', { kind: 'list', path: '~/Desktop' }, signal, home)
-    expect(list).toEqual({ items: [{ name: 'summary.txt', type: 'file' }], truncated: false })
+    expect(list).toEqual({
+      items: [{ name: 'summary.txt', type: 'file' }], truncated: false, total: 1, offset: 0,
+      counts: { files: 1, directories: 0, applications: 0 }
+    })
     await expect(readGroupTaskFiles('读取 ~/Desktop/summary.txt', { kind: 'read', path: '~/Desktop/summary.txt' }, signal, home))
       .resolves.toEqual({ name: 'summary.txt', text: '验收文件内容', truncated: false })
     await expect(readGroupTaskFiles('读取桌面文件', { kind: 'read', path: '~/Desktop/summary.txt' }, signal, home)).rejects.toThrow('完整路径')

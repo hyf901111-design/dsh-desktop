@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useState } from 'react'
 import { defaultAthenaModel, type AthenaModel } from '../../../packages/dsh-research-task-runtime/athena-model.js'
-import { ATHENA_CHARACTERS, ATHENA_NAME_LIMIT, ATHENA_PERSONA_LIMIT, DEFAULT_ATHENA_PROFILE, athenaCharacter, type AthenaProfile } from '../../shared/athena-profile'
+import { ATHENA_CHARACTERS, ATHENA_NAME_LIMIT, ATHENA_PERSONA_LIMIT, DEFAULT_ATHENA_PROFILE, assistantGroupPermissions, athenaCharacter, type AthenaGroupPermissions, type AthenaProfile } from '../../shared/athena-profile'
 import type { AssistantMemoryCommand, AssistantMemoryDocument, MessagingConversation, MessagingRequest, MessagingResult } from '../../shared/messaging'
 import { Avatar, IconButton, Modal } from './components'
 import { MessagingIcon } from './icons'
@@ -9,6 +9,12 @@ type ProfileAction = 'athena-profile' | 'save-athena-profile' | 'athena-models' 
 type ProfileRequest = <Action extends ProfileAction>(command: MessagingRequest<Action>) => Promise<MessagingResult<Action>>
 
 const avatarsPerPage = 12
+const groupPermissionFields: [keyof AthenaGroupPermissions, string][] = [
+  ['readFiles', '读取本机文件和目录'],
+  ['device', '操作设备、浏览器和应用'],
+  ['screenshot', '截图并在私聊预览'],
+  ['share', '确认后分享本机结果']
+]
 const avatarPages = Array.from({ length: Math.ceil(ATHENA_CHARACTERS.length / avatarsPerPage) }, (_, page) =>
   ATHENA_CHARACTERS.slice(page * avatarsPerPage, (page + 1) * avatarsPerPage))
 
@@ -273,6 +279,17 @@ export function AssistantSettings({ accountId, assistantId, request, dismiss, re
             </div>}
           </div>
           <p id={knowledgeHint}>{folders?.length === 0 ? '可在知识库中新建文件夹。' : ''}群成员可以看到回复中引用的知识库内容。</p>
+          <div className="im-group-permissions" role="group" aria-label="群聊本机权限">
+            <strong>群聊本机权限</strong>
+            <p>这些能力仅在你从本机向此智能体发出指令时使用。</p>
+            {groupPermissionFields.map(([key, label]) => <label key={key}>
+              <input type="checkbox" checked={assistantGroupPermissions(profile)[key]} onChange={event => {
+                const checked = event.currentTarget.checked
+                setProfile(current => current && { ...current, groupPermissions: { ...assistantGroupPermissions(current), [key]: checked } })
+              }} />
+              <span>{label}</span>
+            </label>)}
+          </div>
           {folderError && <div className="im-assistant-model-status" role="status">暂时无法加载知识库
             <button type="button" onClick={() => { setFolderError(false); setFolderAttempt(value => value + 1) }}>重试</button>
           </div>}

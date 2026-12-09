@@ -708,29 +708,46 @@ export class MessagingStore {
       SELECT payload FROM messages
       WHERE conversation=? AND created_at<=? AND id<>? AND id<>? AND status='sent'
         AND json_extract(payload, '$.recalled') IS NOT 1
-        AND trim(json_extract(payload, '$.text'))<>''
+        AND (trim(json_extract(payload, '$.text'))<>'' OR json_array_length(payload, '$.attachments')>0)
       ORDER BY created_at DESC, id DESC LIMIT ?
     `).all(message.conversationId, message.createdAt, message.id, quotedId ?? '', limit)
       .map(row => this.unpack<MessagingMessage>(row)!)
-      .filter(entry => entry.text.trim())
+      .filter(entry => entry.text.trim() || entry.attachments.length)
   }
 
   finishGroupAssistantRequest(messageId: string, assistantId: string, reply?: MessagingMessage,
-    files: StoredAttachment[] = [], privateDelivery?: MessagingMessage) {
+    files: StoredAttachment[] = [], privateDelivery?: MessagingMessage, privateFiles: StoredAttachment[] = []) {
     return this.transaction(() => {
       const removed = this.db.prepare('DELETE FROM group_assistant_requests WHERE message_id=? AND assistant_id=?').run(messageId, assistantId)
       if (!removed.changes || !reply) return false
       for (const file of files) this.insertAttachment(file)
       if (privateDelivery) {
+        for (const file of privateFiles) this.insertAttachment(file)
         const { conversationId, senderId, senderName, createdAt } = privateDelivery
         this.db.prepare('DELETE FROM removed_conversations WHERE id=?').run(conversationId)
         if (!this.findConversation(conversationId)) this.upsertConversation({
           id: conversationId, title: senderName, kind: 'direct', memberIds: [this.owner, senderId]
         }, createdAt)
         this.writeMessage(privateDelivery, true)
+        if (privateDelivery.groupPrivateResult)
+          this.db.prepare('DELETE FROM history_pending WHERE id=?').run(privateDelivery.id)
       }
       this.writeMessage(reply, false)
       return !!privateDelivery
+    })
+  }
+
+  setGroupResultAttachment(original: MessagingMessage, file: StoredAttachment) {
+    return this.transaction(() => {
+      const current = this.message(original.id)
+      if (!current || current.recalled || current.groupPrivateResult?.kind !== 'file-choice')
+        throw Error('这条私聊结果已不可用。')
+      const previous = current.attachments.map(item => item.id)
+      const updated = { ...current, attachments: [file.attachment] }
+      this.insertAttachment(file)
+      this.db.prepare('UPDATE messages SET payload=? WHERE id=?').run(JSON.stringify(updated), updated.id)
+      this.removeUnreferencedAttachments(previous)
+      return updated
     })
   }
 

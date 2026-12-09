@@ -43,6 +43,7 @@ type ForwardMode = 'merged' | 'separate'
 type Dialog = { type: 'annotate'; file: MessagingAttachment } | { type: 'create-group' | 'add-contact' }
   | AssistantSettingsTarget
   | { type: 'group-details'; conversationId: string } | { type: 'reveal' | 'copy-image'; files: MessagingAttachment[] }
+  | { type: 'group-private-result'; message: MessagingMessage }
   | DeleteTarget | ForwardTarget
 const emptyDraft = (conversationId: string | null): MessagingDraft => ({ conversationId, text: '', attachments: [], mentions: [] })
 const emptyThread = (conversationId: string | null): MessagingThread => ({ conversationId, draft: emptyDraft(conversationId), messages: [] })
@@ -805,7 +806,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const selectedRows = selectedMessages ? displayedMessages.filter(message => selectedMessages.has(message.id)) : []
   const forwardDisabled = selectedRows.length < 2 ? '请至少选择两条消息' :
     selectedRows.length > MESSAGING_FORWARD_LIMIT ? `一次最多转发 ${MESSAGING_FORWARD_LIMIT} 条消息` :
-      selectedRows.some(message => message.status !== 'sent' || message.recalled) ? '只能转发已发送且未撤回的消息' : undefined
+      selectedRows.some(message => message.groupPrivateResult) ? '请在私聊结果上预览并分享' :
+        selectedRows.some(message => message.status !== 'sent' || message.recalled) ? '只能转发已发送且未撤回的消息' : undefined
   const externalIds = new Set(externalContacts.map(person => person.id))
   const searchTerm = contactQuery?.trim().toLowerCase() ?? ''
   const matchesSearch = (person: { name: string }) => person.name.toLowerCase().includes(searchTerm)
@@ -1159,7 +1161,9 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
               canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} loading={loadingThread} selectedMenu={chosenMessage?.id} load={load}
               selectedMessages={selectedMessages} toggleMessage={toggleMessage}
               readingPosition={readingPositions.current.get(current.id)?.position} onReadingPosition={rememberReadingPosition} thumbnailSizes={thumbnailSizes.current}
-              preview={preview} menu={showMenu} perform={perform} earlier={() => void earlier()} locateReply={earlier} />
+              preview={preview} menu={showMenu} perform={perform} earlier={() => void earlier()} locateReply={earlier}
+              previewGroupResult={message => setDialog({ type: 'group-private-result', message })}
+              openGroupPrivateChat={id => void select(id)} />
             {selectedMessages ? <div className="im-selection-bar im-reading" role="group" aria-label="批量消息操作">
               <span role="status">已选 {selectedMessages.size} 条消息</span>
               <button type="button" className="im-secondary" onClick={endMessageSelection}>取消多选</button>
@@ -1276,10 +1280,80 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       additional={[...(self ? [self] : []), ...directContacts].filter(person => !recent.some(item => item.id === messagingConversationId('direct', person.id)))}
       target={dialog} forward={(destination, mode) => forward(dialog, destination, mode)}
       errorText={error => errorMessage(error, '暂时无法转发，请重试。')} dismiss={() => setDialog(undefined)} />}
+    {dialog?.type === 'group-private-result' && accountId && <GroupPrivateResultDialog
+      key={dialog.message.id} message={dialog.message} dismiss={() => setDialog(undefined)} preview={preview}
+      describeError={error => errorMessage(error, '暂时无法处理此结果。')}
+      choose={async () => bridge.request({ action: 'choose-group-result-file', messageId: dialog.message.id, accountId })}
+      share={async () => {
+        const message = await bridge.request({ action: 'share-group-result', messageId: dialog.message.id, accountId })
+        setDialog(undefined)
+        tell(message.status === 'sent' ? '已分享到原群。' : message.status === 'failed' ? '发送失败，可在原群重试。' : '已加入原群的发送队列。')
+        await refresh()
+      }} />}
     {(dialog?.type === 'remove-conversation' || dialog?.type === 'remove-assistant' || dialog?.type === 'remove-messages') &&
       <DeleteDialog target={dialog} dismiss={() => setDialog(dialog.type === 'remove-assistant' ? dialog.settings : undefined)} confirm={deleteLocal}
         errorText={error => errorMessage(error, '暂时无法删除，请重试。')} />}
   </ContactAvatars.Provider>
+}
+
+function GroupPrivateResultDialog({ message, dismiss, preview, choose, share, describeError }: {
+  message: MessagingMessage
+  dismiss: () => void
+  preview: (file: MessagingAttachment) => void
+  choose: () => Promise<MessagingMessage | null>
+  share: () => Promise<void>
+  describeError: (error: unknown) => string
+}) {
+  const [attachments, setAttachments] = useState(message.attachments)
+  const [page, setPage] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const result = message.groupPrivateResult
+  if (!result) return null
+  const directory = result.kind === 'directory' ? result.directory : undefined
+  const candidates = result.kind === 'file-choice' ? result.candidates : []
+  const pageSize = 25
+  const pages = Math.max(1, Math.ceil((directory?.items.length ?? 0) / pageSize))
+  const labels = { file: '文件', directory: '文件夹', application: '应用' }
+  async function submit(operation: () => Promise<void>) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try { await operation() }
+    catch (error) { setError(describeError(error)) }
+    finally { setBusy(false) }
+  }
+  return <Modal name="预览私聊结果" className="im-group-private-result" dismiss={() => { if (!busy) dismiss() }}>
+    <p>以下内容仅本人可见。确认后将发送到「{result.roomName}」。</p>
+    {directory && <>
+      <p>共 {directory.total} 项 · 文件夹 {directory.counts.directories} · 文件 {directory.counts.files} · 应用 {directory.counts.applications}</p>
+      {directory.truncated && <p>仅展示已读取的部分条目，分享时也只发送这些条目。</p>}
+      <ul className="im-group-result-list" aria-label="目录条目">
+        {directory.items.slice(page * pageSize, (page + 1) * pageSize).map(item =>
+          <li key={item.name}><small>{labels[item.type]}</small><span>{item.name}</span></li>)}
+      </ul>
+      {pages > 1 && <div className="im-group-result-pages" aria-label="目录分页">
+        <button type="button" className="im-secondary" disabled={!page} onClick={() => setPage(page - 1)}>上一页</button>
+        <span>{page + 1} / {pages}</span>
+        <button type="button" className="im-secondary" disabled={page + 1 === pages} onClick={() => setPage(page + 1)}>下一页</button>
+      </div>}
+    </>}
+    {candidates.length > 0 && <ul className="im-group-result-list" aria-label="候选文件">
+      {candidates.map((name, index) => <li key={index}>{name}</li>)}
+    </ul>}
+    {attachments.map(file => <button type="button" key={file.id} className="im-secondary"
+      onClick={() => preview(file)}>预览 {file.name}</button>)}
+    {error && <p className="im-contact-error" role="alert">{error}</p>}
+    <div className="im-group-result-actions">
+      {result.kind === 'file-choice' && <button type="button" className="im-secondary" disabled={busy}
+        onClick={() => void submit(async () => { const selected = await choose(); if (selected) setAttachments(selected.attachments) })}>
+        {attachments.length ? '重新选择文件' : '选择要分享的文件'}
+      </button>}
+      <button type="button" className="im-secondary" disabled={busy} onClick={dismiss}>取消</button>
+      <button type="button" className="im-primary" disabled={busy || !directory && !attachments.length}
+        onClick={() => void submit(share)}>确认分享到原群</button>
+    </div>
+  </Modal>
 }
 
 function DeleteDialog({ target, dismiss, confirm, errorText }: {

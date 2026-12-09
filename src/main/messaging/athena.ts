@@ -9,7 +9,7 @@ import { ATHENA_APPS, type AthenaApp, MESSAGING_ATTACHMENT_COUNT, MESSAGING_TEXT
 import { label as workbookName } from '../../shared/spreadsheet/workbook'
 import { allowsAthenaApp, allowsAthenaScheduleMessage, allowsAthenaSendMessage } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
 import { packageAttachment } from './attachments'
-import { readGroupTaskFiles, shareGroupTaskFile } from './group-task-files'
+import { GroupFileRequestError, GroupFileSelectionRequired, groupFileShareInput, readGroupTaskFiles, shareGroupTaskFile } from './group-task-files'
 import { harnessRpc } from '../scheduled/task-runner'
 import type { Schedule } from '../../shared/scheduled-tasks'
 import { requestsGroupFileShare, type GroupActionTool } from './group-assistant-turn'
@@ -28,6 +28,13 @@ export type AthenaWorkspaceAction = { operation: 'catalog' } | {
 
 export class AthenaSessionRenewal extends Error {}
 export class AthenaModelUnavailable extends Error {}
+
+type GroupContext = 'current' | 'reference' | 'summary' | 'handoff'
+type GroupKnowledge =
+  | { status: 'unconfigured' | 'no_hit' | 'unavailable' }
+  | { status: 'ready'; citations?: { name: string; excerpt: string; page?: number }[] }
+type GroupFileIssue = { actionError: string; fileCandidates?: string[] }
+type AthenaRunResult = { text: string; files: StoredAttachment[]; rotate?: boolean } & Partial<GroupFileIssue>
 
 type Turn = {
   sessionId: string
@@ -52,7 +59,10 @@ type Turn = {
   sendMessage?(targetId: string, text: string, signal: AbortSignal): Promise<{
     status: 'sent' | 'queued'; messageId: string; conversationId: string; targetId: string; targetName: string; kind: 'direct' | 'group'; createdAt: number
   }>
-} & ({ group: true; groupMemory?: true; knowledgeQuery?: string; collaborationRequested?: true; roundPhase?: 'working' | 'closing'; groupRoom?: { roomId: string; assistantId: string } } | {
+} & ({
+  group: true; groupContext?: GroupContext; groupMemory?: true; knowledgeQuery?: string; collaborationRequested?: true
+  roundPhase?: 'working' | 'closing'; groupRoom?: { roomId: string; assistantId: string }
+} | {
   group?: undefined
   messages: MessagingStore['searchMessages']
   searchHistory: MessagingStore['athenaHistory']
@@ -65,6 +75,7 @@ type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?:
   groupSchedule?: { taskId: string; nextRun: number; timezone: string; groupReminder?: true }
   groupPresentation?: StoredAttachment
   sharedLocalFile?: StoredAttachment
+  groupFileIssue?: GroupFileIssue
   groupDeviceStarted?: boolean
   groupBrowser?: (input: unknown, signal: AbortSignal) => Promise<unknown>
 }
@@ -187,6 +198,7 @@ export class AthenaService {
         athena_client: '正在操作 EWork',
         athena_local_files: '正在读取本机文件',
         athena_share_local_file: '正在查找本机文件',
+        athena_group_screenshot: '正在准备截图',
         athena_group_presentation: '正在制作演示文稿',
         web_search: '正在查找公开资料',
         web_fetch: '正在核对公开来源',
@@ -203,13 +215,19 @@ export class AthenaService {
       active.operation = operation
       try {
         if (!active.sharedLocalFile) {
-          const file = await shareGroupTaskFile(turn.text, args, signal)
+          const file = await shareGroupTaskFile(turn.text, groupFileShareInput(turn.text) ?? args, signal)
           signal.throwIfAborted()
           this.groupAction(active, 'athena_share_local_file')
           active.sharedLocalFile = file
           turn.progress?.('正在准备群附件')
         }
         return { status: 'succeeded', name: active.sharedLocalFile.attachment.name }
+      } catch (error) {
+        signal.throwIfAborted()
+        this.groupAction(active, 'athena_share_local_file')
+        const actionError = error instanceof GroupFileRequestError ? error.message : '未能读取指定的本机文件。'
+        active.groupFileIssue = { actionError, ...(error instanceof GroupFileSelectionRequired && { fileCandidates: error.candidates }) }
+        throw Error(actionError)
       } finally { active.operation = undefined }
     }
     if (operation === 'group-files' || operation === 'group-presentation') {
@@ -310,7 +328,7 @@ export class AthenaService {
     if (operation === 'open' || operation === 'create' || operation === 'use' || operation === 'catalog' || operation === 'execute' || operation === 'insert_image') {
       if (active.operation) throw Error('请等待上一项客户端操作完成，再继续下一步。')
       const from = active.view
-      if (turn.knowledgeFolderId && (app === 'knowledge' || from?.app === 'knowledge'))
+      if ((turn.group || turn.knowledgeFolderId) && (app === 'knowledge' || from?.app === 'knowledge'))
         throw Error('请通过当前智能体的知识库检索读取所选文件夹。')
       const current = () => turn.isCurrent() && (from ? this.options.isWorkspaceCurrent(from, turn.owner) : turn.isVisible())
       if (!current()) throw Error('工作区或账号已切换。请回到 Athena 对话后重试。')
@@ -395,31 +413,38 @@ export class AthenaService {
     return packageAttachment('生成图片', await readFile(path, { signal }), outputLimit)
   }
 
-  async run(turn: Turn): Promise<{ text: string; files: StoredAttachment[]; rotate?: boolean }> {
+  async run(turn: Turn): Promise<AthenaRunResult> {
     if (turn.groupTools?.includes('athena_work')) {
       if (!turn.isCurrent() || !turn.isVisible() || !this.options.work) throw Error('请在此电脑上打开聊天并发起工作。')
       return this.options.work(turn)
     }
-    const host = this.options.runtime()
-    if (!host) throw Error('Athena 正在连接，请稍后重试。')
     const sessionId = turn.sessionId
     const cwd = join(this.options.root, sessionId)
     const transfer = await mkdtemp(join(tmpdir(), 'ework-athena-'))
     const active: ActiveTurn = { turn, transfer, inserted: new Map(), receipts: new Map(), messagingReceipts: new Map() }
     this.active.set(turn.id, active)
     try {
-      const knowledge = turn.group && turn.knowledgeFolderId ? await this.groupKnowledge(turn, turn.knowledgeFolderId) : undefined
+      const requestedFile = turn.group && turn.groupTools?.includes('athena_share_local_file') && groupFileShareInput(turn.text)
+      if (requestedFile) {
+        await this.action({ turnId: turn.id, operation: 'group-share-file', arguments: requestedFile }, turn.signal)
+        if (active.sharedLocalFile) return { text: '已找到指定文件。', files: [active.sharedLocalFile] }
+      }
+      const host = this.options.runtime()
+      if (!host) throw Error('Athena 正在连接，请稍后重试。')
+      const knowledge = turn.group && !turn.groupTools?.length ? await this.groupKnowledge(turn) : undefined
       await mkdir(cwd, { recursive: true, mode: 0o700 })
       const input = await Promise.all(turn.files.map(async ({ attachment, bytes }, index) => {
         const file = 'input-' + index + extname(attachment.name).replace(/[^.a-z0-9]/giu, '').slice(0, 16)
         await writeFile(join(transfer, file), bytes, { flag: 'wx', mode: 0o600, signal: turn.signal })
         return { file, name: attachment.name, mime: attachment.mime }
       }))
+      if (knowledge && !turn.isCurrent()) throw Error('群聊智能体的知识库配置已变化。')
       const response = await fetch(new URL('/sherlock/athena/turn', host), {
         method: 'POST', redirect: 'error', signal: turn.signal,
         headers: { authorization: 'Bearer ' + this.options.token, 'content-type': 'application/json' },
         body: JSON.stringify({ sessionId, cwd, transfer, id: turn.id, text: turn.text, profile: turn.profile, model: turn.model,
-          group: turn.group, groupMemory: turn.group ? turn.groupMemory : undefined, groupTools: turn.groupTools,
+          group: turn.group, groupContext: turn.group ? turn.groupContext : undefined,
+          groupMemory: turn.group ? turn.groupMemory : undefined, groupTools: turn.groupTools,
           groupReminder: turn.group && turn.groupTools?.includes('athena_group_schedule') && asksForGroupReminder(turn.text) || undefined,
           knowledgeScoped: !!turn.knowledgeFolderId || undefined, knowledge,
           collaborationRequested: turn.group ? turn.collaborationRequested : undefined,
@@ -448,7 +473,11 @@ export class AthenaService {
         throw Error('Athena 暂时无法完成回复。')
       }
       const result = await response.json() as { text?: string; media?: { name: string; file: string }[]; rotate?: boolean }
+      if (knowledge && !turn.isCurrent()) throw Error('群聊智能体的知识库配置已变化。')
       const artifact = active.groupPresentation ?? active.sharedLocalFile
+      if (!artifact && turn.groupTools?.includes('athena_share_local_file'))
+        return { text: '', files: [], ...(active.groupFileIssue ?? { actionError: '未能确认指定的本机文件。请提供完整路径或文件名。' }),
+          ...(result.rotate === true && { rotate: true }) }
       const files: StoredAttachment[] = artifact ? [artifact] : []
       for (const media of (turn.group ? [] : result.media ?? []).slice(0, MESSAGING_ATTACHMENT_COUNT)) {
         if (!/^output-[0-3]$/u.test(media.file) || typeof media.name !== 'string') continue
@@ -463,8 +492,10 @@ export class AthenaService {
       return { text, files, ...(result.rotate === true && { rotate: true }) }
     } catch (error) {
       const artifact = active.groupPresentation ?? active.sharedLocalFile
-      if (artifact && !turn.signal.aborted && turn.isCurrent())
-        return { text: active.groupPresentation ? '演示文稿已生成。' : '已找到指定文件。', files: [artifact] }
+      if (!turn.signal.aborted && turn.isCurrent()) {
+        if (artifact) return { text: active.groupPresentation ? '演示文稿已生成。' : '已找到指定文件。', files: [artifact] }
+        if (active.groupFileIssue) return { text: '', files: [], ...active.groupFileIssue }
+      }
       throw error
     } finally {
       this.active.delete(turn.id)
@@ -473,15 +504,32 @@ export class AthenaService {
     }
   }
 
-  private async groupKnowledge(turn: Turn & { group: true }, folderId: string) {
+  private async groupKnowledge(turn: Turn & { group: true }): Promise<GroupKnowledge> {
     if (!turn.isCurrent()) throw Error('群聊智能体的知识库配置已变化。')
+    const folderId = turn.knowledgeFolderId
+    if (!folderId) return { status: 'unconfigured' }
     const query = turn.knowledgeQuery?.slice(0, 400).trim()
-    if (!query) return []
+    if (!query) return { status: 'ready' }
     const signal = AbortSignal.any([turn.signal, AbortSignal.timeout(5500)])
-    const data = await this.options.searchKnowledgeFolder?.(folderId, query, 0, turn.owner, signal).catch(() => undefined)
-    turn.signal.throwIfAborted()
-    if (!turn.isCurrent()) throw Error('群聊智能体的知识库配置已变化。')
-    return data?.documents.slice(0, 5).map(({ name, excerpt, page }) =>
-      ({ name: name.slice(0, 180), excerpt: excerpt.slice(0, 480), page })) ?? []
+    let data: Awaited<ReturnType<KnowledgeSearch['search']>> | undefined
+    try {
+      const folders = await this.options.knowledgeFolders?.(turn.owner, signal)
+      if (!folders || folders.some(folder => folder.id === folderId)) {
+        signal.throwIfAborted()
+        data = await this.options.searchKnowledgeFolder?.(folderId, query, 0, turn.owner, signal)
+      }
+    } catch {
+      // A failed scoped search cannot establish that the selected folder has no matches.
+    } finally {
+      turn.signal.throwIfAborted()
+      if (!turn.isCurrent()) throw Error('群聊智能体的知识库配置已变化。')
+    }
+    if (!data || signal.aborted) return { status: 'unavailable' }
+    const citations = data.documents.slice(0, 5).map(({ name, excerpt, page }) =>
+      ({ name: name.slice(0, 180), excerpt: excerpt.slice(0, 480), page }))
+    if (citations.length) return { status: 'ready', citations }
+    const coverage = data.coverage
+    return { status: coverage && (coverage.pending || coverage.partial || coverage.unreadable || coverage.unsupported)
+      ? 'unavailable' : 'no_hit' }
   }
 }
