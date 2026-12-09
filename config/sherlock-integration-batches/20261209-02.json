@@ -9,27 +9,23 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "工作首页的双层透明玻璃与工作区名称",
+        "featureName": "工作首页无描边双层玻璃与按钮间距",
         "branch": "codex/feat/group-assistant-delivery-20261209",
-        "baseCommit": "05ee2c9130bb61da663f105ef182b474124e9a08",
-        "tipCommit": "baef57f3ea095ffcb4d17123d0446c089d254a80",
+        "baseCommit": "baef57f3ea095ffcb4d17123d0446c089d254a80",
+        "tipCommit": "80a6cba36f94826c1e4c0a8744228ddf66aaccd1",
         "commits": [
           {
-            "commit": "baef57f3ea095ffcb4d17123d0446c089d254a80",
+            "commit": "80a6cba36f94826c1e4c0a8744228ddf66aaccd1",
             "parents": [
-              "05ee2c9130bb61da663f105ef182b474124e9a08"
+              "baef57f3ea095ffcb4d17123d0446c089d254a80"
             ],
-            "subject": "优化：按参考图重做首页输入框的内外玻璃层次"
+            "subject": "优化：调整工作首页玻璃圆角、留白和按钮间距"
           }
         ],
         "files": [
           {
             "status": "M",
             "path": "src/preload/figma-home.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/figma-refinements.css"
           },
           {
             "status": "M",
@@ -47,78 +43,25 @@
               "frosted Work composer|shows the local work location|provides a home drag region|works without a project through the home composer"
             ],
             "outcome": "passed",
-            "summary": "6 项聚焦测试覆盖玻璃层次、工作区切换、无项目发送和窗口拖动",
-            "verifiedCommit": "baef57f3ea095ffcb4d17123d0446c089d254a80",
-            "completedAt": "2026-12-09T10:34:23Z",
+            "summary": "6 项聚焦测试覆盖玻璃留白、按钮距离、工作区切换、无项目发送和拖动区域",
+            "verifiedCommit": "80a6cba36f94826c1e4c0a8744228ddf66aaccd1",
+            "completedAt": "2026-12-09T10:56:08Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "明暗主题及 960/390 像素宽度下验证真实像素模糊、独立内框与高亮背景下的可读性，工作区选择、清除、无项目发送和拖动区域正常。"
+          "summary": "明暗主题及 960/390 像素宽度下检查透明度、真实间距和外框描边，输入、权限和模型标签可读。"
         },
         "acceptanceCriteria": [
-          "外圈为透色背景模糊层，工作区在外圈。内框四周内缩并使用接近实色的独立圆角。",
-          "亮背景扫过时，输入、权限和模型文字清楚，原有控件正常。",
-          "工作区名称后没有固定省略号，保留长名称截断和清除。"
+          "外圈去描边，内外圆角和间距加大，输入面板更透明。",
+          "斜杠和附件按钮靠近，点击面积不变。",
+          "亮色壁纸下的输入和控件仍清楚，工作区名称无固定省略号。"
         ],
         "risks": [
           "聚焦浏览器测试依赖已生成的侧栏插件。"
         ],
-        "generatedAt": "2026-12-09T10:34:23Z"
-      },
-      "merged": {
-        "mergeCommit": "8cf70df3217cd32a0170ea5684a6d4d2945b22c0",
-        "verificationCommit": "8cf70df3217cd32a0170ea5684a6d4d2945b22c0",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "8cf70df3217cd32a0170ea5684a6d4d2945b22c0",
-            "completedAt": "2026-12-09T10:34:27.745Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-desktop.test.ts",
-              "test/messaging-group-delivery.test.ts",
-              "test/messaging-group-assistant-turn.test.ts",
-              "test/messaging-group-task-files.test.ts",
-              "test/messaging-assistant-work.test.ts",
-              "test/athena-runtime.test.js",
-              "test/messaging-ai-capabilities.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-desktop.test.ts test/messaging-group-delivery.test.ts test/messaging-group-assistant-turn.test.ts test/messaging-group-task-files.test.ts test/messaging-assistant-work.test.ts test/athena-runtime.test.js test/messaging-ai-capabilities.test.ts",
-            "verifiedCommit": "8cf70df3217cd32a0170ea5684a6d4d2945b22c0",
-            "completedAt": "2026-12-09T10:34:27.745Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "-t",
-              "previews private directory|offers separate deletion actions"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts -t previews private directory|offers separate deletion actions",
-            "verifiedCommit": "8cf70df3217cd32a0170ea5684a6d4d2945b22c0",
-            "completedAt": "2026-12-09T10:34:27.745Z",
-            "timeoutMs": 90000
-          }
-        ],
-        "recordedAt": "2026-12-09T10:34:27.745Z"
+        "generatedAt": "2026-12-09T10:56:08Z"
       }
     }
   ],
