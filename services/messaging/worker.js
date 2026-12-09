@@ -11,6 +11,10 @@ import {
 import { deleteHistory, deleteHistoryConversation, findHistoryFile, importHistory, readHistory, saveHistoryFile } from './history.js'
 import { groupReminderRequest, sendDueGroupReminders } from './group-reminders.js'
 import { assistantSyncRoute, listAssistantSync, loadAssistantSync, readAssistantSyncValue, writeAssistantSync } from './assistant-sync.js'
+import {
+  commitAssistantMemoryUpload, isAssistantMemoryManifest, loadAssistantMemoryPage, pruneExpiredAssistantMemoryUploads,
+  stageAssistantMemoryPage
+} from './assistant-memory-pages.js'
 
 const PREFIX = '/v1/messaging'
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
@@ -18,6 +22,7 @@ const MAX_AVATAR_BYTES = 512 * 1024
 const MAX_JSON_BYTES = 64 * 1024
 const MAX_ASSISTANT_PROFILE_BYTES = 16 * 1024
 const MAX_ASSISTANT_MEMORY_BYTES = 1024 * 1024
+const MAX_ASSISTANT_MEMORY_PART_BYTES = 256 * 1024
 const MAX_INBOX_BYTES = 6 * 1024 * 1024
 const MAX_TEXT_LENGTH = 8000
 const MAX_ROOM_MEMBERS = 30
@@ -355,19 +360,63 @@ async function historyRequest(request, db, bucket, owner, path, url) {
     ? json({ ok: true }) : authError('ATTACHMENT_UNAVAILABLE', 409)
 }
 
-async function assistantSyncRequest(request, db, userId, route) {
+const isAssistantSyncRevision = revision => Number.isSafeInteger(revision) && revision >= 0 && revision < Number.MAX_SAFE_INTEGER
+
+function readSyncInteger(value) {
+  if (value === null || !/^(0|[1-9]\d*)$/u.test(value)) return
+  const number = Number(value)
+  if (Number.isSafeInteger(number)) return number
+}
+
+async function assistantMemoryPageRequest(request, db, userId, route, params) {
+  if (request.method === 'GET') {
+    const part = readSyncInteger(params.get('part'))
+    const revision = readSyncInteger(params.get('revision'))
+    requireRequest(part !== undefined && params.getAll('part').length === 1 &&
+      [...params.keys()].every(key => key === 'part' || key === 'revision') &&
+      (params.has('revision') ? revision > 0 && params.getAll('revision').length === 1 : part === 0))
+    const saved = await loadAssistantMemoryPage(db, userId, route.assistantId, part, revision)
+    if (saved?.conflict) return authError('ASSISTANT_SYNC_CONFLICT', 409)
+    return saved ? json(saved) : authError('ASSISTANT_SYNC_NOT_FOUND', 404)
+  }
+  const now = Date.now()
+  if (route.operation === 'stage') {
+    const body = await readJson(request, MAX_ASSISTANT_MEMORY_PART_BYTES)
+    const { revision, value } = body
+    requireRequest(Object.keys(body).length === 2 && isAssistantSyncRevision(revision))
+    const snapshot = readAssistantSyncValue('memory', route.assistantId, value)
+    requireRequest(snapshot !== undefined)
+    const saved = await stageAssistantMemoryPage(db, userId, route, revision, snapshot, now)
+    return saved ? json(saved) : authError('ASSISTANT_SYNC_CONFLICT', 409)
+  }
+  const body = await readJson(request)
+  const { revision, uploadId, parts } = body
+  requireRequest(Object.keys(body).length === 3 && isAssistantSyncRevision(revision) && isId(uploadId) &&
+    Number.isSafeInteger(parts) && parts > 0)
+  const saved = await commitAssistantMemoryUpload(db, userId, route.assistantId, { revision, uploadId, parts }, now)
+  if (saved.conflict) return authError('ASSISTANT_SYNC_CONFLICT', 409)
+  if (saved.incomplete) return authError('ASSISTANT_SYNC_UPLOAD_INCOMPLETE', 409)
+  return json(saved)
+}
+
+async function assistantSyncRequest(request, db, userId, route, url) {
   if (route.kind === 'index') return json({ items: await listAssistantSync(db, userId) })
+  if (route.operation || url.search) return assistantMemoryPageRequest(request, db, userId, route, url.searchParams)
   if (request.method === 'GET') {
     const saved = await loadAssistantSync(db, userId, route)
+    if (route.kind === 'memory' && isAssistantMemoryManifest(saved?.value)) return authError('ASSISTANT_SYNC_PAGES_REQUIRED', 409)
     return saved ? json(saved) : authError('ASSISTANT_SYNC_NOT_FOUND', 404)
   }
   const body = await readJson(request, route.kind === 'profile' ? MAX_ASSISTANT_PROFILE_BYTES : MAX_ASSISTANT_MEMORY_BYTES)
   const { revision, value } = body
-  requireRequest(Object.keys(body).length === 2 && Number.isSafeInteger(revision) && revision >= 0 && revision < Number.MAX_SAFE_INTEGER)
+  requireRequest(Object.keys(body).length === 2 && isAssistantSyncRevision(revision))
   const snapshot = readAssistantSyncValue(route.kind, route.assistantId, value)
   requireRequest(snapshot !== undefined)
   const saved = await writeAssistantSync(db, userId, route, revision, snapshot)
-  return saved ? json(saved) : authError('ASSISTANT_SYNC_CONFLICT', 409)
+  if (saved) return json(saved)
+  if (route.kind === 'memory' && isAssistantMemoryManifest((await loadAssistantSync(db, userId, route))?.value))
+    return authError('ASSISTANT_SYNC_PAGES_REQUIRED', 409)
+  return authError('ASSISTANT_SYNC_CONFLICT', 409)
 }
 
 export async function handleMessaging(request, env) {
@@ -378,7 +427,7 @@ export async function handleMessaging(request, env) {
   const avatarOwner = path.startsWith('/avatars/') ? path.slice('/avatars/'.length) : null
   const method = request.method
   const assistantSync = assistantSyncRoute(path)
-  const assistantSyncMethod = assistantSync && (assistantSync.kind === 'index' || method === 'GET' ? 'GET' : 'PUT')
+  const assistantSyncMethod = assistantSync && (!assistantSync.operation && (assistantSync.kind === 'index' || method === 'GET') ? 'GET' : 'PUT')
   const expectedMethod = assistantSyncMethod ?? ({
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST',
     '/rooms': 'POST', '/rooms/with-assistants': 'POST', '/rooms/manage': 'POST', '/rooms/invite-with-assistants': 'POST',
@@ -398,17 +447,18 @@ export async function handleMessaging(request, env) {
   const bucket = env.MESSAGING_ATTACHMENTS
   if (!db || (!assistantSync && !bucket)) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
   try {
-    requireRequest(!url.search || path === '/history' || ((attachmentId || historyAttachmentId) && method === 'PUT'))
+    requireRequest(!url.search || path === '/history' || ((attachmentId || historyAttachmentId) && method === 'PUT') ||
+      (assistantSync?.kind === 'memory' && !assistantSync.operation && method === 'GET'))
     const user = await authenticate(request, env, ['/directory', '/messages', '/messages/merged', '/messages/merged/nested'].includes(path))
     if (!user) return authError('LOGIN_REQUIRED')
     if (avatarRequest) return await accountAvatar(request, db, user, avatarOwner ?? user.id, privateHeaders, env.MESSAGING_WRITE_LIMITER)
-    if (path === '/directory') return json({ ...await readDirectory(db, user), historySync: true, assistantSync: true })
+    if (path === '/directory') return json({ ...await readDirectory(db, user), historySync: true, assistantSync: true, assistantMemoryPages: true })
     if (assistantSync) {
       if (method === 'PUT' && env.MESSAGING_WRITE_LIMITER) {
         const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: `assistant-sync:${user.id}` })
         if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
       }
-      return await assistantSyncRequest(request, db, user.id, assistantSync)
+      return await assistantSyncRequest(request, db, user.id, assistantSync, url)
     }
     if (path === '/history' || path === '/history/import' || path === '/history/delete' || path === '/history/conversation/delete' || historyAttachmentId) {
       if (method !== 'GET' && env.MESSAGING_WRITE_LIMITER) {
@@ -493,7 +543,10 @@ export default {
   fetch: handleMessaging,
   scheduled(controller, env, ctx) {
     const now = Date.now()
-    if (controller.cron === '*/5 * * * *') ctx.waitUntil(removeExpired(env.ACCOUNTS_DB, env.MESSAGING_ATTACHMENTS, now))
+    if (controller.cron === '*/5 * * * *') ctx.waitUntil(Promise.all([
+      removeExpired(env.ACCOUNTS_DB, env.MESSAGING_ATTACHMENTS, now),
+      pruneExpiredAssistantMemoryUploads(env.ACCOUNTS_DB, now)
+    ]))
     else ctx.waitUntil(sendDueGroupReminders(env.ACCOUNTS_DB, now))
   }
 }

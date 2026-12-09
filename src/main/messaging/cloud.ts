@@ -9,6 +9,7 @@ import {
   type MessagingReaction, type MessagingReactionState, type MessagingRoom, type MessagingRoomAssistantInput, type MessagingWireMessage
 } from '../../shared/messaging'
 import { isMessagingEmoji } from '../../shared/messaging-emoji'
+import { readAssistantMemorySyncValue, type AssistantMemorySyncValue } from '../../shared/assistant-memory-sync'
 import { readForwardedRecord } from '../../shared/messaging-forwarded'
 import { limitedResponse } from './attachments'
 import type { StoredAttachment } from './store'
@@ -182,11 +183,38 @@ export class MessagingCloud {
   }
 
   async assistantSyncWrite(kind: AssistantSyncKind, assistantId: string, revision: number, value: unknown, signal: AbortSignal): Promise<number> {
-    const response = await this.request(`/assistant-sync/${kind}/${encodeURIComponent(assistantId)}`, {
-      method: 'PUT', body: JSON.stringify({ revision, value }), headers: { 'content-type': 'application/json' }
-    }, signal)
-    const result = JSON.parse((await limitedResponse(response, 64 * 1024)).toString('utf8')) as { revision?: unknown } | null
+    const result = await this.assistantSyncPut(`/assistant-sync/${kind}/${encodeURIComponent(assistantId)}`, { revision, value }, signal)
     if (result?.revision !== revision + 1) throw Error('智能体同步回执无效。')
+    return result.revision
+  }
+
+  private async assistantSyncPut(path: MessagingCloudRoute, body: unknown, signal: AbortSignal) {
+    const response = await this.request(path, {
+      method: 'PUT', body: JSON.stringify(body), headers: { 'content-type': 'application/json' }
+    }, signal)
+    return JSON.parse((await limitedResponse(response, 64 * 1024)).toString('utf8')) as { revision?: unknown; part?: unknown } | null
+  }
+
+  async assistantMemoryPage(assistantId: string, part: number, revision: number | undefined, signal: AbortSignal) {
+    const cursor = revision === undefined ? '' : `&revision=${revision}`
+    const result = await this.json<AssistantSyncRemote & { nextPart?: unknown }>(
+      `/assistant-sync/memory/${encodeURIComponent(assistantId)}?part=${part}${cursor}`, signal)
+    if (!result || !Number.isSafeInteger(result.revision) || result.revision < 1 ||
+        (revision !== undefined && result.revision !== revision) || (result.nextPart !== null && result.nextPart !== part + 1))
+      throw Error('智能体云端记忆分页无效。')
+    return { revision: result.revision, value: readAssistantMemorySyncValue(result.value), more: result.nextPart !== null }
+  }
+
+  async stageAssistantMemory(assistantId: string, uploadId: string, part: number, revision: number, value: AssistantMemorySyncValue, signal: AbortSignal) {
+    const result = await this.assistantSyncPut(`/assistant-sync/memory/${encodeURIComponent(assistantId)}/parts/${uploadId}/${part}`,
+      { revision, value }, signal)
+    if (result?.part !== part) throw Error('智能体云端记忆上传回执无效。')
+  }
+
+  async commitAssistantMemory(assistantId: string, uploadId: string, parts: number, revision: number, signal: AbortSignal) {
+    const result = await this.assistantSyncPut(`/assistant-sync/memory/${encodeURIComponent(assistantId)}/commit`,
+      { revision, uploadId, parts }, signal)
+    if (result?.revision !== revision + 1) throw Error('智能体云端记忆同步回执无效。')
     return result.revision
   }
 
@@ -217,7 +245,9 @@ export class MessagingCloud {
   async directory(signal: AbortSignal) {
     const value = await this.json<MessagingDirectory>('/directory', signal)
     if (!person(value?.self) || (value.historySync !== undefined && value.historySync !== true) ||
-        (value.assistantSync !== undefined && value.assistantSync !== true) || !(value.organization === null || person(value.organization)) ||
+        (value.assistantSync !== undefined && value.assistantSync !== true) ||
+        (value.assistantMemoryPages !== undefined && value.assistantMemoryPages !== true) ||
+        !(value.organization === null || person(value.organization)) ||
       (value.organizations !== undefined && (!Array.isArray(value.organizations) || !value.organizations.every(person))) ||
       !Array.isArray(value.contacts) || !value.contacts.every(organizationContact) ||
       (value.externalContacts !== undefined && (!Array.isArray(value.externalContacts) ||

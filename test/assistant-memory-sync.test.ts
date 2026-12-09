@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { AssistantMemories } from '../src/main/memory/assistant-memories'
 import { MemoryService } from '../src/main/memory/service'
-import { parseAssistantSyncMemory } from '../src/shared/assistant-memory-sync'
+import { parseAssistantSyncMemory, type AssistantMemorySyncRecord } from '../src/shared/assistant-memory-sync'
 
 const key = randomBytes(32)
 const encryption = {
@@ -107,3 +107,27 @@ it('validates the shared snapshot and confines sync to the assistant memory name
     expect((await shared.request({ type: 'snapshot' })).rows).toEqual([])
   } finally { await shared.close() }
 })
+
+it('restores, recalls and edits synced assistant memory above the generic document limits', async () => {
+  const device = await newDevice()
+  const largeBody = '用于跨设备长记忆同步的词句。'.repeat(45).slice(0, 600)
+  const timestamps = { createdAt: 1, updatedAt: 1, lastConfirmedAt: 1 }
+  const records = Array.from({ length: 9_600 }, (_, i): AssistantMemorySyncRecord => ({
+    id: '00000000-0000-4000-8000-' + String(i).padStart(12, '0'), title: '长期条目 ' + i, content: largeBody,
+    kind: 'background', status: 'active', manualLocked: true, pinned: false, ...timestamps
+  }))
+  records.push({ ...records[0]!, id: '00000000-0000-4000-8000-999999999999', title: '渡轮会合约定',
+    content: '渡轮会合点在三号泊位。', kind: 'decision', pinned: true })
+  const next = { enabled: true, records }
+  expect(parseAssistantSyncMemory(next)?.records).toHaveLength(9_601)
+  expect(await device.registry.applyFromSync(owner, assistant, available, await device.read(), next)).toBe(true)
+  const recall = await device.memory.recall({ sessionId: session, query: '渡轮会合约定' })
+  expect(recall.candidates).toContainEqual(expect.objectContaining({ content: '渡轮会合点在三号泊位。' }))
+  const document = await device.registry.request(owner, assistant, available, { type: 'document-read' })
+  expect(Buffer.byteLength(document.content, 'utf8')).toBeGreaterThan(16 * 1024 * 1024)
+  const edited = await device.registry.request(owner, assistant, available, {
+    type: 'document-save', expectedHash: document.hash, content: document.content.replace('三号泊位', '五号泊位')
+  })
+  expect(edited.rows).toHaveLength(9_601)
+  expect((await device.read()).records.at(-1)).toMatchObject({ content: '渡轮会合点在五号泊位。' })
+}, 30_000)

@@ -128,6 +128,7 @@ try {
   await applyMigration('0024_yigoutong_room_join_notices.sql')
   await applyMigration('0025_yigoutong_account_history.sql')
   await applyMigration('0026_yigoutong_assistant_sync.sql')
+  await applyMigration('0027_yigoutong_assistant_memory_pages.sql')
   if (process.argv.includes('--history')) {
     const snapshot = async (user, after = 0) => expectJson(await request('/history?after=' + after, user))
     await error(request('/history?after=0'), 401, 'LOGIN_REQUIRED')
@@ -224,7 +225,8 @@ try {
   await error(request('/inbox', 'disabled'), 401, 'LOGIN_REQUIRED')
   await error(request('/inbox', 'unassigned'), 403, 'MESSAGING_ORGANIZATION_REQUIRED')
   assert.deepEqual(await getDirectory('unassigned'), {
-    self: { id: 'unassigned', name: 'unassigned' }, organization: null, contacts: [], externalContacts: [], rooms: [], historySync: true, assistantSync: true
+    self: { id: 'unassigned', name: 'unassigned' }, organization: null, contacts: [], externalContacts: [], rooms: [],
+    historySync: true, assistantSync: true, assistantMemoryPages: true
   })
   const directory = await getDirectory('alice')
   assert.deepEqual(directory.organization, { id: 'A', name: '同一组织' })
@@ -315,7 +317,8 @@ try {
   })
   assert.deepEqual(await getDirectory('outsider'), {
     self: { id: 'outsider', name: 'outsider' }, organization: { id: 'B', name: '其他组织' },
-    contacts: [{ id: 'neighbor', name: 'neighbor' }], externalContacts: [{ id: 'alice', name: 'alice', added: false }], rooms: [], historySync: true, assistantSync: true
+    contacts: [{ id: 'neighbor', name: 'neighbor' }], externalContacts: [{ id: 'alice', name: 'alice', added: false }],
+    rooms: [], historySync: true, assistantSync: true, assistantMemoryPages: true
   })
   assert.deepEqual((await getDirectory('neighbor')).externalContacts, [])
   await error(send('neighbor', { id: randomUUID(), text: '同组织联系人不可传递授权', recipientId: 'alice' }),

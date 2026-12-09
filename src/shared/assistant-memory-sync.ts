@@ -37,7 +37,7 @@ function timestamp(value: unknown): value is number {
 /** Used by both the authenticated service and the desktop memory store. */
 export function parseAssistantSyncMemory(value: unknown): AssistantMemorySyncValue | undefined {
   if (!object(value) || Object.keys(value).some(key => key !== 'enabled' && key !== 'records') ||
-      typeof value.enabled !== 'boolean' || !Array.isArray(value.records) || value.records.length > 1000) return
+      typeof value.enabled !== 'boolean' || !Array.isArray(value.records)) return
 
   const records: AssistantMemorySyncRecord[] = [], ids = new Set<string>()
   for (const row of value.records) {

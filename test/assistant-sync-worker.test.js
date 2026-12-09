@@ -32,7 +32,7 @@ beforeAll(async () => {
     d1Databases: { ACCOUNTS_DB: 'assistant-sync-test' }
   }] }))
   db = await mf.getD1Database('ACCOUNTS_DB')
-  for (const migration of ['0001_accounts.sql', '0026_yigoutong_assistant_sync.sql']) {
+  for (const migration of ['0001_accounts.sql', '0026_yigoutong_assistant_sync.sql', '0027_yigoutong_assistant_memory_pages.sql']) {
     const sql = await readFile(new URL('../services/accounts/migrations/' + migration, import.meta.url), 'utf8')
     await db.exec(sql.replaceAll('\n', ' '))
   }
@@ -141,7 +141,7 @@ describe('account-bound assistant sync', () => {
         athena: { models: async () => [], knowledgeFolders: async () => [] }, assistantMemories: memories,
         cloud: new MessagingCloud((route, init, signal) => route === '/directory'
           ? Promise.resolve(Response.json({ self: { id: accountId, name: accountId }, organization: null,
-            contacts: [], rooms: [], assistantSync: true }))
+            contacts: [], rooms: [], assistantSync: true, assistantMemoryPages: true }))
           : request(route, accountId, { ...init, signal })),
         changed() {}, foreground: () => true, chooseFiles: async () => [], capture: async () => null
       })
@@ -161,7 +161,7 @@ describe('account-bound assistant sync', () => {
       await localMemory.request({ type: 'settings', use: false })
       await first.service.request({ action: 'refresh' })
       await vi.waitFor(async () => {
-        const response = await request(syncPath('memory', assistant.id), owner)
+        const response = await request(syncPath('memory', assistant.id) + '?part=0', owner)
         expect(response.status).toBe(200)
         expect(await response.json()).toMatchObject({ value: { enabled: false } })
       })
