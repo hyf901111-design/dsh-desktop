@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import {
   isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_FORWARD_BYTES,
   MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_GROUP_TASK_LIMIT, MESSAGING_REACTION_LIMIT, MESSAGING_TEXT_LIMIT,
-  type MessagingAttachment, type MessagingDirectory,
+  type MessagingAttachment, type MessagingDirectory, type MessagingMessage,
   type MessagingGroupChange, type MessagingGroupJoinNotice, type MessagingOrganizationContact, type MessagingPerson,
   type MessagingReaction, type MessagingReactionState, type MessagingRoom, type MessagingRoomAssistantInput, type MessagingWireMessage
 } from '../../shared/messaging'
@@ -13,7 +13,11 @@ import { readForwardedRecord } from '../../shared/messaging-forwarded'
 import { limitedResponse } from './attachments'
 import type { StoredAttachment } from './store'
 
-export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/invite-with-assistants' | '/rooms/assistant-typing' | '/rooms/assistant-reminders' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/messages/react' | '/messages/reactions' | '/avatar' | `/avatars/${string}` | `/attachments/${string}`
+export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/invite-with-assistants' | '/rooms/assistant-typing' | '/rooms/assistant-reminders' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/messages/react' | '/messages/reactions' | '/history/import' | '/history/delete' | `/history?after=${number}` | `/history/attachments/${string}` | '/avatar' | `/avatars/${string}` | `/attachments/${string}`
+type MessagingHistoryEntryMessage = MessagingWireMessage & { recalled?: boolean; conversationId?: string }
+export type MessagingHistoryEntry = { id: string; seq: number } & (
+  { deleted: true } | { message: MessagingHistoryEntryMessage; title?: string }
+)
 export type MessagingTransport = (route: MessagingCloudRoute, init: RequestInit, signal: AbortSignal) => Promise<Response>
 
 export class MessagingCloudError extends Error {
@@ -112,10 +116,12 @@ export function validateMergedMessage(message: MessagingWireMessage): void {
     throw new MessagingCloudError(413, 'MESSAGING_MERGED_TOO_LARGE')
 }
 
-const wireMessage = (value: unknown): value is MessagingWireMessage => {
+const wireMessage = (value: unknown, assistantConversation?: string): value is MessagingWireMessage => {
   const item = value as Partial<MessagingWireMessage> | null
-  return validIdentifier(item?.id) && validIdentifier(item.senderId) && bounded(item.senderName, isMessagingGroupAssistant(item.senderId) ? 209 : 160) &&
-    (validIdentifier(item.recipientId) && item.roomId === undefined || validIdentifier(item.roomId) && item.recipientId === undefined) &&
+  return validIdentifier(item?.id) && (validIdentifier(item.senderId) || item.senderId === assistantConversation) &&
+    bounded(item.senderName, isMessagingGroupAssistant(item.senderId) ? 209 : 160) &&
+    (assistantConversation ? item.roomId === undefined && item.recipientId === undefined :
+      (validIdentifier(item.recipientId) && item.roomId === undefined || validIdentifier(item.roomId) && item.recipientId === undefined)) &&
     bounded(item.text, MESSAGING_TEXT_LIMIT) && validTime(item.createdAt) &&
     (item.recallUntil === undefined || validTime(item.recallUntil)) &&
     (item.replyTo === undefined || validIdentifier(item.replyTo)) && Array.isArray(item.mentions) &&
@@ -183,7 +189,7 @@ export class MessagingCloud {
 
   async directory(signal: AbortSignal) {
     const value = await this.json<MessagingDirectory>('/directory', signal)
-    if (!person(value?.self) || !(value.organization === null || person(value.organization)) ||
+    if (!person(value?.self) || (value.historySync !== undefined && value.historySync !== true) || !(value.organization === null || person(value.organization)) ||
       (value.organizations !== undefined && (!Array.isArray(value.organizations) || !value.organizations.every(person))) ||
       !Array.isArray(value.contacts) || !value.contacts.every(organizationContact) ||
       (value.externalContacts !== undefined && (!Array.isArray(value.externalContacts) ||
@@ -249,11 +255,62 @@ export class MessagingCloud {
       undefined, visibleRoom ? { 'x-ework-im-visible-room': visibleRoom } : undefined)
     const recalls = result?.recalls ?? []
     const assistantTyping = result?.assistantTyping ?? []
-    if (!Array.isArray(result?.messages) || result.messages.length > 100 || !result.messages.every(wireMessage) ||
+    if (!Array.isArray(result?.messages) || result.messages.length > 100 || !result.messages.every(message => wireMessage(message)) ||
       !Array.isArray(recalls) || recalls.length > 100 || !recalls.every(validIdentifier) ||
       !Array.isArray(assistantTyping) || assistantTyping.length >= MESSAGING_GROUP_MEMBER_LIMIT || !assistantTyping.every(isMessagingGroupAssistant))
       throw Error('收件箱返回了无效数据。')
     return { messages: result.messages, recalls: [...new Set(recalls)], assistantTyping: [...new Set(assistantTyping)] }
+  }
+
+  async history(after: number, signal: AbortSignal) {
+    const result = await this.json<{ items: unknown }>(`/history?after=${after}`, signal)
+    if (!Array.isArray(result?.items) || result.items.length > 50) throw Error('云端聊天历史分页无效。')
+    let previous = after
+    return result.items.map((value: unknown): MessagingHistoryEntry => {
+      const entry = value as { id?: string; seq?: number; deleted?: boolean; message?: MessagingHistoryEntryMessage; title?: string } | null
+      if (!validIdentifier(entry?.id) || !validTime(entry.seq) || entry.seq! <= previous)
+        throw Error('云端聊天历史游标无效。')
+      previous = entry.seq!
+      if (entry.deleted === true) return { id: entry.id, seq: previous, deleted: true }
+      const message = entry.message
+      const assistant = isMessagingAssistant(message?.conversationId) ? message.conversationId : undefined
+      if (!wireMessage(message, assistant) || message.id !== entry.id ||
+        (message.recalled !== undefined && typeof message.recalled !== 'boolean') ||
+        (message.conversationId !== undefined && typeof message.conversationId !== 'string') ||
+        (entry.title !== undefined && !bounded(entry.title, 180))) throw Error('云端聊天历史内容无效。')
+      return { id: entry.id, seq: previous, message, title: entry.title }
+    })
+  }
+
+  async importHistory(message: MessagingMessage, title: string, signal: AbortSignal) {
+    const { id, conversationId, senderId, senderName, recipientId, roomId, text, mentions, attachments,
+      replyTo, forwarded, forwardedChildren, createdAt, recalled } = message
+    const result = await this.json<{ attachments: unknown }>('/history/import', signal, {
+      message: { id, conversationId, senderId, senderName, recipientId, roomId, text, mentions, attachments,
+        replyTo, forwarded, forwardedChildren, createdAt, recalled },
+      title
+    })
+    if (!Array.isArray(result?.attachments) || result.attachments.length > MESSAGING_ATTACHMENT_COUNT ||
+        !result.attachments.every(id => attachments.some(file => file.id === id))) throw Error('云端聊天历史保存返回了无效数据。')
+    return result.attachments as string[]
+  }
+
+  async deleteHistory(ids: string[], signal: AbortSignal) {
+    const result = await this.json<{ ok: unknown }>('/history/delete', signal, { ids })
+    if (result?.ok !== true) throw Error('云端聊天历史删除返回了无效数据。')
+  }
+
+  async uploadHistoryAttachment(messageId: string, file: StoredAttachment, signal: AbortSignal) {
+    const { id, mime } = file.attachment
+    const response = await this.request(`/history/attachments/${encodeURIComponent(id)}?messageId=${encodeURIComponent(messageId)}`, {
+      method: 'PUT', body: file.bytes as Uint8Array<ArrayBuffer>, headers: { 'content-type': mime }
+    }, signal)
+    const result = JSON.parse((await limitedResponse(response, 1024)).toString('utf8'))
+    if (result?.ok !== true) throw Error('历史附件上传返回了无效数据。')
+  }
+
+  async downloadHistoryAttachment(attachment: MessagingAttachment, signal: AbortSignal): Promise<StoredAttachment> {
+    return this.readAttachment(`/history/attachments/${encodeURIComponent(attachment.id)}`, attachment, signal)
   }
 
   async groupReminder(value: Record<string, unknown>, signal: AbortSignal) {
@@ -363,7 +420,11 @@ export class MessagingCloud {
   }
 
   async download(attachment: MessagingAttachment, signal: AbortSignal): Promise<StoredAttachment> {
-    const response = await this.request(`/attachments/${encodeURIComponent(attachment.id)}`, {}, signal)
+    return this.readAttachment(`/attachments/${encodeURIComponent(attachment.id)}`, attachment, signal)
+  }
+
+  private async readAttachment(route: MessagingCloudRoute, attachment: MessagingAttachment, signal: AbortSignal) {
+    const response = await this.request(route, {}, signal)
     const bytes = await limitedResponse(response, attachment.size)
     if (bytes.byteLength !== attachment.size) throw Error('附件下载未完成。')
     return { attachment, bytes }

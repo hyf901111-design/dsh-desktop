@@ -1,3 +1,5 @@
+import { hasArchivedAudience, removeUnusedHistory } from './history.js'
+
 export const MAIL_TTL_MS = 7 * 24 * 60 * 60 * 1000
 export const UPLOAD_TTL_MS = 24 * 60 * 60 * 1000
 
@@ -806,8 +808,10 @@ export async function removeExpired(db, bucket, now) {
       SELECT id FROM yigoutong_send_receipts WHERE expires_at <= ? ORDER BY expires_at LIMIT 1000
     )
   `).bind(now).run()
+  await removeUnusedHistory(db, bucket, now)
   const { results: objects } = await db.prepare(`
-    SELECT object_key FROM yigoutong_attachments WHERE expires_at <= ? ORDER BY expires_at LIMIT 1000
+    SELECT object_key FROM yigoutong_attachments a
+    WHERE expires_at <= ? AND NOT ${hasArchivedAudience('a.message_id')} ORDER BY expires_at LIMIT 1000
   `).bind(now).all()
   if (!objects.length) return
   const keys = objects.map(row => row.object_key)
