@@ -33,6 +33,10 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。研究、浏览�
 
 ![深色工作首页与左侧项目会话](https://github.com/user-attachments/assets/93042017-84e9-4386-9261-433283960293)
 
+EWork 内置托管模型套餐。开通后可在工作首页选择豆包、Kimi、DeepSeek 和 GLM 等国产模型，订阅和剩余用量可在「探索 → 管理用量」查看。
+
+![工作首页输入框展开的模型菜单，已选 DeepSeek V4 Pro，并列出其他托管模型](https://github.com/user-attachments/assets/5109004b-286b-4d82-b798-803f59bdd202)
+
 ![工作会话中引用 PDF 和演示技能，查看任务进度并在右侧预览交付的可编辑 PPTX](https://github.com/user-attachments/assets/b141937b-f303-4af1-9aa2-5df965737b08)
 
 *从参考 PDF 生成的演示文稿可以在原会话预览，再打开 PPTX 修改。*
