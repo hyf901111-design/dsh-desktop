@@ -947,8 +947,14 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 
 .im-workspace .im-private-result-button { display: block; margin-top: 8px; }
-.im-group-permissions { display: grid; gap: 6px; width: min(100%,320px); justify-self: end; scroll-margin-block: 8px; }
-.im-group-permissions p { margin: 0; color: var(--im-muted); font-size: 12px; }
+.im-group-permissions {
+  display: none; position: fixed; inset: auto; margin: 0; visibility: hidden;
+  width: min(300px,calc(100vw - 16px)); max-height: calc(100dvh - 16px); padding: 6px; overflow-y: auto;
+  color: var(--im-ink); background: var(--im-popup); border: 1px solid var(--im-line);
+  border-radius: 9px; box-shadow: 0 7px 25px #0005;
+}
+.im-group-permissions:popover-open { display: grid; gap: 4px; }
+.im-group-permissions p { margin: 0; padding: 3px 6px; color: var(--im-muted); font-size: 12px; }
 .im-group-permission-list { display: grid; border: 1px solid var(--im-line); border-radius: 8px; background: var(--im-panel); }
 .im-workspace .im-group-permission-row {
   justify-content: space-between; gap: 12px; min-height: 38px; padding: 6px 10px 6px 12px;
@@ -995,12 +1001,12 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-assistant-settings fieldset > p { margin: -6px 0 0; color: var(--im-muted); font-size: 12px; }
 .im-assistant-resources { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
 .im-assistant-resource-field { display: grid; gap: 6px; min-width: 0; }
-.im-workspace .im-assistant-resource-field button {
+.im-workspace .im-assistant-resource-field > button {
   display: flex; align-items: center; justify-content: space-between; gap: 4px;
   border: 1px solid var(--im-line); border-radius: 7px; padding: 8px 9px; background: var(--im-panel);
 }
-.im-workspace .im-assistant-resource-field button:hover { background: var(--im-active); }
-.im-assistant-resource-field button > span { overflow: hidden; text-overflow: ellipsis; }
+.im-workspace .im-assistant-resource-field > button:hover { background: var(--im-active); }
+.im-assistant-resource-field > button > span { overflow: hidden; text-overflow: ellipsis; }
 .im-assistant-resource-field .im-icon { flex: none; width: 16px; height: 16px; color: var(--im-muted); }
 .im-assistant-resource-field button[aria-expanded] .im-icon { rotate: 90deg; }
 .im-assistant-resource-field button[aria-expanded=true] .im-icon { rotate: -90deg; }
