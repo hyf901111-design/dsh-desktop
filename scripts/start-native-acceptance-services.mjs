@@ -137,6 +137,8 @@ if (resume) {
       await applyMigration('0025_yigoutong_account_history.sql')
     if (!await db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'yigoutong_assistant_sync'").first())
       await applyMigration('0026_yigoutong_assistant_sync.sql')
+    if (!await db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'yigoutong_assistant_memory_pages'").first())
+      await applyMigration('0027_yigoutong_assistant_memory_pages.sql')
   }
 }
 if (!resume) {
@@ -147,7 +149,7 @@ if (!resume) {
     '0016_yigoutong_multiple_organizations.sql', '0017_yigoutong_personal_contacts.sql', '0019_yigoutong_account_avatars.sql',
     '0020_yigoutong_group_assistants.sql', '0021_yigoutong_assistant_typing.sql', '0022_yigoutong_reactions.sql',
     '0023_yigoutong_group_reminders.sql', '0024_yigoutong_room_join_notices.sql', '0025_yigoutong_account_history.sql',
-    '0026_yigoutong_assistant_sync.sql')
+    '0026_yigoutong_assistant_sync.sql', '0027_yigoutong_assistant_memory_pages.sql')
   for (const name of migrations) await applyMigration(name)
   const invite = 'local-acceptance-20260911'
   // Four seeded identities plus enough UI registrations for the 11-member

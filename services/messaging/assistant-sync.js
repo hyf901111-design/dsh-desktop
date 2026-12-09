@@ -9,11 +9,18 @@ const objectWithKeys = (value, keys) =>
 
 export function assistantSyncRoute(path) {
   if (path === '/assistant-sync') return { kind: 'index' }
-  const match = path.match(/^\/assistant-sync\/(profile|memory)\/([^/]+)$/u)
+  const match = path.match(/^\/assistant-sync\/(profile|memory)\/([^/]+)(.*)$/u)
   if (!match) return
+  const [, kind, encodedId, suffix] = match
   try {
-    const assistantId = decodeURIComponent(match[2])
-    if (assistantId === primaryAssistant || childAssistant.test(assistantId)) return { kind: match[1], assistantId }
+    const assistantId = decodeURIComponent(encodedId)
+    if (assistantId !== primaryAssistant && !childAssistant.test(assistantId)) return
+    if (!suffix) return { kind, assistantId }
+    if (kind !== 'memory') return
+    if (suffix === '/commit') return { kind, assistantId, operation: 'commit' }
+    const page = suffix.match(/^\/parts\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/(0|[1-9]\d*)$/u)
+    if (page && Number.isSafeInteger(Number(page[2])))
+      return { kind, assistantId, operation: 'stage', uploadId: page[1], part: Number(page[2]) }
   } catch { /* Invalid paths are handled by the normal messaging 404. */ }
 }
 
@@ -61,7 +68,8 @@ export function writeAssistantSync(db, userId, { kind, assistantId }, revision, 
   `).bind(userId, kind, assistantId, payload, maxAssistantProfiles).first()
   return db.prepare(`
     UPDATE yigoutong_assistant_sync SET payload = ?4, revision = revision + 1
-    WHERE user_id = ?1 AND kind = ?2 AND assistant_id = ?3 AND revision = ?5 AND payload IS NOT NULL AND ${memoryAllowed}
+    WHERE user_id = ?1 AND kind = ?2 AND assistant_id = ?3 AND revision = ?5 AND payload IS NOT NULL
+      AND (?2 = 'profile' OR json_type(payload, '$.uploadId') IS NULL) AND ${memoryAllowed}
     RETURNING revision
   `).bind(userId, kind, assistantId, payload, revision).first()
 }

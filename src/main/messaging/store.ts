@@ -10,7 +10,7 @@ import {
   type MessagingStickerImage, type MessagingThread, type MessagingWireMessage
 } from '../../shared/messaging'
 import { assignedGroupTask, isGroupSummaryTask } from './group-assistant-turn'
-import type { AssistantSyncCheckpoint, AssistantSyncKind } from './assistant-sync'
+import type { AssistantMemoryUpload, AssistantSyncCheckpoint, AssistantSyncKind } from './assistant-sync'
 
 export type StoredAttachment = { attachment: MessagingAttachment; bytes: Uint8Array; sourcePath?: string }
 type StoredConversation = Omit<MessagingConversation, 'unread' | 'lastMessage' | 'readOnly'>
@@ -544,6 +544,19 @@ export class MessagingStore {
     this.db.prepare('INSERT OR REPLACE INTO settings VALUES(?, ?)').run(athenaKey(`assistant-sync-${kind}`, assistantId), JSON.stringify(checkpoint))
   }
 
+  assistantMemoryUpload(assistantId: string) {
+    return this.unpack<AssistantMemoryUpload>(this.db.prepare('SELECT payload FROM settings WHERE key=?')
+      .get(athenaKey('assistant-memory-upload', assistantId)))
+  }
+
+  recordAssistantMemoryUpload(assistantId: string, upload: AssistantMemoryUpload) {
+    this.db.prepare('INSERT OR REPLACE INTO settings VALUES(?, ?)').run(athenaKey('assistant-memory-upload', assistantId), JSON.stringify(upload))
+  }
+
+  clearAssistantMemoryUpload(assistantId: string) {
+    this.db.prepare('DELETE FROM settings WHERE key=?').run(athenaKey('assistant-memory-upload', assistantId))
+  }
+
   restoreAthenaProfile(assistantId: string, profile: PortableAthenaProfile) {
     const existing = this.storedAthenaProfile(assistantId)
     const groupPermissions = existing ? existing.groupPermissions : { readFiles: false, device: false, share: false, screenshot: false }
@@ -560,6 +573,7 @@ export class MessagingStore {
   markAssistantSyncDeleted(assistantId: string) {
     this.db.prepare("INSERT OR IGNORE INTO settings VALUES(?, '1')").run(athenaKey('athena-deleted', assistantId))
     this.db.prepare('DELETE FROM settings WHERE key=?').run(athenaKey('assistant-sync-memory', assistantId))
+    this.clearAssistantMemoryUpload(assistantId)
   }
 
   subAssistants() {

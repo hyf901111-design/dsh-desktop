@@ -17,6 +17,8 @@ export function EworkImageLightbox(props: {
   total?: number
   onPrevious?: () => void
   onNext?: () => void
+  onDownload?: () => void
+  downloadName?: string
   children?: React.ReactNode
   runtime: PreviewRuntime
 }): React.ReactPortal

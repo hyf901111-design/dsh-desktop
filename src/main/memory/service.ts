@@ -32,7 +32,7 @@ export class MemoryService {
   private closed=false
   private documents:MemoryDocument
   private documentError?:{owner:string;message:string}
-  private constructor(private options:Options,private store:MemoryStore){this.documents=new MemoryDocument(options.root);this.semantic=options.semantic??(options.semanticConfig?new LocalMemoryEngine(options.semanticConfig,store,options.changed):undefined)}
+  private constructor(private options:Options,private store:MemoryStore){this.documents=new MemoryDocument(options.root,options.assistantScoped);this.semantic=options.semantic??(options.semanticConfig?new LocalMemoryEngine(options.semanticConfig,store,options.changed):undefined)}
   static async open(options:Options) {return new MemoryService(options,await MemoryStore.open(options.root,options.encryption))}
   private now(){return this.options.now?.()??Date.now()}
   private owner(){return identifier(this.options.owner())}
@@ -166,9 +166,10 @@ export class MemoryService {
   private syncDocument(original:State,owner:string):State {
     try{
       if(original.documentPending)original=this.finishDocument(original,owner)
-      const file=this.documents.read(owner)
+      const raw=this.documents.raw(owner)
+      if(original.documentHash&&raw?.hash===original.documentHash){this.documentError=undefined;return original}
+      const file=raw&&this.documents.parse(owner,raw.value)
       if(!original.documentHash){this.persist(original,owner,false,false);this.documentError=undefined;return original}
-      if(file?.hash===original.documentHash){this.documentError=undefined;return original}
       if(file&&file.signature!==original.documentSignature){this.documents.preserveConflict(owner);const state=structuredClone(original);state.documentHash=file.hash;state.documentSignature=undefined;state.scopeEpoch++;this.cancelPending(state);this.captures.clear();this.cloudMemoryTurns.clear();this.retriever.clear();this.semantic?.clear();this.persist(state,owner);this.documentError={owner,message:'旧版本编辑已保留在同目录的记忆冲突文档中，记忆.md 已恢复最新内容。'};return state}
       const state=structuredClone(original),purge=this.applyDocumentEntries(state,file?.entries??[])
       state.documentHash=file?.hash;state.documentSignature=undefined;state.scopeEpoch++;this.cancelPending(state);this.captures.clear();this.cloudMemoryTurns.clear();this.retriever.clear();this.semantic?.clear();this.documentError=undefined;this.persist(state,owner,purge)
@@ -252,7 +253,7 @@ export class MemoryService {
       if(this.documentError?.owner===owner)throw Error(this.documentError.message)
       const rows=this.documentEntries(state),projects=Object.values(state.projects)
       if(command.content===renderEditableMemory(rows,projects))return this.documentSnapshot(state,owner)
-      const entries=parseEditableMemory(command.content,rows,projects)
+      const entries=parseEditableMemory(command.content,rows,projects,this.options.assistantScoped)
       const purge=this.applyDocumentEntries(state,entries)
       state.documentHash=raw.hash;state.documentSignature=undefined;state.scopeEpoch++
       this.cancelPending(state);this.captures.clear();this.cloudMemoryTurns.clear();this.retriever.clear();this.semantic?.clear()
@@ -399,7 +400,7 @@ export class MemoryService {
       const confirmedProposal=/^(?:确认|好的|好|采用|就这样|同意|okay|yes|confirmed)[。.!！\s]*$/iu.test(evidence)&&typeof candidate.content==='string'&&candidate.content.length<=600&&capture.turn.events.some(e=>e.role==='assistant'&&e.text.includes(candidate.content))
       const content=confirmedProposal?candidate.content:evidence,key=canonicalMemoryKey(content,candidate.kind,candidate.semanticKey)
       if(state.suppression.some(s=>s.key===this.hash(state,key)||s.content===this.hash(state,content)||s.sessionId===capture.turn.sessionId&&s.seq!==undefined&&source.seq<=s.seq))continue
-      if(Object.values(state.rows).length>=5000)continue
+      if(!this.options.assistantScoped&&Object.values(state.rows).length>=5000)continue
       const same=Object.values(state.rows).find(r=>r.scope===scope&&r.projectId===projectId&&r.semanticKey===key&&(r.status==='active'||r.status==='disabled'))
       const explicit=!confirmedProposal&&candidate.explicit===true&&reusableMemoryEvidence(evidence,candidate.kind)
       const sourceRef:MemorySource={kind:'conversation',sessionId:capture.turn.sessionId,seq:source.seq,title:'对话中明确表达',excerpt:evidence,createdAt:this.now()}

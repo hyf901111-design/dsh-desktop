@@ -49,6 +49,7 @@ export type MessagingDirectory = {
   self: MessagingPerson
   historySync?: true
   assistantSync?: true
+  assistantMemoryPages?: true
   organization: MessagingPerson | null
   organizations?: MessagingPerson[]
   contacts: MessagingOrganizationContact[]
