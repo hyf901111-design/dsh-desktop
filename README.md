@@ -217,13 +217,17 @@ Set the security, as-of date, and analytical assumptions in a Work session. The 
 
 Open Explore to search past conversations or use Quick Start to follow an interactive walkthrough. Reopen its original session to continue a walkthrough. Applications lists built-in and published apps. After signing in, the Usage tab shows the subscription, remaining quota, and reset times.
 
-![Explore usage tab on a signed-in account with subscription and remaining quota](https://github.com/user-attachments/assets/9554ea10-ed03-4131-acf3-7eb9c20086a9)
+![Quick Start in Explore with a signed-in account and available walkthroughs](https://github.com/user-attachments/assets/d2187a51-49c9-4c4e-ac5e-3dacac4cd3fc)
 
-*The signed-in sample account shows its subscription, remaining usage, and reset times.*
+*Choose a walkthrough in Quick Start to try a workflow for research, notes, presentations, or reporting.*
 
 ![Signed-in Explore app catalog with the Usage tab available](https://github.com/user-attachments/assets/ff18dd2c-572c-47e4-8ead-334b3cae8c89)
 
 *The signed-in app catalog shows the built-in applications and the app creation entry.*
+
+![Explore usage tab on a signed-in account with subscription and remaining quota](https://github.com/user-attachments/assets/9554ea10-ed03-4131-acf3-7eb9c20086a9)
+
+*The signed-in sample account shows its subscription, remaining usage, and reset times.*
 
 ### Theme wallpapers
 
