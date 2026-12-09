@@ -2,27 +2,38 @@
 
 English · [简体中文](README.zh.md) · [Work home](#work-home) · [Application modes](#application-modes) · [Explore and personalization](#explore-and-personalization) · [Installation and updates](#installation-and-updates)
 
-## A work operating system for people and agents
+## Product design and architecture
 
-EWork Odyssey is an AI work operating system for financial institutions. It brings research, documents, spreadsheets, presentations, messaging, and app creation into one environment. People and agents can work on the same objects. Agents read materials, edit content, and produce deliverables within their assigned permissions. People can verify sources, review changes, and decide what to deliver in the same application.
+EWork Odyssey is an AI work operating system for financial institutions. Research, browsing, spreadsheets, notes, presentations, images, and chat share one desktop workspace. People work directly with sources and deliverables. Agents can read, analyze, or edit those same objects within the permissions the user grants. People can check a source, review a change, and decide what to deliver in the original application.
 
 ### Context is all you need
 
-Context includes project materials, conversations, source references, decisions, and deliverables, as well as the active object and what an agent is permitted to do with it. Odyssey preserves that context in the workspace. Tasks can draw on the same material across applications, and reopening a conversation restores the application mode and work in progress.
+Context includes the task, its sources, working assumptions, conversations, and previous deliverables. It also includes the object currently open, the selection, and the actions the user has authorized. Odyssey keeps material available through workspaces, sessions, and the Knowledge Base. A session can reference the same material when you switch apps and restore the application mode and progress when you reopen it.
 
-Each application gives the agent the relevant state, including the open file, the active selection, and the available actions. The browser preserves sources, Notes records the reasoning, and Spreadsheets and Presentations keep results editable. Teams can turn reviewed methods into skills, coordinate work in chat, hand off files, and revisit the evidence behind a decision.
+Each application makes its current object and available operations accessible to the agent. The browser can provide a web source. A selected range can narrow a spreadsheet analysis, and a passage or slide object can set the scope of an edit. The result stays editable in the corresponding application so it can be reviewed, revised, or passed to a colleague.
 
-### Research, extensibility, and collaboration
+### How the system fits together
 
-Research boards bring financial data and research tools into one interactive canvas. App Factory lets teams build applications around their own workflows. Chat connects contacts, personal agents, and project conversations for delegation, summaries, reminders, and delivery.
+| Part | Role in the workspace |
+| --- | --- |
+| Desktop workspace | Projects, sessions, the Work pane, and the Knowledge Base organize sources, references, task progress, and deliverables. |
+| Agent execution | The client integrates DeepSeek Harness. Users choose a model and tool permissions. Agents run tasks in the session and use the actions exposed by the active application. |
+| Application modes | The browser and editors handle everyday work. Research boards bring financial data, market quotes, disclosures, and analytical components together around selected securities. |
+| Collaboration and extensions | Chat connects people, personal agents, and deliverables. Plugins, MCP, and skills provide reusable capabilities. App Factory turns a specific requirement into a working application. |
 
 ## Work home
 
-Start from a local or project workspace, attach files, reference material from the Knowledge Base, and choose a model and its tool permissions. Give the task by text or voice. The sidebar brings together boards, projects, sessions, and search. Reopen a session to restore its application mode and side tab. The session retains its source materials, skills, and task progress. Preview deliverables in the side pane, download them, or continue editing in the relevant application. With Seedance access, you can generate a video from a reference image and export it as MP4.
+Start a task from Work home, or reopen a project, session, or board from the sidebar.
 
-![Work home with Nebula Storm and a populated project sidebar](https://github.com/user-attachments/assets/93042017-84e9-4386-9261-433283960293)
+1. Choose a local or project workspace, add files, or reference material from the Knowledge Base.
+2. Select a model and tool permissions, then give the task by text or voice. You can open the relevant app whenever you need to work directly on an object.
+3. Review progress and deliverables in the Work pane. Download a file, continue editing in its app, or return to the source material. Reopening a session restores its application mode and side tab.
 
-*Nebula Storm on Work home, with project sessions ready to reopen.*
+With Seedance access, you can generate video from a reference image and export an MP4.
+
+![Dark Work home with a populated project sidebar](https://github.com/user-attachments/assets/93042017-84e9-4386-9261-433283960293)
+
+*Reopen a project session from Work home to continue existing work.*
 
 ![Work session with an attached PDF, presentation skill, completed tasks, and an editable PPTX preview](https://github.com/user-attachments/assets/b141937b-f303-4af1-9aa2-5df965737b08)
 
@@ -30,9 +41,17 @@ Start from a local or project workspace, attach files, reference material from t
 
 ## Application modes
 
+| Task | Where to work |
+| --- | --- |
+| Collect and verify sources | [Browser](#browser-mode), [Knowledge Base](#knowledge-base-mode) |
+| Build a board or analyze data | [Research boards](#research-board-mode), [Spreadsheets](#spreadsheet-mode) |
+| Write, present, and prepare graphics | [Notes](#notes-mode), [Presentations](#presentation-mode), [Images](#image-mode) |
+| Collaborate and schedule work | [Chat](#chat-mode), [Scheduled tasks](#scheduled-tasks-mode) |
+| Connect tools and extend workflows | [Plugins, MCP, and skills](#plugins-mcp-and-skills-mode), [Create new app](#app-creation-mode) |
+
 ### Chat Mode
 
-Keep discussions, assignments, and deliverables in the same conversation. Start direct or group chats from the directory, add contacts by user ID, quote or forward messages, react with emojis, and share files, screen captures, or recordings. The side assistant can summarize discussions, extract tasks, and draft replies. Create personal agents with custom names, avatars, roles, models, and knowledge bases, plus separate memory. Agents can accept group assignments, return files, or send labeled reminders.
+Start a direct or group conversation from the directory, or add a cross-organization contact by user ID. Quote, forward, and react to messages, and share attachments, screenshots, or recordings. The side assistant can summarize discussions, extract tasks, and draft replies. Personal agents have configurable names, avatars, roles, models, and knowledge bases, with separate memory. Invite them to groups to accept tasks, return files, or send reminders with an agent label.
 
 ![Contacts, personal agents, and group collaboration](https://github.com/user-attachments/assets/34c34fed-7eb1-420d-94c3-a8f5ac6bb429)
 
@@ -44,7 +63,7 @@ Keep discussions, assignments, and deliverables in the same conversation. Start 
 
 ### Research Board Mode
 
-Bring indices, watchlists, quotes, news, and filings together on one canvas. Linked components follow the selected security and keep sources and disclosure dates accessible. Build from the component library or describe the task so the agent can plan its scope, tabs, and data definitions before generating components. Share boards with colleagues. Switch between dark, light, Bloomberg-style, and E Fund themes from the toolbar, or request the E Fund theme when generating a board.
+Put indices, watchlists, quotes, news, and disclosures on one canvas. Linked components follow the security you select and keep sources and disclosure dates accessible. Build a board from the component library or describe the task so the agent can plan the scope, tabs, and data definitions before generating components. Share boards with colleagues and switch their appearance between dark, light, Bloomberg-style, and E Fund themes. You can also request the E Fund theme when generating a board.
 
 ![Research board welcome screen beside a populated Knowledge Base](https://github.com/user-attachments/assets/af7ff2fc-cc61-44eb-b5d3-d614febced6d)
 
@@ -72,7 +91,7 @@ Bring indices, watchlists, quotes, news, and filings together on one canvas. Lin
 
 ### Browser Mode
 
-Use the embedded browser to find and verify sources while the project conversation and files remain in the side pane. Tabs, bookmarks, history, and downloads make it easier to return to the original material. Locate dates and passages in the page, then ask the agent to read or interact with the page where authorized. Bring the evidence and its source back to the workspace for review.
+The embedded browser supports tabs, bookmarks, history, and downloads. The project conversation and files remain in the side pane while you browse. Locate a passage or disclosure date, ask the agent to read or interact with the page within its permissions, and bring the evidence and its source back to the workspace for review.
 
 ![Browser start page with search, bookmarks, and browsing tools](https://github.com/user-attachments/assets/fba3327d-244c-463a-a420-a609e831cb8c)
 
@@ -84,7 +103,7 @@ Use the embedded browser to find and verify sources while the project conversati
 
 ### Spreadsheet Mode
 
-Import Excel or CSV files and work with worksheets, cells, and formulas. A selected range can scope the agent’s work. Ask it to clean data, write formulas, chart a series, or build an interactive component. Review the resulting cells and preserve the source sheet so colleagues can retrace the transformation and calculation basis. Carry the verified figures into a note or presentation. Interactive components can keep calculation inputs and results in the workbook.
+Start a workbook or import Excel or CSV files, then edit sheets, cells, and formulas. Select a range to ask the agent to clean data, write formulas, plot a series, or create an interactive component. Keep calculation inputs and trial results in the workbook. Review changed cells against the original sheet before carrying the figures into a note or presentation.
 
 ![Spreadsheet welcome screen with Excel files and other project materials in the Knowledge Base](https://github.com/user-attachments/assets/1058429d-a011-454f-b6dd-610fe8c8ee91)
 
@@ -96,7 +115,7 @@ Import Excel or CSV files and work with worksheets, cells, and formulas. A selec
 
 ### Notes Mode
 
-A note keeps the evidence, assumptions, and reasoning behind a decision. Start from a blank note or import PDF, Word, TXT, or Markdown. Work with text, images, and tables while the side chat refers to the current note or selected passages. Ask for a fact check or a revision, or append an analysis to the note. Review changes against the existing material in the editor. You can ask the agent to challenge a judgment and insert the reviewed summary into the note.
+Start a note or import PDF, Word, TXT, or Markdown. Keep evidence, assumptions, charts, and tables together with the analysis. Ask the side assistant to work from the current note or check a selected passage, suggest an edit, or identify questions that still need evidence. Review the proposed changes against the original text before writing a summary or analysis back to the note.
 
 ![Notes welcome screen with sample documents in the Knowledge Base](https://github.com/user-attachments/assets/67ae7ab6-5a84-41b9-a97e-012897cf0f48)
 
@@ -108,7 +127,7 @@ A note keeps the evidence, assumptions, and reasoning behind a decision. Start f
 
 ### Presentation Mode
 
-Open or import a PPTX and edit slide text, tables, charts, and speaker notes. The side chat can work from the deck, current slide, or a selected object, and can use annotations to target changes. Rehearse in full screen with optional narration and automatic slide advance. Save the reviewed PowerPoint or PDF to the Knowledge Base for later work. Agents can also generate editable decks from project materials.
+Import PowerPoint or generate an editable presentation from project material. Edit slide text, tables, charts, and speaker notes. The side assistant can work from the entire deck, the active slide, a selected object, or annotations. Rehearse in full screen with optional narration and automatic slide advance. Save the reviewed PPTX or PDF to the Knowledge Base.
 
 ![Presentation welcome screen with a deck, outlines, and research files in the Knowledge Base](https://github.com/user-attachments/assets/656b54d8-d4ab-4ca5-9a04-211d07473336)
 
@@ -120,7 +139,7 @@ Open or import a PPTX and edit slide text, tables, charts, and speaker notes. Th
 
 ### Image Mode
 
-Browse the inspiration gallery for posters, event backdrops, and long graphics, or start with a prompt or existing artwork. Text, artwork, and brand elements remain editable on the canvas. Ask the agent to update the copy, artwork, or layout using the current composition or a marked region. Review changes layer by layer, then edit or export the result and find saved work under My Images.
+Start from a gallery template, a prompt, or existing artwork to make posters, event backgrounds, and long graphics. Text, artwork, and brand elements remain editable by layer. Ask the side assistant to update copy, artwork, or layout on the current canvas or within a marked area. Export the reviewed result or reopen saved work from My Images in the Knowledge Base.
 
 ![Image app start page with template, prompt, and image options](https://github.com/user-attachments/assets/8e94478b-6c35-427d-a185-f4c050793f33)
 
@@ -132,7 +151,7 @@ Browse the inspiration gallery for posters, event backdrops, and long graphics, 
 
 ### Knowledge Base Mode
 
-Keep project materials and past deliverables available for reuse. Browse by type or favorite, preview files, and trace items to their source conversation when available. Drag a file into Work or open it in a compatible app. Search the library from the side chat and follow a result back to the source so references stay connected to the work they support.
+Keep project materials and earlier deliverables available for reuse. Find files by type, source, or favorite. Preview a file or go back to its source conversation when available. Drag it into Work, open it in a compatible application, or find and reference it from the Knowledge Base in the side pane.
 
 ![Knowledge Base All Files list with the application sidebar collapsed and the Work pane open](https://github.com/user-attachments/assets/d68b8a33-0b92-4e2a-b0f1-0d3433319274)
 
@@ -140,7 +159,7 @@ Keep project materials and past deliverables available for reuse. Browse by type
 
 ### Plugins, MCP, and Skills Mode
 
-Manage the extensions enabled in the workspace. MCP brings external data and tools into a task. Skills capture reviewed methods, definitions, and output requirements for agents to reuse within granted permissions. Use marketplaces and catalogs to discover capabilities, then choose what to install and authorize while keeping sources and results available for review.
+Manage installed extensions or discover new capabilities in marketplaces and catalogs. MCP connections let agents access external data or tools with the relevant permissions. Skills capture reviewed methods, definitions, and deliverable requirements that can be reused across tasks. Users choose which capabilities to install or authorize and can check the sources and results.
 
 ![Plugins landing screen with installed extensions and sample Knowledge Base files](https://github.com/user-attachments/assets/149d684f-79df-4a9c-bcc0-140213d9fb63)
 
@@ -152,7 +171,7 @@ Manage the extensions enabled in the workspace. MCP brings external data and too
 
 ### Scheduled Tasks Mode
 
-Give recurring work a workspace, dedicated conversation, schedule, time zone, tool permissions, and notification conditions. Use the run history and conversation to review the result or trace an alert to its evidence. Local schedules run while the client is open. Group reminders created by Chat agents can reach the original group when the desktop client is closed.
+Save recurring work as a scheduled task with a workspace, dedicated conversation, time, time zone, tool permissions, and notification conditions. Check each run and its deliverables in the associated conversation. Local tasks run while the client is open. Group reminders created by Chat agents are delivered by the messaging service and can arrive when the desktop client is closed.
 
 ![Seven scheduled tasks and the pre-market briefing schedule and notification settings](https://github.com/user-attachments/assets/bbf2f648-2ae3-41ab-b6fd-edb8a4d83d17)
 
@@ -160,7 +179,7 @@ Give recurring work a workspace, dedicated conversation, schedule, time zone, to
 
 ### App Creation Mode
 
-Turn a work requirement into a reusable tool. Describe it in chat or lay out its interface and interactions on the prototype canvas. The agent can read and edit the prototype, generate code, and provide an interactive preview. Mark regions to request changes and publish the reviewed result to the app launcher. You can also deploy supported GitHub Vite projects or build and preview Next.js projects from public repositories.
+Describe the tool you need in chat or arrange its interface and interactions on the prototype canvas. The agent can read and edit the prototype, generate code, and provide an interactive preview. Mark a region to request a change, then publish the reviewed app to the launcher. You can also deploy supported GitHub Vite projects or build and preview Next.js projects from public repositories.
 
 ![Create new app welcome screen with inspiration, prototypes, and recent projects](https://github.com/user-attachments/assets/5596e1f5-85bb-4f5c-b727-b9c94602d0d9)
 
@@ -188,7 +207,7 @@ Turn a work requirement into a reusable tool. Describe it in chat or lay out its
 
 ## Research reports
 
-Begin with a research question and establish the company, as-of date, and assumptions in Work. The agent can gather and organize disclosures and other sources into an account of the financial performance, valuation, risks, and follow-up questions. Review the sources and calculation basis after delivery, and use the report and its original conversation when updating the research. Reports can be delivered as HTML and PDF.
+Set the security, as-of date, and analytical assumptions in a Work session. The agent can collect company disclosures and other material into a report covering financial performance, valuation, risks, and open questions. Check the sources and calculations after delivery. Keep the report and its source conversation for later updates. Reports are available as HTML and PDF.
 
 ![Report conclusions, HTML and PDF deliverables, and the PDF preview with the session sidebar collapsed](https://github.com/user-attachments/assets/6d4bd7e4-3699-4c4a-8d5c-20aa56018451)
 
@@ -196,7 +215,7 @@ Begin with a research question and establish the company, as-of date, and assump
 
 ## Explore and personalization
 
-Use Explore to search conversations, open built-in or published apps, replay guided workflows, and choose a wallpaper. Reopen the original session to resume a replay. Sign in to see your subscription and remaining quota under Usage.
+Open Explore to search past conversations or use Quick Start to follow an interactive walkthrough. Reopen its original session to continue a walkthrough. Applications lists built-in and published apps. After signing in, the Usage tab shows the subscription, remaining quota, and reset times.
 
 ![Explore usage tab on a signed-in account with subscription and remaining quota](https://github.com/user-attachments/assets/9554ea10-ed03-4131-acf3-7eb9c20086a9)
 
@@ -208,23 +227,23 @@ Use Explore to search conversations, open built-in or published apps, replay gui
 
 ### Theme wallpapers
 
-On macOS and Linux, use Explore to browse themes and preview their motion, or generate a custom animated wallpaper from a prompt or reference image. Select a style, preview the result, and save it to use across the workspace. Custom previews and applied backgrounds follow the client’s light or dark appearance.
+On macOS and Linux, open Theme wallpapers in Explore, choose a background, and preview its motion before applying it to Work home. You can also provide a reference image or prompt to generate a custom wallpaper. Custom previews and applied backgrounds follow the client’s light or dark appearance.
 
-![Explore wallpaper gallery with Nebula Storm selected](https://github.com/user-attachments/assets/0df53655-c286-4b1a-8b1c-98be7e41e900)
+![Wallpaper gallery in Explore](https://github.com/user-attachments/assets/0df53655-c286-4b1a-8b1c-98be7e41e900)
 
-*Browse themes on the Explore wallpaper tab with Nebula Storm selected.*
+*Browse backgrounds and preview them in the wallpaper gallery.*
 
-![Work home with Solar Passage and the sidebar collapsed](https://github.com/user-attachments/assets/cce7a8c6-6137-4368-94ac-be937c9d9275)
+![Dark Work home with an animated background and the sidebar collapsed](https://github.com/user-attachments/assets/cce7a8c6-6137-4368-94ac-be937c9d9275)
 
-*Solar Passage applied to the dark Work home.*
+*The background is applied to Work home with the left sidebar collapsed.*
 
-![Work home with Temporal Echo and project sessions](https://github.com/user-attachments/assets/4f6b05cd-d48f-4729-9747-b073a5831cf4)
+![Work home with another background and visible project sessions](https://github.com/user-attachments/assets/4f6b05cd-d48f-4729-9747-b073a5831cf4)
 
-*Temporal Echo on Work home with project sessions visible.*
+*Project sessions remain accessible from Work home after a background change.*
 
 ## Notifications and settings
 
-Notifications brings together task results, announcements, and board invitations with unread filters and links back to their details. Enter `/feedback` in Work to report an issue with screenshots and the conversation’s diagnostic log. Manage accounts, models, appearance, and other preferences in Settings. About shows the installed version, offers updates, and replays the introduction.
+Notification Center brings together task results, announcements, and invitations to shared boards. View all or unread items and open their details. Enter `/feedback` in Work to send feedback with a screenshot and the conversation’s diagnostic log. Settings manages accounts, models, and appearance. About shows version information, provides updates, and replays the introduction.
 
 ![All and Unread filters in Notification Center](https://github.com/user-attachments/assets/818d6383-384f-4b47-b099-f72be718e077)
 
