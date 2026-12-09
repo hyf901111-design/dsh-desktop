@@ -46,9 +46,9 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。它把研究、�
 
 看板把指数、自选、行情、资讯和公告组织在同一张画布上。关联组件随标的联动，来源和披露时间可在原处核对。可使用组件库搭建，或描述需求，由智能体先规划范围、页签和数据口径，再逐项生成组件。团队可共享看板。工具栏支持深色、浅色、彭博风格和易方达主题，生成时也可直接指定易方达主题。
 
-![研究看板欢迎页，可新建看板或打开最近项目](https://github.com/user-attachments/assets/ca715ac1-5d88-4528-9767-cfc386d05ee8)
+![研究看板欢迎页，右侧知识库展示样例资料](https://github.com/user-attachments/assets/af7ff2fc-cc61-44eb-b5d3-d614febced6d)
 
-*研究看板入口提供新建看板与继续最近项目。*
+*新建研究看板时，可从右侧知识库引用报告、披露材料和数据表。*
 
 ![市场指数、自选组合和联动行情](https://github.com/user-attachments/assets/d3471c36-b051-4f20-963d-34f8c25724f7)
 
@@ -86,9 +86,9 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。它把研究、�
 
 表格支持导入 Excel 和 CSV，查看和编辑工作表、单元格及公式。框选区域可作为当前任务的明确输入，右侧智能体可以按选区清洗数据、写入公式、绘图或生成智能组件。人工可逐项回读结果并保留原表，便于复核数据变换和计算口径。分析结果可继续用于笔记或演示。支持在表内添加可交互组件，保留参数和试算过程。
 
-![表格欢迎页，提供新建工作簿和导入 Excel 或 CSV 的入口](https://github.com/user-attachments/assets/01fb11d4-b76d-4fe1-940b-a2844df89f02)
+![表格欢迎页，右侧知识库列出 Excel 和其他项目文件](https://github.com/user-attachments/assets/1058429d-a011-454f-b6dd-610fe8c8ee91)
 
-*从空白工作簿开始，或导入已有的 Excel 和 CSV 文件。*
+*从空白工作簿开始，也可把右侧知识库里的 Excel 或 CSV 拖进表格。*
 
 ![工作表、趋势图和可交互的现金流拆解组件](https://github.com/user-attachments/assets/f2688d49-3e2c-4ba3-b020-63f35bf27863)
 
@@ -98,9 +98,9 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。它把研究、�
 
 笔记保存证据、假设和形成结论的过程。可新建笔记，也可导入 PDF、Word、TXT 或 Markdown。正文支持图文和表格，右侧对话可以引用当前笔记、针对选中段落核查和建议修改，也可把一条分析追加到正文。作者在原文中审阅修订，保留已有的材料和观点。也可以追问判断依据，并在确认预览后把总结写回正文。
 
-![笔记欢迎页，提供新建笔记、导入文件与打开最近项目的入口](https://github.com/user-attachments/assets/47020b98-5641-45e1-a9f5-6839dd8df2e7)
+![笔记欢迎页，右侧知识库列出示例文档和研究资料](https://github.com/user-attachments/assets/67ae7ab6-5a84-41b9-a97e-012897cf0f48)
 
-*从笔记入口创建新文档，或导入已有资料。*
+*新建笔记或导入文档，右侧知识库保留可引用的研究资料。*
 
 ![收起外层会话栏后的研究笔记、正文图表和右侧修订记录](https://github.com/user-attachments/assets/69fd10cc-1426-4607-86c8-fcf487dce050)
 
@@ -110,9 +110,9 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。它把研究、�
 
 演示支持打开或导入 PPTX，逐页编辑文字、表格、图表和演讲者备注。右侧助手可以参考整份文稿、当前页或所选对象生成内容，也能按批注修改指定位置。排练时可全屏放映、朗读逐页讲稿并自动翻页，确认后的 PPTX 或 PDF 可以存回知识库。可依据项目资料生成可编辑的演示文稿。
 
-![演示欢迎页，提供新建演示文稿和导入 PowerPoint 的入口](https://github.com/user-attachments/assets/33421d73-b3c4-41d4-8cc5-04d6de298199)
+![演示欢迎页，旁边的知识库列出简报、汇报提纲和研究资料](https://github.com/user-attachments/assets/656b54d8-d4ab-4ca5-9a04-211d07473336)
 
-*从空白演示文稿开始，或导入已有的 PowerPoint 文件。*
+*新建演示文稿，或从右侧知识库拖入已有的 PowerPoint 文件。*
 
 ![易方达模板中的幻灯片缩略图、编辑画布和讲稿](https://github.com/user-attachments/assets/6998b13f-9ca1-470b-9350-88e1bf65b4fa)
 
@@ -142,9 +142,9 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。它把研究、�
 
 插件用于扩展工作区，可集中查看和管理启用状态。MCP 把外部数据和工具接入任务，技能把经过审阅的方法、口径和输出要求保存下来，供智能体在授权范围内复用。可通过市场和目录发现能力，由使用者选择安装与授权，并保留核查来源和结果的入口。
 
-![插件管理首页，展示已安装项目、插件市场和添加入口](https://github.com/user-attachments/assets/8d704e91-7b68-4c89-ad43-860e0f61e2d4)
+![插件入口与右侧知识库示例文件](https://github.com/user-attachments/assets/149d684f-79df-4a9c-bcc0-140213d9fb63)
 
-*插件首页可检查已安装的扩展，并进入市场或添加连接。*
+*管理已安装的扩展时，右侧知识库仍可查看项目资料。*
 
 ![技能市场的示例技能目录与分类筛选](https://github.com/user-attachments/assets/1b7ee5cb-24db-4864-b11c-52f7a4f73b0c)
 

@@ -46,9 +46,9 @@ Keep discussions, assignments, and deliverables in the same conversation. Start 
 
 Bring indices, watchlists, quotes, news, and filings together on one canvas. Linked components follow the selected security and keep sources and disclosure dates accessible. Build from the component library or describe the task so the agent can plan its scope, tabs, and data definitions before generating components. Share boards with colleagues. Switch between dark, light, Bloomberg-style, and E Fund themes from the toolbar, or request the E Fund theme when generating a board.
 
-![Research board welcome screen with new board and recent project actions](https://github.com/user-attachments/assets/ca715ac1-5d88-4528-9767-cfc386d05ee8)
+![Research board welcome screen beside a populated Knowledge Base](https://github.com/user-attachments/assets/af7ff2fc-cc61-44eb-b5d3-d614febced6d)
 
-*Start a board or reopen a recent research project.*
+*Start a research board with reports, disclosures, and datasets available in the Knowledge Base.*
 
 ![Market indices, a watchlist, and linked quotes](https://github.com/user-attachments/assets/d3471c36-b051-4f20-963d-34f8c25724f7)
 
@@ -86,9 +86,9 @@ Use the embedded browser to find and verify sources while the project conversati
 
 Import Excel or CSV files and work with worksheets, cells, and formulas. A selected range can scope the agent’s work. Ask it to clean data, write formulas, chart a series, or build an interactive component. Review the resulting cells and preserve the source sheet so colleagues can retrace the transformation and calculation basis. Carry the verified figures into a note or presentation. Interactive components can keep calculation inputs and results in the workbook.
 
-![Spreadsheet welcome screen with workbook creation and Excel or CSV import](https://github.com/user-attachments/assets/01fb11d4-b76d-4fe1-940b-a2844df89f02)
+![Spreadsheet welcome screen with Excel files and other project materials in the Knowledge Base](https://github.com/user-attachments/assets/1058429d-a011-454f-b6dd-610fe8c8ee91)
 
-*Start with a blank workbook or import an Excel or CSV file.*
+*Start a blank workbook or drag an Excel or CSV file in from the Knowledge Base.*
 
 ![Worksheets, a trend chart, and an interactive cash flow component](https://github.com/user-attachments/assets/f2688d49-3e2c-4ba3-b020-63f35bf27863)
 
@@ -98,9 +98,9 @@ Import Excel or CSV files and work with worksheets, cells, and formulas. A selec
 
 A note keeps the evidence, assumptions, and reasoning behind a decision. Start from a blank note or import PDF, Word, TXT, or Markdown. Work with text, images, and tables while the side chat refers to the current note or selected passages. Ask for a fact check or a revision, or append an analysis to the note. Review changes against the existing material in the editor. You can ask the agent to challenge a judgment and insert the reviewed summary into the note.
 
-![Notes welcome screen with create, import, and recent project actions](https://github.com/user-attachments/assets/47020b98-5641-45e1-a9f5-6839dd8df2e7)
+![Notes welcome screen with sample documents in the Knowledge Base](https://github.com/user-attachments/assets/67ae7ab6-5a84-41b9-a97e-012897cf0f48)
 
-*Create a note or import existing material from the Notes landing screen.*
+*Create a note or import a document with related materials available in the Knowledge Base.*
 
 ![Research note, inline chart, and revision history with the session sidebar collapsed](https://github.com/user-attachments/assets/69fd10cc-1426-4607-86c8-fcf487dce050)
 
@@ -110,9 +110,9 @@ A note keeps the evidence, assumptions, and reasoning behind a decision. Start f
 
 Open or import a PPTX and edit slide text, tables, charts, and speaker notes. The side chat can work from the deck, current slide, or a selected object, and can use annotations to target changes. Rehearse in full screen with optional narration and automatic slide advance. Save the reviewed PowerPoint or PDF to the Knowledge Base for later work. Agents can also generate editable decks from project materials.
 
-![Presentation welcome screen with deck creation and PowerPoint import](https://github.com/user-attachments/assets/33421d73-b3c4-41d4-8cc5-04d6de298199)
+![Presentation welcome screen with a deck, outlines, and research files in the Knowledge Base](https://github.com/user-attachments/assets/656b54d8-d4ab-4ca5-9a04-211d07473336)
 
-*Start an empty deck or import an existing PowerPoint file.*
+*Start a new deck or drag an existing PowerPoint file in from the Knowledge Base.*
 
 ![Slide thumbnails, editing canvas, and speaker notes in an E Fund deck](https://github.com/user-attachments/assets/6998b13f-9ca1-470b-9350-88e1bf65b4fa)
 
@@ -142,9 +142,9 @@ Keep project materials and past deliverables available for reuse. Browse by type
 
 Manage the extensions enabled in the workspace. MCP brings external data and tools into a task. Skills capture reviewed methods, definitions, and output requirements for agents to reuse within granted permissions. Use marketplaces and catalogs to discover capabilities, then choose what to install and authorize while keeping sources and results available for review.
 
-![Plugins landing screen with installed items, marketplace, and add controls](https://github.com/user-attachments/assets/8d704e91-7b68-4c89-ad43-860e0f61e2d4)
+![Plugins landing screen with installed extensions and sample Knowledge Base files](https://github.com/user-attachments/assets/149d684f-79df-4a9c-bcc0-140213d9fb63)
 
-*The Plugins page shows installed extensions and provides access to the marketplace and connection setup.*
+*Review installed extensions with project materials visible in the Knowledge Base.*
 
 ![Sample Skills Marketplace catalog with category filters](https://github.com/user-attachments/assets/1b7ee5cb-24db-4864-b11c-52f7a4f73b0c)
 
