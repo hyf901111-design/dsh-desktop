@@ -14,7 +14,7 @@ body:has([data-odyssey-page="home"]) {
 }
 body[data-ds-dark-theme]:has([data-odyssey-page="home"]) {
   --odyssey-shell: rgb(7 9 9 / .70);
-  --odyssey-home-glass: rgb(53 53 53 / .34);
+  --odyssey-home-glass: rgb(32 32 32 / .30);
   --odyssey-home-composer-fill: rgb(12 12 12 / .76);
   --odyssey-home-composer-ink: #f6f6f6;
   --odyssey-home-composer-shadow: 0 6px 22px rgb(0 0 0 / .28);
@@ -194,8 +194,8 @@ body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHe
   pointer-events:none;
   border-radius:var(--odyssey-home-glass-radius);
   background:var(--odyssey-home-glass);
-  backdrop-filter:blur(26px) grayscale(1);
-  -webkit-backdrop-filter:blur(26px) grayscale(1);
+  backdrop-filter:blur(26px) saturate(.82);
+  -webkit-backdrop-filter:blur(26px) saturate(.82);
 }
 body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHero [data-odyssey-composer-project]:not([data-odyssey-subagent-panel] *, .sRp_composer *) {
   box-sizing:border-box;
