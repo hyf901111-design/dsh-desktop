@@ -206,7 +206,7 @@ it.each([true, false])('shows the local work location on home and right composer
   }
  } finally { await page.close() }
 }, 15000)
-it.each([false, true])('keeps a frosted Work composer with an inset solid-feeling panel and clean project label (dark: %s)', async dark => {
+it.each([false, true])('keeps a borderless frosted Work composer with an inset translucent panel and clean project label (dark: %s)', async dark => {
  const page = await browser.newPage({ viewport: { width: 960, height: 740 } })
  try {
   await page.setContent('<style>'+css+'body{margin:0}#app{height:100vh;width:100%;background:linear-gradient(90deg,#67efff 50%,#ffba83 50%)!important}</style><main id="app" class="pI_x6G_centerCol"></main><aside id="right"><div id="right-body"></div></aside>')
@@ -221,8 +221,15 @@ it.each([false, true])('keeps a frosted Work composer with an inset solid-feelin
   await inputField.fill('核对这组数据')
   expect(await inputField.inputValue()).toBe('核对这组数据')
   await card.evaluate(el => {
-   // The native fixture supplies no provider. Render the seat labels with
-   // their production classes so their colors are checked on the real card.
+   // Mount the controls supplied by stand-alone plugins using their production markup.
+   const attachments = el.ownerDocument.createElement('div')
+   attachments.className = 'dsh-paperclip-wrap'
+   const upload = el.ownerDocument.createElement('button')
+   upload.type = 'button'
+   upload.className = 'dsh-paperclip'
+   upload.setAttribute('aria-label', '上传文件')
+   attachments.append(upload)
+   el.querySelector('.uV2eYG_modes').before(attachments)
    const seats = [
     ['.uV2eYG_modes', 'Sh0Q9G_trigger', '完全访问'],
     ['.uV2eYG_trailing', '_7KE1Ra_trigger', 'DeepSeek V4.1']
@@ -237,7 +244,7 @@ it.each([false, true])('keeps a frosted Work composer with an inset solid-feelin
   })
   const readPaint = target => target.evaluate(el => {
    const own = getComputedStyle(el), paint = getComputedStyle(el, '::before')
-   return { own: own.backdropFilter, fill: own.backgroundColor, blur: paint.backdropFilter, rim: paint.boxShadow,
+   return { own: own.backdropFilter, fill: own.backgroundColor, blur: paint.backdropFilter, glassShadow: paint.boxShadow, borderWidth: paint.borderTopWidth,
      glassFill: paint.backgroundColor, panelCorner: own.borderRadius, corner: paint.borderRadius,
      hit: paint.pointerEvents, overflow: own.overflow }
   })
@@ -245,21 +252,27 @@ it.each([false, true])('keeps a frosted Work composer with an inset solid-feelin
   for (const width of [960, 390]) {
    await page.setViewportSize({ width, height: 740 })
    const surface = await readPaint(wrapper)
-   expect(surface).toMatchObject({ own: 'none', fill: 'rgba(0, 0, 0, 0)', corner: '20px', hit: 'none', overflow: 'visible' })
+   expect(surface).toMatchObject({ own: 'none', fill: 'rgba(0, 0, 0, 0)', corner: '30px', hit: 'none', overflow: 'visible', glassShadow: 'none', borderWidth: '0px' })
    expect(surface.blur).toMatch(/blur\(2[4-8]px\)/)
-   expect(surface.rim).toContain('inset')
    const panel = await readPaint(card)
-   expect(panel).toMatchObject({ own: 'none', blur: 'none', panelCorner: '15px' })
+   expect(panel).toMatchObject({ own: 'none', blur: 'none', panelCorner: '20px' })
    expect(opacity(surface.glassFill)).toBeLessThan(0.45)
-   expect(opacity(panel.fill)).toBeGreaterThan(0.8)
+   expect(opacity(panel.fill)).toBeGreaterThan(0.7)
+   expect(opacity(panel.fill)).toBeLessThan(0.8)
    expect(await row.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
    expect(await picker.evaluate(el => getComputedStyle(el, '::after').content)).toBe('none')
    const picture = PNG.sync.read(await page.screenshot())
    const box = await card.boundingBox()
    const outerBox = await wrapper.boundingBox()
-   expect(box.x - outerBox.x).toBeCloseTo(5)
-   expect(outerBox.x + outerBox.width - box.x - box.width).toBeCloseTo(5)
-   expect(outerBox.y + outerBox.height - box.y - box.height).toBeCloseTo(5)
+   expect(box.x - outerBox.x).toBeCloseTo(10)
+   expect(outerBox.x + outerBox.width - box.x - box.width).toBeCloseTo(10)
+   expect(outerBox.y + outerBox.height - box.y - box.height).toBeCloseTo(10)
+   const command = await card.locator('[data-odyssey-command-launcher]').boundingBox()
+   const attachment = await card.getByRole('button', { name: '上传文件' }).boundingBox()
+   const toolGap = attachment.x - command.x - command.width
+   expect(toolGap).toBeGreaterThanOrEqual(4)
+   expect(toolGap).toBeLessThanOrEqual(8)
+   expect(attachment.width).toBeCloseTo(command.width)
    const center = Math.round(width / 2), y = Math.round(box.y + 72)
    const glassY = Math.round(outerBox.y + 6)
    const pixel = (x, row) => picture.data.slice((row * picture.width + x) * 4, (row * picture.width + x) * 4 + 3)
@@ -267,7 +280,8 @@ it.each([false, true])('keeps a frosted Work composer with an inset solid-feelin
    const glassWallpaper = redDifference(65, glassY)
    expect(glassWallpaper).toBeGreaterThan(45)
    expect(redDifference(2, glassY)).toBeLessThan(glassWallpaper / 3)
-   expect(redDifference(65, y)).toBeLessThan(glassWallpaper / 4)
+   expect(redDifference(65, y)).toBeGreaterThan(glassWallpaper / 6)
+   expect(redDifference(65, y)).toBeLessThan(glassWallpaper / 3)
    const luminance = rgb => [...rgb].reduce((total, value, channel) => {
     const srgb = value / 255
     return total + [0.2126, 0.7152, 0.0722][channel] * (srgb <= .04045 ? srgb / 12.92 : ((srgb + .055) / 1.055) ** 2.4)
