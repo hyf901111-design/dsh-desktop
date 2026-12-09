@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  assignedGroupTask, explicitlyMentionsGroupAssistant, groupActionIsPrivate, groupActionRequest, groupAssistantReply, groupParticipants, normalizeGroupMentions, requestedGroupCollaboration
+  assignedGroupTask, explicitlyMentionsGroupAssistant, groupActionIsPrivate, groupActionRequest, groupAssistantReply, groupDirectoryRequest, groupFileShareInput, groupParticipants, normalizeGroupMentions, requestedGroupCollaboration
 } from '../src/main/messaging/group-assistant-turn'
 import type { MessagingDirectory, MessagingRoom } from '../src/shared/messaging'
 
@@ -54,6 +54,51 @@ describe('group assistant assignments', () => {
     expect(request('确认一下「~/Desktop/总结.txt」有没有被发送到本群')?.tools).toEqual(['athena_local_files'])
     expect(request('帮我做一份 PPT，把生成的文件直接发送到本群')?.tools)
       .toEqual(['athena_group_presentation', 'web_search', 'web_fetch'])
+  })
+
+  it('retains a standalone file path supplied before a direct mention', () => {
+    const path = '/Users/example/Desktop/EWork\\ 介绍\\ 4-5p.pptx'
+    expect(groupActionRequest(`${path}\n\n@群主的Apollo 发群里`, participants)).toEqual({
+      assistantId: lead.id, task: `${path}\n\n发群里`, tools: ['athena_share_local_file']
+    })
+    expect(groupActionRequest(`${path}\n\n> @群主的Apollo 发群里`, participants)).toBeUndefined()
+    expect(groupActionRequest('发群里', participants, lead.id)).toBeUndefined()
+    expect(groupFileShareInput(path + '\n\n发群里')).toEqual({ path: '/Users/example/Desktop/EWork 介绍 4-5p.pptx' })
+  })
+
+  it('routes group file-list wording to a private directory listing', () => {
+    for (const task of [
+      '看下我电脑桌面有什么文件，发一下文件列表到群里',
+      '我桌面的文件列表发出来给大家品一下',
+      '看下我电脑桌面有多少文件夹，把名字列出来'
+    ]) {
+      const request = groupActionRequest('@群主的Apollo ' + task, participants)
+      expect(request?.tools).toEqual(['athena_local_files'])
+      expect(groupActionIsPrivate(request!.tools)).toBe(true)
+      expect(groupDirectoryRequest(request!.task)).toEqual({ kind: 'list', path: '~/Desktop' })
+    }
+    const reply = groupActionRequest('现在可以看下我本地的文件吗', participants, lead.id)
+    expect(reply?.tools).toEqual(['athena_local_files'])
+    expect(groupDirectoryRequest(reply!.task)).toBeUndefined()
+    expect(groupDirectoryRequest('读取桌面上的「验收.txt」')).toBeUndefined()
+    expect(groupDirectoryRequest('不要列出桌面文件')).toBeUndefined()
+  })
+
+  it('requires a specific file for outbound attachment requests', () => {
+    const request = (task: string) => groupActionRequest('@群主的Apollo ' + task, participants)
+    expect(request('把桌面那份 EWork 介绍 4-5p 的 ppt 发到群里')?.tools).toEqual(['athena_share_local_file'])
+    expect(groupFileShareInput('把桌面那份 EWork 介绍 4-5p 的 ppt 发到群里')).toEqual({ filename: 'EWork 介绍 4-5p' })
+    expect(request('把桌面上的所有文件发到群里')?.tools).toEqual(['athena_local_files'])
+    expect(request('把结果发到群里')).toBeUndefined()
+  })
+
+  it('routes a directly addressed request for the owner’s screenshot to private selection', () => {
+    const own = groupActionRequest('@群主的Apollo 给我的桌面截张图发群里', participants)
+    expect(own?.tools).toEqual(['athena_group_screenshot'])
+    expect(groupActionIsPrivate(own!.tools)).toBe(true)
+    expect(groupActionRequest('@群主的Apollo 给你爸爸的桌面截图发群里', participants)).toBeUndefined()
+    expect(groupActionRequest('@群主的Apollo 给我的同事的桌面截图发群里', participants)).toBeUndefined()
+    expect(groupActionRequest('@群主的Apollo 不要给我的桌面截一张图', participants)).toBeUndefined()
   })
 
   it('matches a full name or a unique short name and leaves ambiguous mentions and email addresses alone', () => {

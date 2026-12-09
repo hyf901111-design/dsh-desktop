@@ -31,7 +31,7 @@ export function messageActions(message: MessagingMessage, menu: MessageMenu, can
     if (canSend) actions.push({ action: 'reply', icon: 'reply', label: '回复' })
     if (message.text && !(attachmentId && images.length)) actions.push({ action: 'copy', icon: 'copy', label: '复制文字' })
     if (images.length) actions.push(copyImage)
-    if (message.status === 'sent') actions.push({ action: 'forward', icon: 'forward', label: '转发' })
+    if (message.status === 'sent' && !message.groupPrivateResult) actions.push({ action: 'forward', icon: 'forward', label: '转发' })
     if (canSend && message.status === 'failed') actions.push({ action: 'retry', icon: 'retry', label: '重新发送' })
   }
   actions.push({ action: 'select', icon: 'multiSelect', label: '多选' })
@@ -219,7 +219,7 @@ function MessageProfile({ name, self, image, athena, character, personId, organi
 
 export function Messages({ messages, accountId, conversationId, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
   athenaPending = false, groupAssistantTyping, groupAssistantProgress, assistant = DEFAULT_ATHENA_PROFILE, joinNotice, joinNotices, selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier, locateReply,
-  loading = false, readingPosition, onReadingPosition, thumbnailSizes, reactionApi, report }: {
+  loading = false, readingPosition, onReadingPosition, thumbnailSizes, reactionApi, report, previewGroupResult, openGroupPrivateChat }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
   directory: MessagingDirectory | null; accountProfile?: MessageAccountProfile; active: boolean;
   athenaPending?: boolean; canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
@@ -233,6 +233,8 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   locateReply: (id: string) => Promise<boolean>
   loading?: boolean; readingPosition?: MessageReadingPosition; onReadingPosition?: (position: MessageReadingPosition | undefined) => void;
   thumbnailSizes?: ThumbnailSizes; reactionApi?: MessageReactionApi; report?: (error: string) => void
+  previewGroupResult?: (message: MessagingMessage) => void
+  openGroupPrivateChat?: (conversationId: string) => void
 }) {
   const view = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
@@ -508,6 +510,14 @@ export function Messages({ messages, accountId, conversationId, group, people, d
                         aria-label={`定位引用消息：${quoteText}`} title={quoteText}
                         disabled={loadingEarlier && !quote} onClick={() => void jumpToReply(message.replyTo!)}>{quoteText}</button>}
                       {displayMessage.text && <RenderText message={displayMessage} people={people} />}
+                      {!selecting && message.groupPrivateResult && previewGroupResult && <button type="button"
+                        className="im-secondary im-private-result-button" onClick={() => previewGroupResult(message)}>预览私聊结果</button>}
+                      {!selecting && group && quote?.senderId === accountId &&
+                        message.text === '本轮操作结果已放到请求者与我的私聊。' &&
+                        directory?.rooms.find(room => room.id === message.roomId)?.assistants
+                          ?.filter(seat => seat.id === message.senderId && seat.ownerId === accountId)
+                          .map(seat => <button type="button" key={seat.id} className="im-secondary im-private-result-button"
+                            onClick={() => openGroupPrivateChat?.(seat.profileId)}>打开私聊结果</button>)}
                       {agentSender && <div className="im-agent-sent-badge"
                         title={mine ? `由你的智能体「${agentSender}」代为发送` : `由对方的智能体「${agentSender}」代为发送`}>
                         <span className="im-agent-sent-sparkle" aria-hidden="true">✦</span>
@@ -528,7 +538,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
                 onClick={event => setReactionAnchor(openReactions?.id === message.id ? undefined : { id: message.id, button: event.currentTarget })} />}
               {canSend && <IconButton icon="reply" label="回复" onClick={() => perform(message, 'reply')} />}
               {message.text && <IconButton icon="copy" label="复制文字" onClick={() => perform(message, 'copy')} />}
-              {message.status === 'sent' && <IconButton icon="forward" label="转发" onClick={() => perform(message, 'forward')} />}
+              {message.status === 'sent' && !message.groupPrivateResult && <IconButton icon="forward" label="转发" onClick={() => perform(message, 'forward')} />}
               <IconButton icon="more" label="更多消息操作" aria-haspopup="menu"
                 aria-expanded={selectedMenu === message.id} onClick={event => menu(message, event)} />
             </div>

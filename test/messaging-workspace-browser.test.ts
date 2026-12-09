@@ -4,6 +4,56 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { expect, it } from 'vitest'
 
+it('previews private directory results before sending them back to their original group', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
+    import { mountMessagingWorkspace } from './src/preload/messaging/workspace'
+    import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
+    const agent = { id: 'athena:personal', name: 'Athena', character: 'athena' }
+    const groupPrivateResult = { kind: 'directory', roomId: 'qa', roomName: '验收群', assistantId: 'agent', requestId: 'source',
+      directory: { total: 26, counts: { directories: 26, files: 0, applications: 0 }, truncated: false,
+        items: Array.from({length:26}, (_,index) => ({name: '文件夹 ' + (index+1), type: 'directory'})) } }
+    const message = { id: 'result', conversationId: agent.id, status: 'sent', senderId: agent.id, senderName: agent.name,
+      text: '本机目录清单已就绪。', createdAt: Date.now(), mentions: [], attachments: [], groupPrivateResult }
+    const snapshot = { status: 'online', accountId: 'self', addedContactIds: [], unread: 0, refreshedAt: Date.now(),
+      assistant: agent, directory: null, conversations: [{ id: agent.id, title: agent.name, kind: 'direct',
+        memberIds: ['self',agent.id], updatedAt: Date.now(), unread: 0, lastMessage: message }] }
+    window.shares = []
+    mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
+      filePath: () => '', copyText: async () => {},
+      request: async request => {
+        if (request.action === 'share-group-result') { window.shares.push(request); return { status: 'queued' } }
+        if (request.action === 'list-reactions') return { messages: [], recent: [] }
+        if (request.action === 'thread') return { conversationId: agent.id, messages: [message],
+          draft: { conversationId: agent.id, text: '', mentions: [], attachments: [] } }
+        return snapshot
+      },
+    }).open()
+  ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.webp': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
+  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  try {
+    const page = await browser.newPage({ viewport: { width: 900, height: 600 }, reducedMotion: 'reduce' })
+    page.setDefaultTimeout(4000)
+    await page.setContent('<style>body{display:flex;height:100vh}aside{width:245px}main{flex:1;position:relative}</style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div data-srb-navigation-scroll></div></aside><main class="pI_x6G_centerCol"></main>')
+    await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
+    await page.getByRole('button', { name: 'Athena', exact: true }).click()
+    await page.getByRole('button', { name: '预览私聊结果' }).click()
+    const preview = page.getByRole('dialog', { name: '预览私聊结果' })
+    await preview.getByText(/验收群/).waitFor()
+    expect(await preview.getByText('文件夹 26', { exact: true }).count()).toBe(0)
+    await preview.getByRole('button', { name: '下一页' }).click()
+    await preview.getByText('文件夹 26', { exact: true }).waitFor()
+    expect(await page.evaluate(() => Reflect.get(window, 'shares'))).toEqual([])
+    await preview.getByRole('button', { name: '确认分享到原群' }).click()
+    await preview.waitFor({ state: 'hidden' })
+    expect(await page.evaluate(() => Reflect.get(window, 'shares'))).toEqual([
+      { action: 'share-group-result', accountId: 'self', messageId: 'result' }
+    ])
+  } finally {
+    await browser.close()
+  }
+}, 15000)
+
 it('loads the chat switcher outside Chat when the account is restored or changes', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
