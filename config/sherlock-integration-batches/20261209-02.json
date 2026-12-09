@@ -9,10 +9,10 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "群聊智能体本机权限、私聊分享与上下文",
+        "featureName": "群聊智能体交付、配置与记忆账号同步、文档比对图标",
         "branch": "codex/feat/group-assistant-delivery-20261209",
         "baseCommit": "4353ba33795e75320fe3e1c16f57d939e26dbc5c",
-        "tipCommit": "b43f4f18f8e19a411ed74bc0ea344ab190a96d15",
+        "tipCommit": "a2f5352990a3d33fd22b4479a25055ba7549ae33",
         "commits": [
           {
             "commit": "b43f4f18f8e19a411ed74bc0ea344ab190a96d15",
@@ -20,12 +20,131 @@
               "4353ba33795e75320fe3e1c16f57d939e26dbc5c"
             ],
             "subject": "修复：识别群聊截图的常用说法"
+          },
+          {
+            "commit": "90cb411376998d3223dfe309371897350ca9c8bb",
+            "parents": [
+              "b43f4f18f8e19a411ed74bc0ea344ab190a96d15"
+            ],
+            "subject": "功能：让智能体配置和长期记忆随账号同步"
+          },
+          {
+            "commit": "a2f5352990a3d33fd22b4479a25055ba7549ae33",
+            "parents": [
+              "90cb411376998d3223dfe309371897350ca9c8bb"
+            ],
+            "subject": "优化：给文档比对图标加入 VS 标记"
           }
         ],
         "files": [
           {
             "status": "M",
+            "path": "scripts/start-native-acceptance-services.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/test-messaging-worker.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/accounts/migrations/0026_yigoutong_assistant_sync.sql"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/README.md"
+          },
+          {
+            "status": "A",
+            "path": "services/messaging/assistant-sync.js"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/worker.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/memory/assistant-memories.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/memory/service.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/messaging/assistant-sync.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/cloud.ts"
+          },
+          {
+            "status": "M",
             "path": "src/main/messaging/group-assistant-turn.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/store.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/display-icon.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/document-compare-demo.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/document-compare/branding.ts"
+          },
+          {
+            "status": "C100",
+            "path": "src/preload/app-factory/document-compare/compare-brand-legacy.svg",
+            "previousPath": "src/preload/app-factory/document-compare/compare-brand.svg"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/document-compare/compare-brand.svg"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/document-compare/preview-layout.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/assistant-settings.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.tsx"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/assistant-memory-sync.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/athena-profile.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/messaging.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-publish-dialog.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/assistant-memory-sync.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/assistant-sync-worker.test.js"
           },
           {
             "status": "M",
@@ -41,8 +160,8 @@
             ],
             "outcome": "passed",
             "summary": "客户端类型检查通过",
-            "verifiedCommit": "b43f4f18f8e19a411ed74bc0ea344ab190a96d15",
-            "completedAt": "2026-12-09T08:33:58Z",
+            "verifiedCommit": "a2f5352990a3d33fd22b4479a25055ba7549ae33",
+            "completedAt": "2026-12-09T08:48:33Z",
             "timeoutMs": 180000
           },
           {
@@ -56,12 +175,17 @@
               "test/messaging-group-task-files.test.ts",
               "test/messaging-assistant-work.test.ts",
               "test/athena-runtime.test.js",
-              "test/messaging-ai-capabilities.test.ts"
+              "test/messaging-ai-capabilities.test.ts",
+              "test/assistant-sync-worker.test.js",
+              "test/assistant-memory-sync.test.ts",
+              "test/memory-service.test.ts",
+              "test/app-factory-publish-dialog.test.ts",
+              "test/document-compare.test.ts"
             ],
             "outcome": "passed",
-            "summary": "87 项群聊、文件、权限和 Athena 聚焦测试通过",
-            "verifiedCommit": "b43f4f18f8e19a411ed74bc0ea344ab190a96d15",
-            "completedAt": "2026-12-09T08:33:58Z",
+            "summary": "179 项群聊、账号同步、记忆和应用图标聚焦测试通过",
+            "verifiedCommit": "a2f5352990a3d33fd22b4479a25055ba7549ae33",
+            "completedAt": "2026-12-09T08:48:33Z",
             "timeoutMs": 120000
           },
           {
@@ -75,14 +199,26 @@
             ],
             "outcome": "passed",
             "summary": "两项浏览器交互验证通过",
-            "verifiedCommit": "b43f4f18f8e19a411ed74bc0ea344ab190a96d15",
-            "completedAt": "2026-12-09T08:33:58Z",
+            "verifiedCommit": "a2f5352990a3d33fd22b4479a25055ba7549ae33",
+            "completedAt": "2026-12-09T08:48:33Z",
             "timeoutMs": 90000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs",
+              "--history"
+            ],
+            "outcome": "passed",
+            "summary": "聊天记录 Worker 的历史聚焦检查通过",
+            "verifiedCommit": "a2f5352990a3d33fd22b4479a25055ba7549ae33",
+            "completedAt": "2026-12-09T08:48:33Z",
+            "timeoutMs": 60000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "两项浏览器交互验证通过。上一集成提交已用 macOS 真机验收路径换行发附件、私聊目录预览后分享到原群及旧话题不进入问候。当前提交的截图用语由新增回归断言验证。"
+          "summary": "原生 1.9.6 验收前一集成提交的路径发附件、私聊后分享、问候。当前提交通过两项群聊浏览器交互，已检查 VS 图标在亮暗主题的 16–34 像素渲染。"
         },
         "acceptanceCriteria": [
           "支持以本轮本人指令中的完整路径或限定目录的文件名发送已有文件",
@@ -93,7 +229,7 @@
         "risks": [
           "本机截图需在智能体设置中启用，并遵循系统截图授权。"
         ],
-        "generatedAt": "2026-12-09T08:33:58Z"
+        "generatedAt": "2026-12-09T08:48:33Z"
       }
     }
   ],
