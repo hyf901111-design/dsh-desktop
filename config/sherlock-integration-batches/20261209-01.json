@@ -9,45 +9,26 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "聊天账号历史与关于页 1.9.5 更新日志",
+        "featureName": "同步删除整段账号云端聊天会话",
         "branch": "codex/feat/messaging-account-history-20261209",
-        "baseCommit": "86f888d90456f257131cdeb64b25ac39f65c213e",
-        "tipCommit": "10e3ed0016ad4bfc6484e9798d9b408af243f6ea",
+        "baseCommit": "10e3ed0016ad4bfc6484e9798d9b408af243f6ea",
+        "tipCommit": "8da069ba516aacd1cd5dd3b1d70df97fe00850ad",
         "commits": [
           {
-            "commit": "184d50c5b59048196c3a5d0d3bfe1ef0e1f07925",
+            "commit": "8da069ba516aacd1cd5dd3b1d70df97fe00850ad",
             "parents": [
-              "86f888d90456f257131cdeb64b25ac39f65c213e"
+              "10e3ed0016ad4bfc6484e9798d9b408af243f6ea"
             ],
-            "subject": "补齐关于页的 1.9.5 双语日志与发布检查"
-          },
-          {
-            "commit": "10e3ed0016ad4bfc6484e9798d9b408af243f6ea",
-            "parents": [
-              "184d50c5b59048196c3a5d0d3bfe1ef0e1f07925"
-            ],
-            "subject": "实现聊天历史按账号云端保存和恢复"
+            "subject": "同步删除整段账号云端聊天会话"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "AGENTS.md"
-          },
-          {
-            "status": "M",
-            "path": "docs/sherlock-formal-release-runbook.md"
-          },
-          {
-            "status": "M",
-            "path": "scripts/start-native-acceptance-services.mjs"
-          },
-          {
-            "status": "M",
             "path": "scripts/test-messaging-worker.mjs"
           },
           {
-            "status": "A",
+            "status": "M",
             "path": "services/accounts/migrations/0025_yigoutong_account_history.sql"
           },
           {
@@ -55,7 +36,7 @@
             "path": "services/messaging/README.md"
           },
           {
-            "status": "A",
+            "status": "M",
             "path": "services/messaging/history.js"
           },
           {
@@ -68,14 +49,10 @@
           },
           {
             "status": "M",
-            "path": "src/main/account-service.ts"
-          },
-          {
-            "status": "M",
             "path": "src/main/messaging/cloud.ts"
           },
           {
-            "status": "A",
+            "status": "M",
             "path": "src/main/messaging/history-sync.ts"
           },
           {
@@ -88,19 +65,7 @@
           },
           {
             "status": "M",
-            "path": "src/preload/about-info.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/shared/messaging.ts"
-          },
-          {
-            "status": "M",
             "path": "test/messaging-desktop.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/update-release-notes.test.ts"
           }
         ],
         "checks": [
@@ -112,8 +77,8 @@
             ],
             "outcome": "passed",
             "summary": "客户端类型检查通过",
-            "verifiedCommit": "10e3ed0016ad4bfc6484e9798d9b408af243f6ea",
-            "completedAt": "2026-12-09T02:06:09.743Z",
+            "verifiedCommit": "8da069ba516aacd1cd5dd3b1d70df97fe00850ad",
+            "completedAt": "2026-12-09T02:29:32.022Z",
             "timeoutMs": 180000
           },
           {
@@ -123,8 +88,8 @@
             ],
             "outcome": "passed",
             "summary": "聊天 Worker 投递、转发、附件、撤回及定时提醒回归通过",
-            "verifiedCommit": "10e3ed0016ad4bfc6484e9798d9b408af243f6ea",
-            "completedAt": "2026-12-09T02:06:09.744Z",
+            "verifiedCommit": "8da069ba516aacd1cd5dd3b1d70df97fe00850ad",
+            "completedAt": "2026-12-09T02:29:32.022Z",
             "timeoutMs": 120000
           },
           {
@@ -134,9 +99,9 @@
               "--history"
             ],
             "outcome": "passed",
-            "summary": "真实本机 Worker 与 D1/R2 验证历史、权限、附件与清理",
-            "verifiedCommit": "10e3ed0016ad4bfc6484e9798d9b408af243f6ea",
-            "completedAt": "2026-12-09T02:06:09.744Z",
+            "summary": "真实本机 Worker、D1/R2 检查整段删除、账号隔离、阻止旧缓存恢复和保留后续新消息",
+            "verifiedCommit": "8da069ba516aacd1cd5dd3b1d70df97fe00850ad",
+            "completedAt": "2026-12-09T02:29:32.022Z",
             "timeoutMs": 120000
           },
           {
@@ -149,9 +114,9 @@
               "test/settings-about.test.ts"
             ],
             "outcome": "passed",
-            "summary": "55 项桌面聚焦测试通过，含双独立目录历史恢复",
-            "verifiedCommit": "10e3ed0016ad4bfc6484e9798d9b408af243f6ea",
-            "completedAt": "2026-12-09T02:06:09.744Z",
+            "summary": "55 项桌面聚焦检查通过，含两份独立账号资料的整段删除及重新来信",
+            "verifiedCommit": "8da069ba516aacd1cd5dd3b1d70df97fe00850ad",
+            "completedAt": "2026-12-09T02:29:32.022Z",
             "timeoutMs": 120000
           },
           {
@@ -165,96 +130,23 @@
             ],
             "outcome": "passed",
             "summary": "1.9.5 双语日志与当前版本门禁通过",
-            "verifiedCommit": "10e3ed0016ad4bfc6484e9798d9b408af243f6ea",
-            "completedAt": "2026-12-09T02:06:09.744Z",
+            "verifiedCommit": "8da069ba516aacd1cd5dd3b1d70df97fe00850ad",
+            "completedAt": "2026-12-09T02:29:32.022Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "设置关于页渲染测试及桌面聊天正常入口聚焦验证通过。安装包待集成构建验证。"
+          "summary": "实际 macOS 测试包双资料登录核对收发原文以及关于页。新删除逻辑由 Worker 与桌面会话入口的聚焦检查覆盖。"
         },
         "acceptanceCriteria": [
-          "另一设备登录同一账号可恢复历史和按需读取附件",
-          "不同账号隔离，群聊授权、撤回和账号删除同步有效",
-          "关于页显示 1.9.5 中文和英文完整发布日志"
+          "删除会话清除该账号所有对应云端历史，包括未下载消息和附件访问",
+          "旧缓存不会补回，其他账号及后续发送的新消息保持可用"
         ],
         "risks": [
           "服务器需应用 0025 迁移并部署 Worker，客户端需后续版本发布。"
         ],
-        "generatedAt": "2026-12-09T02:06:23.869Z"
-      },
-      "merged": {
-        "mergeCommit": "e6b31209006870e6c55e482297d5b1d16ed66fea",
-        "verificationCommit": "e6b31209006870e6c55e482297d5b1d16ed66fea",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "e6b31209006870e6c55e482297d5b1d16ed66fea",
-            "completedAt": "2026-12-09T02:07:36.126Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "e6b31209006870e6c55e482297d5b1d16ed66fea",
-            "completedAt": "2026-12-09T02:07:36.126Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs",
-              "--history"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs --history",
-            "verifiedCommit": "e6b31209006870e6c55e482297d5b1d16ed66fea",
-            "completedAt": "2026-12-09T02:07:36.126Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-desktop.test.ts",
-              "test/messaging-proactive-send.test.ts",
-              "test/settings-about.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-desktop.test.ts test/messaging-proactive-send.test.ts test/settings-about.test.ts",
-            "verifiedCommit": "e6b31209006870e6c55e482297d5b1d16ed66fea",
-            "completedAt": "2026-12-09T02:07:36.126Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/update-release-notes.test.ts",
-              "-t",
-              "1\\.9\\.5|ships the current package version"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/update-release-notes.test.ts -t 1\\.9\\.5|ships the current package version",
-            "verifiedCommit": "e6b31209006870e6c55e482297d5b1d16ed66fea",
-            "completedAt": "2026-12-09T02:07:36.126Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-09T02:07:36.126Z"
+        "generatedAt": "2026-12-09T02:29:32.022Z"
       }
     }
   ],
