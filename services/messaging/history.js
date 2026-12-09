@@ -1,6 +1,24 @@
 import { createHash } from 'node:crypto'
 
 const pageSize = 50
+const deletedConversationPrefix = 'conversation-delete:'
+
+function conversationFor(payload, userId) {
+  return `coalesce('group:' || json_extract(${payload}, '$.roomId'),
+    'direct:' || CASE WHEN json_extract(${payload}, '$.senderId') = ${userId}
+    THEN json_extract(${payload}, '$.recipientId') ELSE json_extract(${payload}, '$.senderId') END)`
+}
+
+// A conversation tombstone is also a cursor entry, so one event clears every
+// device's cache even when some old messages have never been downloaded.
+export function accountDeletedMessage(userId, messageId, payload, createdAt) {
+  return `EXISTS (
+    SELECT 1 FROM yigoutong_account_history deleted WHERE deleted.user_id = ${userId} AND deleted.deleted = 1
+      AND (deleted.message_id = ${messageId} OR
+        (deleted.message_id = '${deletedConversationPrefix}' || ${conversationFor(payload, userId)}
+         AND deleted.created_at >= ${createdAt}))
+  )`
+}
 const allowedRoom = row => `(${row}.room_id IS NULL OR EXISTS (
   SELECT 1 FROM yigoutong_room_members seat
   JOIN yigoutong_organization_members member ON member.membership_id = seat.membership_id
@@ -10,12 +28,14 @@ const allowedRoom = row => `(${row}.room_id IS NULL OR EXISTS (
 
 export async function readHistory(db, owner, after) {
   const { results } = await db.prepare(`
-    SELECT h.seq, h.message_id AS id, h.deleted, h.title, h.private_payload, m.payload, m.recalled
+    SELECT h.seq, h.message_id AS id, h.conversation_id, h.created_at, h.deleted, h.title, h.private_payload, m.payload, m.recalled
     FROM yigoutong_account_history h LEFT JOIN yigoutong_history_messages m ON m.id = h.message_id
     WHERE h.user_id = ?1 AND h.seq > ?2 AND (h.deleted = 1 OR ${allowedRoom('h')})
     ORDER BY h.seq LIMIT ${pageSize}
   `).bind(owner, after).all()
   return results.map(row => {
+    if (row.id.startsWith(deletedConversationPrefix))
+      return { seq: row.seq, conversationId: row.conversation_id, before: row.created_at }
     if (row.deleted) return { id: row.id, seq: row.seq, deleted: true }
     const message = JSON.parse(row.private_payload ?? row.payload)
     if (row.recalled) message.recalled = true
@@ -26,18 +46,20 @@ export async function readHistory(db, owner, after) {
 export async function importHistory(db, owner, message, title) {
   const [, result] = await db.batch([
     db.prepare(`
-      INSERT INTO yigoutong_account_history (user_id, message_id, room_id, membership_id, private_payload, title)
-      SELECT ?1, ?2, ?3, (SELECT membership_id FROM yigoutong_organization_members WHERE user_id = ?1),
+      INSERT INTO yigoutong_account_history (user_id, message_id, conversation_id, created_at, room_id, membership_id, private_payload, title)
+      SELECT ?1, ?2, ?6, ?7, ?3, (SELECT membership_id FROM yigoutong_organization_members WHERE user_id = ?1),
         CASE WHEN EXISTS (SELECT 1 FROM yigoutong_send_receipts WHERE id = ?2 AND recalled_at IS NOT NULL)
           THEN json_remove(json_set(?4, '$.recalled', json('true'), '$.text', '', '$.mentions', json('[]'), '$.attachments', json('[]')), '$.replyTo', '$.forwarded', '$.forwardedChildren', '$.groupAssignments')
           ELSE ?4 END, ?5
       WHERE NOT EXISTS (SELECT 1 FROM yigoutong_history_messages WHERE id = ?2)
+        AND NOT EXISTS (SELECT 1 FROM yigoutong_account_history
+          WHERE user_id = ?1 AND message_id = '${deletedConversationPrefix}' || ?6 AND created_at >= ?7)
         AND (?3 IS NULL OR EXISTS (
           SELECT 1 FROM yigoutong_room_members seat JOIN yigoutong_organization_members member USING (membership_id)
           WHERE seat.room_id = ?3 AND member.user_id = ?1
         ))
       ON CONFLICT (user_id, message_id) DO NOTHING
-    `).bind(owner, message.id, message.roomId ?? null, JSON.stringify(message), title),
+    `).bind(owner, message.id, message.roomId ?? null, JSON.stringify(message), title, message.conversationId, message.createdAt),
     db.prepare(`
       SELECT a.value ->> '$.id' AS id
       FROM yigoutong_account_history h, json_each(h.private_payload, '$.attachments') a
@@ -56,6 +78,30 @@ export function deleteHistory(db, owner, ids) {
     ON CONFLICT (user_id, message_id) DO UPDATE SET seq = excluded.seq, deleted = 1, private_payload = NULL, title = NULL
     WHERE deleted = 0
   `).bind(owner, JSON.stringify(ids)).run()
+}
+
+export async function deleteHistoryConversation(db, owner, conversationId, before) {
+  const marker = deletedConversationPrefix + conversationId
+  await db.batch([
+    db.prepare(`
+      INSERT INTO yigoutong_account_history (user_id, message_id, conversation_id, created_at, deleted)
+      VALUES (?1, ?2, ?3, ?4, 1)
+      ON CONFLICT (user_id, message_id) DO UPDATE SET seq = excluded.seq, created_at = excluded.created_at
+      WHERE created_at < excluded.created_at
+    `).bind(owner, marker, conversationId, before),
+    db.prepare(`
+      DELETE FROM yigoutong_deliveries WHERE membership_id IN (
+        SELECT membership_id FROM yigoutong_organization_members WHERE user_id = ?1
+      ) AND EXISTS (
+        SELECT 1 FROM yigoutong_mail mail WHERE mail.id = message_id
+          AND mail.created_at <= ?3 AND ${conversationFor('mail.payload', '?1')} = ?2
+      )
+    `).bind(owner, conversationId, before),
+    db.prepare(`
+      DELETE FROM yigoutong_account_history
+      WHERE user_id = ?1 AND conversation_id = ?2 AND created_at <= ?3 AND message_id <> ?4
+    `).bind(owner, conversationId, before, marker)
+  ])
 }
 
 const privateFile = `

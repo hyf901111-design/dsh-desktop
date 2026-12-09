@@ -13,10 +13,11 @@ import { readForwardedRecord } from '../../shared/messaging-forwarded'
 import { limitedResponse } from './attachments'
 import type { StoredAttachment } from './store'
 
-export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/invite-with-assistants' | '/rooms/assistant-typing' | '/rooms/assistant-reminders' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/messages/react' | '/messages/reactions' | '/history/import' | '/history/delete' | `/history?after=${number}` | `/history/attachments/${string}` | '/avatar' | `/avatars/${string}` | `/attachments/${string}`
+export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/invite-with-assistants' | '/rooms/assistant-typing' | '/rooms/assistant-reminders' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/messages/react' | '/messages/reactions' | '/history/import' | '/history/delete' | '/history/conversation/delete' | `/history?after=${number}` | `/history/attachments/${string}` | '/avatar' | `/avatars/${string}` | `/attachments/${string}`
 type MessagingHistoryEntryMessage = MessagingWireMessage & { recalled?: boolean; conversationId?: string }
-export type MessagingHistoryEntry = { id: string; seq: number } & (
-  { deleted: true } | { message: MessagingHistoryEntryMessage; title?: string }
+export type MessagingHistoryEntry = { seq: number } & (
+  { conversationId: string; before: number } |
+  ({ id: string } & ({ deleted: true } | { message: MessagingHistoryEntryMessage; title?: string }))
 )
 export type MessagingTransport = (route: MessagingCloudRoute, init: RequestInit, signal: AbortSignal) => Promise<Response>
 
@@ -267,10 +268,15 @@ export class MessagingCloud {
     if (!Array.isArray(result?.items) || result.items.length > 50) throw Error('云端聊天历史分页无效。')
     let previous = after
     return result.items.map((value: unknown): MessagingHistoryEntry => {
-      const entry = value as { id?: string; seq?: number; deleted?: boolean; message?: MessagingHistoryEntryMessage; title?: string } | null
-      if (!validIdentifier(entry?.id) || !validTime(entry.seq) || entry.seq! <= previous)
-        throw Error('云端聊天历史游标无效。')
-      previous = entry.seq!
+      const entry = value as { id?: string; seq?: number; conversationId?: string; before?: number;
+        deleted?: boolean; message?: MessagingHistoryEntryMessage; title?: string } | null
+      if (!entry || !validTime(entry.seq) || entry.seq <= previous) throw Error('云端聊天历史游标无效。')
+      previous = entry.seq
+      if (entry.id === undefined && typeof entry.conversationId === 'string' && validTime(entry.before) &&
+        (isMessagingAssistant(entry.conversationId) || /^(direct|group):[A-Za-z0-9_-]{1,128}$/u.test(entry.conversationId))) {
+        return { seq: previous, conversationId: entry.conversationId, before: entry.before }
+      }
+      if (!validIdentifier(entry.id)) throw Error('云端聊天历史标识无效。')
       if (entry.deleted === true) return { id: entry.id, seq: previous, deleted: true }
       const message = entry.message
       const assistant = isMessagingAssistant(message?.conversationId) ? message.conversationId : undefined
@@ -298,6 +304,11 @@ export class MessagingCloud {
   async deleteHistory(ids: string[], signal: AbortSignal) {
     const result = await this.json<{ ok: unknown }>('/history/delete', signal, { ids })
     if (result?.ok !== true) throw Error('云端聊天历史删除返回了无效数据。')
+  }
+
+  async deleteHistoryConversation(conversationId: string, before: number, signal: AbortSignal) {
+    const result = await this.json<{ ok: unknown }>('/history/conversation/delete', signal, { conversationId, before })
+    if (result?.ok !== true) throw Error('云端会话删除返回了无效数据。')
   }
 
   async uploadHistoryAttachment(messageId: string, file: StoredAttachment, signal: AbortSignal) {

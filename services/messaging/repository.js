@@ -1,4 +1,4 @@
-import { hasArchivedAudience, removeUnusedHistory } from './history.js'
+import { accountDeletedMessage, hasArchivedAudience, removeUnusedHistory } from './history.js'
 
 export const MAIL_TTL_MS = 7 * 24 * 60 * 60 * 1000
 export const UPLOAD_TTL_MS = 24 * 60 * 60 * 1000
@@ -711,6 +711,7 @@ export async function readInbox(db, actor, now) {
     JOIN yigoutong_organization_members own ON own.membership_id = delivery.membership_id
     JOIN users own_user ON own_user.id = own.user_id AND own_user.disabled = 0
     WHERE delivery.membership_id = ?1 AND ${canReceiveMail('sender', 'own')}
+      AND NOT ${accountDeletedMessage('own.user_id', 'mail.id', 'mail.payload', 'mail.created_at')}
     ORDER BY delivery.created_at, delivery.message_id LIMIT 100
   `).bind(actor.membership_id, now).all()
   return rows.results.map(row => {
@@ -784,7 +785,8 @@ export function accessibleAttachment(db, actor, id, now) {
       OR EXISTS (
         SELECT 1 FROM yigoutong_mail mail
         JOIN yigoutong_send_receipts receipt ON receipt.id = mail.id AND receipt.sender_membership_id = owner.membership_id
-        WHERE mail.id = a.message_id AND mail.expires_at > ?3 AND (
+        WHERE mail.id = a.message_id AND mail.expires_at > ?3
+          AND NOT ${accountDeletedMessage('own.user_id', 'mail.id', 'mail.payload', 'mail.created_at')} AND (
           (a.owner_membership_id = own.membership_id AND ${canReadRoomMail('own')}) OR (
             ${canReceiveMail('owner', 'own')} AND EXISTS (
               SELECT 1 FROM yigoutong_deliveries pending

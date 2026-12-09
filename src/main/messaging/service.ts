@@ -621,6 +621,10 @@ export class MessagingService {
       for (const wire of messages) {
         try {
           const conversationId = messageConversation(wire, session.accountId)
+          if (session.store.historyConversationDeleted(conversationId, wire.createdAt)) {
+            ack.push(wire.id)
+            continue
+          }
           if (!session.store.received(wire.id)) {
             const downloads: StoredAttachment[] = []
             for (const attachment of wire.attachments) {

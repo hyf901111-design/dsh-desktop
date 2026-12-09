@@ -70,6 +70,9 @@ export class MessagingStore {
       );
       CREATE TABLE IF NOT EXISTS removed_messages(id TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS removed_conversations(id TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS history_conversation_deletions(
+        id TEXT PRIMARY KEY, before_at INTEGER NOT NULL, pending INTEGER NOT NULL
+      );
     `)
     this.installHistorySync()
     this.installAthenaSearch(true)
@@ -126,7 +129,7 @@ export class MessagingStore {
   restoreHistoryMessage(message: MessagingMessage, conversation: Omit<StoredConversation, 'updatedAt'>) {
     const previous = this.message(message.id)
     if (message.recalled && previous) return this.recallMessage(message.id)
-    if (previous || this.removed(message.id)) return false
+    if (previous || this.removed(message.id) || this.historyConversationDeleted(conversation.id, message.createdAt)) return false
     return this.transaction(() => {
       this.db.prepare('DELETE FROM removed_conversations WHERE id=?').run(conversation.id)
       this.upsertConversation(conversation, message.createdAt)
@@ -142,6 +145,46 @@ export class MessagingStore {
     this.db.prepare('INSERT OR IGNORE INTO removed_messages VALUES(?)').run(id)
     this.db.prepare('DELETE FROM history_pending WHERE id=?').run(id)
     return deleted
+  }
+
+  pendingConversationDeletions() {
+    return this.db.prepare(`
+      SELECT id, before_at FROM history_conversation_deletions WHERE pending=1 ORDER BY before_at, id LIMIT 16
+    `).all().map(row => ({ id: String(row.id), before: Number(row.before_at) }))
+  }
+
+  acknowledgeConversationDeletion(id: string, before: number) {
+    this.db.prepare('UPDATE history_conversation_deletions SET pending=0 WHERE id=? AND before_at=?').run(id, before)
+  }
+
+  historyConversationDeleted(id: string, createdAt: number) {
+    return Boolean(this.db.prepare('SELECT 1 FROM history_conversation_deletions WHERE id=? AND before_at>=?').get(id, createdAt))
+  }
+
+  private recordConversationDeletion(id: string, before: number, pending: boolean) {
+    return this.db.prepare(`
+      INSERT INTO history_conversation_deletions VALUES (?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET before_at=excluded.before_at, pending=excluded.pending
+      WHERE excluded.before_at>before_at
+    `).run(id, before, Number(pending)).changes > 0
+  }
+
+  restoreHistoryConversationDeletion(id: string, before: number) {
+    return this.transaction(() => {
+      if (!this.recordConversationDeletion(id, before, false)) return false
+      const deleted = this.deleteHistory(id, undefined, before, false)
+      const draft = this.draft(id)
+      if (draft.replyTo && this.removed(draft.replyTo)) this.saveDraft({ ...draft, replyTo: undefined })
+      this.removeUnreferencedAttachments(deleted.attachmentIds)
+      const newest = this.db.prepare('SELECT max(created_at) AS time FROM messages WHERE conversation=?').get(id)?.time
+      if (typeof newest === 'number' || isMessagingAssistant(id)) {
+        this.db.prepare('UPDATE conversations SET updated_at=? WHERE id=?').run(Number(newest ?? 0), id)
+        if (isMessagingAssistant(id) && deleted.count) this.athenaSessionId('resume', id)
+        return Boolean(deleted.count)
+      }
+      this.db.prepare('INSERT OR IGNORE INTO removed_conversations VALUES(?)').run(id)
+      return this.db.prepare('DELETE FROM conversations WHERE id=?').run(id).changes > 0 || Boolean(deleted.count)
+    })
   }
 
   historyAttachment(id: string) {
@@ -561,7 +604,7 @@ export class MessagingStore {
 
   storeReceived(message: MessagingMessage, conversation: Omit<StoredConversation, 'updatedAt'>, files: StoredAttachment[], unread: boolean) {
     return this.transaction(() => {
-      if (this.received(message.id)) return false
+      if (this.received(message.id) || this.historyConversationDeleted(conversation.id, message.createdAt)) return false
       this.db.prepare('DELETE FROM removed_conversations WHERE id=?').run(conversation.id)
       this.upsertConversation(conversation, message.createdAt)
       for (const file of files) this.insertAttachment(file)
@@ -750,18 +793,18 @@ export class MessagingStore {
     return !!message && this.removeMessages(message.conversationId, [id])
   }
 
-  private deleteHistory(conversationId: string, messageIds?: string[]) {
+  private deleteHistory(conversationId: string, messageIds?: string[], before?: number, sync = true) {
     const keys = messageIds ? JSON.stringify(messageIds) : null
-    const scope = 'm.conversation=? AND (? IS NULL OR m.id IN (SELECT value FROM json_each(?)))'
+    const scope = 'm.conversation=? AND (? IS NULL OR m.id IN (SELECT value FROM json_each(?))) AND m.created_at<=?'
+    const args = [conversationId, keys, keys, before ?? Number.MAX_SAFE_INTEGER] as const
     const attachmentIds = this.db.prepare(`
       SELECT DISTINCT json_extract(a.value, '$.id') AS attachment
       FROM messages m, json_each(m.payload, '$.attachments') a WHERE ${scope}
-    `).all(conversationId, keys, keys).map(row => String(row.attachment))
-    this.db.prepare(`INSERT OR IGNORE INTO removed_messages SELECT m.id FROM messages m WHERE ${scope}`)
-      .run(conversationId, keys, keys)
-    this.db.prepare(`INSERT OR REPLACE INTO history_pending(id, deleted) SELECT m.id, 1 FROM messages m WHERE ${scope}`)
-      .run(conversationId, keys, keys)
-    const count = this.db.prepare(`DELETE FROM messages AS m WHERE ${scope}`).run(conversationId, keys, keys).changes
+    `).all(...args).map(row => String(row.attachment))
+    this.db.prepare(`INSERT OR IGNORE INTO removed_messages SELECT m.id FROM messages m WHERE ${scope}`).run(...args)
+    if (sync) this.db.prepare(`INSERT OR REPLACE INTO history_pending(id, deleted) SELECT m.id, 1 FROM messages m WHERE ${scope}`).run(...args)
+    else this.db.prepare(`DELETE FROM history_pending WHERE id IN (SELECT m.id FROM messages m WHERE ${scope})`).run(...args)
+    const count = this.db.prepare(`DELETE FROM messages AS m WHERE ${scope}`).run(...args).changes
     return { count, attachmentIds }
   }
 
@@ -790,7 +833,9 @@ export class MessagingStore {
         if (!this.db.prepare('DELETE FROM conversations WHERE id=?').run(conversationId).changes) return false
         this.db.prepare('INSERT OR IGNORE INTO removed_conversations VALUES(?)').run(conversationId)
       }
-      const deleted = this.deleteHistory(conversationId)
+      const before = Date.now()
+      this.recordConversationDeletion(conversationId, before, true)
+      const deleted = this.deleteHistory(conversationId, undefined, undefined, false)
       const draft = this.draft(conversationId)
       this.db.prepare('DELETE FROM drafts WHERE conversation=?').run(conversationId)
       if (assistant) {
