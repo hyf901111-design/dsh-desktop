@@ -243,7 +243,7 @@ body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([
 /* Narrow toolbars already use a compact gap. Tighten just this pair on wider ones. */
 @container (width > 320px) {
   body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *)
-    .uV2eYG_tools > .uV2eYG_add + .dsh-paperclip-wrap {
+    .uV2eYG_tools > .uV2eYG_add + [data-slot="conversation.input.left"] .dsh-paperclip-wrap {
     margin-inline-start:-8px;
   }
 }
