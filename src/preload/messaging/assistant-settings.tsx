@@ -10,10 +10,10 @@ type ProfileRequest = <Action extends ProfileAction>(command: MessagingRequest<A
 
 const avatarsPerPage = 12
 const groupPermissionFields: [keyof AthenaGroupPermissions, string][] = [
-  ['readFiles', '读取本机文件和目录'],
-  ['device', '操作设备、浏览器和应用'],
-  ['screenshot', '截图并在私聊预览'],
-  ['share', '确认后分享本机结果']
+  ['readFiles', '读取文件和文件夹'],
+  ['device', '操作电脑和应用'],
+  ['screenshot', '截图并私聊预览'],
+  ['share', '确认后分享结果到群']
 ]
 const avatarPages = Array.from({ length: Math.ceil(ATHENA_CHARACTERS.length / avatarsPerPage) }, (_, page) =>
   ATHENA_CHARACTERS.slice(page * avatarsPerPage, (page + 1) * avatarsPerPage))
@@ -160,7 +160,7 @@ function AssistantMemorySettings({ accountId, assistantId, request, accountSync,
         <div><strong>使用记忆</strong><p>在私聊或你在群里 @ 此智能体时，提炼和使用它的长期记忆。</p>
           {accountSync && <p>{accountSync.status === 'pending' ? '记忆正在等待账号同步。' : '记忆开关和已保存的长期记忆会随账号同步。'}</p>}</div>
         <button type="button" role="switch" aria-label="使用记忆" aria-checked={memory.enabled}
-          className="im-assistant-memory-switch" disabled={working}
+          className="im-assistant-switch" disabled={working}
           onClick={() => void change({ type: 'settings', use: !memory.enabled })} />
       </div>
       {editing ? <label className="im-assistant-memory-edit">
@@ -216,6 +216,8 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
   const [folderError, setFolderError] = useState(false)
   const [folderAttempt, setFolderAttempt] = useState(0)
   const knowledgeHint = useId()
+  const permissionHeading = useId()
+  const permissionHint = useId()
   useEffect(() => {
     let current = true
     void request({ action: 'athena-knowledge-folders', accountId }).then(value => {
@@ -259,7 +261,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
       <div className="im-assistant-settings-fields">
         {accountSync && <p className="im-dialog-text" role="status">{accountSync.status === 'pending'
           ? '智能体资料正在等待账号同步。'
-          : '智能体资料和长期记忆随账号同步。本机权限仅保存在这台设备。'}</p>}
+          : '智能体资料和长期记忆随账号同步。'}</p>}
         <fieldset disabled={saving}>
           <AssistantAvatarPicker character={profile.character} onSelect={role => {
             if (profile.character !== role.key) setProfile({ ...profile, character: role.key, name: role.englishName })
@@ -277,7 +279,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
               <AssistantSelect aria-labelledby={`${knowledgeHint}-label`} aria-describedby={knowledgeHint} value={profile.knowledgeFolderId ?? ''} onChange={event => {
                 setProfile({ ...profile, knowledgeFolderId: event.currentTarget.value || undefined })
               }}>
-                <option value="">全部知识库（群聊不读取）</option>
+                <option value="">全部知识库</option>
                 {profile.knowledgeFolderId && !folders?.some(folder => folder.id === profile.knowledgeFolderId) &&
                   <option value={profile.knowledgeFolderId} disabled>{folders ? '已选文件夹不可用' : '已选文件夹'}</option>}
                 {folders?.map(folder => <option value={folder.id} key={folder.id}>{folder.name}</option>)}
@@ -290,18 +292,8 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
               </button>
             </div>}
           </div>
-          <p id={knowledgeHint}>{folders?.length === 0 ? '可在知识库中新建文件夹。' : ''}群成员可以看到回复中引用的知识库内容。</p>
-          <div className="im-group-permissions" role="group" aria-label="群聊本机权限">
-            <strong>群聊本机权限</strong>
-            <p>这些能力仅在你从本机向此智能体发出指令时使用。</p>
-            {groupPermissionFields.map(([key, label]) => <label key={key}>
-              <input type="checkbox" checked={assistantGroupPermissions(profile)[key]} onChange={event => {
-                const checked = event.currentTarget.checked
-                setProfile(current => current && { ...current, groupPermissions: { ...assistantGroupPermissions(current), [key]: checked } })
-              }} />
-              <span>{label}</span>
-            </label>)}
-          </div>
+          <p id={knowledgeHint}>{profile.knowledgeFolderId ? '群成员可看到回复中引用的内容。'
+            : folders?.length === 0 ? '群聊要用知识库，请先新建并选择文件夹。' : '私聊可用全部知识库，群聊需选择文件夹。'}</p>
           {folderError && <div className="im-assistant-model-status" role="status">暂时无法加载知识库
             <button type="button" onClick={() => { setFolderError(false); setFolderAttempt(value => value + 1) }}>重试</button>
           </div>}
@@ -313,6 +305,23 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
               onChange={event => setProfile({ ...profile, persona: event.target.value })} />
           </label>
           <p id="im-assistant-persona-hint">助手优先按这里的设定组织回复。</p>
+          <div className="im-group-permissions" role="group" aria-labelledby={permissionHeading} aria-describedby={permissionHint}>
+            <strong id={permissionHeading}>群聊本机权限</strong>
+            <p id={permissionHint}>只在这台设备生效，仅你能发起。</p>
+            <div className="im-group-permission-list">
+              {groupPermissionFields.map(([key, label]) => <button key={key} type="button" role="switch"
+                className="im-group-permission-row" aria-checked={assistantGroupPermissions(profile)[key]} onClick={() => {
+                  setProfile(current => {
+                    if (!current) return current
+                    const permissions = assistantGroupPermissions(current)
+                    return { ...current, groupPermissions: { ...permissions, [key]: !permissions[key] } }
+                  })
+                }}>
+                <span>{label}</span>
+                <span className="im-assistant-switch" aria-hidden="true" />
+              </button>)}
+            </div>
+          </div>
         </fieldset>
       </div>
       {error && <p className="im-contact-error" role="alert">{error}</p>}
