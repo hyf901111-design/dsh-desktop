@@ -9,17 +9,17 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "工作首页的单层透明磨砂与工作区名称",
+        "featureName": "工作首页的双层透明玻璃与工作区名称",
         "branch": "codex/feat/group-assistant-delivery-20261209",
-        "baseCommit": "1e1343e63aae274683b9be00efe89d4902bfc64a",
-        "tipCommit": "43c253bda19823c7e3a71873b341947b972ac925",
+        "baseCommit": "43c253bda19823c7e3a71873b341947b972ac925",
+        "tipCommit": "05ee2c9130bb61da663f105ef182b474124e9a08",
         "commits": [
           {
-            "commit": "43c253bda19823c7e3a71873b341947b972ac925",
+            "commit": "05ee2c9130bb61da663f105ef182b474124e9a08",
             "parents": [
-              "1e1343e63aae274683b9be00efe89d4902bfc64a"
+              "43c253bda19823c7e3a71873b341947b972ac925"
             ],
-            "subject": "优化：恢复首页输入框的透明磨砂并移除工作区尾部符号"
+            "subject": "优化：为工作首页输入框增加双层透明玻璃效果"
           }
         ],
         "files": [
@@ -47,77 +47,25 @@
               "frosted Work composer|shows the local work location|provides a home drag region"
             ],
             "outcome": "passed",
-            "summary": "5 项首页渲染、工作区选择与拖动检查通过",
-            "verifiedCommit": "43c253bda19823c7e3a71873b341947b972ac925",
-            "completedAt": "2026-12-09T10:10:24Z",
+            "summary": "5 项聚焦测试覆盖玻璃渲染、工作区切换和拖动区域",
+            "verifiedCommit": "05ee2c9130bb61da663f105ef182b474124e9a08",
+            "completedAt": "2026-12-09T10:25:22Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "明暗主题 960/390 宽度下验证真实像素透色及模糊，目录选择、清除和原生拖动区域正常。"
+          "summary": "明暗主题及 960/390 像素宽度下检查透色、模糊和亮背景下的文字对比度，目录选择、清除和拖动区域正常。"
         },
         "acceptanceCriteria": [
-          "工作首页输入框可见经过柔化的壁纸色彩。",
+          "工作首页外层可见经过柔化的壁纸色彩，内层在较亮背景下仍可读。",
+          "目录栏和工具栏略深，并保留原有交互。",
           "工作区名称后没有固定省略号，保留长名称截断和清除。"
         ],
         "risks": [
           "聚焦浏览器测试依赖已生成的侧栏插件。"
         ],
-        "generatedAt": "2026-12-09T10:10:24Z"
-      },
-      "merged": {
-        "mergeCommit": "ec21da28e68ddc41f19b5d9609188d6b8b6239e0",
-        "verificationCommit": "ec21da28e68ddc41f19b5d9609188d6b8b6239e0",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "ec21da28e68ddc41f19b5d9609188d6b8b6239e0",
-            "completedAt": "2026-12-09T10:10:31.016Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-desktop.test.ts",
-              "test/messaging-group-delivery.test.ts",
-              "test/messaging-group-assistant-turn.test.ts",
-              "test/messaging-group-task-files.test.ts",
-              "test/messaging-assistant-work.test.ts",
-              "test/athena-runtime.test.js",
-              "test/messaging-ai-capabilities.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-desktop.test.ts test/messaging-group-delivery.test.ts test/messaging-group-assistant-turn.test.ts test/messaging-group-task-files.test.ts test/messaging-assistant-work.test.ts test/athena-runtime.test.js test/messaging-ai-capabilities.test.ts",
-            "verifiedCommit": "ec21da28e68ddc41f19b5d9609188d6b8b6239e0",
-            "completedAt": "2026-12-09T10:10:31.016Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "-t",
-              "previews private directory|offers separate deletion actions"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts -t previews private directory|offers separate deletion actions",
-            "verifiedCommit": "ec21da28e68ddc41f19b5d9609188d6b8b6239e0",
-            "completedAt": "2026-12-09T10:10:31.016Z",
-            "timeoutMs": 90000
-          }
-        ],
-        "recordedAt": "2026-12-09T10:10:31.016Z"
+        "generatedAt": "2026-12-09T10:25:22Z"
       }
     }
   ],
