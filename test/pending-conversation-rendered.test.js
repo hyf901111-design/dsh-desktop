@@ -143,8 +143,12 @@ it.each([true, false])('shows the local work location on home and right composer
     const pixel = new OffscreenCanvas(1, 1).getContext('2d')
     pixel.fillStyle = style.backgroundColor
     pixel.fillRect(0, 0, 1, 1)
+   const barOpacity = pixel.getImageData(0, 0, 1, 1).data[3] / 255
+   pixel.clearRect(0, 0, 1, 1)
+   pixel.fillStyle = cardStyle.backgroundColor
+   pixel.fillRect(0, 0, 1, 1)
     return { height: a.height, join: a.bottom - b.top, inset: a.left - b.left, blur: style.backdropFilter,
-      barFill: style.backgroundColor, barOpacity: pixel.getImageData(0, 0, 1, 1).data[3] / 255,
+      barFill: style.backgroundColor, barOpacity, cardOpacity: pixel.getImageData(0, 0, 1, 1).data[3] / 255,
       cardFill: cardStyle.backgroundColor, cardOutline: cardStyle.boxShadow, borderWidth: cardStyle.borderTopWidth,
       overflow: row.scrollWidth - row.clientWidth }
    })
@@ -157,8 +161,9 @@ it.each([true, false])('shows the local work location on home and right composer
    expect(layout.borderWidth).toBe('0px')
    if (surface === 'home') {
     expect(layout.blur).toBe('none')
-    expect(layout.barOpacity).toBe(0)
-    expect(layout.cardFill).toBe('rgba(0, 0, 0, 0)')
+    expect(layout.cardOpacity).toBeGreaterThan(0)
+    expect(layout.barOpacity).toBeGreaterThan(layout.cardOpacity)
+    expect(layout.barOpacity).toBeLessThan(.6)
     expect(await page.locator('#app [data-srb-session-header] .wSkVaW_crumbs').isVisible()).toBe(false)
     const headline = page.locator('#app .pXSMma_headline')
     expect(await headline.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m42)).toBe(-10)
@@ -212,10 +217,10 @@ it.each([true, false])('shows the local work location on home and right composer
   }
  } finally { await page.close() }
 }, 15000)
-it.each([false, true])('keeps one frosted Work composer and a clean project label on a bright wallpaper (dark: %s)', async dark => {
+it.each([false, true])('keeps one frosted Work composer with a readable inner tint and clean project label (dark: %s)', async dark => {
  const page = await browser.newPage({ viewport: { width: 960, height: 740 } })
  try {
-  await page.setContent('<style>'+css+'body{margin:0}#app{height:100vh;width:100%;background:linear-gradient(90deg,#8ee7ff 50%,#ffb278 50%)!important}</style><main id="app" class="pI_x6G_centerCol"></main><aside id="right"><div id="right-body"></div></aside>')
+  await page.setContent('<style>'+css+'body{margin:0}#app{height:100vh;width:100%;background:linear-gradient(90deg,#67efff 50%,#ffba83 50%)!important}</style><main id="app" class="pI_x6G_centerCol"></main><aside id="right"><div id="right-body"></div></aside>')
   await page.evaluate(({ input, dark }) => { window.pendingInput = {...input,recentWorkspaceId:'A'}; document.body.toggleAttribute('data-ds-dark-theme', dark) }, { input, dark })
   await page.addScriptTag({ content: script })
   const wrapper = page.locator('#app [data-odyssey-composer-project]')
@@ -223,9 +228,27 @@ it.each([false, true])('keeps one frosted Work composer and a clean project labe
   const card = wrapper.locator('.uV2eYG_card')
   const picker = row.locator('.pXSMma_workspace[data-odyssey-project-selected]')
   await picker.waitFor()
+  const inputField = card.locator('textarea')
+  await inputField.fill('核对这组数据')
+  expect(await inputField.inputValue()).toBe('核对这组数据')
+  await card.evaluate(el => {
+   // The native fixture supplies no provider. Render the seat labels with
+   // their production classes so their colors are checked on the real card.
+   const seats = [
+    ['.uV2eYG_modes', 'Sh0Q9G_trigger', '只读'],
+    ['.uV2eYG_trailing', '_7KE1Ra_trigger', 'DeepSeek V4.1']
+   ]
+   for (const [parent, className, title] of seats) {
+    const button = el.ownerDocument.createElement('button')
+    button.type = 'button'
+    button.className = className
+    button.textContent = title
+    el.querySelector(parent).prepend(button)
+   }
+  })
   const readPaint = target => target.evaluate(el => {
    const own = getComputedStyle(el), paint = getComputedStyle(el, '::before')
-   return { own: own.backdropFilter, fill: own.backgroundColor, blur: paint.backdropFilter,
+   return { own: own.backdropFilter, fill: own.backgroundColor, blur: paint.backdropFilter, rim: paint.boxShadow,
      corner: paint.borderRadius, hit: paint.pointerEvents, overflow: own.overflow }
   })
   for (const width of [960, 390]) {
@@ -233,16 +256,43 @@ it.each([false, true])('keeps one frosted Work composer and a clean project labe
    const surface = await readPaint(wrapper)
    expect(surface).toMatchObject({ own: 'none', fill: 'rgba(0, 0, 0, 0)', corner: '14px', hit: 'none', overflow: 'visible' })
    expect(surface.blur).toMatch(/blur\(2[4-8]px\)/)
-   expect(await readPaint(card)).toMatchObject({ own: 'none', blur: 'none', fill: 'rgba(0, 0, 0, 0)' })
+   expect(surface.rim).toContain('inset')
+   expect(await readPaint(card)).toMatchObject({ own: 'none', blur: 'none' })
+   expect((await readPaint(card)).fill).not.toBe('rgba(0, 0, 0, 0)')
    expect(await row.evaluate(el => getComputedStyle(el).boxShadow)).toContain('inset')
    expect(await picker.evaluate(el => getComputedStyle(el, '::after').content)).toBe('none')
    const picture = PNG.sync.read(await page.screenshot())
    const box = await card.boundingBox()
    const center = Math.round(width / 2), y = Math.round(box.y + 72)
-   const red = x => picture.data[(y * picture.width + x) * 4]
+   const pixel = (x, row) => picture.data.slice((row * picture.width + x) * 4, (row * picture.width + x) * 4 + 3)
+   const red = x => pixel(x, y)[0]
    const acrossWallpaper = red(center + 65) - red(center - 65)
    expect(acrossWallpaper).toBeGreaterThan(16)
    expect(red(center + 2) - red(center - 2)).toBeLessThan(acrossWallpaper / 3)
+   const luminance = rgb => [...rgb].reduce((total, value, channel) => {
+    const srgb = value / 255
+    return total + [0.2126, 0.7152, 0.0722][channel] * (srgb <= .04045 ? srgb / 12.92 : ((srgb + .055) / 1.055) ** 2.4)
+   }, 0)
+   const footer = await card.locator('.uV2eYG_row').boundingBox()
+   const directory = await row.boundingBox()
+   const backdrop = luminance(pixel(center - 65, y))
+   expect(luminance(pixel(center - 65, Math.round(directory.y + 4)))).toBeLessThan(backdrop)
+   const toolbar = luminance(pixel(center - 65, Math.round(footer.y + footer.height - 6)))
+   expect(toolbar).toBeLessThan(backdrop)
+   const contrast = (ink, background) => (Math.max(ink, background) + .05) / (Math.min(ink, background) + .05)
+   const placeholder = await inputField.evaluate(el => getComputedStyle(el, '::placeholder').color.match(/\d+/g).slice(0, 3).map(Number))
+   expect(contrast(luminance(placeholder), backdrop)).toBeGreaterThan(4.5)
+   for (const name of ['只读', 'DeepSeek V4.1']) {
+    const button = card.getByRole('button', { name })
+    expect(await button.isVisible()).toBe(true)
+    const ink = await button.evaluate(el => {
+     const style = getComputedStyle(el)
+     return { opacity: style.opacity, color: style.color }
+    })
+    expect(ink.opacity).toBe('1')
+    expect(ink.color).toMatch(/^rgb\(/)
+    expect(contrast(luminance(ink.color.match(/\d+/g).map(Number)), toolbar)).toBeGreaterThan(4.5)
+   }
    if (process.env.SHERLOCK_TEST_EVIDENCE_DIR)
     await page.screenshot({ path: join(process.env.SHERLOCK_TEST_EVIDENCE_DIR, `work-home-${dark?'dark':'light'}-${width}.png`) })
   }
