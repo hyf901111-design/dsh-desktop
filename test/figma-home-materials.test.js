@@ -221,7 +221,7 @@ for (const dark of [false, true]) {
     } finally { await page.close() }
   })
 
-  it(`${dark ? 'dark' : 'light'} homepage glass retains background color while softening its fine texture`, async () => {
+  it(`${dark ? 'dark' : 'light'} homepage glass softens and desaturates the backdrop across both layers`, async () => {
     const page = await browser.newPage({ viewport: { width: 720, height: 360 }, deviceScaleFactor: 1 })
     try {
       await page.route('**/*', route => route.abort())
@@ -233,29 +233,42 @@ for (const dark of [false, true]) {
           <div data-odyssey-home-theme-background><div class="pattern"></div></div>
           <div class="wSkVaW_root" data-odyssey-page="home" style="position:relative;height:360px">
             <div class="wSkVaW_composerHero" style="position:absolute;left:48px;top:120px;width:624px;padding:0;margin:0">
-              <div class="uV2eYG_card" style="height:126px"><textarea aria-label="首页输入" style="position:absolute;left:17px;top:15px;background:transparent;border:0;color:inherit">清晰的输入内容</textarea></div>
+              <div data-odyssey-composer-project>
+                <div style="height:34px"></div>
+                <div class="uV2eYG_card" style="height:126px"><textarea aria-label="首页输入" style="position:absolute;left:17px;top:15px;background:transparent;border:0;color:inherit">清晰的输入内容</textarea></div>
+              </div>
             </div>
           </div>
         </main>
       </body>`)
       const card = page.locator('.uV2eYG_card')
-      const image = async () => sharp(await card.screenshot()).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+      const glass = page.locator('[data-odyssey-composer-project]')
+      const image = async () => sharp(await glass.screenshot()).removeAlpha().raw().toBuffer({ resolveWithObject: true })
       const stats = ({ data, info }) => {
         const channel = (x, y, c) => data[(y * info.width + x) * info.channels + c]
-        const mean = (from, to) => [0, 1, 2].map(c => {
+        const mean = (from, to, top, bottom) => [0, 1, 2].map(c => {
           let total = 0
-          for (let y = 60; y < 96; y++) for (let x = from; x < to; x++) total += channel(x, y, c)
-          return total / ((to - from) * 36)
+          for (let y = top; y < bottom; y++) for (let x = from; x < to; x++) total += channel(x, y, c)
+          return total / ((to - from) * (bottom - top))
         })
         let edges = 0
-        for (let y = 60; y < 96; y++) for (let x = 40; x < 240; x++) for (let c = 0; c < 3; c++) edges += Math.abs(channel(x + 1, y, c) - channel(x, y, c))
-        return { left: mean(40, 240), right: mean(400, 600), texture: edges / (36 * 200 * 3) }
+        for (let y = 88; y < 124; y++) for (let x = 40; x < 240; x++) for (let c = 0; c < 3; c++) edges += Math.abs(channel(x + 1, y, c) - channel(x, y, c))
+        return {
+          outer: mean(40, 240, 10, 20),
+          innerLeft: mean(40, 240, 88, 124),
+          innerRight: mean(400, 600, 88, 124),
+          texture: edges / (36 * 200 * 3)
+        }
       }
       const blurred = stats(await image())
-      await card.evaluate(node => { node.style.setProperty('backdrop-filter', 'none', 'important'); node.style.setProperty('-webkit-backdrop-filter', 'none', 'important') })
+      await page.addStyleTag({ content: '[data-odyssey-composer-project]::before { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }' })
       const unblurred = stats(await image())
-      expect(blurred.left.reduce((difference, value, c) => difference + Math.abs(value - blurred.right[c]), 0)).toBeGreaterThan(20)
-      expect(unblurred.texture).toBeGreaterThan(8)
+      for (const region of [blurred.outer, blurred.innerLeft, blurred.innerRight]) {
+        expect(Math.max(...region) - Math.min(...region)).toBeLessThan(3)
+      }
+      expect(blurred.innerRight[0] - blurred.innerLeft[0]).toBeGreaterThan(4)
+      expect(Math.max(...unblurred.outer) - Math.min(...unblurred.outer)).toBeGreaterThan(18)
+      expect(unblurred.texture).toBeGreaterThan(4)
       expect(blurred.texture).toBeLessThan(unblurred.texture * .2)
       expect(await page.locator('textarea').inputValue()).toBe('清晰的输入内容')
       expect(await card.evaluate(node => getComputedStyle(node).filter)).toBe('none')
