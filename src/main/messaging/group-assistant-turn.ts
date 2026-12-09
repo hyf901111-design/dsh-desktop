@@ -95,10 +95,10 @@ export function requestsGroupFileShare(task: string) {
 export const workRequest = /^(?:\/工作(?=\s|[：:]|$)|(?:(?:请|帮我)\s*)?(?:用|使用|通过)\s*(?:EWork\s*)?工作模式(?:执行|完成|处理)?)[\s：:]*/iu
 
 function requestsOwnerScreenshot(task: string) {
-  const instruction = task.replace(/\x60[^\x60\n]*\x60/gu, '')
-  const screenshot = /截(?:一?张图|个屏|图|屏)|\b(?:take|capture|get)\b.{0,16}\bscreenshot\b/iu.test(instruction)
+  const instruction = task.replace(/\x60[^\x60\n]*\x60/gu, '').replace(/截(?:一?[张个])(?=[图屏])/gu, '截')
+  const screenshot = /截[图屏]|\b(?:take|capture|get)\b.{0,16}\bscreenshot\b/iu.test(instruction)
   const ownDevice = /(?:我的|我这台|我这部|我电脑的?|本机的?|本地的?|这台电脑的?)\s*(?:(?:电脑|计算机)(?:上的?|的)?\s*)?(?:桌面|屏幕|窗口|电脑|计算机)|\b(?:my (?:computer|desktop|screen|window)|this computer)\b/iu.test(instruction)
-  const negated = /(?:不要|不用|无需|禁止|请勿|别)[^。！？；\n]{0,24}截(?:一?张图|个屏|屏|图)|\b(?:don't|do not|never)\b.{0,18}\b(?:take|capture)\b|^(?:示例|例如|假设|如何|怎么)/iu.test(instruction)
+  const negated = /(?:不要|不用|无需|禁止|请勿|别)[^。！？；\n]{0,24}截[图屏]|\b(?:don't|do not|never)\b.{0,18}\b(?:take|capture)\b|^(?:示例|例如|假设|如何|怎么)/iu.test(instruction)
   return screenshot && ownDevice && !negated
 }
 
