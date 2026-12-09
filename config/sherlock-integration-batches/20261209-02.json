@@ -1,0 +1,213 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261209-02",
+  "branch": "codex/integration/20261209-02",
+  "baseMainCommit": "2f53932ac72331f510ccc60544e0c96ba2ad4eec",
+  "expectedMainCommit": "2f53932ac72331f510ccc60544e0c96ba2ad4eec",
+  "createdAt": "2026-12-09T08:15:50.404Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "群聊智能体本机权限、私聊分享与上下文",
+        "branch": "codex/feat/group-assistant-delivery-20261209",
+        "baseCommit": "2f53932ac72331f510ccc60544e0c96ba2ad4eec",
+        "tipCommit": "4353ba33795e75320fe3e1c16f57d939e26dbc5c",
+        "commits": [
+          {
+            "commit": "4353ba33795e75320fe3e1c16f57d939e26dbc5c",
+            "parents": [
+              "2f53932ac72331f510ccc60544e0c96ba2ad4eec"
+            ],
+            "subject": "功能：完善群聊智能体本机权限、交付和上下文"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/athena.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/athena.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/group-assistant-turn.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/messaging/group-context.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/group-task-files.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/history-sync.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/store.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/assistant-settings.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/conversation.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/athena-profile.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/messaging.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/athena-runtime.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-assistant-work.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-desktop.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-group-assistant-turn.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/messaging-group-delivery.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/messaging-group-task-files.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-workspace-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "客户端类型检查通过",
+            "verifiedCommit": "4353ba33795e75320fe3e1c16f57d939e26dbc5c",
+            "completedAt": "2026-12-09T08:15:16.323Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/messaging-desktop.test.ts",
+              "test/messaging-group-delivery.test.ts",
+              "test/messaging-group-assistant-turn.test.ts",
+              "test/messaging-group-task-files.test.ts",
+              "test/messaging-assistant-work.test.ts",
+              "test/athena-runtime.test.js",
+              "test/messaging-ai-capabilities.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "87 项群聊、文件、权限和 Athena 聚焦测试通过",
+            "verifiedCommit": "4353ba33795e75320fe3e1c16f57d939e26dbc5c",
+            "completedAt": "2026-12-09T08:15:16.323Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/messaging-workspace-browser.test.ts",
+              "-t",
+              "previews private directory|offers separate deletion actions"
+            ],
+            "outcome": "passed",
+            "summary": "两项浏览器交互验证通过",
+            "verifiedCommit": "4353ba33795e75320fe3e1c16f57d939e26dbc5c",
+            "completedAt": "2026-12-09T08:15:16.323Z",
+            "timeoutMs": 90000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实浏览器中已验证私聊目录清单的分页与确认分享，以及智能体设置入口。"
+        },
+        "acceptanceCriteria": [
+          "支持以本轮本人指令中的完整路径或限定目录的文件名发送已有文件",
+          "目录清单、截图和需要选择的文件在本人确认前留在私聊",
+          "其他群成员和 A2A 不能取得本人设备权限",
+          "引用携带真实附件，问候不重复旧话题，知识库访问结果区分配置、命中和失败"
+        ],
+        "risks": [
+          "本机截图需在智能体设置中启用，并遵循系统截图授权。"
+        ],
+        "generatedAt": "2026-12-09T08:15:16.323Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/messaging-desktop.test.ts",
+        "test/messaging-group-delivery.test.ts",
+        "test/messaging-group-assistant-turn.test.ts",
+        "test/messaging-group-task-files.test.ts",
+        "test/messaging-assistant-work.test.ts",
+        "test/athena-runtime.test.js",
+        "test/messaging-ai-capabilities.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/messaging-workspace-browser.test.ts",
+        "-t",
+        "previews private directory|offers separate deletion actions"
+      ],
+      "timeoutMs": 90000
+    }
+  ],
+  "mainSynchronizations": []
+}
