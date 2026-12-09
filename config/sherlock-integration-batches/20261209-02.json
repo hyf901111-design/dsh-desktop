@@ -11,101 +11,25 @@
         "schemaVersion": 1,
         "featureName": "群聊智能体本机权限、私聊分享与上下文",
         "branch": "codex/feat/group-assistant-delivery-20261209",
-        "baseCommit": "2f53932ac72331f510ccc60544e0c96ba2ad4eec",
-        "tipCommit": "4353ba33795e75320fe3e1c16f57d939e26dbc5c",
+        "baseCommit": "4353ba33795e75320fe3e1c16f57d939e26dbc5c",
+        "tipCommit": "b43f4f18f8e19a411ed74bc0ea344ab190a96d15",
         "commits": [
           {
-            "commit": "4353ba33795e75320fe3e1c16f57d939e26dbc5c",
+            "commit": "b43f4f18f8e19a411ed74bc0ea344ab190a96d15",
             "parents": [
-              "2f53932ac72331f510ccc60544e0c96ba2ad4eec"
+              "4353ba33795e75320fe3e1c16f57d939e26dbc5c"
             ],
-            "subject": "功能：完善群聊智能体本机权限、交付和上下文"
+            "subject": "修复：识别群聊截图的常用说法"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/athena.js"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/athena.ts"
-          },
-          {
-            "status": "M",
             "path": "src/main/messaging/group-assistant-turn.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/main/messaging/group-context.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/group-task-files.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/history-sync.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/service.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/store.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/assistant-settings.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/conversation.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/workspace.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/workspace.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/shared/athena-profile.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/shared/messaging.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/athena-runtime.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/messaging-assistant-work.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/messaging-desktop.test.ts"
           },
           {
             "status": "M",
             "path": "test/messaging-group-assistant-turn.test.ts"
-          },
-          {
-            "status": "A",
-            "path": "test/messaging-group-delivery.test.ts"
-          },
-          {
-            "status": "A",
-            "path": "test/messaging-group-task-files.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/messaging-workspace-browser.test.ts"
           }
         ],
         "checks": [
@@ -117,8 +41,8 @@
             ],
             "outcome": "passed",
             "summary": "客户端类型检查通过",
-            "verifiedCommit": "4353ba33795e75320fe3e1c16f57d939e26dbc5c",
-            "completedAt": "2026-12-09T08:15:16.323Z",
+            "verifiedCommit": "b43f4f18f8e19a411ed74bc0ea344ab190a96d15",
+            "completedAt": "2026-12-09T08:33:58Z",
             "timeoutMs": 180000
           },
           {
@@ -136,8 +60,8 @@
             ],
             "outcome": "passed",
             "summary": "87 项群聊、文件、权限和 Athena 聚焦测试通过",
-            "verifiedCommit": "4353ba33795e75320fe3e1c16f57d939e26dbc5c",
-            "completedAt": "2026-12-09T08:15:16.323Z",
+            "verifiedCommit": "b43f4f18f8e19a411ed74bc0ea344ab190a96d15",
+            "completedAt": "2026-12-09T08:33:58Z",
             "timeoutMs": 120000
           },
           {
@@ -151,14 +75,14 @@
             ],
             "outcome": "passed",
             "summary": "两项浏览器交互验证通过",
-            "verifiedCommit": "4353ba33795e75320fe3e1c16f57d939e26dbc5c",
-            "completedAt": "2026-12-09T08:15:16.323Z",
+            "verifiedCommit": "b43f4f18f8e19a411ed74bc0ea344ab190a96d15",
+            "completedAt": "2026-12-09T08:33:58Z",
             "timeoutMs": 90000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "真实浏览器中已验证私聊目录清单的分页与确认分享，以及智能体设置入口。"
+          "summary": "两项浏览器交互验证通过。上一集成提交已用 macOS 真机验收路径换行发附件、私聊目录预览后分享到原群及旧话题不进入问候。当前提交的截图用语由新增回归断言验证。"
         },
         "acceptanceCriteria": [
           "支持以本轮本人指令中的完整路径或限定目录的文件名发送已有文件",
@@ -169,60 +93,7 @@
         "risks": [
           "本机截图需在智能体设置中启用，并遵循系统截图授权。"
         ],
-        "generatedAt": "2026-12-09T08:15:16.323Z"
-      },
-      "merged": {
-        "mergeCommit": "735378ad9b1f5e821f030a67dc840ef305972291",
-        "verificationCommit": "735378ad9b1f5e821f030a67dc840ef305972291",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "735378ad9b1f5e821f030a67dc840ef305972291",
-            "completedAt": "2026-12-09T08:16:46.161Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-desktop.test.ts",
-              "test/messaging-group-delivery.test.ts",
-              "test/messaging-group-assistant-turn.test.ts",
-              "test/messaging-group-task-files.test.ts",
-              "test/messaging-assistant-work.test.ts",
-              "test/athena-runtime.test.js",
-              "test/messaging-ai-capabilities.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-desktop.test.ts test/messaging-group-delivery.test.ts test/messaging-group-assistant-turn.test.ts test/messaging-group-task-files.test.ts test/messaging-assistant-work.test.ts test/athena-runtime.test.js test/messaging-ai-capabilities.test.ts",
-            "verifiedCommit": "735378ad9b1f5e821f030a67dc840ef305972291",
-            "completedAt": "2026-12-09T08:16:46.161Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "-t",
-              "previews private directory|offers separate deletion actions"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts -t previews private directory|offers separate deletion actions",
-            "verifiedCommit": "735378ad9b1f5e821f030a67dc840ef305972291",
-            "completedAt": "2026-12-09T08:16:46.161Z",
-            "timeoutMs": 90000
-          }
-        ],
-        "recordedAt": "2026-12-09T08:16:46.161Z"
+        "generatedAt": "2026-12-09T08:33:58Z"
       }
     }
   ],
