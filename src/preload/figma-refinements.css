@@ -148,9 +148,6 @@ body .wSkVaW_heroWorkspaceRow[data-odyssey-composer-workspace] .pXSMma_workspace
 body .wSkVaW_heroWorkspaceRow[data-odyssey-composer-workspace] :is([data-odyssey-work-location],.pXSMma_workspace)>svg:not(.pXSMma_chevron) { flex:none; width:16px; height:16px; color:var(--odyssey-text); }
 body .wSkVaW_heroWorkspaceRow[data-odyssey-composer-workspace] .pXSMma_workspace .pXSMma_chevron { display:none; }
 body .wSkVaW_heroWorkspaceRow[data-odyssey-composer-workspace] .pXSMma_workspace:disabled { opacity:.52; cursor:default; }
-body .wSkVaW_heroWorkspaceRow[data-odyssey-composer-workspace] .pXSMma_workspace[data-odyssey-project-selected]:not(:disabled)::after {
-  content:'⋯'; flex:none; color:var(--dsw-alias-label-tertiary,var(--odyssey-text)); margin-inline-start:3px;
-}
 body .wSkVaW_heroWorkspaceRow[data-odyssey-composer-workspace] .pXSMma_workspace:not([data-odyssey-project-selected]) {
   color:color-mix(in srgb,currentColor 70%,transparent);
 }

@@ -5,6 +5,7 @@ import {readFile,readdir} from 'node:fs/promises'
 import {dirname,join,resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {createRequire} from 'node:module'
+import {PNG} from 'pngjs'
 const require=createRequire(import.meta.url)
 const {stripTurnModeConversation}=require('../scripts/lib/turn-client-mode.mjs')
 const {stripConversationMaintenanceStatus}=require('../scripts/lib/conversation-maintenance-status.mjs')
@@ -125,6 +126,7 @@ it.each([true, false])('shows the local work location on home and right composer
  try {
   await page.setContent('<style>'+css+'body{margin:0}#app{height:100vh;width:790px}#right{position:fixed;right:10px;top:10px;bottom:10px;width:'+ (dark ? 340 : 280) +'px}#right>.t8lSSG_workbench{height:100%}</style><div id="app" class="pI_x6G_centerCol"></div><aside id="right" class="t8lSSG_panel"><div id="right-body" class="t8lSSG_panelBody"></div></aside>')
   await page.evaluate(({ input, dark }) => { window.pendingInput = {...input,recentWorkspaceId:'A'}; document.body.toggleAttribute('data-ds-dark-theme', dark) }, { input, dark })
+  await page.addStyleTag({ content: await readFile('src/preload/desktop-menu-material.css', 'utf8') })
   await page.addScriptTag({ content: script })
   for (const surface of ['home', 'right']) {
    if (surface === 'right') await page.evaluate(() => window.pendingFixture.openSurface('browser'))
@@ -146,17 +148,17 @@ it.each([true, false])('shows the local work location on home and right composer
       cardFill: cardStyle.backgroundColor, cardOutline: cardStyle.boxShadow, borderWidth: cardStyle.borderTopWidth,
       overflow: row.scrollWidth - row.clientWidth }
    })
-   expect(layout.height).toBe(42)
+   expect(layout.height).toBe(surface === 'home' ? 37 : 42)
    expect(layout.join).toBeGreaterThanOrEqual(0)
    expect(layout.join).toBeLessThanOrEqual(7)
-   expect(layout.inset).toBeCloseTo(7)
+   expect(layout.inset).toBeCloseTo(surface === 'home' ? 0 : 7)
    expect(layout.overflow).toBe(0)
    expect(layout.cardOutline).toBe('none')
    expect(layout.borderWidth).toBe('0px')
    if (surface === 'home') {
-    expect(layout.blur).toContain('blur(14px)')
-    expect(layout.barOpacity).toBeCloseTo(0.343)
-    expect(layout.cardFill).toBe(dark ? 'rgba(0, 0, 0, 0.49)' : 'rgba(255, 255, 255, 0.49)')
+    expect(layout.blur).toBe('none')
+    expect(layout.barOpacity).toBe(0)
+    expect(layout.cardFill).toBe('rgba(0, 0, 0, 0)')
     expect(await page.locator('#app [data-srb-session-header] .wSkVaW_crumbs').isVisible()).toBe(false)
     const headline = page.locator('#app .pXSMma_headline')
     expect(await headline.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m42)).toBe(-10)
@@ -208,6 +210,51 @@ it.each([true, false])('shows the local work location on home and right composer
    await page.getByRole('menuitem', { name: '研究项目 B', exact: true }).waitFor()
    await page.keyboard.press('Escape')
   }
+ } finally { await page.close() }
+}, 15000)
+it.each([false, true])('keeps one frosted Work composer and a clean project label on a bright wallpaper (dark: %s)', async dark => {
+ const page = await browser.newPage({ viewport: { width: 960, height: 740 } })
+ try {
+  await page.setContent('<style>'+css+'body{margin:0}#app{height:100vh;width:100%;background:linear-gradient(90deg,#8ee7ff 50%,#ffb278 50%)!important}</style><main id="app" class="pI_x6G_centerCol"></main><aside id="right"><div id="right-body"></div></aside>')
+  await page.evaluate(({ input, dark }) => { window.pendingInput = {...input,recentWorkspaceId:'A'}; document.body.toggleAttribute('data-ds-dark-theme', dark) }, { input, dark })
+  await page.addScriptTag({ content: script })
+  const wrapper = page.locator('#app [data-odyssey-composer-project]')
+  const row = wrapper.locator('[data-odyssey-composer-workspace]')
+  const card = wrapper.locator('.uV2eYG_card')
+  const picker = row.locator('.pXSMma_workspace[data-odyssey-project-selected]')
+  await picker.waitFor()
+  const readPaint = target => target.evaluate(el => {
+   const own = getComputedStyle(el), paint = getComputedStyle(el, '::before')
+   return { own: own.backdropFilter, fill: own.backgroundColor, blur: paint.backdropFilter,
+     corner: paint.borderRadius, hit: paint.pointerEvents, overflow: own.overflow }
+  })
+  for (const width of [960, 390]) {
+   await page.setViewportSize({ width, height: 740 })
+   const surface = await readPaint(wrapper)
+   expect(surface).toMatchObject({ own: 'none', fill: 'rgba(0, 0, 0, 0)', corner: '14px', hit: 'none', overflow: 'visible' })
+   expect(surface.blur).toMatch(/blur\(2[4-8]px\)/)
+   expect(await readPaint(card)).toMatchObject({ own: 'none', blur: 'none', fill: 'rgba(0, 0, 0, 0)' })
+   expect(await row.evaluate(el => getComputedStyle(el).boxShadow)).toContain('inset')
+   expect(await picker.evaluate(el => getComputedStyle(el, '::after').content)).toBe('none')
+   const picture = PNG.sync.read(await page.screenshot())
+   const box = await card.boundingBox()
+   const center = Math.round(width / 2), y = Math.round(box.y + 72)
+   const red = x => picture.data[(y * picture.width + x) * 4]
+   const acrossWallpaper = red(center + 65) - red(center - 65)
+   expect(acrossWallpaper).toBeGreaterThan(16)
+   expect(red(center + 2) - red(center - 2)).toBeLessThan(acrossWallpaper / 3)
+   if (process.env.SHERLOCK_TEST_EVIDENCE_DIR)
+    await page.screenshot({ path: join(process.env.SHERLOCK_TEST_EVIDENCE_DIR, `work-home-${dark?'dark':'light'}-${width}.png`) })
+  }
+  await picker.locator('.pXSMma_workspaceLabel').evaluate(el => { el.textContent = '超长项目名称'.repeat(20) })
+  expect(await picker.locator('.pXSMma_workspaceLabel').evaluate(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis')).toBe(true)
+  await picker.click()
+  await page.getByRole('menuitem', { name: '研究项目 B', exact: true }).waitFor()
+  await page.keyboard.press('Escape')
+  await picker.hover()
+  expect(await row.getByRole('button', { name: '不在项目中工作', exact: true }).evaluate(el => getComputedStyle(el).opacity)).toBe('1')
+  await card.evaluate(el => el.closest('[data-odyssey-composer-project]').replaceWith(el))
+  expect((await readPaint(page.locator('#app .uV2eYG_card'))).blur).toMatch(/blur\(2[4-8]px\)/)
  } finally { await page.close() }
 }, 15000)
 it('provides a home drag region before the session header is mounted', async () => {
