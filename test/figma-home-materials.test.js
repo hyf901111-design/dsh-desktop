@@ -210,7 +210,7 @@ for (const dark of [false, true]) {
       })
       expect(results.home).toEqual({
         color: dark ? 'rgba(12, 12, 12, 0.76)' : 'rgba(250, 250, 250, 0.77)',
-        blur: 'none', glassBlur: 'blur(26px) grayscale(1)', headerBlur: 'none', radius: '12px'
+        blur: 'none', glassBlur: 'blur(26px) saturate(0.82)', headerBlur: 'none', radius: '12px'
       })
       expect(results.openRadius).toBe('16px')
       expect(results.childBlur).toBe('blur(32px)')
@@ -223,7 +223,7 @@ for (const dark of [false, true]) {
     } finally { await page.close() }
   })
 
-  it(`${dark ? 'dark' : 'light'} homepage glass softens and desaturates the backdrop across both layers`, async () => {
+  it(`${dark ? 'dark' : 'light'} homepage glass stays neutral over gray and transmits light from a colorful backdrop`, async () => {
     const page = await browser.newPage({ viewport: { width: 720, height: 360 }, deviceScaleFactor: 1 })
     try {
       await page.route('**/*', route => route.abort())
@@ -262,14 +262,20 @@ for (const dark of [false, true]) {
           texture: edges / (36 * 200 * 3)
         }
       }
+      const wallpaper = page.locator('.pattern')
+      await wallpaper.evaluate(node => { node.style.background = 'linear-gradient(90deg, #343434 50%, #626262 50%)' })
+      const neutral = stats(await image())
+      for (const region of [neutral.outer, neutral.innerLeft, neutral.innerRight]) {
+        expect(Math.max(...region) - Math.min(...region)).toBeLessThan(3)
+      }
+      await wallpaper.evaluate(node => node.style.removeProperty('background'))
       const blurred = stats(await image())
       await page.addStyleTag({ content: '[data-odyssey-composer-project]::before { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }' })
       const unblurred = stats(await image())
-      for (const region of [blurred.outer, blurred.innerLeft, blurred.innerRight]) {
-        expect(Math.max(...region) - Math.min(...region)).toBeLessThan(3)
-      }
-      expect(blurred.innerRight[0] - blurred.innerLeft[0]).toBeGreaterThan(4)
-      expect(Math.max(...unblurred.outer) - Math.min(...unblurred.outer)).toBeGreaterThan(18)
+      expect(blurred.outer[2] - blurred.outer[0]).toBeGreaterThan(10)
+      expect(blurred.innerLeft[2] - blurred.innerLeft[0]).toBeGreaterThan(2)
+      const brightness = ([red, green, blue]) => red * 0.2126 + green * 0.7152 + blue * 0.0722
+      expect(brightness(blurred.innerRight) - brightness(blurred.innerLeft)).toBeGreaterThan(3)
       expect(unblurred.texture).toBeGreaterThan(4)
       expect(blurred.texture).toBeLessThan(unblurred.texture * .2)
       expect(await page.locator('textarea').inputValue()).toBe('清晰的输入内容')
