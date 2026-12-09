@@ -147,6 +147,78 @@
           "服务器需应用 0025 迁移并部署 Worker，客户端需后续版本发布。"
         ],
         "generatedAt": "2026-12-09T02:29:32.022Z"
+      },
+      "merged": {
+        "mergeCommit": "58ae176dc0860ec6513e398fca8938dabeabc90e",
+        "verificationCommit": "58ae176dc0860ec6513e398fca8938dabeabc90e",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "58ae176dc0860ec6513e398fca8938dabeabc90e",
+            "completedAt": "2026-12-09T02:29:35.458Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
+            "verifiedCommit": "58ae176dc0860ec6513e398fca8938dabeabc90e",
+            "completedAt": "2026-12-09T02:29:35.458Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs",
+              "--history"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs --history",
+            "verifiedCommit": "58ae176dc0860ec6513e398fca8938dabeabc90e",
+            "completedAt": "2026-12-09T02:29:35.458Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/messaging-desktop.test.ts",
+              "test/messaging-proactive-send.test.ts",
+              "test/settings-about.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/messaging-desktop.test.ts test/messaging-proactive-send.test.ts test/settings-about.test.ts",
+            "verifiedCommit": "58ae176dc0860ec6513e398fca8938dabeabc90e",
+            "completedAt": "2026-12-09T02:29:35.458Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/update-release-notes.test.ts",
+              "-t",
+              "1\\.9\\.5|ships the current package version"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/update-release-notes.test.ts -t 1\\.9\\.5|ships the current package version",
+            "verifiedCommit": "58ae176dc0860ec6513e398fca8938dabeabc90e",
+            "completedAt": "2026-12-09T02:29:35.458Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-09T02:29:35.458Z"
       }
     }
   ],
