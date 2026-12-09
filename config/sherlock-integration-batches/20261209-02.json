@@ -3,7 +3,7 @@
   "batchId": "20261209-02",
   "branch": "codex/integration/20261209-02",
   "baseMainCommit": "2f53932ac72331f510ccc60544e0c96ba2ad4eec",
-  "expectedMainCommit": "2f53932ac72331f510ccc60544e0c96ba2ad4eec",
+  "expectedMainCommit": "74a96e8898ec4e943d0371922c4da66d2d44cc4d",
   "createdAt": "2026-12-09T08:15:50.404Z",
   "features": [
     {
@@ -154,5 +154,61 @@
       "timeoutMs": 90000
     }
   ],
-  "mainSynchronizations": []
+  "mainSynchronizations": [
+    {
+      "previousMainCommit": "2f53932ac72331f510ccc60544e0c96ba2ad4eec",
+      "mainCommit": "74a96e8898ec4e943d0371922c4da66d2d44cc4d",
+      "mergeCommit": "0e550152dd8a32ac078807af22dd2b72c3f99862",
+      "verificationCommit": "0e550152dd8a32ac078807af22dd2b72c3f99862",
+      "checks": [
+        {
+          "argv": [
+            "npm",
+            "run",
+            "typecheck"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run typecheck",
+          "verifiedCommit": "0e550152dd8a32ac078807af22dd2b72c3f99862",
+          "completedAt": "2026-12-09T12:24:51.494Z",
+          "timeoutMs": 180000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "test/messaging-desktop.test.ts",
+            "test/messaging-group-delivery.test.ts",
+            "test/messaging-group-assistant-turn.test.ts",
+            "test/messaging-group-task-files.test.ts",
+            "test/messaging-assistant-work.test.ts",
+            "test/athena-runtime.test.js",
+            "test/messaging-ai-capabilities.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- test/messaging-desktop.test.ts test/messaging-group-delivery.test.ts test/messaging-group-assistant-turn.test.ts test/messaging-group-task-files.test.ts test/messaging-assistant-work.test.ts test/athena-runtime.test.js test/messaging-ai-capabilities.test.ts",
+          "verifiedCommit": "0e550152dd8a32ac078807af22dd2b72c3f99862",
+          "completedAt": "2026-12-09T12:24:51.494Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "test/messaging-workspace-browser.test.ts",
+            "-t",
+            "previews private directory|offers separate deletion actions"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts -t previews private directory|offers separate deletion actions",
+          "verifiedCommit": "0e550152dd8a32ac078807af22dd2b72c3f99862",
+          "completedAt": "2026-12-09T12:24:51.494Z",
+          "timeoutMs": 90000
+        }
+      ],
+      "recordedAt": "2026-12-09T12:24:51.494Z"
+    }
+  ]
 }
