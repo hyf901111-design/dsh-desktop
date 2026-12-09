@@ -30,7 +30,7 @@ Start from a local or project workspace, attach files, reference material from t
 
 ## Application modes
 
-### Chat
+### Chat Mode
 
 Keep discussions, assignments, and deliverables in the same conversation. Start direct or group chats from the directory, add contacts by user ID, quote or forward messages, react with emojis, and share files, screen captures, or recordings. The side assistant can summarize discussions, extract tasks, and draft replies. Create personal agents with custom names, avatars, roles, models, and knowledge bases, plus separate memory. Agents can accept group assignments, return files, or send labeled reminders.
 
@@ -42,7 +42,7 @@ Keep discussions, assignments, and deliverables in the same conversation. Start 
 
 *The agent setup screen configures a model, knowledge base, and role for reviewing company disclosures.*
 
-### Research boards
+### Research Board Mode
 
 Bring indices, watchlists, quotes, news, and filings together on one canvas. Linked components follow the selected security and keep sources and disclosure dates accessible. Build from the component library or describe the task so the agent can plan its scope, tabs, and data definitions before generating components. Share boards with colleagues. Switch between dark, light, Bloomberg-style, and E Fund themes from the toolbar, or request the E Fund theme when generating a board.
 
@@ -70,7 +70,7 @@ Bring indices, watchlists, quotes, news, and filings together on one canvas. Lin
 
 *The quotes and performance board switches to the E Fund theme.*
 
-### Browser
+### Browser Mode
 
 Use the embedded browser to find and verify sources while the project conversation and files remain in the side pane. Tabs, bookmarks, history, and downloads make it easier to return to the original material. Locate dates and passages in the page, then ask the agent to read or interact with the page where authorized. Bring the evidence and its source back to the workspace for review.
 
@@ -82,7 +82,7 @@ Use the embedded browser to find and verify sources while the project conversati
 
 *The company email sign-in page opens in the embedded browser beside the Work pane.*
 
-### Spreadsheets
+### Spreadsheet Mode
 
 Import Excel or CSV files and work with worksheets, cells, and formulas. A selected range can scope the agent’s work. Ask it to clean data, write formulas, chart a series, or build an interactive component. Review the resulting cells and preserve the source sheet so colleagues can retrace the transformation and calculation basis. Carry the verified figures into a note or presentation. Interactive components can keep calculation inputs and results in the workbook.
 
@@ -94,7 +94,7 @@ Import Excel or CSV files and work with worksheets, cells, and formulas. A selec
 
 *A cash flow workbook keeps the source sheet, trend chart, and interactive calculation inputs together.*
 
-### Notes
+### Notes Mode
 
 A note keeps the evidence, assumptions, and reasoning behind a decision. Start from a blank note or import PDF, Word, TXT, or Markdown. Work with text, images, and tables while the side chat refers to the current note or selected passages. Ask for a fact check or a revision, or append an analysis to the note. Review changes against the existing material in the editor. You can ask the agent to challenge a judgment and insert the reviewed summary into the note.
 
@@ -106,7 +106,7 @@ A note keeps the evidence, assumptions, and reasoning behind a decision. Start f
 
 *A research note keeps a chart in the document and the revision conversation beside it.*
 
-### Presentations
+### Presentation Mode
 
 Open or import a PPTX and edit slide text, tables, charts, and speaker notes. The side chat can work from the deck, current slide, or a selected object, and can use annotations to target changes. Rehearse in full screen with optional narration and automatic slide advance. Save the reviewed PowerPoint or PDF to the Knowledge Base for later work. Agents can also generate editable decks from project materials.
 
@@ -118,7 +118,7 @@ Open or import a PPTX and edit slide text, tables, charts, and speaker notes. Th
 
 *An E Fund research deck shows thumbnails, the editable slide, and speaker notes together.*
 
-### Images
+### Image Mode
 
 Browse the inspiration gallery for posters, event backdrops, and long graphics, or start with a prompt or existing artwork. Text, artwork, and brand elements remain editable on the canvas. Ask the agent to update the copy, artwork, or layout using the current composition or a marked region. Review changes layer by layer, then edit or export the result and find saved work under My Images.
 
@@ -130,7 +130,7 @@ Browse the inspiration gallery for posters, event backdrops, and long graphics, 
 
 *The branded poster keeps editable layers and the revision request visible together.*
 
-### Knowledge Base
+### Knowledge Base Mode
 
 Keep project materials and past deliverables available for reuse. Browse by type or favorite, preview files, and trace items to their source conversation when available. Drag a file into Work or open it in a compatible app. Search the library from the side chat and follow a result back to the source so references stay connected to the work they support.
 
@@ -138,7 +138,7 @@ Keep project materials and past deliverables available for reuse. Browse by type
 
 *All Files shows sample research materials with the application sidebar collapsed and the Work pane open.*
 
-### Plugins, MCP, and skills
+### Plugins, MCP, and Skills Mode
 
 Manage the extensions enabled in the workspace. MCP brings external data and tools into a task. Skills capture reviewed methods, definitions, and output requirements for agents to reuse within granted permissions. Use marketplaces and catalogs to discover capabilities, then choose what to install and authorize while keeping sources and results available for review.
 
@@ -150,7 +150,7 @@ Manage the extensions enabled in the workspace. MCP brings external data and too
 
 *A sample Skills Marketplace catalog shows workflows for research, disclosure review, meeting notes, and deck outlines.*
 
-### Scheduled tasks
+### Scheduled Tasks Mode
 
 Give recurring work a workspace, dedicated conversation, schedule, time zone, tool permissions, and notification conditions. Use the run history and conversation to review the result or trace an alert to its evidence. Local schedules run while the client is open. Group reminders created by Chat agents can reach the original group when the desktop client is closed.
 
@@ -158,7 +158,7 @@ Give recurring work a workspace, dedicated conversation, schedule, time zone, to
 
 *Seven sample tasks show weekday, daily, and weekly schedules, with the pre-market briefing settings open.*
 
-### Create new app
+### App Creation Mode
 
 Turn a work requirement into a reusable tool. Describe it in chat or lay out its interface and interactions on the prototype canvas. The agent can read and edit the prototype, generate code, and provide an interactive preview. Mark regions to request changes and publish the reviewed result to the app launcher. You can also deploy supported GitHub Vite projects or build and preview Next.js projects from public repositories.
 
