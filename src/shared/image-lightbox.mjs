@@ -1,19 +1,22 @@
 export function EworkImageLightbox({src,alt,labels,onClose,index=0,total=1,onPrevious,onNext,children,runtime}) {
  const {react,portal}=runtime,h=react.createElement,root=react.useRef(null),close=react.useRef(null),actions=react.useRef(null)
  const viewport=react.useRef(null),drag=react.useRef(null)
- const [zoom,setZoom]=react.useState('fit'),[geometry,setGeometry]=react.useState({scale:1,x:0,y:0,limitX:0,limitY:0})
+ const fittedGeometry={scale:1,x:0,y:0,limitX:0,limitY:0,fitPercent:null}
+ const [zoom,setZoom]=react.useState('fit'),[geometry,setGeometry]=react.useState(fittedGeometry)
  const [dragging,setDragging]=react.useState(false)
  actions.current={onClose,onPrevious,onNext,index,total}
  const english=document.documentElement.dataset.odysseyLocale==='en'||document.documentElement.lang?.startsWith('en')
  const measure=(ratio,previous)=>{
   const stage=viewport.current,image=stage?.querySelector('[data-image-preview-image]')
-  if(!image?.naturalWidth||!image.offsetWidth||ratio==='fit')return {scale:1,x:0,y:0,limitX:0,limitY:0}
+  if(!image?.naturalWidth||!image.offsetWidth)return fittedGeometry
   const imageStyle=getComputedStyle(image)
   const width=parseFloat(imageStyle.width),height=parseFloat(imageStyle.height)
-  const scale=Number(ratio)/100*image.naturalWidth/width
+  const fitPercent=100*width/image.naturalWidth
+  if(ratio==='fit')return {...fittedGeometry,fitPercent}
+  const scale=Number(ratio)/fitPercent
   const limitX=Math.max(0,(width*scale-stage.clientWidth)/2)
   const limitY=Math.max(0,(height*scale-stage.clientHeight)/2)
-  return {scale,limitX,limitY,x:Math.max(-limitX,Math.min(limitX,previous.x)),y:Math.max(-limitY,Math.min(limitY,previous.y))}
+  return {scale,limitX,limitY,fitPercent,x:Math.max(-limitX,Math.min(limitX,previous.x)),y:Math.max(-limitY,Math.min(limitY,previous.y))}
  }
  react.useEffect(()=>{
   drag.current=null;setDragging(false);setZoom('fit');setGeometry(measure('fit',{x:0,y:0}))
@@ -49,17 +52,26 @@ export function EworkImageLightbox({src,alt,labels,onClose,index=0,total=1,onPre
   return()=>{window.removeEventListener('keydown',keydown,true);if(opener instanceof HTMLElement&&opener.isConnected)opener.focus({preventScroll:true})}
  },[])
  const icon=path=>h('svg',{width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.5,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('path',{d:path}))
- const button=(direction,label,disabled,action,path)=>h('button',{type:'button','data-image-preview-control':direction,'aria-label':label,disabled,onClick:action},icon(path))
+ const button=(direction,label,disabled,action,path)=>h('button',{type:'button','data-image-preview-control':direction,'aria-label':label,title:direction.startsWith('zoom-')?label:undefined,disabled,onClick:action},icon(path))
+ const zoomLevels=[25,50,75,100,150,200,300,400]
+ const currentPercent=zoom==='fit'?geometry.fitPercent:Number(zoom)
+ // CSS layout can round a fitted image by a fraction of a pixel.
+ const zoomOut=currentPercent==null?undefined:zoomLevels.findLast(level=>level<currentPercent-.01)
+ const zoomIn=currentPercent==null?undefined:zoomLevels.find(level=>level>currentPercent+.01)
+ const changeZoom=ratio=>{
+  drag.current=null;setDragging(false);setZoom(ratio);setGeometry(measure(ratio,{x:0,y:0}))
+ }
  const canPan=geometry.limitX>0||geometry.limitY>0
  const endDrag=event=>{if(drag.current?.id===event.pointerId){drag.current=null;setDragging(false)}}
  return portal(h('div',{ref:root,'data-image-preview-dialog':'',role:'dialog','aria-modal':true,'aria-label':labels.dialog},
   h('style',null,runtime.css),
   h('div',{'data-image-preview-mask':'','aria-hidden':true,onMouseDown:onClose}),
   h('div',{'data-image-preview-toolbar':''},
-   h('select',{'data-image-preview-zoom':'','aria-label':english?'Zoom level':'缩放比例',value:zoom,onChange:event=>{
-    const ratio=event.currentTarget.value
-    drag.current=null;setDragging(false);setZoom(ratio);setGeometry(measure(ratio,{x:0,y:0}))
-   }},h('option',{value:'fit'},english?'Fit to window':'适应窗口'),[25,50,75,100,150,200,300,400].map(level=>h('option',{key:level,value:String(level)},level+'%'))),
+   h('div',{'data-image-preview-zoom-controls':''},
+    button('zoom-out',english?'Zoom out':'缩小',zoomOut===undefined,()=>changeZoom(String(zoomOut)),'M5 12h14'),
+    h('select',{'data-image-preview-zoom':'','aria-label':english?'Zoom level':'缩放比例',value:zoom,onChange:event=>changeZoom(event.currentTarget.value)},
+     h('option',{value:'fit'},english?'Fit to window':'适应窗口'),zoomLevels.map(level=>h('option',{key:level,value:String(level)},level+'%'))),
+    button('zoom-in',english?'Zoom in':'放大',zoomIn===undefined,()=>changeZoom(String(zoomIn)),'M5 12h14M12 5v14')),
    total>1&&h('div',{'data-image-preview-counter':'',role:'status','aria-live':'polite','aria-atomic':true},(index+1)+' / '+total)),
   h('div',{'data-image-preview-frame':''},
    h('div',{ref:viewport,'data-image-preview-viewport':'','data-can-pan':canPan,'data-dragging':dragging,
@@ -115,6 +127,10 @@ export const IMAGE_PREVIEW_CSS=`[data-image-preview-dialog]{position:fixed;inset
 [data-image-preview-control]:hover:not(:disabled){background:rgba(100,100,104,.85)}[data-image-preview-control]:disabled{opacity:.3;cursor:default}[data-image-preview-control]:focus-visible,[data-image-preview-retry]:focus-visible{outline:2px solid #72baff;outline-offset:3px}
 [data-image-preview-control=close]{top:20px;right:20px}[data-image-preview-control=previous]{left:0;top:calc(50% - 20px)}[data-image-preview-control=next]{right:0;top:calc(50% - 20px)}
 [data-image-preview-toolbar]{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:4px 7px;border-radius:12px;background:rgba(35,35,38,.86);color:#fff}
+[data-image-preview-zoom-controls]{display:flex;align-items:center;gap:4px}
+[data-image-preview-zoom-controls] [data-image-preview-control]{position:static;width:30px;height:30px;min-width:30px;border-color:rgba(255,255,255,.18);border-radius:7px;background:#3c3c40;backdrop-filter:none}
+[data-image-preview-zoom-controls] [data-image-preview-control]>svg{width:16px;height:16px}
+[data-image-preview-zoom-controls] [data-image-preview-control]:focus-visible{outline-offset:2px}
 [data-image-preview-counter]{font:400 13px/24px system-ui;padding:0 5px;font-variant-numeric:tabular-nums;white-space:nowrap}
 [data-image-preview-zoom]{height:30px;padding:2px 7px;border:1px solid rgba(255,255,255,.18);border-radius:7px;background:#3c3c40;color:#fff;color-scheme:dark;font:400 13px system-ui;cursor:pointer}
 [data-image-preview-zoom]:focus-visible{outline:2px solid #72baff;outline-offset:2px}
