@@ -19,6 +19,15 @@ type ManualUpdateChecker = () => Promise<UpdateStatus>
 const releaseNotes: Record<SherlockAboutLocale, SherlockReleaseNote[]> = {
   zh: [
     {
+      "version": "1.9.6",
+      "date": "2026-12-09",
+      "items": [
+        "聊天记录跨设备同步 · 在不同设备登录同一 EWork 账号，即可查看已同步的聊天记录和附件。旧设备升级后登录，会逐步补传仍保存在本机的历史。",
+        "删除会话同步到云端 · 删除会话时，同时删除当前账号对应的云端聊天记录，包括尚未在本机下载的消息。其他设备同步后会清除这段历史，之后收到的新消息照常显示。",
+        "关于 · 补齐 1.9.5 的中英文更新日志。"
+      ]
+    },
+    {
       "version": "1.9.5",
       "date": "2026-12-08",
       "items": [
@@ -1004,6 +1013,15 @@ const releaseNotes: Record<SherlockAboutLocale, SherlockReleaseNote[]> = {
     }
   ],
   en: [
+    {
+      "version": "1.9.6",
+      "date": "2026-12-09",
+      "items": [
+        "Cross-device chat history · Sign in to the same EWork account on another device to see synced messages and attachments. After updating and signing in on your previous device, it will gradually upload the history still available there.",
+        "Cloud deletion for conversations · Deleting a conversation also removes its cloud history for your account, including messages that this device has not downloaded. Your other devices clear that history when they sync. New messages still appear.",
+        "About · Added the missing Chinese and English release notes for 1.9.5."
+      ]
+    },
     {
       "version": "1.9.5",
       "date": "2026-12-08",
