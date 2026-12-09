@@ -9,34 +9,52 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "群聊智能体交付、配置与记忆账号同步、文档比对图标",
+        "featureName": "取消云端记忆总量限制、图片预览与首页输入框",
         "branch": "codex/feat/group-assistant-delivery-20261209",
-        "baseCommit": "4353ba33795e75320fe3e1c16f57d939e26dbc5c",
-        "tipCommit": "a2f5352990a3d33fd22b4479a25055ba7549ae33",
+        "baseCommit": "a2f5352990a3d33fd22b4479a25055ba7549ae33",
+        "tipCommit": "1e1343e63aae274683b9be00efe89d4902bfc64a",
         "commits": [
           {
-            "commit": "b43f4f18f8e19a411ed74bc0ea344ab190a96d15",
+            "commit": "6adeb6dc04e1bbe9970d3c67191d65fc2f74b3de",
             "parents": [
-              "4353ba33795e75320fe3e1c16f57d939e26dbc5c"
+              "a2f5352990a3d33fd22b4479a25055ba7549ae33"
             ],
-            "subject": "修复：识别群聊截图的常用说法"
+            "subject": "优化：在图片预览底部添加放大和缩小按钮"
           },
           {
-            "commit": "90cb411376998d3223dfe309371897350ca9c8bb",
+            "commit": "1994bbcb912a1c59f62d9337903438b41ccba267",
             "parents": [
-              "b43f4f18f8e19a411ed74bc0ea344ab190a96d15"
+              "6adeb6dc04e1bbe9970d3c67191d65fc2f74b3de"
             ],
-            "subject": "功能：让智能体配置和长期记忆随账号同步"
+            "subject": "功能：按页同步智能体记忆并取消云端总量上限"
           },
           {
-            "commit": "a2f5352990a3d33fd22b4479a25055ba7549ae33",
+            "commit": "42e06d8cc7d5aaf71b4ac862e1ffe4c238985331",
             "parents": [
-              "90cb411376998d3223dfe309371897350ca9c8bb"
+              "1994bbcb912a1c59f62d9337903438b41ccba267"
             ],
-            "subject": "优化：给文档比对图标加入 VS 标记"
+            "subject": "测试：覆盖云端记忆分片过期后重新上传"
+          },
+          {
+            "commit": "9287e525a1cca3b09048fc67c5021a0869708bd2",
+            "parents": [
+              "42e06d8cc7d5aaf71b4ac862e1ffe4c238985331"
+            ],
+            "subject": "优化：按参考图调整预览控件并提供原图下载"
+          },
+          {
+            "commit": "1e1343e63aae274683b9be00efe89d4902bfc64a",
+            "parents": [
+              "9287e525a1cca3b09048fc67c5021a0869708bd2"
+            ],
+            "subject": "优化：统一新工作输入框和工作区栏的底色"
           }
         ],
         "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/image-preview-gallery.mjs"
+          },
           {
             "status": "M",
             "path": "scripts/start-native-acceptance-services.mjs"
@@ -47,7 +65,7 @@
           },
           {
             "status": "A",
-            "path": "services/accounts/migrations/0026_yigoutong_assistant_sync.sql"
+            "path": "services/accounts/migrations/0027_yigoutong_assistant_memory_pages.sql"
           },
           {
             "status": "M",
@@ -55,6 +73,10 @@
           },
           {
             "status": "A",
+            "path": "services/messaging/assistant-memory-pages.js"
+          },
+          {
+            "status": "M",
             "path": "services/messaging/assistant-sync.js"
           },
           {
@@ -63,23 +85,23 @@
           },
           {
             "status": "M",
-            "path": "src/main/memory/assistant-memories.ts"
+            "path": "src/main/memory/document.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/memory/editable-document.ts"
           },
           {
             "status": "M",
             "path": "src/main/memory/service.ts"
           },
           {
-            "status": "A",
+            "status": "M",
             "path": "src/main/messaging/assistant-sync.ts"
           },
           {
             "status": "M",
             "path": "src/main/messaging/cloud.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/group-assistant-turn.ts"
           },
           {
             "status": "M",
@@ -91,64 +113,59 @@
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/display-icon.ts"
+            "path": "src/preload/figma-home.css"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/document-compare-demo.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/preload/app-factory/document-compare/branding.ts"
-          },
-          {
-            "status": "C100",
-            "path": "src/preload/app-factory/document-compare/compare-brand-legacy.svg",
-            "previousPath": "src/preload/app-factory/document-compare/compare-brand.svg"
+            "path": "src/preload/figma-refinements.css"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/document-compare/compare-brand.svg"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/document-compare/preview-layout.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/assistant-settings.tsx"
+            "path": "src/preload/messaging/conversation.tsx"
           },
           {
             "status": "M",
             "path": "src/preload/messaging/workspace.tsx"
           },
           {
-            "status": "A",
+            "status": "M",
             "path": "src/shared/assistant-memory-sync.ts"
           },
           {
             "status": "M",
-            "path": "src/shared/athena-profile.ts"
+            "path": "src/shared/image-lightbox.d.mts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/image-lightbox.mjs"
           },
           {
             "status": "M",
             "path": "src/shared/messaging.ts"
           },
           {
-            "status": "M",
-            "path": "test/app-factory-publish-dialog.test.ts"
+            "status": "A",
+            "path": "test/assistant-memory-pages-client.test.ts"
           },
           {
             "status": "A",
+            "path": "test/assistant-memory-pages-worker.test.js"
+          },
+          {
+            "status": "M",
             "path": "test/assistant-memory-sync.test.ts"
           },
           {
-            "status": "A",
+            "status": "M",
             "path": "test/assistant-sync-worker.test.js"
           },
           {
             "status": "M",
-            "path": "test/messaging-group-assistant-turn.test.ts"
+            "path": "test/image-preview-gallery-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-image-hover-browser.test.ts"
           }
         ],
         "checks": [
@@ -159,9 +176,9 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "客户端类型检查通过",
-            "verifiedCommit": "a2f5352990a3d33fd22b4479a25055ba7549ae33",
-            "completedAt": "2026-12-09T08:48:33Z",
+            "summary": "TypeScript 检查通过",
+            "verifiedCommit": "1e1343e63aae274683b9be00efe89d4902bfc64a",
+            "completedAt": "2026-12-09T09:47:22Z",
             "timeoutMs": 180000
           },
           {
@@ -169,39 +186,18 @@
               "npm",
               "test",
               "--",
-              "test/messaging-desktop.test.ts",
-              "test/messaging-group-delivery.test.ts",
-              "test/messaging-group-assistant-turn.test.ts",
-              "test/messaging-group-task-files.test.ts",
-              "test/messaging-assistant-work.test.ts",
-              "test/athena-runtime.test.js",
-              "test/messaging-ai-capabilities.test.ts",
+              "test/assistant-memory-pages-worker.test.js",
               "test/assistant-sync-worker.test.js",
+              "test/assistant-memory-pages-client.test.ts",
               "test/assistant-memory-sync.test.ts",
               "test/memory-service.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/document-compare.test.ts"
+              "test/memory-document.test.ts"
             ],
             "outcome": "passed",
-            "summary": "179 项群聊、账号同步、记忆和应用图标聚焦测试通过",
-            "verifiedCommit": "a2f5352990a3d33fd22b4479a25055ba7549ae33",
-            "completedAt": "2026-12-09T08:48:33Z",
+            "summary": "记忆分页、账号隔离和大文档测试通过",
+            "verifiedCommit": "1e1343e63aae274683b9be00efe89d4902bfc64a",
+            "completedAt": "2026-12-09T09:47:22Z",
             "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "-t",
-              "previews private directory|offers separate deletion actions"
-            ],
-            "outcome": "passed",
-            "summary": "两项浏览器交互验证通过",
-            "verifiedCommit": "a2f5352990a3d33fd22b4479a25055ba7549ae33",
-            "completedAt": "2026-12-09T08:48:33Z",
-            "timeoutMs": 90000
           },
           {
             "argv": [
@@ -210,79 +206,40 @@
               "--history"
             ],
             "outcome": "passed",
-            "summary": "聊天记录 Worker 的历史聚焦检查通过",
-            "verifiedCommit": "a2f5352990a3d33fd22b4479a25055ba7549ae33",
-            "completedAt": "2026-12-09T08:48:33Z",
+            "summary": "聊天历史回归通过",
+            "verifiedCommit": "1e1343e63aae274683b9be00efe89d4902bfc64a",
+            "completedAt": "2026-12-09T09:47:22Z",
             "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/image-preview-gallery-browser.test.js",
+              "test/messaging-image-hover-browser.test.ts",
+              "test/workspace-narrow-layout.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "原图下载、缩放和工作区布局检查通过",
+            "verifiedCommit": "1e1343e63aae274683b9be00efe89d4902bfc64a",
+            "completedAt": "2026-12-09T09:47:22Z",
+            "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "原生 1.9.6 验收前一集成提交的路径发附件、私聊后分享、问候。当前提交通过两项群聊浏览器交互，已检查 VS 图标在亮暗主题的 16–34 像素渲染。"
+          "summary": "浏览器验证预览的实际下载与消息附件回调。首页深浅模式和窄屏均验证为同一底色，输入区高度保持一致。"
         },
         "acceptanceCriteria": [
-          "支持以本轮本人指令中的完整路径或限定目录的文件名发送已有文件",
-          "目录清单、截图和需要选择的文件在本人确认前留在私聊",
-          "其他群成员和 A2A 不能取得本人设备权限",
-          "引用携带真实附件，问候不重复旧话题，知识库访问结果区分配置、命中和失败"
+          "智能体记忆分页同步，可续传并恢复原上限以上的数据。",
+          "图片预览底部显示百分比和缩放，右上角支持下载原图。",
+          "首页工作区和输入框使用单一清晰底色。"
         ],
         "risks": [
-          "本机截图需在智能体设置中启用，并遵循系统截图授权。"
+          "新的云端记忆分页需应用账号数据库迁移 0027 并部署消息服务。"
         ],
-        "generatedAt": "2026-12-09T08:48:33Z"
-      },
-      "merged": {
-        "mergeCommit": "bd20a0b02d132fef436fe0761b21db2cf4694de9",
-        "verificationCommit": "bd20a0b02d132fef436fe0761b21db2cf4694de9",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "bd20a0b02d132fef436fe0761b21db2cf4694de9",
-            "completedAt": "2026-12-09T08:48:39.369Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-desktop.test.ts",
-              "test/messaging-group-delivery.test.ts",
-              "test/messaging-group-assistant-turn.test.ts",
-              "test/messaging-group-task-files.test.ts",
-              "test/messaging-assistant-work.test.ts",
-              "test/athena-runtime.test.js",
-              "test/messaging-ai-capabilities.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-desktop.test.ts test/messaging-group-delivery.test.ts test/messaging-group-assistant-turn.test.ts test/messaging-group-task-files.test.ts test/messaging-assistant-work.test.ts test/athena-runtime.test.js test/messaging-ai-capabilities.test.ts",
-            "verifiedCommit": "bd20a0b02d132fef436fe0761b21db2cf4694de9",
-            "completedAt": "2026-12-09T08:48:39.369Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "-t",
-              "previews private directory|offers separate deletion actions"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts -t previews private directory|offers separate deletion actions",
-            "verifiedCommit": "bd20a0b02d132fef436fe0761b21db2cf4694de9",
-            "completedAt": "2026-12-09T08:48:39.369Z",
-            "timeoutMs": 90000
-          }
-        ],
-        "recordedAt": "2026-12-09T08:48:39.369Z"
+        "generatedAt": "2026-12-09T09:47:22Z"
       }
     }
   ],
