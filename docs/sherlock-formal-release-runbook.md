@@ -229,6 +229,8 @@ node scripts/desktop-release-cohort.mjs --target linux-arm64 --output /absolute/
 
 Windows 更新源为 `/latest/latest.yml`。Linux x64 更新源为 `/latest/latest-linux.yml`，ARM64 为 `/latest/latest-linux-arm64.yml`。Windows 校验 Authenticode；Linux AppImage 通过客户端内更新，使用 HTTPS、单段 Range 和 SHA-512。Debian 从同架构更新源打开版本化 `.deb`，用系统包管理器覆盖安装。带手动安装通知标记的早期 Windows 预览用户首发时换装正式签名包。
 
+首次上传 macOS 版本化对象前，先完成 `scripts/prepare-macos-dual-release.mjs`。两套 ZIP、blockmap 和更新清单均使用同一次 `dist-release` 输出，构建收据记录这批文件的 SHA-512。Apple 公证等待期间保留原始构建产物在本地。最终归档就绪后，用上一个公开版本和本次最终 blockmap 核对两套 ZIP 的预计差分传输量。若传输量异常增加，先确认上传目录与最终归档一致，再查 ZIP 时间戳和实际组件变化。
+
 预演发布计划：
 
 ```bash
@@ -321,6 +323,8 @@ hdiutil detach "$mount_point"
 ```
 
 每次发布均不执行全量升级验证，也不把差分合成成功表述为已经完成真实客户端安装重启。差分或公开资源校验失败应调查原因；本版本资源损坏或元数据错误时回滚公开入口。
+
+macOS 客户端在下载完成后还会由系统安装器解压更新 ZIP 并验证应用签名。客户端报告「校验并解压」失败时，先比对已缓存 ZIP 的 SHA-512，再读客户端提示和系统安装器日志。若出现 `No space left on device`，在安装器缓存所在卷腾出足够空间后，用同一已校验更新包重试。验收记录分别写明归档校验、解压和重启结果。
 
 发布生效后如发现公开元数据或资源有误，恢复上一份生效记录。若这是首次启用，删除本次新建的生效记录，Worker 自动回到原 macOS 更新源。核对所有已启用通道和稳定下载都恢复到旧版本，原先未启用的 Windows、Linux 通道恢复 404。保留版本化资源。
 
