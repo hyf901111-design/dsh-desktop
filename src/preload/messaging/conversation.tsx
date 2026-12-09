@@ -218,7 +218,7 @@ function MessageProfile({ name, self, image, athena, character, personId, organi
 }
 
 export function Messages({ messages, accountId, conversationId, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
-  athenaPending = false, groupAssistantTyping, groupAssistantProgress, assistant = DEFAULT_ATHENA_PROFILE, joinNotice, joinNotices, selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier, locateReply,
+  athenaPending = false, groupAssistantTyping, groupAssistantProgress, assistant = DEFAULT_ATHENA_PROFILE, joinNotice, joinNotices, selectedMenu, selectedMessages, toggleMessage, load, preview, save, menu, perform, earlier, locateReply,
   loading = false, readingPosition, onReadingPosition, thumbnailSizes, reactionApi, report, previewGroupResult, openGroupPrivateChat }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
   directory: MessagingDirectory | null; accountProfile?: MessageAccountProfile; active: boolean;
@@ -229,6 +229,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   joinNotice?: MessagingPerson[]; joinNotices?: MessagingGroupJoinNotice[];
   selectedMessages?: ReadonlySet<string>; toggleMessage: (id: string) => void;
   preview: (file: MessagingAttachment) => void; menu: (message: MessagingMessage, event: MouseEvent<HTMLElement>, attachmentId?: string) => void;
+  save?: (file: MessagingAttachment) => void;
   perform: (message: MessagingMessage, action: MessageAction) => void; earlier: () => void
   locateReply: (id: string) => Promise<boolean>
   loading?: boolean; readingPosition?: MessageReadingPosition; onReadingPosition?: (position: MessageReadingPosition | undefined) => void;
@@ -580,7 +581,8 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     {previewImage && imagePreview && <EworkImageLightbox runtime={imagePreviewRuntime}
       labels={english ? { dialog: 'Image preview', close: 'Close' } : { dialog: '图片预览', close: '关闭' }}
       onClose={() => setImagePreview(undefined)} index={imagePreview.index} total={imagePreview.images.length}
-      onPrevious={() => stepImage(-1)} onNext={() => stepImage(1)}>
+      onPrevious={() => stepImage(-1)} onNext={() => stepImage(1)}
+      onDownload={save && (() => save(previewImage))} downloadName={previewImage.name}>
       <EworkGalleryImage key={previewImage.id} attachment={previewImage} load={loadImage} release={releaseImageUrl}
         labels={english ? { image: 'Image', loading: 'Loading…', loadFailed: 'Retry image' }
           : { image: '图片', loading: '正在载入…', loadFailed: '重新载入图片' }} runtime={imagePreviewRuntime} />

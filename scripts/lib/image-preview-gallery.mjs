@@ -13,7 +13,8 @@ function EworkImageGallery({images,load,align,labels,runtime}) {
  const move=delta=>{const next=index+delta;if(next>=0&&next<images.length)setSelected({key:key(images[next],next)})}
  return h(react.Fragment,null,
   h('div',{className:runtime.gallery,'data-align':align},images.map((image,i)=>h(MessageImage,{...image,load,variant:images.length===1?'single':'tile',labels,key:key(image,i),onOpen:src=>setSelected({key:key(image,i),src})}))),
-  index>=0&&h(ImageLightbox,{labels:labels.lightbox,onClose:close,index,total:images.length,onPrevious:()=>move(-1),onNext:()=>move(1)},h(GalleryImage,{key:selected.key,attachment:images[index].attachment,load,initialSrc:selected.src,labels,runtime})))
+  index>=0&&h(ImageLightbox,{labels:labels.lightbox,onClose:close,index,total:images.length,onPrevious:()=>move(-1),onNext:()=>move(1),
+   downloadName:images[index].attachment.name},h(GalleryImage,{key:selected.key,attachment:images[index].attachment,load,initialSrc:selected.src,labels,runtime})))
 }
 
 function once(source,before,after){if(source.split(before).length!==2)throw Error('Image gallery anchor drifted: '+before.slice(0,90));return source.replace(before,after)}

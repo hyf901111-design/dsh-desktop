@@ -59,6 +59,7 @@ it('fits image message buttons and hover actions to the thumbnails, including in
             <Messages messages={messages} accountId="self" conversationId="direct:other" group={false}
               people={[]} directory={null} active canSend canLoadEarlier={false} loadingEarlier={false}
               selectedMenu={selectedMenu} toggleMessage={() => {}} load={load} preview={file => { window.previewed = file.id }}
+              save={file => { window.savedPreview = { id: file.id, name: file.name } }}
               reactionApi={reactions}
               menu={message => setMenu(message.id)} perform={(message, action) => { window.performed = [message.id, action] }}
               earlier={() => {}} locateReply={async () => false} />
@@ -149,11 +150,15 @@ it('fits image message buttons and hover actions to the thumbnails, including in
     expect(await overlay.locator('[data-image-preview-counter]').textContent()).toBe('1 / 2')
     expect(await page.evaluate(() => Reflect.get(window, 'previewed'))).toBeUndefined()
     await preview.evaluate((image: HTMLImageElement) => image.decode())
-    const zoom = overlay.getByRole('combobox', { name: '缩放比例' })
+    const zoom = overlay.locator('[data-image-preview-zoom]')
+    const zoomIn = overlay.getByRole('button', { name: '放大', exact: true })
     const stage = overlay.locator('[data-image-preview-viewport]')
     const fit = (await preview.boundingBox())!
-    expect(await zoom.inputValue()).toBe('fit')
-    await zoom.selectOption('200')
+    await expect.poll(() => zoom.textContent()).toBe('51%')
+    for (const level of [75, 100, 150, 200]) {
+      await zoomIn.click()
+      await expect.poll(() => zoom.textContent()).toBe(level + '%')
+    }
     await expect.poll(async () => Math.round((await preview.boundingBox())!.width)).toBe(840)
     const enlarged = (await preview.boundingBox())!
     const frame = (await stage.boundingBox())!
@@ -166,12 +171,16 @@ it('fits image message buttons and hover actions to the thumbnails, including in
       const { x, y } = (await preview.boundingBox())!
       return [Math.round(x - enlarged.x), Math.round(y - enlarged.y)]
     }).toEqual([28, 94])
-    await zoom.selectOption('fit')
+    await overlay.getByRole('button', { name: '适应窗口', exact: true }).click()
     await expect.poll(() => preview.boundingBox()).toEqual(fit)
-    await zoom.selectOption('200')
+    await overlay.getByRole('button', { name: '下载原图', exact: true }).click()
+    expect(await page.evaluate(() => Reflect.get(window, 'savedPreview'))).toEqual({ id: 'portrait', name: 'portrait.png' })
+    await zoomIn.click()
     await overlay.getByRole('button', { name: '下一张图片' }).click()
     await expect.poll(() => preview.getAttribute('alt')).toBe('portrait-detail.png')
-    expect(await zoom.inputValue()).toBe('fit')
+    expect(await overlay.getByRole('button', { name: '适应窗口', exact: true }).count()).toBe(0)
+    await overlay.getByRole('button', { name: '下载原图', exact: true }).click()
+    expect(await page.evaluate(() => Reflect.get(window, 'savedPreview'))).toEqual({ id: 'portrait-detail', name: 'portrait-detail.png' })
     const secondUrl = (await preview.getAttribute('src'))!
     expect(await overlay.locator('[data-image-preview-counter]').textContent()).toBe('2 / 2')
     await page.keyboard.press('Escape')

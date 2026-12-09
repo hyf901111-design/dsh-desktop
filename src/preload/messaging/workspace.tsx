@@ -1161,7 +1161,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
               canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} loading={loadingThread} selectedMenu={chosenMessage?.id} load={load}
               selectedMessages={selectedMessages} toggleMessage={toggleMessage}
               readingPosition={readingPositions.current.get(current.id)?.position} onReadingPosition={rememberReadingPosition} thumbnailSizes={thumbnailSizes.current}
-              preview={preview} menu={showMenu} perform={perform} earlier={() => void earlier()} locateReply={earlier}
+              preview={preview} save={saveAttachment} menu={showMenu} perform={perform} earlier={() => void earlier()} locateReply={earlier}
               previewGroupResult={message => setDialog({ type: 'group-private-result', message })}
               openGroupPrivateChat={id => void select(id)} />
             {selectedMessages ? <div className="im-selection-bar im-reading" role="group" aria-label="批量消息操作">

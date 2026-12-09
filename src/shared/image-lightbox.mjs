@@ -1,22 +1,31 @@
-export function EworkImageLightbox({src,alt,labels,onClose,index=0,total=1,onPrevious,onNext,children,runtime}) {
+export function EworkImageLightbox({src,alt,labels,onClose,index=0,total=1,onPrevious,onNext,onDownload,downloadName,children,runtime}) {
  const {react,portal}=runtime,h=react.createElement,root=react.useRef(null),close=react.useRef(null),actions=react.useRef(null)
  const viewport=react.useRef(null),drag=react.useRef(null)
- const fittedGeometry={scale:1,x:0,y:0,limitX:0,limitY:0,fitPercent:null}
- const [zoom,setZoom]=react.useState('fit'),[geometry,setGeometry]=react.useState(fittedGeometry)
+ const fittedGeometry={scale:1,x:0,y:0,limitX:0,limitY:0,fitPercent:null,canDownload:false,index,src}
+ const [zoom,setZoom]=react.useState('fit'),[measuredGeometry,setGeometry]=react.useState(fittedGeometry)
+ const geometry=measuredGeometry.index===index&&measuredGeometry.src===src?measuredGeometry:fittedGeometry
  const [dragging,setDragging]=react.useState(false)
  actions.current={onClose,onPrevious,onNext,index,total}
  const english=document.documentElement.dataset.odysseyLocale==='en'||document.documentElement.lang?.startsWith('en')
+ const loadedImage=()=>viewport.current?.querySelector('[data-image-preview-image]')
+ const downloadableUrl=image=>{
+  if(!image?.naturalWidth)return null
+  const source=image.currentSrc||image.src
+  if(/^(?:blob:|data:image\/)/iu.test(source))return source
+  const url=new URL(source,document.baseURI)
+  return url.origin===window.location.origin&&['https:','http:'].includes(url.protocol)?url.href:null
+ }
  const measure=(ratio,previous)=>{
-  const stage=viewport.current,image=stage?.querySelector('[data-image-preview-image]')
+  const stage=viewport.current,image=loadedImage()
   if(!image?.naturalWidth||!image.offsetWidth)return fittedGeometry
   const imageStyle=getComputedStyle(image)
   const width=parseFloat(imageStyle.width),height=parseFloat(imageStyle.height)
-  const fitPercent=100*width/image.naturalWidth
-  if(ratio==='fit')return {...fittedGeometry,fitPercent}
+  const fitPercent=100*width/image.naturalWidth,canDownload=Boolean(downloadableUrl(image))
+  if(ratio==='fit')return {...fittedGeometry,fitPercent,canDownload}
   const scale=Number(ratio)/fitPercent
   const limitX=Math.max(0,(width*scale-stage.clientWidth)/2)
   const limitY=Math.max(0,(height*scale-stage.clientHeight)/2)
-  return {scale,limitX,limitY,fitPercent,x:Math.max(-limitX,Math.min(limitX,previous.x)),y:Math.max(-limitY,Math.min(limitY,previous.y))}
+  return {...fittedGeometry,scale,limitX,limitY,fitPercent,canDownload,x:Math.max(-limitX,Math.min(limitX,previous.x)),y:Math.max(-limitY,Math.min(limitY,previous.y))}
  }
  react.useEffect(()=>{
   drag.current=null;setDragging(false);setZoom('fit');setGeometry(measure('fit',{x:0,y:0}))
@@ -52,14 +61,28 @@ export function EworkImageLightbox({src,alt,labels,onClose,index=0,total=1,onPre
   return()=>{window.removeEventListener('keydown',keydown,true);if(opener instanceof HTMLElement&&opener.isConnected)opener.focus({preventScroll:true})}
  },[])
  const icon=path=>h('svg',{width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.5,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('path',{d:path}))
- const button=(direction,label,disabled,action,path)=>h('button',{type:'button','data-image-preview-control':direction,'aria-label':label,title:direction.startsWith('zoom-')?label:undefined,disabled,onClick:action},icon(path))
+ const button=(direction,label,disabled,action,path)=>h('button',{type:'button','data-image-preview-control':direction,'aria-label':label,title:label,disabled,onClick:action},icon(path))
  const zoomLevels=[25,50,75,100,150,200,300,400]
  const currentPercent=zoom==='fit'?geometry.fitPercent:Number(zoom)
  // CSS layout can round a fitted image by a fraction of a pixel.
  const zoomOut=currentPercent==null?undefined:zoomLevels.findLast(level=>level<currentPercent-.01)
  const zoomIn=currentPercent==null?undefined:zoomLevels.find(level=>level>currentPercent+.01)
+ const percentage=currentPercent==null?'—':currentPercent<1?'<1%':Math.round(currentPercent)+'%'
+ const fitLabel=english?'Fit to window':'适应窗口'
+ const zoomLabel=english?'Current zoom '+percentage:'当前缩放 '+percentage
  const changeZoom=ratio=>{
   drag.current=null;setDragging(false);setZoom(ratio);setGeometry(measure(ratio,{x:0,y:0}))
+ }
+ const download=()=>{
+  if(onDownload)return onDownload()
+  const image=loadedImage()
+  const url=downloadableUrl(image)
+  if(!url)return
+  const name=(downloadName||image.alt).split(/[\\/]/u).pop()?.replace(/[\p{Cc}<>:"|?*]/gu,'_').trim()
+  const link=document.createElement('a')
+  link.href=url;link.download=name||'image'
+  document.body.append(link)
+  try{link.click()}finally{link.remove()}
  }
  const canPan=geometry.limitX>0||geometry.limitY>0
  const endDrag=event=>{if(drag.current?.id===event.pointerId){drag.current=null;setDragging(false)}}
@@ -69,8 +92,9 @@ export function EworkImageLightbox({src,alt,labels,onClose,index=0,total=1,onPre
   h('div',{'data-image-preview-toolbar':''},
    h('div',{'data-image-preview-zoom-controls':''},
     button('zoom-out',english?'Zoom out':'缩小',zoomOut===undefined,()=>changeZoom(String(zoomOut)),'M5 12h14'),
-    h('select',{'data-image-preview-zoom':'','aria-label':english?'Zoom level':'缩放比例',value:zoom,onChange:event=>changeZoom(event.currentTarget.value)},
-     h('option',{value:'fit'},english?'Fit to window':'适应窗口'),zoomLevels.map(level=>h('option',{key:level,value:String(level)},level+'%'))),
+    h('button',{type:'button','data-image-preview-zoom':'',disabled:zoom==='fit',
+     'aria-label':zoom==='fit'?zoomLabel:fitLabel,'aria-description':zoom==='fit'?undefined:zoomLabel,title:zoom==='fit'?undefined:fitLabel,
+     onClick:()=>changeZoom('fit')},percentage),
     button('zoom-in',english?'Zoom in':'放大',zoomIn===undefined,()=>changeZoom(String(zoomIn)),'M5 12h14M12 5v14')),
    total>1&&h('div',{'data-image-preview-counter':'',role:'status','aria-live':'polite','aria-atomic':true},(index+1)+' / '+total)),
   h('div',{'data-image-preview-frame':''},
@@ -92,7 +116,9 @@ export function EworkImageLightbox({src,alt,labels,onClose,index=0,total=1,onPre
    total>1&&h(react.Fragment,null,
     button('previous',english?'Previous image':'上一张图片',index<=0,onPrevious,'m14 6-6 6 6 6'),
     button('next',english?'Next image':'下一张图片',index>=total-1,onNext,'m10 6 6 6-6 6'))),
-  h('button',{ref:close,type:'button','data-image-preview-control':'close','aria-label':labels.close,onClick:onClose},icon('M6 6l12 12M18 6 6 18'))
+  h('div',{'data-image-preview-actions':''},
+   button('download',english?'Download original image':'下载原图',!onDownload&&!geometry.canDownload,download,'M12 4v11m-4-4 4 4 4-4M5 16v4h14v-4'),
+   h('button',{ref:close,type:'button','data-image-preview-control':'close','aria-label':labels.close,title:labels.close,onClick:onClose},icon('M6 6l12 12M18 6 6 18')))
  ),document.body)
 }
 
@@ -125,15 +151,19 @@ export const IMAGE_PREVIEW_CSS=`[data-image-preview-dialog]{position:fixed;inset
 [data-image-preview-control]{position:absolute;z-index:1;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:40px;height:40px;min-width:40px;padding:0;line-height:1;border:1px solid rgba(255,255,255,.1);border-radius:50%;background:rgba(60,60,62,.75);color:#fff;cursor:pointer;transition:background .15s,opacity .15s;backdrop-filter:blur(12px)}
 [data-image-preview-control]>svg{display:block;flex:none;width:20px;height:20px;pointer-events:none}
 [data-image-preview-control]:hover:not(:disabled){background:rgba(100,100,104,.85)}[data-image-preview-control]:disabled{opacity:.3;cursor:default}[data-image-preview-control]:focus-visible,[data-image-preview-retry]:focus-visible{outline:2px solid #72baff;outline-offset:3px}
-[data-image-preview-control=close]{top:20px;right:20px}[data-image-preview-control=previous]{left:0;top:calc(50% - 20px)}[data-image-preview-control=next]{right:0;top:calc(50% - 20px)}
-[data-image-preview-toolbar]{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:4px 7px;border-radius:12px;background:rgba(35,35,38,.86);color:#fff}
-[data-image-preview-zoom-controls]{display:flex;align-items:center;gap:4px}
-[data-image-preview-zoom-controls] [data-image-preview-control]{position:static;width:30px;height:30px;min-width:30px;border-color:rgba(255,255,255,.18);border-radius:7px;background:#3c3c40;backdrop-filter:none}
-[data-image-preview-zoom-controls] [data-image-preview-control]>svg{width:16px;height:16px}
+[data-image-preview-control=previous]{left:0;top:calc(50% - 20px)}[data-image-preview-control=next]{right:0;top:calc(50% - 20px)}
+[data-image-preview-actions]{position:absolute;z-index:1;top:20px;right:20px;display:flex;align-items:center;gap:8px}
+[data-image-preview-actions] [data-image-preview-control]{position:static;width:44px;height:44px;min-width:44px}
+[data-image-preview-toolbar]{position:absolute;z-index:1;bottom:16px;left:50%;transform:translateX(-50%);color:#fff}
+[data-image-preview-zoom-controls]{display:flex;align-items:center;gap:4px;padding:4px;border-radius:999px;background:rgba(35,35,38,.9);backdrop-filter:blur(12px)}
+[data-image-preview-zoom-controls] [data-image-preview-control]{position:static;border:0;background:rgba(255,255,255,.12);backdrop-filter:none}
+[data-image-preview-zoom-controls] [data-image-preview-control]:hover:not(:disabled){background:rgba(255,255,255,.23)}
 [data-image-preview-zoom-controls] [data-image-preview-control]:focus-visible{outline-offset:2px}
-[data-image-preview-counter]{font:400 13px/24px system-ui;padding:0 5px;font-variant-numeric:tabular-nums;white-space:nowrap}
-[data-image-preview-zoom]{height:30px;padding:2px 7px;border:1px solid rgba(255,255,255,.18);border-radius:7px;background:#3c3c40;color:#fff;color-scheme:dark;font:400 13px system-ui;cursor:pointer}
+[data-image-preview-counter]{position:absolute;top:50%;left:calc(100% + 8px);transform:translateY(-50%);font:400 13px/24px system-ui;padding:0 8px;border-radius:999px;background:rgba(35,35,38,.86);font-variant-numeric:tabular-nums;white-space:nowrap}
+[data-image-preview-zoom]{box-sizing:border-box;height:40px;min-width:57px;padding:0 5px;border:0;border-radius:999px;background:transparent;color:#fff;font:500 14px system-ui;font-variant-numeric:tabular-nums;cursor:pointer}
+[data-image-preview-zoom]:hover:not(:disabled){background:rgba(255,255,255,.1)}
+[data-image-preview-zoom]:disabled{opacity:1;cursor:default}
 [data-image-preview-zoom]:focus-visible{outline:2px solid #72baff;outline-offset:2px}
 [data-image-preview-retry],[data-image-preview-loading]{font:400 14px/24px system-ui;color:#fff;background:rgba(35,35,38,.8);border:0;border-radius:8px;padding:12px 20px}
-@media(max-width:600px){[data-image-preview-dialog]{padding:64px 16px}[data-image-preview-image]{max-width:calc(100% - 96px)}[data-image-preview-control=close]{top:12px;right:12px}}
+@media(max-width:600px){[data-image-preview-dialog]{padding:64px 16px}[data-image-preview-image]{max-width:calc(100% - 96px)}[data-image-preview-actions]{top:12px;right:12px}}
 @media(prefers-reduced-motion:reduce){[data-image-preview-control]{transition:none}}`
