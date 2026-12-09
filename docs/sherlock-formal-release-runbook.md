@@ -374,24 +374,53 @@ Tap 更新失败时保留已经验证的 Cloudflare 发布，修复软件源步�
 
 ## 6. 源码同步
 
-线上验证成功后，检查是否产生发布清单等新的受跟踪改动；若有，只暂存这些发布相关文件并创建中文提交，例如 `发布：记录 Sherlock 0.6.4 正式发布结果`。推送到：
+线上验证成功后，提交发布清单等本次发布产生的受跟踪改动，使用中文提交信息。记录该发布提交，并同步既有 Fork 的原发布分支 `codex/sherlock-cloudflare-updates`。在同一个 Bash 会话中执行以下命令。先读取远端提交并查看双方提交和文件差异。
 
 ```bash
-git push https://github.com/hyf901111-design/dsh-desktop.git \
-  HEAD:refs/heads/codex/sherlock-cloudflare-updates
+set -euo pipefail
+release_fork=https://github.com/hyf901111-design/dsh-desktop.git
+release_ref=refs/heads/codex/sherlock-cloudflare-updates
+release_commit=$(git rev-parse HEAD)
+git fetch --no-tags "$release_fork" "$release_ref"
+remote_release=$(git rev-parse FETCH_HEAD)
+git rev-list --left-right --count "${remote_release}...${release_commit}"
+git log --left-right --cherry-mark --oneline "${remote_release}...${release_commit}"
+git diff --stat "$remote_release" "$release_commit"
 ```
 
-大版本的 `V<version>` 注释标签只保存在本地；当前不要推送任何版本标签，因为 Fork 的完整 GitHub Release Secrets/Runner 尚未配置，远端标签可能触发失败的工作流。GitHub 推送失败不回滚已经验证成功的 Cloudflare 版本；修复认证后重试源码同步。
+### 6.1. 核对并合并历史分歧
 
-若既有 Fork 发布分支发生非快进分歧，禁止强推，也不要为了 Git 同步改写已经验证的发布提交。把当前发布提交推到新的版本化备份分支，例如：
+- 原发布分支的提交是本次发布提交的祖先时，令 `publish_commit=$release_commit`，直接进入第 6.2 节。如果远端已包含本次发布提交，先核对远端内容和版本，再判断是否已同步。远端已有更高版本时，保留该版本。
+- 两边存在独有提交时，核对提交内容和文件快照，区分历史改写产生的等价提交与真实改动。如果原分支末端的文件树与本次发布历史中的某个祖先完全相同，用该等价祖先作为合并基准。下面的命令会验证合并结果与已验收的发布快照完全一致，再创建含两个父提交的合并提交。
 
 ```bash
-git push https://github.com/hyf901111-design/dsh-desktop.git \
-  HEAD:refs/heads/codex/sherlock-cloudflare-updates-0.6.4
+: "${equivalent_commit:?先将 equivalent_commit 设为已核对的等价祖先提交}"
+git merge-base --is-ancestor "$equivalent_commit" "$release_commit"
+test "$(git rev-parse "$remote_release^{tree}")" = "$(git rev-parse "$equivalent_commit^{tree}")"
+merged_tree=$(git merge-tree --write-tree --merge-base="$equivalent_commit" "$remote_release" "$release_commit")
+test "$merged_tree" = "$(git rev-parse "$release_commit^{tree}")"
+publish_commit=$(git commit-tree "$merged_tree" -p "$remote_release" -p "$release_commit" \
+  -m '发布：合并原发布分支并同步已验收版本')
 ```
 
-此时 Cloudflare 发布保持有效，在最终报告中把主发布分支同步标记为待处理，并给出新备份分支链接。
+1.9.6 使用了这条路径。原分支的 `b7dd1bd35` 与 1.9.6 历史中的 `c8a81dd57` 文件树一致。合并提交 `51a122313` 保留了 `b7dd1bd35` 和发布提交 `0d00350ab`，文件树与已验收的 1.9.6 完全一致。
+
+如果原分支有实际独有改动，以它的远端提交为起点，在隔离 worktree 中合并本次发布提交，逐项解决冲突并核对合并结果。对受影响的路径运行聚焦检查，确认最终内容与线上验收证据相符。合并提交的哈希用于 `publish_commit`。如果冲突涉及已发布二进制或已部署服务对应的源码，依据已验收内容核对差异，保留两边历史。无法确认安全结果时，保留线上版本和现场，记录具体阻塞。整个过程保留已验收提交和本地 `main` 的历史。
+
+### 6.2. 普通推送并核对远端
+
+推送前确认结果包含原分支提交和本次发布提交，并核对远端仍停在已审阅的提交。使用普通推送。禁止使用 `--force`、`--force-with-lease` 或带 `+` 的 refspec。
+
+```bash
+git merge-base --is-ancestor "$remote_release" "$publish_commit"
+git merge-base --is-ancestor "$release_commit" "$publish_commit"
+test "$(git ls-remote --exit-code "$release_fork" "$release_ref" | cut -f1)" = "$remote_release"
+git push --no-follow-tags "$release_fork" "$publish_commit:$release_ref"
+test "$(git ls-remote --exit-code "$release_fork" "$release_ref" | cut -f1)" = "$publish_commit"
+```
+
+远端变化或推送被拒绝时，重新读取远端并核对新增提交，解决后重试。确认原分支指向已验证的同步提交后，在发布结果中写明该提交。GitHub 同步受阻时保留已验证的 Cloudflare 版本，报告实际进度。大版本的 `V<version>` 注释标签保存在本地，除非用户明确授权推送。
 
 ## 完成标准
 
-最终汇报包含版本与统一提交、三端实际安装验收、聚焦检查、macOS 签名公证和 Windows Authenticode、Cloudflare 元数据与 Range/缓存验证、差分更新校验（不做全量升级测试）、Homebrew Cask 版本/SHA-256、Tap 中文提交与推送及公开核验、R2 最早版本精确清理、GitHub Fork 推送。所有发布步骤成功且无待处理故障后才称为“正式版发布完成”。
+最终汇报包含版本与统一提交、三端实际安装验收、聚焦检查、macOS 签名公证和 Windows Authenticode、Cloudflare 元数据与 Range/缓存验证、差分更新校验（不做全量升级测试）、Homebrew Cask 版本/SHA-256、Tap 中文提交与推送及公开核验、R2 最早版本精确清理，以及 GitHub Fork 原发布分支同步和远端核验。所有发布步骤成功且无待处理故障后才称为“正式版发布完成”。
