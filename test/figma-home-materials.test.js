@@ -78,7 +78,6 @@ for (const dark of [false, true]) {
       </body>`)
       const fill = locator => locator.evaluate(node => getComputedStyle(node).backgroundColor)
       const shadow = locator => locator.evaluate(node => getComputedStyle(node).boxShadow)
-      const insetBlur = value => Number(value.match(/^rgba?\([^)]+\) -?\d+px -?\d+px (\d+)px 0px inset$/)?.[1])
       const rest = dark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(0, 0, 0, 0.04)'
       const hover = dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.075)'
       for (const type of ['command', 'attachment']) {
@@ -90,7 +89,7 @@ for (const dark of [false, true]) {
         expect(rect.width).toBe(30)
         expect(rect.height).toBe(30)
         expect(await button.evaluate(node => getComputedStyle(node).borderRadius)).toBe('50%')
-        expect(insetBlur(await shadow(button))).toBeGreaterThanOrEqual(10)
+        expect(await shadow(button)).toBe('none')
         expect(await button.locator('svg').evaluate(node => node.getBoundingClientRect().width)).toBe(14)
         expect(await button.evaluate(node => { const r = node.getBoundingClientRect(); return node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })).toBe(true)
         await page.mouse.move(700, 650)
@@ -98,7 +97,7 @@ for (const dark of [false, true]) {
         expect(await fill(page.locator('#side-' + type))).toMatch(/^rgb\(/)
         expect(await fill(page.locator('#child-' + type))).toMatch(/^rgb\(/)
       }
-      expect(insetBlur(await shadow(page.locator('#home-command').locator('..')))).toBeGreaterThanOrEqual(20)
+      expect(await shadow(page.locator('#home-command').locator('..'))).toBe('none')
       expect(await shadow(page.locator('#side-command').locator('..'))).toBe('none')
       expect(await shadow(page.locator('#child-command').locator('..'))).toBe('none')
     } finally { await page.close() }
@@ -196,7 +195,7 @@ for (const dark of [false, true]) {
       const results = await page.evaluate(() => {
         const main = document.querySelector('main'), root = document.querySelector('main .wSkVaW_root'), card = root.querySelector('.uV2eYG_card'), header = root.querySelector('header')
         const measure = () => ({ color: getComputedStyle(card).backgroundColor, blur: getComputedStyle(card).backdropFilter, headerBlur: getComputedStyle(header).backdropFilter, radius: getComputedStyle(main).borderRadius })
-        const home = measure()
+        const home = { ...measure(), glassBlur: getComputedStyle(card, '::before').backdropFilter }
         const compactHomeBlurs = ['compact', 'narrow'].map(layout => { header.dataset.odysseyHeaderLayout = layout; return measure().headerBlur })
         header.dataset.odysseyHeaderLayout = 'regular'
         const childBlur = getComputedStyle(document.querySelector('[data-odyssey-subagent-panel] header')).backdropFilter
@@ -209,7 +208,10 @@ for (const dark of [false, true]) {
         const childCard = getComputedStyle(document.querySelector('[data-odyssey-subagent-panel] .uV2eYG_card'))
         return { home, openRadius, reading, compactHomeBlurs, childHomeParent, childBlur, childColor: childCard.backgroundColor, childCardBlur: childCard.backdropFilter, sideColor: getComputedStyle(document.querySelector('aside .uV2eYG_card')).backgroundColor }
       })
-      expect(results.home).toEqual({ color: dark ? 'rgba(0, 0, 0, 0.49)' : 'rgba(255, 255, 255, 0.49)', blur: 'blur(12px)', headerBlur: 'none', radius: '12px' })
+      expect(results.home).toEqual({
+        color: dark ? 'rgba(12, 12, 12, 0.76)' : 'rgba(250, 250, 250, 0.77)',
+        blur: 'none', glassBlur: 'blur(26px) grayscale(1)', headerBlur: 'none', radius: '12px'
+      })
       expect(results.openRadius).toBe('16px')
       expect(results.childBlur).toBe('blur(32px)')
       expect(results.compactHomeBlurs).toEqual(['none', 'none'])
