@@ -167,7 +167,7 @@ it('ships a manually installed Windows development build without advertising it 
   expect(release.feeds).not.toHaveProperty('latest/latest.yml')
   expect(plan.some(entry => entry.key === 'releases/v1.8.5/' + installer)).toBe(true)
   const { preflightProductionPublication } = await import('../scripts/publish-cloudflare-release.mjs')
-  await expect(preflightProductionPublication(plan, { version }, async () =>
+  await expect(preflightProductionPublication([plan.at(-1)], { version }, async () =>
     new Response('version: 1.8.4', { headers: { 'x-sherlock-release-route': 'r2' } })))
     .rejects.toThrow('Windows stable feed')
   await writeFile(path.join(root, 'latest.yml'), 'version: 1.8.5')

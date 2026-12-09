@@ -246,7 +246,7 @@ node scripts/publish-cloudflare-release.mjs \
 cat "$sherlock_release_tmp/cloudflare-upload-plan.json"
 ```
 
-确认计划先执行 `immutable`，最后只写一个 `activation`，再去掉 `--dry-run` 正式发布。单一发布者上传并验证全部不可变资源的公开大小、校验值和单段 Range，随后一次写入生效记录，所有更新源和 macOS 稳定下载统一切换。客户端在各自下一次检查更新时看到同一正式版本。
+确认计划先执行 `immutable`，最后只写一个 `activation`，再去掉 `--dry-run` 正式发布。脚本在写入 R2 前验证两套 macOS ZIP 的时间戳，重新生成 blockmap 并核对实际待上传的 blockmap，再从各自公开更新源读取上一版索引，输出预计传输字节、整包大小、复用字节和差分比例。时间戳未归一化、blockmap 缺失或不匹配、没有可复用区块时停止上传。单一发布者上传并验证全部不可变资源的公开大小、校验值和单段 Range，随后一次写入生效记录，所有更新源和 macOS 稳定下载统一切换。客户端在各自下一次检查更新时看到同一正式版本。
 
 传输中断时，用原归档加 `--resume` 验证并复用已上传的不可变资源。生效之后如需恢复，先按第 5 节回滚一个生效记录，再核实公开通道版本和原始归档。已被用户取得的版本号禁止复用。
 

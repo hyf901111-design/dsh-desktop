@@ -75,7 +75,16 @@ function zip64Entry(header, fields) {
 
 /** Normalize a disposable ZIP copy in place, after validating all its headers. */
 export async function normalizeZipTimestamps(filename) {
-  const file = await open(filename, 'r+')
+  return processZipTimestamps(filename, true)
+}
+
+/** Check the exact same headers and timestamps without writing to the archive. */
+export async function verifyZipTimestamps(filename) {
+  return processZipTimestamps(filename, false)
+}
+
+async function processZipTimestamps(filename, normalize) {
+  const file = await open(filename, normalize ? 'r+' : 'r')
   try {
     const { size } = await file.stat()
     assertZip(size >= 22, 'missing end record')
@@ -184,10 +193,17 @@ export async function normalizeZipTimestamps(filename) {
       normalizeExtraFields(localFields)
       local.writeUInt16LE(0, 10)
       local.writeUInt16LE(DOS_DATE, 12)
-      if (!local.equals(original)) patches.push({ position: entry.offset, data: local })
+      if (!local.equals(original)) {
+        if (!normalize) throw new Error('Local ZIP header timestamps are not normalized.')
+        patches.push({ position: entry.offset, data: local })
+      }
+      const originalHeader = normalize ? null : Buffer.from(header)
       normalizeExtraFields(fields)
       header.writeUInt16LE(0, 12)
       header.writeUInt16LE(DOS_DATE, 14)
+      if (originalHeader && !header.equals(originalHeader)) {
+        throw new Error('Central ZIP header timestamps are not normalized.')
+      }
       ranges.push([entry.offset, localEnd])
       position += length
       entries++
@@ -197,6 +213,7 @@ export async function normalizeZipTimestamps(filename) {
     assertZip(entries === count || (!zip64 && entries > 0xffff && entries % 0x10000 === count), 'inconsistent central entry count')
     ranges.sort((left, right) => left[0] - right[0])
     for (let index = 1; index < ranges.length; index++) assertZip(ranges[index][0] >= ranges[index - 1][1], 'overlapping local entries')
+    if (!normalize) return { entries, size }
     // No byte is written until every header and extra field has been validated.
     patches.push({ position: centralPosition, data: central })
     for (const patch of patches) {
