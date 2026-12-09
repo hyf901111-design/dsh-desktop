@@ -320,24 +320,19 @@ it('groups names by initial, independently collapses organizations and finds con
     const library = settings.getByRole('combobox', { name: '知识库', exact: true })
     expect(await library.locator('option').first().textContent()).toBe('全部知识库')
     expect(await library.inputValue()).toBe('')
-    const permissions = settings.getByRole('group', { name: '群聊本机权限' })
+    const permissionEntry = settings.getByRole('button', { name: '设置群聊本机权限' })
+    const memoryEntry = settings.getByRole('button', { name: '查看与编辑记忆' })
+    const libraryBox = (await library.boundingBox())!
+    for (const control of [memoryEntry, permissionEntry]) {
+      const box = (await control.boundingBox())!
+      expect(box.y).toBeCloseTo(libraryBox.y, 0)
+      expect(box.width).toBeCloseTo(libraryBox.width, 0)
+    }
+    expect(await settings.getByRole('switch').count()).toBe(0)
+    const permissionDialog = page.getByRole('dialog', { name: '群聊本机权限' })
+    const permissions = permissionDialog.getByRole('group', { name: '权限选项' })
     const permissionSwitches = permissions.getByRole('switch')
-    expect(await permissionSwitches.allTextContents()).toEqual([
-      '读取文件和文件夹', '操作电脑和应用', '截图并私聊预览', '确认后分享结果到群'
-    ])
-    const persona = settings.getByRole('textbox', { name: '角色设定' })
-    expect((await permissions.boundingBox())!.y).toBeGreaterThan((await persona.boundingBox())!.y)
-    expect(await permissionSwitches.evaluateAll((nodes: HTMLElement[]) => nodes.every(row => {
-      const [label, toggle] = Array.from(row.children, node => node.getBoundingClientRect())
-      return !!label && !!toggle && toggle.x > label.right &&
-        Math.abs(label.y + label.height / 2 - toggle.y - toggle.height / 2) < 1
-    }))).toBe(true)
     const screenshotPermission = permissions.getByRole('switch', { name: '截图并私聊预览' })
-    expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
-    await screenshotPermission.press('Space')
-    expect(await screenshotPermission.getAttribute('aria-checked')).toBe('true')
-    await screenshotPermission.click()
-    expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
     const settingsSpacing = await settings.evaluate((node: HTMLElement) => {
       const fields = node.querySelector('.im-assistant-settings-fields')!
       const footer = node.querySelector('footer')!
@@ -432,6 +427,24 @@ it('groups names by initial, independently collapses organizations and finds con
     await model.selectOption({ label: '自定义聊天模型' })
     expect(await model.inputValue()).toBe(JSON.stringify(['custom/provider', 'doubao-test']))
     await settings.getByLabel('角色设定').fill('先给结论，再列证据。')
+    await permissionEntry.click()
+    expect(await permissionSwitches.allTextContents()).toEqual([
+      '读取文件和文件夹', '操作电脑和应用', '截图并私聊预览', '确认后分享结果到群'
+    ])
+    expect(await permissionSwitches.evaluateAll((nodes: HTMLElement[]) => nodes.every(row => {
+      const [label, toggle] = Array.from(row.children, node => node.getBoundingClientRect())
+      return !!label && !!toggle && toggle.x > label.right &&
+        Math.abs(label.y + label.height / 2 - toggle.y - toggle.height / 2) < 1
+    }))).toBe(true)
+    expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
+    await screenshotPermission.press('Space')
+    expect(await screenshotPermission.getAttribute('aria-checked')).toBe('true')
+    await permissionDialog.getByRole('button', { name: '取消', exact: true }).click()
+    await permissionEntry.click()
+    expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
+    await screenshotPermission.click()
+    await permissionDialog.getByRole('button', { name: '完成', exact: true }).click()
+    expect(await settings.getByLabel('角色设定').inputValue()).toBe('先给结论，再列证据。')
     await settings.getByRole('button', { name: '保存', exact: true }).click()
     await expect.poll(() => athena.innerText()).toContain('我的研究助理')
     await expect.poll(() => messages.getByRole('button', { name: '查看我的研究助理的资料' })
@@ -445,6 +458,9 @@ it('groups names by initial, independently collapses organizations and finds con
     expect(await settings.getByLabel('角色设定').inputValue()).toBe('先给结论，再列证据。')
     await expect.poll(() => model.locator('option:checked').textContent()).toBe('自定义聊天模型')
     expect(await achilles.getAttribute('aria-pressed')).toBe('true')
+    await permissionEntry.click()
+    expect(await screenshotPermission.getAttribute('aria-checked')).toBe('true')
+    await permissionDialog.getByRole('button', { name: '取消', exact: true }).click()
     await settings.getByRole('button', { name: '取消', exact: true }).click()
     await page.getByRole('button', { name: '会话操作', exact: true }).click()
     await page.getByRole('menuitem', { name: '创建智能体', exact: true }).click()

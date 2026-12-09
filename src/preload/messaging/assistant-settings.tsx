@@ -104,6 +104,32 @@ function AssistantModelSelect({ accountId, request, model, onChange }: {
   </>
 }
 
+function AssistantPermissionsSettings({ permissions, dismiss, done }: {
+  permissions: AthenaGroupPermissions
+  dismiss(): void
+  done(permissions: AthenaGroupPermissions): void
+}) {
+  const [draft, setDraft] = useState(permissions)
+  const hint = useId()
+  return <Modal name="群聊本机权限" className="im-assistant-settings" dismiss={dismiss}>
+    <div className="im-group-permissions" role="group" aria-label="权限选项" aria-describedby={hint}>
+      <p id={hint}>只在这台设备生效，仅你能发起。更改随助手设置保存。</p>
+      <div className="im-group-permission-list">
+        {groupPermissionFields.map(([key, label]) => <button key={key} type="button" role="switch"
+          className="im-group-permission-row" aria-checked={draft[key]}
+          onClick={() => setDraft(current => ({ ...current, [key]: !current[key] }))}>
+          <span>{label}</span>
+          <span className="im-assistant-switch" aria-hidden="true" />
+        </button>)}
+      </div>
+    </div>
+    <footer>
+      <button type="button" className="im-secondary" onClick={dismiss}>取消</button>
+      <button type="button" className="im-primary" onClick={() => done(draft)}>完成</button>
+    </footer>
+  </Modal>
+}
+
 function AssistantMemorySettings({ accountId, assistantId, request, accountSync, back }: {
   accountId: string
   assistantId: string
@@ -207,6 +233,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
 }) {
   const creating = assistantId === undefined
   const [showMemory, setShowMemory] = useState(false)
+  const [showPermissions, setShowPermissions] = useState(false)
   const [profile, setProfile] = useState<AthenaProfile | undefined>(creating ? DEFAULT_ATHENA_PROFILE : undefined)
   const [initialProfile, setInitialProfile] = useState<AthenaProfile>()
   const [loadAttempt, setLoadAttempt] = useState(0)
@@ -216,8 +243,6 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
   const [folderError, setFolderError] = useState(false)
   const [folderAttempt, setFolderAttempt] = useState(0)
   const knowledgeHint = useId()
-  const permissionHeading = useId()
-  const permissionHint = useId()
   useEffect(() => {
     let current = true
     void request({ action: 'athena-knowledge-folders', accountId }).then(value => {
@@ -239,6 +264,17 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
 
   if (showMemory && assistantId) return <AssistantMemorySettings
     accountId={accountId} assistantId={assistantId} request={request} accountSync={accountSync} back={() => setShowMemory(false)} />
+
+  if (showPermissions && profile) {
+    const permissions = assistantGroupPermissions(profile)
+    const back = () => setShowPermissions(false)
+    return <AssistantPermissionsSettings permissions={permissions} dismiss={back} done={draft => {
+      if (groupPermissionFields.some(([key]) => permissions[key] !== draft[key])) {
+        setProfile({ ...profile, groupPermissions: draft })
+      }
+      back()
+    }} />
+  }
 
   const close = () => { if (!saving) dismiss() }
   return <Modal name={creating ? '创建智能体' : '助手设置'} className="im-assistant-settings" dismiss={close}>
@@ -285,12 +321,18 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
                 {folders?.map(folder => <option value={folder.id} key={folder.id}>{folder.name}</option>)}
               </AssistantSelect>
             </label>
-            {!creating && <div className="im-assistant-memory-field">
+            {!creating && <div className="im-assistant-resource-field">
               <span>记忆</span>
-              <button type="button" aria-label="查看与编辑记忆" onClick={() => setShowMemory(true)}>
-                查看与编辑 <MessagingIcon name="right" />
+              <button type="button" aria-label="查看与编辑记忆" aria-haspopup="dialog" onClick={() => setShowMemory(true)}>
+                <span>查看与编辑</span> <MessagingIcon name="right" />
               </button>
             </div>}
+            <div className="im-assistant-resource-field">
+              <span>权限</span>
+              <button type="button" aria-label="设置群聊本机权限" aria-haspopup="dialog" onClick={() => setShowPermissions(true)}>
+                <span>设置权限</span> <MessagingIcon name="right" />
+              </button>
+            </div>
           </div>
           <p id={knowledgeHint}>{profile.knowledgeFolderId ? '群成员可看到回复中引用的内容。'
             : folders?.length === 0 ? '群聊要用知识库，请先新建并选择文件夹。' : '私聊可用全部知识库，群聊需选择文件夹。'}</p>
@@ -305,23 +347,6 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
               onChange={event => setProfile({ ...profile, persona: event.target.value })} />
           </label>
           <p id="im-assistant-persona-hint">助手优先按这里的设定组织回复。</p>
-          <div className="im-group-permissions" role="group" aria-labelledby={permissionHeading} aria-describedby={permissionHint}>
-            <strong id={permissionHeading}>群聊本机权限</strong>
-            <p id={permissionHint}>只在这台设备生效，仅你能发起。</p>
-            <div className="im-group-permission-list">
-              {groupPermissionFields.map(([key, label]) => <button key={key} type="button" role="switch"
-                className="im-group-permission-row" aria-checked={assistantGroupPermissions(profile)[key]} onClick={() => {
-                  setProfile(current => {
-                    if (!current) return current
-                    const permissions = assistantGroupPermissions(current)
-                    return { ...current, groupPermissions: { ...permissions, [key]: !permissions[key] } }
-                  })
-                }}>
-                <span>{label}</span>
-                <span className="im-assistant-switch" aria-hidden="true" />
-              </button>)}
-            </div>
-          </div>
         </fieldset>
       </div>
       {error && <p className="im-contact-error" role="alert">{error}</p>}
