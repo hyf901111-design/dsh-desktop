@@ -25,11 +25,11 @@ describe('group assistant delivery boundaries', () => {
     expect(groupEvidence({ ...item, status: 'queued' }, 100).attachments).toEqual([])
   })
 
-  it('allows the owner to revoke each permission without changing existing assistant defaults', () => {
-    expect(assistantGroupPermissions(DEFAULT_ATHENA_PROFILE)).toMatchObject({ readFiles: true, share: true, screenshot: false })
+  it('enables every permission by default and honors explicit revocations', () => {
+    expect(assistantGroupPermissions(DEFAULT_ATHENA_PROFILE)).toEqual({ readFiles: true, device: true, share: true, screenshot: true })
     const profile = normalizeAthenaProfile({ ...DEFAULT_ATHENA_PROFILE,
-      groupPermissions: { readFiles: false, device: true, share: false, screenshot: true } })
-    expect(assistantGroupPermissions(profile)).toEqual({ readFiles: false, device: true, share: false, screenshot: true })
+      groupPermissions: { readFiles: false, device: true, share: false, screenshot: false } })
+    expect(assistantGroupPermissions(profile)).toEqual({ readFiles: false, device: true, share: false, screenshot: false })
     expect(() => normalizeAthenaProfile({ ...DEFAULT_ATHENA_PROFILE, groupPermissions: { share: 'yes' } })).toThrow()
   })
 })

@@ -436,12 +436,13 @@ it('groups names by initial, independently collapses organizations and finds con
       return !!label && !!toggle && toggle.x > label.right &&
         Math.abs(label.y + label.height / 2 - toggle.y - toggle.height / 2) < 1
     }))).toBe(true)
-    expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
+    expect(await permissionSwitches.evaluateAll((nodes: HTMLElement[]) =>
+      nodes.map(node => node.getAttribute('aria-checked')))).toEqual(['true', 'true', 'true', 'true'])
     await screenshotPermission.press('Space')
-    expect(await screenshotPermission.getAttribute('aria-checked')).toBe('true')
+    expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
     await permissionDialog.getByRole('button', { name: '取消', exact: true }).click()
     await permissionEntry.click()
-    expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
+    expect(await screenshotPermission.getAttribute('aria-checked')).toBe('true')
     await screenshotPermission.click()
     await permissionDialog.getByRole('button', { name: '完成', exact: true }).click()
     expect(await settings.getByLabel('角色设定').inputValue()).toBe('先给结论，再列证据。')
@@ -459,7 +460,7 @@ it('groups names by initial, independently collapses organizations and finds con
     await expect.poll(() => model.locator('option:checked').textContent()).toBe('自定义聊天模型')
     expect(await achilles.getAttribute('aria-pressed')).toBe('true')
     await permissionEntry.click()
-    expect(await screenshotPermission.getAttribute('aria-checked')).toBe('true')
+    expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
     await permissionDialog.getByRole('button', { name: '取消', exact: true }).click()
     await settings.getByRole('button', { name: '取消', exact: true }).click()
     await page.getByRole('button', { name: '会话操作', exact: true }).click()
