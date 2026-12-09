@@ -8,6 +8,7 @@ import {
   manageRoom, messagingDisplayName, ownedRoomAssistant, readAccountAvatar, readAssistantTyping, readDirectory, readInbox, readMessageReactions, readRecalls, recallMessage, removeExpired, reserveAttachment, sendMessage, setAssistantTyping, setMessageReaction, writeAccountAvatar
 } from './repository.js'
 
+import { deleteHistory, findHistoryFile, importHistory, readHistory, saveHistoryFile } from './history.js'
 import { groupReminderRequest, sendDueGroupReminders } from './group-reminders.js'
 
 const PREFIX = '/v1/messaging'
@@ -72,10 +73,10 @@ async function readBody(request, limit, timeoutMs) {
   }
 }
 
-async function readJson(request) {
+async function readJson(request, limit = MAX_JSON_BYTES) {
   requireRequest(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/json',
     'INVALID_CONTENT_TYPE', 415)
-  const raw = await readBody(request, MAX_JSON_BYTES, 5000)
+  const raw = await readBody(request, limit, 5000)
   let value
   try { value = JSON.parse(raw.toString('utf8')) } catch { throw new RequestError('INVALID_REQUEST') }
   requireRequest(isObject(value))
@@ -247,6 +248,10 @@ async function upload(request, db, bucket, actor, id, url) {
 async function download(db, bucket, actor, id) {
   const attachment = await accessibleAttachment(db, actor, id, Date.now())
   if (!attachment) return authError('ATTACHMENT_NOT_FOUND', 404)
+  return attachmentResponse(bucket, attachment)
+}
+
+async function attachmentResponse(bucket, attachment) {
   const object = await bucket.get(attachment.object_key)
   if (!object) return authError('ATTACHMENT_NOT_FOUND', 404)
   const filename = encodeURIComponent(attachment.name).replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16))
@@ -282,10 +287,68 @@ async function accountAvatar(request, db, user, owner, headers, limiter) {
   return new Response(null, { status: 204, headers })
 }
 
+async function postHistory(request, db, owner) {
+  const { message, title } = await readJson(request, 96 * 1024)
+  requireRequest(isObject(message) && isId(message.id) && isName(title) &&
+    typeof message.senderName === 'string' && message.senderName.length <= 209 &&
+    typeof message.text === 'string' && message.text.length <= MAX_TEXT_LENGTH &&
+    Number.isSafeInteger(message.createdAt) && message.createdAt >= 0 &&
+    (message.recalled === undefined || typeof message.recalled === 'boolean') &&
+    (message.replyTo === undefined || isId(message.replyTo)) &&
+    Array.isArray(message.attachments) && message.attachments.length <= MAX_ATTACHMENTS)
+  const { id, conversationId, senderId, senderName, roomId, recipientId, createdAt, text, replyTo, recalled } = message
+  if (isAssistantProfile(conversationId)) {
+    requireRequest((senderId === owner || senderId === conversationId) && roomId === undefined && recipientId === undefined)
+  } else if (roomId !== undefined) {
+    requireRequest(isId(roomId) && conversationId === 'group:' + roomId && recipientId === undefined && isAccountId(senderId))
+  } else {
+    requireRequest(isAccountId(senderId) && isAccountId(recipientId) && (senderId === owner || recipientId === owner) &&
+      conversationId === 'direct:' + (senderId === owner ? recipientId : senderId))
+  }
+  const attachments = message.attachments.map(readAttachment)
+  const mentions = readIds(message.mentions, isAccountId, MAX_ROOM_MEMBERS)
+  const forwarding = message.forwarded === undefined ? undefined
+    : readForwardedRecord(message.forwarded, message.forwardedChildren, attachments.map(file => file.id))
+  requireRequest(message.forwarded === undefined ? message.forwardedChildren === undefined : forwarding)
+  const saved = { id, conversationId, senderId, senderName, createdAt,
+    ...(roomId && { roomId }), ...(recipientId && { recipientId }),
+    ...(recalled ? { recalled: true, text: '', mentions: [], attachments: [] }
+      : { text, mentions, attachments, ...(replyTo && { replyTo }), ...forwarding }) }
+  return json({ attachments: await importHistory(db, owner, saved, title) })
+}
+
+async function historyRequest(request, db, bucket, owner, path, url) {
+  if (path === '/history') {
+    const after = url.searchParams.get('after') ?? '0'
+    requireRequest([...url.searchParams.keys()].every(key => key === 'after') && url.searchParams.getAll('after').length <= 1 &&
+      /^\d+$/.test(after) && Number.isSafeInteger(Number(after)))
+    const items = await readHistory(db, owner, Number(after))
+    return json({ items: items.map(item => item.deleted ? item : { ...item, message: projectGroupAssignments(item.message) }) })
+  }
+  if (path === '/history/import') return postHistory(request, db, owner)
+  if (path === '/history/delete') {
+    const { ids } = await readJson(request)
+    await deleteHistory(db, owner, readIds(ids, isId, MAX_ACK_IDS))
+    return json({ ok: true })
+  }
+  const attachmentId = path.slice('/history/attachments/'.length)
+  if (request.method === 'GET') {
+    const found = await findHistoryFile(db, owner, attachmentId)
+    return found ? attachmentResponse(bucket, found) : authError('ATTACHMENT_NOT_FOUND', 404)
+  }
+  const messageId = url.searchParams.get('messageId')
+  const mime = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+  requireRequest(isId(messageId) && url.searchParams.getAll('messageId').length === 1 && isMime(mime))
+  const bytes = await readBody(request, MAX_ATTACHMENT_BYTES, 30_000)
+  return await saveHistoryFile(db, bucket, owner, messageId, attachmentId, bytes, mime)
+    ? json({ ok: true }) : authError('ATTACHMENT_UNAVAILABLE', 409)
+}
+
 export async function handleMessaging(request, env) {
   const url = new URL(request.url)
   const path = url.pathname.startsWith(PREFIX + '/') ? url.pathname.slice(PREFIX.length) : ''
   const attachmentId = path.startsWith('/attachments/') ? path.slice('/attachments/'.length) : null
+  const historyAttachmentId = path.startsWith('/history/attachments/') ? path.slice('/history/attachments/'.length) : null
   const avatarOwner = path.startsWith('/avatars/') ? path.slice('/avatars/'.length) : null
   const method = request.method
   const expectedMethod = ({
@@ -293,10 +356,11 @@ export async function handleMessaging(request, env) {
     '/rooms': 'POST', '/rooms/with-assistants': 'POST', '/rooms/manage': 'POST', '/rooms/invite-with-assistants': 'POST',
     '/rooms/assistant-reminders': method === 'GET' ? 'GET' : 'POST', '/rooms/assistant-typing': 'POST', '/inbox': 'GET', '/ack': 'POST',
     '/messages': 'POST', '/messages/merged': 'POST', '/messages/merged/nested': 'POST', '/messages/recall': 'POST',
-    '/messages/react': 'POST', '/messages/reactions': 'POST'
+    '/messages/react': 'POST', '/messages/reactions': 'POST',
+    '/history': 'GET', '/history/import': 'POST', '/history/delete': 'POST'
   })[path]
   const avatarRequest = path === '/avatar' || isAccountId(avatarOwner)
-  if (!expectedMethod && !avatarRequest && !isId(attachmentId)) return authError('NOT_FOUND', 404)
+  if (!expectedMethod && !avatarRequest && !isId(attachmentId) && !isId(historyAttachmentId)) return authError('NOT_FOUND', 404)
   if (expectedMethod ? expectedMethod !== method : avatarRequest
     ? method !== 'GET' && (path !== '/avatar' || !['PUT', 'DELETE'].includes(method)) : !['GET', 'PUT'].includes(method)) {
     return authError('METHOD_NOT_ALLOWED', 405)
@@ -306,11 +370,18 @@ export async function handleMessaging(request, env) {
   const bucket = env.MESSAGING_ATTACHMENTS
   if (!db || !bucket) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
   try {
-    requireRequest(!url.search || (attachmentId && method === 'PUT'))
+    requireRequest(!url.search || path === '/history' || ((attachmentId || historyAttachmentId) && method === 'PUT'))
     const user = await authenticate(request, env, ['/directory', '/messages', '/messages/merged', '/messages/merged/nested'].includes(path))
     if (!user) return authError('LOGIN_REQUIRED')
     if (avatarRequest) return await accountAvatar(request, db, user, avatarOwner ?? user.id, privateHeaders, env.MESSAGING_WRITE_LIMITER)
-    if (path === '/directory') return json(await readDirectory(db, user))
+    if (path === '/directory') return json({ ...await readDirectory(db, user), historySync: true })
+    if (path === '/history' || path === '/history/import' || path === '/history/delete' || historyAttachmentId) {
+      if (method !== 'GET' && env.MESSAGING_WRITE_LIMITER) {
+        const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: `history:${user.id}` })
+        if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
+      }
+      return await historyRequest(request, db, bucket, user.id, path, url)
+    }
     const actor = await getMembership(db, user.id)
     const contactRequest = path === '/contacts/lookup' || path === '/contacts/add'
     if (!actor && !contactRequest) return authError('MESSAGING_ORGANIZATION_REQUIRED', 403)

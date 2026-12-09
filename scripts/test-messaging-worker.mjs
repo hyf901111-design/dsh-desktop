@@ -126,6 +126,61 @@ try {
   await applyMigration('0022_yigoutong_reactions.sql')
   await applyMigration('0023_yigoutong_group_reminders.sql')
   await applyMigration('0024_yigoutong_room_join_notices.sql')
+  await applyMigration('0025_yigoutong_account_history.sql')
+  if (process.argv.includes('--history')) {
+    const snapshot = async (user, after = 0) => expectJson(await request('/history?after=' + after, user))
+    await error(request('/history?after=0'), 401, 'LOGIN_REQUIRED')
+    const bytes = Buffer.from('跨设备恢复的附件')
+    const file = await put(randomUUID(), 'history.txt', bytes)
+    const id = randomUUID()
+    const sent = (await expectJson(await send('alice', { id, recipientId: 'bob', text: '跨设备历史', attachments: [file] }))).message
+    await ack('bob', id)
+    assert.deepEqual(await inbox('bob'), [])
+    const first = (await snapshot('bob')).items[0]
+    assert.deepEqual(first.message, sent)
+    assert.deepEqual((await snapshot('alice')).items[0].message, sent)
+    assert.deepEqual((await snapshot('carla')).items, [])
+    assert.deepEqual(Buffer.from(await (await request('/history/attachments/' + file.id, 'bob')).arrayBuffer()), bytes)
+    await error(request('/history/attachments/' + file.id, 'carla'), 404, 'ATTACHMENT_NOT_FOUND')
+
+    await expectJson(await post('/messages/recall', 'alice', { id }))
+    const recalled = (await snapshot('bob', first.seq)).items[0]
+    assert.equal(recalled.message.recalled, true)
+    assert.equal(recalled.message.text, '')
+    assert.deepEqual(recalled.message.attachments, [])
+    await error(request('/history/attachments/' + file.id, 'bob'), 404, 'ATTACHMENT_NOT_FOUND')
+
+    const legacyId = randomUUID()
+    const legacy = { id: legacyId, senderId: 'alice', senderName: 'Alice', recipientId: 'bob', createdAt: now,
+      text: '原设备记录', mentions: [], attachments: [{ ...file, id: randomUUID() }], conversationId: 'direct:alice' }
+    const legacyAttachment = '/history/attachments/' + legacy.attachments[0].id
+    assert.deepEqual(await expectJson(await post('/history/import', 'bob', { message: legacy, title: 'Alice' })),
+      { attachments: [legacy.attachments[0].id] })
+    const legacyUpload = legacyAttachment + '?messageId=' + legacyId
+    const uploadOptions = { method: 'PUT', body: bytes, headers: { 'content-type': 'text/plain' } }
+    await error(request(legacyUpload, 'carla', uploadOptions), 409, 'ATTACHMENT_UNAVAILABLE')
+    await expectJson(await request(legacyUpload, 'bob', uploadOptions))
+    assert.deepEqual(await expectJson(await post('/history/import', 'bob', { message: legacy, title: 'Alice' })), { attachments: [] })
+    assert.deepEqual(Buffer.from(await (await request(legacyAttachment, 'bob')).arrayBuffer()), bytes)
+    await error(request(legacyAttachment, 'alice'), 404, 'ATTACHMENT_NOT_FOUND')
+    await expectJson(await post('/history/import', 'bob', { message: legacy, title: 'Alice' }))
+    assert.equal((await snapshot('bob')).items.filter(item => item.id === legacyId).length, 1)
+    assert.equal((await snapshot('alice')).items.some(item => item.id === legacyId), false)
+    await error(post('/history/import', 'carla', { message: legacy, title: 'Alice' }), 400, 'INVALID_REQUEST')
+    await expectJson(await post('/history/delete', 'bob', { ids: [legacyId] }))
+    await expectJson(await post('/history/import', 'bob', { message: legacy, title: 'Alice' }))
+    assert.equal((await snapshot('bob')).items.find(item => item.id === legacyId).deleted, true)
+    await error(request(legacyAttachment, 'bob'), 404, 'ATTACHMENT_NOT_FOUND')
+    await removeExpired(db, bucket, Date.now() + 2 * 86_400_000)
+    assert.equal((await bucket.list({ prefix: 'history/' })).objects.length, 0)
+
+    const roomMessage = (await expectJson(await send('dave', { id: randomUUID(), roomId: legacyRoomId, text: '群历史' }))).message
+    assert.equal((await snapshot('carla')).items.some(item => item.id === roomMessage.id), true)
+    assert.equal((await snapshot('outsider')).items.some(item => item.id === roomMessage.id), false)
+    await expectJson(await manage('dave', legacyRoomId, 'remove', { memberId: 'carla' }))
+    assert.equal((await snapshot('carla')).items.some(item => item.id === roomMessage.id), false)
+    console.log('Messaging history: delivery, account and group isolation, recall, attachment recovery and legacy import passed.')
+  } else {
   const legacyOwner = await db.prepare(`
     SELECT member.user_id FROM yigoutong_rooms room
     JOIN yigoutong_organization_members member ON member.membership_id = room.owner_membership_id
@@ -143,7 +198,7 @@ try {
   await error(request('/inbox', 'disabled'), 401, 'LOGIN_REQUIRED')
   await error(request('/inbox', 'unassigned'), 403, 'MESSAGING_ORGANIZATION_REQUIRED')
   assert.deepEqual(await getDirectory('unassigned'), {
-    self: { id: 'unassigned', name: 'unassigned' }, organization: null, contacts: [], externalContacts: [], rooms: []
+    self: { id: 'unassigned', name: 'unassigned' }, organization: null, contacts: [], externalContacts: [], rooms: [], historySync: true
   })
   const directory = await getDirectory('alice')
   assert.deepEqual(directory.organization, { id: 'A', name: '同一组织' })
@@ -234,7 +289,7 @@ try {
   })
   assert.deepEqual(await getDirectory('outsider'), {
     self: { id: 'outsider', name: 'outsider' }, organization: { id: 'B', name: '其他组织' },
-    contacts: [{ id: 'neighbor', name: 'neighbor' }], externalContacts: [{ id: 'alice', name: 'alice', added: false }], rooms: []
+    contacts: [{ id: 'neighbor', name: 'neighbor' }], externalContacts: [{ id: 'alice', name: 'alice', added: false }], rooms: [], historySync: true
   })
   assert.deepEqual((await getDirectory('neighbor')).externalContacts, [])
   await error(send('neighbor', { id: randomUUID(), text: '同组织联系人不可传递授权', recipientId: 'alice' }),
@@ -532,12 +587,11 @@ try {
   await ack('carla', group.id)
   assert.equal(await count(db, 'yigoutong_mail'), 0)
   assert.equal(await count(db, 'yigoutong_deliveries'), 0)
-  assert.equal((await bucket.list()).objects.length, 1)
+  assert.equal((await request('/history/attachments/' + attachment.id, 'bob')).status, 200)
   assert.deepEqual(await put(attachment.id, attachment.name, bytes), attachment)
   await error(request('/attachments/' + attachment.id, 'alice'), 404, 'ATTACHMENT_NOT_FOUND')
   await removeExpired(db, bucket, Date.now())
-  assert.equal((await bucket.list()).objects.length, 0)
-  assert.equal(await count(db, 'yigoutong_attachments'), 0)
+  assert.equal((await request('/history/attachments/' + attachment.id, 'alice')).status, 200)
   assert.deepEqual(await expectJson(await send('alice', group)), { message: first })
   await error(send('alice', { ...group, text: '同一 ID，不同内容' }), 409, 'MESSAGE_ID_CONFLICT')
   assert.deepEqual(await inbox('carla'), [])
@@ -604,8 +658,8 @@ try {
   await removeExpired(db, bucket, future)
   assert.equal(await count(db, 'yigoutong_mail'), 0)
   assert.equal(await count(db, 'yigoutong_send_receipts'), 0)
-  assert.equal(await count(db, 'yigoutong_attachments'), 0)
-  assert.equal((await bucket.list()).objects.length, 0)
+  assert.equal((await request('/history/attachments/' + expiringAttachment.id, 'bob')).status, 200)
+  assert.equal(await db.prepare('SELECT 1 FROM yigoutong_attachments WHERE id=?').bind(abandonedUpload.id).first(), null)
 
   const managedRoom = (await expectJson(await post('/rooms', 'alice', { name: '评审讨论', memberIds: ['bob', 'carla'] }), 201)).room
   const rename = { name: '  产品评审  ' }
@@ -759,7 +813,8 @@ try {
   assert.ok((await inbox('dave')).some(message => message.id === fromSecondOrg.id))
   await ack('dave', fromSecondOrg.id)
   await removeExpired(db, bucket, Date.now())
-  assert.equal((await bucket.list()).objects.length, 0)
+  assert.equal((await request('/history/attachments/' + finalAttachment.id, 'bob')).status, 200)
+  await error(request('/history/attachments/' + finalAttachment.id, 'dave'), 404, 'ATTACHMENT_NOT_FOUND')
   assert.equal(await count(db, 'yigoutong_mail'), 0)
   assert.equal(await count(db, 'yigoutong_rooms'), 0)
 
@@ -967,6 +1022,7 @@ try {
   await error(send('dave', { ...reply, id: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
 
   console.log('Messaging Worker passed display names, organization membership, group and contact authorization, direct delivery, merged forwarding and attachment access, inbox sizing, rate limiting, retries, recall, ACK, expiry, and cross-account scheduled group reminders.')
+  }
 } finally {
   await mf.dispose()
 }

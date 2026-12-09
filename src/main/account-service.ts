@@ -125,7 +125,7 @@ export class AccountService {
       signal: AbortSignal.any([
         signal,
         this.sessionAbort.signal,
-        AbortSignal.timeout(route.startsWith('/attachments/') ? 90_000 : 15_000)
+        AbortSignal.timeout((route.startsWith('/attachments/') || route.startsWith('/history/attachments/')) ? 90_000 : 15_000)
       ])
     })
     if (generation !== this.generation) {

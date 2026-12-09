@@ -133,6 +133,8 @@ if (resume) {
       await applyMigration('0023_yigoutong_group_reminders.sql')
     if (!await db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'yigoutong_room_join_notices'").first())
       await applyMigration('0024_yigoutong_room_join_notices.sql')
+    if (!await db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'yigoutong_account_history'").first())
+      await applyMigration('0025_yigoutong_account_history.sql')
   }
 }
 if (!resume) {
@@ -142,7 +144,7 @@ if (!resume) {
     '0013_yigoutong_room_management.sql', '0014_yigoutong_cross_org_rooms.sql', '0015_yigoutong_message_recall.sql',
     '0016_yigoutong_multiple_organizations.sql', '0017_yigoutong_personal_contacts.sql', '0019_yigoutong_account_avatars.sql',
     '0020_yigoutong_group_assistants.sql', '0021_yigoutong_assistant_typing.sql', '0022_yigoutong_reactions.sql',
-    '0023_yigoutong_group_reminders.sql', '0024_yigoutong_room_join_notices.sql')
+    '0023_yigoutong_group_reminders.sql', '0024_yigoutong_room_join_notices.sql', '0025_yigoutong_account_history.sql')
   for (const name of migrations) await applyMigration(name)
   const invite = 'local-acceptance-20260911'
   // Four seeded identities plus enough UI registrations for the 11-member

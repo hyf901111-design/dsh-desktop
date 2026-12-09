@@ -71,8 +71,91 @@ export class MessagingStore {
       CREATE TABLE IF NOT EXISTS removed_messages(id TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS removed_conversations(id TEXT PRIMARY KEY);
     `)
+    this.installHistorySync()
     this.installAthenaSearch(true)
     this.installAthenaSearch(false)
+  }
+
+  private installHistorySync() {
+    this.transaction(() => {
+      if (this.db.prepare("SELECT 1 FROM settings WHERE key = 'history-sync-v1'").get()) return
+      this.db.exec(`
+        CREATE TABLE history_pending (
+          seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, deleted INTEGER NOT NULL
+        );
+        INSERT INTO history_pending(id, deleted)
+          SELECT id, 1 FROM removed_messages;
+        INSERT OR IGNORE INTO history_pending(id, deleted)
+          SELECT id, 0 FROM messages WHERE status='sent' ORDER BY created_at, id;
+        CREATE TRIGGER history_message_save AFTER INSERT ON messages WHEN new.status='sent' BEGIN
+          INSERT OR IGNORE INTO history_pending(id, deleted) VALUES (new.id, 0);
+        END;
+        CREATE TRIGGER history_message_send AFTER UPDATE OF status ON messages
+        WHEN old.status<>'sent' AND new.status='sent' BEGIN
+          INSERT OR IGNORE INTO history_pending(id, deleted) VALUES (new.id, 0);
+        END;
+        INSERT INTO settings VALUES ('history-sync-v1', '0');
+      `)
+    })
+  }
+
+  historyCursor(): number {
+    return Number(this.db.prepare("SELECT payload FROM settings WHERE key='history-sync-v1'").get()?.payload ?? 0)
+  }
+
+  advanceHistoryCursor(seq: number) {
+    this.db.prepare("UPDATE settings SET payload=? WHERE key='history-sync-v1'").run(String(seq))
+  }
+
+  pendingHistory(limit: number) {
+    return this.db.prepare(`
+      SELECT p.seq, p.id, p.deleted, m.payload, json_extract(c.payload, '$.title') AS title
+      FROM history_pending p LEFT JOIN messages m ON m.id=p.id
+      LEFT JOIN conversations c ON c.id=m.conversation
+      ORDER BY p.deleted DESC, p.seq LIMIT ?
+    `).all(limit).map(row => ({
+      seq: Number(row.seq), id: String(row.id), deleted: row.deleted === 1,
+      message: this.unpack<MessagingMessage>(row), title: typeof row.title === 'string' ? row.title : undefined
+    }))
+  }
+
+  acknowledgeHistory(seq: number) {
+    this.db.prepare('DELETE FROM history_pending WHERE seq=?').run(seq)
+  }
+
+  restoreHistoryMessage(message: MessagingMessage, conversation: Omit<StoredConversation, 'updatedAt'>) {
+    const previous = this.message(message.id)
+    if (message.recalled && previous) return this.recallMessage(message.id)
+    if (previous || this.removed(message.id)) return false
+    return this.transaction(() => {
+      this.db.prepare('DELETE FROM removed_conversations WHERE id=?').run(conversation.id)
+      this.upsertConversation(conversation, message.createdAt)
+      this.writeMessage(message, false)
+      this.db.prepare('DELETE FROM history_pending WHERE id=?').run(message.id)
+      return true
+    })
+  }
+
+  restoreHistoryDeletion(id: string) {
+    const message = this.message(id)
+    const deleted = message ? this.removeMessages(message.conversationId, [id]) : false
+    this.db.prepare('INSERT OR IGNORE INTO removed_messages VALUES(?)').run(id)
+    this.db.prepare('DELETE FROM history_pending WHERE id=?').run(id)
+    return deleted
+  }
+
+  historyAttachment(id: string) {
+    const row = this.db.prepare(`
+      SELECT asset.value AS payload FROM messages m, json_each(m.payload, '$.attachments') asset
+      WHERE m.status = 'sent' AND json_extract(asset.value, '$.id') = ? LIMIT 1
+    `).get(id)
+    return this.unpack<MessagingAttachment>(row)
+  }
+
+  restoreHistoryAttachment(file: StoredAttachment) {
+    if (!this.historyAttachment(file.attachment.id)) return false
+    this.insertAttachment(file)
+    return true
   }
 
   private installAthenaSearch(primary: boolean) {
@@ -118,7 +201,7 @@ export class MessagingStore {
   }
 
   private unpack<T>(record: { payload?: unknown } | undefined): T | undefined {
-    return record && JSON.parse(String(record.payload)) as T
+    return typeof record?.payload === 'string' ? JSON.parse(record.payload) as T : undefined
   }
 
   directory(): MessagingDirectory | null {
@@ -675,6 +758,8 @@ export class MessagingStore {
       FROM messages m, json_each(m.payload, '$.attachments') a WHERE ${scope}
     `).all(conversationId, keys, keys).map(row => String(row.attachment))
     this.db.prepare(`INSERT OR IGNORE INTO removed_messages SELECT m.id FROM messages m WHERE ${scope}`)
+      .run(conversationId, keys, keys)
+    this.db.prepare(`INSERT OR REPLACE INTO history_pending(id, deleted) SELECT m.id, 1 FROM messages m WHERE ${scope}`)
       .run(conversationId, keys, keys)
     const count = this.db.prepare(`DELETE FROM messages AS m WHERE ${scope}`).run(conversationId, keys, keys).changes
     return { count, attachmentIds }

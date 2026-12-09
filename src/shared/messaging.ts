@@ -47,6 +47,7 @@ export type MessagingGroupChange =
   | { operation: 'leave' }
 export type MessagingDirectory = {
   self: MessagingPerson
+  historySync?: true
   organization: MessagingPerson | null
   organizations?: MessagingPerson[]
   contacts: MessagingOrganizationContact[]

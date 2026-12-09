@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -85,6 +86,74 @@ function personalTurn(turn: Parameters<AthenaService['run']>[0]) {
 }
 
 describe('desktop messaging', () => {
+  it('restores one account on another device without treating that history as new delivery', async () => {
+    const origin = makeRoot(), device = makeRoot()
+    const identity = account()
+    const owner = identity.accountId
+    const id = randomUUID()
+    const conversationId = 'direct:' + owner
+    const file = packageAttachment('附件.png', png)
+    const local = new MessagingStore(origin, owner)
+    local.openConversation({ id: conversationId, kind: 'direct', title: owner, memberIds: [owner] }, 0)
+    local.enqueue({ id, conversationId, senderId: owner, senderName: owner, recipientId: owner,
+      text: '原设备聊天', attachments: [file.attachment], mentions: [], createdAt: Date.now(), status: 'sent' }, false, [file])
+    local.close()
+
+    const data = new Map<string, { id: string; seq: number; message?: MessagingMessage; deleted?: true }>()
+    let sequence = 0
+    let bytes: ArrayBuffer | undefined
+    const transport = (current: ReturnType<typeof account>): MessagingTransport => async (route, init) => {
+      if (route === '/directory') return Response.json({ ...directory(current.accountId), organization: null, historySync: true })
+      if (route.startsWith('/history?after=')) {
+        const after = Number(route.split('=').at(-1))
+        return Response.json({ items: current.accountId === owner ? [...data.values()].filter(item => item.seq > after) : [] })
+      }
+      if (current.accountId !== owner) throw Error('账号错误')
+      if (route === '/history/import') {
+        const { message } = jsonRequest(init) as { message: MessagingMessage }
+        if (!data.has(message.id)) data.set(message.id, { id: message.id, seq: ++sequence, message })
+        return Response.json({ attachments: bytes ? [] : [file.attachment.id] })
+      }
+      if (route === '/history/delete') {
+        for (const id of jsonRequest(init).ids) data.set(id, { id, seq: ++sequence, deleted: true })
+        return Response.json({ ok: true })
+      }
+      if (route.startsWith('/history/attachments/')) {
+        if (init.method === 'PUT') {
+          bytes = await new Response(init.body).arrayBuffer()
+          return Response.json({ ok: true })
+        }
+        return new Response(bytes)
+      }
+      throw Error('Unexpected route: ' + route)
+    }
+
+    const sender = setup(origin, identity, transport(identity))
+    await sender.request({ action: 'refresh' })
+    await vi.waitFor(() => expect(bytes).toBeDefined())
+    const secondIdentity = account()
+    const received = vi.fn()
+    const receiver = setup(device, secondIdentity, transport(secondIdentity), { received })
+    const messages = async (service: MessagingService) =>
+      (await service.request({ action: 'thread', conversationId }) as MessagingThread).messages
+    await receiver.request({ action: 'refresh' })
+    await vi.waitFor(async () => expect(await messages(receiver)).toMatchObject([{ id, text: '原设备聊天' }]))
+    expect((await receiver.request({ action: 'snapshot' }) as MessagingSnapshot).unread).toBe(0)
+    expect(received).not.toHaveBeenCalled()
+    await expect(receiver.request({ action: 'preview-attachment', attachmentId: file.attachment.id }))
+      .resolves.toMatchObject({ bytes: Buffer.from(png) })
+
+    secondIdentity.switchTo('account-b')
+    await receiver.request({ action: 'refresh' })
+    await expect(messages(receiver)).rejects.toThrow('有效会话')
+    await sender.request({ action: 'remove-messages', conversationId, accountId: owner, messageIds: [id] })
+    await sender.request({ action: 'refresh' })
+    await vi.waitFor(() => expect(data.get(id)?.deleted).toBe(true))
+    secondIdentity.switchTo(owner)
+    await receiver.request({ action: 'refresh' })
+    await vi.waitFor(async () => expect(await messages(receiver)).toEqual([]))
+  })
+
   it('keeps reusable stickers per account and sends a copy without consuming the current draft', async () => {
     const root = makeRoot()
     const identity = account()

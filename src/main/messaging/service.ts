@@ -16,6 +16,7 @@ import { AthenaModelUnavailable, AthenaSessionRenewal } from './athena'
 import { MessagingCloud, MessagingCloudError, validAvatarRevision, validIdentifier, validateMergedMessage } from './cloud'
 import { MessagingStore, type StoredAttachment } from './store'
 import { asksForGroupHistory, assignedGroupTask, explicitlyMentionsGroupAssistant, groupActionIsPrivate, groupActionRequest, groupAssistantReply, groupParticipants, normalizeGroupMentions, ownerActionTools, requestedGroupCollaboration } from './group-assistant-turn'
+import { syncMessagingHistory } from './history-sync'
 import type { MessagingCapabilityScope } from './capabilities'
 
 type Session = {
@@ -36,6 +37,9 @@ type Session = {
   localGroupTyping?: { conversationId: string; assistantId: string; messageId: string; progress?: string }
   remoteGroupTyping?: { conversationId: string; assistantIds: string[] }
   groupTypingUnsupported?: true
+  historyPending?: Promise<void>
+  historyRetryAt?: number
+  historyDownloads?: Map<string, Promise<StoredAttachment>>
   reactionRevision?: number
   reactionUnavailableUntil?: number
   assistantTurns: Map<string, { abort: AbortController; tail: Promise<void>; progress?: string }>
@@ -547,9 +551,42 @@ export class MessagingService {
       // A slow attachment upload must not hold up the current inbox read.
       const results = await Promise.allSettled([this.receiveInbox(session, directory), this.flushOutbox(session)])
       this.runGroupAssistants(session)
+      if (directory.historySync) this.synchronizeHistory(session, directory)
       for (const result of results) if (result.status === 'rejected') throw result.reason
-    }
+    } else if (directory.historySync) this.synchronizeHistory(session, directory)
     session.refreshedAt = Date.now()
+  }
+
+  private synchronizeHistory(session: Session, directory: MessagingDirectory) {
+    if (session.historyPending || (session.historyRetryAt ?? 0) > Date.now()) return
+    session.historyPending = syncMessagingHistory({
+      owner: session.accountId, store: session.store, cloud: this.options.cloud, signal: session.abort.signal,
+      current: () => this.current(session), changed: () => this.unreadStateChanged(session)
+    }, directory, () => this.refreshDirectory(session)).then(() => {
+      session.historyRetryAt = undefined
+    }).catch(error => {
+      if (session.abort.signal.aborted) return
+      const status = error instanceof MessagingCloudError ? error.status : 0
+      session.historyRetryAt = Date.now() + (status === 404 ? 300_000 : status === 429 ? 60_000 : 15_000)
+    }).finally(() => { session.historyPending = undefined })
+  }
+
+  private async readChatAttachment(session: Session, id: string) {
+    this.current(session)
+    const local = session.store.attachment(id)
+    if (local) return local
+    const attachment = session.store.historyAttachment(id)
+    if (!attachment) throw Error('本机尚未下载此附件。')
+    const downloads = session.historyDownloads ??= new Map()
+    const existing = downloads.get(id)
+    if (existing) return existing
+    const pending = this.options.cloud.downloadHistoryAttachment(attachment, session.abort.signal).then(file => {
+      this.current(session)
+      if (!session.store.restoreHistoryAttachment(file)) throw Error('附件所在的消息已移除。')
+      return file
+    }).finally(() => { downloads.delete(id) })
+    downloads.set(id, pending)
+    return pending
   }
 
   private async receiveInbox(session: Session, directory: MessagingDirectory) {
@@ -1090,6 +1127,7 @@ export class MessagingService {
     const quoted = message.replyTo ? store.message(message.replyTo) : undefined
     const source = quoted?.text
     store.enqueue(message, !sticker, sticker && [sticker])
+    this.checkNow()
     const abort = assistantTurns.get(assistantId)?.abort ?? new AbortController()
     const signal = AbortSignal.any([session.abort.signal, abort.signal])
     let received = false
@@ -1217,8 +1255,10 @@ export class MessagingService {
       if (settled) assistantTurns.delete(assistantId)
       else if (pending && cleared) pending.progress = undefined
       if (signal.aborted) return
-      if (received) this.unreadStateChanged(session)
-      else if (settled || cleared) this.options.changed()
+      if (received) {
+        this.unreadStateChanged(session)
+        this.checkNow()
+      } else if (settled || cleared) this.options.changed()
     })
     session.athenaQueue = run
     assistantTurns.set(assistantId, { tail: run, abort, progress: assistantTurns.get(assistantId)?.progress })
@@ -1245,6 +1285,7 @@ export class MessagingService {
     }
     this.options.changed()
     if (message.status === 'queued') void this.synchronize(session, !!message.roomId)
+    else this.checkNow()
     return message
   }
 
@@ -1374,6 +1415,7 @@ export class MessagingService {
 
   private removeConversation(session: Session, id: string, removeAssistant = false) {
     if (!session.store.removeConversation(id, { removeAssistant })) return
+    this.checkNow()
     if (isMessagingAssistant(id)) {
       if (removeAssistant) this.options.assistantMemories?.forget(id)
       session.assistantTurns.get(id)?.abort.abort()
@@ -1662,6 +1704,10 @@ export class MessagingService {
         if (isMessagingAssistant(id)) throw Error('请直接向智能体发送消息。')
         const original = store.message(requireId(request.messageId))
         if (!original || original.recalled) throw Error('找不到要转发的消息。')
+        for (const attachment of original.attachments) await this.readChatAttachment(session, attachment.id)
+        this.current(session)
+        const current = store.message(original.id)
+        if (!current || current.recalled) throw Error('找不到要转发的消息。')
         const { message, files } = this.prepareForward(session, id, original)
         return this.queue(session, message, false, files)
       }
@@ -1683,6 +1729,14 @@ export class MessagingService {
           if (original.status !== 'sent' || original.recalled) throw Error('只能转发已发送且未撤回的消息。')
           return original
         }).sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id))
+        for (const original of originals) {
+          for (const attachment of original.attachments) await this.readChatAttachment(session, attachment.id)
+        }
+        this.current(session)
+        if (originals.some(original => {
+          const current = store.message(original.id)
+          return !current || current.recalled
+        })) throw Error('要转发的消息已移除。')
         if (request.action === 'forward-many') {
           const { message, files } = this.prepareMergedForward(session, id, source.title, originals)
           return this.queue(session, message, false, files)
@@ -1695,6 +1749,7 @@ export class MessagingService {
         })
         this.options.changed()
         if (messages[0]?.status === 'queued') void this.synchronize(session, !!messages[0].roomId)
+        else this.checkNow()
         return messages
       }
       case 'retry': {
@@ -1713,6 +1768,7 @@ export class MessagingService {
         if (store.removeMessage(id)) {
           if (isMessagingAssistant(scope)) store.athenaSessionId('resume', scope)
           this.unreadStateChanged(session)
+          this.checkNow()
         }
         return this.snapshot(session)
       }
@@ -1725,6 +1781,7 @@ export class MessagingService {
         } else if (store.removeMessages(conversationId, ids(request.messageIds, Number.MAX_SAFE_INTEGER))) {
           if (isMessagingAssistant(conversationId)) store.athenaSessionId('resume', conversationId)
           this.unreadStateChanged(session)
+          this.checkNow()
         }
         return this.snapshot(session)
       }
@@ -1776,29 +1833,29 @@ export class MessagingService {
         return draft
       }
       case 'preview-attachment': {
-        const file = store.attachment(requireId(request.attachmentId))
-        if (!file) throw Error('本机尚未下载此附件。')
+        const file = await this.readChatAttachment(session, requireId(request.attachmentId))
+        this.current(session)
         return { attachment: file.attachment, bytes: canPreview(file) ? file.bytes : null }
       }
       case 'open-attachment': {
-        const file = store.attachment(requireId(request.attachmentId))
-        if (!file) throw Error('本机尚未下载此附件。')
+        const file = await this.readChatAttachment(session, requireId(request.attachmentId))
+        this.current(session)
         if (!canOpen(file)) throw Error('请先保存此类型的附件。')
         await this.options.openFile(attachmentName(file.attachment.name), file.bytes, () => this.current(session))
         this.current(session)
         return { ok: true }
       }
       case 'save-attachment': {
-        const file = store.attachment(requireId(request.attachmentId))
-        if (!file) throw Error('本机尚未下载此附件。')
+        const file = await this.readChatAttachment(session, requireId(request.attachmentId))
+        this.current(session)
         const path = await this.options.saveFile(attachmentName(file.attachment.name), file.bytes, () => this.current(session))
         this.current(session)
         if (path && store.hasAttachment(file.attachment.id)) store.rememberAttachmentPath(file.attachment.id, path)
         return { ok: Boolean(path) }
       }
       case 'reveal-attachment': {
-        const file = store.attachment(requireId(request.attachmentId))
-        if (!file) throw Error('本机尚未下载此附件。')
+        const file = await this.readChatAttachment(session, requireId(request.attachmentId))
+        this.current(session)
         await this.options.revealFile(file, store.attachmentPath(file.attachment.id), () => {
           this.current(session)
           if (!store.hasAttachment(file.attachment.id)) throw Error('本机已移除此附件。')

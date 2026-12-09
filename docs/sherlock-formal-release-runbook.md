@@ -85,10 +85,14 @@ sherlock_release_tmp="$(mktemp -d /tmp/sherlock-formal-release.XXXXXX)"
 
 ## 2. 版本与聚焦验证
 
+准备版本时，同时更新 `src/preload/about-info.ts` 中当前版本的中英文「关于」日志，两种语言均须包含与本次发布说明对应的条目和发布日期。换版本号后运行下面的日志检查，并用最终安装包打开「设置 → 关于」，核对当前版本及中英文条目实际显示。
+
 以下以 `0.6.4` 为例，实际使用计算出的版本：
 
 ```bash
 npm version 0.6.4 --no-git-tag-version
+
+npm test -- test/update-release-notes.test.ts -t "ships the current package version"
 
 npm test -- \
   test/app-identity.test.ts \
