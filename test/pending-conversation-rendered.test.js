@@ -229,7 +229,11 @@ it.each([false, true])('keeps a borderless frosted Work composer with an inset t
    upload.className = 'dsh-paperclip'
    upload.setAttribute('aria-label', '上传文件')
    attachments.append(upload)
-   el.querySelector('.uV2eYG_modes').before(attachments)
+   const leftSlot = el.ownerDocument.createElement('div')
+   leftSlot.dataset.slot = 'conversation.input.left'
+   leftSlot.style.display = 'contents'
+   leftSlot.append(attachments)
+   el.querySelector('.uV2eYG_modes').before(leftSlot)
    const seats = [
     ['.uV2eYG_modes', 'Sh0Q9G_trigger', '完全访问'],
     ['.uV2eYG_trailing', '_7KE1Ra_trigger', 'DeepSeek V4.1']
