@@ -10,11 +10,14 @@ import {
 
 import { deleteHistory, deleteHistoryConversation, findHistoryFile, importHistory, readHistory, saveHistoryFile } from './history.js'
 import { groupReminderRequest, sendDueGroupReminders } from './group-reminders.js'
+import { assistantSyncRoute, listAssistantSync, loadAssistantSync, readAssistantSyncValue, writeAssistantSync } from './assistant-sync.js'
 
 const PREFIX = '/v1/messaging'
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 const MAX_AVATAR_BYTES = 512 * 1024
 const MAX_JSON_BYTES = 64 * 1024
+const MAX_ASSISTANT_PROFILE_BYTES = 16 * 1024
+const MAX_ASSISTANT_MEMORY_BYTES = 1024 * 1024
 const MAX_INBOX_BYTES = 6 * 1024 * 1024
 const MAX_TEXT_LENGTH = 8000
 const MAX_ROOM_MEMBERS = 30
@@ -352,6 +355,21 @@ async function historyRequest(request, db, bucket, owner, path, url) {
     ? json({ ok: true }) : authError('ATTACHMENT_UNAVAILABLE', 409)
 }
 
+async function assistantSyncRequest(request, db, userId, route) {
+  if (route.kind === 'index') return json({ items: await listAssistantSync(db, userId) })
+  if (request.method === 'GET') {
+    const saved = await loadAssistantSync(db, userId, route)
+    return saved ? json(saved) : authError('ASSISTANT_SYNC_NOT_FOUND', 404)
+  }
+  const body = await readJson(request, route.kind === 'profile' ? MAX_ASSISTANT_PROFILE_BYTES : MAX_ASSISTANT_MEMORY_BYTES)
+  const { revision, value } = body
+  requireRequest(Object.keys(body).length === 2 && Number.isSafeInteger(revision) && revision >= 0 && revision < Number.MAX_SAFE_INTEGER)
+  const snapshot = readAssistantSyncValue(route.kind, route.assistantId, value)
+  requireRequest(snapshot !== undefined)
+  const saved = await writeAssistantSync(db, userId, route, revision, snapshot)
+  return saved ? json(saved) : authError('ASSISTANT_SYNC_CONFLICT', 409)
+}
+
 export async function handleMessaging(request, env) {
   const url = new URL(request.url)
   const path = url.pathname.startsWith(PREFIX + '/') ? url.pathname.slice(PREFIX.length) : ''
@@ -359,7 +377,9 @@ export async function handleMessaging(request, env) {
   const historyAttachmentId = path.startsWith('/history/attachments/') ? path.slice('/history/attachments/'.length) : null
   const avatarOwner = path.startsWith('/avatars/') ? path.slice('/avatars/'.length) : null
   const method = request.method
-  const expectedMethod = ({
+  const assistantSync = assistantSyncRoute(path)
+  const assistantSyncMethod = assistantSync && (assistantSync.kind === 'index' || method === 'GET' ? 'GET' : 'PUT')
+  const expectedMethod = assistantSyncMethod ?? ({
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST',
     '/rooms': 'POST', '/rooms/with-assistants': 'POST', '/rooms/manage': 'POST', '/rooms/invite-with-assistants': 'POST',
     '/rooms/assistant-reminders': method === 'GET' ? 'GET' : 'POST', '/rooms/assistant-typing': 'POST', '/inbox': 'GET', '/ack': 'POST',
@@ -376,13 +396,20 @@ export async function handleMessaging(request, env) {
 
   const db = env.ACCOUNTS_DB
   const bucket = env.MESSAGING_ATTACHMENTS
-  if (!db || !bucket) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
+  if (!db || (!assistantSync && !bucket)) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
   try {
     requireRequest(!url.search || path === '/history' || ((attachmentId || historyAttachmentId) && method === 'PUT'))
     const user = await authenticate(request, env, ['/directory', '/messages', '/messages/merged', '/messages/merged/nested'].includes(path))
     if (!user) return authError('LOGIN_REQUIRED')
     if (avatarRequest) return await accountAvatar(request, db, user, avatarOwner ?? user.id, privateHeaders, env.MESSAGING_WRITE_LIMITER)
-    if (path === '/directory') return json({ ...await readDirectory(db, user), historySync: true })
+    if (path === '/directory') return json({ ...await readDirectory(db, user), historySync: true, assistantSync: true })
+    if (assistantSync) {
+      if (method === 'PUT' && env.MESSAGING_WRITE_LIMITER) {
+        const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: `assistant-sync:${user.id}` })
+        if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
+      }
+      return await assistantSyncRequest(request, db, user.id, assistantSync)
+    }
     if (path === '/history' || path === '/history/import' || path === '/history/delete' || path === '/history/conversation/delete' || historyAttachmentId) {
       if (method !== 'GET' && env.MESSAGING_WRITE_LIMITER) {
         const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: `history:${user.id}` })

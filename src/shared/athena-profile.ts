@@ -11,6 +11,7 @@ export type AthenaGroupPermissions = { readFiles: boolean; device: boolean; shar
 export type AthenaProfile = AthenaIdentity & {
   persona: string; model?: AthenaModel; knowledgeFolderId?: string; groupPermissions?: AthenaGroupPermissions
 }
+export type PortableAthenaProfile = Omit<AthenaProfile, 'groupPermissions'>
 
 const defaultGroupPermissions: AthenaGroupPermissions = { readFiles: true, device: true, share: true, screenshot: false }
 export function assistantGroupPermissions(profile: AthenaProfile): AthenaGroupPermissions {
@@ -18,6 +19,10 @@ export function assistantGroupPermissions(profile: AthenaProfile): AthenaGroupPe
 }
 
 export const DEFAULT_ATHENA_PROFILE: AthenaProfile = { character: 'athena', name: 'Athena', persona: '' }
+
+export function portableAthenaProfile({ character, name, persona, model, knowledgeFolderId }: AthenaProfile): PortableAthenaProfile {
+  return { character, name, persona, ...(model && { model }), ...(knowledgeFolderId && { knowledgeFolderId }) }
+}
 
 export function athenaCharacter(key: string) {
   return ATHENA_CHARACTERS.find(role => role.key === key)

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { isKnowledgeFileId } from '../../shared/knowledge-drag'
 import { assistantGroupPermissions, normalizeAthenaProfile, type AthenaProfile } from '../../shared/athena-profile'
 import { isMessagingEmoji } from '../../shared/messaging-emoji'
@@ -19,6 +20,7 @@ import { asksForGroupHistory, assignedGroupTask, explicitlyMentionsGroupAssistan
 import { asksGroupCapabilities, fallbackGroupSummary, groupContextMode, groupEvidence, groupGreetingReply, groupKnowledgeQuery, historicalGroupEvidence, isGroupGreeting, requestsGroupKnowledge } from './group-context'
 import { readGroupTaskFiles } from './group-task-files'
 import { syncMessagingHistory } from './history-sync'
+import { syncAccountAssistants } from './assistant-sync'
 import type { MessagingCapabilityScope } from './capabilities'
 
 type Session = {
@@ -42,6 +44,11 @@ type Session = {
   historyPending?: Promise<void>
   historyRetryAt?: number
   historyDownloads?: Map<string, Promise<StoredAttachment>>
+  assistantSyncPending?: Promise<void>
+  assistantSyncNextAt?: number
+  assistantSyncStatus?: 'pending' | 'synced'
+  assistantSyncQueued?: boolean
+  assistantSyncRevision?: number
   reactionRevision?: number
   reactionUnavailableUntil?: number
   assistantTurns: Map<string, { abort: AbortController; tail: Promise<void>; progress?: string }>
@@ -522,6 +529,9 @@ export class MessagingService {
       unread: conversations.reduce((total, conversation) => total + conversation.unread, 0),
       refreshedAt: session.refreshedAt,
       ...(this.options.athena ? { assistant: { character, name }, subAssistants: session.store.subAssistants() } : {}),
+      ...(directory?.assistantSync && this.options.athena ? {
+        assistantAccountSync: { status: session.assistantSyncStatus ?? 'pending', revision: session.assistantSyncRevision ?? 0 }
+      } : {}),
       ...(this.options.recordingActive?.() ? { recording: true } : {}),
       ...(this.options.recordingPreviewAvailable?.() ? { recordingPreview: true } : {}),
       error: session.error
@@ -585,6 +595,7 @@ export class MessagingService {
     const cached = refreshesDirectory ? null : session.store.directory()
     const directory = cached ?? await this.refreshDirectory(session)
     this.current(session)
+    this.synchronizeAssistants(session, directory)
     if (directory.organization) {
       // A slow attachment upload must not hold up the current inbox read.
       const results = await Promise.allSettled([this.receiveInbox(session, directory), this.flushOutbox(session)])
@@ -607,6 +618,51 @@ export class MessagingService {
       const status = error instanceof MessagingCloudError ? error.status : 0
       session.historyRetryAt = Date.now() + (status === 404 ? 300_000 : status === 429 ? 60_000 : 15_000)
     }).finally(() => { session.historyPending = undefined })
+  }
+
+  private synchronizeAssistants(session: Session, directory = session.store.directory()) {
+    if (!directory?.assistantSync || !this.options.athena || session.assistantSyncPending ||
+        (session.assistantSyncNextAt ?? 0) > Date.now()) return
+    const setStatus = (status: 'pending' | 'synced', after: number) => {
+      if (session.abort.signal.aborted) return
+      session.assistantSyncNextAt = Date.now() + after
+      if (session.assistantSyncQueued) return
+      if (session.assistantSyncStatus === status) return
+      session.assistantSyncStatus = status
+      this.options.changed()
+    }
+    session.assistantSyncPending = syncAccountAssistants({
+      owner: session.accountId, store: session.store, memories: this.options.assistantMemories,
+      cloud: this.options.cloud, signal: session.abort.signal,
+      current: () => this.current(session),
+      memoryAvailable: id => this.assistantMemoryAvailable(session, id),
+      deleteAssistant: id => {
+        this.removeConversation(session, id, true)
+        session.store.markAssistantSyncDeleted(id)
+      },
+      changed: () => {
+        session.assistantSyncRevision = (session.assistantSyncRevision ?? 0) + 1
+        this.options.changed()
+      }
+    }).then(settled => setStatus(settled ? 'synced' : 'pending', settled ? 15_000 : 1500)).catch(error => {
+      const status = error instanceof MessagingCloudError ? error.status : 0
+      setStatus('pending', status === 409 ? 1500 : status === 429 ? 60_000 : 15_000)
+    }).finally(() => {
+      session.assistantSyncPending = undefined
+      if (!session.assistantSyncQueued || session.abort.signal.aborted) return
+      session.assistantSyncQueued = false
+      session.assistantSyncNextAt = undefined
+      this.synchronizeAssistants(session)
+    })
+  }
+
+  private queueAssistantSync(session: Session) {
+    if (!session.store.directory()?.assistantSync) return
+    session.assistantSyncStatus = 'pending'
+    session.assistantSyncNextAt = undefined
+    session.assistantSyncQueued = !!session.assistantSyncPending
+    this.synchronizeAssistants(session)
+    this.options.changed()
   }
 
   private async readChatAttachment(session: Session, id: string) {
@@ -1617,6 +1673,7 @@ export class MessagingService {
         const document = await memories.request(session.accountId, assistantId,
           () => this.assistantMemoryAvailable(session, assistantId), command)
         this.current(session)
+        if (command.type !== 'document-read') this.queueAssistantSync(session)
         return document
       }
       case 'athena-profile':
@@ -1641,6 +1698,7 @@ export class MessagingService {
           const { assistantId } = request
           if (!isMessagingAssistant(assistantId) || assistantId === MESSAGING_ATHENA) throw Error('只能删除自己创建的子智能体。')
           this.removeConversation(session, assistantId, true)
+          this.queueAssistantSync(session)
           return this.snapshot(session)
         }
         const creating = request.action === 'create-assistant'
@@ -1648,7 +1706,14 @@ export class MessagingService {
         const existing = isMessagingAssistant(assistantId) ? store.athenaProfile(assistantId) : undefined
         if (!creating && !existing) throw Error('找不到该智能体。')
         if (request.action === 'athena-profile') return existing!
-        const profile = normalizeAthenaProfile(request.profile)
+        let profile = normalizeAthenaProfile(request.profile)
+        if (request.action === 'save-athena-profile' && existing && request.initialProfile) {
+          const before = normalizeAthenaProfile(request.initialProfile)
+          profile = normalizeAthenaProfile(Object.fromEntries(
+            (['character', 'name', 'persona', 'model', 'knowledgeFolderId', 'groupPermissions'] as const)
+              .map(key => [key, isDeepStrictEqual(profile[key], before[key]) ? existing[key] : profile[key]])
+          ))
+        }
         const previous = creating ? undefined : existing?.model
         const model = profile.model
         if (model && (model.provider !== previous?.provider || model.model !== previous.model)) {
@@ -1664,13 +1729,16 @@ export class MessagingService {
         }
         if (creating) {
           const conversation = store.createAssistant(profile, session.accountId)
+          this.queueAssistantSync(session)
           this.options.changed()
           return conversation
         }
         const latest = store.athenaProfile(assistantId)
         if (!latest) throw Error('找不到该智能体。')
+        if (!isDeepStrictEqual(latest, existing)) throw Error('其他设备更新了智能体设置，请再次保存以合并修改。')
         store.saveAthenaProfile(profile, assistantId)
         if (latest.knowledgeFolderId !== profile.knowledgeFolderId) store.athenaSessionId('fresh', assistantId)
+        this.queueAssistantSync(session)
         this.options.changed()
         return profile
       }

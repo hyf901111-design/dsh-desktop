@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { basename, isAbsolute, resolve } from 'node:path'
 import { realpath, readdir, readFile, stat } from 'node:fs/promises'
+import { readAssistantMemorySyncValue, type AssistantMemorySyncRecord, type AssistantMemorySyncValue } from '../../shared/assistant-memory-sync'
 import type { MemoryCandidate, MemoryCapture, MemoryCommand, MemoryInput, MemoryProject, MemoryRecall, MemoryRecord, MemoryRuntimeContext, MemoryRuntimeTurn, MemorySettings, MemorySnapshot, MemorySource, MemoryUsage } from '../../shared/memory'
 import {MemoryDocument,type DocumentEntry} from './document'
 import {parseEditableMemory,renderEditableMemory} from './editable-document'
@@ -52,6 +53,79 @@ export class MemoryService {
     })
     this.queue=operation.catch(()=>{});return operation
   }
+  private assistantMemoryForSync(state: State, owner: string): AssistantMemorySyncValue {
+    if (this.documentError?.owner === owner) throw Error(this.documentError.message)
+    const records = Object.values(state.rows).flatMap(row => {
+      if (row.scope !== 'global' || row.status === 'candidate') return []
+      const { id, title, content, kind, status, manualLocked, pinned, createdAt, updatedAt, lastConfirmedAt, expiresAt } = row
+      return [{ id, title, content, kind, status, manualLocked, pinned, createdAt, updatedAt, lastConfirmedAt,
+        ...(expiresAt !== undefined && { expiresAt }) }]
+    })
+    return readAssistantMemorySyncValue({ enabled: state.settings.use, records })
+  }
+
+  async readAssistantMemoryForSync(): Promise<AssistantMemorySyncValue> {
+    if (!this.options.assistantScoped) throw Error('只能同步智能体自己的记忆。')
+    return this.serial((state, owner) => this.assistantMemoryForSync(state, owner))
+  }
+
+  async applyAssistantMemoryFromSync(expected: AssistantMemorySyncValue, value: AssistantMemorySyncValue): Promise<boolean> {
+    if (!this.options.assistantScoped) throw Error('只能同步智能体自己的记忆。')
+    const previous = readAssistantMemorySyncValue(expected), next = readAssistantMemorySyncValue(value)
+    return this.serial((original, owner) => {
+      const current = this.assistantMemoryForSync(original, owner)
+      if (JSON.stringify(previous) !== JSON.stringify(current)) return false
+      if (JSON.stringify(next) === JSON.stringify(current)) return true
+
+      const state = structuredClone(original), incoming = new Map(next.records.map(row => [row.id, row]))
+      const exported = new Map(current.records.map(row => [row.id, row]))
+      let purge = false
+      for (const id of exported.keys()) {
+        if (incoming.has(id)) continue
+        this.removeRecord(state, state.rows[id]!)
+        purge = true
+      }
+      for (const row of next.records) {
+        const old = state.rows[row.id]
+        if (old && !exported.has(row.id)) throw Error('智能体记忆同步与本机条目标识冲突。')
+        if (JSON.stringify(exported.get(row.id)) !== JSON.stringify(row)) this.applyAssistantMemoryRecord(state, row, old)
+      }
+      state.settings = { ...state.settings, use: next.enabled, auto: next.enabled }
+      state.scopeEpoch++
+      this.cancelPending(state)
+      this.captures.clear()
+      this.cloudMemoryTurns.clear()
+      this.retriever.clear()
+      this.semantic?.clear()
+      this.persist(state, owner, purge)
+      return true
+    })
+  }
+
+  private applyAssistantMemoryRecord(state: State, row: AssistantMemorySyncRecord, old?: MemoryRecord) {
+    const sameContent = old?.content === row.content && old.kind === row.kind
+    const origin: MemorySource = { kind: 'manual', title: '账号同步', excerpt: row.content, createdAt: row.updatedAt }
+    const saved: MemoryRecord = { ...row, scope: 'global', revision: (old?.revision ?? 0) + 1,
+      semanticKey: canonicalMemoryKey(row.content, row.kind, sameContent ? old.semanticKey : undefined),
+      sources: sameContent ? old.sources : [origin],
+      ...(sameContent && old.lastUsedAt !== undefined && { lastUsedAt: old.lastUsedAt }) }
+    if (old) (state.versions[old.id] ??= []).push(old)
+    state.rows[row.id] = saved
+    const semanticHash = this.hash(state, saved.semanticKey), contentHash = this.hash(state, saved.content)
+    state.suppression = state.suppression.filter(item => item.key !== semanticHash && item.content !== contentHash)
+  }
+
+  private removeRecord(state: State, row: MemoryRecord) {
+    const key = this.hash(state, row.semanticKey), content = this.hash(state, row.content)
+    state.suppression.push({ key, content })
+    for (const source of row.sources) {
+      if (source.sessionId) state.suppression.push({ key, content, sessionId: source.sessionId, seq: source.seq })
+    }
+    delete state.rows[row.id]
+    delete state.versions[row.id]
+    for (const usage of state.usages) usage.entries = usage.entries.filter(entry => entry.id !== row.id)
+  }
+
   private documentEntries(state:State):DocumentEntry[]{return Object.values(state.rows).map(({id,revision,title,content,kind,scope,projectId,status,pinned,expiresAt})=>({id,revision,title,content,kind,scope,projectId,status,pinned,expiresAt}))}
   private cleanupLegacyCandidates(original:State,owner:string):State {
     if(original.candidatePolicyVersion===1||this.documentError?.owner===owner)return original
@@ -116,9 +190,7 @@ export class MemoryService {
       for(const id of accepted.reverse()){const row=state.rows[id]!;if(row.status!=='active')continue;for(const other of Object.values(state.rows))if(other.id!==id&&other.status==='active'&&other.scope===row.scope&&other.projectId===row.projectId&&other.semanticKey===row.semanticKey){other.status='superseded';other.updatedAt=now;other.revision++}}
       let purge=false
       for(const row of Object.values(state.rows))if(!retained.has(row.id)){
-        state.suppression.push({key:this.hash(state,row.semanticKey),content:this.hash(state,row.content)})
-        for(const source of row.sources)if(source.sessionId)state.suppression.push({key:this.hash(state,row.semanticKey),content:this.hash(state,row.content),sessionId:source.sessionId,seq:source.seq})
-        delete state.rows[row.id];delete state.versions[row.id];for(const usage of state.usages)usage.entries=usage.entries.filter(e=>e.id!==row.id);purge=true
+        this.removeRecord(state,row);purge=true
       }
       return purge
   }
@@ -200,10 +272,7 @@ export class MemoryService {
         const row=state.rows[identifier(id)];if(!row)throw Error('记忆已删除或无权访问。')
         if(command.expectedRevisions?.[id]!==undefined&&row.revision!==command.expectedRevisions[id])throw Error('记忆已更新，请刷新后重试。')
         if(command.action==='delete'||command.action==='ignore'){
-          state.suppression.push({key:this.hash(state,row.semanticKey),content:this.hash(state,row.content)})
-          for(const source of row.sources)if(source.sessionId)state.suppression.push({key:this.hash(state,row.semanticKey),content:this.hash(state,row.content),sessionId:source.sessionId,seq:source.seq})
-          delete state.rows[id];delete state.versions[id]
-          for(const usage of state.usages)usage.entries=usage.entries.filter(e=>e.id!==id)
+          this.removeRecord(state,row)
           purge=true
         }else{
           if(command.action==='disable'&&row.status!=='active'||command.action==='enable'&&row.status!=='disabled'||command.action==='accept'&&row.status!=='candidate')throw Error('记忆状态已更新，请刷新后重试。')
