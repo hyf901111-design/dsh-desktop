@@ -21,7 +21,7 @@ const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 const MAX_AVATAR_BYTES = 512 * 1024
 const MAX_JSON_BYTES = 64 * 1024
 const MAX_ASSISTANT_PROFILE_BYTES = 16 * 1024
-const MAX_ASSISTANT_MEMORY_BYTES = 1024 * 1024
+const MAX_LEGACY_ASSISTANT_MEMORY_REQUEST_BYTES = 1024 * 1024
 const MAX_ASSISTANT_MEMORY_PART_BYTES = 256 * 1024
 const MAX_INBOX_BYTES = 6 * 1024 * 1024
 const MAX_TEXT_LENGTH = 8000
@@ -407,7 +407,7 @@ async function assistantSyncRequest(request, db, userId, route, url) {
     if (route.kind === 'memory' && isAssistantMemoryManifest(saved?.value)) return authError('ASSISTANT_SYNC_PAGES_REQUIRED', 409)
     return saved ? json(saved) : authError('ASSISTANT_SYNC_NOT_FOUND', 404)
   }
-  const body = await readJson(request, route.kind === 'profile' ? MAX_ASSISTANT_PROFILE_BYTES : MAX_ASSISTANT_MEMORY_BYTES)
+  const body = await readJson(request, route.kind === 'profile' ? MAX_ASSISTANT_PROFILE_BYTES : MAX_LEGACY_ASSISTANT_MEMORY_REQUEST_BYTES)
   const { revision, value } = body
   requireRequest(Object.keys(body).length === 2 && isAssistantSyncRevision(revision))
   const snapshot = readAssistantSyncValue(route.kind, route.assistantId, value)

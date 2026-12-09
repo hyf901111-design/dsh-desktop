@@ -164,4 +164,20 @@ describe('paged account assistant memory', () => {
       expect(await db.prepare('SELECT assistant_id FROM ' + table + ' WHERE assistant_id = ?').bind(id).first()).toBeNull()
     }
   })
+
+  it('restarts abandoned uploads without disturbing the committed revision', async () => {
+    const id = child(), published = randomUUID(), expired = randomUUID(), fresh = randomUUID()
+    await create(id)
+    await json(stage(id, published, 0, 0, page([record(1)])))
+    await json(commit(id, published, 1, 0))
+    await json(stage(id, expired, 0, 1, page([record(2)])))
+    await db.prepare('UPDATE yigoutong_assistant_memory_uploads SET expires_at = 1 WHERE assistant_id = ? AND upload_id = ?')
+      .bind(id, expired).run()
+    expect(await json(commit(id, expired, 1, 1), 409)).toEqual(incomplete)
+    await json(stage(id, fresh, 0, 1, page([record(3)])))
+    expect(await json(open(id, 0))).toEqual({ revision: 1, value: page([record(1)]), nextPart: null })
+    const abandoned = await db.prepare('SELECT part FROM yigoutong_assistant_memory_pages WHERE assistant_id = ? AND upload_id = ?')
+      .bind(id, expired).first()
+    expect(abandoned).toBeNull()
+  })
 })
