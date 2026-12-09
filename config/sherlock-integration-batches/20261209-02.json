@@ -66,6 +66,59 @@
           "聚焦浏览器测试依赖已生成的侧栏插件。"
         ],
         "generatedAt": "2026-12-09T10:34:23Z"
+      },
+      "merged": {
+        "mergeCommit": "8cf70df3217cd32a0170ea5684a6d4d2945b22c0",
+        "verificationCommit": "8cf70df3217cd32a0170ea5684a6d4d2945b22c0",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "8cf70df3217cd32a0170ea5684a6d4d2945b22c0",
+            "completedAt": "2026-12-09T10:34:27.745Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/messaging-desktop.test.ts",
+              "test/messaging-group-delivery.test.ts",
+              "test/messaging-group-assistant-turn.test.ts",
+              "test/messaging-group-task-files.test.ts",
+              "test/messaging-assistant-work.test.ts",
+              "test/athena-runtime.test.js",
+              "test/messaging-ai-capabilities.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/messaging-desktop.test.ts test/messaging-group-delivery.test.ts test/messaging-group-assistant-turn.test.ts test/messaging-group-task-files.test.ts test/messaging-assistant-work.test.ts test/athena-runtime.test.js test/messaging-ai-capabilities.test.ts",
+            "verifiedCommit": "8cf70df3217cd32a0170ea5684a6d4d2945b22c0",
+            "completedAt": "2026-12-09T10:34:27.745Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/messaging-workspace-browser.test.ts",
+              "-t",
+              "previews private directory|offers separate deletion actions"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts -t previews private directory|offers separate deletion actions",
+            "verifiedCommit": "8cf70df3217cd32a0170ea5684a6d4d2945b22c0",
+            "completedAt": "2026-12-09T10:34:27.745Z",
+            "timeoutMs": 90000
+          }
+        ],
+        "recordedAt": "2026-12-09T10:34:27.745Z"
       }
     }
   ],
