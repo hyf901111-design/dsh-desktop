@@ -48,9 +48,9 @@ Plan the research scope, tabs, and data definitions, then generate the component
 
 ![Company filings, metrics, and news in a multi-tab research workbench](https://github.com/user-attachments/assets/9219b5a2-1176-4c90-89a6-a3265a3729c3)
 
-Ask for the E Fund theme when generating a board, or apply it to an existing board from the toolbar. A light sweep reveals the new theme across the canvas.
+Use the board toolbar to switch between dark, light, Bloomberg-style, and E Fund themes. You can also request the E Fund theme when generating a board.
 
-![Midway through the light sweep as the research board switches from dark to the E Fund theme](https://github.com/user-attachments/assets/c98f28d8-24f4-4032-8952-8a606f7bf1ff)
+![The research board switching to the E Fund theme](https://github.com/user-attachments/assets/c98f28d8-24f4-4032-8952-8a606f7bf1ff)
 
 ### Browser
 

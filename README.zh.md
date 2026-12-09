@@ -48,9 +48,9 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。它把研究、�
 
 ![多页签研究工作台中的公司披露、指标和资讯](https://github.com/user-attachments/assets/9219b5a2-1176-4c90-89a6-a3265a3729c3)
 
-生成看板时可以直接指定易方达主题。已有看板也可通过工具栏切换，扫光会在画板上依次揭示新主题。
+研究看板可通过工具栏切换深色、浅色、彭博风格和易方达主题。生成看板时也可以直接指定易方达主题。
 
-![研究看板从深色切到易方达主题时的扫光动效中段](https://github.com/user-attachments/assets/c98f28d8-24f4-4032-8952-8a606f7bf1ff)
+![研究看板切换到易方达主题时的界面](https://github.com/user-attachments/assets/c98f28d8-24f4-4032-8952-8a606f7bf1ff)
 
 ### 浏览器
 
