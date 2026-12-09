@@ -96,6 +96,8 @@ describe('group assistant assignments', () => {
     const own = groupActionRequest('@群主的Apollo 给我的桌面截张图发群里', participants)
     expect(own?.tools).toEqual(['athena_group_screenshot'])
     expect(groupActionIsPrivate(own!.tools)).toBe(true)
+    expect(groupActionRequest('@群主的Apollo 给我的桌面截个图', participants)?.tools).toEqual(['athena_group_screenshot'])
+    expect(groupActionRequest('@群主的Apollo 别给我的桌面截个图', participants)).toBeUndefined()
     expect(groupActionRequest('@群主的Apollo 给你爸爸的桌面截图发群里', participants)).toBeUndefined()
     expect(groupActionRequest('@群主的Apollo 给我的同事的桌面截图发群里', participants)).toBeUndefined()
     expect(groupActionRequest('@群主的Apollo 不要给我的桌面截一张图', participants)).toBeUndefined()

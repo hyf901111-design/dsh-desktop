@@ -48,6 +48,7 @@ export type MessagingGroupChange =
 export type MessagingDirectory = {
   self: MessagingPerson
   historySync?: true
+  assistantSync?: true
   organization: MessagingPerson | null
   organizations?: MessagingPerson[]
   contacts: MessagingOrganizationContact[]
@@ -142,6 +143,7 @@ export type MessagingSnapshot = {
   refreshedAt: number | null
   assistant?: AthenaIdentity
   subAssistants?: Array<AthenaIdentity & { id: string }>
+  assistantAccountSync?: { status: 'pending' | 'synced'; revision: number }
   recording?: true
   recordingPreview?: true
   error?: string
@@ -187,7 +189,7 @@ export type MessagingRequests = {
   'athena-models': [{ accountId: string }, ModelProviderGroup[]]
   'athena-knowledge-folders': [{ accountId: string }, KnowledgeFolder[]]
   'athena-memory': [{ accountId: string; assistantId: string; command: AssistantMemoryCommand }, AssistantMemoryDocument]
-  'save-athena-profile': [{ accountId: string; assistantId?: string; profile: AthenaProfile }, AthenaProfile]
+  'save-athena-profile': [{ accountId: string; assistantId?: string; profile: AthenaProfile; initialProfile?: AthenaProfile }, AthenaProfile]
   'create-assistant': [{ accountId: string; profile: AthenaProfile }, MessagingConversation]
   'remove-assistant': [{ accountId: string; assistantId: string }, MessagingSnapshot]
   directory: [{ query?: string }, MessagingDirectory | null]

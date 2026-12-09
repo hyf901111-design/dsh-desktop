@@ -8,7 +8,7 @@ import type { HomeOperationActionContext } from '../home-operations'
 import type { AppFactoryObservation } from './runtime'
 import type { FactoryBoardData, FactoryBoardItem } from './board'
 import type { FactoryAiResult } from '../../shared/app-factory-ai'
-import compareBrand from './document-compare/compare-brand.svg?raw'
+import { documentCompareIcon, documentCompareIconSvg } from './document-compare/branding'
 
 const exampleChange = '修改 · 保留期限'
 const analysisRecommendation = '执行建议：更新文档和日志的清理周期，核对临时权限到期设置，并将导出审批编号纳入审计记录。'
@@ -17,8 +17,8 @@ const sampleAnalysis = [
   '审计与应急：新稿要求批量导出记录用途和审批编号，同时删除了按季度汇总应急演练记录的要求。',
   analysisRecommendation,
 ].join('\n\n')
-export const documentCompareDemoIconSvg = compareBrand.trim()
-export const documentCompareDemoIcon = 'data:image/svg+xml,' + encodeURIComponent(documentCompareDemoIconSvg)
+export const documentCompareDemoIconSvg = documentCompareIconSvg
+export const documentCompareDemoIcon = documentCompareIcon
 
 function delay(win: Window, milliseconds: number, signal: AbortSignal) {
   signal.throwIfAborted()

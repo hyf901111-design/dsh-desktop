@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import type { AssistantMemorySyncValue } from '../../shared/assistant-memory-sync'
 import type { AssistantMemoryCommand, AssistantMemoryDocument } from '../../shared/messaging'
 import type { MemoryRecall } from '../../shared/memory'
 import { MemoryService } from './service'
@@ -116,6 +117,18 @@ export class AssistantMemories {
       rows: snapshot.rows.filter(row => row.status === 'active' && (!row.expiresAt || row.expiresAt > Date.now()))
         .map(({ id, title, content }) => ({ id, title, content }))
     }
+  }
+
+  async readForSync(accountId: string, assistantId: string, available: () => boolean): Promise<AssistantMemorySyncValue> {
+    if (!available()) throw Error('当前智能体的记忆已不可用。')
+    const service = await this.open(this.profile(accountId, assistantId, available))
+    return service.readAssistantMemoryForSync()
+  }
+
+  async applyFromSync(accountId: string, assistantId: string, available: () => boolean, expected: AssistantMemorySyncValue, value: AssistantMemorySyncValue) {
+    if (!available()) throw Error('当前智能体的记忆已不可用。')
+    const service = await this.open(this.profile(accountId, assistantId, available))
+    return service.applyAssistantMemoryFromSync(expected, value)
   }
 
   forget(assistantId: string) {

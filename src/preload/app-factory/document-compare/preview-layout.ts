@@ -1,7 +1,7 @@
-import folder from '../../browser/assets/folder.svg?raw'
 import external from '../../browser/assets/external.svg?raw'
 import exportToolbar from './export-toolbar.css?raw'
 import { documentCompareDropMarker } from '../../../shared/document-compare-files'
+import { documentCompareIcon } from './branding'
 
 function filledClientIcon(svg: string) {
   const viewBox = svg.match(/\bviewBox="([^"]+)"/)![1]
@@ -9,7 +9,7 @@ function filledClientIcon(svg: string) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}"><path fill="currentColor" d="${path}"/></svg>`
 }
 
-export const documentCompareDraftIcon = 'data:image/svg+xml,' + encodeURIComponent(filledClientIcon(folder))
+export const documentCompareDraftIcon = documentCompareIcon
 const legacyExport = '<button id="export" class="button" type="button" disabled><span data-icon="download"></span>'
 const exportIcon = filledClientIcon(external).replace('<svg ', '<svg class="icon" aria-hidden="true" focusable="false" ')
 

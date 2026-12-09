@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useState } from 'react'
 import { defaultAthenaModel, type AthenaModel } from '../../../packages/dsh-research-task-runtime/athena-model.js'
 import { ATHENA_CHARACTERS, ATHENA_NAME_LIMIT, ATHENA_PERSONA_LIMIT, DEFAULT_ATHENA_PROFILE, assistantGroupPermissions, athenaCharacter, type AthenaGroupPermissions, type AthenaProfile } from '../../shared/athena-profile'
-import type { AssistantMemoryCommand, AssistantMemoryDocument, MessagingConversation, MessagingRequest, MessagingResult } from '../../shared/messaging'
+import type { AssistantMemoryCommand, AssistantMemoryDocument, MessagingConversation, MessagingRequest, MessagingResult, MessagingSnapshot } from '../../shared/messaging'
 import { Avatar, IconButton, Modal } from './components'
 import { MessagingIcon } from './icons'
 
@@ -104,10 +104,11 @@ function AssistantModelSelect({ accountId, request, model, onChange }: {
   </>
 }
 
-function AssistantMemorySettings({ accountId, assistantId, request, back }: {
+function AssistantMemorySettings({ accountId, assistantId, request, accountSync, back }: {
   accountId: string
   assistantId: string
   request: ProfileRequest
+  accountSync?: MessagingSnapshot['assistantAccountSync']
   back(): void
 }) {
   const [memory, setMemory] = useState<AssistantMemoryDocument>()
@@ -115,7 +116,10 @@ function AssistantMemorySettings({ accountId, assistantId, request, back }: {
   const [working, setWorking] = useState(false)
   const [error, setError] = useState('')
   const [loadAttempt, setLoadAttempt] = useState(0)
+  const editing = draft !== undefined
+  const syncRevision = accountSync?.revision
   useEffect(() => {
+    if (editing || working) return
     let current = true
     void request({ action: 'athena-memory', accountId, assistantId, command: { type: 'document-read' } }).then(value => {
       if (current) setMemory(value)
@@ -123,7 +127,7 @@ function AssistantMemorySettings({ accountId, assistantId, request, back }: {
       if (current) setError(failure instanceof Error ? failure.message : '暂时无法读取记忆。')
     })
     return () => { current = false }
-  }, [accountId, assistantId, loadAttempt, request])
+  }, [accountId, assistantId, editing, loadAttempt, request, syncRevision, working])
 
   async function change(command: AssistantMemoryCommand) {
     setWorking(true)
@@ -140,7 +144,6 @@ function AssistantMemorySettings({ accountId, assistantId, request, back }: {
   }
 
   const close = () => { if (!working) back() }
-  const editing = draft !== undefined
   const retry = () => {
     setError('')
     setMemory(undefined)
@@ -154,7 +157,8 @@ function AssistantMemorySettings({ accountId, assistantId, request, back }: {
         void change({ type: 'document-save', content: draft, expectedHash: memory.hash })
     }}>
       <div className="im-assistant-memory-switch-row">
-        <div><strong>使用记忆</strong><p>在私聊或你在群里 @ 此智能体时，提炼和使用它的长期记忆。</p></div>
+        <div><strong>使用记忆</strong><p>在私聊或你在群里 @ 此智能体时，提炼和使用它的长期记忆。</p>
+          {accountSync && <p>{accountSync.status === 'pending' ? '记忆正在等待账号同步。' : '记忆开关和已保存的长期记忆会随账号同步。'}</p>}</div>
         <button type="button" role="switch" aria-label="使用记忆" aria-checked={memory.enabled}
           className="im-assistant-memory-switch" disabled={working}
           onClick={() => void change({ type: 'settings', use: !memory.enabled })} />
@@ -192,10 +196,11 @@ function AssistantMemorySettings({ accountId, assistantId, request, back }: {
   </Modal>
 }
 
-export function AssistantSettings({ accountId, assistantId, request, dismiss, remove, saved }: {
+export function AssistantSettings({ accountId, assistantId, request, accountSync, dismiss, remove, saved }: {
   accountId: string
   assistantId?: string
   request: ProfileRequest
+  accountSync?: MessagingSnapshot['assistantAccountSync']
   dismiss: () => void
   remove?: () => void
   saved: (created?: MessagingConversation) => void
@@ -203,6 +208,7 @@ export function AssistantSettings({ accountId, assistantId, request, dismiss, re
   const creating = assistantId === undefined
   const [showMemory, setShowMemory] = useState(false)
   const [profile, setProfile] = useState<AthenaProfile | undefined>(creating ? DEFAULT_ATHENA_PROFILE : undefined)
+  const [initialProfile, setInitialProfile] = useState<AthenaProfile>()
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -221,13 +227,16 @@ export function AssistantSettings({ accountId, assistantId, request, dismiss, re
     if (creating) return
     let current = true
     void request({ action: 'athena-profile', accountId, assistantId }).then(value => {
-      if (current) setProfile(value)
+      if (current) {
+        setProfile(value)
+        setInitialProfile(value)
+      }
     }, () => { if (current) setError('暂时无法读取助手设置。') })
     return () => { current = false }
   }, [accountId, assistantId, creating, loadAttempt, request])
 
   if (showMemory && assistantId) return <AssistantMemorySettings
-    accountId={accountId} assistantId={assistantId} request={request} back={() => setShowMemory(false)} />
+    accountId={accountId} assistantId={assistantId} request={request} accountSync={accountSync} back={() => setShowMemory(false)} />
 
   const close = () => { if (!saving) dismiss() }
   return <Modal name={creating ? '创建智能体' : '助手设置'} className="im-assistant-settings" dismiss={close}>
@@ -239,7 +248,7 @@ export function AssistantSettings({ accountId, assistantId, request, dismiss, re
       try {
         if (creating) saved(await request({ action: 'create-assistant', accountId, profile }))
         else {
-          await request({ action: 'save-athena-profile', accountId, assistantId, profile })
+          await request({ action: 'save-athena-profile', accountId, assistantId, profile, initialProfile })
           saved()
         }
       } catch (error) {
@@ -248,6 +257,9 @@ export function AssistantSettings({ accountId, assistantId, request, dismiss, re
       }
     }}>
       <div className="im-assistant-settings-fields">
+        {accountSync && <p className="im-dialog-text" role="status">{accountSync.status === 'pending'
+          ? '智能体资料正在等待账号同步。'
+          : '智能体资料和长期记忆随账号同步。本机权限仅保存在这台设备。'}</p>}
         <fieldset disabled={saving}>
           <AssistantAvatarPicker character={profile.character} onSelect={role => {
             if (profile.character !== role.key) setProfile({ ...profile, character: role.key, name: role.englishName })
