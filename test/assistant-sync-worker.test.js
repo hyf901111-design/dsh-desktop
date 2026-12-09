@@ -1,0 +1,203 @@
+import { randomUUID } from 'node:crypto'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { build } from 'esbuild'
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { hash } from '../services/accounts/auth.js'
+import { AssistantMemories } from '../src/main/memory/assistant-memories'
+import { MessagingCloud } from '../src/main/messaging/cloud'
+import { MessagingService } from '../src/main/messaging/service'
+import { MessagingStore } from '../src/main/messaging/store'
+
+const accounts = { owner: '1'.repeat(64), other: '2'.repeat(64), migration: '3'.repeat(64) }
+const profile = { name: '评审助手', character: 'athena', persona: '记录明确的偏好并给出出处。',
+  model: { provider: 'ework-ark', model: 'deepseek-v4.1-flash' }, knowledgeFolderId: 'a'.repeat(32) }
+const memory = { enabled: false, records: [{
+  id: randomUUID(), title: '汇报用中文', content: '在周报中先列结果。', kind: 'preference', status: 'active',
+  manualLocked: true, pinned: false, createdAt: 1, updatedAt: 2, lastConfirmedAt: 2
+}] }
+const syncPath = (kind, assistantId = 'athena:personal') => '/assistant-sync/' + kind + '/' + encodeURIComponent(assistantId)
+let mf
+let db
+
+beforeAll(async () => {
+  const { outputFiles: [bundle] } = await build({
+    entryPoints: ['services/messaging/worker.js'], bundle: true, write: false, format: 'esm',
+    platform: 'neutral', external: ['node:*']
+  })
+  mf = new Miniflare(convertV4MiniflareOptions({ workers: [{
+    modules: true, script: bundle.text, compatibilityDate: '2026-08-27', compatibilityFlags: ['nodejs_compat'],
+    d1Databases: { ACCOUNTS_DB: 'assistant-sync-test' }
+  }] }))
+  db = await mf.getD1Database('ACCOUNTS_DB')
+  for (const migration of ['0001_accounts.sql', '0026_yigoutong_assistant_sync.sql', '0027_yigoutong_assistant_memory_pages.sql']) {
+    const sql = await readFile(new URL('../services/accounts/migrations/' + migration, import.meta.url), 'utf8')
+    await db.exec(sql.replaceAll('\n', ' '))
+  }
+  const expiresAt = Math.floor(Date.now() / 1000) + 3600
+  const invite = hash('assistant-sync-fixture')
+  await db.prepare('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,?,?)').bind(invite, expiresAt, Object.keys(accounts).length).run()
+  for (const [user, token] of Object.entries(accounts)) {
+    await db.prepare('INSERT INTO users(id,username,password_hash,invite_hash,created_at) VALUES(?,?,?,?,?)')
+      .bind(user, user, 'fixture-only', invite, expiresAt - 3600).run()
+    await db.prepare('INSERT INTO sessions(hash,user_id,expires_at) VALUES(?,?,?)').bind(hash(token), user, expiresAt).run()
+  }
+}, 30000)
+
+afterAll(async () => { await mf?.dispose() })
+
+async function request(path, user = 'owner', init = {}) {
+  return mf.dispatchFetch('https://assistant-sync.test/v1/messaging' + path, { ...init, headers: {
+    ...(user && { authorization: 'Bearer ' + accounts[user] }), ...init.headers
+  } })
+}
+
+function put(path, revision, value, user) {
+  return request(path, user, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ revision, value }) })
+}
+
+async function json(pending, status = 200) {
+  const response = await pending
+  const body = await response.json()
+  expect(response.status, JSON.stringify(body)).toBe(status)
+  expect(response.headers.get('cache-control')).toBe('no-store')
+  return body
+}
+
+describe('account-bound assistant sync', () => {
+  it('keeps profiles and memory independent of organizations and isolates authenticated accounts', async () => {
+    await json(request('/assistant-sync', null), 401)
+    expect(await json(request('/assistant-sync'))).toEqual({ items: [] })
+    expect(await json(put(syncPath('profile'), 0, profile))).toEqual({ revision: 1 })
+    expect(await json(put(syncPath('memory'), 0, memory))).toEqual({ revision: 1 })
+    expect(await json(request(syncPath('profile')))).toEqual({ revision: 1, value: profile })
+    expect(await json(request(syncPath('memory')))).toEqual({ revision: 1, value: memory })
+    expect(await json(request('/assistant-sync'))).toEqual({ items: expect.arrayContaining([
+      { assistantId: 'athena:personal', kind: 'profile', revision: 1, deleted: false },
+      { assistantId: 'athena:personal', kind: 'memory', revision: 1, deleted: false }
+    ]) })
+    expect(await json(request('/assistant-sync', 'other'))).toEqual({ items: [] })
+    await json(request(syncPath('memory'), 'other'), 404)
+    await json(put(syncPath('profile'), 1, { ...profile, name: '修改记录' }, 'other'), 409)
+    const clearedMemory = { enabled: true, records: [] }
+    expect(await json(put(syncPath('memory'), 1, clearedMemory))).toEqual({ revision: 2 })
+    await json(put(syncPath('memory'), 1, memory), 409)
+    expect(await json(request(syncPath('memory')))).toEqual({ revision: 2, value: clearedMemory })
+  })
+
+  it('atomically rejects stale writes, cascades deletion to memory and prevents resurrection', async () => {
+    const assistantId = 'athena:' + randomUUID()
+    const profilePath = syncPath('profile', assistantId)
+    const memoryPath = syncPath('memory', assistantId)
+    const conflict = { error: { code: 'ASSISTANT_SYNC_CONFLICT' } }
+    expect(await json(put(memoryPath, 0, memory), 409)).toEqual(conflict)
+    const creates = await Promise.all([put(profilePath, 0, profile), put(profilePath, 0, profile)])
+    expect(creates.map(result => result.status).sort()).toEqual([200, 409])
+    expect(await json(put(memoryPath, 0, memory))).toEqual({ revision: 1 })
+    expect(await json(put(profilePath, 0, null), 409)).toEqual(conflict)
+    expect(await json(request(memoryPath))).toEqual({ revision: 1, value: memory })
+    expect(await json(put(profilePath, 1, null))).toEqual({ revision: 2 })
+    expect(await json(request(profilePath))).toEqual({ revision: 2, value: null })
+    await json(request(memoryPath), 404)
+    expect(await json(put(memoryPath, 0, memory), 409)).toEqual(conflict)
+    expect(await json(put(profilePath, 2, profile), 409)).toEqual(conflict)
+    expect((await json(request('/assistant-sync'))).items.filter(item => item.assistantId === assistantId))
+      .toEqual([{ assistantId, kind: 'profile', revision: 2, deleted: true }])
+    const retainedMemory = await db.prepare(
+      "SELECT payload FROM yigoutong_assistant_sync WHERE assistant_id = ? AND kind = 'memory'"
+    ).bind(assistantId).first()
+    expect(retainedMemory).toBeNull()
+  })
+
+  it('accepts only portable fields and applies byte limits to documents', async () => {
+    const profilePath = syncPath('profile', 'athena:' + randomUUID())
+    await json(put(profilePath, 0, { ...profile, groupPermissions: {} }), 400)
+    await json(put(profilePath, 0, { ...profile, knowledgeFolderId: '/Users/example/Library' }), 400)
+    await json(put(profilePath, 0, { ...profile, model: { ...profile.model, key: 'fixture' } }), 400)
+    await json(put(syncPath('profile'), 1, null), 400)
+    await json(put(syncPath('memory'), 1, { ...memory, records: [{ ...memory.records[0], source: { sessionId: 'private' } }] }), 400)
+    await json(put(syncPath('memory'), 1, { ...memory, records: memory.records.concat(memory.records) }), 400)
+    await json(put(profilePath, 0, { ...profile, persona: 'a'.repeat(16 * 1024) }), 413)
+    await json(put(syncPath('memory'), 1, { ...memory, records: ['a'.repeat(1024 * 1024)] }), 413)
+  })
+
+  it('restores an existing desktop assistant and its memory on another device and propagates deletion', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'ework-assistant-account-devices-'))
+    const devices = []
+    const owner = 'migration'
+    const permissions = { readFiles: true, share: true, device: true, screenshot: true }
+    const encryption = {
+      isEncryptionAvailable: () => true,
+      encryptString: value => Buffer.from(value),
+      decryptString: value => value.toString()
+    }
+    function newDevice(name, accountId) {
+      const cache = join(root, name)
+      const memories = new AssistantMemories(join(cache, 'private-memory'), encryption)
+      const service = new MessagingService({
+        root: cache, account: { authenticated: true, accountId, generation: 0, subscribeSessionChanged: () => () => {} },
+        athena: { models: async () => [], knowledgeFolders: async () => [] }, assistantMemories: memories,
+        cloud: new MessagingCloud((route, init, signal) => route === '/directory'
+          ? Promise.resolve(Response.json({ self: { id: accountId, name: accountId }, organization: null,
+            contacts: [], rooms: [], assistantSync: true, assistantMemoryPages: true }))
+          : request(route, accountId, { ...init, signal })),
+        changed() {}, foreground: () => true, chooseFiles: async () => [], capture: async () => null
+      })
+      const device = { service, memories }
+      devices.push(device)
+      return device
+    }
+    try {
+      const legacy = new MessagingStore(join(root, 'first'), owner)
+      const assistant = legacy.createAssistant({ ...profile, groupPermissions: permissions }, owner)
+      legacy.close()
+      const first = newDevice('first', owner)
+      const session = 'athena-' + 'a'.repeat(64)
+      first.memories.bind(owner, assistant.id, session, () => true)
+      const localMemory = await first.memories.forSession(session)
+      await localMemory.request({ type: 'save', input: { title: '周报顺序', content: '先写结果再写背景。', kind: 'preference', scope: 'global' } })
+      await localMemory.request({ type: 'settings', use: false })
+      await first.service.request({ action: 'refresh' })
+      await vi.waitFor(async () => {
+        const response = await request(syncPath('memory', assistant.id) + '?part=0', owner)
+        expect(response.status).toBe(200)
+        expect(await response.json()).toMatchObject({ value: { enabled: false } })
+      })
+
+      const second = newDevice('second', owner)
+      await second.service.request({ action: 'refresh' })
+      await vi.waitFor(async () => {
+        expect(await second.service.request({ action: 'snapshot' })).toMatchObject({
+          assistantAccountSync: { status: 'synced' }, subAssistants: [expect.objectContaining({ id: assistant.id, name: profile.name })]
+        })
+      })
+      expect(await second.service.request({ action: 'athena-profile', accountId: owner, assistantId: assistant.id }))
+        .toEqual({ ...profile, groupPermissions: { readFiles: false, share: false, device: false, screenshot: false } })
+      expect(await second.service.request({ action: 'athena-memory', accountId: owner, assistantId: assistant.id, command: { type: 'document-read' } }))
+        .toMatchObject({ enabled: false, rows: [expect.objectContaining({ content: '先写结果再写背景。' })] })
+
+      const other = newDevice('second', 'other')
+      await other.service.request({ action: 'refresh' })
+      expect(await other.service.request({ action: 'snapshot' })).toMatchObject({ subAssistants: [] })
+      await first.service.request({ action: 'remove-assistant', accountId: owner, assistantId: assistant.id })
+      await vi.waitFor(async () => {
+        const response = await request(syncPath('profile', assistant.id), owner)
+        expect(await response.json()).toMatchObject({ value: null })
+      })
+      const reopened = newDevice('reopened', owner)
+      await reopened.service.request({ action: 'refresh' })
+      await vi.waitFor(async () => {
+        expect(await reopened.service.request({ action: 'snapshot' })).toMatchObject({
+          assistantAccountSync: { status: 'synced' }, subAssistants: []
+        })
+      })
+      await json(request(syncPath('memory', assistant.id), owner), 404)
+    } finally {
+      for (const device of devices) device.service.stop()
+      await Promise.all(devices.map(device => device.memories.clear()))
+      await rm(root, { recursive: true, force: true })
+    }
+  }, 12000)
+})

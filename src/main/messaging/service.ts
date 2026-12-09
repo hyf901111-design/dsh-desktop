@@ -1,21 +1,26 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { isKnowledgeFileId } from '../../shared/knowledge-drag'
-import { normalizeAthenaProfile } from '../../shared/athena-profile'
+import { assistantGroupPermissions, normalizeAthenaProfile, type AthenaProfile } from '../../shared/athena-profile'
 import { isMessagingEmoji } from '../../shared/messaging-emoji'
 import {
   ATHENA_PERSON, MESSAGING_ATHENA, canRecallMessagingMessage, formatProactiveAgentMessage, isMessagingAssistant, isMessagingGroupAssistant, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
-  MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_REACTION_BATCH, MESSAGING_REACTION_LIMIT, MESSAGING_STICKER_BYTES, MESSAGING_TEXT_LIMIT,
+  MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_CONTEXT_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_REACTION_BATCH, MESSAGING_REACTION_LIMIT, MESSAGING_STICKER_BYTES, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingForwardedChild,
   type MessagingForwardedEntry, type MessagingForwardedRecord, type MessagingGroupChange,
-  type MessagingMessage, type MessagingRequest, type MessagingRoom,
+  type MessagingGroupPrivateResult, type MessagingMessage, type MessagingRequest, type MessagingRoom,
   type MessagingSnapshot, type MessagingStickerImage, type MessagingWireMessage
 } from '../../shared/messaging'
 import { attachmentName, canPreview, canOpen, packageAttachment, readAttachment } from './attachments'
 import { AthenaModelUnavailable, AthenaSessionRenewal } from './athena'
 import { MessagingCloud, MessagingCloudError, validAvatarRevision, validIdentifier, validateMergedMessage } from './cloud'
 import { MessagingStore, type StoredAttachment } from './store'
-import { assignedGroupTask, groupActionRequest, groupAssistantReply, groupParticipants, normalizeGroupMentions, requestedGroupCollaboration } from './group-assistant-turn'
+import { asksForGroupHistory, assignedGroupTask, explicitlyMentionsGroupAssistant, groupActionIsPrivate, groupActionRequest, groupAssistantReply, groupDirectoryRequest, groupParticipants, normalizeGroupMentions, ownerActionTools, requestedGroupCollaboration, type GroupActionTool } from './group-assistant-turn'
+import { asksGroupCapabilities, fallbackGroupSummary, groupContextMode, groupEvidence, groupGreetingReply, groupKnowledgeQuery, historicalGroupEvidence, isGroupGreeting, requestsGroupKnowledge } from './group-context'
+import { readGroupTaskFiles } from './group-task-files'
+import { syncMessagingHistory } from './history-sync'
+import { syncAccountAssistants } from './assistant-sync'
 import type { MessagingCapabilityScope } from './capabilities'
 
 type Session = {
@@ -33,12 +38,20 @@ type Session = {
   athenaQueue?: Promise<void>
   localGroupActions: Map<string, NonNullable<ReturnType<typeof groupActionRequest>> & { expiresAt: number }>
   groupAssistantQueue?: Promise<void>
-  localGroupTyping?: { conversationId: string; assistantId: string; messageId: string }
+  localGroupTyping?: { conversationId: string; assistantId: string; messageId: string; progress?: string }
   remoteGroupTyping?: { conversationId: string; assistantIds: string[] }
   groupTypingUnsupported?: true
+  historyPending?: Promise<void>
+  historyRetryAt?: number
+  historyDownloads?: Map<string, Promise<StoredAttachment>>
+  assistantSyncPending?: Promise<void>
+  assistantSyncNextAt?: number
+  assistantSyncStatus?: 'pending' | 'synced'
+  assistantSyncQueued?: boolean
+  assistantSyncRevision?: number
   reactionRevision?: number
   reactionUnavailableUntil?: number
-  assistantTurns: Map<string, { abort: AbortController; tail: Promise<void> }>
+  assistantTurns: Map<string, { abort: AbortController; tail: Promise<void>; progress?: string }>
   error?: string
   pending?: { done: Promise<void>; refreshesDirectory: boolean }
 }
@@ -59,6 +72,7 @@ type Options = {
     subscribeSessionChanged(listener: () => void): () => void
   }
   athena?: import('./athena').AthenaService
+  assistantMemories?: import('../memory/assistant-memories').AssistantMemories
   cloud: MessagingCloud
   changed(): void
   unreadChanged?(count: number): void
@@ -105,8 +119,15 @@ function ids(value: unknown, max: number) {
   return [...new Set(value.map(requireId))]
 }
 
+function groupAssistantIds(value: unknown): string[] {
+  if (value === undefined) return []
+  if (!Array.isArray(value) || value.length >= MESSAGING_GROUP_MEMBER_LIMIT || !value.every(isMessagingAssistant))
+    throw Error('所选智能体无效。')
+  return [...new Set(value)]
+}
+
 function groupChange(value: unknown): MessagingGroupChange {
-  const change = value as Partial<{ operation: string; name: unknown; memberId: unknown; memberIds: unknown }> | null
+  const change = value as Partial<{ operation: string; name: unknown; memberId: unknown; memberIds: unknown; assistantIds: unknown }> | null
   switch (change?.operation) {
     case 'rename': {
       const name = requireText(change.name, 120, '群聊名称').trim()
@@ -115,8 +136,10 @@ function groupChange(value: unknown): MessagingGroupChange {
     }
     case 'invite': {
       const memberIds = ids(change.memberIds, MESSAGING_GROUP_MEMBER_LIMIT - 1)
-      if (!memberIds.length) throw Error('请选择要邀请的联系人。')
-      return { operation: 'invite', memberIds }
+      const assistantIds = groupAssistantIds(change.assistantIds)
+      if (!memberIds.length && !assistantIds.length) throw Error('请选择要邀请的联系人或智能体。')
+      if (memberIds.length + assistantIds.length >= MESSAGING_GROUP_MEMBER_LIMIT) throw new MessagingCloudError(409, 'ROOM_MEMBER_LIMIT_REACHED')
+      return { operation: 'invite', memberIds, assistantIds }
     }
     case 'remove':
       return { operation: 'remove', memberId: requireId(change.memberId) }
@@ -156,6 +179,42 @@ function localReactionConversation(session: Session, conversationId: string) {
   return isMessagingAssistant(conversationId) || conversationId === messagingConversationId('direct', session.accountId)
 }
 
+function groupPermissionProblem(profile: AthenaProfile, tools: GroupActionTool[]) {
+  const rules = assistantGroupPermissions(profile)
+  if (!rules.screenshot && tools.includes('athena_group_screenshot')) return '此智能体的群聊截图已关闭。'
+  if (!rules.readFiles && tools.includes('athena_local_files')) return '此智能体的群聊本机文件读取已关闭。'
+  if (!rules.share && tools.includes('athena_share_local_file')) return '此智能体的群聊本机文件分享已关闭。'
+  if (!rules.device && tools.some(tool => tool === 'computer_use' || tool === 'browser_use' || tool === 'athena_client' || tool === 'athena_work'))
+    return '此智能体的群聊设备和应用操作已关闭。'
+  return undefined
+}
+
+function groupDeviceStatus(tools: GroupActionTool[]) {
+  if (tools.includes('athena_group_screenshot')) return '本机截图 · 仅本人预览'
+  if (groupActionIsPrivate(tools)) return '本机操作 · 结果发私聊'
+  if (tools.includes('athena_share_local_file')) return '本机查找文件 · 发到本群'
+  if (tools.includes('athena_group_presentation')) return '制作演示文稿 · 交付到本群'
+  return '本机执行本轮请求'
+}
+
+function requestsLocalGroupAccess(tools: GroupActionTool[]) {
+  return tools.some(tool => tool === 'athena_local_files' || tool === 'athena_share_local_file' ||
+    tool === 'athena_group_screenshot' || tool === 'computer_use' || tool === 'browser_use' || tool === 'athena_work')
+}
+
+function describeGroupCapabilities(profile: AthenaProfile, owner: boolean) {
+  const common = '我可以根据本群消息回答、总结和协作，也可以使用为我选定的群聊知识库。群聊请求由配置我的客户端处理，模型推理走所选模型的服务。'
+  if (!owner) return common + ' 本机资料和设备操作需由智能体所有者在自己的客户端发起。'
+  const permissions = assistantGroupPermissions(profile)
+  const enabled = [
+    permissions.readFiles && '读取本机资料',
+    permissions.device && '操作获授权的设备或应用',
+    permissions.share && '确认后分享本机结果',
+    permissions.screenshot && '截图并私聊预览'
+  ].filter(Boolean)
+  return common + (enabled.length ? ` 你的客户端目前允许我${enabled.join('、')}。实际执行时会显示结果去向。` : ' 你可在智能体设置中启用所需的本机能力。')
+}
+
 export class MessagingService {
   private session?: Session
   private timer?: NodeJS.Timeout
@@ -170,10 +229,10 @@ export class MessagingService {
 
   previewAttachment(attachmentId: string) {
     const session = this.ensureSession()
-    if (!session) throw Error('请登录 EWork 后查看易沟通附件。')
+    if (!session) throw Error('请登录 EWork 后查看聊天附件。')
     this.current(session)
     const file = session.store.attachment(requireId(attachmentId))
-    if (!file) throw Error('本机未下载该易沟通附件，或附件已移除。')
+    if (!file) throw Error('本机未下载该聊天附件，或附件已移除。')
     return {
       file,
       available: () => {
@@ -221,7 +280,7 @@ export class MessagingService {
       conversation: () => {
         ensureCurrent()
         const current = store.conversation(conversationId)
-        if (!current) throw Error('易沟通会话已失效。')
+        if (!current) throw Error('聊天会话已失效。')
         return { title: current.title, kind: current.kind }
       },
       messages: before => {
@@ -243,7 +302,7 @@ export class MessagingService {
       },
       save: draft => {
         ensureCurrent()
-        if (draft.conversationId !== conversationId) throw Error('易沟通会话已变化。')
+        if (draft.conversationId !== conversationId) throw Error('聊天会话已变化。')
         if (conversation.kind === 'group' && !store.activeRoom(conversationId)) throw Error(inactiveRoom)
         store.saveDraft(draft)
         this.options.changed()
@@ -256,6 +315,7 @@ export class MessagingService {
     const session = this.session
     this.session = undefined
     session?.abort.abort()
+    if (session) void this.options.assistantMemories?.clear()
     session?.store.close()
   }
 
@@ -431,6 +491,12 @@ export class MessagingService {
       throw Error('EWork 账号已切换，本次操作已取消。')
   }
 
+  private assistantMemoryAvailable(session: Session, assistantId: string) {
+    return session === this.session && !session.abort.signal.aborted && this.options.account.authenticated &&
+      session.accountId === this.options.account.accountId && session.generation === this.options.account.generation &&
+      !!session.store.athenaProfile(assistantId)
+  }
+
   private schedule(after: number) {
     clearTimeout(this.timer)
     if (this.stopped) return
@@ -463,6 +529,9 @@ export class MessagingService {
       unread: conversations.reduce((total, conversation) => total + conversation.unread, 0),
       refreshedAt: session.refreshedAt,
       ...(this.options.athena ? { assistant: { character, name }, subAssistants: session.store.subAssistants() } : {}),
+      ...(directory?.assistantSync && this.options.athena ? {
+        assistantAccountSync: { status: session.assistantSyncStatus ?? 'pending', revision: session.assistantSyncRevision ?? 0 }
+      } : {}),
       ...(this.options.recordingActive?.() ? { recording: true } : {}),
       ...(this.options.recordingPreviewAvailable?.() ? { recordingPreview: true } : {}),
       error: session.error
@@ -509,7 +578,7 @@ export class MessagingService {
       directory = await this.options.cloud.directory(signal)
       this.current(session)
     } while (revision !== session.directoryRevision)
-    if (directory.self.id !== session.accountId) throw Error('易沟通账号与当前账号不一致。')
+    if (directory.self.id !== session.accountId) throw Error('聊天账号与当前账号不一致。')
     const previous = session.store.directory()
     const changed = JSON.stringify(previous) !== JSON.stringify(directory)
     if (changed) session.store.saveDirectory(directory)
@@ -526,13 +595,93 @@ export class MessagingService {
     const cached = refreshesDirectory ? null : session.store.directory()
     const directory = cached ?? await this.refreshDirectory(session)
     this.current(session)
+    this.synchronizeAssistants(session, directory)
     if (directory.organization) {
       // A slow attachment upload must not hold up the current inbox read.
       const results = await Promise.allSettled([this.receiveInbox(session, directory), this.flushOutbox(session)])
       this.runGroupAssistants(session)
+      if (directory.historySync) this.synchronizeHistory(session, directory)
       for (const result of results) if (result.status === 'rejected') throw result.reason
-    }
+    } else if (directory.historySync) this.synchronizeHistory(session, directory)
     session.refreshedAt = Date.now()
+  }
+
+  private synchronizeHistory(session: Session, directory: MessagingDirectory) {
+    if (session.historyPending || (session.historyRetryAt ?? 0) > Date.now()) return
+    session.historyPending = syncMessagingHistory({
+      owner: session.accountId, store: session.store, cloud: this.options.cloud, signal: session.abort.signal,
+      current: () => this.current(session), changed: () => this.unreadStateChanged(session)
+    }, directory, () => this.refreshDirectory(session)).then(() => {
+      session.historyRetryAt = undefined
+    }).catch(error => {
+      if (session.abort.signal.aborted) return
+      const status = error instanceof MessagingCloudError ? error.status : 0
+      session.historyRetryAt = Date.now() + (status === 404 ? 300_000 : status === 429 ? 60_000 : 15_000)
+    }).finally(() => { session.historyPending = undefined })
+  }
+
+  private synchronizeAssistants(session: Session, directory = session.store.directory()) {
+    if (!directory?.assistantSync || !this.options.athena || session.assistantSyncPending ||
+        (session.assistantSyncNextAt ?? 0) > Date.now()) return
+    const setStatus = (status: 'pending' | 'synced', after: number) => {
+      if (session.abort.signal.aborted) return
+      session.assistantSyncNextAt = Date.now() + after
+      if (session.assistantSyncQueued) return
+      if (session.assistantSyncStatus === status) return
+      session.assistantSyncStatus = status
+      this.options.changed()
+    }
+    session.assistantSyncPending = syncAccountAssistants({
+      owner: session.accountId, store: session.store, memories: this.options.assistantMemories,
+      memoryPages: directory.assistantMemoryPages,
+      cloud: this.options.cloud, signal: session.abort.signal,
+      current: () => this.current(session),
+      memoryAvailable: id => this.assistantMemoryAvailable(session, id),
+      deleteAssistant: id => {
+        this.removeConversation(session, id, true)
+        session.store.markAssistantSyncDeleted(id)
+      },
+      changed: () => {
+        session.assistantSyncRevision = (session.assistantSyncRevision ?? 0) + 1
+        this.options.changed()
+      }
+    }).then(settled => setStatus(settled ? 'synced' : 'pending', settled ? 15_000 : 1500)).catch(error => {
+      const status = error instanceof MessagingCloudError ? error.status : 0
+      setStatus('pending', status === 409 ? 1500 : status === 429 ? 60_000 : 15_000)
+    }).finally(() => {
+      session.assistantSyncPending = undefined
+      if (!session.assistantSyncQueued || session.abort.signal.aborted) return
+      session.assistantSyncQueued = false
+      session.assistantSyncNextAt = undefined
+      this.synchronizeAssistants(session)
+    })
+  }
+
+  private queueAssistantSync(session: Session) {
+    if (!session.store.directory()?.assistantSync) return
+    session.assistantSyncStatus = 'pending'
+    session.assistantSyncNextAt = undefined
+    session.assistantSyncQueued = !!session.assistantSyncPending
+    this.synchronizeAssistants(session)
+    this.options.changed()
+  }
+
+  private async readChatAttachment(session: Session, id: string) {
+    this.current(session)
+    const local = session.store.attachment(id)
+    if (local) return local
+    const attachment = session.store.historyAttachment(id)
+    if (!attachment) throw Error('本机尚未下载此附件。')
+    const downloads = session.historyDownloads ??= new Map()
+    const existing = downloads.get(id)
+    if (existing) return existing
+    const pending = this.options.cloud.downloadHistoryAttachment(attachment, session.abort.signal).then(file => {
+      this.current(session)
+      if (!session.store.restoreHistoryAttachment(file)) throw Error('附件所在的消息已移除。')
+      return file
+    }).finally(() => { downloads.delete(id) })
+    downloads.set(id, pending)
+    return pending
   }
 
   private async receiveInbox(session: Session, directory: MessagingDirectory) {
@@ -567,6 +716,10 @@ export class MessagingService {
       for (const wire of messages) {
         try {
           const conversationId = messageConversation(wire, session.accountId)
+          if (session.store.historyConversationDeleted(conversationId, wire.createdAt)) {
+            ack.push(wire.id)
+            continue
+          }
           if (!session.store.received(wire.id)) {
             const downloads: StoredAttachment[] = []
             for (const attachment of wire.attachments) {
@@ -635,7 +788,7 @@ export class MessagingService {
   }
 
   private beginGroupTyping(session: Session, roomId: string, conversationId: string, assistantId: string, messageId: string) {
-    const typing = { conversationId, assistantId, messageId }
+    const typing: NonNullable<Session['localGroupTyping']> = { conversationId, assistantId, messageId }
     session.localGroupTyping = typing
     this.options.changed()
     const signal = session.abort.signal
@@ -653,11 +806,18 @@ export class MessagingService {
     }
     publish(true)
     const heartbeat = setInterval(() => publish(true), 15_000)
-    return () => {
-      clearInterval(heartbeat)
-      session.localGroupTyping = undefined
-      publish(false)
-      if (!signal.aborted) this.options.changed()
+    return {
+      progress: (label: string) => {
+        if (signal.aborted || session.localGroupTyping !== typing || typing.progress === label) return
+        typing.progress = label
+        this.options.changed()
+      },
+      stop: () => {
+        clearInterval(heartbeat)
+        if (session.localGroupTyping === typing) session.localGroupTyping = undefined
+        publish(false)
+        if (!signal.aborted) this.options.changed()
+      }
     }
   }
 
@@ -691,9 +851,7 @@ export class MessagingService {
           store.finishGroupAssistantRequest(id, assistantId)
           continue
         }
-        const recent = store.thread(conversationId).messages.filter(entry => entry.id !== id && entry.id !== quote?.id && entry.createdAt <= message.createdAt &&
-          entry.status === 'sent' && !entry.recalled && entry.text.trim()).slice(-10)
-        const excerpt = (entry: MessagingMessage, limit: number) => ({ sender: entry.senderName.slice(0, 120), text: entry.text.slice(0, limit) })
+        const excerpt = groupEvidence
         let root = message
         for (let hop = 0; hop < MESSAGING_GROUP_MEMBER_LIMIT; hop++) {
           if (!isMessagingGroupAssistant(root.senderId)) break
@@ -717,11 +875,18 @@ export class MessagingService {
         const local = session.localGroupActions.get(id)
         const groupAction = local?.assistantId === assistantId && message.senderId === accountId &&
           message.mentions.includes(assistantId) && Date.now() <= local.expiresAt ? local : undefined
+        const permissionProblem = groupAction && groupPermissionProblem(profile, groupAction.tools)
         if (local?.assistantId === assistantId) session.localGroupActions.delete(id)
         const room = groupRoom()!
         const activeSeats = new Set(room.assistants?.filter(canParticipate).map(item => item.id))
         const participants = groupParticipants(room, store.directory()).filter(participant => activeSeats.has(participant.id))
         const lead = participants.find(item => item.id === assistantId)!
+        const memories = this.options.assistantMemories
+        const messageBody = instruction.replaceAll(`@${assistant.name}`, '').trim()
+        const groupMemory = !!memories && !isGroupGreeting(messageBody) && message.senderId === accountId && message.mentions.includes(assistantId) &&
+          explicitlyMentionsGroupAssistant(message.text, participants, assistantId)
+        // Keep owner-addressed turns out of the runtime session used for other members and handoffs.
+        const runtimeSeat = groupMemory ? 'group-memory:' + assistantId : assistantId
         const primary = message.mentions.find(target => isMessagingGroupAssistant(target))
         const requested = !isMessagingGroupAssistant(message.senderId) && primary === assistantId
           ? requestedGroupCollaboration(message.text, lead, participants) : undefined
@@ -737,71 +902,164 @@ export class MessagingService {
         const roundPhase = activeMembers.length > 1 ? awaiting.length ? 'working' : 'closing' : undefined
         const originalRequest = JSON.stringify(excerpt(root, 1200))
         const progress = roundPhase && JSON.stringify({ awaiting, reports: reports.map(report => excerpt(report, 380)) })
-        const history = JSON.stringify({ handoffMessage: task ? excerpt(message, 1600) : undefined,
-          quotedMessage: quote && excerpt(quote, 1200), recent: recent.map(entry => excerpt(entry, 420)) })
-        const source = [`原始请求：${originalRequest}`, `本轮可继续交办的智能体：${JSON.stringify(candidates)}`,
-          progress && `本轮协作结果：${progress}`, history].filter(Boolean).join('\n').slice(0, MESSAGING_TEXT_LIMIT)
-        const active = AbortSignal.any([signal, AbortSignal.timeout(5 * 60_000)])
+        const presentation = groupAction?.tools.includes('athena_group_presentation')
+        const groupContext = task ? 'handoff' : asksForGroupHistory(messageBody) ? 'summary' : groupContextMode(messageBody, quote)
+        let source: string | undefined
+        let summaryFallback: string | undefined
+        if (!groupAction || presentation) {
+          const context = [`原始请求：${originalRequest}`, `本轮可继续交办的智能体：${JSON.stringify(candidates)}`,
+            progress && `本轮协作结果：${progress}`].filter(Boolean).join('\n')
+          const expanded = groupContext === 'summary'
+          const limit = expanded ? 200 : 10
+          const history = groupContext === 'current' ? [] : store.groupAssistantHistory(message, quote?.id, limit + 1)
+          const relevant = history.filter(entry => historicalGroupEvidence(entry, quote, groupContext, message.createdAt))
+          const recent: ReturnType<typeof excerpt>[] = []
+          const evidence = { handoffMessage: task ? excerpt(message, 1600) : undefined,
+            quotedMessage: quote && groupContext !== 'current' ? excerpt(quote, 1200) : undefined,
+            recent, olderMessagesOmitted: false, includedCount: 0 }
+          let remaining = MESSAGING_GROUP_CONTEXT_LIMIT - context.length - JSON.stringify(evidence).length - 1
+          for (const entry of relevant.slice(0, limit)) {
+            const item = excerpt(entry, expanded ? 900 : 420)
+            remaining -= JSON.stringify(item).length + 1
+            if (remaining < 0) break
+            recent.push(item)
+          }
+          evidence.olderMessagesOmitted = recent.length < relevant.length
+          evidence.includedCount = recent.length
+          recent.reverse()
+          if (expanded) summaryFallback = fallbackGroupSummary(recent, evidence.olderMessagesOmitted)
+          source = context + '\n' + JSON.stringify(evidence)
+        }
+        const active = AbortSignal.any([signal, AbortSignal.timeout((groupAction ? 15 : 5) * 60_000)])
         const scopeCurrent = () => {
           const latest = store.athenaProfile(assistant.profileId)
-          return !!latest && latest.knowledgeFolderId === profile.knowledgeFolderId
+          return !!latest && latest.knowledgeFolderId === profile.knowledgeFolderId &&
+            (!groupAction || !groupPermissionProblem(latest, groupAction.tools))
         }
-        const request = (sessionId: string) => athena.run({
-          group: true, sessionId, id: replyId, owner: accountId, text: groupAction?.task ?? instruction, source: groupAction ? undefined : source, files: [],
-          groupTools: groupAction?.tools,
-          groupRequestId: groupAction ? id : undefined,
-          groupRoom: groupAction ? { roomId, assistantId } : undefined,
-          ...(groupAction?.tools.includes('athena_messaging') ? {
-            listRecipients: (query?: string) => {
-              this.current(session)
-              return this.listProactiveRecipients(accountId, query)
-            },
-            resolveRecipient: (targetId: string) => {
-              this.current(session)
-              return this.resolveProactiveRecipient(accountId, targetId)
-            },
-            sendMessage: (targetId: string, text: string, sendSignal: AbortSignal) => {
-              this.current(session)
-              return this.sendProactiveMessage(accountId, targetId, text, sendSignal, profile.name)
+        const typing = this.beginGroupTyping(session, roomId, conversationId, assistantId, id)
+        const request = (sessionId: string) => {
+          if (groupMemory) memories.bind(accountId, assistant.profileId, sessionId,
+            () => this.assistantMemoryAvailable(session, assistant.profileId), true)
+          return athena.run({
+            group: true, groupMemory: groupMemory || undefined, groupContext, sessionId, id: replyId, owner: accountId, text: groupAction?.task ?? instruction, source, files: [],
+            groupTools: groupAction?.tools, progress: groupAction ? typing.progress : undefined,
+            groupRequestId: groupAction ? id : undefined,
+            groupRoom: groupAction ? { roomId, assistantId } : undefined,
+            ...(groupAction?.tools.includes('athena_messaging') ? {
+              listRecipients: (query?: string) => {
+                this.current(session)
+                return this.listProactiveRecipients(accountId, query)
+              },
+              resolveRecipient: (targetId: string) => {
+                this.current(session)
+                return this.resolveProactiveRecipient(accountId, targetId)
+              },
+              sendMessage: (targetId: string, text: string, sendSignal: AbortSignal) => {
+                this.current(session)
+                return this.sendProactiveMessage(accountId, targetId, text, sendSignal, profile.name)
+              }
+            } : {}),
+            collaborationRequested: !groupAction && !!requested && eligible.size > 0 || undefined,
+            roundPhase: groupAction ? undefined : roundPhase,
+            profile: { name: profile.name, persona: '' }, model: profile.model, signal: active,
+            isVisible: () => session.visibleThread === conversationId && this.options.foreground(),
+            knowledgeFolderId: groupAction ? undefined : profile.knowledgeFolderId,
+            knowledgeQuery: groupKnowledgeQuery(messageBody),
+            isCurrent: () => {
+              if (signal.aborted || !member() || !scopeCurrent()) return false
+              const current = store.message(id)
+              return !!current && !current.recalled
             }
-          } : {}),
-          collaborationRequested: !groupAction && !!requested && eligible.size > 0 || undefined,
-          roundPhase: groupAction ? undefined : roundPhase,
-          profile: { name: profile.name, persona: '' }, model: profile.model, signal: active,
-          isVisible: () => session.visibleThread === conversationId && this.options.foreground(),
-          knowledgeFolderId: groupAction ? undefined : profile.knowledgeFolderId, knowledgeQuery: instruction.replaceAll(`@${assistant.name}`, '').trim(),
-          isCurrent: () => {
-            if (signal.aborted || !member() || !scopeCurrent()) return false
-            const current = store.message(id)
-            return !!current && !current.recalled
-          }
-        })
-        const stopTyping = this.beginGroupTyping(session, roomId, conversationId, assistantId, id)
+          })
+        }
         let reply: MessagingMessage | undefined
+        let groupFiles: StoredAttachment[] = []
+        let privateDelivery: MessagingMessage | undefined
+        let privateFiles: StoredAttachment[] = []
+        const privateMetadata = { assistantId, requestId: id, roomId, roomName: room.name }
+        const deliverPrivately = (text: string, result?: MessagingGroupPrivateResult, files: StoredAttachment[] = []) => {
+          privateFiles = files
+          privateDelivery = {
+            id: randomUUID(), senderId: assistant.profileId, senderName: profile.name, conversationId: assistant.profileId,
+            status: 'sent', createdAt: Math.max(Date.now(), message.createdAt + 1), mentions: [],
+            text, attachments: files.map(file => file.attachment), groupPrivateResult: result
+          }
+          return { text: '本轮操作结果已放到请求者与我的私聊。', mentions: [] }
+        }
         try {
           let response: Pick<MessagingMessage, 'text' | 'mentions' | 'groupAssignments'>
           try {
-            let result: Awaited<ReturnType<typeof request>>
-            try { result = await request(store.athenaSessionId(undefined, assistantId)) }
-            catch (error) {
-              if (!(error instanceof AthenaSessionRenewal) || active.aborted) throw error
-              result = await request(store.athenaSessionId('fresh', assistantId))
+            const directoryRequest = groupAction?.tools.includes('athena_local_files') && groupDirectoryRequest(groupAction.task)
+            if (permissionProblem) {
+              response = { text: permissionProblem + '可由本人在智能体设置中调整。', mentions: [] }
+            } else if (!task && !groupAction && isGroupGreeting(messageBody)) {
+              response = { text: groupGreetingReply(messageBody), mentions: [] }
+            } else if (!task && !groupAction && asksGroupCapabilities(messageBody)) {
+              response = { text: describeGroupCapabilities(profile, message.senderId === accountId), mentions: [] }
+            } else if (message.senderId === accountId && quote?.senderId === assistantId &&
+                quote.text === '本轮操作结果已放到请求者与我的私聊。' &&
+                /^(?:请)?(?:把结果)?发(?:到)?(?:本群|群里|这个群)[。！!]?$/u.test(messageBody)) {
+              response = { text: '请在私聊中打开结果，预览内容后确认分享到本群。', mentions: [] }
+            } else if (!groupAction && requestsLocalGroupAccess(groupActionRequest(message.text, participants, quote?.senderId)?.tools ?? ownerActionTools(messageBody))) {
+              response = { text: '本机操作需由此智能体的所有者在本机打开本群，直接提交并授权本轮请求。', mentions: [] }
+            } else if (groupAction?.tools.includes('athena_group_screenshot')) {
+              typing.progress(groupDeviceStatus(groupAction.tools))
+              const file = await this.options.capture('screenshot', active)
+              response = file
+                ? deliverPrivately('截图已就绪，仅本人可预览。', { ...privateMetadata, kind: 'screenshot' }, [file])
+                : { text: '本次截图已取消。', mentions: [] }
+            } else if (groupAction && directoryRequest) {
+              typing.progress(groupDeviceStatus(groupAction.tools))
+              const directory = await readGroupTaskFiles(groupAction.task, { ...directoryRequest, limit: 500 }, active)
+              if (!('items' in directory)) throw Error('未返回目录清单。')
+              response = deliverPrivately('本机目录清单已就绪。', { ...privateMetadata, kind: 'directory', directory })
+            } else {
+              if (groupAction) typing.progress(groupDeviceStatus(groupAction.tools))
+              let result: Awaited<ReturnType<typeof request>>
+              try { result = await request(store.athenaSessionId(undefined, runtimeSeat)) }
+              catch (error) {
+                if (!(error instanceof AthenaSessionRenewal) || active.aborted) throw error
+                result = await request(store.athenaSessionId('fresh', runtimeSeat))
+              }
+              response = groupAssistantReply(result.text, participants, groupAction ? new Set() : eligibleIds(), groupAction ? undefined : requested)
+              if (groupAction && result.fileCandidates?.length) {
+                response = deliverPrivately('请选择一份文件，在确认前仅本人可见。', {
+                  ...privateMetadata, kind: 'file-choice', candidates: result.fileCandidates
+                })
+              } else if (groupAction && result.actionError) {
+                response = deliverPrivately(result.actionError, groupAction.tools.includes('athena_share_local_file')
+                  ? { ...privateMetadata, kind: 'file-choice', candidates: [] } : undefined)
+              } else if (groupAction && result.files.length && groupActionIsPrivate(groupAction.tools)) {
+                response = deliverPrivately('本机资料生成的文件已放到私聊。', { ...privateMetadata, kind: 'file-choice', candidates: [] }, result.files)
+              } else if (groupAction && result.files.length) {
+                groupFiles = result.files
+                response = {
+                  text: presentation ? '演示文稿已生成。'
+                    : groupAction.tools.includes('athena_share_local_file') ? '已找到指定的本机文件。' : result.text || '已生成以下文件。',
+                  mentions: []
+                }
+              } else if (presentation) {
+                response = { text: '这次没有生成可交付的演示文稿。', mentions: [] }
+              } else if (groupAction && groupActionIsPrivate(groupAction.tools)) {
+                response = deliverPrivately(response.text || '已结束本轮操作。')
+              }
             }
-            response = groupAssistantReply(result.text, participants, groupAction ? new Set() : eligibleIds(), groupAction ? undefined : requested)
           } catch {
-            response = groupAssistantReply('暂时无法回复，请稍后再试。', participants, groupAction ? new Set() : eligibleIds(), groupAction ? undefined : requested)
+            response = groupAction ? deliverPrivately('本机操作未完成。请检查文件是否存在、系统权限或在当前设备重试。')
+              : { text: summaryFallback ?? '暂时无法回复，请稍后再试。', mentions: [] }
           }
           this.current(session)
           const available = member()
           const original = store.message(id)
-          reply = response.text && available && original && !original.recalled && scopeCurrent() ? {
+          reply = response.text && available && original && !original.recalled && (permissionProblem || scopeCurrent()) ? {
             id: replyId, senderId: assistantId, senderName: available.name, roomId, conversationId, replyTo: id,
-            ...response, attachments: [], createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'queued',
+            ...response, attachments: groupFiles.map(file => file.attachment), createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'queued',
             ...(!groupAction && profile.knowledgeFolderId && { groupKnowledgeScope: profile.knowledgeFolderId })
           } : undefined
-          store.finishGroupAssistantRequest(id, assistantId, reply)
+          const delivered = store.finishGroupAssistantRequest(id, assistantId, reply, groupFiles, privateDelivery, privateFiles)
+          if (delivered && privateDelivery) this.unreadStateChanged(session)
         } finally {
-          stopTyping()
+          typing.stop()
         }
         if (reply) {
           await this.synchronize(session)
@@ -833,6 +1091,14 @@ export class MessagingService {
     })
   }
 
+  private groupAssistantInputs(store: MessagingStore, profileIds: string[]) {
+    return profileIds.map(profileId => {
+      const profile = this.options.athena && store.athenaProfile(profileId)
+      if (!profile) throw Error('只能添加自己账号中的智能体。')
+      return { id: `assistant-${randomUUID()}`, profileId, name: profile.name, character: profile.character }
+    })
+  }
+
   private async manageRoom(session: Session, conversationId: string, change: MessagingGroupChange) {
     if (!conversationId.startsWith('group:')) throw Error('只能管理群聊。')
     const pending = session.roomOperations.get(conversationId)
@@ -845,15 +1111,24 @@ export class MessagingService {
         if (change.operation === 'leave') return null
         throw Error(inactiveRoom)
       }
-      if (change.operation !== 'leave' && room.ownerId && room.ownerId !== session.accountId)
+      const requiresOwner = change.operation !== 'leave' && change.operation !== 'invite'
+      if (requiresOwner && room.ownerId && room.ownerId !== session.accountId)
         throw new MessagingCloudError(403, 'ROOM_MANAGEMENT_FORBIDDEN')
       if (change.operation === 'remove' && change.memberId === session.accountId)
         throw Error('如需离开群聊，请使用退出群聊。')
-      if (change.operation === 'invite' && change.memberIds.some(id => !messagingGroupContacts(directory).some(person => person.id === id)))
-        throw new MessagingCloudError(403, 'ROOM_MEMBERS_UNAVAILABLE')
+      let request: Parameters<MessagingCloud['manageRoom']>[1]
+      if (change.operation === 'invite') {
+        const { memberIds, assistantIds = [] } = change
+        if (memberIds.some(id => !messagingGroupContacts(directory).some(person => person.id === id)))
+          throw new MessagingCloudError(403, 'ROOM_MEMBERS_UNAVAILABLE')
+        const newProfiles = assistantIds.filter(id => !room.assistants?.some(seat => seat.ownerId === session.accountId && seat.profileId === id))
+        const assistants = this.groupAssistantInputs(session.store, newProfiles)
+        if (!memberIds.length && !assistants.length) return room
+        request = { operation: 'invite', memberIds, ...(assistants.length && { assistants }) }
+      } else request = change
       let updated: MessagingRoom | null
       try {
-        updated = await this.options.cloud.manageRoom(room.id, change, session.abort.signal)
+        updated = await this.options.cloud.manageRoom(room.id, request, session.abort.signal)
       } catch (error) {
         this.current(session)
         if (error instanceof MessagingCloudError && ['ROOM_NOT_FOUND', 'ROOM_MANAGEMENT_FORBIDDEN', 'ROOM_MEMBERS_UNAVAILABLE'].includes(error.code))
@@ -991,6 +1266,55 @@ export class MessagingService {
     } satisfies MessagingMessage
   }
 
+  private groupPrivateResult(session: Session, messageId: string) {
+    const message = session.store.message(messageId)
+    const result = message?.groupPrivateResult
+    if (!message || !result || message.recalled || message.senderId !== message.conversationId ||
+        !isMessagingAssistant(message.conversationId) || !this.options.foreground() || session.visibleThread !== message.conversationId)
+      throw Error('请在本机打开智能体的私聊结果后再分享。')
+    const conversationId = messagingConversationId('group', result.roomId)
+    const room = session.store.activeRoom(conversationId)
+    const request = session.store.message(result.requestId)
+    const assistant = room?.assistants?.find(item => item.id === result.assistantId && item.ownerId === session.accountId &&
+      item.profileId === message.conversationId)
+    const profile = assistant && session.store.athenaProfile(assistant.profileId)
+    if (!profile || request?.conversationId !== conversationId || request.senderId !== session.accountId ||
+        request.recalled || !request.mentions.includes(result.assistantId))
+      throw Error('原群聊、智能体或本轮授权已不可用。')
+    if (!assistantGroupPermissions(profile).share) throw Error('此智能体的群聊本机文件分享已关闭。')
+    return { message, result, conversationId }
+  }
+
+  private shareGroupPrivateResult(session: Session, messageId: string) {
+    const { message, result, conversationId } = this.groupPrivateResult(session, messageId)
+    const id = groupAssistantReplyId('private-share:' + session.accountId, message.id)
+    const existing = session.store.message(id)
+    if (existing) return existing
+    if (session.store.removed(id)) throw Error('此结果的群消息已移除。')
+    let text = ''
+    const files: StoredAttachment[] = []
+    if (result.kind === 'directory') {
+      const { counts, items, truncated } = result.directory
+      const labels = { directory: '文件夹', file: '文件', application: '应用' }
+      const heading = `本机目录清单（文件夹 ${counts.directories}，文件 ${counts.files}，应用 ${counts.applications}）`
+      const list = items.map(item => `[${labels[item.type]}] ${item.name.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, ' ')}`)
+      text = [heading, ...list, ...(truncated ? ['清单仅包含已预览的部分条目。'] : [])].join('\n')
+      if (text.length > MESSAGING_TEXT_LIMIT) {
+        files.push(packageAttachment('目录清单.txt', Buffer.from(text, 'utf8')))
+        text = heading
+      }
+    } else {
+      if (!message.attachments.length) throw Error('请先选择要分享的文件。')
+      for (const attachment of message.attachments) {
+        const file = session.store.attachment(attachment.id)
+        if (!file) throw Error('本机附件已不可用。')
+        files.push(packageAttachment(file.attachment.name, file.bytes))
+      }
+    }
+    const post = this.compose(session, conversationId, text, files.map(file => file.attachment), [], result.requestId)
+    return this.queue(session, { ...post, id, mentions: [] }, false, files)
+  }
+
   private sendToAthena(session: Session, message: MessagingMessage, sticker?: StoredAttachment) {
     const { athena } = this.options
     const { store, assistantTurns } = session
@@ -998,10 +1322,13 @@ export class MessagingService {
     const profile = store.athenaProfile(assistantId)
     if (!athena || !profile) throw Error('当前智能体不可用。')
     const { name, persona, model, knowledgeFolderId } = profile
+    const requestedTools = session.visibleThread === assistantId && this.options.foreground() ? ownerActionTools(message.text) : []
+    const needsOwnerScope = requestedTools.some(tool => !['athena_client', 'web_search', 'web_fetch'].includes(tool))
     const files = sticker ? [sticker] : message.attachments.map(file => store.attachment(file.id)).filter(file => file !== undefined)
     const quoted = message.replyTo ? store.message(message.replyTo) : undefined
     const source = quoted?.text
     store.enqueue(message, !sticker, sticker && [sticker])
+    this.checkNow()
     const abort = assistantTurns.get(assistantId)?.abort ?? new AbortController()
     const signal = AbortSignal.any([session.abort.signal, abort.signal])
     let received = false
@@ -1041,9 +1368,21 @@ export class MessagingService {
             .filter(item => !item.recalled && item.senderId === session.accountId && item.id !== message.id && item.createdAt <= message.createdAt && !!item.text.trim())
             .slice(-3)
             .map(item => item.text.slice(0, 500))
+          if (!needsOwnerScope) this.options.assistantMemories?.bind(session.accountId, assistantId, target,
+            () => this.assistantMemoryAvailable(session, assistantId))
           return athena.run({
-            sessionId: target, id: message.id, owner: session.accountId, text: instruction, source, files, history, recentUserTexts,
-            profile: { name, persona }, model, knowledgeFolderId,
+            sessionId: target, id: message.id, owner: session.accountId, text: instruction,
+            source: needsOwnerScope ? undefined : source, files, history: needsOwnerScope ? undefined : history,
+            recentUserTexts: needsOwnerScope ? undefined : recentUserTexts,
+            groupTools: needsOwnerScope ? requestedTools.filter(tool => !(source || files.length) || !['web_search', 'web_fetch'].includes(tool)) : undefined,
+            groupRequestId: needsOwnerScope ? message.id : undefined,
+            progress: label => {
+              const pending = assistantTurns.get(assistantId)
+              if (signal.aborted || !pending || pending.abort !== abort || pending.progress === label) return
+              pending.progress = label
+              this.options.changed()
+            },
+            profile: { name, persona }, model, knowledgeFolderId: needsOwnerScope ? undefined : knowledgeFolderId,
             searchHistory: (query, offset) => {
               this.current(session)
               return store.athenaHistory(query, offset, assistantId)
@@ -1111,14 +1450,19 @@ export class MessagingService {
       if (!signal.aborted) console.warn('[messaging] could not store Athena reply', error instanceof Error ? error.message : 'unknown error')
     }).finally(() => {
       if (session.athenaQueue === run) session.athenaQueue = undefined
-      const settled = assistantTurns.get(assistantId)?.tail === run
+      const pending = assistantTurns.get(assistantId)
+      const settled = pending?.tail === run
+      const cleared = pending?.abort === abort && !!pending.progress
       if (settled) assistantTurns.delete(assistantId)
+      else if (pending && cleared) pending.progress = undefined
       if (signal.aborted) return
-      if (received) this.unreadStateChanged(session)
-      else if (settled) this.options.changed()
+      if (received) {
+        this.unreadStateChanged(session)
+        this.checkNow()
+      } else if (settled || cleared) this.options.changed()
     })
     session.athenaQueue = run
-    assistantTurns.set(assistantId, { tail: run, abort })
+    assistantTurns.set(assistantId, { tail: run, abort, progress: assistantTurns.get(assistantId)?.progress })
     this.options.changed()
     return message
   }
@@ -1126,9 +1470,16 @@ export class MessagingService {
   private queue(session: Session, message: MessagingMessage, consumeDraft: boolean, files?: StoredAttachment[]) {
     session.store.enqueue(message, consumeDraft, files)
     if (consumeDraft && message.roomId && message.mentions.length && session.visibleThread === message.conversationId && this.options.foreground()) {
-      const action = groupActionRequest(message.text, groupParticipants(session.store.activeRoom(message.conversationId), session.store.directory()))
-      const owner = session.store.activeRoom(message.conversationId)?.assistants?.find(assistant => assistant.id === action?.assistantId)?.ownerId
-      if (action && owner === session.accountId && message.mentions.includes(action.assistantId)) {
+      const room = session.store.activeRoom(message.conversationId)
+      const participants = groupParticipants(room, session.store.directory())
+      const quote = message.replyTo && session.store.message(message.replyTo)
+      const replyTarget = quote && quote.status === 'sent' && !quote.recalled && quote.conversationId === message.conversationId &&
+        participants.some(participant => participant.id === quote.senderId) &&
+        message.mentions.every(id => id === quote.senderId || !isMessagingGroupAssistant(id)) ? quote.senderId : undefined
+      const action = groupActionRequest(message.text, participants, replyTarget)
+      const scopedKnowledge = requestsGroupKnowledge(message.text) && action?.tools.every(tool => tool === 'athena_client')
+      const owner = room?.assistants?.find(assistant => assistant.id === action?.assistantId)?.ownerId
+      if (action && !scopedKnowledge && owner === session.accountId && message.mentions.includes(action.assistantId)) {
         const local = session.localGroupActions
         if (local.size >= 64) local.delete(local.keys().next().value!)
         local.set(message.id, { ...action, expiresAt: Date.now() + 5 * 60_000 })
@@ -1136,6 +1487,7 @@ export class MessagingService {
     }
     this.options.changed()
     if (message.status === 'queued') void this.synchronize(session, !!message.roomId)
+    else this.checkNow()
     return message
   }
 
@@ -1265,7 +1617,9 @@ export class MessagingService {
 
   private removeConversation(session: Session, id: string, removeAssistant = false) {
     if (!session.store.removeConversation(id, { removeAssistant })) return
+    this.checkNow()
     if (isMessagingAssistant(id)) {
+      if (removeAssistant) this.options.assistantMemories?.forget(id)
       session.assistantTurns.get(id)?.abort.abort()
       session.assistantTurns.delete(id)
       if (session.visibleThread === id) session.visibleThread = undefined
@@ -1274,7 +1628,7 @@ export class MessagingService {
   }
 
   async request(raw: unknown) {
-    if (!raw || typeof raw !== 'object' || !('action' in raw)) throw Error('无效的易沟通请求。')
+    if (!raw || typeof raw !== 'object' || !('action' in raw)) throw Error('无效的聊天请求。')
     const request = raw as MessagingRequest
     const session = this.ensureSession()
     if (request.action === 'snapshot') return this.snapshot(session)
@@ -1311,6 +1665,18 @@ export class MessagingService {
         this.current(session)
         return bytes && visible() ? { image: 'data:image/png;base64,' + bytes.toString('base64') } : {}
       }
+      case 'athena-memory': {
+        if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新打开助手设置。')
+        const { assistantId, command } = request
+        if (!isMessagingAssistant(assistantId) || !store.athenaProfile(assistantId)) throw Error('找不到该智能体。')
+        const memories = this.options.assistantMemories
+        if (!memories) throw Error('本地记忆暂不可用。')
+        const document = await memories.request(session.accountId, assistantId,
+          () => this.assistantMemoryAvailable(session, assistantId), command)
+        this.current(session)
+        if (command.type !== 'document-read') this.queueAssistantSync(session)
+        return document
+      }
       case 'athena-profile':
       case 'athena-models':
       case 'athena-knowledge-folders':
@@ -1333,6 +1699,7 @@ export class MessagingService {
           const { assistantId } = request
           if (!isMessagingAssistant(assistantId) || assistantId === MESSAGING_ATHENA) throw Error('只能删除自己创建的子智能体。')
           this.removeConversation(session, assistantId, true)
+          this.queueAssistantSync(session)
           return this.snapshot(session)
         }
         const creating = request.action === 'create-assistant'
@@ -1340,7 +1707,14 @@ export class MessagingService {
         const existing = isMessagingAssistant(assistantId) ? store.athenaProfile(assistantId) : undefined
         if (!creating && !existing) throw Error('找不到该智能体。')
         if (request.action === 'athena-profile') return existing!
-        const profile = normalizeAthenaProfile(request.profile)
+        let profile = normalizeAthenaProfile(request.profile)
+        if (request.action === 'save-athena-profile' && existing && request.initialProfile) {
+          const before = normalizeAthenaProfile(request.initialProfile)
+          profile = normalizeAthenaProfile(Object.fromEntries(
+            (['character', 'name', 'persona', 'model', 'knowledgeFolderId', 'groupPermissions'] as const)
+              .map(key => [key, isDeepStrictEqual(profile[key], before[key]) ? existing[key] : profile[key]])
+          ))
+        }
         const previous = creating ? undefined : existing?.model
         const model = profile.model
         if (model && (model.provider !== previous?.provider || model.model !== previous.model)) {
@@ -1356,13 +1730,16 @@ export class MessagingService {
         }
         if (creating) {
           const conversation = store.createAssistant(profile, session.accountId)
+          this.queueAssistantSync(session)
           this.options.changed()
           return conversation
         }
         const latest = store.athenaProfile(assistantId)
         if (!latest) throw Error('找不到该智能体。')
+        if (!isDeepStrictEqual(latest, existing)) throw Error('其他设备更新了智能体设置，请再次保存以合并修改。')
         store.saveAthenaProfile(profile, assistantId)
         if (latest.knowledgeFolderId !== profile.knowledgeFolderId) store.athenaSessionId('fresh', assistantId)
+        this.queueAssistantSync(session)
         this.options.changed()
         return profile
       }
@@ -1397,14 +1774,7 @@ export class MessagingService {
         const directory = store.directory()
         const title = requireText(request.title, 120, '群聊名称').trim()
         const members = ids(request.userIds, MESSAGING_GROUP_MEMBER_LIMIT - 1).filter(id => id !== session.accountId)
-        const selected = request.assistantIds ?? []
-        if (!Array.isArray(selected) || selected.length > MESSAGING_GROUP_MEMBER_LIMIT - 1 || !selected.every(isMessagingAssistant))
-          throw Error('所选智能体无效。')
-        const assistants = [...new Set(selected)].map(profileId => {
-          const profile = this.options.athena && store.athenaProfile(profileId)
-          if (!profile) throw Error('只能添加自己账号中的智能体。')
-          return { id: `assistant-${randomUUID()}`, profileId, name: profile.name, character: profile.character }
-        })
+        const assistants = this.groupAssistantInputs(store, groupAssistantIds(request.assistantIds))
         if (!directory?.organization || !title || members.length + assistants.length < 1 ||
           members.length + assistants.length >= MESSAGING_GROUP_MEMBER_LIMIT ||
           members.some(id => !messagingGroupContacts(directory).some(contact => contact.id === id)))
@@ -1430,7 +1800,11 @@ export class MessagingService {
           throw Error('消息分页位置无效。')
         const reconcileIds = request.reconcileIds === undefined ? undefined : ids(request.reconcileIds, Number.MAX_SAFE_INTEGER)
         const thread = store.thread(conversationId, before, reconcileSince, reconcileIds)
-        if (!before && conversationId && session.assistantTurns.has(conversationId)) thread.athenaPending = true
+        const pending = !before && conversationId ? session.assistantTurns.get(conversationId) : undefined
+        if (pending && conversationId) {
+          thread.athenaPending = true
+          if (pending.progress) thread.groupAssistantProgress = { assistantId: conversationId, label: pending.progress }
+        }
         if (!before && conversationId?.startsWith('group:')) {
           const room = store.activeRoom(conversationId)
           const local = session.localGroupTyping
@@ -1439,7 +1813,11 @@ export class MessagingService {
           const typing = room?.assistants?.filter(assistant => assistant.ownerId === session.accountId
             ? local?.assistantId === assistant.id && trigger && !trigger.recalled
             : remote?.conversationId === conversationId && remote.assistantIds.includes(assistant.id))
-          if (typing?.length) thread.groupAssistantTyping = typing.map(assistant => assistant.id)
+          if (typing?.length) {
+            thread.groupAssistantTyping = typing.map(assistant => assistant.id)
+            if (local?.progress && thread.groupAssistantTyping.includes(local.assistantId))
+              thread.groupAssistantProgress = { assistantId: local.assistantId, label: local.progress }
+          }
         }
         return thread
       }
@@ -1520,6 +1898,23 @@ export class MessagingService {
         const message = this.compose(session, id, requireText(request.text, MESSAGING_TEXT_LIMIT, '消息'), attachments, mentions, reply)
         return isMessagingAssistant(id) ? this.sendToAthena(session, message) : this.queue(session, message, true)
       }
+      case 'choose-group-result-file': {
+        if (request.accountId !== session.accountId) throw Error('登录账号已切换。')
+        const messageId = requireId(request.messageId)
+        if (this.groupPrivateResult(session, messageId).result.kind !== 'file-choice') throw Error('该结果无需选择文件。')
+        const paths = await this.options.chooseFiles()
+        if (!paths.length) return null
+        if (paths.length !== 1) throw Error('请选择一份文件。')
+        const file = await readAttachment(paths[0]!, undefined, true)
+        this.current(session)
+        const { message } = this.groupPrivateResult(session, messageId)
+        const updated = store.setGroupResultAttachment(message, file)
+        this.options.changed()
+        return updated
+      }
+      case 'share-group-result':
+        if (request.accountId !== session.accountId) throw Error('登录账号已切换。')
+        return this.shareGroupPrivateResult(session, requireId(request.messageId))
       case 'list-stickers':
         return store.stickers()
       case 'save-sticker': {
@@ -1540,6 +1935,11 @@ export class MessagingService {
         if (isMessagingAssistant(id)) throw Error('请直接向智能体发送消息。')
         const original = store.message(requireId(request.messageId))
         if (!original || original.recalled) throw Error('找不到要转发的消息。')
+        if (original.groupPrivateResult) throw Error('请通过私聊结果上的分享按钮选择并确认。')
+        for (const attachment of original.attachments) await this.readChatAttachment(session, attachment.id)
+        this.current(session)
+        const current = store.message(original.id)
+        if (!current || current.recalled) throw Error('找不到要转发的消息。')
         const { message, files } = this.prepareForward(session, id, original)
         return this.queue(session, message, false, files)
       }
@@ -1559,8 +1959,17 @@ export class MessagingService {
           const original = store.message(messageId)
           if (!original || original.conversationId !== sourceId) throw Error('只能批量转发同一源会话中的消息。')
           if (original.status !== 'sent' || original.recalled) throw Error('只能转发已发送且未撤回的消息。')
+          if (original.groupPrivateResult) throw Error('请通过私聊结果上的分享按钮选择并确认。')
           return original
         }).sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id))
+        for (const original of originals) {
+          for (const attachment of original.attachments) await this.readChatAttachment(session, attachment.id)
+        }
+        this.current(session)
+        if (originals.some(original => {
+          const current = store.message(original.id)
+          return !current || current.recalled
+        })) throw Error('要转发的消息已移除。')
         if (request.action === 'forward-many') {
           const { message, files } = this.prepareMergedForward(session, id, source.title, originals)
           return this.queue(session, message, false, files)
@@ -1573,6 +1982,7 @@ export class MessagingService {
         })
         this.options.changed()
         if (messages[0]?.status === 'queued') void this.synchronize(session, !!messages[0].roomId)
+        else this.checkNow()
         return messages
       }
       case 'retry': {
@@ -1591,6 +2001,7 @@ export class MessagingService {
         if (store.removeMessage(id)) {
           if (isMessagingAssistant(scope)) store.athenaSessionId('resume', scope)
           this.unreadStateChanged(session)
+          this.checkNow()
         }
         return this.snapshot(session)
       }
@@ -1603,6 +2014,7 @@ export class MessagingService {
         } else if (store.removeMessages(conversationId, ids(request.messageIds, Number.MAX_SAFE_INTEGER))) {
           if (isMessagingAssistant(conversationId)) store.athenaSessionId('resume', conversationId)
           this.unreadStateChanged(session)
+          this.checkNow()
         }
         return this.snapshot(session)
       }
@@ -1654,29 +2066,29 @@ export class MessagingService {
         return draft
       }
       case 'preview-attachment': {
-        const file = store.attachment(requireId(request.attachmentId))
-        if (!file) throw Error('本机尚未下载此附件。')
+        const file = await this.readChatAttachment(session, requireId(request.attachmentId))
+        this.current(session)
         return { attachment: file.attachment, bytes: canPreview(file) ? file.bytes : null }
       }
       case 'open-attachment': {
-        const file = store.attachment(requireId(request.attachmentId))
-        if (!file) throw Error('本机尚未下载此附件。')
+        const file = await this.readChatAttachment(session, requireId(request.attachmentId))
+        this.current(session)
         if (!canOpen(file)) throw Error('请先保存此类型的附件。')
         await this.options.openFile(attachmentName(file.attachment.name), file.bytes, () => this.current(session))
         this.current(session)
         return { ok: true }
       }
       case 'save-attachment': {
-        const file = store.attachment(requireId(request.attachmentId))
-        if (!file) throw Error('本机尚未下载此附件。')
+        const file = await this.readChatAttachment(session, requireId(request.attachmentId))
+        this.current(session)
         const path = await this.options.saveFile(attachmentName(file.attachment.name), file.bytes, () => this.current(session))
         this.current(session)
         if (path && store.hasAttachment(file.attachment.id)) store.rememberAttachmentPath(file.attachment.id, path)
         return { ok: Boolean(path) }
       }
       case 'reveal-attachment': {
-        const file = store.attachment(requireId(request.attachmentId))
-        if (!file) throw Error('本机尚未下载此附件。')
+        const file = await this.readChatAttachment(session, requireId(request.attachmentId))
+        this.current(session)
         await this.options.revealFile(file, store.attachmentPath(file.attachment.id), () => {
           this.current(session)
           if (!store.hasAttachment(file.attachment.id)) throw Error('本机已移除此附件。')
@@ -1697,7 +2109,7 @@ export class MessagingService {
         this.options.showRecordingPreview?.()
         return { ok: true }
       default:
-        throw Error('无效的易沟通请求。')
+        throw Error('无效的聊天请求。')
     }
   }
 }

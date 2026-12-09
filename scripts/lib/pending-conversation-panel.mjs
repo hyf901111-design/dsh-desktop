@@ -32,7 +32,7 @@ function restoreResearchRightTab(state) {
 function makePendingPanelState(){
  const state=withKnowledgeLibrary(makeDefaultState(340,false,'editor-home'));
  try{state.width=Number(localStorage.getItem('odyssey-global-panel-width'))||340;state.panelOpen=localStorage.getItem('odyssey-pending-chat-open')==='true'}catch{}
- const chat={id:'sherlock-research-conversation',type:'sherlock-research-conversation',title:'对话',meta:{sherlockPinned:true,sherlockClosable:false}};
+ const chat={id:'sherlock-research-conversation',type:'sherlock-research-conversation',title:'工作',meta:{sherlockPinned:true,sherlockClosable:false}};
  state.splits.tabs.unshift(chat);state.splits.active=chat.id;return state;
 }
 function withKnowledgeLibrary(state){

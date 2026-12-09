@@ -306,10 +306,12 @@ export function patchSidebarNewNoteShell(input){
     },[openHome,startSession,startResearchSession]);
 `+root],
     [foot,'!wide && '+home+',\n'+foot],
-    ['"session.new": "新对话",','"session.new": "新建对话",'],
+    ['"session.new": "新对话",','"session.new": "新建工作",'],
+    ['"session.new.label": "新建对话",','"session.new.label": "新建工作",'],
     ['"session.newResearch": "新研究",','"session.newResearch": "研究",'],
     ['"session.newResearch.label": "新建研究",','"session.newResearch.label": "研究",\n"sidebar.home.label":"主页",'],
-    ['"session.new": "New Chat",','"session.new": "New chat",'],
+    ['"session.new": "New Chat",','"session.new": "New work",'],
+    ['"session.new.label": "New chat",','"session.new.label": "New work",'],
     ['"session.newResearch": "New Research",','"session.newResearch": "Research",'],
     ['"session.newResearch.label": "New research",','"session.newResearch.label": "Research",\n"sidebar.home.label":"Home",'],
   ])

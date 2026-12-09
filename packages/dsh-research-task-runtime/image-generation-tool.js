@@ -196,7 +196,7 @@ export function registerImageGenerationTool(ctx,options={}){
    }
    let cache=receipts.get(agent);if(!cache){cache=new Map();receipts.set(agent,cache)}
    if(cache.has(key))return deliver(cache.get(key))
-   if(cache.size>=128)fail('本会话图片请求较多，请新建对话继续。')
+   if(cache.size>=128)fail('本会话图片请求较多，请新建工作继续。')
    const controller=new AbortController(),signal=AbortSignal.any([controller.signal,...exec.signal?[exec.signal]:[],AbortSignal.timeout(600000)])
    active.add(controller)
    const run=(async()=>{

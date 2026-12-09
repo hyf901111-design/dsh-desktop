@@ -1,0 +1,273 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261209-01",
+  "branch": "codex/integration/20261209-01",
+  "baseMainCommit": "86f888d90456f257131cdeb64b25ac39f65c213e",
+  "expectedMainCommit": "86f888d90456f257131cdeb64b25ac39f65c213e",
+  "createdAt": "2026-12-09T02:06:52.474Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "同步删除整段账号云端聊天会话",
+        "branch": "codex/feat/messaging-account-history-20261209",
+        "baseCommit": "10e3ed0016ad4bfc6484e9798d9b408af243f6ea",
+        "tipCommit": "8da069ba516aacd1cd5dd3b1d70df97fe00850ad",
+        "commits": [
+          {
+            "commit": "8da069ba516aacd1cd5dd3b1d70df97fe00850ad",
+            "parents": [
+              "10e3ed0016ad4bfc6484e9798d9b408af243f6ea"
+            ],
+            "subject": "同步删除整段账号云端聊天会话"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/test-messaging-worker.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/accounts/migrations/0025_yigoutong_account_history.sql"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/README.md"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/history.js"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/repository.js"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/worker.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/cloud.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/history-sync.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/store.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-desktop.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "客户端类型检查通过",
+            "verifiedCommit": "8da069ba516aacd1cd5dd3b1d70df97fe00850ad",
+            "completedAt": "2026-12-09T02:29:32.022Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "聊天 Worker 投递、转发、附件、撤回及定时提醒回归通过",
+            "verifiedCommit": "8da069ba516aacd1cd5dd3b1d70df97fe00850ad",
+            "completedAt": "2026-12-09T02:29:32.022Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs",
+              "--history"
+            ],
+            "outcome": "passed",
+            "summary": "真实本机 Worker、D1/R2 检查整段删除、账号隔离、阻止旧缓存恢复和保留后续新消息",
+            "verifiedCommit": "8da069ba516aacd1cd5dd3b1d70df97fe00850ad",
+            "completedAt": "2026-12-09T02:29:32.022Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/messaging-desktop.test.ts",
+              "test/messaging-proactive-send.test.ts",
+              "test/settings-about.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "55 项桌面聚焦检查通过，含两份独立账号资料的整段删除及重新来信",
+            "verifiedCommit": "8da069ba516aacd1cd5dd3b1d70df97fe00850ad",
+            "completedAt": "2026-12-09T02:29:32.022Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/update-release-notes.test.ts",
+              "-t",
+              "1\\.9\\.5|ships the current package version"
+            ],
+            "outcome": "passed",
+            "summary": "1.9.5 双语日志与当前版本门禁通过",
+            "verifiedCommit": "8da069ba516aacd1cd5dd3b1d70df97fe00850ad",
+            "completedAt": "2026-12-09T02:29:32.022Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "实际 macOS 测试包双资料登录核对收发原文以及关于页。新删除逻辑由 Worker 与桌面会话入口的聚焦检查覆盖。"
+        },
+        "acceptanceCriteria": [
+          "删除会话清除该账号所有对应云端历史，包括未下载消息和附件访问",
+          "旧缓存不会补回，其他账号及后续发送的新消息保持可用"
+        ],
+        "risks": [
+          "服务器需应用 0025 迁移并部署 Worker，客户端需后续版本发布。"
+        ],
+        "generatedAt": "2026-12-09T02:29:32.022Z"
+      },
+      "merged": {
+        "mergeCommit": "58ae176dc0860ec6513e398fca8938dabeabc90e",
+        "verificationCommit": "58ae176dc0860ec6513e398fca8938dabeabc90e",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "58ae176dc0860ec6513e398fca8938dabeabc90e",
+            "completedAt": "2026-12-09T02:29:35.458Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
+            "verifiedCommit": "58ae176dc0860ec6513e398fca8938dabeabc90e",
+            "completedAt": "2026-12-09T02:29:35.458Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs",
+              "--history"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs --history",
+            "verifiedCommit": "58ae176dc0860ec6513e398fca8938dabeabc90e",
+            "completedAt": "2026-12-09T02:29:35.458Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/messaging-desktop.test.ts",
+              "test/messaging-proactive-send.test.ts",
+              "test/settings-about.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/messaging-desktop.test.ts test/messaging-proactive-send.test.ts test/settings-about.test.ts",
+            "verifiedCommit": "58ae176dc0860ec6513e398fca8938dabeabc90e",
+            "completedAt": "2026-12-09T02:29:35.458Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/update-release-notes.test.ts",
+              "-t",
+              "1\\.9\\.5|ships the current package version"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/update-release-notes.test.ts -t 1\\.9\\.5|ships the current package version",
+            "verifiedCommit": "58ae176dc0860ec6513e398fca8938dabeabc90e",
+            "completedAt": "2026-12-09T02:29:35.458Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-09T02:29:35.458Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-messaging-worker.mjs"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-messaging-worker.mjs",
+        "--history"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/messaging-desktop.test.ts",
+        "test/messaging-proactive-send.test.ts",
+        "test/settings-about.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/update-release-notes.test.ts",
+        "-t",
+        "1\\.9\\.5|ships the current package version"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

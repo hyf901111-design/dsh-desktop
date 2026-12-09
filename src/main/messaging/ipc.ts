@@ -18,6 +18,7 @@ export function registerMessaging(options: {
   root: string
   getWindow: () => BrowserWindow | undefined
   athena?: import('./athena').AthenaService
+  assistantMemories: import('../memory/assistant-memories').AssistantMemories
   received(notice: MessagingIncomingNotice): void
   unreadChanged?(count: number): void
   readKnowledgeAttachment(id: string, signal: AbortSignal): Promise<StoredAttachment>
@@ -60,6 +61,7 @@ export function registerMessaging(options: {
     root,
     account,
     athena: options.athena,
+    assistantMemories: options.assistantMemories,
     received: options.received,
     readKnowledgeAttachment: options.readKnowledgeAttachment,
     cloud: new MessagingCloud((route, init, signal) => account.messagingRequest(route, init, signal)),

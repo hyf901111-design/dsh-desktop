@@ -4,6 +4,7 @@ import { defaultFactoryIcon, showFactoryManagement, showFactoryPublish, type Fac
 import { currentFactoryLibraryIcon, factoryIconLibrary } from '../src/preload/app-factory/icon-library'
 import { describedFactoryIcon } from '../src/preload/app-factory/described-icon'
 import { displayFactoryIcon } from '../src/preload/app-factory/display-icon'
+import { documentCompareIcon, legacyDocumentCompareIcon } from '../src/preload/app-factory/document-compare/branding'
 import { legacyFactoryIconLabels } from '../src/preload/app-factory/legacy-icon-library'
 import { getFactoryAppListing, listFactoryApps, normalizeFactoryIcon, setFactoryProfile, unpublishFactoryApp, writeFactoryApp } from '../src/preload/app-factory/catalog'
 
@@ -242,6 +243,20 @@ it('displays saved scanline art as a solid contour, preserves its cutout and com
     writeFactoryApp({...details, id, icon:old})
     expect(listFactoryApps()[0]?.icon).toBe(updated)
     expect(getFactoryAppListing(id)?.icon).toBe(old)
+  } finally { setFactoryProfile(null, owner); await win.happyDOM.abort() }
+})
+
+it('shows the VS brand for previously published document comparison apps', async () => {
+  const win = new Window({ url: 'https://odyssey.test/' })
+  const owner = (win.document as unknown as Document).defaultView!
+  const id = `factory-app-${owner.crypto.randomUUID()}` as const
+  try {
+    setFactoryProfile('legacy-document-compare', owner)
+    writeFactoryApp({ ...details, id, name: '文档比对', icon: legacyDocumentCompareIcon })
+    expect(listFactoryApps()[0]?.icon).toBe(documentCompareIcon)
+    expect(getFactoryAppListing(id)?.icon).toBe(legacyDocumentCompareIcon)
+    expect(normalizeFactoryIcon(documentCompareIcon, owner)).toBe(documentCompareIcon)
+    expect(decodeURIComponent(documentCompareIcon)).toContain('<title>VS</title>')
   } finally { setFactoryProfile(null, owner); await win.happyDOM.abort() }
 })
 

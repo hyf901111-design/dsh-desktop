@@ -43,15 +43,31 @@ body[data-ds-dark-theme] .ew-workbench-mode-divider{background:#ffffff26}
 body[data-ds-dark-theme] .ew-workbench-mode-slot>[data-workbench-theme-toggle]{color:#ddd}
 body .ew-workbench-mode-slot>[data-workbench-theme-toggle][data-tool-tooltip]:is(:hover,:focus-visible)::after{content:attr(data-tool-tooltip);position:absolute;bottom:calc(100% + 12px);right:0;padding:6px 9px;border-radius:6px;background:#202124;color:#fff;font:12px/18px Inter,"Noto Sans SC",system-ui;white-space:nowrap;pointer-events:none}
 body .ew-workbench-mode-slot>[data-workbench-theme-toggle][aria-expanded=true]::after{display:none}
-.ew-workbench-style-transition{z-index:80;overflow:hidden;contain:strict;border-radius:0 0 14px 14px}
-.ew-workbench-style-transition::before{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 28%,#0078b41a 43%,#b3ebff66 50%,#0d99ff26 57%,transparent 72%);animation:ew-workbench-style-sweep 480ms cubic-bezier(.2,.7,.2,1) both;will-change:transform,opacity}
-@keyframes ew-workbench-style-sweep{0%{transform:translateX(-85%);opacity:0}20%{opacity:.75}70%{opacity:.6}100%{transform:translateX(85%);opacity:0}}
-@media(prefers-reduced-motion:no-preference){
- html:not([data-odyssey-window-resizing]) body [data-ework-grid][data-workbench-transition] [data-research-node-id]:not([data-grid-active]){transition:left 180ms cubic-bezier(.2,.8,.2,1),top 180ms cubic-bezier(.2,.8,.2,1),width 180ms cubic-bezier(.2,.8,.2,1),height 180ms cubic-bezier(.2,.8,.2,1),background-color 260ms cubic-bezier(.2,.7,.2,1),color 260ms cubic-bezier(.2,.7,.2,1),border-color 260ms cubic-bezier(.2,.7,.2,1)!important}
- body [data-ework-grid][data-workbench-transition],body [data-ework-grid][data-workbench-transition] *{transition:background-color 260ms cubic-bezier(.2,.7,.2,1),color 260ms cubic-bezier(.2,.7,.2,1),border-color 260ms cubic-bezier(.2,.7,.2,1)}
- body [data-ework-grid][data-workbench-transition] svg :is(rect,path,line,text,circle){transition:fill 260ms cubic-bezier(.2,.7,.2,1),stroke 260ms cubic-bezier(.2,.7,.2,1)}
+/* The board and the live shader are separate layers of a scoped transition. */
+[data-workbench-sweep-scope] {contain:var(--ew-theme-sweep-contain);view-transition-name:none}
+[data-research-canvas][data-workbench-sweep] {view-transition-name:ework-theme-board}
+[data-workbench-theme-band] {
+ position:absolute;
+ z-index:80;
+ pointer-events:none;
+ view-transition-name:ework-theme-band;
 }
-@media(prefers-reduced-motion:reduce){.ew-workbench-style-transition{display:none}}
+[data-workbench-theme-filter] {position:fixed;pointer-events:none}
+@keyframes ew-workbench-theme-hold {from {opacity:1} to {opacity:1}}
+[data-workbench-sweep-scope]::view-transition {pointer-events:none}
+[data-workbench-sweep-scope]::view-transition-group(*) {animation:ew-workbench-theme-hold 86400s linear both}
+[data-workbench-sweep-scope]::view-transition-old(*),
+[data-workbench-sweep-scope]::view-transition-new(*) {animation:none;mix-blend-mode:normal}
+[data-workbench-sweep-scope]::view-transition-old(ework-theme-board) {
+ z-index:2;
+ filter:var(--ew-theme-lean,none);
+ mask-image:var(--ew-theme-veil,none);
+ mask-size:var(--ew-theme-veil-size);
+ mask-position:0 var(--ew-theme-veil-top,0px);
+ mask-repeat:no-repeat;
+}
+[data-workbench-sweep-scope]::view-transition-group(ework-theme-band) {z-index:3}
+[data-workbench-sweep-scope]::view-transition-old(ework-theme-band) {display:none}
 
 @layer ework-workbench{
 body [data-ework-grid][data-workbench-style] [data-research-node-id]{--research-completed-surface:var(--grid-card)!important;--research-completed-inset:var(--grid-row)!important;--research-completed-row:var(--grid-row)!important;--research-completed-text:var(--grid-text)!important;--research-completed-muted:var(--grid-muted)!important;--research-completed-divider:var(--grid-border)!important;--research-completed-action:#168cf0!important;--research-completed-control:var(--sherlock-control-bg)!important;--research-completed-control-border:var(--sherlock-control-border)!important;--odyssey-content:var(--grid-card)!important;--odyssey-card:var(--grid-card)!important;--odyssey-card-text:var(--grid-text)!important;--odyssey-card-muted:var(--grid-muted)!important;--odyssey-card-border:var(--grid-border)!important}

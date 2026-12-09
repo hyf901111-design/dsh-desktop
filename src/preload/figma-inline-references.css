@@ -87,10 +87,10 @@ body .gdEzaW_bubble .gdEzaW_refChip { margin-inline-end:4px!important; }
 .uV2eYG_root[data-odyssey-deliverable-preview] { container-type:inline-size; }
 body .uV2eYG_root[data-odyssey-deliverable-preview] .uV2eYG_card[data-composer-card] {
   --odyssey-deliverable-slot:128px; --odyssey-deliverable-gap:20px;
-  --odyssey-composer-fill:rgba(255,255,255,.5)!important; --odyssey-composer-backdrop:blur(12px)!important;
+  --odyssey-composer-fill:rgba(255,255,255,.5); --odyssey-composer-backdrop:blur(12px);
   position:relative; min-height:var(--odyssey-deliverable-card-min,199px); max-height:384px; padding:0; gap:0;
 }
-body[data-ds-dark-theme] .uV2eYG_root[data-odyssey-deliverable-preview] .uV2eYG_card[data-composer-card] { --odyssey-composer-fill:rgba(0,0,0,.49)!important; }
+body[data-ds-dark-theme] .uV2eYG_root[data-odyssey-deliverable-preview] .uV2eYG_card[data-composer-card] { --odyssey-composer-fill:rgba(0,0,0,.49); }
 /* Short PPT drafts follow the landscape cover; longer text still sizes naturally. */
 body .uV2eYG_root[data-odyssey-deliverable-preview="ppt"] .uV2eYG_card[data-composer-card] { --odyssey-deliverable-card-min:154px; --odyssey-deliverable-body-min:106px; }
 body .uV2eYG_root[data-odyssey-deliverable-preview] .uV2eYG_card[data-composer-card] .uV2eYG_scroll {

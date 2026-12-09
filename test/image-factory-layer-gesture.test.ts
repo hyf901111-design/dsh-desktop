@@ -251,7 +251,7 @@ it('binds an untagged edit to the displayed single editable layer and rejects a 
 it('shows one original session title in Images through the first message and history reopening', async () => {
   const center = document.createElement('main')
   center.className = 'pI_x6G_centerCol'
-  center.innerHTML = '<article class="wSkVaW_root" data-odyssey-page="conversation"><header data-srb-session-header data-ework-notes-session="new-chat" data-odyssey-home-header="true"><span class="wSkVaW_crumbCurrent">新会话</span></header></article>'
+  center.innerHTML = '<article class="wSkVaW_root" data-odyssey-page="conversation"><header data-srb-session-header data-ework-notes-session="new-chat" data-odyssey-home-header="true"><span class="wSkVaW_crumbCurrent">新工作</span></header></article>'
   document.body.append(center)
   document.documentElement.setAttribute(workspaceModeNavigationAttribute, '')
   document.body.dataset.sessionWorkspaceSwitch = 'new-chat'
@@ -275,7 +275,7 @@ it('shows one original session title in Images through the first message and his
         detail: { tabs: [{ scope: 'new-chat', title: '新图像' }], active: 'new-chat', busy: false },
       }))
     })
-    expect(headline()).toBe('新对话')
+    expect(headline()).toBe('新工作')
     expect(showChat).toHaveBeenCalledOnce()
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
     expect(document.querySelector('.if-top [data-workspace-session-title]')).toBeNull()

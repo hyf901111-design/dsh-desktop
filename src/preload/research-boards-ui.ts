@@ -15,6 +15,7 @@ import {emitHomeGuideEntryDiagnostic,type HomeGuideEntryDenial} from '../shared/
 import {homeGuideSessionTitle,isHomeGuideSessionTitle} from '../../packages/dsh-research-task-runtime/home-guide-session-titles.js'
 import { compareDemoReplayModel } from '../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 import { imagePosterReplayModel } from '../../packages/dsh-research-task-runtime/image-poster-guide-copy.js'
+import { homeSpreadsheetReplayModel } from '../../packages/dsh-research-task-runtime/home-spreadsheet-guide-contract.js'
 import { researchBoardRunning } from './research-board-activity'
 import { orderBoardConversationGroups } from './research-board-conversation-order'
 import { mergeSessionFeedbackReplies, type SessionFeedbackReply } from '../shared/session-feedback-reply.mjs'
@@ -995,6 +996,11 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     current: { provider, model: id },
     groups: [{ id: provider, models: [{ id, name: names[doc.documentElement.dataset.odysseyLocale === 'en' ? 'en' : 'zh'] }] }]
   })
+  const offlineGuideReplayModel = {
+    provider: 'sherlock-home-guide-preview',
+    id: 'replay',
+    names: { zh: '离线演示', en: 'Offline demo' }
+  }
   const setGuideModel = (value?: typeof guideModel) => {
     if (guideModel === value) return
     guideModel = value
@@ -1208,10 +1214,9 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     if (!flight) {
       flight = (async () => {
         if (previous) { await ensureGuideWorkspace(previous, valid); return previous }
-        let sourceModel: ComposerModelSnapshot | undefined
-        if (kind === 'ppt' || kind === 'report' || kind === 'presentation-edit' || kind === 'workbench' || kind === 'image-poster')
-          sourceModel = currentGuideModel()
-        if (kind === 'image-poster' && !sourceModel) sourceModel = replayModelSnapshot(imagePosterReplayModel)
+        const replayModel = kind === 'image-poster' ? imagePosterReplayModel :
+          kind === 'spreadsheet' ? homeSpreadsheetReplayModel : offlineGuideReplayModel
+        const sourceModel = currentGuideModel() ?? replayModelSnapshot(replayModel)
         const title = homeGuideSessionTitle(kind,replay)
         const basePath = await defaultDirectory(); valid()
         const directory = await call<{ directoryId: string; path: string }>('local.directory', { mode: 'reserve', title, basePath }); valid()
@@ -1221,7 +1226,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
         const binding = deps.sessions.binding(sessionId)
         if (!binding?.session?.rename) throw Error('示例会话尚未就绪，请稍后重试。')
         const original=binding.session.projections?.faceOf?.('title')?.getSnapshot?.()??deps.sessions.list.getSnapshot().byId[sessionId]?.title??''
-        const placeholder=doc.documentElement.dataset.odysseyLocale==='en'?{board:'New Research',workbench:'New Research',note:'New Note',ppt:'New Session',report:'New Session',spreadsheet:'New Spreadsheet','presentation-edit':'New Presentation','image-poster':'New image'}[kind]:{board:'新研究',workbench:'新研究',note:'新笔记',ppt:'新会话',report:'新会话',spreadsheet:'新表格','presentation-edit':'新演示','image-poster':'新图像'}[kind]
+        const placeholder=doc.documentElement.dataset.odysseyLocale==='en'?{board:'New Research',workbench:'New Research',note:'New Note',ppt:'New work',report:'New work',spreadsheet:'New Spreadsheet','presentation-edit':'New Presentation','image-poster':'New image'}[kind]:{board:'新研究',workbench:'新研究',note:'新笔记',ppt:'新工作',report:'新工作',spreadsheet:'新表格','presentation-edit':'新演示','image-poster':'新图像'}[kind]
         // Native summaries otherwise fall back to the reserved directory name
         // as soon as composing begins. Keep the normal empty-session label.
         await Promise.all([
@@ -1251,13 +1256,11 @@ export function createResearchBoardsPage(deps: PageDependencies) {
         const next = [...latest, entry]
         if (guideStorage().setItem(guidePrefix + encodeURIComponent(owner), JSON.stringify({ version: 1, scope: owner, entries: next })) !== true) throw Error('示例保存失败，已创建的会话仍保留在本地。')
         guideRecords.set(owner, next)
-        if (sourceModel) {
-          const preview = { sessionId, snapshot: sourceModel }
-          setGuideModel(preview)
-          requester?.signal?.addEventListener('abort', () => {
-            if (guideModel === preview) clearGuideModel()
-          }, { once: true })
-        }
+        const preview = { sessionId, snapshot: sourceModel }
+        setGuideModel(preview)
+        requester?.signal?.addEventListener('abort', () => {
+          if (guideModel === preview) clearGuideModel()
+        }, { once: true })
         notify()
         return entry
       })()

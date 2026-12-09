@@ -115,11 +115,11 @@ it.each([
  const f=await fixture(),first=await f.reply(f.send(kind)),replay=await f.reply(f.send(kind,'prepare',{replay:true}))
  for(const row of [first,replay])expect(row).toMatchObject({ok:true,title,fresh:true})
  expect(replay.sessionId).not.toBe(first.sessionId);expect(replay.cwd).not.toBe(first.cwd)
- expect(f.sessions.list.getSnapshot().byId[first.sessionId].title).toBe(kind==='board'?'新研究':kind==='note'?'新笔记':'新会话')
- expect(f.sessions.list.getSnapshot().byId[replay.sessionId].title).toBe(kind==='board'?'新研究':kind==='note'?'新笔记':'新会话')
+ expect(f.sessions.list.getSnapshot().byId[first.sessionId].title).toBe(kind==='board'?'新研究':kind==='note'?'新笔记':'新工作')
+ expect(f.sessions.list.getSnapshot().byId[replay.sessionId].title).toBe(kind==='board'?'新研究':kind==='note'?'新笔记':'新工作')
 })
 it.each(['board','note','ppt','report'])('names the registered %s only after its current successful activity checkpoint',async kind=>{
- const f=await fixture(),entry=await f.reply(f.send(kind));expect(f.sessions.list.getSnapshot().byId[entry.sessionId].title).toBe(kind==='board'?'新研究':kind==='note'?'新笔记':'新会话')
+ const f=await fixture(),entry=await f.reply(f.send(kind));expect(f.sessions.list.getSnapshot().byId[entry.sessionId].title).toBe(kind==='board'?'新研究':kind==='note'?'新笔记':'新工作')
  expect(await f.reply(f.send(kind,'activate-title',{sessionId:entry.sessionId}))).toMatchObject({ok:false})
  await f.reply(f.send(kind,'open',{sessionId:entry.sessionId}))
  expect(await f.reply(f.send(kind,'activate-title',{sessionId:entry.sessionId}))).toMatchObject({ok:true})
@@ -130,7 +130,7 @@ it.each(['board','note','ppt','report'])('keeps the actual native %s title proje
  for(const english of [false,true]){
   const f=await fixture();f.win.document.documentElement.dataset.odysseyLocale=english?'en':'zh'
   const entry=await f.reply(f.send(kind)),row=f.sessions.list.getSnapshot().byId[entry.sessionId]
-  const expected=english?{board:'New Research',note:'New Note',ppt:'New Session',report:'New Session'}[kind]:{board:'新研究',note:'新笔记',ppt:'新会话',report:'新会话'}[kind]
+  const expected=english?{board:'New Research',note:'New Note',ppt:'New work',report:'New work'}[kind]:{board:'新研究',note:'新笔记',ppt:'新工作',report:'新工作'}[kind]
   const event=f.nativeSessions.get(entry.sessionId).events.findLast((event:any)=>event.type==='session/title')
   expect(nativeDisplayTitle(undefined,entry.cwd,entry.sessionId)).toBe(entry.cwd.split('/').at(-1))
   expect(nativeDisplayTitle(event?.data.title,entry.cwd,entry.sessionId)).toBe(expected)
@@ -144,7 +144,7 @@ it.each(['custom','directory','owner'])('does not rename after a %s change to a 
  if(change==='owner')f.setOwner('other')
  const result=await f.reply(f.send('ppt','activate-title',{sessionId:entry.sessionId}))
  expect(result.ok).toBe(change==='custom')
- expect(f.sessions.list.getSnapshot().byId[entry.sessionId].title).toBe(change==='custom'?'用户自己的名字':'新会话')
+ expect(f.sessions.list.getSnapshot().byId[entry.sessionId].title).toBe(change==='custom'?'用户自己的名字':'新工作')
 })
 it('prepares a real dedicated board without navigation, reuses it and opens only a registered matching session', async () => {
   const f = await fixture(), a = f.send(), b = f.send()

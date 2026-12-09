@@ -31,10 +31,10 @@ const modeWelcome={
    prompts:['Summarize the current webpage in a few sentences, then list its key points.','Look at the form on this page, ask me for the information it needs, then fill it in with my answers. Leave the completed form for me to review.','Extract the table from this webpage into a table I can copy. Keep the headings, units, and row and column order. If there are several tables, ask which one I want.']}
  },
  messaging:{
-  zh:{heading:['整理消息，','起草回复。'],body:['我可以帮你总结当前会话，提取待办。','起草的回复会写入易沟通输入框，等你确认发送。'],
+  zh:{heading:['整理消息，','起草回复。'],body:['我可以帮你总结当前会话，提取待办。','起草的回复会写入聊天输入框，等你确认发送。'],
    inactiveBody:['先在左侧打开一个单聊或群聊。','选中会话后，可以用下面的示例开始。'],
    labels:['总结当前会话','提取待办事项','起草一条回复'],
-   prompts:['请总结当前易沟通会话的主要进展、已确认的决定和未解决的问题。','请从当前易沟通会话中提取待办事项，列出已明确的负责人和截止时间。未提及的信息标为待确认。','请根据当前易沟通会话起草一条简洁的回复，写入这段会话的草稿，留给我确认发送。']},
+   prompts:['请总结当前聊天会话的主要进展、已确认的决定和未解决的问题。','请从当前聊天会话中提取待办事项，列出已明确的负责人和截止时间。未提及的信息标为待确认。','请根据当前聊天会话起草一条简洁的回复，写入这段会话的草稿，留给我确认发送。']},
   en:{heading:['Summarize messages,','draft a reply.'],body:['Summarize the current conversation or extract its action items.','Review your draft in the message composer before sending it.'],
    inactiveBody:['Open a direct or group conversation on the left.','Then choose an example below to get started.'],
    labels:['Summarize this conversation','Extract action items','Draft a reply'],

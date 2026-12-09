@@ -2,14 +2,15 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { DEFAULT_ATHENA_PROFILE, type AthenaProfile } from '../../shared/athena-profile'
+import { DEFAULT_ATHENA_PROFILE, portableAthenaProfile, type AthenaProfile, type PortableAthenaProfile } from '../../shared/athena-profile'
 import {
   messagingConversationId, messagingDirectContacts, messagingRoomAssistantPeople, recalledMessagingMessage, isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT, MESSAGING_GROUP_MEMBER_LIMIT,
-  type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft, type MessagingReaction, type MessagingReactionState,
+  type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft, type MessagingGroupJoinNotice, type MessagingReaction, type MessagingReactionState,
   MESSAGING_STICKER_COUNT, type MessagingMessage, type MessagingPerson, type MessagingRoom, type MessagingSticker,
   type MessagingStickerImage, type MessagingThread, type MessagingWireMessage
 } from '../../shared/messaging'
 import { assignedGroupTask, isGroupSummaryTask } from './group-assistant-turn'
+import type { AssistantMemoryUpload, AssistantSyncCheckpoint, AssistantSyncKind } from './assistant-sync'
 
 export type StoredAttachment = { attachment: MessagingAttachment; bytes: Uint8Array; sourcePath?: string }
 type StoredConversation = Omit<MessagingConversation, 'unread' | 'lastMessage' | 'readOnly'>
@@ -23,7 +24,7 @@ const athenaKey = (key: string, id: string) => id === MESSAGING_ATHENA ? key : `
 export class MessagingStore {
   private readonly db: DatabaseSync
 
-  constructor(root: string, owner: string) {
+  constructor(root: string, private readonly owner: string) {
     const directory = join(root, createHash('sha256').update(owner).digest('hex'))
     mkdirSync(directory, { recursive: true, mode: 0o700 })
     const path = join(directory, 'messages.sqlite')
@@ -44,6 +45,10 @@ export class MessagingStore {
       CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY, payload TEXT NOT NULL, data BLOB NOT NULL);
       CREATE TABLE IF NOT EXISTS stickers(id TEXT PRIMARY KEY, name TEXT NOT NULL, data BLOB NOT NULL);
       CREATE TABLE IF NOT EXISTS group_join_notices(conversation TEXT PRIMARY KEY, payload TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS group_join_events(
+        id TEXT PRIMARY KEY, conversation TEXT NOT NULL, created_at INTEGER NOT NULL, payload TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS group_join_events_timeline ON group_join_events(conversation, created_at, id);
       CREATE TABLE IF NOT EXISTS attachment_paths(
         id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE, path TEXT NOT NULL
       );
@@ -66,9 +71,135 @@ export class MessagingStore {
       );
       CREATE TABLE IF NOT EXISTS removed_messages(id TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS removed_conversations(id TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS history_conversation_deletions(
+        id TEXT PRIMARY KEY, before_at INTEGER NOT NULL, pending INTEGER NOT NULL
+      );
     `)
+    this.installHistorySync()
     this.installAthenaSearch(true)
     this.installAthenaSearch(false)
+  }
+
+  private installHistorySync() {
+    this.transaction(() => {
+      if (this.db.prepare("SELECT 1 FROM settings WHERE key = 'history-sync-v1'").get()) return
+      this.db.exec(`
+        CREATE TABLE history_pending (
+          seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, deleted INTEGER NOT NULL
+        );
+        INSERT INTO history_pending(id, deleted)
+          SELECT id, 1 FROM removed_messages;
+        INSERT OR IGNORE INTO history_pending(id, deleted)
+          SELECT id, 0 FROM messages WHERE status='sent' ORDER BY created_at, id;
+        CREATE TRIGGER history_message_save AFTER INSERT ON messages WHEN new.status='sent' BEGIN
+          INSERT OR IGNORE INTO history_pending(id, deleted) VALUES (new.id, 0);
+        END;
+        CREATE TRIGGER history_message_send AFTER UPDATE OF status ON messages
+        WHEN old.status<>'sent' AND new.status='sent' BEGIN
+          INSERT OR IGNORE INTO history_pending(id, deleted) VALUES (new.id, 0);
+        END;
+        INSERT INTO settings VALUES ('history-sync-v1', '0');
+      `)
+    })
+  }
+
+  historyCursor(): number {
+    return Number(this.db.prepare("SELECT payload FROM settings WHERE key='history-sync-v1'").get()?.payload ?? 0)
+  }
+
+  advanceHistoryCursor(seq: number) {
+    this.db.prepare("UPDATE settings SET payload=? WHERE key='history-sync-v1'").run(String(seq))
+  }
+
+  pendingHistory(limit: number) {
+    return this.db.prepare(`
+      SELECT p.seq, p.id, p.deleted, m.payload, json_extract(c.payload, '$.title') AS title
+      FROM history_pending p LEFT JOIN messages m ON m.id=p.id
+      LEFT JOIN conversations c ON c.id=m.conversation
+      ORDER BY p.deleted DESC, p.seq LIMIT ?
+    `).all(limit).map(row => ({
+      seq: Number(row.seq), id: String(row.id), deleted: row.deleted === 1,
+      message: this.unpack<MessagingMessage>(row), title: typeof row.title === 'string' ? row.title : undefined
+    }))
+  }
+
+  acknowledgeHistory(seq: number) {
+    this.db.prepare('DELETE FROM history_pending WHERE seq=?').run(seq)
+  }
+
+  restoreHistoryMessage(message: MessagingMessage, conversation: Omit<StoredConversation, 'updatedAt'>) {
+    const previous = this.message(message.id)
+    if (message.recalled && previous) return this.recallMessage(message.id)
+    if (previous || this.removed(message.id) || this.historyConversationDeleted(conversation.id, message.createdAt)) return false
+    return this.transaction(() => {
+      this.db.prepare('DELETE FROM removed_conversations WHERE id=?').run(conversation.id)
+      this.upsertConversation(conversation, message.createdAt)
+      this.writeMessage(message, false)
+      this.db.prepare('DELETE FROM history_pending WHERE id=?').run(message.id)
+      return true
+    })
+  }
+
+  restoreHistoryDeletion(id: string) {
+    const message = this.message(id)
+    const deleted = message ? this.removeMessages(message.conversationId, [id]) : false
+    this.db.prepare('INSERT OR IGNORE INTO removed_messages VALUES(?)').run(id)
+    this.db.prepare('DELETE FROM history_pending WHERE id=?').run(id)
+    return deleted
+  }
+
+  pendingConversationDeletions() {
+    return this.db.prepare(`
+      SELECT id, before_at FROM history_conversation_deletions WHERE pending=1 ORDER BY before_at, id LIMIT 16
+    `).all().map(row => ({ id: String(row.id), before: Number(row.before_at) }))
+  }
+
+  acknowledgeConversationDeletion(id: string, before: number) {
+    this.db.prepare('UPDATE history_conversation_deletions SET pending=0 WHERE id=? AND before_at=?').run(id, before)
+  }
+
+  historyConversationDeleted(id: string, createdAt: number) {
+    return Boolean(this.db.prepare('SELECT 1 FROM history_conversation_deletions WHERE id=? AND before_at>=?').get(id, createdAt))
+  }
+
+  private recordConversationDeletion(id: string, before: number, pending: boolean) {
+    return this.db.prepare(`
+      INSERT INTO history_conversation_deletions VALUES (?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET before_at=excluded.before_at, pending=excluded.pending
+      WHERE excluded.before_at>before_at
+    `).run(id, before, Number(pending)).changes > 0
+  }
+
+  restoreHistoryConversationDeletion(id: string, before: number) {
+    return this.transaction(() => {
+      if (!this.recordConversationDeletion(id, before, false)) return false
+      const deleted = this.deleteHistory(id, undefined, before, false)
+      const draft = this.draft(id)
+      if (draft.replyTo && this.removed(draft.replyTo)) this.saveDraft({ ...draft, replyTo: undefined })
+      this.removeUnreferencedAttachments(deleted.attachmentIds)
+      const newest = this.db.prepare('SELECT max(created_at) AS time FROM messages WHERE conversation=?').get(id)?.time
+      if (typeof newest === 'number' || isMessagingAssistant(id)) {
+        this.db.prepare('UPDATE conversations SET updated_at=? WHERE id=?').run(Number(newest ?? 0), id)
+        if (isMessagingAssistant(id) && deleted.count) this.athenaSessionId('resume', id)
+        return Boolean(deleted.count)
+      }
+      this.db.prepare('INSERT OR IGNORE INTO removed_conversations VALUES(?)').run(id)
+      return this.db.prepare('DELETE FROM conversations WHERE id=?').run(id).changes > 0 || Boolean(deleted.count)
+    })
+  }
+
+  historyAttachment(id: string) {
+    const row = this.db.prepare(`
+      SELECT asset.value AS payload FROM messages m, json_each(m.payload, '$.attachments') asset
+      WHERE m.status = 'sent' AND json_extract(asset.value, '$.id') = ? LIMIT 1
+    `).get(id)
+    return this.unpack<MessagingAttachment>(row)
+  }
+
+  restoreHistoryAttachment(file: StoredAttachment) {
+    if (!this.historyAttachment(file.attachment.id)) return false
+    this.insertAttachment(file)
+    return true
   }
 
   private installAthenaSearch(primary: boolean) {
@@ -114,7 +245,7 @@ export class MessagingStore {
   }
 
   private unpack<T>(record: { payload?: unknown } | undefined): T | undefined {
-    return record && JSON.parse(String(record.payload)) as T
+    return typeof record?.payload === 'string' ? JSON.parse(record.payload) as T : undefined
   }
 
   directory(): MessagingDirectory | null {
@@ -180,8 +311,11 @@ export class MessagingStore {
     this.transaction(() => {
       this.db.prepare("INSERT OR REPLACE INTO settings VALUES('directory', ?)").run(JSON.stringify(directory))
       const people = new Map(messagingDirectContacts(directory).map(person => [person.id, person]))
+      const saveJoin = this.db.prepare('INSERT OR IGNORE INTO group_join_events VALUES(?, ?, ?, ?)')
+      const saveInitialRoster = this.db.prepare('INSERT OR IGNORE INTO group_join_notices VALUES(?, ?)')
       for (const room of directory.rooms) {
         const id = messagingConversationId('group', room.id)
+        for (const notice of room.joinNotices ?? []) saveJoin.run(notice.id, id, notice.createdAt, JSON.stringify(notice))
         if (this.db.prepare('SELECT 1 FROM removed_conversations WHERE id=?').get(id)) continue
         this.upsertConversation({ id, title: room.name, kind: 'group', memberIds: room.memberIds, ownerId: room.ownerId }, 0)
         const external = new Map(room.externalMembers?.map(person => [person.id, person]))
@@ -190,7 +324,8 @@ export class MessagingStore {
           return person ? [{ id: person.id, name: person.name }] : []
         })
         joined.push(...messagingRoomAssistantPeople(room))
-        if (joined.length) this.db.prepare('INSERT OR IGNORE INTO group_join_notices VALUES(?, ?)').run(id, JSON.stringify(joined))
+        const laterJoiners = new Set(room.joinNotices?.flatMap(notice => notice.people.map(person => person.id)))
+        saveInitialRoster.run(id, JSON.stringify(joined.filter(person => !laterJoiners.has(person.id))))
       }
       for (const contact of [directory.self, ...messagingDirectContacts(directory)]) {
         const id = messagingConversationId('direct', contact.id)
@@ -341,11 +476,16 @@ export class MessagingStore {
     const joinNotice = conversationId?.startsWith('group:') && !before
       ? this.unpack<MessagingPerson[]>(this.db.prepare('SELECT payload FROM group_join_notices WHERE conversation=?').get(conversationId))
       : undefined
+    const joinNotices = conversationId?.startsWith('group:') && !before
+      ? this.db.prepare('SELECT payload FROM group_join_events WHERE conversation=? ORDER BY created_at, id').all(conversationId)
+        .map(row => this.unpack<MessagingGroupJoinNotice>(row)!)
+      : undefined
     return {
       conversationId,
       messages: rows.reverse().map(row => this.unpack<MessagingMessage>(row)!),
       draft: this.draft(conversationId),
       ...(joinNotice?.length ? { joinNotice } : {}),
+      ...(joinNotices?.length ? { joinNotices } : {}),
       ...(recalledIds?.length ? { recalledIds } : {}),
       ...(removedIds?.length ? { removedIds } : {})
     }
@@ -370,8 +510,70 @@ export class MessagingStore {
   athenaProfile(): AthenaProfile
   athenaProfile(assistantId: string): AthenaProfile | undefined
   athenaProfile(assistantId = MESSAGING_ATHENA) {
-    return this.unpack<AthenaProfile>(this.db.prepare('SELECT payload FROM settings WHERE key=?').get(athenaKey('athena-profile', assistantId))) ??
+    return this.storedAthenaProfile(assistantId) ??
       (assistantId === MESSAGING_ATHENA ? DEFAULT_ATHENA_PROFILE : undefined)
+  }
+
+  private storedAthenaProfile(assistantId: string) {
+    return this.unpack<AthenaProfile>(this.db.prepare('SELECT payload FROM settings WHERE key=?').get(athenaKey('athena-profile', assistantId)))
+  }
+
+  assistantSyncProfile(assistantId: string): PortableAthenaProfile | null | undefined {
+    if (this.assistantSyncDeleted(assistantId)) return null
+    const profile = this.athenaProfile(assistantId)
+    return profile && portableAthenaProfile(profile)
+  }
+
+  assistantSyncIds() {
+    const prefix = 'athena-deleted:'
+    const removed = this.db.prepare("SELECT key FROM settings WHERE key GLOB 'athena-deleted:*'").all()
+      .map(row => String(row.key).slice(prefix.length)).filter(isMessagingAssistant)
+    return [MESSAGING_ATHENA, ...this.subAssistants().map(assistant => assistant.id), ...removed]
+  }
+
+  assistantSyncDeleted(assistantId: string) {
+    return Boolean(this.db.prepare('SELECT 1 FROM settings WHERE key=?').get(athenaKey('athena-deleted', assistantId)))
+  }
+
+  assistantSyncCheckpoint(kind: AssistantSyncKind, assistantId: string) {
+    return this.unpack<AssistantSyncCheckpoint>(this.db.prepare('SELECT payload FROM settings WHERE key=?')
+      .get(athenaKey(`assistant-sync-${kind}`, assistantId)))
+  }
+
+  recordAssistantSync(kind: AssistantSyncKind, assistantId: string, checkpoint: AssistantSyncCheckpoint) {
+    this.db.prepare('INSERT OR REPLACE INTO settings VALUES(?, ?)').run(athenaKey(`assistant-sync-${kind}`, assistantId), JSON.stringify(checkpoint))
+  }
+
+  assistantMemoryUpload(assistantId: string) {
+    return this.unpack<AssistantMemoryUpload>(this.db.prepare('SELECT payload FROM settings WHERE key=?')
+      .get(athenaKey('assistant-memory-upload', assistantId)))
+  }
+
+  recordAssistantMemoryUpload(assistantId: string, upload: AssistantMemoryUpload) {
+    this.db.prepare('INSERT OR REPLACE INTO settings VALUES(?, ?)').run(athenaKey('assistant-memory-upload', assistantId), JSON.stringify(upload))
+  }
+
+  clearAssistantMemoryUpload(assistantId: string) {
+    this.db.prepare('DELETE FROM settings WHERE key=?').run(athenaKey('assistant-memory-upload', assistantId))
+  }
+
+  restoreAthenaProfile(assistantId: string, profile: PortableAthenaProfile) {
+    const existing = this.storedAthenaProfile(assistantId)
+    const groupPermissions = existing ? existing.groupPermissions : { readFiles: false, device: false, share: false, screenshot: false }
+    this.transaction(() => {
+      this.writeAthenaProfile({ ...profile, ...(groupPermissions && { groupPermissions }) }, assistantId)
+      if (!this.findConversation(assistantId)) {
+        this.db.prepare('DELETE FROM removed_conversations WHERE id=?').run(assistantId)
+        this.upsertConversation({ id: assistantId, kind: 'direct', title: profile.name, memberIds: [this.owner, assistantId] }, 0)
+      }
+    })
+    if (existing && existing.knowledgeFolderId !== profile.knowledgeFolderId) this.athenaSessionId('fresh', assistantId)
+  }
+
+  markAssistantSyncDeleted(assistantId: string) {
+    this.db.prepare("INSERT OR IGNORE INTO settings VALUES(?, '1')").run(athenaKey('athena-deleted', assistantId))
+    this.db.prepare('DELETE FROM settings WHERE key=?').run(athenaKey('assistant-sync-memory', assistantId))
+    this.clearAssistantMemoryUpload(assistantId)
   }
 
   subAssistants() {
@@ -392,11 +594,13 @@ export class MessagingStore {
   }
 
   saveAthenaProfile(profile: AthenaProfile, assistantId = MESSAGING_ATHENA) {
-    this.transaction(() => {
-      this.db.prepare('INSERT INTO settings VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload')
-        .run(athenaKey('athena-profile', assistantId), JSON.stringify(profile))
-      this.db.prepare("UPDATE conversations SET payload=json_set(payload, '$.title', ?) WHERE id=?").run(profile.name, assistantId)
-    })
+    this.transaction(() => this.writeAthenaProfile(profile, assistantId))
+  }
+
+  private writeAthenaProfile(profile: AthenaProfile, assistantId: string) {
+    this.db.prepare('INSERT INTO settings VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload')
+      .run(athenaKey('athena-profile', assistantId), JSON.stringify(profile))
+    this.db.prepare("UPDATE conversations SET payload=json_set(payload, '$.title', ?) WHERE id=?").run(profile.name, assistantId)
   }
 
   athenaHistory(query: string, offset = 0, assistantId = MESSAGING_ATHENA) {
@@ -465,7 +669,7 @@ export class MessagingStore {
 
   storeReceived(message: MessagingMessage, conversation: Omit<StoredConversation, 'updatedAt'>, files: StoredAttachment[], unread: boolean) {
     return this.transaction(() => {
-      if (this.received(message.id)) return false
+      if (this.received(message.id) || this.historyConversationDeleted(conversation.id, message.createdAt)) return false
       this.db.prepare('DELETE FROM removed_conversations WHERE id=?').run(conversation.id)
       this.upsertConversation(conversation, message.createdAt)
       for (const file of files) this.insertAttachment(file)
@@ -564,10 +768,51 @@ export class MessagingStore {
     `).all(requestId, conversationId, MESSAGING_GROUP_MEMBER_LIMIT).map(row => this.unpack<MessagingMessage>(row)!)
   }
 
-  finishGroupAssistantRequest(messageId: string, assistantId: string, reply?: MessagingMessage) {
-    this.transaction(() => {
+  groupAssistantHistory(message: MessagingMessage, quotedId: string | undefined, limit: number) {
+    return this.db.prepare(`
+      SELECT payload FROM messages
+      WHERE conversation=? AND created_at<=? AND id<>? AND id<>? AND status='sent'
+        AND json_extract(payload, '$.recalled') IS NOT 1
+        AND (trim(json_extract(payload, '$.text'))<>'' OR json_array_length(payload, '$.attachments')>0)
+      ORDER BY created_at DESC, id DESC LIMIT ?
+    `).all(message.conversationId, message.createdAt, message.id, quotedId ?? '', limit)
+      .map(row => this.unpack<MessagingMessage>(row)!)
+      .filter(entry => entry.text.trim() || entry.attachments.length)
+  }
+
+  finishGroupAssistantRequest(messageId: string, assistantId: string, reply?: MessagingMessage,
+    files: StoredAttachment[] = [], privateDelivery?: MessagingMessage, privateFiles: StoredAttachment[] = []) {
+    return this.transaction(() => {
       const removed = this.db.prepare('DELETE FROM group_assistant_requests WHERE message_id=? AND assistant_id=?').run(messageId, assistantId)
-      if (removed.changes && reply) this.writeMessage(reply, false)
+      if (!removed.changes || !reply) return false
+      for (const file of files) this.insertAttachment(file)
+      if (privateDelivery) {
+        for (const file of privateFiles) this.insertAttachment(file)
+        const { conversationId, senderId, senderName, createdAt } = privateDelivery
+        this.db.prepare('DELETE FROM removed_conversations WHERE id=?').run(conversationId)
+        if (!this.findConversation(conversationId)) this.upsertConversation({
+          id: conversationId, title: senderName, kind: 'direct', memberIds: [this.owner, senderId]
+        }, createdAt)
+        this.writeMessage(privateDelivery, true)
+        if (privateDelivery.groupPrivateResult)
+          this.db.prepare('DELETE FROM history_pending WHERE id=?').run(privateDelivery.id)
+      }
+      this.writeMessage(reply, false)
+      return !!privateDelivery
+    })
+  }
+
+  setGroupResultAttachment(original: MessagingMessage, file: StoredAttachment) {
+    return this.transaction(() => {
+      const current = this.message(original.id)
+      if (!current || current.recalled || current.groupPrivateResult?.kind !== 'file-choice')
+        throw Error('这条私聊结果已不可用。')
+      const previous = current.attachments.map(item => item.id)
+      const updated = { ...current, attachments: [file.attachment] }
+      this.insertAttachment(file)
+      this.db.prepare('UPDATE messages SET payload=? WHERE id=?').run(JSON.stringify(updated), updated.id)
+      this.removeUnreferencedAttachments(previous)
+      return updated
     })
   }
 
@@ -630,16 +875,18 @@ export class MessagingStore {
     return !!message && this.removeMessages(message.conversationId, [id])
   }
 
-  private deleteHistory(conversationId: string, messageIds?: string[]) {
+  private deleteHistory(conversationId: string, messageIds?: string[], before?: number, sync = true) {
     const keys = messageIds ? JSON.stringify(messageIds) : null
-    const scope = 'm.conversation=? AND (? IS NULL OR m.id IN (SELECT value FROM json_each(?)))'
+    const scope = 'm.conversation=? AND (? IS NULL OR m.id IN (SELECT value FROM json_each(?))) AND m.created_at<=?'
+    const args = [conversationId, keys, keys, before ?? Number.MAX_SAFE_INTEGER] as const
     const attachmentIds = this.db.prepare(`
       SELECT DISTINCT json_extract(a.value, '$.id') AS attachment
       FROM messages m, json_each(m.payload, '$.attachments') a WHERE ${scope}
-    `).all(conversationId, keys, keys).map(row => String(row.attachment))
-    this.db.prepare(`INSERT OR IGNORE INTO removed_messages SELECT m.id FROM messages m WHERE ${scope}`)
-      .run(conversationId, keys, keys)
-    const count = this.db.prepare(`DELETE FROM messages AS m WHERE ${scope}`).run(conversationId, keys, keys).changes
+    `).all(...args).map(row => String(row.attachment))
+    this.db.prepare(`INSERT OR IGNORE INTO removed_messages SELECT m.id FROM messages m WHERE ${scope}`).run(...args)
+    if (sync) this.db.prepare(`INSERT OR REPLACE INTO history_pending(id, deleted) SELECT m.id, 1 FROM messages m WHERE ${scope}`).run(...args)
+    else this.db.prepare(`DELETE FROM history_pending WHERE id IN (SELECT m.id FROM messages m WHERE ${scope})`).run(...args)
+    const count = this.db.prepare(`DELETE FROM messages AS m WHERE ${scope}`).run(...args).changes
     return { count, attachmentIds }
   }
 
@@ -665,16 +912,22 @@ export class MessagingStore {
       if (assistant && !removeAssistant) {
         if (!this.db.prepare('UPDATE conversations SET updated_at=0 WHERE id=?').run(conversationId).changes) return false
       } else {
-        if (!this.db.prepare('DELETE FROM conversations WHERE id=?').run(conversationId).changes) return false
+        if (!this.db.prepare('DELETE FROM conversations WHERE id=?').run(conversationId).changes &&
+            !(removeAssistant && assistant && this.storedAthenaProfile(conversationId))) return false
         this.db.prepare('INSERT OR IGNORE INTO removed_conversations VALUES(?)').run(conversationId)
       }
-      const deleted = this.deleteHistory(conversationId)
+      const before = Date.now()
+      this.recordConversationDeletion(conversationId, before, true)
+      const deleted = this.deleteHistory(conversationId, undefined, undefined, false)
       const draft = this.draft(conversationId)
       this.db.prepare('DELETE FROM drafts WHERE conversation=?').run(conversationId)
       if (assistant) {
         this.db.prepare('DELETE FROM settings WHERE key IN (?, ?)').run(
           athenaKey('athena-session', conversationId), athenaKey('athena-resume', conversationId))
-        if (removeAssistant) this.db.prepare('DELETE FROM settings WHERE key=?').run(athenaKey('athena-profile', conversationId))
+        if (removeAssistant) {
+          this.db.prepare('DELETE FROM settings WHERE key=?').run(athenaKey('athena-profile', conversationId))
+          this.markAssistantSyncDeleted(conversationId)
+        }
       }
       this.removeUnreferencedAttachments([...draft.attachments.map(attachment => attachment.id), ...deleted.attachmentIds])
       return true

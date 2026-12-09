@@ -1,6 +1,10 @@
-import { MESSAGING_GROUP_TASK_LIMIT, MESSAGING_TEXT_LIMIT, messagingDirectContacts,
+import { requestsWebLookup, restrictsWebLookup } from '../../../packages/dsh-research-task-runtime/client-web-scope.js'
+import { allowsAthenaApp, allowsAthenaSendMessage } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
+import { ATHENA_APPS, MESSAGING_GROUP_TASK_LIMIT, MESSAGING_TEXT_LIMIT, messagingDirectContacts,
   type MessagingDirectory, type MessagingGroupAssignment, type MessagingRoom, type MessagingRoomAssistant } from '../../shared/messaging'
-import { allowsAthenaSendMessage } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
+import { groupDirectoryListIntent, groupFileShareInput, isGroupFileReference } from './group-task-files'
+
+export { groupDirectoryRequest, groupFileShareInput } from './group-task-files'
 
 type Participant = Pick<MessagingRoomAssistant, 'id' | 'name'> & { key: string; alias?: string }
 type Handoffs = Map<string, string>
@@ -36,31 +40,93 @@ export function normalizeGroupMentions(text: string, participants: Participant[]
   return { text: normalized.length <= MESSAGING_TEXT_LIMIT ? normalized : text, mentions: [...mentions] }
 }
 
-export type GroupActionTool = 'athena_group_schedule' | 'athena_messaging' | 'browser_use' | 'computer_use'
+export function explicitlyMentionsGroupAssistant(text: string, participants: Participant[], assistantId: string) {
+  const authored = text.replace(/```[\s\S]*?```|^\s*>[^\n]*$|`[^`\n]*`/gmu, '')
+  return normalizeGroupMentions(authored, participants).mentions.includes(assistantId)
+}
 
-export function groupActionRequest(text: string, participants: Participant[]) {
-  // Only a directly addressed instruction can confer access. Quoted content,
-  // examples, and an implicit mention from replying to a bubble never do.
-  const instruction = text.replace(/```[\s\S]*?```|^\s*>[^\n]*$/gmu, '').trim()
-  const address = /^(?:请\s*|please\s+)?[@＠]/iu.exec(instruction)
-  if (!address) return
-  const names = namesByPrefix(participants)
-  const target = takeName(instruction.slice(address[0].length), names)
-  const assistant = target && recipient(target.name, participants, false)
-  const task = target?.rest.replace(/^[:：,，]\s*/u, '')
-  if (!assistant || !task || /^[＠@]/u.test(task) ||
-      /^(?:不要|不用|无需|先别|别|如何|怎么|能否介绍|怎样|do not|dont|don't|how (?:do|can|to))/iu.test(task)) return
+export type GroupActionTool = 'athena_group_schedule' | 'athena_messaging' | 'browser_use' | 'computer_use' |
+  'athena_local_files' | 'athena_share_local_file' | 'athena_client' | 'athena_group_presentation' | 'athena_group_screenshot' |
+  'web_search' | 'web_fetch' | 'athena_work'
+
+export function groupActionIsPrivate(tools: GroupActionTool[]) {
+  return tools.includes('athena_local_files') || tools.includes('athena_client') || tools.includes('athena_group_screenshot') ||
+    tools.includes('athena_group_presentation') && (tools.includes('computer_use') || tools.includes('browser_use'))
+}
+
+export function groupActionRequest(text: string, participants: Participant[], replyTarget?: string) {
+  // The caller validates the reply target. Authorize the new instruction only.
+  const instruction = text.replace(/\x60{3}[\s\S]*?\x60{3}|^[\t ]*>[^\n]*$/gmu, '').trim()
+  const address = /^(?:请\s*|please\s+)?[@＠]/iu.exec(instruction) ??
+    /^[\t ]*(?:请[\t ]*|please[\t ]+)?[@＠]/imu.exec(instruction)
+  const prefix = address ? instruction.slice(0, address.index) : ''
+  if (prefix.trim() && !isGroupFileReference(prefix.trim())) return
+  const target = address && takeName(instruction.slice(address.index + address[0].length), namesByPrefix(participants))
+  const assistantId = address ? target && recipient(target.name, participants, false)?.id :
+    participants.find(participant => participant.id === replyTarget)?.id
+  const action = target && target.rest.replace(/^[:：,，]\s*/u, '')
+  const task = address ? action && prefix + action : instruction
+  if (!assistantId || !task || /^[＠@]/u.test(task)) return
   const inGroupOrSelfReminder = /(?:提醒我|通知我|发给我|在本群|群里|群内|本群|这个群|这群|咱们群|提醒大家|通知大家|告诉大家|提醒群成员|通知群成员)|\b(?:remind me|in (?:this|the) group|remind everyone|notify the group)\b/iu.test(task)
-  const externalMessage = !inGroupOrSelfReminder && allowsAthenaSendMessage(task)
+  const tools: GroupActionTool[] = requestsGroupFileShare(task) ? ['athena_share_local_file'] :
+    requestsOwnerScreenshot(task) ? ['athena_group_screenshot'] :
+    address && !inGroupOrSelfReminder && allowsAthenaSendMessage(task) ? ['athena_messaging'] :
+    ownerActionTools(task)
+  if (tools.length) return { assistantId, task, tools }
+}
+
+export function asksForGroupHistory(task: string) {
+  return /总结|概括|归纳|整理|梳理|回顾|汇总|提炼|纪要|\b(?:recap|summari[sz]e|summary)\b/iu.test(task) &&
+    /群|聊天|对话|消息|发言|讨论|记录|聊了|\b(?:room|group|chat|thread|conversation|discussion|messages?)\b/iu.test(task)
+}
+
+export function requestsGroupFileShare(task: string) {
+  const share = /(?:发(?:送|给)?|上传|共享|贴).{0,12}(?:到|给|在)?(?:本群|群里|群内|这个群|群聊|群成员|全群|大家)|(?:作为|当作|随).{0,8}(?:群附件|群聊附件)|\b(?:send|share|attach|upload).{0,60}\b(?:to (?:this|the) group|in (?:this|the) group|to everyone)\b/iu
+  const namedFile = /\.[\da-z]{1,8}(?=$|[\s。，“”「」`'"）】]|发|上传)/iu
+  const request = task.replace(/\x60{3}[\s\S]*?\x60{3}|^\s*>[^\n]*$/gmu, '').trim()
+  if (/^(?:请\s*)?(?:不要|不用|无需|先别|别|如何|怎么|示例|例如|假设|do not|don't|how (?:do|can|to))/iu.test(request) ||
+      /(?:不(?:要|用|必|可|能|应|允许)?|禁止|无需|请勿|别)\s*(?:(?:直接|自动|再|对外)\s*)?(?:发|上传|分享|共享|贴)|(?:只|仅).{0,6}(?:发给我|私聊|私下)|(?:有没有|是否|已经|曾经).{0,12}(?:发送|上传|分享|发到)|\b(?:don't|do not|never)\s+(?:send|share|attach|upload)\b/iu.test(request)) return false
+  const createsFile = /(?:制作|生成|新建|做成|做一份|做个|导出)|\b(?:generate|create|make|export)\b/iu.test(request)
+  return share.test(request) && !groupDirectoryListIntent(request) &&
+    (groupFileShareInput(request) !== undefined || namedFile.test(request)) &&
+    (!createsFile || /(?:原文件|原件|\boriginal file\b).{0,20}(?:发|上传|分享|send|share)/iu.test(request))
+}
+
+export const workRequest = /^(?:\/工作(?=\s|[：:]|$)|(?:(?:请|帮我)\s*)?(?:用|使用|通过)\s*(?:EWork\s*)?工作模式(?:执行|完成|处理)?)[\s：:]*/iu
+
+function requestsOwnerScreenshot(task: string) {
+  const instruction = task.replace(/\x60[^\x60\n]*\x60/gu, '').replace(/截(?:一?[张个])(?=[图屏])/gu, '截')
+  const screenshot = /截[图屏]|\b(?:take|capture|get)\b.{0,16}\bscreenshot\b/iu.test(instruction)
+  const ownDevice = /(?:我的|我这台|我这部|我电脑的?|本机的?|本地的?|这台电脑的?)\s*(?:(?:电脑|计算机)(?:上的?|的)?\s*)?(?:桌面|屏幕|窗口|电脑|计算机)|\b(?:my (?:computer|desktop|screen|window)|this computer)\b/iu.test(instruction)
+  const negated = /(?:不要|不用|无需|禁止|请勿|别)[^。！？；\n]{0,24}截[图屏]|\b(?:don't|do not|never)\b.{0,18}\b(?:take|capture)\b|^(?:示例|例如|假设|如何|怎么)/iu.test(instruction)
+  return screenshot && ownDevice && !negated
+}
+
+export function ownerActionTools(text: string): GroupActionTool[] {
+  const task = text.replace(/```[\s\S]*?```|^\s*>[^\n]*$/gmu, '').trim()
+  if (!task || /^(?:不要|不用|无需|先别|别|如何|怎么|能否介绍|怎样|do not|dont|don't|how (?:do|can|to))/iu.test(task)) return []
+  if (workRequest.test(task) ||
+      /^(?:(?:请|麻烦|帮我)\s*)*(?:在本机|在电脑上)?(?:运行|执行).{0,28}(?:脚本|命令|代码)|^(?:please |can you )?(?:run|execute).{0,28}(?:script|command)\b/iu.test(task))
+    return ['athena_work']
   const schedule = /(?:设置|设定|创建|安排|添加|新增|开启|帮我设).{0,18}(?:定时|提醒|计划任务)|(?:每天|每周|每月|工作日|明天|每隔|定期).{0,50}(?:提醒|通知|执行|检查|打开|运行)|\b(?:schedule|remind me|set (?:a|an) (?:timer|reminder|scheduled task))\b/iu.test(task)
   const browser = /浏览器|当前(?:网页|标签页)|网页|网址|网站|https?:\/\/|\bbrowser\b/iu.test(task)
   const computer = /(?:我的|这台|这部|本机|本地|电脑|桌面|计算机).{0,12}(?:电脑|计算机|桌面|系统|窗口|应用|程序)|电脑|计算机|桌面|访达|系统设置|计算器|记事本|任务管理器|\b(?:computer|desktop|finder)\b/iu.test(task)
   const action = /^(?:(?:请|麻烦|帮我|能不能|能否|please|can you|could you)\s*)*(?:用|在|从|通过|把|将|打开|查看|切换|检查|操作|控制|点击|输入|滚动|翻页|刷新|阅读|关闭|启动|选择|移动|返回|访问|查找|\b(?:open|visit|observe|inspect|check|control|click|type|scroll|switch|close|launch|navigate|select|find|read)\b)/iu.test(task)
-  const tools: GroupActionTool[] = externalMessage ? ['athena_messaging'] : schedule ? ['athena_group_schedule'] : action ? [
-    ...(browser ? ['browser_use' as const] : []),
-    ...(computer && (!browser || /(?:电脑|桌面|计算机)[、，,及和与]|(?:同时|再|然后).{0,12}(?:电脑|桌面|计算机)/u.test(task)) ? ['computer_use' as const] : [])
-  ] : []
-  if (tools.length) return { assistantId: assistant.id, task, tools }
+  const files = /(?:本机|本地|桌面|电脑|计算机|下载目录|文稿目录|访达|文件夹|~\/|(?:desktop|documents|downloads|local)\b).{0,22}(?:文件|目录|资料|文档|有哪些|有什么|\bfiles?\b)|(?:文件|目录|文档|资料|\bfiles?\b).{0,22}(?:本机|本地|桌面|电脑|计算机)|~\/|\/(?:Users|home)\/|[A-Za-z]:\\/iu.test(task)
+  const presentation = /(?:做(?:个|一份|一套|成)|制作|生成|创建|新建|产出|导出|交付|\b(?:make|create|produce|export|build)\b).{0,36}(?:pptx?|演示(?:文稿)?|幻灯片|\b(?:powerpoint|presentation|slides)\b)/iu.test(task) &&
+    allowsAthenaApp(task, 'presentation', 'write')
+  const namedApp = ATHENA_APPS.some(app => app !== 'browser' && allowsAthenaApp(task, app, 'read') &&
+    (app !== 'presentation' || !presentation || /演示应用|演示工作区|当前演示|原有演示|EWork/iu.test(task)))
+  const excludedWeb = restrictsWebLookup(task) || /不要搜索|不用搜索/iu.test(task)
+  const tools: GroupActionTool[] = schedule ? ['athena_group_schedule'] : [
+    ...(action && browser ? ['browser_use' as const] : []),
+    ...(action && computer && !files && (!browser || /(?:电脑|桌面|计算机)[、，,及和与]|(?:同时|再|然后).{0,12}(?:电脑|桌面|计算机)/u.test(task)) ? ['computer_use' as const] : []),
+    ...(files ? ['athena_local_files' as const] : []),
+    ...(namedApp ? ['athena_client' as const] : []),
+    ...(presentation ? ['athena_group_presentation' as const] : [])
+  ]
+  if ((presentation || !tools.length && requestsWebLookup(task)) && !schedule && !excludedWeb && !groupActionIsPrivate(tools)) tools.push('web_search', 'web_fetch')
+  return tools
 }
 
 const normalizeName = (name: string) => name.trim().replace(/^[@＠]/u, '').toLowerCase()

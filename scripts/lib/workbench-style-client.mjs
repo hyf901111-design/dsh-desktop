@@ -49,32 +49,14 @@ export function sendWorkbenchFramePresentation(frame) {
  frame.contentWindow.postMessage({type:'sherlock-workbench-locale',locale:frame.ownerDocument.documentElement.dataset.odysseyLocale==='en'?'en':'zh'},'*')
  frame.contentWindow.postMessage({type:'sherlock-theme',colorScheme:['dark','openterminal'].includes(message.mode)?'dark':'light'},'*')
 }
-export function animateWorkbenchStyle(root,mode) {
- const doc=root.ownerDocument,view=doc.defaultView,motion=view.matchMedia?.('(prefers-reduced-motion: reduce)')
- if(motion?.matches)return()=>{}
- const bounds=root.getBoundingClientRect(),left=Math.max(0,bounds.left),top=Math.max(0,bounds.top),width=Math.min(view.innerWidth,bounds.right)-left,height=Math.min(view.innerHeight,bounds.bottom)-top
- if(width<=0||height<=0)return()=>{}
- const sweep=doc.createElement('div');sweep.className='ew-workbench-style-transition';sweep.dataset.mode=mode;sweep.setAttribute('aria-hidden','true')
- Object.assign(sweep.style,{position:'fixed',left:left+'px',top:top+'px',width:width+'px',height:height+'px',pointerEvents:'none'})
- root.dataset.workbenchTransition=mode
- // Install color transitions before changing the palette, without changing geometry.
- void root.offsetWidth
- doc.body.append(sweep)
- let timer,stopped=false
- const stop=()=>{if(stopped)return;stopped=true;view.clearTimeout(timer);sweep.remove();delete root.dataset.workbenchTransition;motion?.removeEventListener?.('change',stop)}
- sweep.addEventListener('animationend',stop,{once:true});motion?.addEventListener?.('change',stop,{once:true});timer=view.setTimeout(stop,520)
- return stop
-}
-export function useWorkbenchStyle({rootRef,workspace}) {
+export function useWorkbenchStyle({rootRef,workspace,sessionId}) {
  const [,renderStyle]=react.useReducer(n=>n+1,0)
  react.useLayoutEffect(()=>{
   const root=rootRef.current;if(!root)return
   const doc=root.ownerDocument,view=doc.defaultView,frames=new WeakMap()
-  let hydrated=false,stopTransition=()=>{}
-  const sync=()=>{
-   const globalDark=doc.body.hasAttribute('data-ds-dark-theme'),mode=workspace.getWorkbenchStyle?.()||(globalDark?'dark':'light')
+  let hydrated=false,pendingMode,stopTransition=()=>{}
+  const applyStyle=(mode,globalDark)=>{
    const controlTheme=mode==='openterminal'||globalDark?'dark':'light'
-   if(hydrated&&root.dataset.workbenchStyle!==mode){stopTransition();stopTransition=animateWorkbenchStyle(root,mode)}
    if(root.dataset.workbenchStyle!==mode||root.dataset.workbenchControlTheme!==controlTheme){
     root.dataset.workbenchStyle=mode;root.dataset.workbenchControlTheme=controlTheme
     root.dispatchEvent(new view.CustomEvent('sherlock-workbench-style-change'))
@@ -84,6 +66,25 @@ export function useWorkbenchStyle({rootRef,workspace}) {
     const signature=mode+':'+globalDark+':'+doc.documentElement.dataset.odysseyLocale
     if(frames.get(frame)===signature)continue
     frames.set(frame,signature);sendWorkbenchFramePresentation(frame)
+   }
+  }
+  const sync=()=>{
+   const globalDark=doc.body.hasAttribute('data-ds-dark-theme'),mode=workspace.getWorkbenchStyle?.()||(globalDark?'dark':'light')
+   if(pendingMode===mode)return
+   if(hydrated&&root.dataset.workbenchStyle!==mode){
+    stopTransition()
+    pendingMode=mode
+    const commit=()=>{
+     pendingMode=undefined
+     applyStyle(mode,doc.body.hasAttribute('data-ds-dark-theme'))
+    }
+    const control=doc.querySelector('[data-ework-toolbar][data-ework-toolbar-owner="'+view.CSS.escape(sessionId)+'"] [data-workbench-theme-toggle]')
+    const stop=startWorkbenchThemeSweep(root,mode,control,commit)
+    stopTransition=stop??(()=>{})
+    if(!stop)commit()
+   }else{
+    if(pendingMode){stopTransition();pendingMode=undefined}
+    applyStyle(mode,globalDark)
    }
   }
   const loaded=e=>{if(e.target?.matches?.('iframe[data-research-html-artifact],iframe[data-research-workbench-webpage]')){frames.delete(e.target);sync()}}

@@ -723,7 +723,7 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
     await selectApps()
     const builtins=['messaging','browser','knowledge','image-factory','plugin','scheduled','research','note','spreadsheet','presentation']
     const ids=()=>tiles.evaluateAll((items:HTMLElement[])=>items.map(item=>item.dataset.exploreApp))
-    const messaging=panel.getByRole('button',{name:'易沟通',exact:true})
+    const messaging=panel.getByRole('button',{name:'聊天',exact:true})
     await uiExpect(messaging).toBeVisible({timeout:1500})
     expect(await messaging.locator('i').evaluate((icon:HTMLElement)=>icon.style.maskImage)).toBe(`url("${messagingAppIcon}")`)
     await messaging.click()
@@ -771,7 +771,7 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
     expect(await ids()).toEqual([...builtins,'manage-apps','app-factory'])
     await page.evaluate(()=>{document.documentElement.dataset.odysseyLocale='en'})
     await uiExpect(page.getByRole('tab',{name:'Applications',exact:true})).toHaveAttribute('aria-selected','true')
-    await uiExpect(panel.getByRole('button',{name:'Messaging',exact:true})).toBeVisible()
+    await uiExpect(panel.getByRole('button',{name:'Chat',exact:true})).toBeVisible()
     await panel.getByRole('button',{name:'Browser',exact:true}).click()
     await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe('browser')
     expect(f.errors).toEqual([])

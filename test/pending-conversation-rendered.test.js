@@ -5,6 +5,7 @@ import {readFile,readdir} from 'node:fs/promises'
 import {dirname,join,resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {createRequire} from 'node:module'
+import {PNG} from 'pngjs'
 const require=createRequire(import.meta.url)
 const {stripTurnModeConversation}=require('../scripts/lib/turn-client-mode.mjs')
 const {stripConversationMaintenanceStatus}=require('../scripts/lib/conversation-maintenance-status.mjs')
@@ -125,6 +126,7 @@ it.each([true, false])('shows the local work location on home and right composer
  try {
   await page.setContent('<style>'+css+'body{margin:0}#app{height:100vh;width:790px}#right{position:fixed;right:10px;top:10px;bottom:10px;width:'+ (dark ? 340 : 280) +'px}#right>.t8lSSG_workbench{height:100%}</style><div id="app" class="pI_x6G_centerCol"></div><aside id="right" class="t8lSSG_panel"><div id="right-body" class="t8lSSG_panelBody"></div></aside>')
   await page.evaluate(({ input, dark }) => { window.pendingInput = {...input,recentWorkspaceId:'A'}; document.body.toggleAttribute('data-ds-dark-theme', dark) }, { input, dark })
+  await page.addStyleTag({ content: await readFile('src/preload/desktop-menu-material.css', 'utf8') })
   await page.addScriptTag({ content: script })
   for (const surface of ['home', 'right']) {
    if (surface === 'right') await page.evaluate(() => window.pendingFixture.openSurface('browser'))
@@ -136,27 +138,21 @@ it.each([true, false])('shows the local work location on home and right composer
     const card = row.parentElement.querySelector('[data-composer-card]')
     const a = row.getBoundingClientRect(), b = card.getBoundingClientRect()
     const style = getComputedStyle(row), cardStyle = getComputedStyle(card)
-    // Chromium can serialize a mixed color in color(srgb) syntax. Sample its
-    // effective opacity without depending on that serialization.
-    const pixel = new OffscreenCanvas(1, 1).getContext('2d')
-    pixel.fillStyle = style.backgroundColor
-    pixel.fillRect(0, 0, 1, 1)
     return { height: a.height, join: a.bottom - b.top, inset: a.left - b.left, blur: style.backdropFilter,
-      barFill: style.backgroundColor, barOpacity: pixel.getImageData(0, 0, 1, 1).data[3] / 255,
-      cardFill: cardStyle.backgroundColor, cardOutline: cardStyle.boxShadow, borderWidth: cardStyle.borderTopWidth,
+      barFill: style.backgroundColor, cardFill: cardStyle.backgroundColor, cardOutline: cardStyle.boxShadow,
+      borderWidth: cardStyle.borderTopWidth,
       overflow: row.scrollWidth - row.clientWidth }
    })
-   expect(layout.height).toBe(42)
+   expect(layout.height).toBe(surface === 'home' ? 37 : 42)
    expect(layout.join).toBeGreaterThanOrEqual(0)
    expect(layout.join).toBeLessThanOrEqual(7)
-   expect(layout.inset).toBeCloseTo(7)
+   expect(layout.inset).toBeCloseTo(surface === 'home' ? 0 : 7)
    expect(layout.overflow).toBe(0)
    expect(layout.cardOutline).toBe('none')
    expect(layout.borderWidth).toBe('0px')
    if (surface === 'home') {
-    expect(layout.blur).toContain('blur(14px)')
-    expect(layout.barOpacity).toBeCloseTo(0.343)
-    expect(layout.cardFill).toBe(dark ? 'rgba(0, 0, 0, 0.49)' : 'rgba(255, 255, 255, 0.49)')
+    expect(layout.blur).toBe('none')
+    expect(layout.barFill).toBe('rgba(0, 0, 0, 0)')
     expect(await page.locator('#app [data-srb-session-header] .wSkVaW_crumbs').isVisible()).toBe(false)
     const headline = page.locator('#app .pXSMma_headline')
     expect(await headline.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m42)).toBe(-10)
@@ -208,6 +204,122 @@ it.each([true, false])('shows the local work location on home and right composer
    await page.getByRole('menuitem', { name: '研究项目 B', exact: true }).waitFor()
    await page.keyboard.press('Escape')
   }
+ } finally { await page.close() }
+}, 15000)
+it.each([false, true])('keeps a borderless frosted Work composer with an inset translucent panel and clean project label (dark: %s)', async dark => {
+ const page = await browser.newPage({ viewport: { width: 960, height: 740 } })
+ try {
+  await page.setContent('<style>'+css+'body{margin:0}#app{height:100vh;width:100%;background:linear-gradient(90deg,#67efff 50%,#ffba83 50%)!important}</style><main id="app" class="pI_x6G_centerCol"></main><aside id="right"><div id="right-body"></div></aside>')
+  await page.evaluate(({ input, dark }) => { window.pendingInput = {...input,recentWorkspaceId:'A'}; document.body.toggleAttribute('data-ds-dark-theme', dark) }, { input, dark })
+  await page.addScriptTag({ content: script })
+  const wrapper = page.locator('#app [data-odyssey-composer-project]')
+  const row = wrapper.locator('[data-odyssey-composer-workspace]')
+  const card = wrapper.locator('.uV2eYG_card')
+  const picker = row.locator('.pXSMma_workspace[data-odyssey-project-selected]')
+  await picker.waitFor()
+  const inputField = card.locator('textarea')
+  await inputField.fill('核对这组数据')
+  expect(await inputField.inputValue()).toBe('核对这组数据')
+  await card.evaluate(el => {
+   // Mount the controls supplied by stand-alone plugins using their production markup.
+   const attachments = el.ownerDocument.createElement('div')
+   attachments.className = 'dsh-paperclip-wrap'
+   const upload = el.ownerDocument.createElement('button')
+   upload.type = 'button'
+   upload.className = 'dsh-paperclip'
+   upload.setAttribute('aria-label', '上传文件')
+   attachments.append(upload)
+   const leftSlot = el.ownerDocument.createElement('div')
+   leftSlot.dataset.slot = 'conversation.input.left'
+   leftSlot.style.display = 'contents'
+   leftSlot.append(attachments)
+   el.querySelector('.uV2eYG_modes').before(leftSlot)
+   const seats = [
+    ['.uV2eYG_modes', 'Sh0Q9G_trigger', '完全访问'],
+    ['.uV2eYG_trailing', '_7KE1Ra_trigger', 'DeepSeek V4.1']
+   ]
+   for (const [parent, className, title] of seats) {
+    const button = el.ownerDocument.createElement('button')
+    button.type = 'button'
+    button.className = className
+    button.textContent = title
+    el.querySelector(parent).prepend(button)
+   }
+  })
+  const readPaint = target => target.evaluate(el => {
+   const own = getComputedStyle(el), paint = getComputedStyle(el, '::before')
+   return { own: own.backdropFilter, fill: own.backgroundColor, blur: paint.backdropFilter, glassShadow: paint.boxShadow, borderWidth: paint.borderTopWidth,
+     glassFill: paint.backgroundColor, panelCorner: own.borderRadius, corner: paint.borderRadius,
+     hit: paint.pointerEvents, overflow: own.overflow }
+  })
+  const opacity = color => Number(color.match(/[\d.]+/g)[3] ?? 1)
+  for (const width of [960, 390]) {
+   await page.setViewportSize({ width, height: 740 })
+   const surface = await readPaint(wrapper)
+   expect(surface).toMatchObject({ own: 'none', fill: 'rgba(0, 0, 0, 0)', corner: '30px', hit: 'none', overflow: 'visible', glassShadow: 'none', borderWidth: '0px' })
+   expect(surface.blur).toMatch(/blur\(2[4-8]px\)/)
+   const panel = await readPaint(card)
+   expect(panel).toMatchObject({ own: 'none', blur: 'none', panelCorner: '20px' })
+   expect(opacity(surface.glassFill)).toBeLessThan(0.45)
+   expect(opacity(panel.fill)).toBeGreaterThan(0.7)
+   expect(opacity(panel.fill)).toBeLessThan(0.8)
+   expect(await row.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
+   expect(await picker.evaluate(el => getComputedStyle(el, '::after').content)).toBe('none')
+   const picture = PNG.sync.read(await page.screenshot())
+   const box = await card.boundingBox()
+   const outerBox = await wrapper.boundingBox()
+   expect(box.x - outerBox.x).toBeCloseTo(10)
+   expect(outerBox.x + outerBox.width - box.x - box.width).toBeCloseTo(10)
+   expect(outerBox.y + outerBox.height - box.y - box.height).toBeCloseTo(10)
+   const command = await card.locator('[data-odyssey-command-launcher]').boundingBox()
+   const attachment = await card.getByRole('button', { name: '上传文件' }).boundingBox()
+   const toolGap = attachment.x - command.x - command.width
+   expect(toolGap).toBeGreaterThanOrEqual(4)
+   expect(toolGap).toBeLessThanOrEqual(8)
+   expect(attachment.width).toBeCloseTo(command.width)
+   const center = Math.round(width / 2), y = Math.round(box.y + 72)
+   const glassY = Math.round(outerBox.y + 6)
+   const pixel = (x, row) => picture.data.slice((row * picture.width + x) * 4, (row * picture.width + x) * 4 + 3)
+   const redDifference = (distance, row) => pixel(center + distance, row)[0] - pixel(center - distance, row)[0]
+   const glassWallpaper = redDifference(65, glassY)
+   expect(glassWallpaper).toBeGreaterThan(45)
+   expect(redDifference(2, glassY)).toBeLessThan(glassWallpaper / 3)
+   expect(redDifference(65, y)).toBeGreaterThan(glassWallpaper / 6)
+   expect(redDifference(65, y)).toBeLessThan(glassWallpaper / 3)
+   const luminance = rgb => [...rgb].reduce((total, value, channel) => {
+    const srgb = value / 255
+    return total + [0.2126, 0.7152, 0.0722][channel] * (srgb <= .04045 ? srgb / 12.92 : ((srgb + .055) / 1.055) ** 2.4)
+   }, 0)
+   const footer = await card.locator('.uV2eYG_row').boundingBox()
+   const backdrop = luminance(pixel(center - 65, y))
+   const toolbar = luminance(pixel(center - 65, Math.round(footer.y + footer.height - 6)))
+   expect(toolbar).toBeCloseTo(backdrop, 2)
+   const contrast = (ink, background) => (Math.max(ink, background) + .05) / (Math.min(ink, background) + .05)
+   const placeholder = await inputField.evaluate(el => getComputedStyle(el, '::placeholder').color.match(/\d+/g).slice(0, 3).map(Number))
+   expect(contrast(luminance(placeholder), backdrop)).toBeGreaterThan(4.5)
+   for (const name of ['完全访问', 'DeepSeek V4.1']) {
+    const button = card.getByRole('button', { name })
+    expect(await button.isVisible()).toBe(true)
+    const ink = await button.evaluate(el => {
+     const style = getComputedStyle(el)
+     return { opacity: style.opacity, color: style.color }
+    })
+    expect(ink.opacity).toBe('1')
+    expect(ink.color).toMatch(/^rgb\(/)
+    expect(contrast(luminance(ink.color.match(/\d+/g).map(Number)), toolbar)).toBeGreaterThan(4.5)
+   }
+   if (process.env.SHERLOCK_TEST_EVIDENCE_DIR)
+    await page.screenshot({ path: join(process.env.SHERLOCK_TEST_EVIDENCE_DIR, `work-home-${dark?'dark':'light'}-${width}.png`) })
+  }
+  await picker.locator('.pXSMma_workspaceLabel').evaluate(el => { el.textContent = '超长项目名称'.repeat(20) })
+  expect(await picker.locator('.pXSMma_workspaceLabel').evaluate(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis')).toBe(true)
+  await picker.click()
+  await page.getByRole('menuitem', { name: '研究项目 B', exact: true }).waitFor()
+  await page.keyboard.press('Escape')
+  await picker.hover()
+  expect(await row.getByRole('button', { name: '不在项目中工作', exact: true }).evaluate(el => getComputedStyle(el).opacity)).toBe('1')
+  await card.evaluate(el => el.closest('[data-odyssey-composer-project]').replaceWith(el))
+  expect((await readPaint(page.locator('#app .uV2eYG_card'))).blur).toMatch(/blur\(2[4-8]px\)/)
  } finally { await page.close() }
 }, 15000)
 it('provides a home drag region before the session header is mounted', async () => {
@@ -268,7 +380,7 @@ it.each(['empty button','button with draft','typed slash','research tab'])('hand
   await page.addScriptTag({content:script});
   const home=page.locator('#app [data-odyssey-page=home]');
   await home.getByText('研究项目 B',{exact:true}).waitFor();
-  expect(await home.getByRole('tab').allTextContents()).toEqual(['对话','研究','笔记','表格']);
+  expect(await home.getByRole('tab').allTextContents()).toEqual(['工作','研究','笔记','表格']);
   expect(await home.getByRole('button',{name:'命令',exact:true}).isEnabled()).toBe(true);
   expect(await page.evaluate(()=>window.pendingFixture.events)).toEqual([]);
   if(action==='research tab'){
@@ -308,7 +420,7 @@ it('keeps the selected right project local until the first send',async()=>{
   await page.goto('http://127.0.0.1/right-project-first')
   await page.setContent('<html><head><style>'+css+'body{margin:0;background:#eee}#app{height:100vh}#right{position:fixed;right:10px;top:10px;bottom:10px;width:340px}#right>.t8lSSG_workbench{height:100%}</style></head><body><div id="app" class="pI_x6G_centerCol"></div><aside id="right" class="t8lSSG_panel"><div id="right-body" class="t8lSSG_panelBody"></div></aside></body></html>');await page.evaluate(input=>window.pendingInput=input,input);await page.addScriptTag({content:script});await page.evaluate(()=>window.pendingFixture.openSurface('browser'));
   await page.locator('#right [data-mode-welcome=browser]').getByRole('button',{name:'总结当前页面',exact:true}).waitFor({timeout:5000}).catch(error=>{console.log('pending errors',errors);throw error})
-  expect(await page.locator('.sRp_composer .uV2eYG_accessory').count()).toBe(0);await page.evaluate(()=>{const root=document.createElement('section');root.className='eb-root';Object.assign(root.dataset,{currentPageUrl:'https://example.com/',currentPageTitle:'Example Domain'});document.body.append(root)});expect(await page.getByText('参考当前网页',{exact:false}).count()).toBe(0);expect(await page.locator('.sRp_composer .uV2eYG_accessory').count()).toBe(0);await page.getByRole('tab',{name:'对话',exact:true}).waitFor({state:'visible'});await page.getByRole('tab',{name:'文件',exact:true}).waitFor({state:'visible'});await page.screenshot({path:'/tmp/browser-pending-native-empty.png'});expect(await page.locator('[data-research-conversation-panel]').evaluate(el=>el.getBoundingClientRect().width)).toBe(340)
+  expect(await page.locator('.sRp_composer .uV2eYG_accessory').count()).toBe(0);await page.evaluate(()=>{const root=document.createElement('section');root.className='eb-root';Object.assign(root.dataset,{currentPageUrl:'https://example.com/',currentPageTitle:'Example Domain'});document.body.append(root)});expect(await page.getByText('参考当前网页',{exact:false}).count()).toBe(0);expect(await page.locator('.sRp_composer .uV2eYG_accessory').count()).toBe(0);await page.getByRole('tab',{name:'工作',exact:true}).waitFor({state:'visible'});await page.getByRole('tab',{name:'文件',exact:true}).waitFor({state:'visible'});await page.screenshot({path:'/tmp/browser-pending-native-empty.png'});expect(await page.locator('[data-research-conversation-panel]').evaluate(el=>el.getBoundingClientRect().width)).toBe(340)
   const project=page.locator('.sRp_composer .wSkVaW_heroWorkspaceRow .pXSMma_workspace');await project.click();await page.getByText('研究项目 B',{exact:true}).click();await project.getByText('研究项目 B',{exact:true}).waitFor()
   expect(await page.evaluate(()=>window.pendingFixture.events)).toEqual([])
   const textbox=page.locator('.sRp_composer textarea');await textbox.fill('请总结当前网页').catch(async error=>{throw Error(JSON.stringify({errors,right:await page.locator('#right').innerText(),center:(await page.locator('#app').innerText()).slice(0,240)}),{cause:error})});await page.getByRole('button',{name:'发送消息',exact:true}).click();await expect.poll(()=>page.evaluate(()=>window.pendingFixture.events)).toContainEqual({type:'create',workspaceId:'B'});await expect.poll(()=>page.evaluate(()=>window.pendingFixture.events)).toContainEqual({type:'send',text:'请总结当前网页',images:[]});expect(errors).toEqual([])
@@ -357,7 +469,7 @@ it.each(['back', 'home'])('restores the conversation homepage with the right pan
   const home=page.locator('#app [data-odyssey-page=home]');
   const center=home.locator('textarea');
   await center.waitFor({state:'visible'});
-  const chatTab=page.locator('#right').getByRole('tab',{name:'对话',exact:true});
+  const chatTab=page.locator('#right').getByRole('tab',{name:'工作',exact:true});
   const knowledgeTab=page.locator('#right [data-odyssey-panel-tab-id="sherlock-knowledge-library"]');
   const filesTab=page.locator('#right [role=tab]').filter({hasText:'文件'});
   await page.evaluate(()=>window.pendingFixture.setPaneOpen(false));
@@ -408,7 +520,7 @@ it('hides a retained right-hand Chat tab when an opened session returns to ordin
   await page.evaluate(input => window.pendingInput = { ...input, recentWorkspaceId: 'A', verifyRightProject: true, verifyHistory: true }, input);
   await page.addScriptTag({ content: script });
   const right = page.locator('#right');
-  const chatTab = right.getByRole('tab', { name: '对话', exact: true });
+  const chatTab = right.getByRole('tab', { name: '工作', exact: true });
   const filesTab = right.locator('[role=tab]').filter({ hasText: '文件' });
   await filesTab.waitFor();
   expect(await chatTab.count()).toBe(0);

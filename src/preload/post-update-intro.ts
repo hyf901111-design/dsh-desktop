@@ -44,7 +44,7 @@ function showPostUpdateIntro(doc: Document, watchDemo: WatchDemo): () => void {
   const image = dialog.querySelector('img')!
   image.alt = english
     ? 'On the chat home screen, Create new app is the plus button below the prompt on the right.'
-    : '对话首页的「创建新应用」入口是输入框下方右侧的加号。'
+    : '工作首页的「创建新应用」入口是输入框下方右侧的加号。'
   dialog.querySelector('.ework-post-update-intro__tooltip')!.textContent = copy.target
   const syncTheme = () => { image.src = doc.body.hasAttribute('data-ds-dark-theme') ? dark : light }
   const themeObserver = new win.MutationObserver(syncTheme)

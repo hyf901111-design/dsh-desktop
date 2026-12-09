@@ -164,7 +164,7 @@ export function EWorkPendingHomeHeader({pending,busy}){
  react.useSyncExternalStore(views.subscribe,views.version);
  const css=ConversationRoot_module_css_default;
  return react.createElement('header',{className:css.header,'data-srb-session-header':'','data-odyssey-home-header':true},
-  react.createElement('span',{className:css.crumbs},react.createElement('span',{className:css.crumb},document.documentElement.dataset.odysseyLocale==='en'?'New Session':'新会话')),
+  react.createElement('span',{className:css.crumbs},react.createElement('span',{className:css.crumb},document.documentElement.dataset.odysseyLocale==='en'?'New work':'新工作')),
   react.createElement('div',{className:css.tabs,'data-srb-tabs':'',role:'tablist'},views.list().map(tab=>
    react.createElement('button',{...conversationViewTabProps(tab,'chat',view=>{
     if(['notes','research','spreadsheet','presentation'].includes(view))

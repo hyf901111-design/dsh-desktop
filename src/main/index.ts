@@ -48,6 +48,7 @@ import { startIntegrationBridge } from './integrations/runtime-bridge'
 import { registerIntegrationIpc } from './integrations/ipc'
 import { MemoryService } from './memory/service'
 import { startMemoryBridge } from './memory/bridge'
+import { AssistantMemories } from './memory/assistant-memories'
 import { registerMemoryIpc } from './memory/ipc'
 import { resolveIntegrationContext } from './integrations/context'
 import { DependencyIndex } from './integrations/dependency-index'
@@ -87,6 +88,8 @@ import { AccountService } from './account-service'
 import { AccountAvatars, isAccountAvatarAction } from './account-avatars'
 import { registerMessaging } from './messaging/ipc'
 import { packageAttachment, readAttachment } from './messaging/attachments'
+import { readAssistantDeliverables, runAssistantWork } from './messaging/assistant-work'
+import { workRequest } from './messaging/group-assistant-turn'
 import { MessagingCloud } from './messaging/cloud'
 import { DesktopNotifications } from './desktop-notifications'
 import { isMessagingAssistant, MESSAGING_OPEN_CONVERSATION, type MessagingNotificationTarget } from '../shared/messaging'
@@ -103,6 +106,8 @@ import {
 } from './research-boards-service'
 import { installPresentation } from './presentation/service'
 import { PresentationStore } from './presentation/store'
+import { assistantPresentation } from './presentation/assistant-presentation'
+import { renderPresentationArchive } from './presentation/archive-renderer'
 import { handleEditorAsset } from './presentation/protocol'
 import { installSpreadsheet } from './spreadsheet/ipc'
 import { SpreadsheetStore } from './spreadsheet/store'
@@ -118,7 +123,7 @@ import { localAcceptanceOrigin } from './local-acceptance-services'
 import { dirname, isAbsolute, join, normalize, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises'
 import { parse } from 'yaml'
 import {
   app,
@@ -1908,6 +1913,7 @@ async function bootstrap(): Promise<void> {
   let saveGroupSchedule: ConstructorParameters<typeof AthenaService>[0]['groupSchedule']
   let saveMessagingSchedule: ConstructorParameters<typeof AthenaService>[0]['scheduleMessage']
   let isGroupScheduledSession = (_id: unknown) => false
+  const assistantMemories = new AssistantMemories(join(app.getPath('userData'), 'assistant-memory'), safeStorage)
   athena = new AthenaService({
     root: join(app.getPath('userData'), 'athena'),
     runtime: () => runtime?.snapshot().url,
@@ -1952,10 +1958,10 @@ async function bootstrap(): Promise<void> {
       if (source === 'shared') return (await handlers.searchSharedKnowledge!({ query, offset, scope: 'content' }, context, signal)).data
       if (source === 'document') return (await handlers.readKnowledgeDocument!({ id: query, offset }, context, signal)).data
       if (source === 'sessions') return historySearch.search(query, { currentId: sessionId, limit: 10, waitForIndex: true }, signal)
-      const memory = await memoryService?.request({ type: 'snapshot', query })
+      const memory = await (await assistantMemories.forSession(sessionId))?.recall({ sessionId, query })
+      signal.throwIfAborted()
       if (!current()) throw Error('EWork 账号已切换。')
-      return { items: memory?.settings.use ? memory.rows.filter(row => row.status === 'active' && (!row.expiresAt || row.expiresAt > Date.now()))
-        .slice(0, 10).map(({ title, content, kind, updatedAt }) => ({ title, content: content.slice(0, 2000), kind, updatedAt })) : [] }
+      return { items: memory?.candidates.slice(0, 10).map(({ title, content }) => ({ title, content })) ?? [] }
     },
     async navigate(command, turnSignal) {
       const window = mainWindow
@@ -1988,6 +1994,43 @@ async function bootstrap(): Promise<void> {
       return view
     },
     isWorkspaceCurrent: visibleAthenaView,
+    async work(turn) {
+      const signal = turn.signal
+      const generation = accountService?.generation
+      const check = () => {
+        signal.throwIfAborted()
+        if (!turn.isCurrent() || !accountService?.authenticated ||
+            generation !== accountService.generation || integrationOwner() !== turn.owner) throw Error('当前聊天任务的授权已结束。')
+      }
+      const task = turn.text.trim().replace(workRequest, '').trim()
+      if (!task) return { text: '请在「用工作模式」后填写要执行的任务。', files: [] }
+      check()
+      const path = join(app.getPath('userData'), 'assistant-workspaces', createHash('sha256').update(turn.owner).digest('hex'))
+      const outputFolder = '交付-' + turn.id
+      await mkdir(join(path, outputFolder), { recursive: true, mode: 0o700 })
+      const root = join(await realpath(path), outputFolder)
+      check()
+      const { workspace, created } = await taskRpc<{ workspace: { workspaceId: string }; created: boolean }>('workspace.create', { path }, undefined, signal)
+      check()
+      if (created) await taskRpc('workspace.rename', { workspaceId: workspace.workspaceId, title: '来自聊天的工作' }, undefined, signal)
+      const memorySessionId = turn.group && turn.groupMemory
+        ? 'athena-work-' + createHash('sha256').update(randomUUID()).digest('hex') : undefined
+      if (memorySessionId) assistantMemories.bindWork(turn.sessionId, memorySessionId)
+      const result = await runAssistantWork(taskRpc, workspace.workspaceId, task, check, signal, turn.progress, outputFolder, memorySessionId)
+      check()
+      const { files, omitted } = result.completed ? await readAssistantDeliverables(root, check) : { files: [], omitted: false }
+      const text = turn.group
+        ? result.completed ? files.length ? '已生成以下文件。' : '工作已完成，执行记录可在「来自聊天的工作」查看。' : '工作尚未完成，执行记录可在「来自聊天的工作」查看。'
+        : result.text
+      return { files, text: omitted ? text + '部分文件超出聊天附件限制，可在工作中查看。' : text }
+    },
+    async groupPresentation(input, check) {
+      const deck = assistantPresentation(input)
+      check()
+      const bytes = await renderPresentationArchive(deck, 'pptx')
+      check()
+      return packageAttachment(deck.title.replace(/[\/:*?"<>|\p{Cc}]/gu, ' ').slice(0, 110) + '.pptx', bytes)
+    },
     groupSchedule(input, assertCurrent, signal) {
       if (!saveGroupSchedule) throw Error('定时任务服务尚未就绪。')
       return saveGroupSchedule(input, assertCurrent, signal)
@@ -2087,7 +2130,7 @@ async function bootstrap(): Promise<void> {
     finish(turn) { clientCapabilities.finishAthenaTurn(turn.id, turn.owner) }
   })
   const disposeMessaging = registerMessaging({
-    ipcMain, account: accountService, athena, root: join(app.getPath('userData'), 'messaging'), getWindow: () => mainWindow,
+    ipcMain, account: accountService, athena, assistantMemories, root: join(app.getPath('userData'), 'messaging'), getWindow: () => mainWindow,
     async readKnowledgeAttachment(id, signal) {
       if (id.length === 32) {
         const { document, data } = await knowledgeShared.read(id, AbortSignal.any([signal, AbortSignal.timeout(20_000)]))
@@ -2358,7 +2401,7 @@ async function bootstrap(): Promise<void> {
       semanticConfig: memoryEmbeddingConfig,
       changed: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('memory:changed') }
     })
-    memoryEndpoint = await startMemoryBridge(memoryService)
+    memoryEndpoint = await startMemoryBridge(memoryService, assistantMemories)
   } catch { console.error('[memory] 本地记忆暂不可用，原数据已保留') }
   registerMemoryIpc(ipcMain, () => mainWindow, memoryService ?? {request: async () => { throw Error('本地记忆暂不可用，原数据已保留。') }})
   registerTrustedMainWindowHandler(ipcMain,'memory:open-directory',()=>mainWindow,async()=>{
@@ -2538,7 +2581,8 @@ async function bootstrap(): Promise<void> {
   try { await scheduledStore.load() } catch (error) { scheduledLoadError = error; console.error('[scheduled-tasks]', error) }
   scheduledStoreForIntegrations = scheduledStore
   const taskVisible = (task: ScheduledTask, owner: string) =>
-    (!task.watch || task.watch.ownerAccountId === owner) && (!task.groupOrigin || task.groupOrigin.ownerAccountId === owner)
+    (!task.watch || task.watch.ownerAccountId === owner) && (!task.groupOrigin || task.groupOrigin.ownerAccountId === owner) &&
+    (!task.messagingDelivery || task.messagingDelivery.ownerAccountId === owner)
   isGroupScheduledSession = id => typeof id === 'string' && scheduledStore.list(true).some(task =>
     task.groupOrigin && (task.sessionId === id || task.runs.some(run => run.sessionId === id)))
   saveGroupSchedule = async (value, assertCurrent, signal) => {
@@ -2724,7 +2768,7 @@ async function bootstrap(): Promise<void> {
     if (scheduledLoadError) throw new Error('定时任务数据读取失败，原数据已保留，请检查日志')
     const owner = integrationOwner() || 'local'
     const requestGroupReminder = async (input: Record<string, unknown>) => {
-      if (!messagingService || !accountService?.authenticated) throw Error('请先登录易沟通。')
+      if (!messagingService || !accountService?.authenticated) throw Error('请先登录聊天。')
       return messagingService.groupReminder(input, owner, input.action === 'list' ? AbortSignal.timeout(2500) : undefined)
     }
     if (method === 'list') {
@@ -2744,10 +2788,13 @@ async function bootstrap(): Promise<void> {
         if (!result.task) throw Error('群聊提醒未能确认保存。')
         return result.task
       }
-      const input = validateTask({ ...payload?.input, groupOrigin: target?.groupOrigin })
+      const input = validateTask({ ...payload?.input, groupOrigin: target?.groupOrigin, messagingDelivery: target?.messagingDelivery })
       if (input.watch) {
         if (typeof payload.id !== 'string' || !scheduledStore.list().some(task => task.id === payload.id && task.watch?.ownerAccountId === owner)) throw Error('行情提醒请通过原会话创建或编辑')
       } else if (input.component) await componentExecutor.target(input.component)
+      else if (input.messagingDelivery) {
+        if (input.messagingDelivery.ownerAccountId !== owner) throw Error('任务不存在或没有管理权限')
+      }
       else {
         const workspaces = (await taskRpc('workspace.list', {})).items
         if (!workspaces.some((w: any) => w.workspaceId === input.workspaceId)) throw new Error('工作区不存在')

@@ -19,7 +19,7 @@ export function evidenceInput(query, entries) {
   }
   return { query, memories, originals }
 }
-export function selectEvidence(raw, input) {
+export function selectEvidence(raw, input, quoteOnly = false) {
   if (typeof raw !== 'string' || bytes(raw) > 12000) throw Error('Invalid evidence response')
   const trimmed = raw.trim(), fence = /^```(?:json)?[ \t]*\r?\n([\s\S]*)\r?\n```$/iu.exec(trimmed)
   const parsed = JSON.parse(fence ? fence[1] : trimmed)
@@ -29,7 +29,7 @@ export function selectEvidence(raw, input) {
   for (const item of parsed.evidence) {
     const original = input.originals.get(item?.id)
     if (!original || seen.has(item.id) || typeof item.quote !== 'string' || item.quote.trim().length < 2 || !original.content.includes(item.quote)) throw Error('Unverifiable memory evidence')
-    seen.add(item.id); selected.push(original)
+    seen.add(item.id); selected.push(quoteOnly ? { ...original, content: item.quote } : original)
   }
   return selected
 }

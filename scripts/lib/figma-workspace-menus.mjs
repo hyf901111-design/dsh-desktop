@@ -19,9 +19,17 @@ export function patchFigmaWorkspaceMenus(source) {
     exact('const COLLAPSED_SESSION_LIMIT = 5;', visibleWorkspaceSessions.toString() + '\nconst COLLAPSED_SESSION_LIMIT = 5;')
     exact(preview, selectedPreview)
   }
-  for (const [oldLabel, label] of [['新会话', '新对话'], ['New Session', 'New chat']]) {
-    const entry = value => '"session.new": "' + value + '"'
-    if (!source.includes(entry(label))) exact(entry(oldLabel), entry(label))
+  for (const [key, oldLabels, label] of [
+    ['session.new', ['新会话', '新对话'], '新工作'],
+    ['session.new', ['New Session', 'New chat'], 'New work'],
+    ['actions.newSession.aria', ['在“{name}”中新建会话'], '在“{name}”中新建工作'],
+    ['actions.newSession.aria', ['New session in {name}'], 'New work in {name}'],
+  ]) {
+    const entry = value => JSON.stringify(key) + ': ' + JSON.stringify(value)
+    if (!source.includes(entry(label))) {
+      const previous = oldLabels.find(value => source.includes(entry(value)))
+      exact(entry(previous ?? oldLabels[0]), entry(label))
+    }
   }
   const addWorkspaceLabel = '"aria-label": t("workspace.add"),'
   const addWorkspaceAction = '"data-sidebar-add-workspace": "",'

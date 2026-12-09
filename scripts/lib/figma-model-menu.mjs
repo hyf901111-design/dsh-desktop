@@ -90,8 +90,9 @@ export function patchFigmaModelMenu(source) {
       .replace('"option.vision": "视觉",', '"option.vision": "视觉",\n\t\t\t"hosted.unavailable": "套餐模型目录暂时无法加载。",\n\t\t\t"hosted.stale": "套餐模型目录暂时无法刷新，正在显示最近可用列表。",')
       .replace('"option.vision": "Vision",', '"option.vision": "Vision",\n\t\t\t"hosted.unavailable": "The subscription model list is temporarily unavailable.",\n\t\t\t"hosted.stale": "Showing the last available subscription model list while refresh is unavailable.",')
   }
-  const anchor='const directory = models.directoryFor(sessionId);',patched=`if(sessionId===undefined){const model=window[Symbol.for('sherlock:pending-conversation')]?.preferences.model;if(!model)throw Error('新对话模型尚未就绪');return {available:true,directory:model.store,load:()=>model.load().catch(()=>{}),select:selection=>model.select(selection).then(()=>true,()=>false)}}\n                        `+anchor;
-  if(!source.includes("新对话模型尚未就绪")){const start=source.indexOf('name: "conversation.input.model"'),at=source.indexOf(anchor,start);if(start<0||at<0)throw Error('Pending model injection anchor drift');source=source.slice(0,at)+patched+source.slice(at+anchor.length)}
+  source = source.replace('新对话模型尚未就绪', '新工作模型尚未就绪')
+  const anchor='const directory = models.directoryFor(sessionId);',patched=`if(sessionId===undefined){const model=window[Symbol.for('sherlock:pending-conversation')]?.preferences.model;if(!model)throw Error('新工作模型尚未就绪');return {available:true,directory:model.store,load:()=>model.load().catch(()=>{}),select:selection=>model.select(selection).then(()=>true,()=>false)}}\n                        `+anchor;
+  if(!source.includes("新工作模型尚未就绪")){const start=source.indexOf('name: "conversation.input.model"'),at=source.indexOf(anchor,start);if(start<0||at<0)throw Error('Pending model injection anchor drift');source=source.slice(0,at)+patched+source.slice(at+anchor.length)}
   const slotDirectory = 'directory: directory.store,'
   const withSession = 'directory: directory.store, sessionId,'
   const selectStart = source.indexOf('name: "conversation.input.model"')

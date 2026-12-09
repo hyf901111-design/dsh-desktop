@@ -1,5 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type {
@@ -7,7 +8,7 @@ import type {
   MessagingThread, MessagingWireMessage
 } from '../src/shared/messaging'
 import { packageAttachment, canOpen, canPreview, readAttachment } from '../src/main/messaging/attachments'
-import { MessagingCloud, type MessagingTransport } from '../src/main/messaging/cloud'
+import { MessagingCloud, type MessagingHistoryEntry, type MessagingTransport } from '../src/main/messaging/cloud'
 import { AthenaService, AthenaSessionRenewal } from '../src/main/messaging/athena'
 import { MESSAGING_ATHENA } from '../src/shared/messaging'
 import { MessagingService } from '../src/main/messaging/service'
@@ -56,7 +57,7 @@ function setup(
   root: string,
   identity: ReturnType<typeof account>,
   fetch: MessagingTransport,
-  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'readKnowledgeAttachment' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received' | 'foreground' | 'unreadChanged' | 'athena'>> = {}
+  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'readKnowledgeAttachment' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received' | 'foreground' | 'unreadChanged' | 'athena' | 'assistantMemories'>> = {}
 ) {
   const service = new MessagingService({
     root,
@@ -85,6 +86,102 @@ function personalTurn(turn: Parameters<AthenaService['run']>[0]) {
 }
 
 describe('desktop messaging', () => {
+  it('restores one account on another device without treating that history as new delivery', async () => {
+    const origin = makeRoot(), device = makeRoot()
+    const identity = account()
+    const owner = identity.accountId
+    const id = randomUUID()
+    const conversationId = 'direct:' + owner
+    const file = packageAttachment('附件.png', png)
+    const local = new MessagingStore(origin, owner)
+    local.openConversation({ id: conversationId, kind: 'direct', title: owner, memberIds: [owner] }, 0)
+    local.enqueue({ id, conversationId, senderId: owner, senderName: owner, recipientId: owner,
+      text: '原设备聊天', attachments: [file.attachment], mentions: [], createdAt: Date.now(), status: 'sent' }, false, [file])
+    local.close()
+
+    const data = new Map<string, MessagingHistoryEntry>()
+    let sequence = 0
+    let bytes: ArrayBuffer | undefined
+    const transport = (current: ReturnType<typeof account>): MessagingTransport => async (route, init) => {
+      if (route === '/directory') return Response.json({ ...directory(current.accountId), organization: null, historySync: true })
+      if (route.startsWith('/history?after=')) {
+        const after = Number(route.split('=').at(-1))
+        return Response.json({ items: current.accountId === owner ? [...data.values()].filter(item => item.seq > after).sort((a, b) => a.seq - b.seq) : [] })
+      }
+      if (current.accountId !== owner) throw Error('账号错误')
+      if (route === '/history/import') {
+        const { message } = jsonRequest(init) as { message: MessagingMessage }
+        if (!data.has(message.id)) data.set(message.id, { id: message.id, seq: ++sequence, message })
+        return Response.json({ attachments: bytes ? [] : [file.attachment.id] })
+      }
+      if (route === '/history/delete') {
+        for (const id of jsonRequest(init).ids) data.set(id, { id, seq: ++sequence, deleted: true })
+        return Response.json({ ok: true })
+      }
+      if (route === '/history/conversation/delete') {
+        const { conversationId, before } = jsonRequest(init)
+        for (const [key, entry] of data) {
+          if ('message' in entry && entry.message.conversationId === conversationId && entry.message.createdAt <= before) data.delete(key)
+        }
+        data.set(conversationId, { seq: ++sequence, conversationId, before })
+        return Response.json({ ok: true })
+      }
+      if (route.startsWith('/history/attachments/')) {
+        if (init.method === 'PUT') {
+          bytes = await new Response(init.body).arrayBuffer()
+          return Response.json({ ok: true })
+        }
+        return new Response(bytes)
+      }
+      throw Error('Unexpected route: ' + route)
+    }
+
+    const sender = setup(origin, identity, transport(identity))
+    await sender.request({ action: 'refresh' })
+    await vi.waitFor(() => expect(bytes).toBeDefined())
+    const secondIdentity = account()
+    const received = vi.fn()
+    const receiver = setup(device, secondIdentity, transport(secondIdentity), { received })
+    const messages = async (service: MessagingService) =>
+      (await service.request({ action: 'thread', conversationId }) as MessagingThread).messages
+    await receiver.request({ action: 'refresh' })
+    await vi.waitFor(async () => expect(await messages(receiver)).toMatchObject([{ id, text: '原设备聊天' }]))
+    expect((await receiver.request({ action: 'snapshot' }) as MessagingSnapshot).unread).toBe(0)
+    expect(received).not.toHaveBeenCalled()
+    await expect(receiver.request({ action: 'preview-attachment', attachmentId: file.attachment.id }))
+      .resolves.toMatchObject({ bytes: Buffer.from(png) })
+
+    secondIdentity.switchTo('account-b')
+    await receiver.request({ action: 'refresh' })
+    await expect(messages(receiver)).rejects.toThrow('有效会话')
+    await sender.request({ action: 'remove-messages', conversationId, accountId: owner, messageIds: [id] })
+    await sender.request({ action: 'refresh' })
+    await vi.waitFor(() => expect(data.get(id)).toMatchObject({ deleted: true }))
+    secondIdentity.switchTo(owner)
+    await receiver.request({ action: 'refresh' })
+    await vi.waitFor(async () => expect(await messages(receiver)).toEqual([]))
+
+    const cloudOnly = randomUUID()
+    const newer = randomUUID()
+    const historyMessage = (id: string, createdAt: number) => ({
+      id, conversationId, senderId: owner, senderName: owner, recipientId: owner,
+      createdAt, text: id === cloudOnly ? '只在另一台设备恢复的旧消息' : '删除之后的新消息', mentions: [], attachments: []
+    })
+    data.set(cloudOnly, { id: cloudOnly, seq: ++sequence, message: historyMessage(cloudOnly, Date.now() - 500) })
+    await receiver.request({ action: 'refresh' })
+    await vi.waitFor(async () => expect(await messages(receiver)).toMatchObject([{ id: cloudOnly }]))
+    expect(await messages(sender)).toEqual([])
+    await sender.request({ action: 'remove-conversation', conversationId, accountId: owner })
+    await sender.request({ action: 'refresh' })
+    await vi.waitFor(() => expect(data.get(conversationId)).toMatchObject({ conversationId }))
+    expect(data.has(cloudOnly)).toBe(false)
+    await receiver.request({ action: 'refresh' })
+    await vi.waitFor(() => expect(messages(receiver)).rejects.toThrow('有效会话'))
+    data.set(newer, { id: newer, seq: ++sequence, message: historyMessage(newer, Date.now() + 100) })
+    await receiver.request({ action: 'refresh' })
+    await vi.waitFor(async () => expect(await messages(receiver)).toMatchObject([{ id: newer }]))
+  })
+
   it('keeps reusable stickers per account and sends a copy without consuming the current draft', async () => {
     const root = makeRoot()
     const identity = account()
@@ -367,6 +464,8 @@ describe('desktop messaging', () => {
     let inbox: MessagingWireMessage[] = []
     const sent: Record<string, unknown>[] = []
     const typing: Record<string, unknown>[] = []
+    const generated = { attachment: { id: 'b17b274d-ff96-4610-948c-c4f1d5e0f7a8', name: '验收交付.pptx',
+      mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', size: 3 }, bytes: Buffer.from([1, 2, 3]) }
     const transport = vi.fn<MessagingTransport>(async (route, init) => {
       if (route === '/directory') return Response.json({ ...directory(accountId), self: { id: accountId, name: '群主' }, rooms: room ? [room] : [] })
       if (route === '/rooms/with-assistants') {
@@ -375,11 +474,31 @@ describe('desktop messaging', () => {
           assistants: assistants.map((assistant: NonNullable<MessagingRoom['assistants']>[number]) => ({ ...assistant, ownerId: accountId, name: '群主的' + assistant.name })) }
         return Response.json({ room })
       }
+      if (route === '/rooms/invite-with-assistants') {
+        const { assistants } = jsonRequest(init)
+        const added = assistants.map((assistant: NonNullable<MessagingRoom['assistants']>[number]) => ({
+          ...assistant, ownerId: accountId, name: '群主的' + assistant.name
+        }))
+        room = { ...room!, assistants: [...room!.assistants!, ...added], joinNotices: [{
+          id: 'assistant-invitation', createdAt: 4, people: added.map(({ id, name, character }: typeof added[number]) => ({
+            id, name, assistantCharacter: character
+          }))
+        }] }
+        return Response.json({ room })
+      }
       if (route === '/inbox') return Response.json({ messages: inbox })
       if (route === '/ack') { inbox = []; return Response.json({ ok: true }) }
       if (route === '/rooms/assistant-typing') {
         typing.push(jsonRequest(init))
         return Response.json({ ok: true })
+      }
+      if (route.startsWith('/attachments/')) {
+        if (route === '/attachments/' + generated.attachment.id && init.method === undefined) {
+          return new Response(new Uint8Array(generated.bytes))
+        }
+        expect(init.method).toBe('PUT')
+        expect(Buffer.from(init.body as Uint8Array)).toEqual(generated.bytes)
+        return Response.json({ attachment: generated.attachment })
       }
       if (route === '/messages') {
         const payload = jsonRequest(init)
@@ -391,7 +510,10 @@ describe('desktop messaging', () => {
       }
       throw Error('Unexpected route ' + route)
     })
-    const service = setup(root, identity, transport, { athena })
+    const bindMemory = vi.fn()
+    const assistantMemories = { bind: bindMemory, clear: async () => {}, forget: vi.fn() } as unknown as
+      NonNullable<ConstructorParameters<typeof MessagingService>[0]['assistantMemories']>
+    const service = setup(root, identity, transport, { athena, assistantMemories })
     await service.request({ action: 'refresh' })
     await expect(service.request({ action: 'athena-knowledge-folders', accountId })).resolves.toEqual(folders)
     await expect(service.request({ action: 'create-assistant', accountId,
@@ -408,21 +530,33 @@ describe('desktop messaging', () => {
     await expect(service.request({ action: 'create-group', title: '错误验证', userIds: ['contact-b'],
       assistantIds: ['athena:11111111-1111-4111-8111-111111111111'] })).rejects.toThrow('只能添加自己账号中的智能体')
     const group = await service.request({ action: 'create-group', title: '本地验收群', userIds: ['contact-b'],
-      assistantIds: [child.id, MESSAGING_ATHENA, specialist.id, fourth.id] }) as MessagingConversation
+      assistantIds: [MESSAGING_ATHENA, specialist.id, fourth.id] }) as MessagingConversation
+    const earlier = { id: 'history-before-invite', roomId: room!.id, senderId: 'contact-b', senderName: '同事乙',
+      text: '入群前确定的汇报主题是青松项目', mentions: [], attachments: [], createdAt: 1 }
+    const historyBeforeInvite = [earlier, ...Array.from({ length: 105 }, (_, i) => ({
+      ...earlier, id: 'older-' + i, text: '历史讨论第 ' + i + ' 条', createdAt: 2
+    })), { ...earlier, id: 'another-chat-secret', roomId: undefined, recipientId: accountId, text: '其他会话不得引用' }]
+    inbox = historyBeforeInvite.slice(0, 60)
+    await service.request({ action: 'refresh' })
+    inbox = historyBeforeInvite.slice(60)
+    await service.request({ action: 'refresh' })
+    await service.request({ action: 'manage-group', conversationId: group.id,
+      change: { operation: 'invite', memberIds: [], assistantIds: [child.id] } })
     const agent = room!.assistants!.find(item => item.profileId === child.id)!
     const peer = room!.assistants!.find(item => item.profileId === MESSAGING_ATHENA)!
     const third = room!.assistants!.find(item => item.profileId === specialist.id)!
     const other = room!.assistants!.find(item => item.profileId === fourth.id)!
     const thread = async () => await service.request({ action: 'thread', conversationId: group.id }) as MessagingThread
     expect(agent).toMatchObject({ name: '群主的Apollo', profileId: child.id, character: 'apollo' })
-    expect((await service.request({ action: 'thread', conversationId: group.id }) as MessagingThread).joinNotice)
+    expect((await thread()).joinNotices?.flatMap(notice => notice.people))
       .toContainEqual({ id: agent.id, name: agent.name, assistantCharacter: 'apollo' })
     const groupLine = { id: 'group-context', roomId: room!.id, senderId: 'contact-b', senderName: '同事乙', text: '群里可见的上下文',
       mentions: [], attachments: [], createdAt: 5 }
-    const mention = { ...groupLine, id: 'group-question', text: '@群主的Apollo 帮我看一下', mentions: [agent.id], createdAt: 6 }
+    const attachmentOnly = { ...groupLine, id: 'group-file-only', text: '', attachments: [generated.attachment] }
+    const mention = { ...groupLine, id: 'group-question', text: '@群主的Apollo 总结下这个群的消息', mentions: [agent.id], createdAt: 6 }
     let finish!: (reply: Awaited<ReturnType<typeof athena.run>>) => void
     run.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    inbox = [groupLine, mention]
+    inbox = [groupLine, attachmentOnly, mention]
     await service.request({ action: 'refresh' })
     await vi.waitFor(async () => expect((await thread()).groupAssistantTyping).toEqual([agent.id]))
     expect(typing).toContainEqual({ roomId: room!.id, assistantId: agent.id, messageId: mention.id, active: true })
@@ -434,10 +568,15 @@ describe('desktop messaging', () => {
     expect((await thread()).groupAssistantTyping).toBeUndefined()
     await vi.waitFor(() => expect(typing).toContainEqual({ roomId: room!.id, assistantId: agent.id, messageId: mention.id, active: false }))
     const groupTurn = run.mock.calls.at(-1)![0]
-    expect(groupTurn).toMatchObject({ group: true, profile: { name: 'Apollo', persona: '' }, text: mention.text, files: [],
-      knowledgeFolderId, knowledgeQuery: '帮我看一下' })
+    expect(groupTurn).toMatchObject({ group: true, groupContext: 'summary', profile: { name: 'Apollo', persona: '' }, text: mention.text, files: [],
+      knowledgeFolderId, knowledgeQuery: undefined })
     expect(groupTurn.sessionId).not.toBe(run.mock.calls[0]![0].sessionId)
+    expect(groupTurn).not.toHaveProperty('groupMemory', true)
+    expect(bindMemory).toHaveBeenCalledTimes(1)
     expect(groupTurn.source).toContain(groupLine.text)
+    expect(groupTurn.source).toContain(generated.attachment.name)
+    expect(groupTurn.source).toContain(earlier.text)
+    expect(groupTurn.source).not.toContain('其他会话不得引用')
     expect(groupTurn.source).not.toContain('仅限私聊')
     expect(groupTurn).not.toHaveProperty('messages')
     inbox = [mention]
@@ -451,6 +590,11 @@ describe('desktop messaging', () => {
       expect(sent.filter(item => item.assistantId === agent.id)).toHaveLength(2)
     })
     expect(run).toHaveBeenCalledTimes(3)
+    const ownedTurn = run.mock.calls[2]![0]
+    expect(ownedTurn).toMatchObject({ group: true, groupMemory: true })
+    expect(ownedTurn.sessionId).not.toBe(groupTurn.sessionId)
+    expect(ownedTurn.sessionId).not.toBe(run.mock.calls[0]![0].sessionId)
+    expect(bindMemory).toHaveBeenLastCalledWith(accountId, child.id, ownedTurn.sessionId, expect.any(Function), true)
     const originalReply = (await thread()).messages.find(message => message.senderId === agent.id && message.replyTo === mention.id)!
     const followUp = await service.request({ action: 'send', conversationId: group.id, replyTo: originalReply.id,
       text: '展开刚才引用的方案' }) as MessagingMessage
@@ -460,7 +604,13 @@ describe('desktop messaging', () => {
       expect(sent.filter(item => item.assistantId === agent.id && item.replyTo === followUp.id)).toHaveLength(1)
     })
     expect(run).toHaveBeenCalledTimes(4)
-    expect(run.mock.calls[3]![0].source).toContain('"quotedMessage":{"sender":"群主的Apollo","text":"收到群内提问"}')
+    expect(run.mock.calls[3]![0]).toMatchObject({ sessionId: groupTurn.sessionId })
+    expect(run.mock.calls[3]![0]).not.toHaveProperty('groupMemory', true)
+    expect(bindMemory).toHaveBeenCalledTimes(2)
+    const followEvidence = JSON.parse(run.mock.calls[3]![0].source!.split('\n').at(-1)!)
+    expect(followEvidence.quotedMessage).toMatchObject({
+      messageId: originalReply.id, sender: '群主的Apollo', text: '收到群内提问', attachments: []
+    })
     run.mockImplementationOnce(async turn => {
       const roster = JSON.parse(turn.source!.split('\n')[1]!.split('：')[1]!) as Array<{ key: string; name: string }>
       return { text: JSON.stringify({ status: 'handoff', reply: '第一项已完成。第二项还要核对。',
@@ -572,21 +722,140 @@ describe('desktop messaging', () => {
       })
       expect(turn.isCurrent()).toBe(true)
     }
+    let finishFileTask!: (reply: Awaited<ReturnType<typeof athena.run>>) => void
+    run.mockImplementationOnce(turn => new Promise(resolve => {
+      turn.progress?.('正在读取本机文件')
+      finishFileTask = resolve
+    }))
+    const fileTask = await service.request({ action: 'send', conversationId: group.id, text: `@${agent.name} 我电脑上有什么文件？` }) as MessagingMessage
+    await vi.waitFor(async () => expect((await thread()).groupAssistantProgress).toEqual({ assistantId: agent.id, label: '正在读取本机文件' }))
+    finishFileTask({ text: '{"status":"resolved","reply":"验收私有文件.txt","handoffs":[]}', files: [] })
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sent.some(item => item.replyTo === fileTask.id && item.text === '本轮操作结果已放到请求者与我的私聊。')).toBe(true)
+    })
+    expect((await thread()).groupAssistantProgress).toBeUndefined()
+    expect(sent.some(item => String(item.text).includes('验收私有文件'))).toBe(false)
+    const privateThread = await service.request({ action: 'thread', conversationId: child.id }) as MessagingThread
+    expect(privateThread.messages.at(-1)?.text).toBe('验收私有文件.txt')
+
+    run.mockResolvedValueOnce({ text: '已生成附件', files: [generated] })
+    const presentation = await checkTurn(`@${agent.name} 请用群里给的数据做一份 PPT`)
+    expect(sent.find(item => item.assistantId === agent.id && item.replyTo === presentation.sentMessage.id))
+      .toMatchObject({ attachments: [generated.attachment], text: '演示文稿已生成。' })
+    expect((await thread()).messages.find(item => item.replyTo === presentation.sentMessage.id))
+      .toMatchObject({ attachments: [generated.attachment], senderId: agent.id, status: 'sent' })
+    expect(((await service.request({ action: 'thread', conversationId: child.id })) as MessagingThread)
+      .messages.flatMap(item => item.attachments)).not.toContainEqual(generated.attachment)
+
+    run.mockResolvedValueOnce({ text: '已生成附件', files: [generated] })
+    const quotedPresentation = await checkTurn('那你做个ppt给我', originalReply.id)
+    expect(quotedPresentation.turn.groupTools).toContain('athena_group_presentation')
+    expect(quotedPresentation.turn.source).toContain('收到群内提问')
+    expect(sent.find(item => item.assistantId === agent.id && item.replyTo === quotedPresentation.sentMessage.id))
+      .toMatchObject({ roomId: room!.id, attachments: [generated.attachment], text: '演示文稿已生成。' })
+
+    run.mockResolvedValueOnce({ text: '已找到指定文件', files: [generated] })
+    const original = await checkTurn('把「~/Desktop/验收交付.pptx」发到本群', originalReply.id)
+    expect(original.turn.groupTools).toEqual(['athena_share_local_file'])
+    expect(sent.find(item => item.assistantId === agent.id && item.replyTo === original.sentMessage.id))
+      .toMatchObject({ attachments: [generated.attachment], text: '已找到指定的本机文件。' })
+
+    run.mockResolvedValueOnce({ text: '已生成工作交付物', files: [generated] })
+    const work = await checkTurn('用工作模式生成青松项目报告', originalReply.id)
+    expect(work.turn.groupTools).toEqual(['athena_work'])
+    expect(sent.find(item => item.assistantId === agent.id && item.replyTo === work.sentMessage.id))
+      .toMatchObject({ roomId: room!.id, attachments: [generated.attachment] })
+
     const quoteOnly = await checkTurn('在我的浏览器打开 https://example.com', originalReply.id)
-    expect(quoteOnly.turn.group && quoteOnly.turn.groupTools).toBeUndefined()
+    expect(quoteOnly.turn.group && quoteOnly.turn.groupTools).toEqual(['browser_use'])
     for (const senderId of ['contact-b', accountId, peer.id]) {
+      const priorRuns = run.mock.calls.length
       const mirrored = { ...mention, id: `from-${senderId}`, senderId, createdAt: Date.now(),
-        text: `@${agent.name} 请在我的电脑上打开访达` }
+        text: '请在我的电脑上打开访达', replyTo: originalReply.id }
       inbox = [mirrored]
       await service.request({ action: 'refresh' })
       await vi.waitFor(async () => {
         await service.request({ action: 'refresh' })
         expect(sent.some(item => item.assistantId === agent.id && item.replyTo === mirrored.id)).toBe(true)
       })
-      const turn = run.mock.lastCall![0]
-      expect(turn.group && turn.groupTools).toBeUndefined()
+      expect(run.mock.calls.length).toBe(priorRuns)
+      expect(sent.find(item => item.replyTo === mirrored.id)?.text).toContain('本机操作需由此智能体的所有者')
     }
 
+  })
+
+  it('previews a directory on the owner device and shares once, only after the owner confirms', async () => {
+    const root = makeRoot()
+    const localDirectory = mkdtempSync(join(homedir(), 'ework-group-directory-test-'))
+    cleanups.push(() => rmSync(localDirectory, { recursive: true, force: true }))
+    mkdirSync(join(localDirectory, '测试文件夹'))
+    mkdirSync(join(localDirectory, '测试.app'))
+    writeFileSync(join(localDirectory, '验收清单.txt'), '合成测试')
+    const identity = account()
+    const accountId = identity.accountId
+    const seat = { id: 'assistant-11111111-1111-4111-8111-111111111111', name: '我的Athena',
+      profileId: MESSAGING_ATHENA, character: 'athena', ownerId: accountId }
+    const room = { id: '22222222-2222-4222-8222-222222222222', name: '验收预览群', memberIds: [accountId, 'contact-b'], assistants: [seat] }
+    const group = 'group:' + room.id
+    const sends: Record<string, unknown>[] = []
+    const capture = vi.fn(async () => packageAttachment('验收截图.png', png))
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test', retrieve: vi.fn(),
+      navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false, workspace: vi.fn(), insertImage: vi.fn() })
+    const run = vi.spyOn(athena, 'run')
+    const transport = vi.fn<MessagingTransport>(async (route, init) => {
+      if (route === '/directory') return Response.json({ ...directory(accountId), rooms: [room] })
+      if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/rooms/assistant-typing') return Response.json({ ok: true })
+      if (route === '/messages') {
+        const body = jsonRequest(init)
+        sends.push(body)
+        return Response.json({ message: { ...body, senderId: body.assistantId ?? accountId,
+          senderName: body.assistantId ? seat.name : accountId, createdAt: Date.now() } })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    const service = setup(root, identity, transport, { athena, capture })
+    await service.request({ action: 'refresh' })
+    await service.request({ action: 'set-visible-thread', conversationId: group })
+    await service.request({ action: 'send', conversationId: group,
+      text: `@${seat.name} 列出「${localDirectory}」的文件列表并发到群里` })
+    const privateThread = async () => await service.request({ action: 'thread', conversationId: MESSAGING_ATHENA }) as MessagingThread
+    await vi.waitFor(async () => expect((await privateThread()).messages.at(-1)?.groupPrivateResult).toMatchObject({
+      kind: 'directory', roomName: room.name, directory: { total: 3, counts: { directories: 1, files: 1, applications: 1 } }
+    }))
+    expect(run).not.toHaveBeenCalled()
+    const item = (await privateThread()).messages.at(-1)!
+    expect(sends.some(post => String(post.text).includes('验收清单.txt'))).toBe(false)
+    await expect(service.request({ action: 'share-group-result', accountId, messageId: item.id })).rejects.toThrow('私聊')
+    await service.request({ action: 'set-visible-thread', conversationId: MESSAGING_ATHENA })
+    await expect(service.request({ action: 'forward', conversationId: group, messageId: item.id })).rejects.toThrow('分享按钮')
+    const confirmation = { action: 'share-group-result', accountId, messageId: item.id }
+    const sent = await service.request(confirmation) as MessagingMessage
+    expect(sent.text).toContain('验收清单.txt')
+    expect(sent.text).not.toContain(localDirectory)
+    await expect(service.request(confirmation)).resolves.toMatchObject({ id: sent.id })
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sends.filter(post => post.id === sent.id)).toHaveLength(1)
+    })
+    await service.request({ action: 'set-visible-thread', conversationId: group })
+    const ask = await service.request({ action: 'send', conversationId: group,
+      text: `@${seat.name} 给我的桌面截张图发群里` }) as MessagingMessage
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sends.find(post => post.replyTo === ask.id)?.text).toContain('截图已关闭')
+    })
+    expect(capture).not.toHaveBeenCalled()
+    const profile = await service.request({ action: 'athena-profile', accountId, assistantId: MESSAGING_ATHENA })
+    await service.request({ action: 'save-athena-profile', accountId, assistantId: MESSAGING_ATHENA,
+      profile: { ...profile, groupPermissions: { readFiles: true, device: true, share: true, screenshot: true } } })
+    await service.request({ action: 'send', conversationId: group, text: `@${seat.name} 给我的桌面截张图发群里` })
+    await vi.waitFor(async () => expect((await privateThread()).messages.at(-1)).toMatchObject({
+      groupPrivateResult: { kind: 'screenshot' }, attachments: [{ name: '验收截图.png' }]
+    }))
+    expect(capture).toHaveBeenCalledOnce()
+    expect(sends.every(post => !(post.attachments as MessagingMessage['attachments']).some(item => item.name === '验收截图.png'))).toBe(true)
   })
 
   it('reads group assistant typing for the visible room and clears it when the remote turn ends', async () => {
@@ -676,11 +945,11 @@ describe('desktop messaging', () => {
     await service.request({ action: 'refresh' })
     await service.request({ action: 'mark-read', conversationId: 'direct:contact-b' })
     await service.request({ action: 'remove-conversation', accountId: 'account-a', conversationId: 'direct:contact-c' })
-    messages = [{ ...second, id: 'reopened-message' }]
+    messages = [{ ...second, id: 'reopened-message', createdAt: Date.now() + 1 }]
     await service.request({ action: 'refresh' })
     recalls = ['reopened-message']
     await service.request({ action: 'refresh' })
-    messages = [{ ...second, id: 'persisted-message' }]
+    messages = [{ ...second, id: 'persisted-message', createdAt: Date.now() + 1 }]
     await service.request({ action: 'refresh' })
     expect(unreadChanged.mock.calls.flat()).toEqual([0, 2, 1, 0, 1, 0, 1])
 
@@ -809,7 +1078,7 @@ describe('desktop messaging', () => {
     const peerSnapshot = await peerDevice.request({ action: 'snapshot' }) as MessagingSnapshot
     expect(peerSnapshot.conversations.find(item => item.id === conversationId)?.lastMessage?.id).toBe('review-102')
 
-    inbox = [messages[0]!, { ...messages[0]!, id: 'review-new', createdAt: now + 200 }]
+    inbox = [messages[0]!, { ...messages[0]!, id: 'review-new', createdAt: Math.max(now + 200, Date.now() + 1) }]
     const reopened = await restarted.request({ action: 'refresh' }) as MessagingSnapshot
     expect(reopened.conversations[0]).toMatchObject({ id: conversationId, title: roomName, ownerId: room.ownerId, unread: 1 })
     await expect(restarted.request({ action: 'thread', conversationId })).resolves.toMatchObject({
@@ -1574,6 +1843,48 @@ describe('desktop messaging', () => {
       { operation: 'rename', name: '已改名称' }, { operation: 'invite', memberIds: ['contact-c', 'external'] },
       { operation: 'remove', memberId: 'contact-b' }, { operation: 'leave' }
     ])
+  })
+
+  it('invites a contact and the signed-in member’s own assistant and keeps synced join notices in local history', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test', retrieve: vi.fn(),
+      navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false, workspace: vi.fn(), insertImage: vi.fn() })
+    const accountId = identity.accountId
+    let room: MessagingRoom = { id: 'existing', name: '已有群', memberIds: [accountId, 'contact-b'], ownerId: 'contact-b' }
+    const conversationId = 'group:existing'
+    const transport = vi.fn<MessagingTransport>(async (route, init) => {
+      if (route === '/directory') return Response.json({ ...directory(accountId), rooms: [room] })
+      if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/rooms/invite-with-assistants') {
+        const { assistants, memberIds } = jsonRequest(init)
+        expect(memberIds).toEqual(['contact-c'])
+        const [input] = assistants
+        expect(input).toMatchObject({ profileId: MESSAGING_ATHENA })
+        const seat = { ...input, name: '我的' + input.name, ownerId: accountId }
+        room = { ...room, memberIds: [...room.memberIds, ...memberIds], assistants: [seat], joinNotices: [{ id: 'later-invite', createdAt: 12,
+          people: [{ id: 'contact-c', name: '同事丙' }, { id: seat.id, name: seat.name, assistantCharacter: seat.character }] }] }
+        return Response.json({ room })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    const service = setup(root, identity, transport, { athena })
+    await service.request({ action: 'refresh' })
+    const manage = (change: MessagingGroupChange) => service.request({ action: 'manage-group', conversationId, change })
+    await expect(manage({ operation: 'invite', memberIds: [], assistantIds: ['athena:11111111-1111-4111-8111-111111111111'] }))
+      .rejects.toThrow('只能添加自己账号中的智能体')
+    await expect(manage({ operation: 'invite', memberIds: ['contact-c'], assistantIds: [MESSAGING_ATHENA] }))
+      .resolves.toMatchObject({ memberIds: [accountId, 'contact-b', 'contact-c'], assistants: [{ profileId: MESSAGING_ATHENA, ownerId: accountId }] })
+    await service.request({ action: 'refresh' })
+    expect(await service.request({ action: 'thread', conversationId })).toMatchObject({
+      joinNotice: [{ id: 'contact-b', name: '同事乙' }], joinNotices: room.joinNotices
+    })
+    await manage({ operation: 'invite', memberIds: [], assistantIds: [MESSAGING_ATHENA] })
+    expect(transport.mock.calls.filter(([route]) => route === '/rooms/invite-with-assistants')).toHaveLength(1)
+    const notices = room.joinNotices
+    room = { ...room, joinNotices: undefined, assistants: [] }
+    await service.request({ action: 'refresh' })
+    expect(await service.request({ action: 'thread', conversationId })).toMatchObject({ joinNotices: notices })
   })
 
   it('accepts older room metadata and picks up removal or ownership changes from the next directory refresh', async () => {

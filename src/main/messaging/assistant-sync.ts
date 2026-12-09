@@ -1,0 +1,248 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { DEFAULT_ATHENA_PROFILE, normalizeAthenaProfile, portableAthenaProfile, type PortableAthenaProfile } from '../../shared/athena-profile'
+import { readAssistantMemorySyncValue, type AssistantMemorySyncValue } from '../../shared/assistant-memory-sync'
+import { MESSAGING_ATHENA } from '../../shared/messaging'
+import type { AssistantMemories } from '../memory/assistant-memories'
+import { MessagingCloudError, type MessagingCloud } from './cloud'
+import type { MessagingStore } from './store'
+
+export type AssistantSyncKind = 'profile' | 'memory'
+export type AssistantSyncMetadata = { assistantId: string; kind: AssistantSyncKind; revision: number; deleted: boolean }
+export type AssistantSyncRemote = { revision: number; value: unknown }
+export type AssistantSyncCheckpoint = { revision: number; hashes: Record<string, string> }
+export type AssistantMemoryUpload = { id: string; revision: number; digest: string; nextPart: number }
+
+type Options = {
+  owner: string
+  store: MessagingStore
+  memories?: AssistantMemories
+  memoryPages?: true
+  cloud: MessagingCloud
+  signal: AbortSignal
+  current(): void
+  memoryAvailable(id: string): boolean
+  deleteAssistant(id: string): void
+  changed(): void
+}
+
+const emptyMemory: AssistantMemorySyncValue = { enabled: true, records: [] }
+const profileFields = ['character', 'name', 'persona', 'model', 'knowledgeFolderId'] as const
+
+function hash(value: unknown) {
+  const json = JSON.stringify(value, (_key, item) =>
+    item && typeof item === 'object' && !Array.isArray(item)
+      ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item)
+  return createHash('sha256').update(json ?? '').digest('hex')
+}
+
+function profileHashes(profile: PortableAthenaProfile | null) {
+  return profile ? Object.fromEntries(profileFields.map(key => [key, hash(profile[key])])) : {}
+}
+
+function memoryHashes(value: AssistantMemorySyncValue) {
+  return { enabled: hash(value.enabled), ...Object.fromEntries(value.records.map(record => [record.id, hash(record)])) }
+}
+
+function mergeProfile(id: string, local: PortableAthenaProfile | undefined, remote: PortableAthenaProfile, base?: Record<string, string>) {
+  if (!local) return remote
+  const hashes = base ?? (id === MESSAGING_ATHENA ? profileHashes(DEFAULT_ATHENA_PROFILE) : undefined)
+  // Preserve independent field edits. A same-field conflict uses the current cloud value.
+  const merged = Object.fromEntries(profileFields.map(key => {
+    const value = hashes
+      ? hash(remote[key]) === hashes[key] ? local[key] : remote[key]
+      : remote[key] ?? local[key]
+    return [key, value]
+  }))
+  return portableAthenaProfile(normalizeAthenaProfile(merged))
+}
+
+function mergeMemory(local: AssistantMemorySyncValue, remote: AssistantMemorySyncValue, base?: Record<string, string>): AssistantMemorySyncValue {
+  const localRecords = new Map(local.records.map(record => [record.id, record]))
+  const remoteRecords = new Map(remote.records.map(record => [record.id, record]))
+  const records = [...new Set([...localRecords.keys(), ...remoteRecords.keys()])].sort().flatMap(id => {
+    const left = localRecords.get(id), right = remoteRecords.get(id), previous = base?.[id]
+    // Once the two devices have seen a record, either device can delete it.
+    if (previous && (!left || !right)) return []
+    const record = right && hash(right) !== previous ? right : left ?? right
+    return record ? [record] : []
+  })
+  const enabled = base ? hash(remote.enabled) === base.enabled ? local.enabled : remote.enabled : local.enabled && remote.enabled
+  return { enabled, records }
+}
+
+async function readMemory(options: Options, id: string) {
+  const { cloud, signal } = options
+  if (!options.memoryPages) return cloud.assistantSyncRead('memory', id, signal)
+  const first = await cloud.assistantMemoryPage(id, 0, undefined, signal)
+  options.current()
+  const { revision, value } = first
+  let more = first.more
+  for (let part = 1; more; part++) {
+    const page = await cloud.assistantMemoryPage(id, part, revision, signal)
+    options.current()
+    if (page.value.enabled !== value.enabled) throw Error('智能体云端记忆分页状态不一致。')
+    value.records.push(...page.value.records)
+    more = page.more
+  }
+  return { revision, value }
+}
+
+function* memoryParts({ enabled, records }: AssistantMemorySyncValue) {
+  // Bound the individual request, reserving room for the upload envelope.
+  const bytesPerPage = 240 * 1024
+  let page: AssistantMemorySyncValue['records'] = []
+  let bytes = 0
+  for (const record of records) {
+    const size = Buffer.byteLength(JSON.stringify(record)) + 1
+    if (bytes + size > bytesPerPage && page.length) {
+      yield { enabled, records: page }
+      page = []
+      bytes = 0
+    }
+    bytes += size
+    page.push(record)
+  }
+  yield { enabled, records: page }
+}
+
+async function writeMemory(options: Options, id: string, revision: number, value: AssistantMemorySyncValue) {
+  const { cloud, signal, store } = options
+  if (!options.memoryPages) return cloud.assistantSyncWrite('memory', id, revision, value, signal)
+  const digest = hash(value)
+  const previous = store.assistantMemoryUpload(id)
+  const upload: AssistantMemoryUpload = previous?.revision === revision && previous.digest === digest ? previous :
+    { id: randomUUID(), revision, digest, nextPart: 0 }
+  store.recordAssistantMemoryUpload(id, upload)
+  let part = 0
+  try {
+    for (const page of memoryParts(value)) {
+      options.current()
+      if (!options.memoryAvailable(id)) throw Error('智能体已删除。')
+      if (part >= upload.nextPart) {
+        await cloud.stageAssistantMemory(id, upload.id, part, revision, page, signal)
+        options.current()
+        if (!options.memoryAvailable(id)) throw Error('智能体已删除。')
+        upload.nextPart = part + 1
+        store.recordAssistantMemoryUpload(id, upload)
+      }
+      part++
+    }
+    return await cloud.commitAssistantMemory(id, upload.id, part, revision, signal)
+  } catch (error) {
+    options.current()
+    if (error instanceof MessagingCloudError && error.code === 'ASSISTANT_SYNC_UPLOAD_INCOMPLETE')
+      store.clearAssistantMemoryUpload(id)
+    throw error
+  }
+}
+
+async function syncProfile(options: Options, id: string, item: AssistantSyncMetadata | undefined) {
+  const { store, cloud, signal } = options
+  const local = store.assistantSyncProfile(id)
+  const checkpoint = store.assistantSyncCheckpoint('profile', id)
+  let revision = item?.revision ?? 0
+  if (!item && checkpoint) throw Error('智能体云端同步暂不可用。')
+  if (item?.deleted) {
+    if (local !== null) options.deleteAssistant(id)
+    if (checkpoint?.revision !== revision) store.recordAssistantSync('profile', id, { revision, hashes: {} })
+    return true
+  }
+  if (local === null) {
+    revision = await cloud.assistantSyncWrite('profile', id, revision, null, signal)
+    options.current()
+    store.recordAssistantSync('profile', id, { revision, hashes: {} })
+    return true
+  }
+  if (!item && (local === undefined || id === MESSAGING_ATHENA && hash(local) === hash(DEFAULT_ATHENA_PROFILE))) return true
+  let desired = local
+  let currentHashes = checkpoint?.hashes
+  if (item && revision !== checkpoint?.revision) {
+    const incoming = await cloud.assistantSyncRead('profile', id, signal)
+    options.current()
+    revision = incoming.revision
+    if (incoming.value === null && id !== MESSAGING_ATHENA) {
+      options.deleteAssistant(id)
+      store.recordAssistantSync('profile', id, { revision, hashes: {} })
+      return true
+    }
+    const remote = portableAthenaProfile(normalizeAthenaProfile(incoming.value))
+    if (hash(store.assistantSyncProfile(id)) !== hash(local)) return false
+    desired = mergeProfile(id, local, remote, checkpoint?.hashes)
+    currentHashes = profileHashes(remote)
+  }
+  if (!desired) return true
+  const desiredHashes = profileHashes(desired)
+  if (hash(local) !== hash(desired)) {
+    store.restoreAthenaProfile(id, desired)
+    options.changed()
+  }
+  if (hash(currentHashes) !== hash(desiredHashes)) {
+    revision = await cloud.assistantSyncWrite('profile', id, revision, desired, signal)
+    options.current()
+  }
+  if (checkpoint?.revision !== revision || hash(checkpoint.hashes) !== hash(desiredHashes))
+    store.recordAssistantSync('profile', id, { revision, hashes: desiredHashes })
+  return true
+}
+
+async function syncMemory(options: Options, id: string, item: AssistantSyncMetadata | undefined) {
+  const { store, memories, owner } = options
+  if (!memories || !options.memoryAvailable(id)) return true
+  const available = () => options.memoryAvailable(id)
+  const local = await memories.readForSync(owner, id, available)
+  options.current()
+  if (!available()) return false
+  const checkpoint = store.assistantSyncCheckpoint('memory', id)
+  if (!item && checkpoint) throw Error('智能体云端记忆暂不可用。')
+  if (!item && hash(local) === hash(emptyMemory)) return true
+  let revision = item?.revision ?? 0
+  let desired = local
+  let currentHashes = checkpoint?.hashes
+  if (item && revision !== checkpoint?.revision) {
+    const incoming = await readMemory(options, id)
+    options.current()
+    revision = incoming.revision
+    const remote = readAssistantMemorySyncValue(incoming.value)
+    desired = mergeMemory(local, remote, checkpoint?.hashes)
+    currentHashes = memoryHashes(remote)
+    if (hash(local) !== hash(desired)) {
+      if (!available() || !await memories.applyFromSync(owner, id, available, local, desired)) return false
+      options.current()
+      options.changed()
+    }
+  }
+  const hashes = memoryHashes(desired)
+  if (hash(currentHashes) !== hash(hashes)) {
+    if (!available()) return false
+    revision = await writeMemory(options, id, revision, desired)
+    options.current()
+  }
+  if (available()) {
+    if (checkpoint?.revision !== revision || hash(checkpoint.hashes) !== hash(hashes))
+      store.recordAssistantSync('memory', id, { revision, hashes })
+    store.clearAssistantMemoryUpload(id)
+  }
+  return true
+}
+
+export async function syncAccountAssistants(options: Options) {
+  const items = await options.cloud.assistantSyncList(options.signal)
+  options.current()
+  const profiles = new Map(items.filter(item => item.kind === 'profile').map(item => [item.assistantId, item]))
+  const memories = new Map(items.filter(item => item.kind === 'memory').map(item => [item.assistantId, item]))
+  const ids = new Set([...options.store.assistantSyncIds(), ...profiles.keys()])
+  let settled = true
+  let failure: unknown
+  for (const id of ids) {
+    options.current()
+    try {
+      const profileSettled = await syncProfile(options, id, profiles.get(id))
+      settled = profileSettled && await syncMemory(options, id, memories.get(id)) && settled
+    } catch (error) {
+      if (options.signal.aborted) throw error
+      failure ??= error
+    }
+  }
+  if (failure) throw failure
+  return settled
+}

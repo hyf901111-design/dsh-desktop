@@ -171,6 +171,7 @@ body[data-navigation-editing] button:nth-of-type(3n) > .home-app-shortcut-icon {
 }
 
 [data-navigation-deletes], [data-navigation-ghost], [data-navigation-menu] { position: fixed; z-index: 2147483000 }
+body[data-navigation-editing] > .st-menu[data-sidebar-more] { z-index: 2147483001 }
 [data-navigation-deletes] { inset: 0; pointer-events: none }
 [data-navigation-delete] {
   position: fixed;

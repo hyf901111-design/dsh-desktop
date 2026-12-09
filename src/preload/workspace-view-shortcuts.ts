@@ -6,12 +6,12 @@ import { factoryCatalogChanged, getFactoryApp, getFactoryCatalogVersion, listFac
 import { prepareBrowserOverlay } from './browser/overlay-preflight'
 
 const nativeViews = [
-  ['chat', '对话', 'Chat'], ['research', '研究', 'Research'], ['notes', '笔记', 'Notes'], ['spreadsheet', '表格', 'Spreadsheet'], ['presentation', '演示', 'Presentation']
+  ['chat', '工作', 'Work'], ['research', '研究', 'Research'], ['notes', '笔记', 'Notes'], ['spreadsheet', '表格', 'Spreadsheet'], ['presentation', '演示', 'Presentation']
 ] as const
 export const sessionWorkspaceAppViews = [
   ['browser', '浏览器', 'Browser'], ['image-factory', '图像', 'Images'], ['knowledge', '知识库', 'Knowledge']
 ] as const
-const workspaceViews = [...nativeViews, ...sessionWorkspaceAppViews, ['messaging', '易沟通', 'Messaging']] as const
+const workspaceViews = [...nativeViews, ...sessionWorkspaceAppViews, ['messaging', '聊天', 'Chat']] as const
 export const sessionWorkspaceViewEvent = 'sherlock:session-workspace-view'
 export const workspaceModeNavigationAttribute = 'data-workspace-mode-navigation'
 export type SessionWorkspaceAppView = typeof sessionWorkspaceAppViews[number][0]
@@ -247,7 +247,7 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
     })
   })
   const english = () => document.documentElement.dataset.odysseyLocale === 'en'
-  const homeTitleText = () => english() ? 'New chat' : '新对话'
+  const homeTitleText = () => english() ? 'New work' : '新工作'
   function makeButton(view: string) {
     const button = document.createElement('button')
     button.type = 'button'
@@ -453,8 +453,8 @@ export function mountWorkspaceViewCustomization(document: Document) {
     strip.setAttribute('aria-label', en ? 'Top bar slots' : '顶栏插槽')
     const fixed = document.createElement('span')
     fixed.className = 'workspace-view-fixed'
-    fixed.textContent = en ? 'Chat' : '对话'
-    fixed.title = en ? 'Chat is fixed' : '对话固定在第一位'
+    fixed.textContent = en ? 'Work' : '工作'
+    fixed.title = en ? 'Work is fixed' : '工作固定在第一位'
     const palette = document.createElement('div')
     palette.className = 'workspace-view-palette'
     palette.setAttribute('role', 'group')

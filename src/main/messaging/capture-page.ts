@@ -208,7 +208,7 @@ export function recordingMaskPage(edge?: RecordingMaskEdge) {
   return page('录屏遮罩', '', `body { background: #10142183; }${border}`, '')
 }
 
-export const recordingPage = page('易沟通录屏', `
+export const recordingPage = page('聊天录屏', `
   <div class="recording-panel">
     <div class="recording-status">
       ${recordingIcon('record')}<span id="status" role="timer">准备录屏…</span>

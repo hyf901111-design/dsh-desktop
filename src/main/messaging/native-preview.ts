@@ -82,7 +82,7 @@ export class MessagingNativePreview {
   }
 
   private async openCurrent(id: string, generation: number): Promise<NativeAttachmentPreview> {
-    const stale = () => Error('账号或附件已变化，请从易沟通重新打开文件。')
+    const stale = () => Error('账号或附件已变化，请从聊天重新打开文件。')
     if (generation !== this.generation) throw stale()
     const existing = this.grants.get(id)
     if (existing?.available()) return existing.source

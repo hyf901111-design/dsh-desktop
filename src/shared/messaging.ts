@@ -18,6 +18,7 @@ export const MESSAGING_OPEN_CONVERSATION = 'messaging:open-conversation'
 export const MESSAGING_ATTACHMENT_LIMIT = 20 * 1024 * 1024
 export const MESSAGING_ATTACHMENT_COUNT = 4
 export const MESSAGING_TEXT_LIMIT = 8000
+export const MESSAGING_GROUP_CONTEXT_LIMIT = 32_000
 export const MESSAGING_GROUP_MEMBER_LIMIT = 30
 export const MESSAGING_GROUP_TASK_LIMIT = 600
 export const MESSAGING_REACTION_LIMIT = 8
@@ -31,17 +32,24 @@ export type MessagingContactMatch = { contact: MessagingPerson; external: boolea
 export type MessagingExternalContact = MessagingPerson & { added: boolean }
 export type MessagingRoomAssistantInput = { id: string; profileId: string; name: string; character: string }
 export type MessagingRoomAssistant = MessagingRoomAssistantInput & { ownerId: string }
-export type MessagingRoom = { id: string; name: string; memberIds: string[]; ownerId?: string; externalMembers?: MessagingPerson[]; assistants?: MessagingRoomAssistant[] }
+export type MessagingGroupJoinNotice = { id: string; createdAt: number; people: MessagingPerson[] }
+export type MessagingRoom = {
+  id: string; name: string; memberIds: string[]; ownerId?: string; externalMembers?: MessagingPerson[];
+  assistants?: MessagingRoomAssistant[]; joinNotices?: MessagingGroupJoinNotice[];
+}
 export function messagingRoomAssistantPeople(room: MessagingRoom | undefined): MessagingPerson[] {
   return (room?.assistants ?? []).map(({ id, name, character }) => ({ id, name, assistantCharacter: character }))
 }
 export type MessagingGroupChange =
   | { operation: 'rename'; name: string }
-  | { operation: 'invite'; memberIds: string[] }
+  | { operation: 'invite'; memberIds: string[]; assistantIds?: string[] }
   | { operation: 'remove'; memberId: string }
   | { operation: 'leave' }
 export type MessagingDirectory = {
   self: MessagingPerson
+  historySync?: true
+  assistantSync?: true
+  assistantMemoryPages?: true
   organization: MessagingPerson | null
   organizations?: MessagingPerson[]
   contacts: MessagingOrganizationContact[]
@@ -68,6 +76,21 @@ export type MessagingForwardedChild = MessagingForwardedRecord & { index: number
 export type MessagingGroupAssignment = { assistantId: string; task: string }
 export type MessagingReaction = { emoji: string; userId: string; name: string }
 export type MessagingReactionState = { id: string; reactions: MessagingReaction[] }
+export type MessagingDirectoryResult = {
+  items: Array<{ name: string; type: 'directory' | 'file' | 'application' }>
+  counts: { directories: number; files: number; applications: number }
+  total: number
+  truncated: boolean
+}
+export type MessagingGroupPrivateResult = {
+  roomId: string
+  roomName: string
+  assistantId: string
+  requestId: string
+} & ({ kind: 'directory'; directory: MessagingDirectoryResult }
+  | { kind: 'screenshot' }
+  | { kind: 'file-choice'; candidates: string[] })
+
 export type MessagingWireMessage = {
   id: string
   senderId: string
@@ -91,6 +114,7 @@ export type MessagingMessage = MessagingWireMessage & {
   recalled?: boolean
   forwardBatchId?: string
   groupKnowledgeScope?: string
+  groupPrivateResult?: MessagingGroupPrivateResult
 }
 export type MessagingDraft = {
   conversationId: string | null
@@ -120,6 +144,7 @@ export type MessagingSnapshot = {
   refreshedAt: number | null
   assistant?: AthenaIdentity
   subAssistants?: Array<AthenaIdentity & { id: string }>
+  assistantAccountSync?: { status: 'pending' | 'synced'; revision: number }
   recording?: true
   recordingPreview?: true
   error?: string
@@ -130,7 +155,9 @@ export type MessagingThread = {
   draft: MessagingDraft
   athenaPending?: true
   groupAssistantTyping?: string[]
+  groupAssistantProgress?: { assistantId: string; label: string }
   joinNotice?: MessagingPerson[]
+  joinNotices?: MessagingGroupJoinNotice[]
   recalledIds?: string[]
   removedIds?: string[]
 }
@@ -143,13 +170,27 @@ export const MESSAGING_STICKER_BYTES = 96 * 1024
 export type MessagingStickerImage = { name: string; bytes: Uint8Array }
 export type MessagingSticker = MessagingStickerImage & { id: string }
 
+export type AssistantMemoryCommand =
+  | { type: 'document-read' }
+  | { type: 'document-save'; content: string; expectedHash: string }
+  | { type: 'settings'; use: boolean }
+
+export type AssistantMemoryDocument = {
+  enabled: boolean
+  content: string
+  hash: string
+  error?: string
+  rows: { id: string; title: string; content: string }[]
+}
+
 export type MessagingRequests = {
   snapshot: [{}, MessagingSnapshot]
   refresh: [{}, MessagingSnapshot]
   'athena-profile': [{ accountId: string; assistantId?: string }, AthenaProfile]
   'athena-models': [{ accountId: string }, ModelProviderGroup[]]
   'athena-knowledge-folders': [{ accountId: string }, KnowledgeFolder[]]
-  'save-athena-profile': [{ accountId: string; assistantId?: string; profile: AthenaProfile }, AthenaProfile]
+  'athena-memory': [{ accountId: string; assistantId: string; command: AssistantMemoryCommand }, AssistantMemoryDocument]
+  'save-athena-profile': [{ accountId: string; assistantId?: string; profile: AthenaProfile; initialProfile?: AthenaProfile }, AthenaProfile]
   'create-assistant': [{ accountId: string; profile: AthenaProfile }, MessagingConversation]
   'remove-assistant': [{ accountId: string; assistantId: string }, MessagingSnapshot]
   directory: [{ query?: string }, MessagingDirectory | null]
@@ -167,6 +208,8 @@ export type MessagingRequests = {
   'mark-read': [{ conversationId: string }, MessagingSnapshot]
   'save-draft': [MessagingTarget & { text: string; replyTo?: string | null; mentions?: string[] }, MessagingDraft]
   send: [{ conversationId: string; text: string; attachmentIds?: string[]; replyTo?: string | null; mentions?: string[] }, MessagingMessage]
+  'choose-group-result-file': [{ accountId: string; messageId: string }, MessagingMessage | null]
+  'share-group-result': [{ accountId: string; messageId: string }, MessagingMessage]
   'list-stickers': [{ accountId: string }, MessagingSticker[]]
   'save-sticker': [{ accountId: string; image: MessagingStickerImage }, MessagingSticker]
   'remove-sticker': [{ accountId: string; stickerId: string }, { ok: true }]

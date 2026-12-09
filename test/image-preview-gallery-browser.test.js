@@ -29,6 +29,70 @@ async function fixture(target,options={}){
 }
 for(const target of ['native','web']){
 
+ it(target+' steps the footer zoom controls from fit and stops at the supported limits',async()=>{
+  const{page,errors}=await fixture(target,{count:1,sizes:[{width:2400,height:900}]});try{
+   await page.getByRole('button',{name:'放大 page-1.svg',exact:true}).click()
+   const modal=page.getByRole('dialog')
+   const image=modal.locator('[data-image-preview-image]')
+   const zoom=modal.locator('[data-image-preview-zoom]')
+   const down=modal.getByRole('button',{name:'缩小',exact:true})
+   const up=modal.getByRole('button',{name:'放大',exact:true})
+   await image.evaluate(node=>node.decode())
+   expect(await down.count()).toBe(1)
+   expect(await up.count()).toBe(1)
+   const [left,middle,right]=await Promise.all([down.boundingBox(),zoom.boundingBox(),up.boundingBox()])
+   expect(left.x+left.width).toBeLessThan(middle.x)
+   expect(middle.x+middle.width).toBeLessThan(right.x)
+   expect(await down.getAttribute('title')).toBe('缩小')
+   expect(await up.getAttribute('title')).toBe('放大')
+   expect(await modal.getByRole('combobox').count()).toBe(0)
+   await expect.poll(()=>zoom.innerText()).toBe('35%')
+   await up.click()
+   await expect.poll(()=>zoom.innerText()).toBe('50%')
+   await expect.poll(async()=>Math.round((await image.boundingBox()).width)).toBe(1200)
+   await modal.getByRole('button',{name:'适应窗口',exact:true}).press('Enter')
+   await expect.poll(()=>zoom.innerText()).toBe('35%')
+   await down.click()
+   await expect.poll(()=>zoom.innerText()).toBe('25%')
+   expect(await down.isDisabled()).toBe(true)
+   for(const level of [50,75,100,150,200,300,400]){
+    await up.click()
+    await expect.poll(()=>zoom.innerText()).toBe(level+'%')
+   }
+   expect(await up.isDisabled()).toBe(true)
+   await page.keyboard.press('Tab')
+   expect(await page.evaluate(()=>!!document.activeElement.closest('[data-image-preview-dialog]')&&!document.activeElement.disabled)).toBe(true)
+   await modal.getByRole('button',{name:'适应窗口',exact:true}).click()
+   await page.setViewportSize({width:390,height:720})
+   await expect.poll(()=>down.isDisabled()).toBe(true)
+   await up.click()
+   await expect.poll(()=>zoom.innerText()).toBe('25%')
+   expect(errors).toEqual([])
+  }finally{await page.close()}
+ })
+
+ it(target+' downloads the current original image with its attachment name',async()=>{
+  const{page,errors}=await fixture(target,{count:2});try{
+   await page.getByRole('button',{name:'放大 page-1.svg',exact:true}).click()
+   const modal=page.getByRole('dialog')
+   const save=modal.getByRole('button',{name:'下载原图',exact:true})
+   const close=modal.getByRole('button',{name:'关闭',exact:true})
+   expect(await save.count()).toBe(1)
+   const [left,right]=await Promise.all([save.boundingBox(),close.boundingBox()])
+   expect(left.x+left.width).toBeLessThan(right.x)
+   expect(left.y).toBe(right.y)
+   await page.keyboard.press('ArrowRight')
+   await expect.poll(()=>modal.locator('img').getAttribute('alt')).toBe('page-2.svg')
+   await modal.locator('img').evaluate(node=>node.decode())
+   const [download]=await Promise.all([page.waitForEvent('download'),save.click()])
+   expect(download.suggestedFilename()).toBe('page-2.svg')
+   expect(await readFile(await download.path(),'utf8')).toContain('Research · page-2.svg')
+   expect(await modal.count()).toBe(1)
+   await page.screenshot({path:evidence+'/'+target+'-original-image-controls.png'})
+   expect(errors).toEqual([])
+  }finally{await page.close()}
+ })
+
  it(target+' keeps navigation fixed while images change size and leaves room around enlarged images',async()=>{
   const{page,errors}=await fixture(target,{width:1380,height:900,count:3,sizes:[{width:620,height:340},{width:360,height:1000},{width:2400,height:900}]});try{
    await page.getByRole('button',{name:'放大 page-1.svg',exact:true}).click()
@@ -74,6 +138,7 @@ for(const target of ['native','web']){
    await page.getByRole('button',{name:direction}).click()
    await expect.poll(()=>page.locator('[data-image-preview-counter]').innerText()).toBe(boundary)
    expect(await page.getByRole('button',{name:direction}).isDisabled()).toBe(true)
+   await expect.poll(()=>page.getByRole('button',{name:'下载原图',exact:true}).isEnabled()).toBe(true)
    for(let i=0;i<4;i++){
     await page.keyboard.press(key)
     expect(await page.evaluate(()=>!!document.activeElement?.closest('[data-image-preview-dialog]')&&!document.activeElement.disabled)).toBe(true)
@@ -110,13 +175,20 @@ for(const target of ['native','web']){
    await page.screenshot({path:evidence+'/'+target+'-gallery.png'})
    await page.keyboard.press('Escape');await expect.poll(()=>modal.count()).toBe(0);expect(await first.evaluate(n=>n===document.activeElement)).toBe(true)
    await page.keyboard.press('ArrowRight');expect(await modal.count()).toBe(0)
-   await first.click();await page.keyboard.press('Shift+Tab');expect(await page.evaluate(()=>document.activeElement?.getAttribute('data-image-preview-control'))).toBe('next')
+   await first.click()
+   await expect.poll(()=>modal.getByRole('button',{name:'下载原图',exact:true}).isEnabled()).toBe(true)
+   await page.keyboard.press('Shift+Tab')
+   expect(await page.evaluate(()=>document.activeElement?.getAttribute('data-image-preview-control'))).toBe('download')
    await page.locator('[data-image-preview-mask]').click({position:{x:4,y:70}});await expect.poll(()=>modal.count()).toBe(0);expect(errors).toEqual([])
   }finally{await page.close()}
  })
  it(target+' supports single images, English mobile controls, retry and stale loading cancellation',async()=>{
   const{page,errors}=await fixture(target,{count:1,english:true,width:390});try{
-   await page.getByRole('button',{name:'Open page-1.svg',exact:true}).click();expect(await page.locator('[data-image-preview-counter]').count()).toBe(0);await page.keyboard.press('ArrowRight');expect(await page.getByRole('dialog').locator('img').getAttribute('alt')).toBe('page-1.svg');await page.getByRole('button',{name:'Close',exact:true}).click();await expect.poll(()=>page.getByRole('dialog').count()).toBe(0)
+   await page.getByRole('button',{name:'Open page-1.svg',exact:true}).click();expect(await page.locator('[data-image-preview-counter]').count()).toBe(0);await page.keyboard.press('ArrowRight');expect(await page.getByRole('dialog').locator('img').getAttribute('alt')).toBe('page-1.svg')
+   expect(await page.getByRole('button',{name:'Zoom out',exact:true}).getAttribute('title')).toBe('Zoom out')
+   expect(await page.getByRole('button',{name:'Zoom in',exact:true}).getAttribute('title')).toBe('Zoom in')
+   expect(await page.getByRole('button',{name:'Download original image',exact:true}).getAttribute('title')).toBe('Download original image')
+   await page.getByRole('button',{name:'Close',exact:true}).click();await expect.poll(()=>page.getByRole('dialog').count()).toBe(0)
    await page.evaluate(()=>window.imagePreviewHarness({count:4,english:true,fail:'image-1',delays:{'image-2':150}}))
    await page.getByRole('button',{name:'Open page-1.svg',exact:true}).click();await page.keyboard.press('ArrowRight');const retry=page.getByRole('button',{name:'Retry image',exact:true});await expect.poll(()=>retry.count()).toBe(2);await page.getByRole('dialog').getByRole('button',{name:'Retry image'}).click();await expect.poll(()=>page.getByRole('dialog').locator('img').getAttribute('alt')).toBe('page-2.svg')
    await page.keyboard.press('ArrowRight');await page.keyboard.press('ArrowRight');await expect.poll(()=>page.getByRole('dialog').locator('img').getAttribute('alt')).toBe('page-4.svg');await page.waitForTimeout(200);expect(await page.getByRole('dialog').locator('img').getAttribute('alt')).toBe('page-4.svg')

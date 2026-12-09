@@ -1,5 +1,5 @@
 export function systemTabTitle(tab, english) {
-  if (tab.type === 'sherlock-research-conversation') return english ? 'Chat' : '对话'
+  if (tab.type === 'sherlock-research-conversation') return english ? 'Work' : '工作'
   if (tab.type === 'sherlock-knowledge-library') return english ? 'Knowledge Base' : '知识库'
   if (tab.type === 'editor' && !tab.path) return english ? 'Files' : '文件'
   return tab.title

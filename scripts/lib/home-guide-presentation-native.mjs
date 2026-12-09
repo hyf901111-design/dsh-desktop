@@ -279,17 +279,35 @@ function NativeHomePresentationPortal({sessionId,subagentPanel=false}){
       if(x<=left||x>=right||y<=top||y>=bottom)throw changed()
       return[x,y,box.left,box.top,box.right,box.bottom]
      }
-     let previousCaret,stableCaret
-     await waitFor(ticket,()=>{const next=caretBounds(),stable=previousCaret&&next.every((value,index)=>Math.abs(value-previousCaret[index])<.5);previousCaret=next;if(stable)stableCaret=next;return stable})
-     const caretTarget=document.createElement('span');caretTarget.dataset.homeGuideInputCaret=ticket.detail.runId;caretTarget.setAttribute('aria-hidden','true');caretTarget.style.cssText='position:fixed;pointer-events:none;width:2px;height:2px;left:'+(stableCaret[0]-1)+'px;top:'+(stableCaret[1]-1)+'px';document.body.append(caretTarget)
-     try{
-      await cue(ticket,caretTarget,ticket.kind==='report'?'填写研究问题':'填写研报转换要求')
-      if(caretBounds().some((value,index)=>Math.abs(value-stableCaret[index])>2))throw changed()
+     const verifyPreparedDraft=()=>{
       if(ticket.shell.snapshot.draft!==preparedDraft||ticket.shell.snapshot.draftRev!==preparedRevision||ticket.shell.snapshot.imageIds?.length||JSON.stringify(ticket.shell.snapshot.occurrences??[])!==preparedOccurrences)throw Error('输入内容已更改，已停止自动填写。')
-      input.focus({preventScroll:true});input.click();input.setSelectionRange(input.value.length,input.value.length);ticket.shell.track(preparedDraft,preparedDraft.length)
-     }finally{caretTarget.remove()}
-     if(ticket.shell.snapshot.draft!==preparedDraft||ticket.shell.snapshot.draftRev!==preparedRevision||ticket.shell.snapshot.imageIds?.length||JSON.stringify(ticket.shell.snapshot.occurrences??[])!==preparedOccurrences)throw Error('输入内容已更改，已停止自动填写。')
-     if(ticket.shell.snapshot.imageIds?.length)throw Error('输入附件已更改，已停止自动填写。')
+     }
+     const showStableCaret=async()=>{
+      let previous,stableFrames=0
+      await waitFor(ticket,()=>{
+       verifyPreparedDraft()
+       const next=caretBounds()
+       stableFrames=previous&&next.every((value,index)=>Math.abs(value-previous[index])<.5)?stableFrames+1:0
+       previous=next
+       return stableFrames>=3
+      })
+      const caretTarget=document.createElement('span')
+      caretTarget.dataset.homeGuideInputCaret=ticket.detail.runId
+      caretTarget.setAttribute('aria-hidden','true')
+      caretTarget.style.cssText='position:fixed;pointer-events:none;width:2px;height:2px;left:'+(previous[0]-1)+'px;top:'+(previous[1]-1)+'px'
+      document.body.append(caretTarget)
+      try{await cue(ticket,caretTarget,ticket.kind==='report'?'填写研究问题':'填写研报转换要求')}
+      finally{caretTarget.remove()}
+      verifyPreparedDraft()
+      const actual=caretBounds()
+      if(actual.slice(2).some((value,index)=>Math.abs(value-previous[index+2])>2))throw changed()
+      return Math.hypot(actual[0]-previous[0],actual[1]-previous[1])<=2
+     }
+     // Text can reflow inside the same composer as its skill chip settles.
+     // Repoint once before typing, with the original page, input and draft still owned.
+     if(!await showStableCaret()&&!await showStableCaret())throw changed()
+     input.focus({preventScroll:true});input.click();input.setSelectionRange(input.value.length,input.value.length);ticket.shell.track(preparedDraft,preparedDraft.length)
+     verifyPreparedDraft()
      const unchanged=()=>ticket.shell.snapshot.draft===prior&&ticket.shell.snapshot.draftRev===revision&&!ticket.shell.snapshot.imageIds?.length&&JSON.stringify(ticket.shell.snapshot.occurrences??[])===preparedOccurrences
      const prefix=ticket.shell.snapshot.draft.trimEnd()+' ',brief=ticket.prepared.brief
      ticket.shell.setDraft(prefix);let prior=prefix,revision=ticket.shell.snapshot.draftRev

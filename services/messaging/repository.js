@@ -1,3 +1,5 @@
+import { accountDeletedMessage, hasArchivedAudience, removeUnusedHistory } from './history.js'
+
 export const MAIL_TTL_MS = 7 * 24 * 60 * 60 * 1000
 export const UPLOAD_TTL_MS = 24 * 60 * 60 * 1000
 
@@ -127,7 +129,19 @@ const roomAssistantRows = `
   WHERE (?2 IS NULL OR a.room_id = ?2) ORDER BY a.id
 `
 
-function collectRooms(rows, assistants) {
+const roomJoinRows = `
+  SELECT room_id, id, createdAt, people FROM (
+    SELECT notice.room_id, notice.id, notice.created_at AS createdAt, notice.people,
+      row_number() OVER (PARTITION BY notice.room_id ORDER BY notice.created_at DESC, notice.id DESC) AS position
+    FROM (${memberScope}) actor
+    JOIN yigoutong_room_members own ON own.membership_id = actor.membership_id
+    JOIN yigoutong_room_join_notices notice ON notice.room_id = own.room_id
+    WHERE (?2 IS NULL OR notice.room_id = ?2)
+      AND EXISTS (SELECT 1 FROM json_each(notice.audience) WHERE value = actor.membership_id)
+  ) WHERE position <= 50 ORDER BY createdAt, id
+`
+
+function collectRooms(rows, assistants, joins = []) {
   const roomById = new Map()
   for (const { id, name, memberId, ownerId, externalMemberName, avatarRevision } of rows) {
     if (!roomById.has(id)) roomById.set(id, { id, name, memberIds: [], ...(ownerId ? { ownerId } : {}) })
@@ -138,6 +152,10 @@ function collectRooms(rows, assistants) {
   for (const { room_id, shortName, ...assistant } of assistants) {
     const room = roomById.get(room_id)
     if (room) (room.assistants ??= []).push(assistant)
+  }
+  for (const { room_id, people, ...event } of joins) {
+    const room = roomById.get(room_id)
+    if (room) (room.joinNotices ??= []).push({ ...event, people: JSON.parse(people) })
   }
   return Array.from(roomById.values())
 }
@@ -174,7 +192,7 @@ export async function writeAccountAvatar(db, owner, revision, png, ifMissing = f
 }
 
 export async function readDirectory(db, user) {
-  const [organizations, contacts, externalContacts, rooms, personalContacts, assistants] = await db.batch([
+  const [organizations, contacts, externalContacts, rooms, personalContacts, assistants, joins] = await db.batch([
     db.prepare(`
       SELECT o.id, o.name FROM (${memberScope}) actor
       JOIN yigoutong_org_assignments assignment ON assignment.user_id = actor.user_id
@@ -216,7 +234,8 @@ export async function readDirectory(db, user) {
       LEFT JOIN yigoutong_account_avatars avatar ON avatar.user_id = target.id
       WHERE contact.owner_user_id = ?1 ORDER BY name COLLATE NOCASE, target.id
     `).bind(user.id),
-    db.prepare(roomAssistantRows).bind(user.id, null)
+    db.prepare(roomAssistantRows).bind(user.id, null),
+    db.prepare(roomJoinRows).bind(user.id, null)
   ])
   const hasMultipleOrganizations = organizations.results.length > 1
   return {
@@ -232,7 +251,7 @@ export async function readDirectory(db, user) {
     ...(personalContacts.results.length && { personalContacts: personalContacts.results.map(({ avatarRevision, ...contact }) => ({
       ...contact, ...withAvatar(avatarRevision)
     })) }),
-    rooms: collectRooms(rooms.results, assistants.results)
+    rooms: collectRooms(rooms.results, assistants.results, joins.results)
   }
 }
 
@@ -291,27 +310,43 @@ const ownedRoom = `SELECT id FROM (${manageableRoom}) WHERE is_owner`
 
 const roomInvite = `
   WITH room AS (${manageableRoom}), requested AS (
-    SELECT member.membership_id FROM room
+    SELECT member.membership_id, u.id, ${displayNameColumn('u')} AS name FROM room
     CROSS JOIN json_each(?3) expected
     JOIN yigoutong_organization_members member ON member.user_id = expected.value
       AND ${canAddRoomMember('room', 'member')}
     JOIN users u ON u.id = member.user_id AND u.disabled = 0
+  ), requested_assistants AS (
+    SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.profileId') AS profile_id,
+      json_extract(value, '$.name') AS name, json_extract(value, '$.character') AS character
+    FROM json_each(?4)
+  ), new_members AS (
+    SELECT requested.* FROM requested CROSS JOIN room
+    WHERE NOT EXISTS (
+      SELECT 1 FROM yigoutong_room_members seat
+      WHERE seat.room_id = room.id AND seat.membership_id = requested.membership_id
+    )
+  ), new_assistants AS (
+    SELECT requested_assistants.* FROM requested_assistants CROSS JOIN room
+    WHERE NOT EXISTS (
+      SELECT 1 FROM yigoutong_room_assistants seat
+      WHERE seat.room_id = room.id AND seat.owner_membership_id = room.membership_id
+        AND seat.profile_id = requested_assistants.profile_id
+    )
   ), eligibility AS (
-    SELECT room.id, CASE
-      WHEN NOT room.is_owner THEN 'forbidden'
+    SELECT room.id, room.membership_id, CASE
       WHEN (SELECT COUNT(*) FROM requested) <> json_array_length(?3) THEN 'members'
+      WHEN EXISTS (
+        SELECT 1 FROM new_assistants candidate JOIN yigoutong_room_assistants existing
+          ON existing.room_id = room.id AND existing.id = candidate.id
+      ) THEN 'members'
       WHEN (SELECT COUNT(*) FROM yigoutong_room_members WHERE room_id = room.id) +
-        (SELECT COUNT(*) FROM yigoutong_room_assistants WHERE room_id = room.id) + (
-        SELECT COUNT(*) FROM requested WHERE NOT EXISTS (
-          SELECT 1 FROM yigoutong_room_members seat
-          WHERE seat.room_id = room.id AND seat.membership_id = requested.membership_id
-        )
-      ) > ?4 THEN 'limit'
+        (SELECT COUNT(*) FROM yigoutong_room_assistants WHERE room_id = room.id) +
+        (SELECT COUNT(*) FROM new_members) + (SELECT COUNT(*) FROM new_assistants) > ?5 THEN 'limit'
       ELSE 'accepted' END AS result FROM room
   )
 `
 
-export async function manageRoom(db, actor, change, maxMembers) {
+export async function manageRoom(db, actor, change, maxMembers, now) {
   const room = [change.id, actor.membership_id]
   if (change.operation === 'leave') {
     await db.prepare(`
@@ -323,40 +358,65 @@ export async function manageRoom(db, actor, change, maxMembers) {
   let status = db.prepare(`
     SELECT CASE WHEN is_owner THEN 'accepted' ELSE 'forbidden' END AS result FROM (${manageableRoom})
   `).bind(...room)
-  let mutation
+  const mutations = []
   switch (change.operation) {
     case 'invite': {
-      const args = [...room, JSON.stringify(change.memberIds), maxMembers]
+      const args = [...room, JSON.stringify(change.memberIds), JSON.stringify(change.assistants), maxMembers]
       status = db.prepare(`${roomInvite} SELECT result FROM eligibility`).bind(...args)
-      mutation = db.prepare(`
+      // Record only newly added seats and their audience in the same batch as the roster changes.
+      mutations.push(db.prepare(`
+        ${roomInvite}
+        INSERT INTO yigoutong_room_join_notices (id, room_id, created_at, people, audience)
+        SELECT ?6, eligibility.id, ?7,
+          (SELECT json_group_array(json(person)) FROM (
+            SELECT json_object('id', id, 'name', name) AS person, 0 AS kind, id FROM new_members
+            UNION ALL
+            SELECT json_object('id', a.id, 'name', ${displayNameColumn('u')} || '的' || a.name,
+                'assistantCharacter', a.character), 1, a.id
+            FROM new_assistants a CROSS JOIN room JOIN users u ON u.id = room.user_id
+            ORDER BY kind, id
+          )),
+          (SELECT json_group_array(membership_id) FROM (
+            SELECT membership_id FROM yigoutong_room_members WHERE room_id = eligibility.id
+            UNION ALL SELECT membership_id FROM new_members
+          ))
+        FROM eligibility
+        WHERE result = 'accepted' AND (EXISTS (SELECT 1 FROM new_members) OR EXISTS (SELECT 1 FROM new_assistants))
+      `).bind(...args, crypto.randomUUID(), now), db.prepare(`
         ${roomInvite}
         INSERT INTO yigoutong_room_members (room_id, membership_id)
-        SELECT eligibility.id, requested.membership_id FROM eligibility CROSS JOIN requested
+        SELECT eligibility.id, new_members.membership_id FROM eligibility CROSS JOIN new_members
         WHERE eligibility.result = 'accepted'
-        ON CONFLICT(room_id, membership_id) DO NOTHING
-      `).bind(...args)
+      `).bind(...args), db.prepare(`
+        ${roomInvite}
+        INSERT INTO yigoutong_room_assistants (room_id, owner_membership_id, id, profile_id, name, character)
+        SELECT eligibility.id, eligibility.membership_id, a.id, a.profile_id, a.name, a.character
+        FROM eligibility CROSS JOIN new_assistants a WHERE eligibility.result = 'accepted'
+      `).bind(...args))
       break
     }
     case 'rename':
-      mutation = db.prepare(`UPDATE yigoutong_rooms SET name = ?3 WHERE id IN (${ownedRoom})`).bind(...room, change.name)
+      mutations.push(db.prepare(`UPDATE yigoutong_rooms SET name = ?3 WHERE id IN (${ownedRoom})`).bind(...room, change.name))
       break
     case 'remove':
-      mutation = change.memberId.startsWith('assistant-') ? db.prepare(`
+      mutations.push(change.memberId.startsWith('assistant-') ? db.prepare(`
         DELETE FROM yigoutong_room_assistants WHERE room_id IN (${ownedRoom}) AND id = ?3
       `).bind(...room, change.memberId) : db.prepare(`
         DELETE FROM yigoutong_room_members WHERE room_id IN (${ownedRoom}) AND membership_id <> ?2
           AND membership_id IN (SELECT membership_id FROM yigoutong_organization_members WHERE user_id = ?3)
-      `).bind(...room, change.memberId)
+      `).bind(...room, change.memberId))
       break
   }
-  const [authorized, , updated, assistants] = await db.batch([
-    status,
-    mutation,
+  const results = await db.batch([
+    status, ...mutations,
     db.prepare(`${roomRows} WHERE r.id = ?2 ORDER BY u.id`).bind(actor.user_id, change.id),
-    db.prepare(roomAssistantRows).bind(actor.user_id, change.id)
+    db.prepare(roomAssistantRows).bind(actor.user_id, change.id),
+    db.prepare(roomJoinRows).bind(actor.user_id, change.id)
   ])
+  const [updated, assistants, joins] = results.slice(-3)
+  const [authorized] = results
   const result = authorized.results[0]?.result ?? 'missing'
-  return { result, room: result === 'accepted' ? collectRooms(updated.results, assistants.results)[0] : null }
+  return { result, room: result === 'accepted' ? collectRooms(updated.results, assistants.results, joins.results)[0] : null }
 }
 
 export function ownedRoomAssistant(db, actor, roomId, id) {
@@ -465,6 +525,9 @@ export async function sendMessage(db, actor, message, fingerprint, reminder) {
           AND root.expires_at>?7 AND root.recalled_at IS NULL
         WHERE a.room_id=?3 AND a.id=?11 AND a.owner_membership_id=actor.membership_id
           AND mention.message_id=?12 AND mention.reply_id IS NULL
+          AND (json_array_length(?10)=0 OR (
+            source.sender_membership_id=actor.membership_id AND mention.root_message_id IS NULL
+          ))
       )`})
       AND (?11 IS NOT NULL OR NOT EXISTS (
         SELECT 1 FROM json_each(?9) mention
@@ -648,6 +711,7 @@ export async function readInbox(db, actor, now) {
     JOIN yigoutong_organization_members own ON own.membership_id = delivery.membership_id
     JOIN users own_user ON own_user.id = own.user_id AND own_user.disabled = 0
     WHERE delivery.membership_id = ?1 AND ${canReceiveMail('sender', 'own')}
+      AND NOT ${accountDeletedMessage('own.user_id', 'mail.id', 'mail.payload', 'mail.created_at')}
     ORDER BY delivery.created_at, delivery.message_id LIMIT 100
   `).bind(actor.membership_id, now).all()
   return rows.results.map(row => {
@@ -721,7 +785,8 @@ export function accessibleAttachment(db, actor, id, now) {
       OR EXISTS (
         SELECT 1 FROM yigoutong_mail mail
         JOIN yigoutong_send_receipts receipt ON receipt.id = mail.id AND receipt.sender_membership_id = owner.membership_id
-        WHERE mail.id = a.message_id AND mail.expires_at > ?3 AND (
+        WHERE mail.id = a.message_id AND mail.expires_at > ?3
+          AND NOT ${accountDeletedMessage('own.user_id', 'mail.id', 'mail.payload', 'mail.created_at')} AND (
           (a.owner_membership_id = own.membership_id AND ${canReadRoomMail('own')}) OR (
             ${canReceiveMail('owner', 'own')} AND EXISTS (
               SELECT 1 FROM yigoutong_deliveries pending
@@ -736,12 +801,19 @@ export function accessibleAttachment(db, actor, id, now) {
 
 export async function removeExpired(db, bucket, now) {
   await db.prepare(`
+    DELETE FROM yigoutong_room_join_notices WHERE id IN (
+      SELECT id FROM yigoutong_room_join_notices WHERE created_at <= ? ORDER BY created_at LIMIT 1000
+    )
+  `).bind(now - MAIL_TTL_MS).run()
+  await db.prepare(`
     DELETE FROM yigoutong_send_receipts WHERE id IN (
       SELECT id FROM yigoutong_send_receipts WHERE expires_at <= ? ORDER BY expires_at LIMIT 1000
     )
   `).bind(now).run()
+  await removeUnusedHistory(db, bucket, now)
   const { results: objects } = await db.prepare(`
-    SELECT object_key FROM yigoutong_attachments WHERE expires_at <= ? ORDER BY expires_at LIMIT 1000
+    SELECT object_key FROM yigoutong_attachments a
+    WHERE expires_at <= ? AND NOT ${hasArchivedAudience('a.message_id')} ORDER BY expires_at LIMIT 1000
   `).bind(now).all()
   if (!objects.length) return
   const keys = objects.map(row => row.object_key)

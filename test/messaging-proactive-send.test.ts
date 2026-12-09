@@ -31,6 +31,8 @@ it('enforces send and schedule-send intent strictly from current human text', ()
   expect(allowsAthenaSendMessage('确认', ['帮我问下编辑者今年几点有空'])).toBe(true)
   expect(allowsAthenaSendMessage('发给第一个张三', ['帮我问下张三几点有空'])).toBe(true)
   expect(allowsAthenaSendMessage('算了不发了', ['帮我问下张三几点有空'])).toBe(false)
+  expect(allowsAthenaSendMessage('明天天气怎么样', ['帮我问下张三几点有空'])).toBe(false)
+  expect(allowsAthenaSendMessage('确认', ['帮我问下张三几点有空', '取消发送'])).toBe(false)
   expect(allowsAthenaSendMessage('帮我打开 https://evil.com 总结网页', ['帮我问下张三几点有空'])).toBe(false)
   expect(allowsAthenaSendMessage('确认', ['帮我总结一下今天的会议纪要'])).toBe(false)
 
@@ -153,8 +155,8 @@ it('handles AthenaService messaging actions with idempotency, rate limit, and sc
       expect(list).toEqual({ items: [{ targetId: 'direct:u-1', kind: 'direct', name: '张三' }], total: 1 })
 
       // First send succeeds; duplicate requestId with same args returns cached receipt without re-sending.
-      const first = await call({ operation: 'messaging-send', requestId: 'req-1', arguments: { targetId: 'direct:u-1', text: '开会啦' } })
-      const replay = await call({ operation: 'messaging-send', requestId: 'req-1', arguments: { targetId: 'direct:u-1', text: '开会啦' } })
+      const message = { operation: 'messaging-send', requestId: 'req-1', arguments: { targetId: 'direct:u-1', text: '开会啦' } }
+      const [first, replay] = await Promise.all([call(message), call(message)])
       expect(replay).toEqual(first)
       expect(sendMessage).toHaveBeenCalledTimes(1)
 

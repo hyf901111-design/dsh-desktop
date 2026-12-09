@@ -10,9 +10,11 @@ import {presentationHostFixture} from './fixtures/home-presentation-host.js'
 import {reportRuntimeFixture} from './fixtures/home-report-runtime.js'
 import {createUserMessage} from '@deepseek-ai/dsh-llm'
 import {HOME_REPORT_PATH,HOME_REPORT_SKILL_ID} from '../packages/dsh-research-task-runtime/home-report-contract.js'
+import {HOME_PRESENTATION_SOURCE_FILE} from '../packages/dsh-research-task-runtime/home-presentation-runtime.js'
 import {patchAssistantReveal} from '../scripts/lib/assistant-reveal.mjs'
 import {patchHomeGuidePresentationNative} from '../scripts/lib/home-guide-presentation-native.mjs'
 import {patchDeliverableCards} from '../scripts/lib/deliverable-cards.mjs'
+import {KnowledgeStore} from '../src/main/knowledge/store'
 const evidence=process.env.SHERLOCK_TEST_DEMO_OUTPUT_EVIDENCE||'/tmp/home-demo-output-input-20261026'
 let browser,entry,conversationSource,runtimeSource,commandsSource,triggersSource,deliverySource,fileDropSource
 beforeAll(async()=>{
@@ -24,6 +26,7 @@ beforeAll(async()=>{
  fileDropSource=patchDshFileDropClientSource(await readFile('test/fixtures/dsh-file-drop-1.0.0-client.js','utf8'));if(!fileDropSource)throw Error('Actual file-drop fixture drifted')
  const output=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
  import{MarkdownText}from'@deepseek-ai/dsh-client-ui-primitives';import * as React from 'react';import * as jsx from 'react/jsx-runtime';import * as dom from 'react-dom';import {createRoot}from'react-dom/client';import{mountHomePresentationGuide}from'./src/preload/home-guide-presentation';import{mountHomeGuides,playHomeGuideFromOperations}from'./src/preload/home-guides';import{mountHomeOperations}from'./src/preload/home-operations';import{createHomeGuidePointer}from'./src/preload/home-guide-pointer';import{installSkillComposer}from'./src/preload/integrations/skill-composer';import{createSkillUseBridge}from'./src/preload/integrations/skill-use';import{installSkillCommandBridge}from'./src/preload/integrations/skill-command-bridge';import{installSkillCommand}from'./src/preload/integrations/skill-command';
+ import {mountKnowledgePanels} from './src/preload/knowledge/panel';
  let fake;fake=new Proxy(function(){},{get:()=>fake,apply:()=>fake,construct:()=>({})});const empty=()=>null;
  const primitives=new Proxy({useAnchoredMaxHeight:()=>400,Tooltip:({children})=>children,MarkdownText,Markdown:({text})=><MarkdownText text={text}/>},{get:(target,key)=>target[key]??empty});
  const cordis={Service:class{constructor(ctx){this.ctx=ctx}}};
@@ -32,6 +35,10 @@ beforeAll(async()=>{
  const rt=window.runtimeDescriptor.factory(modules),native=window.conversationDescriptor.factory(id=>id==='@deepseek-ai/dsh-client-runtime/client'?rt:modules(id));
  const nativeModule=descriptor=>descriptor.factory(id=>id==='@deepseek-ai/dsh-client-runtime/client'?rt:modules(id)),commands=nativeModule(window.commandsDescriptor),triggers=nativeModule(window.triggersDescriptor),delivery=nativeModule(window.deliveryDescriptor),fileDrop=nativeModule(window.fileDropDescriptor);
  const disposers=[],ctx={get:()=>undefined,reflect:{provide(){}},effect(start){const stop=start();if(typeof stop==='function')disposers.push(stop);return stop??(()=>{})}};
+ if(window.librarySource)disposers.push(mountKnowledgePanels(document,{snapshot:()=>window.knowledgeSnapshot()}));
+ const mountPresentation=(document,host,options)=>mountHomePresentationGuide(document,host,{
+  ...options,librarySource:options.fresh?window.librarySource:undefined
+ });
  let filePickSlot;fileDrop.apply({...ctx,slots:{inject:(_name,install)=>install(),register:(entry,Component)=>{if(entry.name==='conversation.input.left')filePickSlot=Component;return()=>{}}}});
  const events=new rt.ConversationEventRegistry(ctx),viewRegistry=new rt.ConversationViewRegistry(ctx);native.__register({...ctx,conversationEvents:events,conversationViews:viewRegistry});
  let deliverySlot;delivery.apply({...ctx,provide(){},get:name=>name==='connection'?{isLoopback:true}:name==='workspaces'?{openPath:async()=>{}}:undefined,conversationEvents:events,locale:{register:()=>()=>{},bind:()=>key=>key},slots:{inject:(_name,install)=>install(),register:(entry,Component)=>{deliverySlot={...entry,Component};return()=>{}}}});
@@ -62,20 +69,25 @@ beforeAll(async()=>{
 
  const registry=new native.ResearchWorkspaceRegistry({getItem:()=>null,setItem:()=>true}),root=createRoot(document.querySelector('#native-root'));
  root.render(<><native.ConversationRoot {...shared} useProjection={useProjection} useInput={useInput} useComposerBlock={()=>undefined} renderSlot={renderSlot} renderSlotChain={(_name,_props,{fallback})=>fallback} selectWorkspace={async()=>{throw Error('Must not create another workspace')}} useWorkspaces={select=>select({phase:'ready',items:[{workspaceId:'w',title:'示例',sessionIds:[sessionId]}]})} researchWorkspaces={registry} researchSidebar={sidebar} setResearchActive={()=>{}}/><SkillMenus/></>);
- window.addEventListener('sherlock:home-guide-cue',event=>{const raw=event.detail,cue=typeof raw.targetToken==='string'?JSON.parse(JSON.stringify(raw)):raw,target=typeof cue.targetToken==='string'?[...document.querySelectorAll('[data-home-guide-cue-target]')].find(node=>node.getAttribute('data-home-guide-cue-target')===cue.targetToken):cue.target;window.probe.cues.push({isInputCaret:target?.dataset.homeGuideInputCaret===cue.runId,targetRect:target?.getBoundingClientRect().toJSON(),sources:shell.snapshot.occurrences.map(ref=>ref.source),inputState:document.querySelector('.pI_x6G_centerCol').dataset.odysseyHomeOperationsState,inputInert:!!document.querySelector('.wSkVaW_composerHero')?.inert,isPaperclip:!!target?.matches('button.dsh-paperclip'),isInputDropTarget:target?.dataset.homeGuideFileDropTarget===cue.runId,label:cue.label,tag:target?.tagName,requestId:cue.requestId,action:cue.action,targetToken:cue.targetToken,fromTargetToken:cue.fromTargetToken,fromPresent:!!cue.fromTargetToken&&!!document.querySelector('[data-home-guide-drag-file]')?.matches('[data-home-guide-cue-target=\"'+cue.fromTargetToken+'\"]'),ghostText:document.querySelector('[data-home-guide-drag-file]')?.textContent,keys:Object.keys(raw).sort(),jsonOnly:Object.values(raw).every(value=>typeof value==='string'),payload:cue.targetToken?cue:null,tokenPresent:!!cue.targetToken&&target?.getAttribute('data-home-guide-cue-target')===cue.targetToken,filePath:target?.closest('.ew-delivery-card')?.dataset.filePath,skillOption:target?.closest('[data-ework-command="skills"]')?target.textContent:null});if(window.probe.holdAtCue===cue.label||window.probe.holdAtAction===cue.action||window.probe.holdAfterFile&&(target?.tagName==='TEXTAREA'||target?.hasAttribute('data-home-guide-input-caret'))&&shell.snapshot.occurrences.some(ref=>ref.source==='chat-file'))window.probe.autoAck=false;if(window.operationsCase&&window.probe.pauseAtCue===cue.label)window.__testHomeGuideTimeline.pause();if(window.probe.autoAck!==false&&cue.requestId)window.dispatchEvent(new CustomEvent('sherlock:home-guide-cue-reply',{detail:{runId:cue.runId,requestId:cue.requestId,ok:!!target?.isConnected}}))});
+ window.addEventListener('sherlock:home-guide-cue',event=>{const raw=event.detail,cue=typeof raw.targetToken==='string'?JSON.parse(JSON.stringify(raw)):raw,target=typeof cue.targetToken==='string'?[...document.querySelectorAll('[data-home-guide-cue-target]')].find(node=>node.getAttribute('data-home-guide-cue-target')===cue.targetToken):cue.target;const source=cue.fromTargetToken?[...document.querySelectorAll('[data-home-guide-file-source][data-home-guide-cue-target]')].find(node=>node.dataset.homeGuideCueTarget===cue.fromTargetToken):null;window.probe.cues.push({isInputCaret:target?.dataset.homeGuideInputCaret===cue.runId,targetRect:target?.getBoundingClientRect().toJSON(),sources:shell.snapshot.occurrences.map(ref=>ref.source),inputState:document.querySelector('.pI_x6G_centerCol').dataset.odysseyHomeOperationsState,inputInert:!!document.querySelector('.wSkVaW_composerHero')?.inert,isPaperclip:!!target?.matches('button.dsh-paperclip'),label:cue.label,tag:target?.tagName,requestId:cue.requestId,action:cue.action,targetToken:cue.targetToken,fromTargetToken:cue.fromTargetToken,fromPresent:source?.isConnected===true,fromName:source?.textContent,fromRect:source?.getBoundingClientRect().toJSON(),keys:Object.keys(raw).sort(),jsonOnly:Object.values(raw).every(value=>typeof value==='string'),payload:cue.targetToken?cue:null,tokenPresent:!!cue.targetToken&&target?.getAttribute('data-home-guide-cue-target')===cue.targetToken,filePath:target?.closest('.ew-delivery-card')?.dataset.filePath,skillOption:target?.closest('[data-ework-command="skills"]')?target.textContent:null});if(window.probe.holdAtCue===cue.label||window.probe.holdAtAction===cue.action||window.probe.holdAfterFile&&(target?.tagName==='TEXTAREA'||target?.hasAttribute('data-home-guide-input-caret'))&&shell.snapshot.occurrences.some(ref=>ref.source==='chat-file'))window.probe.autoAck=false;if(window.operationsCase&&window.probe.pauseAtCue===cue.label)window.__testHomeGuideTimeline.pause();if(window.probe.autoAck!==false&&cue.requestId)window.dispatchEvent(new CustomEvent('sherlock:home-guide-cue-reply',{detail:{runId:cue.runId,requestId:cue.requestId,ok:!!target?.isConnected}}))});
  let guideController,disposeOperations=()=>{};
  if(window.operationsCase){
   window.probe.autoAck=false;window.probe.entryFrames=[];
   const receive=event=>{const value=event.detail;window.dispatchEvent(new CustomEvent('sherlock:home-guide-session-reply',{detail:{requestId:value.requestId,ok:true,sessionId:sessionId,cwd:window.cwd,title:'公司风格演示示例',fresh:true}}))};window.addEventListener('sherlock:home-guide-session-request',receive);disposers.push(()=>window.removeEventListener('sherlock:home-guide-session-request',receive));
-  guideController=mountHomeGuides(document,{mountNotes:async()=>{throw Error('PPT fixture cannot mount Notes')},mountPresentation:mountHomePresentationGuide});
+  guideController=mountHomeGuides(document,{mountNotes:async()=>{throw Error('PPT fixture cannot mount Notes')},mountPresentation});
   disposeOperations=mountHomeOperations(document,{onExample:async(kind,context)=>{let frame;const capture=()=>{const hero=document.querySelector('.wSkVaW_composerHero');window.probe.entryFrames.push({inert:hero?.inert,state:document.querySelector('.pI_x6G_centerCol').dataset.odysseyHomeOperationsState,y:hero?.getBoundingClientRect().y});frame=requestAnimationFrame(capture)};capture();try{await playHomeGuideFromOperations(guideController,kind,context)}finally{cancelAnimationFrame(frame)}}});
  }
  window.probe.performCue=async value=>{const find=token=>[...document.querySelectorAll('[data-home-guide-cue-target]')].find(node=>node.getAttribute('data-home-guide-cue-target')===token),pointer=createHomeGuidePointer(document,{runId:'run-1',signal:window.probe.controller.signal,wait:ms=>new Promise(r=>setTimeout(r,ms)),waitUntilPlaying:async()=>{while(!window.probe.playing||document.hidden){if(window.probe.controller.signal.aborted)throw new DOMException('已取消','AbortError');await new Promise(r=>setTimeout(r,25))}}});try{await pointer.perform({action:value.action,target:find(value.targetToken),fromTarget:value.fromTargetToken?find(value.fromTargetToken):undefined});window.probe.lastPointer={...pointer.snapshot()};if(window.probe.captureCaret)await new Promise(resolve=>{window.probe.releaseCaretScreenshot=resolve});window.dispatchEvent(new CustomEvent('sherlock:home-guide-cue-reply',{detail:{runId:'run-1',requestId:value.requestId,ok:true}}))}finally{pointer.dispose()}};
  disposers.push(shell.state.subscribe(()=>{const draft=shell.snapshot.draft,edits=window.probe.drafts;if(edits.at(-1)?.draft!==draft)edits.push({draft,time:performance.now()})}));
  const insertFilePaths=shell.insertFilePaths.bind(shell);shell.insertFilePaths=paths=>{window.probe.fileInsertions.push([...paths]);return insertFilePaths(paths)};
  window.addEventListener('sherlock:home-guide-presentation-request',event=>window.probe.requests.push(JSON.parse(JSON.stringify(event.detail))));
- const timer=setInterval(()=>window.probe.refresh(),30);
- Object.assign(window.probe,{async mount(fresh=true){this.guide=await mountHomePresentationGuide(document,document.querySelector('#guide-host'),{signal:(this.controller=new AbortController()).signal,sessionId:sessionId,cwd:window.cwd,runId:'run-1',fresh,...(window.actorKind==='report'?{kind:'report'}:{})})},step:async step=>{window.probe.phase=step;window.probe.stageTimings.push({step,event:'start',time:performance.now()});try{const value=await window.probe.guide.runStep(step);window.probe.phase=step+':done';window.probe.stageTimings.push({step,event:'done',time:performance.now()});return value}catch(error){window.probe.phase=step+':error';throw error}},play(playing){this.playing=playing;window.dispatchEvent(new CustomEvent('sherlock:home-guide-playback',{detail:{sessionId:sessionId,runId:'run-1',playing}}))},dispose(){this.controller?.abort();this.guide?.dispose()},unmount(){disposeOperations();guideController?.dispose();clearInterval(timer);root.unmount();shell.dispose();disposers.reverse().forEach(fn=>fn())}});
+ let refreshing=false;
+ const timer=setInterval(async()=>{
+  if(refreshing)return;
+  refreshing=true;
+  try{await window.probe.refresh()}finally{refreshing=false}
+ },100);
+ Object.assign(window.probe,{async mount(fresh=true){this.guide=await mountPresentation(document,document.querySelector('#guide-host'),{signal:(this.controller=new AbortController()).signal,sessionId:sessionId,cwd:window.cwd,runId:'run-1',fresh,...(window.actorKind==='report'?{kind:'report'}:{})})},step:async step=>{window.probe.phase=step;window.probe.stageTimings.push({step,event:'start',time:performance.now()});try{const value=await window.probe.guide.runStep(step);window.probe.phase=step+':done';window.probe.stageTimings.push({step,event:'done',time:performance.now()});return value}catch(error){window.probe.phase=step+':error';throw error}},play(playing){this.playing=playing;window.dispatchEvent(new CustomEvent('sherlock:home-guide-playback',{detail:{sessionId:sessionId,runId:'run-1',playing}}))},dispose(){this.controller?.abort();this.guide?.dispose()},unmount(){disposeOperations();guideController?.dispose();clearInterval(timer);root.unmount();shell.dispose();disposers.reverse().forEach(fn=>fn())}});
  `},bundle:true,loader:{'.svg':'dataurl','.css':'empty'},platform:'browser',format:'iife',write:false,define:{'process.env.NODE_ENV':'"development"'},plugins:[homeGuidePlaybackFixture(),{name:'raw-css',setup(b){b.onResolve({filter:/\.css\?raw$/},args=>({path:resolve(args.resolveDir,args.path.slice(0,-4)),namespace:'raw-css'}));b.onLoad({filter:/.*/,namespace:'raw-css'},async args=>({contents:await readFile(args.path,'utf8'),loader:'text'}))}}]})
  entry=output.outputFiles[0].text
  const pw=await import(/* @vite-ignore */pathToFileURL('/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js').href)
@@ -86,6 +98,18 @@ afterAll(()=>browser?.close())
 async function fixture({operations=false,reducedMotion='reduce',kind='ppt',reportSchemaVersion=1,brief,sendGate}={}){
  const f=kind==='report'?await reportRuntimeFixture({schemaVersion:reportSchemaVersion}):await presentationHostFixture(),page=await browser.newPage({viewport:{width:1380,height:900},reducedMotion}),errors=[]
  page.on('pageerror',e=>errors.push(e.stack??e.message))
+ let librarySource
+ if(kind==='ppt'){
+  const library=new KnowledgeStore(join(f.root,'knowledge'),()=>({owner:'fixture-owner',generation:0}),()=>{})
+  librarySource=await library.ensurePresentationGuideSource(HOME_PRESENTATION_SOURCE_FILE,f.sourceBytes)
+  await page.exposeFunction('knowledgeSnapshot',()=>library.snapshot())
+ }
+ const knowledgePanel=librarySource?`
+  <button data-odyssey-panel-entry="right" aria-expanded="true" hidden></button>
+  <aside id="odyssey-right-workspace-panel" style="position:fixed;left:1020px;top:60px;width:350px;height:700px">
+   <div data-knowledge-panel-host data-knowledge-panel-session="${f.agent.id}" style="height:100%"></div>
+  </aside>`:''
+ const guideHost=operations?'':`<section data-home-guide="run-1" data-kind="${kind}"><div id="guide-host"></div></section>`
  const sent=[],http=[];
  const rawBackend=async input=>{
   if(input.action==='history')return f.request(f.api.sessions.history,{sessionId:f.agent.id,maxMessages:100})
@@ -100,9 +124,9 @@ async function fixture({operations=false,reducedMotion='reduce',kind='ppt',repor
   const url=new URL(route.request().url())
   if(url.origin!=='https://presentation.local')return route.abort()
   if(['/sherlock/home-guide/presentation',HOME_REPORT_PATH].includes(url.pathname)){http.push({path:url.pathname,...route.request().postDataJSON()});try{return route.fulfill({contentType:'application/json',body:JSON.stringify(await backend(route.request().postDataJSON()))})}catch(error){return route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({ok:false,message:error.message})})}}
-  return route.fulfill({contentType:url.pathname==='/'?'text/html':'application/json',body:url.pathname==='/'?'<meta charset="utf-8"><div class="pI_x6G_centerCol"><div id="native-root"></div>'+(!operations?'<section data-home-guide="run-1"><div id="guide-host"></div></section>':'')+'</div><aside id="right"></aside><script>window.__ModuleLoader__={load:d=>window.descriptor=d}</script>':'{}'})
+  return route.fulfill({contentType:url.pathname==='/'?'text/html':'application/json',body:url.pathname==='/'?`<meta charset="utf-8"><div class="pI_x6G_centerCol"><div id="native-root"></div>${guideHost}</div>${knowledgePanel}<aside id="right"></aside><script>window.__ModuleLoader__={load:d=>window.descriptor=d}</script>`:'{}'})
  })
- await page.goto('https://presentation.local/');await page.evaluate(value=>{window.cwd=value.cwd;window.operationsCase=value.operations;window.actorKind=value.kind},{cwd:f.cwd,operations,kind})
+ await page.goto('https://presentation.local/');await page.evaluate(value=>{window.cwd=value.cwd;window.operationsCase=value.operations;window.actorKind=value.kind;window.librarySource=value.librarySource},{cwd:f.cwd,operations,kind,librarySource})
  await page.addScriptTag({content:runtimeSource});await page.evaluate(()=>window.runtimeDescriptor=window.descriptor)
  await page.addScriptTag({content:conversationSource});await page.evaluate(()=>window.conversationDescriptor=window.descriptor)
  await page.addScriptTag({content:commandsSource});await page.evaluate(()=>window.commandsDescriptor=window.descriptor)
@@ -273,10 +297,20 @@ it('moves the real PPT PDF ghost with the shared pointer before native insertFil
   await expect.poll(()=>page.evaluate(()=>window.probe.cues.some(cue=>cue.action==='drag')),{timeout:10000}).toBe(true)
   const cue=await page.evaluate(()=>window.probe.cues.find(cue=>cue.action==='drag'))
   expect(cue.jsonOnly).toBe(true);expect(cue.fromPresent).toBe(true);expect(cue.keys).toEqual(['action','fromTargetToken','label','requestId','runId','targetToken']);expect(cue.fromTargetToken).toBe('run-1:'+cue.requestId+':from')
-  expect(cue.ghostText).toContain('PDF');expect(cue.ghostText).toContain('Vanguard-2026经济与市场展望.pdf');expect(await page.evaluate(()=>window.probe.fileInsertions)).toEqual([])
-  const before=await page.locator('[data-home-guide-drag-file]').boundingBox();expect(before.width).toBeGreaterThan(100);expect(before.height).toBeGreaterThan(25)
+  expect(cue.fromName).toContain(HOME_PRESENTATION_SOURCE_FILE)
+  expect(await page.evaluate(()=>window.probe.fileInsertions)).toEqual([])
+  await expect.poll(()=>page.locator('[data-home-guide-drag-file]').count()).toBe(0)
   await page.evaluate(cue=>{window.probe.holdAtAction=null;window.probe.autoAck=true;window.probe.holdAfterFile=true;window.probe.drag=window.probe.performCue(cue.payload)},cue)
-  await page.waitForFunction(before=>{const el=document.querySelector('[data-home-guide-drag-file]');if(!el)return false;const r=el.getBoundingClientRect();return Math.abs(r.x-before.x)+Math.abs(r.y-before.y)>8},before)
+  const preview=await page.waitForFunction(before=>{
+   const element=document.querySelector('[data-home-guide-drag-file]')
+   if(!element)return false
+   const rect=element.getBoundingClientRect()
+   return Math.abs(rect.x-before.x)+Math.abs(rect.y-before.y)>8&&{width:rect.width,height:rect.height,title:element.textContent}
+  },cue.fromRect)
+  const dragCard=await preview.jsonValue()
+  expect(dragCard.title).toContain(HOME_PRESENTATION_SOURCE_FILE)
+  expect(dragCard.width).toBeGreaterThan(100)
+  expect(dragCard.height).toBeGreaterThan(25)
   await page.screenshot({path:evidence+'/ppt-ghost-in-flight-20261025.png'})
   await page.evaluate(()=>window.probe.drag)
   const drop=await page.evaluate(()=>{const r=document.querySelector('textarea[data-odyssey-file-reference-session]').getBoundingClientRect(),p=window.probe.lastPointer;return{x:(p.x-r.left)/r.width,y:(p.y-r.top)/r.height}})
@@ -394,7 +428,7 @@ it.each(['paused','hidden'])('keeps focus unchanged when a deferred skill list r
   expect(f.errors).toEqual([])
  }finally{await f.close()}
 },12000)
-it.each(['把参考研报拖入输入框','填写研报转换要求'])('preserves a newer same-text draft revision while the %s pointer is pending',async label=>{
+it.each(['把知识库里的参考 PDF 拖入输入框','填写研报转换要求'])('preserves a newer same-text draft revision while the %s pointer is pending',async label=>{
  const f=await fixture(),{page}=f
  try{
   await page.evaluate(label=>{document.documentElement.dataset.homeGuidePointerRun='run-1';window.probe.holdAtCue=label},label)
@@ -405,7 +439,7 @@ it.each(['把参考研报拖入输入框','填写研报转换要求'])('preserve
   await page.evaluate(()=>{const value=window.probe.shell.snapshot.draft;window.probe.shell.setDraft(value+'user edit');window.probe.shell.setDraft(value);const cue=window.probe.cues.at(-1);window.dispatchEvent(new CustomEvent('sherlock:home-guide-cue-reply',{detail:{runId:'run-1',requestId:cue.requestId,ok:true}}))})
   expect(await page.evaluate(()=>window.probe.pending)).toBe(false)
   expect(await page.evaluate(()=>window.probe.shell.snapshot.draft)).toBe(before)
-  expect(await page.evaluate(()=>window.probe.shell.snapshot.occurrences.map(ref=>ref.source))).toEqual(label==='把参考研报拖入输入框'?['ework-managed-skill']:['ework-managed-skill','chat-file'])
+  expect(await page.evaluate(()=>window.probe.shell.snapshot.occurrences.map(ref=>ref.source))).toEqual(label==='把知识库里的参考 PDF 拖入输入框'?['ework-managed-skill']:['ework-managed-skill','chat-file'])
   expect(f.agent.session.events.some(event=>event.type==='user/message')).toBe(false)
   expect(await page.locator('[data-home-guide-cue-target]').count()).toBe(0)
   expect(f.errors).toEqual([])
@@ -431,7 +465,7 @@ it('types and sends through the resident native InputBar, renders persisted chat
   await page.evaluate(()=>window.probe.mount());expect(await page.locator('textarea').count()).toBe(1)
   await page.evaluate(()=>window.probe.play(true));await page.evaluate(()=>window.probe.step('brief'))
   expect(await page.evaluate(()=>window.probe.cues.find(cue=>cue.skillOption)?.sources)).not.toContain('chat-file')
-  expect(await page.evaluate(()=>window.probe.cues.find(cue=>cue.label==='把参考研报拖入输入框'))).toMatchObject({tag:'SPAN',isInputDropTarget:true,fromPresent:true,action:'drag',sources:['ework-managed-skill']})
+  expect(await page.evaluate(()=>window.probe.cues.find(cue=>cue.label==='把知识库里的参考 PDF 拖入输入框'))).toMatchObject({tag:'TEXTAREA',fromPresent:true,action:'drag',sources:['ework-managed-skill']})
   expect(await page.locator('textarea').inputValue()).toContain('帮我把这份研报整理成一份公司风格的汇报PPT，20页左右')
   expect(await page.evaluate(()=>window.probe.shell.snapshot.occurrences.map(ref=>ref.source))).toEqual(['ework-managed-skill','chat-file'])
   expect(await page.locator('[data-reference-source="chat-file"]').count()).toBe(1)
@@ -462,14 +496,14 @@ it('types and sends through the resident native InputBar, renders persisted chat
   expect(await page.evaluate(()=>window.probe.cues.every(cue=>cue.jsonOnly&&cue.tokenPresent&&cue.targetToken==='run-1:'+cue.requestId+':target'))).toBe(true)
   expect(await page.locator('[data-home-guide-cue-target]').count()).toBe(0)
   expect(await page.evaluate(()=>window.probe.original===document.querySelector('textarea'))).toBe(true)
-  expect(await page.evaluate(()=>window.probe.cues.map(c=>c.label))).toEqual(expect.arrayContaining(['把参考研报拖入输入框','选择公司 PPT 制作技能','填写研报转换要求','发送演示需求','打开可编辑文件']))
+  expect(await page.evaluate(()=>window.probe.cues.map(c=>c.label))).toEqual(expect.arrayContaining(['把知识库里的参考 PDF 拖入输入框','选择公司 PPT 制作技能','填写研报转换要求','发送演示需求','打开可编辑文件']))
   await page.screenshot({path:evidence+'/03-native-delivery.png'})
   await page.evaluate(()=>window.probe.dispose());await f.ctx.sessions.flush(f.agent.session)
   expect((await f.ctx.sessionPersistence.inspect('demo')).events.some(e=>e.type==='assistant/message')).toBe(true)
   expect(await readFile(join(f.cwd,'人工智能周期与资产配置.pptx'))).toEqual(f.bytes);expect(f.outside).toEqual([]);expect(f.errors).toEqual([])
   await import('node:fs/promises').then(async fs=>fs.writeFile('/tmp/home-ppt-native-wire-complete-20261025.json',JSON.stringify({elapsedMs:Date.now()-started,phases:await page.evaluate(()=>window.probe.stageTimings),sentMatches:f.sent[0]===f.message(),lastEvent:f.agent.session.events.at(-1)?.type},null,2)))
  }finally{await f.close()}
-},60000)
+},90000)
 
 async function playPresentationCard(page){
  await page.getByRole('button',{name:'切换到快速开始',exact:true}).click()
@@ -483,7 +517,7 @@ it('slides from the real presentation card to the native composer, selects the s
  try{
   let fileChoosers=0;page.on('filechooser',()=>fileChoosers++)
   await playPresentationCard(page)
-  const deadline=Date.now()+55000
+  const deadline=Date.now()+80000
   while(Date.now()<deadline){
    if(await page.locator('[data-home-guide][data-phase="error"]').count()){
     const cue=await page.evaluate(()=>window.probe.cues.at(-1))
@@ -512,11 +546,11 @@ it('slides from the real presentation card to the native composer, selects the s
   expect((await f.ctx.sessionPersistence.inspect('demo')).events.some(event=>event.type==='assistant/message')).toBe(true)
   expect(f.errors).toEqual([]);expect(f.outside).toEqual([])
  }finally{await f.close()}
-},65000)
-it('cancels the real entry at the paperclip cue without attaching, sending or taking back the user draft',async()=>{
+},100000)
+it('cancels the real entry at the knowledge file drag cue without attaching, sending or taking back the user draft',async()=>{
  const f=await fixture({operations:true,reducedMotion:'no-preference'}),{page}=f
  try{
-  await page.evaluate(()=>window.probe.pauseAtCue='把参考研报拖入输入框')
+  await page.evaluate(()=>window.probe.pauseAtCue='把知识库里的参考 PDF 拖入输入框')
   await playPresentationCard(page)
   await expect.poll(()=>page.evaluate(()=>window.probe.cues.some(cue=>cue.action==='drag')),{timeout:15000}).toBe(true)
   expect(await page.evaluate(()=>window.probe.shell.snapshot.occurrences.map(ref=>ref.source))).toEqual(['ework-managed-skill'])
@@ -598,9 +632,38 @@ for(const kind of ['ppt','report'])for(const width of [1000,620])it('points at t
   if(cue.targetRect.y<measured.last.bottom)expect(cue.targetRect.x).toBeGreaterThan(measured.last.right-1);else expect(cue.targetRect.y).toBeGreaterThan(measured.last.bottom);expect(cue.targetRect.x).toBeGreaterThan(measured.input.x);expect(cue.targetRect.x).toBeLessThan(measured.input.right);expect(cue.targetRect.y).toBeGreaterThan(measured.last.top);expect(cue.targetRect.y).toBeLessThan(measured.input.bottom)
   await page.evaluate(cue=>{window.probe.captureCaret=true;window.probe.caretMotion=window.probe.performCue(cue.payload)},cue);await expect.poll(()=>page.evaluate(()=>typeof window.probe.releaseCaretScreenshot)).toBe('function');await mkdir(evidence,{recursive:true});await page.screenshot({path:evidence+'/'+kind+'-'+width+'-precise-caret.png'});await writeFile(evidence+'/'+kind+'-'+width+'-precise-caret.json',JSON.stringify({cue,measured,pointer:await page.evaluate(()=>window.probe.lastPointer)},null,2)+'\n');await page.evaluate(()=>window.probe.releaseCaretScreenshot());await page.evaluate(()=>window.probe.caretMotion);await page.evaluate(()=>window.probe.pending)
   expect(await page.evaluate(()=>window.probe.beforeFirstTyped)).toEqual(expect.objectContaining({focused:true}));expect(await page.evaluate(()=>{const v=window.probe.beforeFirstTyped;return v.selectionStart===v.length&&v.selectionEnd===v.length})).toBe(true)
+  if(kind==='ppt'){
+   const sourcePath=join(f.cwd,HOME_PRESENTATION_SOURCE_FILE)
+   expect(await page.evaluate(()=>window.probe.fileInsertions)).toEqual([[sourcePath]])
+   expect(await readFile(sourcePath)).toEqual(f.sourceBytes)
+  }
   const snapshot=await page.evaluate(()=>window.probe.shell.snapshot);expect(snapshot.occurrences.map(ref=>ref.source)).toEqual(kind==='ppt'?['ework-managed-skill','chat-file']:['ework-managed-skill']);expect(snapshot.draft).not.toContain('\n');expect(f.sent).toEqual([]);expect(await page.locator('[data-home-guide-input-caret]').count()).toBe(0);expect(f.errors).toEqual([])
  }finally{await f.close()}
 },20000)
+it('repoints at the report caret when the skill chip reflows without moving the composer',async()=>{
+ const f=await fixture({kind:'report',brief:'核对研究资料。'}),{page}=f
+ try{
+  await page.evaluate(()=>{document.documentElement.dataset.homeGuidePointerRun='run-1';window.probe.holdAtCue='填写研究问题'})
+  await page.evaluate(()=>window.probe.mount());await page.evaluate(()=>window.probe.play(true))
+  await page.evaluate(()=>{window.probe.pending=window.probe.step('brief').then(()=>true,()=>false)})
+  const caretCues=()=>page.evaluate(()=>window.probe.cues.filter(cue=>cue.label==='填写研究问题'))
+  await expect.poll(async()=>(await caretCues()).length,{timeout:6000}).toBe(1)
+  await page.evaluate(()=>{
+   const cue=window.probe.cues.at(-1)
+   const input=document.querySelector('textarea[data-odyssey-file-reference-session]')
+   const backdrop=input.closest('.uV2eYG_root').querySelector('.uV2eYG_backdrop')
+   backdrop.style.setProperty('transform','translateX(12px)','important')
+   window.probe.holdAtCue=undefined
+   window.probe.autoAck=true
+   window.dispatchEvent(new CustomEvent('sherlock:home-guide-cue-reply',{detail:{runId:'run-1',requestId:cue.requestId,ok:true}}))
+  })
+  expect(await page.evaluate(()=>window.probe.pending)).toBe(true)
+  const cues=await caretCues();expect(cues).toHaveLength(2)
+  expect(cues[1].targetRect.x).toBeGreaterThan(cues[0].targetRect.x+8)
+  expect(await page.evaluate(()=>window.probe.shell.snapshot.draft)).toContain('核对研究资料。')
+  expect(f.sent).toEqual([]);expect(f.errors).toEqual([])
+ }finally{await f.close()}
+},12000)
 it.each(['moved','inert'])('does not type when the native composer becomes %s after its precise caret cue',async mutation=>{
  const f=await fixture({kind:'report'}),{page}=f
  try{

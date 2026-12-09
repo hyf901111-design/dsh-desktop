@@ -18,7 +18,7 @@ const presentation = {
   note: ['笔记', 'Notes'],
   spreadsheet: ['表格', 'Spreadsheet'],
   presentation: ['演示', 'Presentation'],
-  'new-chat': ['新建对话', 'New chat'],
+  'new-chat': ['新建工作', 'New work'],
   'new-workspace': ['新建工作区', 'New workspace']
 } as const
 const groupSelector = '[data-dsh-sidebar-root] .hHd-Xa_newSessionGroup'
@@ -58,7 +58,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   const messaging = doc.createElement('button')
   messaging.type = 'button'
   messaging.dataset.messagingEntry = ''
-  messaging.setAttribute('aria-label', '易沟通')
+  messaging.setAttribute('aria-label', doc.documentElement.dataset.odysseyLocale === 'en' ? 'Chat' : '聊天')
   messaging.style.setProperty('--navigation-glyph', navigationAppIcon('messaging'))
   const messagingGlyph = doc.createElement('span')
   messagingGlyph.dataset.messagingGlyph = ''
@@ -70,6 +70,8 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   messaging.append(messagingGlyph)
   messaging.addEventListener('click', () => {
     if (editing) setEditing(false)
+    if (Number(doc.body.dataset.messagingUnread) > 0)
+      doc.dispatchEvent(new doc.defaultView!.Event('sherlock:messaging-show-recent'))
     openSidebar('messaging')
   })
   const deletes = doc.createElement('div')
@@ -198,8 +200,8 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       if (messagingBadge.textContent !== count) messagingBadge.textContent = count
       if (messagingBadge.hidden !== !count) messagingBadge.hidden = !count
       setAttribute(messaging, 'aria-label', unread > 0
-        ? (english() ? `易沟通, ${unread} unread messages` : `易沟通，${unread} 条未读消息`)
-        : '易沟通')
+        ? (english() ? `Chat, ${unread} unread messages` : `聊天，${unread} 条未读消息`)
+        : english() ? 'Chat' : '聊天')
       for (let index = 0; index < sidebarShortcutCount; index++) {
         const app = value.side[index] ?? null
         const existing = rail.children.item(index) as HTMLButtonElement | null

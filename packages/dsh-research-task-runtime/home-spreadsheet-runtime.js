@@ -1,5 +1,5 @@
 import { createWorkspaceGuideChat, registerWorkspaceGuideChat } from './home-workspace-guide-chat.js'
-import { HOME_SPREADSHEET_GUIDE_PATH, HOME_SPREADSHEET_GUIDE_PROMPTS, HOME_SPREADSHEET_GUIDE_TREND_PROMPTS, HOME_SPREADSHEET_GUIDE_TREND_REFERENCE } from './home-spreadsheet-guide-contract.js'
+import { HOME_SPREADSHEET_GUIDE_PATH, HOME_SPREADSHEET_GUIDE_PROMPTS, HOME_SPREADSHEET_GUIDE_TREND_PROMPTS, HOME_SPREADSHEET_GUIDE_TREND_REFERENCE, homeSpreadsheetReplayModel } from './home-spreadsheet-guide-contract.js'
 
 const narration = {
   zh: [
@@ -13,7 +13,7 @@ const narration = {
 }
 
 const spreadsheetGuide = {
-  kind: 'spreadsheet', label: '表格', provider: 'sherlock-home-spreadsheet', path: HOME_SPREADSHEET_GUIDE_PATH,
+  kind: 'spreadsheet', label: '表格', provider: homeSpreadsheetReplayModel.provider, path: HOME_SPREADSHEET_GUIDE_PATH,
   stages: ['analysis', 'trend'],
   summary: '表格模式示例使用固定的虚构季度财报，并在原生工作簿中保存分析结果。',
   intro: (locale, index) => narration[locale][index][0],

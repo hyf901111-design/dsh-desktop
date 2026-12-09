@@ -273,7 +273,7 @@ export class ScheduledTaskView {
         { app: 'new-workspace', label: english ? 'New workspace' : '新建工作区', icon: 'workspaceAdd', disabled: !addWorkspace || addWorkspace.disabled, run: () => addWorkspace?.click() }
       )
       if (!wide) entries.push(
-        { app: 'new-chat', label: english ? 'Chat' : '对话', icon: 'chat', run: () => group.dispatchEvent(new CustomEvent('sherlock:sidebar-new-chat', { bubbles: true })) }
+        { app: 'new-chat', label: english ? 'New work' : '新建工作', icon: 'chat', run: () => group.dispatchEvent(new CustomEvent('sherlock:sidebar-new-chat', { bubbles: true })) }
       )
       if (!wide || pinned) entries.push(
         { app: 'research', label: english ? 'Research' : '研究', icon: 'research', run: () => {

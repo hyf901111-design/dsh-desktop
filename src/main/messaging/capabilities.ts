@@ -48,7 +48,7 @@ function messageProjection(message: MessagingMessage, accountId: string, preview
 export function messagingCapabilityHandlers(scope: MessagingCapabilityScope, visible: () => boolean, instruction: string): Handlers {
   const assertCurrent = (signal?: AbortSignal) => {
     signal?.throwIfAborted()
-    if (!visible() || !scope.isCurrent()) throw Error('易沟通会话已变化，请返回原会话后重新请求。')
+    if (!visible() || !scope.isCurrent()) throw Error('聊天会话已变化，请返回原会话后重新请求。')
   }
   return {
     listMessagingMessages: async ({ limit = 20, before }, _context, signal) => {
@@ -92,7 +92,7 @@ export function messagingCapabilityHandlers(scope: MessagingCapabilityScope, vis
       scope.save(result)
       return {
         status: 'succeeded',
-        message: '草稿已写入当前易沟通会话。请在易沟通中查看并通过发送按钮确认。',
+        message: '草稿已写入当前聊天会话。请在聊天中查看并通过发送按钮确认。',
         data: { revision: draftRevision(result), savedDraft: true, requiresUserSend: true }
       }
     }

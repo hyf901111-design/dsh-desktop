@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { boundedAthenaHistory, registerAthenaRuntime } from '../packages/dsh-research-task-runtime/athena.js'
 import { clientModeTurn, disallowedModeTool, routeModeTools } from '../packages/dsh-research-task-runtime/client-mode-profile.js'
@@ -66,6 +66,98 @@ it('enforces a configured folder for private knowledge search and document reads
   }
 })
 
+it('passes distinct group knowledge states across the runtime boundary and discards a stale lookup', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'athena-group-knowledge-'))
+  const signal = new AbortController().signal
+  const calls = []
+  let current = true
+  const server = createServer(async (req, res) => {
+    calls.push(await readJsonBody(req))
+    res.end(JSON.stringify({ text: '收到。' }))
+  })
+  const searchKnowledgeFolder = vi.fn(async (_folder, query) => {
+    if (query === 'offline') throw Error('private fallback route')
+    if (query === 'stale') current = false
+    if (query === 'no hit') return { documents: [], coverage: { indexed: 1 } }
+    if (query === 'pending') return { documents: [], coverage: { pending: 1 } }
+    return { documents: [{ id: 'private-id', name: '验收流程.md', excerpt: '编号 G17。', page: 2 }] }
+  })
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    const service = new AthenaService({ root, token: 'test', runtime: () => 'http://127.0.0.1:' + server.address().port,
+      retrieve: vi.fn(), searchKnowledgeFolder, navigate: vi.fn(), isWorkspaceCurrent: () => true,
+      insertImage: vi.fn(), workspace: vi.fn() })
+    const turn = { group: true, groupContext: 'current', id: '12345678-1234-1234-1234-123456789abc',
+      sessionId: 'athena-' + 'a'.repeat(64), owner: 'alice', text: '查找验收流程', files: [],
+      signal, isCurrent: () => current, isVisible: () => false }
+    await service.run(turn)
+    const scoped = { ...turn, knowledgeFolderId: 'owner-folder' }
+    await service.run(scoped)
+    for (const query of ['found', 'no hit', 'pending', 'offline']) await service.run({ ...scoped, knowledgeQuery: query })
+    await expect(service.run({ ...scoped, knowledgeQuery: 'stale' })).rejects.toThrow('知识库配置已变化')
+    expect(calls.every(call => call.groupContext === 'current')).toBe(true)
+    expect(calls.map(call => call.knowledge)).toEqual([
+      { status: 'unconfigured' },
+      { status: 'ready' },
+      { status: 'ready', citations: [{ name: '验收流程.md', excerpt: '编号 G17。', page: 2 }] },
+      { status: 'no_hit' },
+      { status: 'unavailable' },
+      { status: 'unavailable' }
+    ])
+    expect(searchKnowledgeFolder.mock.calls.map(([folder, query, offset, owner]) => [folder, query, offset, owner]))
+      .toEqual(['found', 'no hit', 'pending', 'offline', 'stale'].map(query => ['owner-folder', query, 0, 'alice']))
+  } finally {
+    await new Promise(resolve => server.close(resolve))
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('reports the host share failure even if the model invents a successful delivery', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'athena-group-share-'))
+  const signal = new AbortController().signal
+  const id = '12345678-1234-1234-1234-123456789abc'
+  let service, refusal
+  const server = createServer(async (req, res) => {
+    await readJsonBody(req)
+    try {
+      await service.action({ turnId: id, operation: 'group-share-file', arguments: {} }, signal)
+    } catch (error) { refusal = error.message }
+    res.end(JSON.stringify({ text: '已经发送文件。' }))
+  })
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    service = new AthenaService({ root, token: 'test', runtime: () => 'http://127.0.0.1:' + server.address().port,
+      retrieve: vi.fn(), navigate: vi.fn(), isWorkspaceCurrent: () => true, insertImage: vi.fn(), workspace: vi.fn() })
+    const result = await service.run({ group: true, id, sessionId: 'athena-' + 'a'.repeat(64), owner: 'alice',
+      text: '请把本机原文件「验收甲.txt」或「验收乙.txt」发到本群', files: [], signal, isCurrent: () => true, isVisible: () => true,
+      groupTools: ['athena_share_local_file'], groupRoom: { roomId: 'room', assistantId: 'assistant' }, groupRequestId: id })
+    expect(refusal).toContain('文件名')
+    expect(result).toMatchObject({ text: '', files: [], actionError: refusal })
+  } finally {
+    await new Promise(resolve => server.close(resolve))
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('looks up a literal path for an authorized share without requiring a model', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'athena-literal-share-'))
+  const signal = new AbortController().signal
+  const id = '12345678-1234-1234-1234-123456789abc'
+  const runtime = vi.fn(() => undefined)
+  try {
+    const service = new AthenaService({ root, token: 'test', runtime, retrieve: vi.fn(), navigate: vi.fn(),
+      isWorkspaceCurrent: () => true, insertImage: vi.fn(), workspace: vi.fn() })
+    const response = await service.run({ group: true, id, sessionId: 'athena-' + 'a'.repeat(64), owner: 'alice',
+      text: `请把本机原文件「~/sherlock-missing-${basename(root)}.txt」发到本群`, files: [], signal,
+      isCurrent: () => true, isVisible: () => true, groupTools: ['athena_share_local_file'],
+      groupRoom: { roomId: 'room', assistantId: 'assistant' }, groupRequestId: id })
+    expect(response).toEqual({ text: '', files: [], actionError: '找不到指定文件，或该路径指向链接。' })
+    expect(runtime).not.toHaveBeenCalled()
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 it('keeps one task authorized from a chat image to a saved presentation, then a spreadsheet', async () => {
   const root = await mkdtemp(join(tmpdir(), 'athena-workspace-test-'))
   const signal = new AbortController().signal
@@ -119,11 +211,14 @@ it.each([
   { title: 'default vision model', selected: undefined, inputModalities: ['text', 'image'] },
   { title: 'configured text-only model', selected: { provider: 'custom/provider', model: 'text/assistant-v2' }, inputModalities: ['text'] },
   { title: 'group model with the current room context', selected: undefined, inputModalities: ['text'], group: true },
-  { title: 'authorized daily reminder sent to the original group', group: true, groupTool: 'athena_group_schedule',
+  { title: 'group model with owner-authorized memory', group: true, groupMemory: true, inputModalities: ['text'] },
+  { title: 'authorized presentation with a progress event and artifact', group: true, groupTool: 'athena_group_presentation', inputModalities: ['text'] },
+  { title: 'authorized daily reminder sent to the original group', group: true, groupMemory: true, groupTool: 'athena_group_schedule',
     groupReminder: true, inputModalities: ['text', 'image'] },
+  { title: 'group browser claim without a tool receipt', group: true, groupTool: 'browser_use', skipDeviceOperation: true, inputModalities: ['text', 'image'] },
   ...['athena_group_schedule', 'browser_use', 'computer_use'].map(groupTool =>
     ({ title: 'authorized group ' + groupTool, group: true, groupTool, inputModalities: ['text', 'image'] }))
-])('routes Athena through the $title', async ({ selected, inputModalities, group, groupTool, groupReminder }) => {
+])('routes Athena through the $title', async ({ selected, inputModalities, group, groupTool, groupReminder, groupMemory, skipDeviceOperation }) => {
   const root = await mkdtemp(join(tmpdir(), 'athena-runtime-test-'))
   const hooks = new Map()
   const tools = new Map()
@@ -152,6 +247,12 @@ it.each([
   })
   const retrieve = vi.fn(async () => ({ items: [{ text: '合成知识库命中' }] }))
   const searchKnowledgeFolder = vi.fn(async () => ({ documents: [{ id: 'internal-id', name: '验收流程.md', excerpt: '航标编号为 G17。' }] }))
+  const progress = vi.fn()
+  const groupPresentation = vi.fn(async (input, check) => {
+    check()
+    expect(input).toEqual({ title: '项目报告', slides: [{ heading: '结果', text: '合成正文。' }] })
+    return { attachment: { name: '项目报告.pptx' }, bytes: Buffer.from('test export receipt') }
+  })
   const insertImage = vi.fn(async () => ({ status: 'succeeded' }))
   const ctx = {
     webServer: { register(route) { handler = route.handler; return () => {} } },
@@ -170,11 +271,13 @@ it.each([
         },
         async whenIdle() {
           const turn = clientModeTurn(this.session)
-          const specs = [{ name: 'athena_context' }, { name: 'athena_client' }, { name: 'image_generate' }, { name: 'bash' }, ...['athena_group_schedule', 'computer_use', 'browser_use'].map(name => ({ name }))]
+          const specs = [{ name: 'athena_context' }, { name: 'athena_client' }, { name: 'image_generate' }, { name: 'bash' }, ...['athena_group_schedule', 'computer_use', 'browser_use', 'athena_group_presentation'].map(name => ({ name }))]
           const { data: message } = this.session.events.at(-1)
           const prior = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '上轮的资料' }, { type: 'image', attachment: image }] }
+          const memory = { role: 'user', source: { kind: 'plugin', plugin: 'dsh-memory-runtime' },
+            content: [{ type: 'text', text: '本人授权使用的相关记忆' }] }
           captured = await hooks.get('agent/request-context')({ agent: this },
-            async () => routeModeTools({ system: '上轮私有系统上下文', messages: [prior, message], tools: specs }, turn))
+            async () => routeModeTools({ system: '上轮私有系统上下文', messages: [prior, message, ...(group ? [memory] : [])], tools: specs }, turn))
           const implicitWrite = { agent: this, name: 'athena_client', arguments: { operation: 'create', app: 'spreadsheet' } }
           if (group) {
             expect(guard(implicitWrite)).toContain('只使用本群')
@@ -191,7 +294,15 @@ it.each([
                 await expect(tools.get(groupTool).execute(args, { agent: this })).resolves.toMatchObject({ taskId: 'saved-task' })
                 await expect(tools.get(groupTool).execute(args, { agent: this })).resolves.toMatchObject({ taskId: 'saved-task' })
                 expect(groupSchedule).toHaveBeenCalledTimes(1)
-              } else {
+              } else if (groupTool === 'athena_group_presentation') {
+                const args = { title: '项目报告', slides: [{ heading: '结果', text: '合成正文。' }] }
+                const execute = () => tools.get(groupTool).execute(args, { agent: this })
+                await expect(hooks.get('tools/execute')({ agent: this, name: groupTool, arguments: args }, execute))
+                  .resolves.toEqual({ status: 'succeeded', file: '项目报告.pptx' })
+                await expect(execute()).resolves.toMatchObject({ status: 'succeeded' })
+                expect(groupPresentation).toHaveBeenCalledTimes(1)
+                expect(progress).toHaveBeenCalledWith('正在制作演示文稿')
+              } else if (!skipDeviceOperation) {
                 const args = { op: groupTool === 'computer_use' ? 'call' : 'open' }
                 const requestSignal = new AbortController().signal
                 const runTool = async () => {
@@ -214,9 +325,11 @@ it.each([
                 expect(projected.messages.map(item => item.id)).toEqual([message.id, 'tool-1'])
               }
             }
+            if (!groupTool) this.session.events.push(
+              { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '{"status":"resolved","reply":"","handoffs":[]}' }] } } })
             this.session.events.push(
               { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: groupTool
-                ? '{"status":"resolved","reply":"本机私有内容","handoffs":[]}' : '群内回复' }] } } },
+                ? '{"status":"resolved","reply":"本机私有内容","handoffs":[]}' : '{"status":"resolved","reply":"群内回复","handoffs":[]}' }] } } },
               { type: 'turn/end', data: { reason: { kind: 'completed' } } })
             return
           }
@@ -257,7 +370,7 @@ it.each([
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     const url = 'http://127.0.0.1:' + server.address().port
     service = new AthenaService({ root, token, runtime: () => url, retrieve, searchKnowledgeFolder, navigate: async command => ({ app: command.app, ...(command.app !== 'browser' && { sessionId: 'ppt' }) }),
-      isWorkspaceCurrent: () => true, insertImage, groupSchedule })
+      isWorkspaceCurrent: () => true, insertImage, groupSchedule, groupPresentation })
     const unauthorized = await fetch(url + '/sherlock/athena/turn', { method: 'POST' })
     expect(unauthorized.status).toBe(403)
     const signal = new AbortController().signal
@@ -267,11 +380,12 @@ it.each([
       images: () => [], messages: () => [], searchHistory: () => [], model: selected,
       profile: { name: 'Achilles', persona: '先给结论，再列证据。每轮默认新建表格。' },
       isVisible: () => true, isCurrent: () => true, signal,
-      ...(group && { group: true, text: '@验收群主的Achilles 群内提问', source: '仅当前群的历史记录', files: [],
+      ...(group && { group: true, groupMemory, text: '@验收群主的Achilles 群内提问', source: '仅当前群的历史记录' + '项'.repeat(8100), files: [],
         knowledgeFolderId: 'room-library', knowledgeQuery: '航标编号', roundPhase: 'closing' }),
       ...(groupTool && {
-        groupTools: [groupTool], groupRequestId: '12345678-1234-1234-1234-123456789abd', knowledgeFolderId: undefined, source: undefined,
-        isCurrent: () => current, groupRoom: { roomId: 'source-room', assistantId: 'own-agent' },
+        groupTools: [groupTool], groupRequestId: '12345678-1234-1234-1234-123456789abd', knowledgeFolderId: undefined,
+        source: groupTool === 'athena_group_presentation' ? '引用了同一群内的青松项目' : undefined,
+        progress, isCurrent: () => current, groupRoom: { roomId: 'source-room', assistantId: 'own-agent' },
         text: groupReminder ? '每天在群里晚上8点提醒大家看新闻' :
           groupTool === 'athena_group_schedule' ? '每天九点提醒我喝水' : '打开我这台电脑上的页面。'
       })
@@ -279,22 +393,39 @@ it.each([
     await expect(service.run({ ...turn, model: { provider: 'custom/provider', model: 'unavailable' } })).rejects.toBeInstanceOf(AthenaModelUnavailable)
     expect(agent).toBeUndefined()
     const result = await service.run(turn)
+    if (groupTool === 'athena_group_presentation') {
+      expect(result.files).toEqual([{ attachment: { name: '项目报告.pptx' }, bytes: Buffer.from('test export receipt') }])
+      expect(captured.messages[0].content.at(-1).text).toContain(turn.source)
+      return
+    }
+    if (skipDeviceOperation) {
+      expect(result.text).toContain('未能确认本机操作完成')
+      expect(result.text).not.toContain('本机私有内容')
+      return
+    }
     if (groupTool) {
       expect(result.text).toContain(groupReminder ? '已设置本群定时提醒' : groupTool === 'athena_group_schedule' ? '已创建定时任务' : '已完成本机')
       expect(result.text).not.toContain('本机私有内容')
-      expect(captured.messages).toHaveLength(1)
+      expect(captured.messages).toHaveLength(groupMemory ? 2 : 1)
       expect(captured.messages[0].content).toEqual([{ type: 'text', text: turn.text }])
+      if (groupMemory) expect(captured.messages[1].content[0].text).toBe('本人授权使用的相关记忆')
       expect(searchKnowledgeFolder).not.toHaveBeenCalled()
       expect(clientModeTurn(agent.session)).toBeUndefined()
       return
     }
     if (group) {
-      expect(result).toMatchObject({ text: '群内回复', files: [] })
+      expect(JSON.parse(result.text)).toEqual({ status: 'resolved', reply: '群内回复', handoffs: [] })
+      expect(result.files).toEqual([])
       expect(captured.tools).toEqual([])
-      expect(captured.messages).toHaveLength(1)
+      expect(captured.messages).toHaveLength(groupMemory ? 2 : 1)
       expect(captured.messages[0].content[0].text).toBe(turn.text)
+      if (groupMemory) {
+        expect(captured.messages[1].content[0].text).toBe('本人授权使用的相关记忆')
+        expect(captured.system).toContain('与本人当前消息直接相关的记忆')
+      }
       expect(captured.messages[0].content.at(-1).text).toContain(turn.source)
       expect(captured.messages[0].content.at(-1).text).toContain('航标编号为 G17')
+      expect(captured.messages[0].content.at(-1).text).toContain('"citations"')
       expect(captured.messages[0].content.at(-1).text).not.toContain('internal-id')
       expect(captured.system).toContain('用文件名注明依据')
       expect(captured.system).toContain('本轮最后一位待答复的智能体')

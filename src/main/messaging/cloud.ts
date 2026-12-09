@@ -4,16 +4,23 @@ import { createHash } from 'node:crypto'
 import {
   isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_FORWARD_BYTES,
   MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_GROUP_TASK_LIMIT, MESSAGING_REACTION_LIMIT, MESSAGING_TEXT_LIMIT,
-  type MessagingAttachment, type MessagingDirectory,
-  type MessagingGroupChange, type MessagingOrganizationContact, type MessagingPerson,
+  type MessagingAttachment, type MessagingDirectory, type MessagingMessage,
+  type MessagingGroupChange, type MessagingGroupJoinNotice, type MessagingOrganizationContact, type MessagingPerson,
   type MessagingReaction, type MessagingReactionState, type MessagingRoom, type MessagingRoomAssistantInput, type MessagingWireMessage
 } from '../../shared/messaging'
 import { isMessagingEmoji } from '../../shared/messaging-emoji'
+import { readAssistantMemorySyncValue, type AssistantMemorySyncValue } from '../../shared/assistant-memory-sync'
 import { readForwardedRecord } from '../../shared/messaging-forwarded'
 import { limitedResponse } from './attachments'
 import type { StoredAttachment } from './store'
+import type { AssistantSyncKind, AssistantSyncRemote, AssistantSyncMetadata } from './assistant-sync'
 
-export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/assistant-typing' | '/rooms/assistant-reminders' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/messages/react' | '/messages/reactions' | '/avatar' | `/avatars/${string}` | `/attachments/${string}`
+export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/invite-with-assistants' | '/rooms/assistant-typing' | '/rooms/assistant-reminders' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/messages/react' | '/messages/reactions' | '/history/import' | '/history/delete' | '/history/conversation/delete' | `/history?after=${number}` | `/history/attachments/${string}` | '/assistant-sync' | `/assistant-sync/${AssistantSyncKind}/${string}` | '/avatar' | `/avatars/${string}` | `/attachments/${string}`
+type MessagingHistoryEntryMessage = MessagingWireMessage & { recalled?: boolean; conversationId?: string }
+export type MessagingHistoryEntry = { seq: number } & (
+  { conversationId: string; before: number } |
+  ({ id: string } & ({ deleted: true } | { message: MessagingHistoryEntryMessage; title?: string }))
+)
 export type MessagingTransport = (route: MessagingCloudRoute, init: RequestInit, signal: AbortSignal) => Promise<Response>
 
 export class MessagingCloudError extends Error {
@@ -26,24 +33,25 @@ export class MessagingCloudError extends Error {
       ROOM_MANAGEMENT_FORBIDDEN: '只有群主可以管理群聊。',
       ROOM_MEMBER_LIMIT_REACHED: '群聊人数已达上限，最多 30 人。',
       ROOM_NOT_FOUND: '当前群聊已不可用。',
-      GROUP_REMINDERS_NOT_AVAILABLE: '当前易沟通服务尚未提供群聊定时提醒。',
+      GROUP_REMINDERS_NOT_AVAILABLE: '当前聊天服务尚未提供群聊定时提醒。',
       INVALID_GROUP_REMINDER: '提醒内容或执行时间无效，请检查执行时间和提醒正文。',
       GROUP_REMINDER_UNAVAILABLE: '群聊或智能体已不可用，或这条消息未授权设置群提醒。',
-      ROOM_ASSISTANTS_UNAVAILABLE: '当前易沟通服务还未开通群聊智能体。',
+      ROOM_ASSISTANTS_UNAVAILABLE: '当前聊天服务还未开通群聊智能体。',
       MESSAGE_TARGET_UNAVAILABLE: '会话成员或消息附件已不可用。',
       MESSAGE_RECALL_UNAVAILABLE: '这条消息已无法撤回。',
       MESSAGE_REACTION_UNAVAILABLE: '这条消息已无法添加表情回应。',
       MESSAGE_REACTION_LIMIT: '同一条消息最多添加 8 种表情回应。',
-      MESSAGING_REACTIONS_UNAVAILABLE: '当前易沟通服务尚未开通表情回应。',
+      MESSAGING_ASSISTANT_ATTACHMENTS_UNAVAILABLE: '聊天服务尚未支持智能体发送文件，更新服务后可重试。',
+      MESSAGING_REACTIONS_UNAVAILABLE: '当前聊天服务尚未开通表情回应。',
       MESSAGE_RECALLED: '这条消息已撤回。',
-      MESSAGING_MERGED_UNAVAILABLE: '当前易沟通服务尚不支持合并转发。',
-      MESSAGING_NESTED_FORWARD_UNAVAILABLE: '当前易沟通服务尚不支持转发嵌套聊天记录。',
+      MESSAGING_MERGED_UNAVAILABLE: '当前聊天服务尚不支持合并转发。',
+      MESSAGING_NESTED_FORWARD_UNAVAILABLE: '当前聊天服务尚不支持转发嵌套聊天记录。',
       MESSAGING_MERGED_INVALID: '合并转发的聊天记录或附件无效。',
       MESSAGING_MERGED_TOO_LARGE: '聊天记录超过 64 KiB，请减少所选消息后再试。',
       ATTACHMENT_NOT_FOUND: '附件暂时无法下载。',
       ATTACHMENT_UNAVAILABLE: '附件暂时无法上传。',
       MESSAGING_SERVICE_BUSY: '消息发送较频繁，稍后会自动重试。'
-    }[code] ?? (status === 401 ? '登录已过期，请重新登录 EWork。' : '易沟通服务暂时无法完成请求。'))
+    }[code] ?? (status === 401 ? '登录已过期，请重新登录 EWork。' : '聊天服务暂时无法完成请求。'))
   }
 
   get permanent() {
@@ -69,13 +77,23 @@ const organizationContact = (value: unknown): value is MessagingOrganizationCont
   const ids = (value as Partial<MessagingOrganizationContact>).organizationIds
   return ids === undefined || (Array.isArray(ids) && ids.length > 0 && ids.every(validIdentifier))
 }
+const groupJoinNotice = (value: unknown): value is MessagingGroupJoinNotice => {
+  const item = value as Partial<MessagingGroupJoinNotice> | null
+  return validIdentifier(item?.id) && validTime(item.createdAt) && Array.isArray(item.people) &&
+    item.people.length > 0 && item.people.length < MESSAGING_GROUP_MEMBER_LIMIT && item.people.every(guest =>
+      isMessagingGroupAssistant(guest?.id)
+        ? bounded(guest.name, 209) && !!guest.name && typeof guest.assistantCharacter === 'string' && /^[a-z-]{1,24}$/u.test(guest.assistantCharacter)
+        : person(guest))
+}
 const room = (value: unknown): value is MessagingRoom => {
   const item = value as Partial<MessagingRoom> | null
   const members = item?.memberIds
   const owner = item?.ownerId
   const assistants = item?.assistants
+  const joinNotices = item?.joinNotices
   return person(item) && Array.isArray(members) && members.length <= MESSAGING_GROUP_MEMBER_LIMIT &&
     members.every(validIdentifier) && (owner === undefined || validIdentifier(owner)) &&
+    (joinNotices === undefined || (Array.isArray(joinNotices) && joinNotices.length <= 50 && joinNotices.every(groupJoinNotice))) &&
     (assistants === undefined || (Array.isArray(assistants) && members.length + assistants.length <= MESSAGING_GROUP_MEMBER_LIMIT &&
       new Set(assistants.map(assistant => assistant?.id)).size === assistants.length && assistants.every(assistant =>
         isMessagingGroupAssistant(assistant?.id) && isMessagingAssistant(assistant.profileId) && members.includes(assistant.ownerId) &&
@@ -101,10 +119,12 @@ export function validateMergedMessage(message: MessagingWireMessage): void {
     throw new MessagingCloudError(413, 'MESSAGING_MERGED_TOO_LARGE')
 }
 
-const wireMessage = (value: unknown): value is MessagingWireMessage => {
+const wireMessage = (value: unknown, assistantConversation?: string): value is MessagingWireMessage => {
   const item = value as Partial<MessagingWireMessage> | null
-  return validIdentifier(item?.id) && validIdentifier(item.senderId) && bounded(item.senderName, isMessagingGroupAssistant(item.senderId) ? 209 : 160) &&
-    (validIdentifier(item.recipientId) && item.roomId === undefined || validIdentifier(item.roomId) && item.recipientId === undefined) &&
+  return validIdentifier(item?.id) && (validIdentifier(item.senderId) || item.senderId === assistantConversation) &&
+    bounded(item.senderName, isMessagingGroupAssistant(item.senderId) ? 209 : 160) &&
+    (assistantConversation ? item.roomId === undefined && item.recipientId === undefined :
+      (validIdentifier(item.recipientId) && item.roomId === undefined || validIdentifier(item.roomId) && item.recipientId === undefined)) &&
     bounded(item.text, MESSAGING_TEXT_LIMIT) && validTime(item.createdAt) &&
     (item.recallUntil === undefined || validTime(item.recallUntil)) &&
     (item.replyTo === undefined || validIdentifier(item.replyTo)) && Array.isArray(item.mentions) &&
@@ -146,6 +166,58 @@ export class MessagingCloud {
     return JSON.parse((await limitedResponse(response, 6 * 1024 * 1024)).toString('utf8')) as T
   }
 
+  async assistantSyncList(signal: AbortSignal): Promise<AssistantSyncMetadata[]> {
+    const result = await this.json<{ items?: unknown }>('/assistant-sync', signal, undefined, { 'cache-control': 'no-cache' })
+    if (!Array.isArray(result.items) || !result.items.every(item => isMessagingAssistant(item?.assistantId) &&
+        (item.kind === 'profile' || item.kind === 'memory') && Number.isSafeInteger(item.revision) && item.revision > 0 &&
+        typeof item.deleted === 'boolean' && (!item.deleted || item.kind === 'profile' && item.assistantId !== 'athena:personal')))
+      throw Error('智能体同步清单无效。')
+    return result.items
+  }
+
+  async assistantSyncRead(kind: AssistantSyncKind, assistantId: string, signal: AbortSignal): Promise<AssistantSyncRemote> {
+    const result = await this.json<AssistantSyncRemote>(`/assistant-sync/${kind}/${encodeURIComponent(assistantId)}`, signal)
+    if (!result || !Number.isSafeInteger(result.revision) || result.revision < 1 || !Object.hasOwn(result, 'value'))
+      throw Error('智能体云端记录无效。')
+    return result
+  }
+
+  async assistantSyncWrite(kind: AssistantSyncKind, assistantId: string, revision: number, value: unknown, signal: AbortSignal): Promise<number> {
+    const result = await this.assistantSyncPut(`/assistant-sync/${kind}/${encodeURIComponent(assistantId)}`, { revision, value }, signal)
+    if (result?.revision !== revision + 1) throw Error('智能体同步回执无效。')
+    return result.revision
+  }
+
+  private async assistantSyncPut(path: MessagingCloudRoute, body: unknown, signal: AbortSignal) {
+    const response = await this.request(path, {
+      method: 'PUT', body: JSON.stringify(body), headers: { 'content-type': 'application/json' }
+    }, signal)
+    return JSON.parse((await limitedResponse(response, 64 * 1024)).toString('utf8')) as { revision?: unknown; part?: unknown } | null
+  }
+
+  async assistantMemoryPage(assistantId: string, part: number, revision: number | undefined, signal: AbortSignal) {
+    const cursor = revision === undefined ? '' : `&revision=${revision}`
+    const result = await this.json<AssistantSyncRemote & { nextPart?: unknown }>(
+      `/assistant-sync/memory/${encodeURIComponent(assistantId)}?part=${part}${cursor}`, signal)
+    if (!result || !Number.isSafeInteger(result.revision) || result.revision < 1 ||
+        (revision !== undefined && result.revision !== revision) || (result.nextPart !== null && result.nextPart !== part + 1))
+      throw Error('智能体云端记忆分页无效。')
+    return { revision: result.revision, value: readAssistantMemorySyncValue(result.value), more: result.nextPart !== null }
+  }
+
+  async stageAssistantMemory(assistantId: string, uploadId: string, part: number, revision: number, value: AssistantMemorySyncValue, signal: AbortSignal) {
+    const result = await this.assistantSyncPut(`/assistant-sync/memory/${encodeURIComponent(assistantId)}/parts/${uploadId}/${part}`,
+      { revision, value }, signal)
+    if (result?.part !== part) throw Error('智能体云端记忆上传回执无效。')
+  }
+
+  async commitAssistantMemory(assistantId: string, uploadId: string, parts: number, revision: number, signal: AbortSignal) {
+    const result = await this.assistantSyncPut(`/assistant-sync/memory/${encodeURIComponent(assistantId)}/commit`,
+      { revision, uploadId, parts }, signal)
+    if (result?.revision !== revision + 1) throw Error('智能体云端记忆同步回执无效。')
+    return result.revision
+  }
+
   async avatar(signal: AbortSignal, personId?: string, revision?: string) {
     const response = await this.request(personId ? `/avatars/${personId}` : '/avatar', { cache: 'no-store' }, signal).catch(error => {
       if (error instanceof MessagingCloudError && error.status === 404) return undefined
@@ -172,7 +244,10 @@ export class MessagingCloud {
 
   async directory(signal: AbortSignal) {
     const value = await this.json<MessagingDirectory>('/directory', signal)
-    if (!person(value?.self) || !(value.organization === null || person(value.organization)) ||
+    if (!person(value?.self) || (value.historySync !== undefined && value.historySync !== true) ||
+        (value.assistantSync !== undefined && value.assistantSync !== true) ||
+        (value.assistantMemoryPages !== undefined && value.assistantMemoryPages !== true) ||
+        !(value.organization === null || person(value.organization)) ||
       (value.organizations !== undefined && (!Array.isArray(value.organizations) || !value.organizations.every(person))) ||
       !Array.isArray(value.contacts) || !value.contacts.every(organizationContact) ||
       (value.externalContacts !== undefined && (!Array.isArray(value.externalContacts) ||
@@ -217,10 +292,15 @@ export class MessagingCloud {
     return saved
   }
 
-  async manageRoom(id: string, change: MessagingGroupChange, signal: AbortSignal): Promise<MessagingRoom | null> {
-    const result = await this.json<{ room: unknown }>('/rooms/manage', signal, { id, ...change }).catch(error => {
-      if (error instanceof MessagingCloudError && error.status === 404 && error.code === 'NOT_FOUND')
+  async manageRoom(id: string, change: Exclude<MessagingGroupChange, { operation: 'invite' }> |
+    { operation: 'invite'; memberIds: string[]; assistants?: MessagingRoomAssistantInput[] }, signal: AbortSignal): Promise<MessagingRoom | null> {
+    const invitedAssistants = change.operation === 'invite' ? change.assistants : undefined
+    const path = invitedAssistants?.length ? '/rooms/invite-with-assistants' : '/rooms/manage'
+    const result = await this.json<{ room: unknown }>(path, signal, { id, ...change }).catch(error => {
+      if (error instanceof MessagingCloudError && error.status === 404 && error.code === 'NOT_FOUND') {
+        if (path === '/rooms/invite-with-assistants') throw new MessagingCloudError(404, 'ROOM_ASSISTANTS_UNAVAILABLE')
         throw Error('当前服务暂未开通群聊管理。')
+      }
       throw error
     })
     if (change.operation === 'leave' && result?.room === null) return null
@@ -233,11 +313,72 @@ export class MessagingCloud {
       undefined, visibleRoom ? { 'x-ework-im-visible-room': visibleRoom } : undefined)
     const recalls = result?.recalls ?? []
     const assistantTyping = result?.assistantTyping ?? []
-    if (!Array.isArray(result?.messages) || result.messages.length > 100 || !result.messages.every(wireMessage) ||
+    if (!Array.isArray(result?.messages) || result.messages.length > 100 || !result.messages.every(message => wireMessage(message)) ||
       !Array.isArray(recalls) || recalls.length > 100 || !recalls.every(validIdentifier) ||
       !Array.isArray(assistantTyping) || assistantTyping.length >= MESSAGING_GROUP_MEMBER_LIMIT || !assistantTyping.every(isMessagingGroupAssistant))
       throw Error('收件箱返回了无效数据。')
     return { messages: result.messages, recalls: [...new Set(recalls)], assistantTyping: [...new Set(assistantTyping)] }
+  }
+
+  async history(after: number, signal: AbortSignal) {
+    const result = await this.json<{ items: unknown }>(`/history?after=${after}`, signal)
+    if (!Array.isArray(result?.items) || result.items.length > 50) throw Error('云端聊天历史分页无效。')
+    let previous = after
+    return result.items.map((value: unknown): MessagingHistoryEntry => {
+      const entry = value as { id?: string; seq?: number; conversationId?: string; before?: number;
+        deleted?: boolean; message?: MessagingHistoryEntryMessage; title?: string } | null
+      if (!entry || !validTime(entry.seq) || entry.seq <= previous) throw Error('云端聊天历史游标无效。')
+      previous = entry.seq
+      if (entry.id === undefined && typeof entry.conversationId === 'string' && validTime(entry.before) &&
+        (isMessagingAssistant(entry.conversationId) || /^(direct|group):[A-Za-z0-9_-]{1,128}$/u.test(entry.conversationId))) {
+        return { seq: previous, conversationId: entry.conversationId, before: entry.before }
+      }
+      if (!validIdentifier(entry.id)) throw Error('云端聊天历史标识无效。')
+      if (entry.deleted === true) return { id: entry.id, seq: previous, deleted: true }
+      const message = entry.message
+      const assistant = isMessagingAssistant(message?.conversationId) ? message.conversationId : undefined
+      if (!wireMessage(message, assistant) || message.id !== entry.id ||
+        (message.recalled !== undefined && typeof message.recalled !== 'boolean') ||
+        (message.conversationId !== undefined && typeof message.conversationId !== 'string') ||
+        (entry.title !== undefined && !bounded(entry.title, 180))) throw Error('云端聊天历史内容无效。')
+      return { id: entry.id, seq: previous, message, title: entry.title }
+    })
+  }
+
+  async importHistory(message: MessagingMessage, title: string, signal: AbortSignal) {
+    const { id, conversationId, senderId, senderName, recipientId, roomId, text, mentions, attachments,
+      replyTo, forwarded, forwardedChildren, createdAt, recalled } = message
+    const result = await this.json<{ attachments: unknown }>('/history/import', signal, {
+      message: { id, conversationId, senderId, senderName, recipientId, roomId, text, mentions, attachments,
+        replyTo, forwarded, forwardedChildren, createdAt, recalled },
+      title
+    })
+    if (!Array.isArray(result?.attachments) || result.attachments.length > MESSAGING_ATTACHMENT_COUNT ||
+        !result.attachments.every(id => attachments.some(file => file.id === id))) throw Error('云端聊天历史保存返回了无效数据。')
+    return result.attachments as string[]
+  }
+
+  async deleteHistory(ids: string[], signal: AbortSignal) {
+    const result = await this.json<{ ok: unknown }>('/history/delete', signal, { ids })
+    if (result?.ok !== true) throw Error('云端聊天历史删除返回了无效数据。')
+  }
+
+  async deleteHistoryConversation(conversationId: string, before: number, signal: AbortSignal) {
+    const result = await this.json<{ ok: unknown }>('/history/conversation/delete', signal, { conversationId, before })
+    if (result?.ok !== true) throw Error('云端会话删除返回了无效数据。')
+  }
+
+  async uploadHistoryAttachment(messageId: string, file: StoredAttachment, signal: AbortSignal) {
+    const { id, mime } = file.attachment
+    const response = await this.request(`/history/attachments/${encodeURIComponent(id)}?messageId=${encodeURIComponent(messageId)}`, {
+      method: 'PUT', body: file.bytes as Uint8Array<ArrayBuffer>, headers: { 'content-type': mime }
+    }, signal)
+    const result = JSON.parse((await limitedResponse(response, 1024)).toString('utf8'))
+    if (result?.ok !== true) throw Error('历史附件上传返回了无效数据。')
+  }
+
+  async downloadHistoryAttachment(attachment: MessagingAttachment, signal: AbortSignal): Promise<StoredAttachment> {
+    return this.readAttachment(`/history/attachments/${encodeURIComponent(attachment.id)}`, attachment, signal)
   }
 
   async groupReminder(value: Record<string, unknown>, signal: AbortSignal) {
@@ -316,6 +457,9 @@ export class MessagingCloud {
         error.status === 400 && error.code === 'INVALID_REQUEST') {
         return this.json<{ message: unknown }>(path, signal, { ...payload, mentions: [], groupAssignments: undefined })
       }
+      if (payload.assistantId && attachments.length && error instanceof MessagingCloudError &&
+          error.status === 400 && error.code === 'INVALID_REQUEST')
+        throw new MessagingCloudError(400, 'MESSAGING_ASSISTANT_ATTACHMENTS_UNAVAILABLE')
       if (forwarded === undefined || !(error instanceof MessagingCloudError)) throw error
       if (error.status === 404) {
         throw new MessagingCloudError(404, forwardedChildren ? 'MESSAGING_NESTED_FORWARD_UNAVAILABLE' : 'MESSAGING_MERGED_UNAVAILABLE')
@@ -328,7 +472,7 @@ export class MessagingCloud {
       result.message.recipientId !== recipientId || result.message.roomId !== roomId ||
       !isDeepStrictEqual(result.message.forwarded, forwarded) ||
       !isDeepStrictEqual(result.message.forwardedChildren, forwardedChildren) ||
-      (forwarded !== undefined && !isDeepStrictEqual(result.message.attachments, attachments)))
+      !isDeepStrictEqual(result.message.attachments, attachments))
       throw Error('消息发送返回了无效数据。')
     return result.message
   }
@@ -344,7 +488,11 @@ export class MessagingCloud {
   }
 
   async download(attachment: MessagingAttachment, signal: AbortSignal): Promise<StoredAttachment> {
-    const response = await this.request(`/attachments/${encodeURIComponent(attachment.id)}`, {}, signal)
+    return this.readAttachment(`/attachments/${encodeURIComponent(attachment.id)}`, attachment, signal)
+  }
+
+  private async readAttachment(route: MessagingCloudRoute, attachment: MessagingAttachment, signal: AbortSignal) {
+    const response = await this.request(route, {}, signal)
     const bytes = await limitedResponse(response, attachment.size)
     if (bytes.byteLength !== attachment.size) throw Error('附件下载未完成。')
     return { attachment, bytes }

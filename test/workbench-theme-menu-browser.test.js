@@ -33,14 +33,14 @@ beforeAll(async()=>{
  window.fixture={bundle,workspace,registry,render};render();`
  script=(await build({stdin:{contents:entry,resolveDir:process.cwd()},bundle:true,write:false,format:'iife',platform:'browser',define:{'process.env.NODE_ENV':'"production"'},logLevel:'silent'})).outputFiles[0].text
  const pw=await import(/* @vite-ignore */pathToFileURL(process.env.SHERLOCK_TEST_PLAYWRIGHT||'/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js').href)
- browser=await (pw.chromium||pw.default.chromium).launch({headless:true,executablePath:process.env.SHERLOCK_TEST_CHROMIUM||'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
+ browser=await (pw.chromium||pw.default.chromium).launch({headless:true,args:['--enable-unsafe-swiftshader'],ignoreDefaultArgs:['--hide-scrollbars'],executablePath:process.env.SHERLOCK_TEST_CHROMIUM||'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
 },30000)
 afterAll(async()=>browser?.close())
 
-async function fixture({width=1000,dark=false,english=false}={}){
- const page=await browser.newPage({viewport:{width,height:720},reducedMotion:'reduce'}),errors=[]
+async function fixture({width=1000,dark=false,english=false,reducedMotion='reduce'}={}){
+ const page=await browser.newPage({viewport:{width,height:720},reducedMotion}),errors=[]
  page.on('pageerror',error=>errors.push(error.message))
- await page.route('https://theme-menu.test/',route=>route.fulfill({contentType:'text/html',body:`<style>${canvasCss}\nhtml,body{margin:0}#host{height:680px;width:100vw}[data-research-canvas]{height:620px!important}</style><div id="host"></div><button id="outside">outside</button>`}))
+ await page.route('https://theme-menu.test/',route=>route.fulfill({contentType:'text/html',body:`<style>${canvasCss}\nhtml,body{margin:0}#shell{height:680px;width:100vw;display:flex;flex-direction:column;overflow:hidden}#host{display:contents}[data-research-canvas]{height:620px!important}</style><div id="shell"><div id="host" data-slot="conversation.view"></div></div><button id="outside">outside</button>`}))
  await page.goto('https://theme-menu.test/')
  await page.evaluate(({dark,english})=>{document.body.toggleAttribute('data-ds-dark-theme',dark);document.documentElement.dataset.odysseyLocale=english?'en':'zh'},{dark,english})
  await page.addScriptTag({content:script});await page.waitForSelector('[data-ework-toolbar]')
@@ -92,6 +92,73 @@ it('opens the four production theme modes from one compact trigger and persists 
   await page.reload();await page.addScriptTag({content:script});await trigger.waitFor()
   expect(await trigger.getAttribute('data-current-workbench-style')).toBe('enterprise')
   await trigger.click();expect(await menu.getByRole('menuitemradio',{checked:true}).textContent()).toBe('易方达模式')
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+})
+
+it('leans in, then reveals each palette through the Liquid Glass band and settles on the latest selection',async()=>{
+ const {page,trigger,menu,errors}=await fixture({reducedMotion:'no-preference'})
+ const canvas=page.locator('[data-research-canvas]')
+ const sweeping=page.locator('[data-research-canvas][data-workbench-transition]')
+ const band=page.locator('[data-workbench-theme-band]')
+ const choose=async mode=>{
+  await trigger.click()
+  await menu.locator(`[data-workbench-style-option="${mode}"]`).click()
+ }
+ try{
+  await page.addStyleTag({content:'[data-research-canvas]{scrollbar-gutter:stable both-edges!important;zoom:.92!important}'})
+  expect(await canvas.evaluate(board=>board.offsetWidth-board.clientWidth)).toBeGreaterThan(0)
+  const bounds=await canvas.boundingBox()
+  await page.evaluate(()=>{
+   const scope=document.querySelector('#shell'),start=scope.startViewTransition.bind(scope)
+   window.themeSweeps=[]
+   scope.startViewTransition=update=>{
+    const transition=start(update)
+    window.themeSweeps.push(transition)
+    return transition
+   }
+  })
+  let previous='light'
+  for(const mode of ['dark','openterminal','enterprise','light']){
+   await choose(mode)
+   await band.waitFor({timeout:3000})
+   const overlayBounds=await band.boundingBox()
+   for(const key of ['x','y','width','height'])expect(overlayBounds[key],key).toBeCloseTo(bounds[key],0)
+   expect(await canvas.getAttribute('data-workbench-style')).toBe(previous)
+   expect(await band.evaluate(el=>Boolean(el.getContext('webgl')))).toBe(true)
+   await page.waitForFunction(()=>{
+    const scope=document.querySelector('[data-workbench-sweep-scope]')
+    return scope && getComputedStyle(scope,'::view-transition-old(ework-theme-board)').maskImage.startsWith('url(')
+   })
+   expect(await canvas.getAttribute('data-workbench-style')).toBe(mode)
+   expect(await canvas.boundingBox()).toEqual(bounds)
+   previous=mode
+   await sweeping.waitFor({state:'detached'})
+   expect(await band.count()).toBe(0)
+  }
+  await choose('light')
+  expect(await page.evaluate(()=>window.themeSweeps.length)).toBe(4)
+  await page.evaluate(()=>{
+   fixture.workspace().setWorkbenchStyle('openterminal')
+   fixture.workspace().setWorkbenchStyle('enterprise')
+  })
+  await sweeping.waitFor({state:'detached'})
+  expect(await canvas.getAttribute('data-workbench-style')).toBe('enterprise')
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await choose('dark')
+  expect(await canvas.getAttribute('data-workbench-style')).toBe('dark')
+  expect(await canvas.getAttribute('data-workbench-transition')).toBeNull()
+  expect(await page.evaluate(()=>window.themeSweeps.length)).toBe(6)
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  await page.evaluate(()=>{
+   const getContext=HTMLCanvasElement.prototype.getContext
+   HTMLCanvasElement.prototype.getContext=function(type,...args){
+    return type==='webgl'?null:getContext.call(this,type,...args)
+   }
+  })
+  await choose('light')
+  expect(await canvas.getAttribute('data-workbench-style')).toBe('light')
+  expect(await band.count()).toBe(0)
   expect(errors).toEqual([])
  }finally{await page.close()}
 })

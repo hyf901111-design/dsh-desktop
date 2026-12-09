@@ -205,7 +205,7 @@ it('keeps the selected session in the preview and follows the expanded sidebar o
     await home.hover()
     await panel.waitFor()
     const group = panel.locator('section').filter({ has: page.getByRole('heading', { name: '产品研究' }) })
-    expect(await group.locator('button[data-key^="session:"]').allTextContents()).toEqual(['会话 3', '会话 2', '会话 0', '会话 4', '新对话'])
+    expect(await group.locator('button[data-key^="session:"]').allTextContents()).toEqual(['会话 3', '会话 2', '会话 0', '会话 4', '新工作'])
     expect(await group.locator('[aria-current=true]').getAttribute('data-key')).toBe('session:s7')
     await page.evaluate(() => {
       const f = (window as any).fixture

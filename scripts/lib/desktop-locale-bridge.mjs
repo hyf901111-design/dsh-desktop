@@ -17,10 +17,20 @@ export function patchDesktopResearchDefaults(source) {
 }
 export function patchEmptyHeaderTitles(source) {
  const marker='/* odyssey:localized-empty-header:v1 */'
+ source=source
+  .replace('"view.chat": "对话"', '"view.chat": "工作"')
+  .replace('"view.chat": "Chat"', '"view.chat": "Work"')
+  .replace('"research.right.conversation": "对话"', '"research.right.conversation": "工作"')
+  .replace('"research.right.conversation": "Conversation"', '"research.right.conversation": "Work"')
+  .replace('title = "对话";', 'title = "工作";')
+  .replace('"message.branch": "在新对话中分支"', '"message.branch": "在新工作中分支"')
+  .replace('"message.branch": "Branch into a new conversation"', '"message.branch": "Branch into new work"')
  if(source.includes(marker))return source
+  .replace("chat:'New Session',research:", "chat:'New work',research:")
+  .replace("chat:'新会话',research:", "chat:'新工作',research:")
   .replace("research:'New Research',notes:", "research:'New Board',notes:")
   .replace("research:'新研究',notes:", "research:'新看板',notes:")
  const before='{ chat: "新会话", research: "新研究", trajectory: "新轨迹" }[active?.id]'
  if(source.split(before).length!==2)throw Error('Empty header title anchor missing')
- return source.replace(before,`(document.documentElement.dataset.odysseyLocale==='en'?{chat:'New Session',research:'New Board',trajectory:'New Trajectory'}:{chat:'新会话',research:'新看板',trajectory:'新轨迹'})[active?.id] ${marker}`)
+ return source.replace(before,`(document.documentElement.dataset.odysseyLocale==='en'?{chat:'New work',research:'New Board',trajectory:'New Trajectory'}:{chat:'新工作',research:'新看板',trajectory:'新轨迹'})[active?.id] ${marker}`)
 }

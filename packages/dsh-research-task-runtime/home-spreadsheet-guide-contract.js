@@ -1,4 +1,9 @@
 export const HOME_SPREADSHEET_GUIDE_PATH = '/sherlock/home-guide/spreadsheet'
+export const homeSpreadsheetReplayModel = {
+  provider: 'sherlock-home-spreadsheet',
+  id: 'v1',
+  names: { zh: '表格演示', en: 'Spreadsheet Demo' }
+}
 export const HOME_SPREADSHEET_GUIDE_PROMPTS = Object.freeze({
   zh: '整理这三家公司的季度财报。按公司和季度去重，保留原表，在新工作表计算净利润和经营现金流同比。',
   en: 'Clean these quarterly results. Deduplicate by company and quarter, preserve the source, and calculate year-over-year profit and cash flow on a new sheet.'

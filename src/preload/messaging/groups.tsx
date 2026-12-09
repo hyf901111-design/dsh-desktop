@@ -6,6 +6,7 @@ import { Avatar, IconButton, Modal, PersonRow } from './components'
 import { MessagingIcon } from './icons'
 
 const matches = (name: string, query: string) => name.toLowerCase().includes(query.trim().toLowerCase())
+const assistantAccess = '群成员可 @ 智能体。配置该智能体的客户端在线时，它会参考本群消息和已选知识库回复。'
 
 function MemberSearch({ query, label, change, autoFocus }: {
   query: string; label: string; change: (query: string) => void; autoFocus?: boolean
@@ -30,12 +31,14 @@ function MemberPicker({ contacts, externalIds, selected, limit, change, autoFocu
         onClick={() => change(checked ? selected.filter(id => id !== contact.id) : [...selected, contact.id])} />
     })}
   </section>
+  const hasAssistants = contacts.some(contact => isMessagingAssistant(contact.id))
+  const searchLabel = hasAssistants ? '搜索联系人或智能体' : '搜索联系人'
   return <>
-    <MemberSearch query={query} change={setQuery} label="搜索联系人" autoFocus={autoFocus} />
+    <MemberSearch query={query} change={setQuery} label={searchLabel} autoFocus={autoFocus} />
     <div className="im-dialog-list" aria-label="可选群成员">
       {section('我的智能体', visible.filter(contact => isMessagingAssistant(contact.id)), true)}
       {section('联系人', visible.filter(contact => !isMessagingAssistant(contact.id)))}
-      {!visible.length && <p className="im-dialog-text">{query.trim() ? '没有匹配的联系人' : '暂无可选联系人'}</p>}
+      {!visible.length && <p className="im-dialog-text">{query.trim() ? '没有匹配的成员' : '暂无可选成员'}</p>}
     </div>
   </>
 }
@@ -66,7 +69,7 @@ export function CreateGroupDialog({ contacts, externalIds, create, dismiss, erro
         onChange={event => setName(event.target.value)} /></label>
       {contacts.length > 0 ? <MemberPicker contacts={contacts} externalIds={externalIds} selected={eligible} limit={limit} change={setSelected} />
         : <p className="im-dialog-text">在通讯录添加联系人后即可创建群组。</p>}
-      {eligible.some(isMessagingAssistant) && <p className="im-dialog-text">群成员可 @ 智能体。配置该智能体的客户端在线时，它会参考本群消息和已选知识库回复。</p>}
+      {eligible.some(isMessagingAssistant) && <p className="im-dialog-text">{assistantAccess}</p>}
       {error && <p className="im-group-error" role="alert">{error}</p>}
       <footer>
         <span>已选 {eligible.length} 人 · 最多 {limit} 人</span>
@@ -80,8 +83,8 @@ export function CreateGroupDialog({ contacts, externalIds, create, dismiss, erro
 type GroupView = { type: 'details' | 'rename' | 'invite' | 'leave' } | { type: 'remove'; target: MessagingPerson }
 const groupDialogTitles = { details: '群资料', rename: '修改群名', invite: '邀请成员', leave: '退出群组', remove: '移除成员' }
 
-export function GroupDetailsDialog({ room, self, people, contacts, externalIds, online, manage, errorText, dismiss }: {
-  room: MessagingRoom; self: MessagingPerson; people: MessagingPerson[]; contacts: MessagingPerson[];
+export function GroupDetailsDialog({ room, self, people, contacts, assistants, externalIds, online, manage, errorText, dismiss }: {
+  room: MessagingRoom; self: MessagingPerson; people: MessagingPerson[]; contacts: MessagingPerson[]; assistants: MessagingPerson[];
   externalIds: ReadonlySet<string>; online: boolean;
   manage: (change: MessagingGroupChange) => Promise<void>; errorText: (error: unknown) => string; dismiss: () => void
 }) {
@@ -95,9 +98,13 @@ export function GroupDetailsDialog({ room, self, people, contacts, externalIds, 
   const editable = online && !!room.ownerId
   const memberIds = new Set(room.memberIds)
   const members = [self, ...people].filter(person => matches(person.name, query))
-  const invitees = contacts.filter(person => !memberIds.has(person.id))
+  const joinedProfiles = new Set(room.assistants?.filter(seat => seat.ownerId === self.id).map(seat => seat.profileId))
+  const invitees = [
+    ...assistants.filter(person => !joinedProfiles.has(person.id)),
+    ...contacts.filter(person => !memberIds.has(person.id))
+  ]
   const totalMembers = room.memberIds.length + (room.assistants?.length ?? 0)
-  const capacity = MESSAGING_GROUP_MEMBER_LIMIT - totalMembers
+  const capacity = Math.max(0, MESSAGING_GROUP_MEMBER_LIMIT - totalMembers)
   const eligible = selected.filter(id => invitees.some(person => person.id === id)).slice(0, capacity)
 
   function show(next: GroupView) {
@@ -108,7 +115,7 @@ export function GroupDetailsDialog({ room, self, people, contacts, externalIds, 
   }
 
   async function commit(change: MessagingGroupChange) {
-    if (busy || !editable || (change.operation !== 'leave' && !owner)) return
+    if (busy || !editable) return
     setError('')
     setBusy(true)
     try {
@@ -144,22 +151,28 @@ export function GroupDetailsDialog({ room, self, people, contacts, externalIds, 
       </div>
       {room.ownerId && <footer className="im-group-actions">
         <button type="button" className="im-secondary im-group-leave" disabled={!editable} onClick={() => show({ type: 'leave' })}>退出群组</button>
-        {owner && <>
-          <button type="button" className="im-secondary" disabled={!editable} onClick={() => show({ type: 'rename' })}>修改群名</button>
-          <button type="button" className="im-primary" disabled={!editable || capacity === 0 || !invitees.length}
-            onClick={() => show({ type: 'invite' })}>邀请成员</button>
-        </>}
+        {owner && <button type="button" className="im-secondary" disabled={!editable}
+          onClick={() => show({ type: 'rename' })}>修改群名</button>}
+        <button type="button" className="im-primary"
+          disabled={!editable || capacity === 0 || !invitees.length} onClick={() => show({ type: 'invite' })}>
+          邀请成员
+        </button>
       </footer>}
     </> : <form className="im-group-form" aria-busy={busy} onSubmit={event => {
       event.preventDefault()
       if (view.type === 'rename' && name.trim() && name.trim() !== room.name) void commit({ operation: 'rename', name: name.trim() })
-      if (view.type === 'invite' && eligible.length) void commit({ operation: 'invite', memberIds: eligible })
+      if (view.type === 'invite' && eligible.length) {
+        const assistantIds = eligible.filter(isMessagingAssistant)
+        void commit({ operation: 'invite', memberIds: eligible.filter(id => !isMessagingAssistant(id)),
+          ...(assistantIds.length && { assistantIds }) })
+      }
       if (view.type === 'remove') void commit({ operation: 'remove', memberId: view.target.id })
       if (view.type === 'leave') void commit({ operation: 'leave' })
     }}>
       {view.type === 'rename' && <label className="im-search"><input autoFocus aria-label="群组名称" maxLength={120} value={name}
         onChange={event => setName(event.target.value)} /></label>}
       {view.type === 'invite' && <MemberPicker contacts={invitees} externalIds={externalIds} selected={eligible} limit={capacity} change={setSelected} autoFocus />}
+      {view.type === 'invite' && eligible.some(isMessagingAssistant) && <p className="im-dialog-text">{assistantAccess}</p>}
       {view.type === 'remove' && <p className="im-dialog-text">将「{view.target.name}」移出群组后，对方将停止接收这个群组的新消息。</p>}
       {view.type === 'leave' && <p className="im-dialog-text">
         退出「{room.name}」后，已保存的消息仍可在本机查看。{owner && room.memberIds.length > 1 && '群主将移交给其他群成员。'}
@@ -169,7 +182,7 @@ export function GroupDetailsDialog({ room, self, people, contacts, externalIds, 
         {view.type === 'invite' && <span>已选 {eligible.length} 人 · 还可邀请 {capacity} 人</span>}
         <button type="button" className="im-secondary" disabled={busy} onClick={() => show({ type: 'details' })}>返回群资料</button>
         <button type="submit" className={`im-primary${view.type === 'leave' || view.type === 'remove' ? ' im-danger' : ''}`}
-          disabled={busy || !editable || (view.type !== 'leave' && !owner) ||
+          disabled={busy || !editable || ((view.type === 'rename' || view.type === 'remove') && !owner) ||
             (view.type === 'invite' && !eligible.length) || (view.type === 'rename' && (!name.trim() || name.trim() === room.name))}>
           {busy ? '处理中…' : view.type === 'rename' ? '保存' : view.type === 'invite' ? '确认邀请' : view.type === 'remove' ? '确认移除' : '确认退出'}
         </button>

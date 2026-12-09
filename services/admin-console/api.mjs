@@ -13,7 +13,7 @@ export async function handleAdminApi(request,repo) {
   try {
     if(!await repo.ready())return apiJson({error:'管理数据表尚未初始化，请运行管理迁移命令',code:'MIGRATION_REQUIRED'},503)
     if ((path === '/api/organizations' || path.startsWith('/api/organizations/')) && !await repo.organizationsReady()) {
-      return apiJson({error:'易沟通组织数据表尚未初始化，请先应用账号数据库迁移',code:'MIGRATION_REQUIRED'},503)
+      return apiJson({error:'聊天组织数据表尚未初始化，请先应用账号数据库迁移',code:'MIGRATION_REQUIRED'},503)
     }
     if(request.method==='GET'){
       if(path==='/api/overview')return apiJson(await repo.overview())

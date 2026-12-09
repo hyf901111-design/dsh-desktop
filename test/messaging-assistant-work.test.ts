@@ -1,0 +1,89 @@
+import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it, vi } from 'vitest'
+import { readAssistantDeliverables, runAssistantWork } from '../src/main/messaging/assistant-work'
+import { readGroupTaskFiles, shareGroupTaskFile } from '../src/main/messaging/group-task-files'
+import type { Rpc } from '../src/main/scheduled/task-runner'
+
+it.each([undefined, 'athena-work-' + 'e'.repeat(64)])('runs the original owner task and reports real tool progress with session %s', async requestedSessionId => {
+  const workSessionId = requestedSessionId ?? 'work-session'
+  const progress = vi.fn()
+  let requestId: string | undefined
+  let polls = 0
+  const rpc = vi.fn(async (method, _args, id) => {
+    if (method === 'session.create') return { sessionId: workSessionId }
+    if (method === 'session.models') return { current: 'selected' }
+    if (method === 'session.prompt') { requestId = id; return {} }
+    if (method === 'session.history') return { events: [
+      { event: { type: 'user/message', data: { message: { source: { rpcId: requestId } } } } },
+      { event: { type: 'tool/call', data: { name: 'web_search' } } },
+      ...(polls++ === 0 ? [] : [
+        { event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '执行结果' }] } } } },
+        { event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } }
+      ])
+    ] }
+    return {}
+  })
+  const signal = new AbortController().signal
+  const result = await runAssistantWork(rpc as Rpc, 'workspace', '整理任务资料', () => {}, signal, progress, undefined, requestedSessionId)
+  expect(rpc.mock.calls[0]?.[1]).toEqual({ workspaceId: 'workspace', ...(requestedSessionId && { sessionId: requestedSessionId }) })
+  expect(rpc.mock.calls.find(([method]) => method === 'session.prompt')?.[1])
+    .toEqual({ sessionId: workSessionId, mode: 'queue', clientMode: 'conversation', content: [{ type: 'text', text: '整理任务资料' }] })
+  expect(progress.mock.calls).toEqual([['正在启动工作'], ['正在查找公开资料']])
+  expect(result).toMatchObject({ completed: true, text: expect.stringContaining('执行结果') })
+  expect(rpc.mock.calls.some(([method]) => method === 'session.cancel')).toBe(false)
+})
+
+it('lists a requested local folder and reads only explicitly named regular files', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'athena-owner-files-'))
+  const signal = new AbortController().signal
+  try {
+    await mkdir(join(home, 'Desktop'))
+    await writeFile(join(home, 'Desktop', 'summary.txt'), '验收文件内容')
+    await symlink(join(home, 'Desktop', 'summary.txt'), join(home, 'Desktop', 'link.txt'))
+    const list = await readGroupTaskFiles('桌面上有哪些文件？', { kind: 'list', path: '~/Desktop' }, signal, home)
+    expect(list).toEqual({
+      items: [{ name: 'summary.txt', type: 'file' }], truncated: false, total: 1, offset: 0,
+      counts: { files: 1, directories: 0, applications: 0 }
+    })
+    await expect(readGroupTaskFiles('读取 ~/Desktop/summary.txt', { kind: 'read', path: '~/Desktop/summary.txt' }, signal, home))
+      .resolves.toEqual({ name: 'summary.txt', text: '验收文件内容', truncated: false })
+    await expect(readGroupTaskFiles('读取桌面文件', { kind: 'read', path: '~/Desktop/summary.txt' }, signal, home)).rejects.toThrow('完整路径')
+    await expect(readGroupTaskFiles('读取 ~/Desktop/link.txt', { kind: 'read', path: '~/Desktop/link.txt' }, signal, home)).rejects.toThrow('链接')
+  } finally { await rm(home, { recursive: true, force: true }) }
+})
+
+it('collects only generated files in the designated delivery directory', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'athena-work-deliverables-'))
+  try {
+    const canonical = await realpath(home)
+    const delivery = join(canonical, 'delivery')
+    await mkdir(delivery)
+    await writeFile(join(canonical, 'private.txt'), '原始文件')
+    await writeFile(join(delivery, '报告.txt'), '生成结果')
+    await symlink(join(canonical, 'private.txt'), join(delivery, 'linked.txt'))
+    const result = await readAssistantDeliverables(delivery, () => {})
+    expect(result.files.map(file => [file.attachment.name, Buffer.from(file.bytes).toString()])).toEqual([['报告.txt', '生成结果']])
+  } finally { await rm(home, { recursive: true, force: true }) }
+})
+
+it('shares exact original bytes only for an unambiguous requested file', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'athena-owner-share-'))
+  const signal = new AbortController().signal
+  const bytes = Buffer.from([0, 47, 81, 255, 42])
+  try {
+    await mkdir(join(home, 'Desktop', 'project'), { recursive: true })
+    await writeFile(join(home, 'Desktop', 'project', '验收文件.dat'), bytes)
+    await writeFile(join(home, 'Desktop', '其他文件.dat'), '其他内容')
+    const exact = await shareGroupTaskFile('请发送「~/Desktop/project/验收文件.dat」到本群', { path: '~/Desktop/project/验收文件.dat' }, signal, home)
+    expect(Buffer.from(exact.bytes)).toEqual(bytes)
+    const found = await shareGroupTaskFile('找到桌面的「验收文件.dat」并发到本群', { filename: '验收文件.dat' }, signal, home)
+    expect(Buffer.from(found.bytes)).toEqual(bytes)
+    await expect(shareGroupTaskFile('找到桌面的「验收文件.dat」并发到本群', { filename: '其他文件.dat' }, signal, home)).rejects.toThrow('明确给出')
+    await writeFile(join(home, 'Desktop', '验收文件.dat'), '同名文件')
+    await expect(shareGroupTaskFile('找到桌面的「验收文件.dat」并发到本群', { filename: '验收文件.dat' }, signal, home)).rejects.toThrow('找到同名')
+    await symlink(join(home, 'Desktop', '其他文件.dat'), join(home, 'Desktop', '链接.dat'))
+    await expect(shareGroupTaskFile('发送「~/Desktop/链接.dat」到本群', { path: '~/Desktop/链接.dat' }, signal, home)).rejects.toThrow('链接')
+  } finally { await rm(home, { recursive: true, force: true }) }
+})

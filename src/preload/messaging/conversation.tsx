@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import { EworkGalleryImage, EworkImageLightbox, IMAGE_PREVIEW_CSS } from '../../shared/image-lightbox.mjs'
 import { canRecallMessagingMessage, messagingContactOrganizations, messagingOrganizations,
   type MessagingAttachment, type MessagingDirectory, type MessagingForwardedBundle, type MessagingForwardedChild,
-  type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
+  type MessagingGroupJoinNotice, type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
 import { AttachmentCard, Avatar, IconButton, imageMime, messageText, Modal, summary, timeLabel, type ReadAttachment, type ThumbnailSizes } from './components'
 import { MessagingIcon, type IconName } from './icons'
 import { MessageReactionPicker, ReactionChips, useMessageReactions, type MessageReactionApi } from './reactions'
@@ -31,7 +31,7 @@ export function messageActions(message: MessagingMessage, menu: MessageMenu, can
     if (canSend) actions.push({ action: 'reply', icon: 'reply', label: '回复' })
     if (message.text && !(attachmentId && images.length)) actions.push({ action: 'copy', icon: 'copy', label: '复制文字' })
     if (images.length) actions.push(copyImage)
-    if (message.status === 'sent') actions.push({ action: 'forward', icon: 'forward', label: '转发' })
+    if (message.status === 'sent' && !message.groupPrivateResult) actions.push({ action: 'forward', icon: 'forward', label: '转发' })
     if (canSend && message.status === 'failed') actions.push({ action: 'retry', icon: 'retry', label: '重新发送' })
   }
   actions.push({ action: 'select', icon: 'multiSelect', label: '多选' })
@@ -218,20 +218,24 @@ function MessageProfile({ name, self, image, athena, character, personId, organi
 }
 
 export function Messages({ messages, accountId, conversationId, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
-  athenaPending = false, groupAssistantTyping, assistant = DEFAULT_ATHENA_PROFILE, joinNotice, selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier, locateReply,
-  loading = false, readingPosition, onReadingPosition, thumbnailSizes, reactionApi, report }: {
+  athenaPending = false, groupAssistantTyping, groupAssistantProgress, assistant = DEFAULT_ATHENA_PROFILE, joinNotice, joinNotices, selectedMenu, selectedMessages, toggleMessage, load, preview, save, menu, perform, earlier, locateReply,
+  loading = false, readingPosition, onReadingPosition, thumbnailSizes, reactionApi, report, previewGroupResult, openGroupPrivateChat }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
   directory: MessagingDirectory | null; accountProfile?: MessageAccountProfile; active: boolean;
   athenaPending?: boolean; canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
   groupAssistantTyping?: string[];
+  groupAssistantProgress?: { assistantId: string; label: string };
   assistant?: AthenaIdentity;
-  joinNotice?: MessagingPerson[];
+  joinNotice?: MessagingPerson[]; joinNotices?: MessagingGroupJoinNotice[];
   selectedMessages?: ReadonlySet<string>; toggleMessage: (id: string) => void;
   preview: (file: MessagingAttachment) => void; menu: (message: MessagingMessage, event: MouseEvent<HTMLElement>, attachmentId?: string) => void;
+  save?: (file: MessagingAttachment) => void;
   perform: (message: MessagingMessage, action: MessageAction) => void; earlier: () => void
   locateReply: (id: string) => Promise<boolean>
   loading?: boolean; readingPosition?: MessageReadingPosition; onReadingPosition?: (position: MessageReadingPosition | undefined) => void;
   thumbnailSizes?: ThumbnailSizes; reactionApi?: MessageReactionApi; report?: (error: string) => void
+  previewGroupResult?: (message: MessagingMessage) => void
+  openGroupPrivateChat?: (conversationId: string) => void
 }) {
   const view = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
@@ -252,17 +256,20 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     return URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: file.mime }))
   }, [load])
   const [profile, setProfile] = useState<
-    { messageId: string; anchor: HTMLButtonElement } | { personId: string; anchor: HTMLButtonElement }
+    { messageId: string; anchor: HTMLButtonElement } | { person: MessagingPerson; noticeId: string; anchor: HTMLButtonElement }
   >()
   const dismissProfile = React.useCallback(() => setProfile(undefined), [])
   const previous = useRef({ conversationId: '', first: '', last: '', height: 0, viewport: 0, top: 0, typing: '', active: false })
   const byId = new Map(messages.map(message => [message.id, message]))
   const emptyMessage = !canSend ? '暂无本机消息记录' : group ? '暂无消息' : '发一条消息，开始沟通'
   const joinedPeople = !canLoadEarlier && !loading ? joinNotice ?? [] : []
+  const firstCreatedAt = messages[0]?.createdAt ?? 0
+  const visibleNotices = loading ? [] : joinNotices?.filter(notice => !canLoadEarlier || notice.createdAt >= firstCreatedAt) ?? []
+  const timeline = visibleNotices.length ? [...messages, ...visibleNotices].sort((left, right) =>
+    left.createdAt - right.createdAt || Number('people' in left) - Number('people' in right)) : messages
   const activeProfile = active && profile?.anchor.isConnected ? profile : undefined
   const profileMessage = activeProfile && 'messageId' in activeProfile ? byId.get(activeProfile.messageId) : undefined
-  const profilePerson = activeProfile && 'personId' in activeProfile
-    ? joinedPeople.find(person => person.id === activeProfile.personId) : undefined
+  const profilePerson = activeProfile && 'person' in activeProfile ? activeProfile.person : undefined
   const profilePersonId = profilePerson?.id ?? profileMessage?.senderId
   const author = profilePerson ?? people.find(person => person.id === profilePersonId)
   const groupAssistantCharacters = new Map(people.filter(person => person.assistantCharacter).map(person => [person.id, person.assistantCharacter]))
@@ -420,29 +427,41 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     old.top = port.scrollTop
   }
 
+  function renderJoinNotice(noticeId: string, joined: MessagingPerson[]) {
+    return <p key={noticeId} className="im-message-empty">
+      {joined.map((person, index) => {
+        const open = !!activeProfile && 'noticeId' in activeProfile && activeProfile.noticeId === noticeId &&
+          activeProfile.person.id === person.id
+        return <Fragment key={person.id}>
+          {index > 0 && '、'}
+          <button type="button" className="im-join-person" aria-haspopup="dialog" aria-expanded={open}
+            onClick={event => setProfile(open ? undefined : { person, noticeId, anchor: event.currentTarget })}>
+            {person.name}
+          </button>
+        </Fragment>
+      })}
+      {' '}<span>加入群聊</span>
+    </p>
+  }
+
   return <div className="im-messages-scroller" ref={view} onScroll={onScroll} role="region" aria-label="消息记录" aria-busy={loading || undefined} tabIndex={0}>
     <div className="im-reading" ref={content}>
       {canLoadEarlier && <button type="button" className="im-more-messages" onClick={earlier} disabled={loadingEarlier}>
         {loadingEarlier ? '正在加载…' : '查看更早的消息'}
       </button>}
-      {joinedPeople.length > 0 ? <p className="im-message-empty">
-        {joinedPeople.map((person, index) => <Fragment key={person.id}>
-          {index > 0 && '、'}
-          <button type="button" className="im-join-person" aria-haspopup="dialog" aria-expanded={profilePerson?.id === person.id}
-            onClick={event => setProfile(profilePerson?.id === person.id ? undefined : { personId: person.id, anchor: event.currentTarget })}>
-            {person.name}
-          </button>
-        </Fragment>)}
-        {' '}<span>加入群聊</span>
-      </p> : !loading && !messages.length && !typing && <p className="im-message-empty">{emptyMessage}</p>}
-      {messages.map((message, index) => {
+      {joinedPeople.length > 0 && renderJoinNotice('initial-join', joinedPeople)}
+      {!loading && !timeline.length && !joinedPeople.length && !typing && <p className="im-message-empty">{emptyMessage}</p>}
+      {timeline.map((entry, index) => {
+        if ('people' in entry) return renderJoinNotice(entry.id, entry.people)
+        const message = entry
         const mine = message.senderId === accountId
         const messageReactions = reaction.rows.get(message.id)
         const canReact = !!reactionApi && canSend && message.status === 'sent'
         const quote = message.replyTo ? byId.get(message.replyTo) : undefined
         const quoteText = quote ? `${quote.senderName} · ${summary(quote)}` : '引用消息'
         const highlighted = replyHighlight?.id === message.id
-        const previousMessage = messages[index - 1]
+        const previousEntry = timeline[index - 1]
+        const previousMessage = previousEntry && !('people' in previousEntry) ? previousEntry : undefined
         const showTime = timeSeparator(message, previousMessage)
         const continued = !showTime && previousMessage?.senderId === message.senderId && !previousMessage.recalled &&
           message.createdAt - previousMessage.createdAt <= consecutiveMessageGap
@@ -492,6 +511,14 @@ export function Messages({ messages, accountId, conversationId, group, people, d
                         aria-label={`定位引用消息：${quoteText}`} title={quoteText}
                         disabled={loadingEarlier && !quote} onClick={() => void jumpToReply(message.replyTo!)}>{quoteText}</button>}
                       {displayMessage.text && <RenderText message={displayMessage} people={people} />}
+                      {!selecting && message.groupPrivateResult && previewGroupResult && <button type="button"
+                        className="im-secondary im-private-result-button" onClick={() => previewGroupResult(message)}>预览私聊结果</button>}
+                      {!selecting && group && quote?.senderId === accountId &&
+                        message.text === '本轮操作结果已放到请求者与我的私聊。' &&
+                        directory?.rooms.find(room => room.id === message.roomId)?.assistants
+                          ?.filter(seat => seat.id === message.senderId && seat.ownerId === accountId)
+                          .map(seat => <button type="button" key={seat.id} className="im-secondary im-private-result-button"
+                            onClick={() => openGroupPrivateChat?.(seat.profileId)}>打开私聊结果</button>)}
                       {agentSender && <div className="im-agent-sent-badge"
                         title={mine ? `由你的智能体「${agentSender}」代为发送` : `由对方的智能体「${agentSender}」代为发送`}>
                         <span className="im-agent-sent-sparkle" aria-hidden="true">✦</span>
@@ -512,7 +539,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
                 onClick={event => setReactionAnchor(openReactions?.id === message.id ? undefined : { id: message.id, button: event.currentTarget })} />}
               {canSend && <IconButton icon="reply" label="回复" onClick={() => perform(message, 'reply')} />}
               {message.text && <IconButton icon="copy" label="复制文字" onClick={() => perform(message, 'copy')} />}
-              {message.status === 'sent' && <IconButton icon="forward" label="转发" onClick={() => perform(message, 'forward')} />}
+              {message.status === 'sent' && !message.groupPrivateResult && <IconButton icon="forward" label="转发" onClick={() => perform(message, 'forward')} />}
               <IconButton icon="more" label="更多消息操作" aria-haspopup="menu"
                 aria-expanded={selectedMenu === message.id} onClick={event => menu(message, event)} />
             </div>
@@ -531,13 +558,19 @@ export function Messages({ messages, accountId, conversationId, group, people, d
           </div> : bubble}
         </Fragment>
       })}
-      {typingPeople.map(person => <div key={person.id} className="im-message im-athena-typing" role="status" aria-label={person.name + ' 正在回复'}>
-        <span className="im-message-avatar"><Avatar name={person.name} athena character={person.assistantCharacter} /></span>
-        <div className="im-message-body">
-          {group && <span className="im-sender">{person.name}</span>}
-          <div className="im-bubble" aria-hidden="true"><span /><span /><span /></div>
+      {typingPeople.map(person => {
+        const step = groupAssistantProgress?.assistantId === person.id ? groupAssistantProgress.label : undefined
+        return <div key={person.id} className="im-message im-athena-typing" role="status" aria-label={person.name + ' ' + (step ?? '正在回复')}>
+          <span className="im-message-avatar"><Avatar name={person.name} athena character={person.assistantCharacter} /></span>
+          <div className="im-message-body">
+            {group && <span className="im-sender">{person.name}</span>}
+            <div className="im-bubble">
+              <span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" />
+              {step && <small className="im-athena-step">{step}</small>}
+            </div>
+          </div>
         </div>
-      </div>)}
+      })}
     </div>
     {openReactions && <MessageReactionPicker anchor={openReactions.button} recent={reaction.recent} dismiss={dismissReactions}
       select={emoji => { dismissReactions(); void reaction.toggle(openReactions.id, emoji) }} />}
@@ -548,7 +581,8 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     {previewImage && imagePreview && <EworkImageLightbox runtime={imagePreviewRuntime}
       labels={english ? { dialog: 'Image preview', close: 'Close' } : { dialog: '图片预览', close: '关闭' }}
       onClose={() => setImagePreview(undefined)} index={imagePreview.index} total={imagePreview.images.length}
-      onPrevious={() => stepImage(-1)} onNext={() => stepImage(1)}>
+      onPrevious={() => stepImage(-1)} onNext={() => stepImage(1)}
+      onDownload={save && (() => save(previewImage))} downloadName={previewImage.name}>
       <EworkGalleryImage key={previewImage.id} attachment={previewImage} load={loadImage} release={releaseImageUrl}
         labels={english ? { image: 'Image', loading: 'Loading…', loadFailed: 'Retry image' }
           : { image: '图片', loading: '正在载入…', loadFailed: '重新载入图片' }} runtime={imagePreviewRuntime} />

@@ -40,7 +40,7 @@ export function navigationAppIcon(app: NavigationShortcut | HomeApp) {
 }
 
 const labels = {
-  messaging: ['易沟通', 'Messaging'],
+  messaging: ['聊天', 'Chat'],
   browser: ['浏览器', 'Browser'], knowledge: ['知识库', 'Knowledge Base'],
   'image-factory': ['图像', 'Images'], plugin: ['插件', 'Plugins'], scheduled: ['定时任务', 'Scheduled tasks'],
   research: ['研究看板', 'Research board'], note: ['笔记', 'Notes'], spreadsheet: ['表格', 'Spreadsheet'],

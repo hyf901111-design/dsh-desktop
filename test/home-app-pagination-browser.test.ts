@@ -62,7 +62,7 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     expect(await previous.isVisible()).toBe(false)
     expect(await next.isVisible()).toBe(false)
     expect(await visible.count()).toBe(10)
-    const messaging = nav.getByRole('button', { name: '易沟通', exact: true })
+    const messaging = nav.getByRole('button', { name: '聊天', exact: true })
     expect(await visible.first().getAttribute('data-home-app')).toBe('messaging')
     const mask = await messaging.evaluate((node: HTMLElement) => node.style.getPropertyValue('--home-app-icon'))
     expect(mask).toBe(await page.locator('[data-messaging-entry]').evaluate((node: HTMLElement) => node.style.getPropertyValue('--navigation-glyph')))

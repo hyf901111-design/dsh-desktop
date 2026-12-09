@@ -360,7 +360,7 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   }
   const id='sherlock-research-conversation'
   const title=service.getTab?.(id)?.title
-  service.openTab({id,type:id,title:typeof title==='function'?title():title??'对话',
+  service.openTab({id,type:id,title:typeof title==='function'?title():title??'工作',
    path:'sherlock://research/conversation',meta:{sherlockPanel:'right',sherlockPinned:true,sherlockClosable:false}},target)
   service.activateTab?.(id,target)
   service.setPanelState?.({open:true},target)

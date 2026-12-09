@@ -1272,7 +1272,7 @@ export function patchBetterSidebarClient(source) {
 
 function patchBetterSidebarLayout(source) {
   if(source.includes('/* sherlock:native-knowledge-editor:v1 */'))
-    return patchSidebarPptxToolbar(patchPendingConversationPanel(patchResidentConversationTab(source)))
+    return patchSidebarPptxToolbar(patchPendingConversationPanel(patchResidentConversationTab(patchSidebarSystemTitles(source))))
   source=stripPendingConversationPanel(source)
   source = patchSubagentAvatars(source, 'task-tree')
   source = patchSidebarPptxToolbar(source)

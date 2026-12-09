@@ -4,6 +4,109 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { expect, it } from 'vitest'
 
+it('previews private directory results before sending them back to their original group', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
+    import { mountMessagingWorkspace } from './src/preload/messaging/workspace'
+    import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
+    const agent = { id: 'athena:personal', name: 'Athena', character: 'athena' }
+    const groupPrivateResult = { kind: 'directory', roomId: 'qa', roomName: '验收群', assistantId: 'agent', requestId: 'source',
+      directory: { total: 26, counts: { directories: 26, files: 0, applications: 0 }, truncated: false,
+        items: Array.from({length:26}, (_,index) => ({name: '文件夹 ' + (index+1), type: 'directory'})) } }
+    const message = { id: 'result', conversationId: agent.id, status: 'sent', senderId: agent.id, senderName: agent.name,
+      text: '本机目录清单已就绪。', createdAt: Date.now(), mentions: [], attachments: [], groupPrivateResult }
+    const snapshot = { status: 'online', accountId: 'self', addedContactIds: [], unread: 0, refreshedAt: Date.now(),
+      assistant: agent, directory: null, conversations: [{ id: agent.id, title: agent.name, kind: 'direct',
+        memberIds: ['self',agent.id], updatedAt: Date.now(), unread: 0, lastMessage: message }] }
+    window.shares = []
+    mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
+      filePath: () => '', copyText: async () => {},
+      request: async request => {
+        if (request.action === 'share-group-result') { window.shares.push(request); return { status: 'queued' } }
+        if (request.action === 'list-reactions') return { messages: [], recent: [] }
+        if (request.action === 'thread') return { conversationId: agent.id, messages: [message],
+          draft: { conversationId: agent.id, text: '', mentions: [], attachments: [] } }
+        return snapshot
+      },
+    }).open()
+  ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.webp': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
+  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  try {
+    const page = await browser.newPage({ viewport: { width: 900, height: 600 }, reducedMotion: 'reduce' })
+    page.setDefaultTimeout(4000)
+    await page.setContent('<style>body{display:flex;height:100vh}aside{width:245px}main{flex:1;position:relative}</style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div data-srb-navigation-scroll></div></aside><main class="pI_x6G_centerCol"></main>')
+    await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
+    await page.getByRole('button', { name: 'Athena', exact: true }).click()
+    await page.getByRole('button', { name: '预览私聊结果' }).click()
+    const preview = page.getByRole('dialog', { name: '预览私聊结果' })
+    await preview.getByText(/验收群/).waitFor()
+    expect(await preview.getByText('文件夹 26', { exact: true }).count()).toBe(0)
+    await preview.getByRole('button', { name: '下一页' }).click()
+    await preview.getByText('文件夹 26', { exact: true }).waitFor()
+    expect(await page.evaluate(() => Reflect.get(window, 'shares'))).toEqual([])
+    await preview.getByRole('button', { name: '确认分享到原群' }).click()
+    await preview.waitFor({ state: 'hidden' })
+    expect(await page.evaluate(() => Reflect.get(window, 'shares'))).toEqual([
+      { action: 'share-group-result', accountId: 'self', messageId: 'result' }
+    ])
+  } finally {
+    await browser.close()
+  }
+}, 15000)
+
+it('loads the chat switcher outside Chat when the account is restored or changes', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
+    import { mountMessagingWorkspace } from './src/preload/messaging/workspace'
+    import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
+    let accountId = null
+    window.publishAccount = id => {
+      accountId = id
+      window.dispatchEvent(new CustomEvent('sherlock:account-state', { detail: { accountId: id } }))
+    }
+    window.actions = []
+    mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
+      filePath: () => '', copyText: async () => {},
+      request: async ({ action }) => {
+        window.actions.push(action)
+        if (action === 'set-visible-thread') return { ok: true }
+        const title = accountId === 'first' ? '看板协作群' : '第二个账号的会话'
+        return { accountId, status: accountId ? 'online' : 'signed-out', directory: null, addedContactIds: [],
+          unread: 0, refreshedAt: Date.now(), conversations: accountId ? [{
+            id: 'group:' + accountId, kind: 'group', title, unread: 0, memberIds: [accountId], updatedAt: Date.now()
+          }] : [] }
+      },
+    })
+  ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.webp': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
+  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(2500)
+    await page.setContent(`<aside data-dsh-sidebar-root data-dsh-sidebar-wide="false">
+      <button data-messaging-entry>聊天</button><div data-srb-navigation-scroll></div>
+      </aside><main class="pI_x6G_centerCol"><article data-odyssey-page="research">研究看板</article></main>`)
+    await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
+    await page.getByRole('button', { name: '聊天' }).press('ArrowDown')
+    const panel = page.getByRole('navigation', { name: '切换聊天会话' })
+    await panel.getByText('登录后使用聊天').waitFor()
+
+    const publish = (id: string | null) => page.evaluate((value: string | null) => Reflect.get(window, 'publishAccount')(value), id)
+    await publish('first')
+    const original = panel.getByRole('button', { name: '看板协作群' })
+    await original.locator('strong').waitFor()
+    await publish('second')
+    await panel.getByRole('button', { name: '第二个账号的会话' }).waitFor()
+    expect(await original.count()).toBe(0)
+    await publish(null)
+    await panel.getByText('登录后使用聊天').waitFor()
+    expect(await page.getByText('研究看板', { exact: true }).isVisible()).toBe(true)
+    expect(await page.locator('.im-workspace').isVisible()).toBe(false)
+    expect(await page.evaluate(() => Reflect.get(window, 'actions'))).not.toContain('refresh')
+  } finally {
+    await browser.close()
+  }
+}, 15000)
+
 it('offers separate deletion actions for assistant conversations, contacts, and settings', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
@@ -25,14 +128,25 @@ it('offers separate deletion actions for assistant conversations, contacts, and 
         updatedAt: Date.now(), unread: 0, lastMessage: localHistory.get(agent.id)
       }))
     })
+    const memories = new Map()
     window.deletionActions = []
     const app = mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
       filePath: () => '', copyText: async () => {},
-      request: async ({ action, conversationId, assistantId }) => {
+      request: async ({ action, conversationId, assistantId, command }) => {
         if (action === 'remove-conversation') localHistory.delete(conversationId)
         if (action === 'remove-assistant') subAssistants = subAssistants.filter(agent => agent.id !== assistantId)
         if (action.startsWith('remove-')) window.deletionActions.push(action)
         if (action === 'athena-profile') return { ...(assistantId === child.id ? child : main), persona: '' }
+        if (action === 'athena-memory') {
+          const current = memories.get(assistantId) ?? { enabled: true, hash: 'empty', content: '# 记忆', rows: [] }
+          if (command.type === 'document-save') {
+            if (command.expectedHash !== current.hash) throw new Error('文档已更新')
+            memories.set(assistantId, { ...current, hash: 'written', content: command.content,
+              rows: [{ id: 'report', title: '汇报方式', content: command.content }] })
+          }
+          if (command.type === 'settings') memories.set(assistantId, { ...current, enabled: command.use })
+          return memories.get(assistantId) ?? current
+        }
         if (action === 'athena-models' || action === 'athena-knowledge-folders') return []
         if (action === 'list-reactions') return { messages: [], recent: [] }
         if (action === 'thread') return { conversationId, messages: [localHistory.get(conversationId)].filter(Boolean),
@@ -82,6 +196,35 @@ it('offers separate deletion actions for assistant conversations, contacts, and 
     await page.getByRole('button', { name: 'Apollo 的助手设置' }).click()
     const name = settings.getByRole('textbox', { name: '助手名称' })
     await name.fill('未保存的名字')
+    const memoryEntry = settings.getByRole('button', { name: '查看与编辑记忆' })
+    expect((await settings.getByRole('combobox', { name: '知识库' }).boundingBox())!.x)
+      .toBeLessThan((await memoryEntry.boundingBox())!.x)
+    await memoryEntry.click()
+    const memory = page.getByRole('dialog', { name: '智能体记忆' })
+    await memory.getByText('还没有记忆。').waitFor()
+    await memory.getByRole('button', { name: '编辑', exact: true }).click()
+    await memory.getByRole('textbox', { name: '记忆内容' }).fill('汇报先写结论。')
+    await memory.getByRole('button', { name: '保存记忆' }).click()
+    await memory.getByText('汇报先写结论。', { exact: true }).waitFor()
+    const memorySwitch = memory.getByRole('switch', { name: '使用记忆' })
+    const thumbInsets = () => memorySwitch.evaluate((button: HTMLButtonElement) => {
+      const thumb = getComputedStyle(button, '::after')
+      const width = button.getBoundingClientRect().width
+      const left = parseFloat(thumb.left)
+      return { position: thumb.position, top: parseFloat(thumb.top), left, right: width - left - parseFloat(thumb.width) }
+    })
+    expect(await thumbInsets()).toEqual({ position: 'absolute', top: 3, left: 17, right: 3 })
+    await memorySwitch.click()
+    await memory.getByRole('switch', { name: '使用记忆', checked: false }).waitFor()
+    expect(await thumbInsets()).toEqual({ position: 'absolute', top: 3, left: 3, right: 17 })
+    await memory.getByRole('button', { name: '返回设置' }).click()
+    await memoryEntry.click()
+    await memory.getByRole('switch', { name: '使用记忆', checked: false }).waitFor()
+    await memorySwitch.press('Space')
+    await memory.getByRole('switch', { name: '使用记忆', checked: true }).waitFor()
+    expect(await thumbInsets()).toEqual({ position: 'absolute', top: 3, left: 17, right: 3 })
+    await memory.getByRole('button', { name: '返回设置' }).click()
+    expect(await name.inputValue()).toBe('未保存的名字')
     const remove = settings.getByRole('button', { name: '删除智能体' })
     const cancel = settings.getByRole('button', { name: '取消', exact: true })
     expect((await remove.boundingBox())!.x).toBeLessThan((await cancel.boundingBox())!.x)
@@ -282,6 +425,95 @@ it('lets an account without an organization add a personal contact from the fros
     await browser.close()
   }
 }, 15000)
+
+it('lets a group member invite contacts and their own assistant and shows the joins in the timeline', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
+    import { mountMessagingWorkspace } from './src/preload/messaging/workspace'
+    import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
+    import { MESSAGING_ATHENA } from './src/shared/messaging'
+
+    const id = 'group:existing'
+    const now = Date.now()
+    const owner = { id: 'owner', name: '群主沈诺' }
+    const contact = { id: 'contact', name: '周宁' }
+    const guest = { id: 'guest', name: '林远' }
+    const assistant = { id: 'athena:12345678-1234-4234-8234-123456789abc', name: 'Apollo', character: 'apollo' }
+    const main = { id: MESSAGING_ATHENA, name: 'Athena', character: 'athena' }
+    const room = { id: 'existing', name: '已有群聊', ownerId: 'owner', memberIds: ['self', 'owner', contact.id] }
+    const message = { id: 'prior', senderId: owner.id, senderName: owner.name, conversationId: id, roomId: room.id,
+      createdAt: now, status: 'sent', text: '邀请前的消息', mentions: [], attachments: [] }
+    const messages = [message]
+    const joinNotices = []
+    const snapshot = () => ({ status: 'online', accountId: 'self', assistant: main, subAssistants: [assistant],
+      directory: { self: { id: 'self', name: '我' }, organization: { id: 'org', name: '组织' }, contacts: [owner, contact, guest], rooms: [room] },
+      conversations: [{ id, kind: 'group', title: room.name, memberIds: room.memberIds, updatedAt: now, unread: 0, lastMessage: messages.at(-1) },
+        { id: MESSAGING_ATHENA, kind: 'direct', title: main.name, memberIds: ['self'], updatedAt: 0, unread: 0 }],
+      addedContactIds: [], unread: 0, refreshedAt: now })
+    window.groupInvites = []
+    const app = mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
+      filePath: () => '', copyText: async () => {},
+      request: async ({ action, conversationId, change }) => {
+        if (action === 'manage-group') {
+          window.groupInvites.push(change)
+          const seat = { id: 'assistant-98765432-1111-4111-8111-0123456789ab',
+            profileId: assistant.id, ownerId: 'self', name: '我的Apollo', character: assistant.character }
+          room.memberIds = [...room.memberIds, ...change.memberIds]
+          room.assistants = [seat]
+          joinNotices.push({ id: 'invite-2', createdAt: now + 20, people: [
+            guest,
+            { id: seat.id, name: seat.name, assistantCharacter: seat.character }
+          ] })
+          return room
+        }
+        if (action === 'list-reactions') return { messages: [], recent: [] }
+        if (action === 'thread') return { conversationId, messages, joinNotice: [owner], joinNotices,
+          draft: { conversationId, text: '', mentions: [], attachments: [] } }
+        return snapshot()
+      }
+    })
+    window.addLaterMessage = () => {
+      messages.push({ ...message, id: 'later', createdAt: now + 30, text: '邀请后的消息' })
+      app.changed()
+    }
+    joinNotices.push({ id: 'invite-1', createdAt: now + 10, people: [contact] })
+    app.open()
+  ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.webp': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
+  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  try {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 750 }, reducedMotion: 'reduce' })
+    page.setDefaultTimeout(4000)
+    await page.setContent('<style>body{display:flex;height:100vh}aside{width:245px}main{flex:1;position:relative}</style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div data-srb-navigation-scroll></div></aside><main class="pI_x6G_centerCol"></main>')
+    await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
+    await page.getByRole('button', { name: '已有群聊', exact: true }).click()
+    const history = page.getByRole('region', { name: '消息记录' })
+    const timeline = history.locator('.im-message-empty, .im-bubble')
+    await expect.poll(() => timeline.allTextContents()).toEqual(['群主沈诺 加入群聊', '邀请前的消息', '周宁 加入群聊'])
+    await page.getByRole('button', { name: '群资料和成员' }).click()
+    const details = page.getByRole('dialog', { name: '群资料' })
+    await details.getByRole('button', { name: '邀请成员' }).click()
+    const invite = page.getByRole('dialog', { name: '邀请成员' })
+    expect(await invite.getByRole('button', { name: '周宁', exact: true }).count()).toBe(0)
+    await invite.getByRole('button', { name: '林远', exact: true }).click()
+    await invite.getByRole('button', { name: 'Apollo', exact: true }).click()
+    await invite.getByRole('button', { name: '确认邀请' }).click()
+    await details.getByText('我的Apollo', { exact: true }).waitFor()
+    await details.getByText('林远', { exact: true }).waitFor()
+    expect(await page.evaluate(() => (window as any).groupInvites)).toEqual([
+      { operation: 'invite', memberIds: ['guest'], assistantIds: ['athena:12345678-1234-4234-8234-123456789abc'] }
+    ])
+    await details.getByRole('button', { name: '邀请成员' }).click()
+    expect(await invite.getByRole('button', { name: 'Apollo', exact: true }).count()).toBe(0)
+    expect(await invite.getByRole('button', { name: '林远', exact: true }).count()).toBe(0)
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: '提及群成员' }).click()
+    await page.locator('.im-mentions').getByRole('button', { name: '我的Apollo', exact: true }).waitFor()
+    await page.evaluate(() => (window as any).addLaterMessage())
+    await expect.poll(() => timeline.allTextContents()).toEqual([
+      '群主沈诺 加入群聊', '邀请前的消息', '周宁 加入群聊', '林远、我的Apollo 加入群聊', '邀请后的消息'
+    ])
+  } finally { await browser.close() }
+}, 20000)
 
 it('uses the native sidebar and routes files and fixed AI chat to the shared right screen', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
@@ -557,12 +789,13 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const homeHeader = page.locator('.workspace-home-topbar')
     const toggleOffset = (header: any) => header.evaluate((node: HTMLElement) => {
       const toggle = node.querySelector('.eb-workspace-toggle')!
-      return toggle.getBoundingClientRect().left - node.getBoundingClientRect().left
+      const title = node.querySelector('.workspace-app-title')!
+      return toggle.getBoundingClientRect().left - title.getBoundingClientRect().right
     })
     const homeOffset = await toggleOffset(homeHeader)
     expect(await entry.evaluate((node: HTMLElement) => node.previousElementSibling?.hasAttribute('data-sidebar-chat-entry'))).toBe(true)
     const sidebarRail = page.locator('[data-dsh-sidebar-root]')
-    const quickSessions = page.getByRole('navigation', { name: '切换易沟通会话' })
+    const quickSessions = page.getByRole('navigation', { name: '切换聊天会话' })
     await sidebarRail.evaluate((node: HTMLElement) => { node.dataset.dshSidebarWide = 'false' })
     await expect.poll(() => entry.evaluate((node: HTMLElement) => node.previousElementSibling?.hasAttribute('data-sidebar-home'))).toBe(true)
     await entry.hover()
@@ -676,7 +909,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await toggle.waitFor()
     expect(await toggleOffset(imHeader)).toBeCloseTo(homeOffset, 0)
     const dock = page.getByRole('complementary', { name: '客户端右侧屏' })
-    expect(await dock.getByRole('button', { name: '对话', exact: true }).getAttribute('aria-pressed')).toBe('true')
+    expect(await dock.getByRole('button', { name: '工作', exact: true }).getAttribute('aria-pressed')).toBe('true')
     await page.getByRole('tab', { name: '联系人', exact: true }).click()
     expect(await page.getByText('易沟通验收组织', { exact: true }).isVisible()).toBe(true)
     const sidebar = page.locator('.im-sidebar')
@@ -767,7 +1000,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const heading = imHeader.locator('.workspace-app-title')
     await heading.getByText('产品体验小组', { exact: true }).waitFor()
     const localTabs = imHeader.getByRole('tablist', { name: '会话内容' })
-    const chatTab = localTabs.getByRole('tab', { name: '沟通', exact: true })
+    const chatTab = localTabs.getByRole('tab', { name: '聊天', exact: true })
     const fileTab = localTabs.getByRole('tab', { name: '文件', exact: true })
     expect(await localTabs.getByRole('tab').locator('svg').count()).toBe(0)
     const members = imHeader.getByRole('button', { name: '群资料和成员' })
@@ -779,7 +1012,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const otherGroup = page.getByRole('dialog', { name: '群资料', exact: true })
     await otherGroup.getByText('群主', { exact: true }).waitFor()
     expect(await otherGroup.getByRole('button', { name: '修改群名' }).count()).toBe(0)
-    expect(await otherGroup.getByRole('button', { name: '邀请成员' }).count()).toBe(0)
+    await otherGroup.getByRole('button', { name: '邀请成员' }).waitFor()
     await otherGroup.getByRole('button', { name: '关闭', exact: true }).click()
     const fileAtRight = async () => {
       const [header, files, group] = await Promise.all([imHeader.boundingBox(), fileTab.boundingBox(), members.boundingBox()])
@@ -791,9 +1024,9 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await toggle.click()
     await expect.poll(() => imHeader.getByRole('navigation', { name: '工作区视图' }).getAttribute('aria-hidden')).toBe('false')
     await fileAtRight()
-    await imHeader.getByRole('button', { name: '切换到对话', exact: true }).click()
-    await homeHeader.getByText('新对话', { exact: true }).waitFor()
-    await homeHeader.getByRole('button', { name: '切换到易沟通', exact: true }).click()
+    await imHeader.getByRole('button', { name: '切换到工作', exact: true }).click()
+    await homeHeader.getByText('新工作', { exact: true }).waitFor()
+    await homeHeader.getByRole('button', { name: '切换到聊天', exact: true }).click()
     await heading.getByText('产品体验小组', { exact: true }).waitFor()
     const thumb = localTabs.locator('.odyssey-segmented-thumb')
     expect((await thumb.boundingBox())!.x).toBeCloseTo((await chatTab.boundingBox())!.x, 1)
@@ -1035,14 +1268,14 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(await editor.getAttribute('data-tab-type')).toBe('editor')
     expect(await editor.getAttribute('aria-pressed')).toBe('true')
     expect(await page.locator('.im-preview').count()).toBe(0)
-    expect(await dock.getByRole('button', { name: '对话', exact: true }).count()).toBe(1)
+    expect(await dock.getByRole('button', { name: '工作', exact: true }).count()).toBe(1)
     if (evidence) {
       await mkdir(evidence, { recursive: true })
       await page.screenshot({ path: join(evidence, 'shared-right-preview-tab.png') })
     }
-    await dock.getByRole('button', { name: '对话', exact: true }).click()
+    await dock.getByRole('button', { name: '工作', exact: true }).click()
     expect(await editor.getAttribute('aria-pressed')).toBe('false')
-    await localTabs.getByRole('tab', { name: '沟通', exact: true }).click()
+    await localTabs.getByRole('tab', { name: '聊天', exact: true }).click()
     if (evidence) await page.screenshot({ path: join(evidence, 'chat.png') })
 
     await page.getByRole('button', { name: '表情', exact: true }).click()
@@ -1197,7 +1430,16 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(await archivedActions.getByRole('menuitem', { name: '回复', exact: true }).count()).toBe(0)
     await page.keyboard.press('Escape')
 
+    const contactsTab = page.getByRole('tab', { name: '联系人', exact: true })
+    await contactsTab.click()
+    await entry.click()
+    expect(await contactsTab.getAttribute('aria-selected')).toBe('true')
     await page.evaluate(() => (window as any).previewIncomingNotification(120))
+    const recentWithUnread = page.getByRole('tab', { name: '最近会话，120 条未读消息' })
+    await recentWithUnread.locator('.im-recent-unread').waitFor()
+    await entry.click()
+    await expect.poll(() => page.getByRole('tab', { name: '最近会话', exact: true }).getAttribute('aria-selected')).toBe('true')
+    expect(await page.locator('.im-recent-unread').count()).toBe(0)
     await expect.poll(() => entry.getAttribute('data-messaging-count')).toBe('99+')
     expect(await entry.getAttribute('aria-label')).toContain('120 条未读')
     const navigationBadge = entry.locator('[data-messaging-badge]')

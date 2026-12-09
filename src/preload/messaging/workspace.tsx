@@ -43,6 +43,7 @@ type ForwardMode = 'merged' | 'separate'
 type Dialog = { type: 'annotate'; file: MessagingAttachment } | { type: 'create-group' | 'add-contact' }
   | AssistantSettingsTarget
   | { type: 'group-details'; conversationId: string } | { type: 'reveal' | 'copy-image'; files: MessagingAttachment[] }
+  | { type: 'group-private-result'; message: MessagingMessage }
   | DeleteTarget | ForwardTarget
 const emptyDraft = (conversationId: string | null): MessagingDraft => ({ conversationId, text: '', attachments: [], mentions: [] })
 const emptyThread = (conversationId: string | null): MessagingThread => ({ conversationId, draft: emptyDraft(conversationId), messages: [] })
@@ -93,7 +94,7 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
   mountSegmentedTabStyles(doc)
   const scope = doc.createElement('section')
   scope.className = 'im-workspace'
-  scope.setAttribute('aria-label', '易沟通')
+  scope.setAttribute('aria-label', '聊天')
   const sidebar = doc.createElement('div')
   sidebar.className = 'im-sidebar-root'
   sidebar.dataset.messagingSidebar = ''
@@ -121,7 +122,7 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
         empty: english => {
           const status = recent?.snapshot.status ?? 'connecting'
           if (status === 'connecting') return english ? 'Loading…' : '正在加载…'
-          if (status === 'signed-out') return english ? 'Sign in to use messaging' : '登录后使用易沟通'
+          if (status === 'signed-out') return english ? 'Sign in to use Chat' : '登录后使用聊天'
           return english ? 'No conversations yet' : '暂无会话'
         },
         subscribe(refresh) {
@@ -208,7 +209,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const earlierOperation = useRef<{ revision: number }>()
   const selected = useRef(selection)
   const rendered = useRef(thread)
-  const readingPositions = useRef(new Map<string, { position: MessageReadingPosition; messages: MessagingMessage[]; joinNotice?: MessagingPerson[] }>())
+  const readingPositions = useRef(new Map<string, { position: MessageReadingPosition; messages: MessagingMessage[]; joinNotice?: MessagingThread['joinNotice']; joinNotices?: MessagingThread['joinNotices'] }>())
   const thumbnailSizes = useRef<ThumbnailSizes>(new Map())
   const edits = useRef(new Map<string, MessagingDraft>())
   const timers = useRef(new Map<string, number>())
@@ -221,7 +222,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const operation = useRef(false)
   const rememberReadingPosition = useCallback((position: MessageReadingPosition | undefined) => {
     if (!selection || rendered.current.conversationId !== selection) return
-    if (position) readingPositions.current.set(selection, { position, messages: rendered.current.messages, joinNotice: rendered.current.joinNotice })
+    if (position) readingPositions.current.set(selection, { position, messages: rendered.current.messages, joinNotice: rendered.current.joinNotice, joinNotices: rendered.current.joinNotices })
     else readingPositions.current.delete(selection)
   }, [selection])
 
@@ -278,7 +279,11 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
 
   function applyThread(next: MessagingThread) {
     const reading = next.conversationId ? readingPositions.current.get(next.conversationId) : undefined
-    if (reading) { reading.messages = next.messages; reading.joinNotice = next.joinNotice }
+    if (reading) {
+      reading.messages = next.messages
+      reading.joinNotice = next.joinNotice
+      reading.joinNotices = next.joinNotices
+    }
     rendered.current = next
     setThread(next)
   }
@@ -383,7 +388,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       }
     } catch (error) {
       if (epoch === accountEpoch.current && serial === snapshotSerial.current && activeRef.current && network)
-        tell(errorMessage(error, '暂时无法连接易沟通'))
+        tell(errorMessage(error, '暂时无法连接聊天'))
     }
   }
 
@@ -401,6 +406,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       }
     }
     const changed = () => { void refresh() }
+    const showRecent = () => selectView('recent')
     const openConversation = (event: Event) => {
       const { accountId, conversationId } = (event as CustomEvent<MessagingNotificationTarget>).detail
       if (!activeRef.current || (account.current && account.current !== accountId)) return
@@ -444,10 +450,12 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       setCollapsedOrganizations(new Set())
       setAssistantsCollapsed(false)
       doc.body.removeAttribute('data-messaging-unread')
-      if (activeRef.current) void refresh(true)
+      // The navigation rail also shows recent conversations outside Chat.
+      void refresh(activeRef.current)
     }
     doc.addEventListener('sherlock:workspace-surface-change', surfaceChanged)
     doc.addEventListener('sherlock:messaging-changed', changed)
+    doc.addEventListener('sherlock:messaging-show-recent', showRecent)
     doc.addEventListener('sherlock:messaging-open-conversation', openConversation)
     doc.addEventListener('sherlock:messaging-ai-draft-ready', aiDraftReady)
     doc.addEventListener('focusout', flushDraftOnFocusChange)
@@ -464,6 +472,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       doc.body.removeAttribute('data-messaging-unread')
       doc.removeEventListener('sherlock:workspace-surface-change', surfaceChanged)
       doc.removeEventListener('sherlock:messaging-changed', changed)
+      doc.removeEventListener('sherlock:messaging-show-recent', showRecent)
       doc.removeEventListener('sherlock:messaging-open-conversation', openConversation)
       doc.removeEventListener('sherlock:messaging-ai-draft-ready', aiDraftReady)
       doc.removeEventListener('focusout', flushDraftOnFocusChange)
@@ -497,7 +506,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       setLoadingThread(!reading); setExhausted(false); setLoadingEarlier(false)
       const local = edits.current.get(id)
       applyThread({ ...emptyThread(id), ...(local ? { draft: local } : {}),
-        ...(reading ? { messages: reading.messages, joinNotice: reading.joinNotice } : {}) })
+        ...(reading ? { messages: reading.messages, joinNotice: reading.joinNotice, joinNotices: reading.joinNotices } : {}) })
     }
     try {
       await readThread(id, alreadySelected || !!reading)
@@ -797,7 +806,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const selectedRows = selectedMessages ? displayedMessages.filter(message => selectedMessages.has(message.id)) : []
   const forwardDisabled = selectedRows.length < 2 ? '请至少选择两条消息' :
     selectedRows.length > MESSAGING_FORWARD_LIMIT ? `一次最多转发 ${MESSAGING_FORWARD_LIMIT} 条消息` :
-      selectedRows.some(message => message.status !== 'sent' || message.recalled) ? '只能转发已发送且未撤回的消息' : undefined
+      selectedRows.some(message => message.groupPrivateResult) ? '请在私聊结果上预览并分享' :
+        selectedRows.some(message => message.status !== 'sent' || message.recalled) ? '只能转发已发送且未撤回的消息' : undefined
   const externalIds = new Set(externalContacts.map(person => person.id))
   const searchTerm = contactQuery?.trim().toLowerCase() ?? ''
   const matchesSearch = (person: { name: string }) => person.name.toLowerCase().includes(searchTerm)
@@ -859,7 +869,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
         bridge.request({ action: 'set-reaction', accountId, conversationId: id, messageId, emoji, active })
     }
   }, [accountId, bridge, current?.id])
-  const conversationTitle = current?.id === selfId ? self?.name ?? current.title : current?.title ?? '易沟通'
+  const conversationTitle = current?.id === selfId ? self?.name ?? current.title : current?.title ?? '聊天'
   const groupRoom = current?.kind === 'group'
     ? directory?.rooms.find(room => messagingConversationId('group', room.id) === current.id) : undefined
   const people = groupRoom ? [
@@ -1001,9 +1011,9 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       const item = quickConversations?.get(key)
       return item && createPortal(<SessionRowContent conversation={item} namesById={namesById} selfAvatar={selfAvatar} assistant={assistants.get(item.id)} />, host, key)
     })}
-    {createPortal(active && <div className="im-sidebar" aria-label="易沟通会话和联系人">
+    {createPortal(active && <div className="im-sidebar" aria-label="聊天会话和联系人">
       <div className="im-sidebar-heading">
-        <div className="im-sidebar-tabs" role="tablist" aria-label="易沟通侧边栏" onKeyDown={event => {
+        <div className="im-sidebar-tabs" role="tablist" aria-label="聊天侧边栏" onKeyDown={event => {
           if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
             event.preventDefault()
             const next = view === 'recent' ? 'contacts' : 'recent'
@@ -1011,7 +1021,11 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
             event.currentTarget.querySelectorAll<HTMLButtonElement>('[role=tab]')[next === 'recent' ? 0 : 1]?.focus()
           }
         }}>
-          <button type="button" role="tab" aria-selected={view === 'recent'} tabIndex={view === 'recent' ? 0 : -1} onClick={() => selectView('recent')}>最近会话</button>
+          <button type="button" role="tab" aria-selected={view === 'recent'} tabIndex={view === 'recent' ? 0 : -1}
+            aria-label={view === 'contacts' && snapshot.unread > 0 ? `最近会话，${snapshot.unread} 条未读消息` : undefined}
+            onClick={() => selectView('recent')}>
+            最近会话{view === 'contacts' && snapshot.unread > 0 && <span className="im-recent-unread" aria-hidden="true" />}
+          </button>
           <button type="button" role="tab" aria-selected={view === 'contacts'} tabIndex={view === 'contacts' ? 0 : -1} onClick={() => selectView('contacts')}>联系人</button>
         </div>
         <div className="im-sidebar-actions">
@@ -1115,7 +1129,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
             <span className="odyssey-segmented-thumb" aria-hidden="true" />
             <button type="button" role="tab" id={`${tabsId}-dialogue`} aria-controls={`${tabsId}-panel`}
               aria-selected={mode === 'dialogue'} tabIndex={mode === 'dialogue' ? 0 : -1} onClick={() => setMode('dialogue')}>
-              沟通
+              聊天
             </button>
             <button type="button" role="tab" id={`${tabsId}-files`} aria-controls={`${tabsId}-panel`}
               aria-selected={mode === 'files'} tabIndex={mode === 'files' ? 0 : -1}
@@ -1140,14 +1154,16 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           {current && signedIn ? mode === 'dialogue' ? <>
             <Messages key={`${accountId}:${current.id}`} messages={displayedMessages} accountId={snapshot.accountId ?? directory?.self.id}
               conversationId={current.id} group={current.kind === 'group'} people={allPeople} directory={directory}
-              joinNotice={thread.joinNotice}
-              groupAssistantTyping={thread.groupAssistantTyping}
+              joinNotice={thread.joinNotice} joinNotices={thread.joinNotices}
+              groupAssistantTyping={thread.groupAssistantTyping} groupAssistantProgress={thread.groupAssistantProgress}
               reactionApi={reactionApi} report={error => tell(errorMessage(error, '暂时无法添加表情回应。'))}
               accountProfile={accountProfile} active={active} canSend={canCompose} athenaPending={thread.athenaPending} assistant={assistant}
               canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} loading={loadingThread} selectedMenu={chosenMessage?.id} load={load}
               selectedMessages={selectedMessages} toggleMessage={toggleMessage}
               readingPosition={readingPositions.current.get(current.id)?.position} onReadingPosition={rememberReadingPosition} thumbnailSizes={thumbnailSizes.current}
-              preview={preview} menu={showMenu} perform={perform} earlier={() => void earlier()} locateReply={earlier} />
+              preview={preview} save={saveAttachment} menu={showMenu} perform={perform} earlier={() => void earlier()} locateReply={earlier}
+              previewGroupResult={message => setDialog({ type: 'group-private-result', message })}
+              openGroupPrivateChat={id => void select(id)} />
             {selectedMessages ? <div className="im-selection-bar im-reading" role="group" aria-label="批量消息操作">
               <span role="status">已选 {selectedMessages.size} 条消息</span>
               <button type="button" className="im-secondary" onClick={endMessageSelection}>取消多选</button>
@@ -1179,8 +1195,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
             <div className="im-empty">
               {showWelcome ? <WelcomeOrbs />
                 : <span className="im-empty-icon"><MessagingIcon name={snapshot.status === 'organization-required' ? 'people' : 'chat'} /></span>}
-              <strong className={showWelcome ? 'im-welcome-label' : undefined}>{snapshot.status === 'signed-out' ? '登录后使用易沟通' : snapshot.status === 'organization-required'
-                ? organizationTitle : snapshot.status === 'connecting' ? '正在加载易沟通…' : '选择会话开始沟通'}</strong>
+              <strong className={showWelcome ? 'im-welcome-label' : undefined}>{snapshot.status === 'signed-out' ? '登录后使用聊天' : snapshot.status === 'organization-required'
+                ? organizationTitle : snapshot.status === 'connecting' ? '正在加载聊天…' : '选择会话开始沟通'}</strong>
               {snapshot.status === 'organization-required' && <p>可通过左侧加号添加联系人。加入组织后可发起会话。</p>}
               {snapshot.status === 'signed-out' && <button type="button" className="im-primary im-login" onClick={() => win.dispatchEvent(new win.CustomEvent('sherlock:account-open'))}>登录</button>}
             </div>}
@@ -1214,6 +1230,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     </div>, doc.body)}
     {settings && settings.accountId === accountId &&
       <AssistantSettings key={settings.assistantId ?? 'new'} accountId={settings.accountId} assistantId={settings.assistantId} request={bridge.request}
+        accountSync={snapshot.assistantAccountSync}
         dismiss={() => setDialog(current => current === settings ? undefined : current)}
         remove={settingsAssistant ? () => setDialog({ type: 'remove-assistant', conversation: settingsAssistant, settings }) : undefined}
         saved={created => {
@@ -1257,17 +1274,87 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       }} />}
     {dialog?.type === 'group-details' && directory && groupRoom && current?.id === dialog.conversationId &&
       <GroupDetailsDialog key={dialog.conversationId} room={groupRoom} self={directory.self} people={people}
-        contacts={groupContacts} externalIds={groupExternalIds}
+        contacts={groupContacts} assistants={myAssistants} externalIds={groupExternalIds}
         online={snapshot.status === 'online'} manage={change => manageGroup(dialog.conversationId, change)}
         errorText={error => errorMessage(error, '暂时无法更新群组，请重试。')} dismiss={() => setDialog(undefined)} />}
     {(dialog?.type === 'forward' || dialog?.type === 'forward-many') && <ForwardDialog conversations={recent.filter(item => !item.readOnly && !isMessagingAssistant(item.id))}
       additional={[...(self ? [self] : []), ...directContacts].filter(person => !recent.some(item => item.id === messagingConversationId('direct', person.id)))}
       target={dialog} forward={(destination, mode) => forward(dialog, destination, mode)}
       errorText={error => errorMessage(error, '暂时无法转发，请重试。')} dismiss={() => setDialog(undefined)} />}
+    {dialog?.type === 'group-private-result' && accountId && <GroupPrivateResultDialog
+      key={dialog.message.id} message={dialog.message} dismiss={() => setDialog(undefined)} preview={preview}
+      describeError={error => errorMessage(error, '暂时无法处理此结果。')}
+      choose={async () => bridge.request({ action: 'choose-group-result-file', messageId: dialog.message.id, accountId })}
+      share={async () => {
+        const message = await bridge.request({ action: 'share-group-result', messageId: dialog.message.id, accountId })
+        setDialog(undefined)
+        tell(message.status === 'sent' ? '已分享到原群。' : message.status === 'failed' ? '发送失败，可在原群重试。' : '已加入原群的发送队列。')
+        await refresh()
+      }} />}
     {(dialog?.type === 'remove-conversation' || dialog?.type === 'remove-assistant' || dialog?.type === 'remove-messages') &&
       <DeleteDialog target={dialog} dismiss={() => setDialog(dialog.type === 'remove-assistant' ? dialog.settings : undefined)} confirm={deleteLocal}
         errorText={error => errorMessage(error, '暂时无法删除，请重试。')} />}
   </ContactAvatars.Provider>
+}
+
+function GroupPrivateResultDialog({ message, dismiss, preview, choose, share, describeError }: {
+  message: MessagingMessage
+  dismiss: () => void
+  preview: (file: MessagingAttachment) => void
+  choose: () => Promise<MessagingMessage | null>
+  share: () => Promise<void>
+  describeError: (error: unknown) => string
+}) {
+  const [attachments, setAttachments] = useState(message.attachments)
+  const [page, setPage] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const result = message.groupPrivateResult
+  if (!result) return null
+  const directory = result.kind === 'directory' ? result.directory : undefined
+  const candidates = result.kind === 'file-choice' ? result.candidates : []
+  const pageSize = 25
+  const pages = Math.max(1, Math.ceil((directory?.items.length ?? 0) / pageSize))
+  const labels = { file: '文件', directory: '文件夹', application: '应用' }
+  async function submit(operation: () => Promise<void>) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try { await operation() }
+    catch (error) { setError(describeError(error)) }
+    finally { setBusy(false) }
+  }
+  return <Modal name="预览私聊结果" className="im-group-private-result" dismiss={() => { if (!busy) dismiss() }}>
+    <p>以下内容仅本人可见。确认后将发送到「{result.roomName}」。</p>
+    {directory && <>
+      <p>共 {directory.total} 项 · 文件夹 {directory.counts.directories} · 文件 {directory.counts.files} · 应用 {directory.counts.applications}</p>
+      {directory.truncated && <p>仅展示已读取的部分条目，分享时也只发送这些条目。</p>}
+      <ul className="im-group-result-list" aria-label="目录条目">
+        {directory.items.slice(page * pageSize, (page + 1) * pageSize).map(item =>
+          <li key={item.name}><small>{labels[item.type]}</small><span>{item.name}</span></li>)}
+      </ul>
+      {pages > 1 && <div className="im-group-result-pages" aria-label="目录分页">
+        <button type="button" className="im-secondary" disabled={!page} onClick={() => setPage(page - 1)}>上一页</button>
+        <span>{page + 1} / {pages}</span>
+        <button type="button" className="im-secondary" disabled={page + 1 === pages} onClick={() => setPage(page + 1)}>下一页</button>
+      </div>}
+    </>}
+    {candidates.length > 0 && <ul className="im-group-result-list" aria-label="候选文件">
+      {candidates.map((name, index) => <li key={index}>{name}</li>)}
+    </ul>}
+    {attachments.map(file => <button type="button" key={file.id} className="im-secondary"
+      onClick={() => preview(file)}>预览 {file.name}</button>)}
+    {error && <p className="im-contact-error" role="alert">{error}</p>}
+    <div className="im-group-result-actions">
+      {result.kind === 'file-choice' && <button type="button" className="im-secondary" disabled={busy}
+        onClick={() => void submit(async () => { const selected = await choose(); if (selected) setAttachments(selected.attachments) })}>
+        {attachments.length ? '重新选择文件' : '选择要分享的文件'}
+      </button>}
+      <button type="button" className="im-secondary" disabled={busy} onClick={dismiss}>取消</button>
+      <button type="button" className="im-primary" disabled={busy || !directory && !attachments.length}
+        onClick={() => void submit(share)}>确认分享到原群</button>
+    </div>
+  </Modal>
 }
 
 function DeleteDialog({ target, dismiss, confirm, errorText }: {
@@ -1281,7 +1368,7 @@ function DeleteDialog({ target, dismiss, confirm, errorText }: {
   const close = () => { if (!busy) dismiss() }
   return <Modal name={name} dismiss={close}>
     <p className="im-dialog-text">{whole
-      ? assistant ? `将删除「${target.conversation.title}」及其在这台设备的易沟通聊天记录和草稿。`
+      ? assistant ? `将删除「${target.conversation.title}」及其在这台设备上的聊天记录和草稿。`
         : `将「${target.conversation.title}」从会话列表移除，并清空这台设备上的聊天记录和草稿。`
       : target.batch ? `将从这台设备删除所选的 ${target.messageIds.length} 条消息。` : '将从这台设备删除这条消息。'}
     {target.type === 'remove-conversation' && isMessagingAssistant(target.conversation.id)

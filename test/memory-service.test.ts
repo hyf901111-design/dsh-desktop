@@ -643,3 +643,112 @@ it('confirming a legacy candidate in Markdown replaces its conflicting active me
   expect(confirmed.rows.find(row=>row.id===original.id)?.status).toBe('superseded')
   expect((await service.recall({sessionId:'b',query:'回答语言'})).candidates.map(row=>row.id)).toEqual([candidate.id])
 })
+
+it('routes chat memories to the authenticated assistant across chats and restarts', async () => {
+  const { AssistantMemories } = await import('../src/main/memory/assistant-memories')
+  const { startMemoryBridge } = await import('../src/main/memory/bridge')
+  const { service, root } = await setup()
+  await service.request({ type: 'save', input: preference('工作模式固定用法语') })
+  const memoryRoot = join(root, 'assistant-memory')
+  const owner = 'test-owner', main = 'athena:personal', child = 'athena:11111111-1111-4111-8111-111111111111'
+  const privateId = 'athena-' + 'a'.repeat(64), newTopic = 'athena-' + 'b'.repeat(64)
+  const childId = 'athena-' + 'c'.repeat(64), groupId = 'athena-' + 'd'.repeat(64)
+  const ownerGroupId = 'athena-' + 'e'.repeat(64), groupWorkId = 'athena-work-' + 'f'.repeat(64)
+  const available = () => true
+  let registry = new AssistantMemories(memoryRoot, encryption)
+  let endpoint = await startMemoryBridge(service, registry)
+  const post = async (route: string, body: Record<string, unknown>) => {
+    const response = await fetch(endpoint.url + '/' + route, {
+      method: 'POST', headers: { authorization: 'Bearer ' + endpoint.token, 'content-type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    expect(response.ok).toBe(true)
+    return response.json()
+  }
+  const open = (assistantId = main, account = owner) => registry.request(account, assistantId, available, { type: 'document-read' })
+  try {
+    registry.bind(owner, main, privateId, available)
+    registry.bind(owner, child, childId, available)
+    const query = '星桥项目怎么安排周会？'
+    const source = '星桥项目约定每周三上午十点开会。'
+    const initial = await open()
+    const anchor = await post('recall', { sessionId: privateId, query })
+    expect(anchor.candidates).toEqual([])
+    expect(await post('recall', { sessionId: groupId, query })).toMatchObject({ unbound: true, candidates: [] })
+    expect(await post('capture', { sessionId: groupId, turnId: '1', anchor })).toEqual({ enabled: false })
+    expect(await post('recall', { sessionId: 'work', query: '法语' })).toMatchObject({
+      candidates: [expect.objectContaining({ content: '工作模式固定用法语' })]
+    })
+
+    const { captureId } = await post('capture', {
+      sessionId: privateId, turnId: '1', anchor, events: [
+        { seq: 1, role: 'user', text: source }, { seq: 2, role: 'user', text: '这次请生成一个表格。' }
+      ]
+    })
+    expect(await post('attempt', { sessionId: groupId, captureId })).toEqual({ allowed: false })
+    expect(await post('attempt', { sessionId: privateId, captureId })).toEqual({ allowed: true })
+    await post('commit', { sessionId: privateId, captureId, candidates: [
+      { title: '星桥周会', content: source, evidence: source, kind: 'decision', scope: 'global', sourceSeq: 1, explicit: true },
+      { title: '这次请生成一个表格', content: '这次请生成一个表格。', evidence: '这次请生成一个表格。',
+        kind: 'decision', scope: 'global', sourceSeq: 2, explicit: true }
+    ] })
+    const learned = await open()
+    expect(learned.rows).toEqual([expect.objectContaining({ title: '星桥周会', content: source })])
+    expect((await open(child)).rows).toEqual([])
+    expect((await open(main, 'another-account')).rows).toEqual([])
+    expect(await post('recall', { sessionId: childId, query })).toMatchObject({ candidates: [] })
+    await expect(registry.request(owner, main, available, {
+      type: 'document-save', expectedHash: initial.hash, content: '旧草稿'
+    })).rejects.toThrow('记忆文档已更新')
+    registry.bind(owner, main, ownerGroupId, available, true)
+    registry.bindWork(ownerGroupId, groupWorkId)
+    for (const sessionId of [ownerGroupId, groupWorkId]) {
+      expect(await post('recall', { sessionId, query })).toMatchObject({
+        groupMemory: true, candidates: [expect.objectContaining({ content: source })]
+      })
+    }
+    const groupFact = '我习惯把群里的每周汇报写成三段。'
+    const groupAnchor = await post('recall', { sessionId: ownerGroupId, query: groupFact })
+    const groupCapture = await post('capture', {
+      sessionId: ownerGroupId, turnId: '1', anchor: groupAnchor, events: [{ seq: 1, role: 'user', text: groupFact }]
+    })
+    await post('commit', { sessionId: ownerGroupId, captureId: groupCapture.captureId, candidates: [
+      { title: '每周汇报格式', content: groupFact, evidence: groupFact, kind: 'preference', scope: 'global', sourceSeq: 1, explicit: true }
+    ] })
+    expect(await post('recall', { sessionId: privateId, query: groupFact })).toMatchObject({
+      candidates: expect.arrayContaining([expect.objectContaining({ content: groupFact })])
+    })
+    expect(await post('recall', { sessionId: groupId, query: groupFact })).toMatchObject({ unbound: true, candidates: [] })
+    const sharedMemory = await open()
+    const revised = sharedMemory.content.replace('周三', '周四')
+    await registry.request(owner, main, available, { type: 'document-save', expectedHash: sharedMemory.hash, content: revised })
+    registry.bind(owner, main, newTopic, available)
+    expect(await post('recall', { sessionId: newTopic, query })).toMatchObject({
+      candidates: expect.arrayContaining([expect.objectContaining({ content: '星桥项目约定每周四上午十点开会。' })])
+    })
+
+    const restartAnchor = await post('recall', { sessionId: ownerGroupId, query })
+    await post('capture', { sessionId: ownerGroupId, turnId: '2', anchor: restartAnchor,
+      events: [{ seq: 8, role: 'user', text: '另一条等待整理的群消息。' }] })
+    await registry.clear()
+    expect(await post('recall', { sessionId: privateId, query })).toMatchObject({ unbound: true, candidates: [] })
+    await endpoint.dispose()
+    registry = new AssistantMemories(memoryRoot, encryption)
+    endpoint = await startMemoryBridge(service, registry)
+    registry.bind(owner, main, newTopic, available)
+    expect((await open()).content).toBe(revised)
+    const pending = await post('pending', { sessionId: newTopic })
+    expect(pending.items).toHaveLength(1)
+    expect(pending.items[0].turn.sessionId).toBe(ownerGroupId)
+    expect(await post('recall', { sessionId: ownerGroupId, query })).toMatchObject({ unbound: true, candidates: [] })
+    const recovered = await post('capture', pending.items[0].turn)
+    expect(recovered.enabled).toBe(true)
+    await post('commit', { sessionId: ownerGroupId, captureId: recovered.captureId, candidates: [] })
+    await registry.request(owner, main, available, { type: 'settings', use: false })
+    expect(await post('recall', { sessionId: newTopic, query })).toMatchObject({ enabled: false, autoEnabled: false, candidates: [] })
+    expect((await open()).content).toBe(revised)
+  } finally {
+    await endpoint.dispose()
+    await registry.clear()
+  }
+})

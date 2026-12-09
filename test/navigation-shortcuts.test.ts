@@ -145,7 +145,7 @@ it('renders six editable sidebar positions and retains hidden top preferences', 
     manager.pinSidebar('note')
     expect(side.querySelector<HTMLButtonElement>('[data-navigation-app=note]')?.style.getPropertyValue('--navigation-glyph')).toBe(navigationAppIcon('note'))
     manager.pinSidebar('new-chat')
-    expect(pick('[data-navigation-app=new-chat]').getAttribute('aria-label')).toBe('新建对话')
+    expect(pick('[data-navigation-app=new-chat]').getAttribute('aria-label')).toBe('新建工作')
     expect(pick('[data-navigation-app=new-chat]').hasAttribute('aria-pressed')).toBe(false)
     manager.pinSidebar('scheduled')
     manager.pinSidebar('research')
@@ -232,7 +232,7 @@ it('offers Messaging in the top editor and keeps the owning chat when switching 
       </header>
     </article></main>
     <section data-workspace-surface="messaging" hidden>
-      <header class="im-header workspace-app-topbar"><span class="workspace-app-title">易沟通</span>
+      <header class="im-header workspace-app-topbar"><span class="workspace-app-title">聊天</span>
         <span data-odyssey-window-move></span><div class="im-header-tabs">沟通与文件</div>
       </header>
     </section>`
@@ -266,7 +266,7 @@ it('offers Messaging in the top editor and keeps the owning chat when switching 
     button('.eb-workspace-toggle').click()
     button('[data-workspace-view-customize]').click()
     const add = button('.workspace-view-palette [data-workspace-editor-app=messaging]')
-    expect(add?.textContent).toBe('易沟通')
+    expect(add?.textContent).toBe('聊天')
     add.click()
     button('[data-workspace-editor-slot="0"] > button').click()
     expect(config.top).toEqual(['messaging', null, null, null])
@@ -286,7 +286,7 @@ it('offers Messaging in the top editor and keeps the owning chat when switching 
     expect(doc.body.dataset.workspaceSurface).toBeUndefined()
     expect(mode('chat').closest('header')?.dataset.eworkNotesSession).toBe('original')
     button('[data-workspace-view-customize]').click()
-    button('[aria-label="移除易沟通"]').click()
+    button('[aria-label="移除聊天"]').click()
     await vi.waitFor(() => expect(config.top).toEqual([null, null, null, null]))
   } finally {
     bounds.mockRestore()
@@ -519,6 +519,7 @@ it('opens each project welcome from the top bar and keeps switching without crea
     mode('spreadsheet').click()
     await vi.waitFor(() => expect(mode('spreadsheet').getAttribute('aria-current')).toBe('true'))
     expect(open).toHaveBeenLastCalledWith('spreadsheet', expect.anything(), undefined)
+    expect(mode('chat').textContent).toBe('工作')
     mode('chat').click()
     expect(host.current()).toBeUndefined()
 
@@ -528,7 +529,7 @@ it('opens each project welcome from the top bar and keeps switching without crea
     mode('notes').click()
     await vi.waitFor(() => expect(host.current()?.route).toBe('note'))
     await vi.waitFor(() => expect(mode('notes').getAttribute('aria-current')).toBe('true'))
-    expect(doc.querySelector('[data-workspace-session-title]')?.textContent).toBe('新对话')
+    expect(doc.querySelector('[data-workspace-session-title]')?.textContent).toBe('新工作')
     win.dispatchEvent(new win.CustomEvent('sherlock:pending-conversation-created', { detail: { sessionId: 'first-chat' } }))
     expect(doc.body.dataset.workspaceWelcomeSession).toBe('first-chat')
     expect(host.current()?.route).toBe('note')

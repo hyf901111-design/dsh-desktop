@@ -44,7 +44,7 @@ export function sessionTitleFallbackSubject(input) {
  const ppt=/(?:\bpptx?\b|演示文稿|幻灯片)/i.test(text),known=files.find(name=>/[\u3400-\u9fff]/u.test(name)||name.split(/\s+/).length>=2)
  if(ppt&&known)subject=known+(english?' presentation':' PPT')
  else if(ppt&&/^(?:pdf|材料|文件|报告|文档|附件|它|这)/i.test(subject))subject=english?'Create presentation':(/公司(?:模板|风格)|符合公司/u.test(text)?'制作公司模板 PPT':'制作演示文稿')
- else if(!subject)subject=known??files[0]??(english?'New conversation':'新会话')
+ else if(!subject)subject=known??files[0]??(english?'New work':'新工作')
  // Fallback remains deterministic and immediate; the existing background model
  // supplies semantic phrasing. Avoid a whole Chinese paragraph as a label.
  subject=subject.split(/[。！？\n]/u)[0].trim()

@@ -318,8 +318,26 @@ it('groups names by initial, independently collapses organizations and finds con
     expect(await previousAvatars.isDisabled()).toBe(true)
     expect(await roles.evaluate((node: HTMLElement) => getComputedStyle(node).overflowY)).toBe('clip')
     const library = settings.getByRole('combobox', { name: '知识库', exact: true })
-    expect(await library.locator('option').first().textContent()).toBe('全部知识库（群聊不读取）')
+    expect(await library.locator('option').first().textContent()).toBe('全部知识库')
     expect(await library.inputValue()).toBe('')
+    const permissions = settings.getByRole('group', { name: '群聊本机权限' })
+    const permissionSwitches = permissions.getByRole('switch')
+    expect(await permissionSwitches.allTextContents()).toEqual([
+      '读取文件和文件夹', '操作电脑和应用', '截图并私聊预览', '确认后分享结果到群'
+    ])
+    const persona = settings.getByRole('textbox', { name: '角色设定' })
+    expect((await permissions.boundingBox())!.y).toBeGreaterThan((await persona.boundingBox())!.y)
+    expect(await permissionSwitches.evaluateAll((nodes: HTMLElement[]) => nodes.every(row => {
+      const [label, toggle] = Array.from(row.children, node => node.getBoundingClientRect())
+      return !!label && !!toggle && toggle.x > label.right &&
+        Math.abs(label.y + label.height / 2 - toggle.y - toggle.height / 2) < 1
+    }))).toBe(true)
+    const screenshotPermission = permissions.getByRole('switch', { name: '截图并私聊预览' })
+    expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
+    await screenshotPermission.press('Space')
+    expect(await screenshotPermission.getAttribute('aria-checked')).toBe('true')
+    await screenshotPermission.click()
+    expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
     const settingsSpacing = await settings.evaluate((node: HTMLElement) => {
       const fields = node.querySelector('.im-assistant-settings-fields')!
       const footer = node.querySelector('footer')!

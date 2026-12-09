@@ -76,9 +76,9 @@ export function packageAttachment(originalName: string, bytes: Uint8Array, maxBy
   return { attachment: { id: randomUUID(), name, mime, size: bytes.byteLength }, bytes }
 }
 
-export async function readAttachment(path: string, name = basename(path)): Promise<StoredAttachment> {
+export async function readAttachment(path: string, name = basename(path), noFollow = false): Promise<StoredAttachment> {
   if (!isAbsolute(path)) throw Error('请选择有效的附件文件。')
-  const file = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0))
+  const file = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (noFollow ? constants.O_NOFOLLOW ?? 0 : 0))
   try {
     const stat = await file.stat()
     if (!stat.isFile()) throw Error('只能添加普通文件。')
