@@ -30,8 +30,6 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。它把研究、�
 
 从组织通讯录发起单聊或群聊，也可以按用户 ID 添加跨组织联系人。消息支持引用、转发、表情、附件和截屏录屏。右侧助手可总结讨论、提取待办和起草回复。可从聊天侧栏创建个人智能体，自选头像、名称、角色、模型和知识库。智能体拥有独立记忆，也可进群接收交办、发回文件或代发带标识的提醒。
 
-![聊天欢迎页，展示选择会话的提示与右侧工作面板](https://github.com/user-attachments/assets/07d7748f-df2a-43b2-9683-39af8325a9d9)
-
 ![联系人、子智能体和群内协作对话](https://github.com/user-attachments/assets/34c34fed-7eb1-420d-94c3-a8f5ac6bb429)
 
 ![创建智能体设置页中的头像、名称、模型、知识库和角色设定](https://github.com/user-attachments/assets/9d64b16c-938a-4fad-9826-517db2b75b45)
@@ -94,8 +92,6 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。它把研究、�
 
 ![图像应用入口，可从模板、提示词或已有图片开始](https://github.com/user-attachments/assets/8e94478b-6c35-427d-a185-f4c050793f33)
 
-![图像应用的灵感画廊，展示多种画幅模板和创建入口](https://github.com/user-attachments/assets/27952a92-f063-49d0-bb75-fac876468c42)
-
 ![图像画布中的品牌海报、可编辑图层与右侧修改记录](https://github.com/user-attachments/assets/3903bf44-5dd4-4b02-a49a-e223124a848f)
 
 ### 知识库
@@ -153,14 +149,6 @@ EWork Odyssey 是面向金融机构的 AI 工作操作系统。它把研究、�
 「极品卡车」展示了部署已有 GitHub 项目后，可在 Odyssey 工作区直接运行和交互。原作品由 Bruno Simon 创作。 [原项目](https://bruno-simon.com/)
 
 ![极品卡车在白天的三维场景中行驶，左侧栏收起，右侧工作区展开](https://github.com/user-attachments/assets/5b35d463-3d2f-4002-a00f-521a48f7ded8)
-
-### 管理我的应用
-
-「管理我的应用」集中列出自己创建的草稿和已发布应用。可以继续编辑草稿，查看版本和上架状态，修改应用名称、说明和图标。发布后的应用可以从工作首页或探索的应用目录打开，也可加入快捷区，方便把经过验证的临时工具用于后续工作。
-
-![管理我的应用首页，展示最近项目列表和新建原型入口](https://github.com/user-attachments/assets/b019de02-1687-457a-9eb5-25493cb7c2f1)
-
-![已发布应用的管理面板与名称、说明、图标和版本设置](https://github.com/user-attachments/assets/cf6a92f0-e71f-4163-8198-13c8d629e09b)
 
 ## 研报交付
 

@@ -30,8 +30,6 @@ Start from a local or project workspace, attach files, reference material from t
 
 Start a direct or group chat from the directory or add a cross-organization contact by user ID. Quote, forward, and react to messages, preview attachments, and share screen captures or recordings. The assistant can summarize discussions, extract tasks, and draft replies. Create a personal agent from the Chat sidebar and choose its avatar, name, role, model, and knowledge base. Agents have separate memory and can join groups to accept tasks, return files, or send labeled reminders.
 
-![Chat welcome screen with the conversation prompt and the Work pane](https://github.com/user-attachments/assets/07d7748f-df2a-43b2-9683-39af8325a9d9)
-
 ![Contacts, personal agents, and group collaboration](https://github.com/user-attachments/assets/34c34fed-7eb1-420d-94c3-a8f5ac6bb429)
 
 ![Create Agent settings with an avatar, name, model, knowledge base, and role](https://github.com/user-attachments/assets/9d64b16c-938a-4fad-9826-517db2b75b45)
@@ -94,8 +92,6 @@ Browse the inspiration gallery for posters, event backdrops, and long graphics, 
 
 ![Image app start page with template, prompt, and image options](https://github.com/user-attachments/assets/8e94478b-6c35-427d-a185-f4c050793f33)
 
-![Image inspiration gallery with templates in several formats and creation options](https://github.com/user-attachments/assets/27952a92-f063-49d0-bb75-fac876468c42)
-
 ![Branded poster canvas with editable layers and the revision conversation](https://github.com/user-attachments/assets/3903bf44-5dd4-4b02-a49a-e223124a848f)
 
 ### Knowledge Base
@@ -153,14 +149,6 @@ Document Compare was built with Create new app. It opens PDF, Word, and text fil
 Truck Demo shows an existing GitHub project running interactively inside the Odyssey workspace. The original was created by Bruno Simon. [Original project](https://bruno-simon.com/)
 
 ![Truck Demo during daytime gameplay with the left sidebar collapsed and the Work pane open](https://github.com/user-attachments/assets/5b35d463-3d2f-4002-a00f-521a48f7ded8)
-
-### Manage my apps
-
-The app manager lists the drafts and published apps you created. Return to a draft, check its version and listing status, or change its name, description, and icon. When an app is published, open it from Work home or the Explore catalog, and add it to the shortcuts when it needs to become part of a regular workflow.
-
-![Manage my apps landing screen with recent projects and prototype creation](https://github.com/user-attachments/assets/b019de02-1687-457a-9eb5-25493cb7c2f1)
-
-![Published app management with name, description, icon, and version settings](https://github.com/user-attachments/assets/cf6a92f0-e71f-4163-8198-13c8d629e09b)
 
 ## Research reports
 
