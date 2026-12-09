@@ -1257,6 +1257,158 @@ function patchTabLayoutReads(source) {
   return source.slice(0, start) + bar + source.slice(end)
 }
 
+function patchRightPanelDrag(source) {
+  const marker = '/* sherlock:right-panel-drag-collapse:v1 */'
+  if (source.includes(marker)) return source
+  const start = source.indexOf('function Sidebar(props) {')
+  const end = source.indexOf('\n\t\t//#endregion', start)
+  if (start < 0 || end < 0) throw new Error('Missing right-panel drag boundary')
+  let panel = source.slice(start, end)
+  const replace = (before, after, label) => { panel = replaceExact(panel, before, after, label) }
+
+  // The width handle owns one pointer stream even while sliding out of the viewport.
+  // The bottom and corner handles still use the native resize path.
+  replace('\t\t\tconst widthDrag = (0, react.useRef)({\n\t\t\t\tstartX: 0,\n\t\t\t\tstartWidth: 0\n\t\t\t});',
+    '\t\t\tconst rightPanelDrag = react.useRef(null);\n\t\t\tconst rightPanelSettle = react.useRef(null);', 'right drag refs')
+  const cancelWidth = panel.match(/\t{5}if \(draggingWidth\) \{\n[^}]+?\} else if \(draggingBottom\)/)?.[0]
+  if (!cancelWidth) throw new Error('Missing native right-panel cancellation')
+  replace(cancelWidth, '\t\t\t\t\tif (draggingBottom)', 'right drag cancellation ownership')
+  const windowWidthBranches = [...panel.matchAll(/(\t{5}if \(draggingWidth\) \{\n)[\s\S]*?\n\t{5}\} else if \(draggingBottom\)/g)]
+  if (windowWidthBranches.length !== 2) throw new Error('Missing native right-panel window handlers')
+  for (const [branch] of windowWidthBranches) {
+    replace(branch, '\t\t\t\t\tif (draggingBottom)', 'right drag window ownership')
+  }
+  replace('\t\t\t\tif (!anyDragging) return;\n\t\t\t\tconst matchesPointer', '\t\t\t\tif (!draggingBottom && !draggingCorner) return;\n\t\t\t\tconst matchesPointer', 'right drag independent stream')
+  const resizeHandle = panel.indexOf('className: clsx(sidebar_module_css_default.panelResize,')
+  const handlers = panel.indexOf('onPointerDown:', resizeHandle)
+  const resizeEnd = panel.indexOf('\n\t\t\t\t\t\t\t}),', handlers)
+  if (resizeHandle < 0 || handlers < 0 || resizeEnd < 0) throw new Error('Missing right-panel resize handle')
+  panel = panel.slice(0, handlers) + 'onPointerDown: startRightPanelDrag' + panel.slice(resizeEnd)
+
+  const toggleStart = panel.indexOf('if (scheduledPanel.active) {\n                    const open = !scheduledPanel.open;')
+  const toggleEnd = panel.indexOf('else store.reduce(togglePanel);', toggleStart)
+  if (toggleStart < 0 || toggleEnd < 0) throw new Error('Missing global right-panel toggle')
+  panel = panel.slice(0, toggleStart) + 'clearRightPanelPreview();\n                                    setRightPanelOpen();' +
+    panel.slice(toggleEnd + 'else store.reduce(togglePanel);'.length)
+
+  const code = `
+    const clearRightPanelPreview = () => {
+      clearTimeout(rightPanelSettle.current)
+      rightPanelSettle.current = null
+      delete document.body.dataset.odysseyRightDrag
+      document.body.style.removeProperty('--odyssey-right-drag-width')
+    }
+    const setRightPanelOpen = (open) => {
+      if (scheduledPanel.active) {
+        const next = open ?? !scheduledPanel.open
+        setScheduledPanel(value => ({ ...value, open: next }))
+        window.dispatchEvent(new CustomEvent('sherlock:scheduled-panel-toggle', { detail: { open: next } }))
+      } else if (workspacePanel.active) {
+        setWorkspacePanel(value => ({ ...value, open: open ?? !value.open }))
+      } else if (compactPanel) {
+        setCompactPanelOpen(value => open ?? !value)
+      } else {
+        store.reduce(value => value.panelOpen === open ? value : togglePanel(value))
+      }
+    }
+    const startRightPanelDrag = (event) => {
+      if (event.button !== 0 || !state.panelOpen || anyDragging || rightPanelDrag.current) return
+      event.preventDefault()
+      clearRightPanelPreview()
+
+      const initialWidth = clampWidth(state.width)
+      const minimum = clampWidth(0)
+      const maximum = clampWidth(window.innerWidth)
+      const height = state.bottomOpen ? Math.min(state.bottomHeight, window.innerHeight) : 0
+      const { clientX: startX, pointerId, currentTarget: handle } = event
+      const body = document.body
+      let width = initialWidth
+      let closed = false
+      let snapped = false
+      let frame = null
+
+      const sample = (clientX) => {
+        const rawWidth = initialWidth + startX - clientX
+        // Hysteresis gives the minimum-width stop room before collapse and reopens at the stop.
+        closed = minimum > 0 && (closed ? rawWidth < minimum : rawWidth <= minimum / 2)
+        snapped ||= closed
+        width = Math.min(maximum, Math.max(minimum, Math.round(rawWidth)))
+      }
+      const paint = () => {
+        frame = null
+        body.dataset.odysseyRightDrag = closed ? 'closed' : 'open'
+        body.style.setProperty('--odyssey-right-drag-width', width + 'px')
+        applyDrag(width, height)
+      }
+      const move = (moveEvent) => {
+        if (moveEvent.pointerId !== pointerId) return
+        sample(moveEvent.clientX)
+        if (frame === null) frame = requestAnimationFrame(paint)
+      }
+      const detach = () => {
+        if (frame !== null) cancelAnimationFrame(frame)
+        frame = null
+        window.removeEventListener('pointermove', move)
+        window.removeEventListener('pointerup', finish)
+        window.removeEventListener('pointercancel', cancelPointer)
+        handle.removeEventListener('lostpointercapture', cancelPointer)
+        window.removeEventListener('blur', cancel)
+        window.removeEventListener('resize', cancel)
+        rightPanelDrag.current = null
+        if (handle.hasPointerCapture?.(pointerId)) handle.releasePointerCapture(pointerId)
+        setDraggingWidth(false)
+      }
+      const finish = (upEvent) => {
+        if (upEvent.pointerId !== pointerId) return
+        sample(upEvent.clientX)
+        detach()
+        paint()
+        if (closed) {
+          draggingRef.current = false
+          setRightPanelOpen(false)
+        } else {
+          commitDrag(width, height, value => setWidth(value, width))
+        }
+        // The preview keeps the visible transition continuous while the final state is committed.
+        if (snapped) rightPanelSettle.current = setTimeout(clearRightPanelPreview, 220)
+        else clearRightPanelPreview()
+      }
+      const cancel = () => {
+        detach()
+        clearRightPanelPreview()
+        applyDrag(initialWidth, height)
+      }
+      const cancelPointer = (cancelEvent) => {
+        if (cancelEvent.pointerId === pointerId) cancel()
+      }
+      rightPanelDrag.current = { cancel }
+      paint()
+      setDraggingWidth(true)
+      window.addEventListener('pointermove', move)
+      window.addEventListener('pointerup', finish)
+      window.addEventListener('pointercancel', cancelPointer)
+      handle.addEventListener('lostpointercapture', cancelPointer)
+      window.addEventListener('blur', cancel)
+      window.addEventListener('resize', cancel)
+      try { handle.setPointerCapture?.(pointerId) } catch { /* Window owns the fallback stream. */ }
+    }
+    react.useLayoutEffect(() => () => {
+      rightPanelDrag.current?.cancel()
+      clearRightPanelPreview()
+    }, [sessionId, narrow, compactPanel, scheduledPanel.active, workspacePanel.active])
+    react.useLayoutEffect(() => {
+      if (!state?.panelOpen) rightPanelDrag.current?.cancel()
+    }, [state?.panelOpen]);
+  `
+  replace(PANEL_WINDOW_POINTER_FALLBACK_PATCH_MARKER,
+    marker + code + '\n\t\t\t' + PANEL_WINDOW_POINTER_FALLBACK_PATCH_MARKER, 'right drag controller')
+  return source.slice(0, start) + panel + source.slice(end)
+}
+
+function patchRightPanel(source) {
+  return patchPendingConversationPanel(patchRightPanelDrag(stripPendingConversationPanel(source)))
+}
+
 export function patchBetterSidebarClient(source) {
   const patched = patchTabLayoutReads(patchResidentConversationMenu(patchBetterSidebarLayout(source)))
   const guard = 'if (!event.dataTransfer.types.includes(TAB_DRAG_TYPE)) return;'
@@ -1272,7 +1424,7 @@ export function patchBetterSidebarClient(source) {
 
 function patchBetterSidebarLayout(source) {
   if(source.includes('/* sherlock:native-knowledge-editor:v1 */'))
-    return patchSidebarPptxToolbar(patchPendingConversationPanel(patchResidentConversationTab(patchSidebarSystemTitles(source))))
+    return patchSidebarPptxToolbar(patchRightPanel(patchResidentConversationTab(patchSidebarSystemTitles(source))))
   source=stripPendingConversationPanel(source)
   source = patchSubagentAvatars(source, 'task-tree')
   source = patchSidebarPptxToolbar(source)
@@ -1430,7 +1582,7 @@ function patchBetterSidebarLayout(source) {
     'committed panel surface dimensions'
   )
 
-  if (source.includes(PATCH_MARKER)) return patchPendingConversationPanel(patchScheduledGlobalPanel(patchSidebarSystemTitles(patchFigmaCompactPanel(patchSidebarPdfPreview(patchFigmaPanelBounds(patchTabBarOverflow(patchTabBarMenuLayout(next))))))))
+  if (source.includes(PATCH_MARKER)) return patchRightPanel(patchScheduledGlobalPanel(patchSidebarSystemTitles(patchFigmaCompactPanel(patchSidebarPdfPreview(patchFigmaPanelBounds(patchTabBarOverflow(patchTabBarMenuLayout(next))))))))
 
   const moveBefore = `\t\t\t\t\tconst insertAt = index >= 0 && index <= leaf.tabs.length ? index : leaf.tabs.length;\n\t\t\t\t\tleaf.tabs = [\n\t\t\t\t\t\t...leaf.tabs.slice(0, insertAt),\n\t\t\t\t\t\tmoved,\n\t\t\t\t\t\t...leaf.tabs.slice(insertAt)\n\t\t\t\t\t];`
   const moveAfter = `\t\t\t\t\tconst requestedIndex = index >= 0 && index <= leaf.tabs.length ? index : leaf.tabs.length;\n\t\t\t\t\tconst pinnedCount = leaf.tabs.filter((tab) => tab.meta?.sherlockPinned === true).length;\n\t\t\t\t\tconst insertAt = moved.meta?.sherlockPinned === true ? 0 : Math.max(pinnedCount, requestedIndex);\n\t\t\t\t\tleaf.tabs = [\n\t\t\t\t\t\t...leaf.tabs.slice(0, insertAt),\n\t\t\t\t\t\tmoved,\n\t\t\t\t\t\t...leaf.tabs.slice(insertAt)\n\t\t\t\t\t];`
@@ -1495,7 +1647,7 @@ function patchBetterSidebarLayout(source) {
     'tab render closure'
   )
 
-  return patchPendingConversationPanel(patchScheduledGlobalPanel(patchSidebarSystemTitles(patchFigmaCompactPanel(patchSidebarPdfPreview(patchFigmaPanelBounds(patchTabBarOverflow(patchTabBarMenuLayout(next))))))))
+  return patchRightPanel(patchScheduledGlobalPanel(patchSidebarSystemTitles(patchFigmaCompactPanel(patchSidebarPdfPreview(patchFigmaPanelBounds(patchTabBarOverflow(patchTabBarMenuLayout(next))))))))
 }
 
 export async function patchBetterSidebarPackage(packageRoot) {

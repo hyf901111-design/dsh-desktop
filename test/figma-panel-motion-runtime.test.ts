@@ -168,6 +168,68 @@ async function mountStatefulSidebar(desktop = false, noSession = false) {
 }
 
 describe('Figma panel production lifecycle', () => {
+  it('holds the minimum width and can reverse a collapse before releasing the right divider', async () => {
+    const { browserWindow, host, store, restore } = await mountStatefulSidebar(true)
+    const doc = browserWindow.document
+    const handle = host.querySelector('.t8lSSG_panelResize')!
+    const panel = host.querySelector('#odyssey-right-workspace-panel')!
+    const toggle = host.querySelector('[data-odyssey-panel-entry="right"]')!
+    const initialWidth = store.getSnapshot().state.width
+    const initialX = 1370 - initialWidth
+    const minimumX = initialX + initialWidth - 280
+    const pointer = (type: string, clientX: number, target = browserWindow, pointerId = 1) =>
+      act(async () => {
+        target.dispatchEvent(new browserWindow.PointerEvent(type, { pointerId, clientX, bubbles: true, button: 0 }))
+        if (type === 'pointermove') await new Promise(resolve => browserWindow.requestAnimationFrame(resolve))
+      })
+    const preview = () => doc.body.getAttribute('data-odyssey-right-drag')
+    const width = () => doc.documentElement.style.getPropertyValue('--dsh-sidebar-width')
+    try {
+      Object.assign(handle, { setPointerCapture() {}, hasPointerCapture: () => false })
+      await act(async () => {
+        handle.dispatchEvent(new browserWindow.PointerEvent('pointerdown', { pointerId: 1, clientX: initialX, bubbles: true, button: 0 }))
+      })
+      await pointer('pointermove', initialX - 40)
+      expect(width()).toBe(`${initialWidth + 40}px`)
+      await pointer('pointermove', minimumX + 139)
+      expect(width()).toBe('280px')
+      expect(preview()).toBe('open')
+      await pointer('pointermove', minimumX + 140)
+      expect(preview()).toBe('closed')
+      expect(store.getSnapshot().state.panelOpen).toBe(true)
+      await pointer('pointermove', minimumX + 1)
+      expect(preview()).toBe('closed')
+      await pointer('pointermove', minimumX)
+      expect(preview()).toBe('open')
+      expect(host.querySelector('#odyssey-right-workspace-panel')).toBe(panel)
+      await pointer('pointermove', minimumX - 50)
+      expect(width()).toBe('330px')
+      await pointer('pointerup', minimumX - 60, browserWindow, 2)
+      expect(store.getSnapshot().state.width).toBe(initialWidth)
+      await pointer('pointerup', minimumX - 60)
+      expect(store.getSnapshot().state).toMatchObject({ panelOpen: true, width: 340 })
+
+      await act(async () => {
+        handle.dispatchEvent(new browserWindow.PointerEvent('pointerdown', { pointerId: 1, clientX: minimumX - 60, bubbles: true, button: 0 }))
+      })
+      await pointer('pointermove', minimumX + 155)
+      await pointer('pointercancel', 0)
+      expect(preview()).toBeNull()
+      expect(store.getSnapshot().state).toMatchObject({ panelOpen: true, width: 340 })
+      expect(width()).toBe('340px')
+
+      await act(async () => {
+        handle.dispatchEvent(new browserWindow.PointerEvent('pointerdown', { pointerId: 1, clientX: minimumX - 60, bubbles: true, button: 0 }))
+      })
+      await pointer('pointerup', minimumX + 155)
+      expect(store.getSnapshot().state).toMatchObject({ panelOpen: false, width: 340 })
+      expect(toggle.getAttribute('aria-expanded')).toBe('false')
+      await act(async () => { (toggle as unknown as HTMLButtonElement).click() })
+      expect(store.getSnapshot().state).toMatchObject({ panelOpen: true, width: 340 })
+      expect(host.querySelector('#odyssey-right-workspace-panel')).toBe(panel)
+    } finally { await restore() }
+  })
+
   it('installs a saved workspace conversation without revealing its collapsed drawer', async () => {
     const mounted = await mountStatefulSidebar(true)
     const { browserWindow, host, store, service, selectSession } = mounted
