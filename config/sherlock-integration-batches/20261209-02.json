@@ -9,108 +9,20 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "取消云端记忆总量限制、图片预览与首页输入框",
+        "featureName": "工作首页的单层透明磨砂与工作区名称",
         "branch": "codex/feat/group-assistant-delivery-20261209",
-        "baseCommit": "a2f5352990a3d33fd22b4479a25055ba7549ae33",
-        "tipCommit": "1e1343e63aae274683b9be00efe89d4902bfc64a",
+        "baseCommit": "1e1343e63aae274683b9be00efe89d4902bfc64a",
+        "tipCommit": "43c253bda19823c7e3a71873b341947b972ac925",
         "commits": [
           {
-            "commit": "6adeb6dc04e1bbe9970d3c67191d65fc2f74b3de",
+            "commit": "43c253bda19823c7e3a71873b341947b972ac925",
             "parents": [
-              "a2f5352990a3d33fd22b4479a25055ba7549ae33"
+              "1e1343e63aae274683b9be00efe89d4902bfc64a"
             ],
-            "subject": "优化：在图片预览底部添加放大和缩小按钮"
-          },
-          {
-            "commit": "1994bbcb912a1c59f62d9337903438b41ccba267",
-            "parents": [
-              "6adeb6dc04e1bbe9970d3c67191d65fc2f74b3de"
-            ],
-            "subject": "功能：按页同步智能体记忆并取消云端总量上限"
-          },
-          {
-            "commit": "42e06d8cc7d5aaf71b4ac862e1ffe4c238985331",
-            "parents": [
-              "1994bbcb912a1c59f62d9337903438b41ccba267"
-            ],
-            "subject": "测试：覆盖云端记忆分片过期后重新上传"
-          },
-          {
-            "commit": "9287e525a1cca3b09048fc67c5021a0869708bd2",
-            "parents": [
-              "42e06d8cc7d5aaf71b4ac862e1ffe4c238985331"
-            ],
-            "subject": "优化：按参考图调整预览控件并提供原图下载"
-          },
-          {
-            "commit": "1e1343e63aae274683b9be00efe89d4902bfc64a",
-            "parents": [
-              "9287e525a1cca3b09048fc67c5021a0869708bd2"
-            ],
-            "subject": "优化：统一新工作输入框和工作区栏的底色"
+            "subject": "优化：恢复首页输入框的透明磨砂并移除工作区尾部符号"
           }
         ],
         "files": [
-          {
-            "status": "M",
-            "path": "scripts/lib/image-preview-gallery.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/start-native-acceptance-services.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/test-messaging-worker.mjs"
-          },
-          {
-            "status": "A",
-            "path": "services/accounts/migrations/0027_yigoutong_assistant_memory_pages.sql"
-          },
-          {
-            "status": "M",
-            "path": "services/messaging/README.md"
-          },
-          {
-            "status": "A",
-            "path": "services/messaging/assistant-memory-pages.js"
-          },
-          {
-            "status": "M",
-            "path": "services/messaging/assistant-sync.js"
-          },
-          {
-            "status": "M",
-            "path": "services/messaging/worker.js"
-          },
-          {
-            "status": "M",
-            "path": "src/main/memory/document.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/memory/editable-document.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/memory/service.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/assistant-sync.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/cloud.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/service.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/store.ts"
-          },
           {
             "status": "M",
             "path": "src/preload/figma-home.css"
@@ -121,178 +33,38 @@
           },
           {
             "status": "M",
-            "path": "src/preload/messaging/conversation.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/workspace.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/shared/assistant-memory-sync.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/shared/image-lightbox.d.mts"
-          },
-          {
-            "status": "M",
-            "path": "src/shared/image-lightbox.mjs"
-          },
-          {
-            "status": "M",
-            "path": "src/shared/messaging.ts"
-          },
-          {
-            "status": "A",
-            "path": "test/assistant-memory-pages-client.test.ts"
-          },
-          {
-            "status": "A",
-            "path": "test/assistant-memory-pages-worker.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/assistant-memory-sync.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/assistant-sync-worker.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/image-preview-gallery-browser.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/messaging-image-hover-browser.test.ts"
+            "path": "test/pending-conversation-rendered.test.js"
           }
         ],
         "checks": [
           {
             "argv": [
               "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "TypeScript 检查通过",
-            "verifiedCommit": "1e1343e63aae274683b9be00efe89d4902bfc64a",
-            "completedAt": "2026-12-09T09:47:22Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
               "test",
               "--",
-              "test/assistant-memory-pages-worker.test.js",
-              "test/assistant-sync-worker.test.js",
-              "test/assistant-memory-pages-client.test.ts",
-              "test/assistant-memory-sync.test.ts",
-              "test/memory-service.test.ts",
-              "test/memory-document.test.ts"
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "frosted Work composer|shows the local work location|provides a home drag region"
             ],
             "outcome": "passed",
-            "summary": "记忆分页、账号隔离和大文档测试通过",
-            "verifiedCommit": "1e1343e63aae274683b9be00efe89d4902bfc64a",
-            "completedAt": "2026-12-09T09:47:22Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs",
-              "--history"
-            ],
-            "outcome": "passed",
-            "summary": "聊天历史回归通过",
-            "verifiedCommit": "1e1343e63aae274683b9be00efe89d4902bfc64a",
-            "completedAt": "2026-12-09T09:47:22Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/image-preview-gallery-browser.test.js",
-              "test/messaging-image-hover-browser.test.ts",
-              "test/workspace-narrow-layout.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "原图下载、缩放和工作区布局检查通过",
-            "verifiedCommit": "1e1343e63aae274683b9be00efe89d4902bfc64a",
-            "completedAt": "2026-12-09T09:47:22Z",
+            "summary": "5 项首页渲染、工作区选择与拖动检查通过",
+            "verifiedCommit": "43c253bda19823c7e3a71873b341947b972ac925",
+            "completedAt": "2026-12-09T10:10:24Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器验证预览的实际下载与消息附件回调。首页深浅模式和窄屏均验证为同一底色，输入区高度保持一致。"
+          "summary": "明暗主题 960/390 宽度下验证真实像素透色及模糊，目录选择、清除和原生拖动区域正常。"
         },
         "acceptanceCriteria": [
-          "智能体记忆分页同步，可续传并恢复原上限以上的数据。",
-          "图片预览底部显示百分比和缩放，右上角支持下载原图。",
-          "首页工作区和输入框使用单一清晰底色。"
+          "工作首页输入框可见经过柔化的壁纸色彩。",
+          "工作区名称后没有固定省略号，保留长名称截断和清除。"
         ],
         "risks": [
-          "新的云端记忆分页需应用账号数据库迁移 0027 并部署消息服务。"
+          "聚焦浏览器测试依赖已生成的侧栏插件。"
         ],
-        "generatedAt": "2026-12-09T09:47:22Z"
-      },
-      "merged": {
-        "mergeCommit": "24dc33617e7f8ae02e7a6e8c245f74c970bd9318",
-        "verificationCommit": "24dc33617e7f8ae02e7a6e8c245f74c970bd9318",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "24dc33617e7f8ae02e7a6e8c245f74c970bd9318",
-            "completedAt": "2026-12-09T09:47:34.614Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-desktop.test.ts",
-              "test/messaging-group-delivery.test.ts",
-              "test/messaging-group-assistant-turn.test.ts",
-              "test/messaging-group-task-files.test.ts",
-              "test/messaging-assistant-work.test.ts",
-              "test/athena-runtime.test.js",
-              "test/messaging-ai-capabilities.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-desktop.test.ts test/messaging-group-delivery.test.ts test/messaging-group-assistant-turn.test.ts test/messaging-group-task-files.test.ts test/messaging-assistant-work.test.ts test/athena-runtime.test.js test/messaging-ai-capabilities.test.ts",
-            "verifiedCommit": "24dc33617e7f8ae02e7a6e8c245f74c970bd9318",
-            "completedAt": "2026-12-09T09:47:34.614Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "-t",
-              "previews private directory|offers separate deletion actions"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts -t previews private directory|offers separate deletion actions",
-            "verifiedCommit": "24dc33617e7f8ae02e7a6e8c245f74c970bd9318",
-            "completedAt": "2026-12-09T09:47:34.614Z",
-            "timeoutMs": 90000
-          }
-        ],
-        "recordedAt": "2026-12-09T09:47:34.614Z"
+        "generatedAt": "2026-12-09T10:10:24Z"
       }
     }
   ],
