@@ -1,0 +1,160 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20260916-02",
+  "branch": "codex/integration/20260916-02",
+  "baseMainCommit": "83756389826834e9808728c8102877e7b3acd7fd",
+  "expectedMainCommit": "83756389826834e9808728c8102877e7b3acd7fd",
+  "createdAt": "2026-09-16T07:01:52.627Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "画布操作与图片运行兼容修复",
+        "branch": "codex/feat/canvas-actions-20260916",
+        "baseCommit": "a9116d2cafe958c90102f306aa6723223ab1042a",
+        "tipCommit": "c60cb5821e63ade38c13c39873f294cfbf2e7bb2",
+        "commits": [
+          {
+            "commit": "c60cb5821e63ade38c13c39873f294cfbf2e7bb2",
+            "parents": [
+              "a9116d2cafe958c90102f306aa6723223ab1042a"
+            ],
+            "subject": "测试：兼容真实构建产物中的刷新辅助函数格式"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "test/canvas-refresh.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/profile-runtime-patches.test.js",
+              "test/chat-file-preview-scope.test.ts",
+              "test/tool-image-links.test.ts",
+              "test/canvas-refresh.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "17项聚焦测试通过",
+            "verifiedCommit": "c60cb5821e63ade38c13c39873f294cfbf2e7bb2",
+            "completedAt": "2026-09-16T07:37:54.643Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/typescript/bin/tsc",
+              "--noEmit",
+              "-p",
+              "tsconfig.node.json"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过",
+            "verifiedCommit": "c60cb5821e63ade38c13c39873f294cfbf2e7bb2",
+            "completedAt": "2026-09-16T07:37:54.643Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "本次真实历史会话读取记录已验证，原生包待重建后验证"
+        },
+        "acceptanceCriteria": [
+          "Right-side requests use native inspect/apply/undo without searching internal storage",
+          "Capability-based content and layout changes support single-action undo",
+          "Revision, cancellation and pending synchronization are explicit",
+          "Receipt closes manually or after ten seconds without covering composer",
+          "Board directory displays Personal boards; canvas context refresh preserves data and layout"
+        ],
+        "risks": [
+          "Shared Electron and dual-client cloud acceptance pending integration",
+          "Existing multi-key compensated storage is not crash-atomic",
+          "Original PPT/PDF contents are not edited",
+          "Two inherited baseline assertion failures documented in docs/research-canvas-actions.md"
+        ],
+        "generatedAt": "2026-09-16T07:37:54.643Z"
+      },
+      "merged": {
+        "mergeCommit": "822abca87709355142bd8a3492c666223bf0e28c",
+        "verificationCommit": "822abca87709355142bd8a3492c666223bf0e28c",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/canvas-refresh.test.js",
+              "test/figma-canvas-context-menu.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/canvas-refresh.test.js test/figma-canvas-context-menu.test.js",
+            "verifiedCommit": "822abca87709355142bd8a3492c666223bf0e28c",
+            "completedAt": "2026-09-16T07:38:24.281Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/typescript/bin/tsc",
+              "--noEmit",
+              "-p",
+              "tsconfig.node.json"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/typescript/bin/tsc --noEmit -p tsconfig.node.json",
+            "verifiedCommit": "822abca87709355142bd8a3492c666223bf0e28c",
+            "completedAt": "2026-09-16T07:38:24.281Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/verify-canvas-actions.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/verify-canvas-actions.mjs",
+            "verifiedCommit": "822abca87709355142bd8a3492c666223bf0e28c",
+            "completedAt": "2026-09-16T07:38:24.281Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-09-16T07:38:24.281Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/canvas-refresh.test.js",
+        "test/figma-canvas-context-menu.test.js"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit",
+        "-p",
+        "tsconfig.node.json"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/verify-canvas-actions.mjs"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

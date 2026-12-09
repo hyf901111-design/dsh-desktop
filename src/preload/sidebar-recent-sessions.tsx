@@ -1,0 +1,251 @@
+import * as React from 'react'
+import { IconEllipsisOutline16, Menu, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
+import { sidebarEditsKey, parseSidebarTimes } from '../shared/sidebar-session-storage.mjs'
+import { projectSkillText } from '../shared/skill-display.mjs'
+import type { ResearchBoardsState } from '../shared/research-boards'
+import { sidebarContentTimes, subscribeSidebarUsage } from '../../scripts/lib/sidebar-session-recency.mjs'
+import type { ResearchBoardsPage } from './research-boards-ui'
+import type { SidebarSearchResult } from './sidebar-session-search'
+
+type Status = { state: React.ComponentProps<typeof StateDot>['state']; label: string }
+type SessionMenu = { label: string; items: React.ComponentProps<typeof Menu>['items'] }
+export type RecentSession = SidebarSearchResult & { status?: Status; location?: string; renameTitle?: string }
+// Restore only the recent-view activity clock, which includes content changes
+// and explicit New Chat actions. Directory and legacy visit clocks are separate.
+export function trackSidebarEdits(doc: Document, refresh: () => void) {
+  const win = doc.defaultView!
+  const desktop = (win as any).dshDesktop?.researchCanvasStorage
+  const times = new Map<string, number>()
+  let loaded = false
+  function edited() {
+    if (!loaded) {
+      loaded = true
+      try {
+        for (const [id, at] of parseSidebarTimes(desktop?.getItem(sidebarEditsKey)) ?? []) times.set(id, at)
+      } catch {}
+    }
+    const updates: [string, number][] = []
+    for (const [id, at] of Object.entries(sidebarContentTimes())) {
+      if (Number.isSafeInteger(at) && at > (times.get(id) ?? 0)) {
+        times.set(id, at)
+        updates.push([id, at])
+      }
+    }
+    if (updates.length) {
+      try { desktop?.setItem(sidebarEditsKey, JSON.stringify(updates)) } catch {}
+    }
+  }
+  function storage(event: StorageEvent) {
+    if (event.key !== null && event.key !== 'sherlock.sidebar.content-activity.v1') return
+    times.clear()
+    loaded = false
+    edited()
+    refresh()
+  }
+  doc.addEventListener('sherlock-sidebar-recency', edited)
+  win.addEventListener('storage', storage)
+  return {
+    time(id: string) {
+      if (!loaded) edited()
+      return times.get(id) ?? 0
+    },
+    dispose() {
+      doc.removeEventListener('sherlock-sidebar-recency', edited)
+      win.removeEventListener('storage', storage)
+    }
+  }
+}
+
+export function recentSidebarRows(state: ResearchBoardsState, workspaceRows: RecentSession[], excluded: (id: string) => boolean,
+  sessionTime: (id: string, promptOnly: boolean) => number, english: boolean): RecentSession[] {
+  const rows = new Map<string, RecentSession>()
+  function add(row: RecentSession) {
+    const id = row.sessionId
+    if (id && excluded(id)) return
+    const key = id || row.key
+    // The first local binding can be much newer than the remote board. In that
+    // case the workspace duplicate also carries the local session creation time.
+    const fallback = row.boardId ? row.time : rows.get(key)?.time ?? 0
+    const time = Math.max(fallback, id ? sessionTime(id, !!row.boardId) : 0) || row.time
+    rows.set(key, { ...row, title: projectSkillText(row.title), time })
+  }
+  for (const row of workspaceRows) add(row)
+  for (const f of state.favorites) {
+    if (f.pinned !== false) add({ key: 'favorite:' + f.favoriteId, area: 'boards', sessionId: f.sessionId,
+      title: f.title, location: english ? 'Personal boards' : '个人看板', time: f.createdAt })
+  }
+  for (const b of state.boards) {
+    if (b.pinned) add({ key: 'board:' + b.boardId, area: 'boards', boardId: b.boardId,
+      sessionId: b.localSessionId, title: b.title,
+      location: b.sharingState === 'shared' ? (english ? 'Shared boards' : '协作看板') : (english ? 'Personal boards' : '个人看板'), time: b.createdAt })
+  }
+  return [...rows.values()].sort((a, b) => b.time - a.time || a.key.localeCompare(b.key))
+}
+
+function RunningBoard({ page, id, english }: { page: ResearchBoardsPage; id: string; english: boolean }) {
+  const subscribe = React.useCallback((fn: () => void) => page.subscribeActivity(id, fn), [page, id])
+  const running = React.useSyncExternalStore(subscribe, () => page.isRunning(id))
+  return running ? <span role="img" aria-label={english ? 'Running' : '任务运行中'}><StateDot state="ongoing" /></span> : null
+}
+
+function RecentSessionActions({ row, menu }: { row: RecentSession; menu: SessionMenu }) {
+  const [open, setOpen] = React.useState(false)
+  const trigger = React.useRef<HTMLButtonElement>(null)
+  const focusOnOpen = React.useRef(false)
+  const firstItemId = React.useId()
+  const getAnchorRect = React.useCallback(() => trigger.current?.getBoundingClientRect() ?? null, [])
+  const menuButtons = React.useCallback(() => Array.from(document.getElementById(firstItemId)?.closest('[role="menu"]')
+    ?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:enabled') ?? []), [firstItemId])
+  React.useLayoutEffect(() => {
+    if (!open || !focusOnOpen.current) return
+    // The portaled menu is initially hidden while its position is measured.
+    const frame = requestAnimationFrame(() => menuButtons()[0]?.focus({ preventScroll: true }))
+    return () => cancelAnimationFrame(frame)
+  }, [open, menuButtons])
+  const firstItem = menu.items.find(item => 'id' in item && 'label' in item && !('disabled' in item && item.disabled))
+  const items = menu.items.map(item => item === firstItem && 'label' in item
+    ? { ...item, label: <span id={firstItemId}>{item.label}</span> } : item)
+
+  return <span data-recent-actions="" onKeyDown={event => {
+    if (!open) return
+    if (event.key === 'Escape' || event.key === 'Tab') {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation() }
+      setOpen(false)
+      trigger.current?.focus({ preventScroll: true })
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const buttons = menuButtons(), focused = buttons.indexOf(event.target as HTMLButtonElement)
+      const next = event.key === 'ArrowDown' ? focused + 1 : (focused < 0 ? buttons.length - 1 : focused - 1)
+      buttons[(next + buttons.length) % buttons.length]?.focus({ preventScroll: true })
+    }
+  }}>
+    <Menu open={open} onClose={() => setOpen(false)} items={items} portal closeOnPointerLeave getAnchorRect={getAnchorRect}
+      anchor={<button type="button" data-recent-more="" ref={trigger} aria-label={menu.label} aria-haspopup="menu" aria-expanded={open}
+        onClick={event => { focusOnOpen.current = event.detail === 0; setOpen(value => !value) }}><IconEllipsisOutline16 /></button>}
+      onSelect={action => {
+        setOpen(false)
+        trigger.current?.focus({ preventScroll: true })
+        document.dispatchEvent(new CustomEvent('sherlock:recent-session-action', { detail: {
+          id: row.sessionId, action, title: row.title, renameTitle: row.renameTitle
+        } }))
+      }} />
+  </span>
+}
+
+// A recent row is 32 CSS pixels high with a 2-pixel grid gap (figma-b-icons.css).
+const rowHeight = 32, rowGap = 2, stride = rowHeight + rowGap, overscan = 6
+function RecentViewport({ rows, label, empty, render }: {
+  rows: RecentSession[]; label: string; empty: React.ReactNode; render: (row: RecentSession) => React.ReactElement
+}) {
+  const nav = React.useRef<HTMLElement>(null)
+  const [range, setRange] = React.useState({ start: 0, end: 32 })
+  const [focusKey, setFocusKey] = React.useState<string>()
+  const windowed = rows.length > 64
+  React.useLayoutEffect(() => {
+    const list = nav.current, scroll = list?.closest<HTMLElement>('[data-srb-navigation-scroll]')
+    if (!windowed || !list || !scroll) return
+    let frame = 0
+    function measure() {
+      frame = 0
+      const offset = scroll!.getBoundingClientRect().top - list!.getBoundingClientRect().top
+      const start = Math.max(0, Math.floor(offset / stride) - overscan)
+      const end = Math.max(start + 1, Math.ceil((offset + scroll!.clientHeight) / stride) + overscan)
+      setRange(prev => prev.start === start && prev.end === end ? prev : { start, end })
+    }
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(measure) }
+    const observer = new ResizeObserver(schedule)
+    observer.observe(scroll)
+    scroll.addEventListener('scroll', schedule, { passive: true })
+    measure()
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); scroll.removeEventListener('scroll', schedule) }
+  }, [windowed])
+  let content: React.ReactNode = null
+  if (windowed) {
+    const start = Math.min(range.start, Math.max(rows.length - 1, 0)), end = Math.min(range.end, rows.length)
+    const pinned = focusKey ? rows.findIndex(row => row.key === focusKey) : -1
+    const segments: [number, number][] = [[start, end]]
+    // Keep the open menu and its keyboard neighbors mounted while the pointer scrolls.
+    if (pinned >= 0) segments.push([Math.max(0, pinned - 1), Math.min(pinned + 2, rows.length)])
+    segments.sort((a, b) => a[0] - b[0])
+    let next = 0
+    const children: React.ReactNode[] = []
+    function spacer(until: number) {
+      if (until > next) children.push(<div key={'gap-' + next} aria-hidden="true" style={{ height: (until - next) * stride - rowGap }} />)
+    }
+    for (const [from, to] of segments) {
+      spacer(from)
+      for (let i = Math.max(from, next); i < to; i++) children.push(render(rows[i]!))
+      next = Math.max(next, to)
+    }
+    spacer(rows.length)
+    content = children
+  } else content = rows.map(render)
+  return <nav ref={nav} data-sidebar-recent-list="" aria-label={label}
+    onFocusCapture={event => {
+      const key = event.target.closest('[data-sidebar-recent-row]')?.querySelector<HTMLElement>('[data-recent-key]')?.dataset.recentKey
+      if (windowed && key) setFocusKey(key)
+    }}
+    onPointerDownCapture={event => {
+      if (windowed && event.target instanceof Element && event.target.closest('[data-recent-more]'))
+        setFocusKey(event.target.closest('[data-sidebar-recent-row]')?.querySelector<HTMLElement>('[data-recent-key]')?.dataset.recentKey)
+    }}>
+    {content}{!rows.length && empty}
+  </nav>
+}
+
+export function SidebarRecentSessions({ page, english }: { page: ResearchBoardsPage; english: boolean }) {
+  const [, refresh] = React.useReducer(n => n + 1, 0)
+  React.useLayoutEffect(() => {
+    const off = page.subscribeSearch(refresh), offActivity = subscribeSidebarUsage(refresh)
+    const offLabels = (window as any).__eworkSkillPresentationV1?.subscribe(refresh)
+    window.addEventListener('sherlock-sidebar-skin', refresh)
+    window.addEventListener('sherlock:research-session-engaged', refresh)
+    refresh()
+    return () => {
+      off(); offActivity(); offLabels?.()
+      window.removeEventListener('sherlock-sidebar-skin', refresh)
+      window.removeEventListener('sherlock:research-session-engaged', refresh)
+    }
+  }, [page])
+  const rows = page.recentSessions(english), current = page.current()
+  const sessionMenu = (window as Window & { __sherlockWorkspaceSidebarSkin?: {
+    recentSessionMenu?(title: string, english: boolean): SessionMenu
+  } }).__sherlockWorkspaceSidebarSkin?.recentSessionMenu
+  const names = new Set<string>(), duplicates = new Set<string>()
+  for (const row of rows) {
+    if (names.has(row.title)) duplicates.add(row.title)
+    names.add(row.title)
+  }
+  async function open(row: RecentSession) {
+    try {
+      let id = row.sessionId
+      if (row.boardId) id = await page.openBoard(row.boardId)
+      else if (id && row.area === 'boards') await page.openPersonal(id)
+      else if (id) await page.openSearchSession(id)
+      if (id && page.current() === id) document.dispatchEvent(new CustomEvent('sherlock:search-session-opened', {
+        detail: { sessionId: row.area === 'workspaces' ? id : undefined }
+      }))
+    } catch (error) { page.showError(error) }
+  }
+  return <RecentViewport rows={rows} label={english ? 'Recent conversations' : '最近使用的会话'}
+    empty={page.sessionListLoading() ? <div data-recent-loading="" role="status" aria-busy="true" aria-label={english ? 'Loading conversations' : '正在加载会话'}>
+      <i /><i /><i /><i />
+    </div> : <p>{english ? 'No conversations yet' : '暂无会话'}</p>} render={row => {
+      const id = row.sessionId
+      const localDemo = id && row.area === 'boards' && !row.boardId && !page.isShared(id) && page.getHomeGuideSession(id)
+      const nativeMenu = id && (row.area === 'workspaces' || localDemo) ? sessionMenu?.(row.title, english) : undefined
+      const menu = localDemo && nativeMenu
+        ? { ...nativeMenu, items: nativeMenu.items.filter(item => 'id' in item && item.id === 'delete') }
+        : nativeMenu
+      return <div key={row.key} data-sidebar-recent-row="">
+        <button type="button" data-recent-key={row.key} aria-current={row.sessionId && row.sessionId === current ? 'true' : undefined}
+          title={row.location ? row.title + ' · ' + row.location : row.title} onClick={() => void open(row)}>
+          {row.area === 'boards' && row.sessionId ? <RunningBoard page={page} id={row.sessionId} english={english} />
+            : row.status && <span role="img" aria-label={row.status.label}><StateDot state={row.status.state} /></span>}
+          <span data-ui-preserve="">{row.title}</span>
+          {duplicates.has(row.title) && <small data-ui-preserve="">{row.location}</small>}
+        </button>
+        {menu?.items.length ? <RecentSessionActions row={row} menu={menu} /> : null}
+      </div>
+    }} />
+}

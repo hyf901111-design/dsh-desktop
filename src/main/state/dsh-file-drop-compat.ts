@@ -18,7 +18,13 @@ const LEGACY_PATCHED_CLIENT_SHA256 =
   'ef70d5f01c43a4a2451e46f6ef01eea8614a838a043a9eabe8a5e5597bf4ca77'
 const INLINE_REFERENCE_PATCHED_CLIENT_SHA256 =
   'c8e269525a469cb1733a8318ab429be3152835997c828eabc5568c07c2044cdf'
-const PATCHED_CLIENT_SHA256 =
+const PRE_IMAGE_PATCHED_CLIENT_SHA256 =
+  'a466fa44bef9ab34fe42346f4afd6759d123009e7bc657e73194346f6ed49770'
+const PRE_KNOWLEDGE_PATCHED_CLIENT_SHA256 = '840ab68b054c85d91757b5be4db2cd82ab3575f98f81118982923d547da58a0f'
+const PRE_COMPOSER_DROP_PATCHED_CLIENT_SHA256 = 'da01d68b87a2db68f8f5d4353a6f8da6b34f709b204a389fbee2d2e864d00dbf'
+const COMPOSER_DROP_PATCHED_CLIENT_SHA256 = '2d25cb007e4216623032f3aa14a13bd16b3815006c15e58b9a0afe61818acba1'
+const PATCHED_CLIENT_SHA256 = '740bf1a2505c006c46a6f4d61f8d5592dfe4e832dae2494a9416583ff01876b3'
+const PRE_NOTES_PATCHED_CLIENT_SHA256 =
   '333b2a3b543af91176cd5ff7d56163290d15b84861fbd6dcc59d45c24c18e1c9'
 const ORIGINAL_FILE_GUARD = '          if (!hasFiles(e)) return'
 const RESEARCH_FILE_GUARD =
@@ -80,9 +86,10 @@ function sourceIdentity(source: string): string {
   return createHash('sha256').update(source).digest('hex')
 }
 
-export function patchDshFileDropClientSource(source: string): string | undefined {
+function patchLegacyDshFileDropClientSource(source: string): string | undefined {
   const identity = sourceIdentity(source)
-  if (identity === PATCHED_CLIENT_SHA256) return source
+  if (identity === PRE_IMAGE_PATCHED_CLIENT_SHA256) return source
+  if(identity===PRE_NOTES_PATCHED_CLIENT_SHA256){const next=source.replace("node.hasAttribute('data-research-canvas')","(node.hasAttribute('data-research-canvas') || node.hasAttribute('data-note-file-drop-owner'))");return sourceIdentity(next)===PRE_IMAGE_PATCHED_CLIENT_SHA256?next:undefined}
   const pristine = identity === PRISTINE_CLIENT_SHA256
   const legacyPatched = identity === LEGACY_PATCHED_CLIENT_SHA256
   const inlineReferencePatched = identity === INLINE_REFERENCE_PATCHED_CLIENT_SHA256
@@ -104,7 +111,7 @@ export function patchDshFileDropClientSource(source: string): string | undefined
         // ${DSH_FILE_DROP_RESEARCH_CANVAS_MARKER}
         const isResearchCanvasEvent = (e) => {
           const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target]
-          return path.some((node) => node && typeof node.hasAttribute === 'function' && node.hasAttribute('data-research-canvas'))
+          return path.some((node) => node && typeof node.hasAttribute === 'function' && (node.hasAttribute('data-research-canvas') || node.hasAttribute('data-note-file-drop-owner')))
         }
         const releaseResearchCanvasEvent = (e) => {
           if (!isResearchCanvasEvent(e)) return false
@@ -118,7 +125,7 @@ export function patchDshFileDropClientSource(source: string): string | undefined
         .replace(hasFiles, researchOwnership)
         .replaceAll(ORIGINAL_FILE_GUARD, RESEARCH_FILE_GUARD)
         .replace(ORIGINAL_LEAVE_START, RESEARCH_LEAVE_START)
-    : source
+    : source.replace("node.hasAttribute('data-research-canvas')", "(node.hasAttribute('data-research-canvas') || node.hasAttribute('data-note-file-drop-owner'))")
   const inlineCompatible = inlineReferencePatched
     ? researchCompatible
     : researchCompatible.replace(ORIGINAL_APPEND_HELPER, INLINE_REFERENCE_APPEND_HELPER)
@@ -133,7 +140,127 @@ export function patchDshFileDropClientSource(source: string): string | undefined
     .replace(UPLOAD_STATUS_BLOCK, QUIET_UPLOAD_STATUS_BLOCK)
     .replace(SHELL_DROP_SUCCESS, QUIET_SHELL_DROP_SUCCESS)
     .replace(URI_DROP_SUCCESS, QUIET_URI_DROP_SUCCESS)
+  return sourceIdentity(patched) === PRE_IMAGE_PATCHED_CLIENT_SHA256 ? patched : undefined
+}
+
+function patchWorkspaceDropOwnership(source: string): string | undefined {
+  const owner = "node.hasAttribute('data-note-file-drop-owner')"
+  if (occurrenceCount(source, owner) !== 1) return undefined
+  const patched = source.replace(owner, owner + " || node.hasAttribute('data-knowledge-file-drop-owner')")
+  return sourceIdentity(patched) === PRE_COMPOSER_DROP_PATCHED_CLIENT_SHA256
+    ? patchComposerCardDrop(patched)
+    : undefined
+}
+
+function patchComposerCardDrop(source: string): string | undefined {
+  const patched = source
+    .replace('      const onClick = () => { if (pickRef.current) pickRef.current.click() }', `      React.useEffect(() => {
+        const picker = pickRef.current
+        const card = picker?.closest('[data-composer-card]')
+        if (!card) return
+        // The picker also owns files dropped on its composer, even without the dock slot.
+        const onDragOver = (event) => {
+          if (!event.dataTransfer?.types.includes('Files')) return
+          event.preventDefault()
+          event.stopPropagation()
+          event.dataTransfer.dropEffect = 'copy'
+        }
+        const onDrop = (event) => {
+          const files = Array.from(event.dataTransfer?.files || [])
+          if (!files.length) return
+          event.preventDefault()
+          event.stopPropagation()
+          drainShellPaths()
+          void processFiles(files, optsRef.current)
+        }
+        picker.setAttribute('data-odyssey-composer-file-drop', '')
+        card.addEventListener('dragover', onDragOver, true)
+        card.addEventListener('drop', onDrop, true)
+        return () => {
+          card.removeEventListener('dragover', onDragOver, true)
+          card.removeEventListener('drop', onDrop, true)
+          picker.removeAttribute('data-odyssey-composer-file-drop')
+        }
+      }, [])
+      const onClick = () => { if (pickRef.current) pickRef.current.click() }`)
+    .replace(`          if (!hasFiles(e) || releaseResearchCanvasEvent(e)) return
+          e.preventDefault()
+          e.stopPropagation()
+          depthRef.current = 0
+          setDrag(false)
+          void handleDrop(e)`, `          if (!hasFiles(e) || releaseResearchCanvasEvent(e)) return
+          depthRef.current = 0
+          setDrag(false)
+          const card = e.target?.closest?.('[data-composer-card]')
+          if (e.dataTransfer.files.length && card?.querySelector('[data-odyssey-composer-file-drop]')) return
+          e.preventDefault()
+          e.stopPropagation()
+          void handleDrop(e)`)
+  return sourceIdentity(patched) === COMPOSER_DROP_PATCHED_CLIENT_SHA256
+    ? patchComposerFilePaste(patched)
+    : undefined
+}
+
+function patchComposerFilePaste(source: string): string | undefined {
+  const patched = source
+    .replace('    // 共用处理：壳路径优先，其余走上传兜底', `    const visionImageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+
+    // 共用处理：壳路径优先，其余走上传兜底`)
+    .replace("files.filter(file => file.type?.startsWith('image/'))", "files.filter(file => visionImageTypes.has(file.type))")
+    .replace("files.some(file => file.type?.startsWith('image/'))", "files.some(file => visionImageTypes.has(file.type))")
+    .replace("        picker.setAttribute('data-odyssey-composer-file-drop', '')", `        const onPaste = (event) => {
+          const clipboard = event.clipboardData
+          if (!clipboard) return
+          const files = Array.from(clipboard.files)
+          if (!files.length) {
+            for (const item of clipboard.items) {
+              if (item.kind !== 'file') continue
+              const file = item.getAsFile()
+              if (file) files.push(file)
+            }
+          }
+          if (!files.length) return
+          event.preventDefault()
+          event.stopPropagation()
+          void processFiles(files, optsRef.current)
+        }
+        picker.setAttribute('data-odyssey-composer-file-drop', '')`)
+    .replace("        card.addEventListener('drop', onDrop, true)", `        card.addEventListener('drop', onDrop, true)
+        card.addEventListener('paste', onPaste, true)`)
+    .replace("          card.removeEventListener('drop', onDrop, true)", `          card.removeEventListener('drop', onDrop, true)
+          card.removeEventListener('paste', onPaste, true)`)
   return sourceIdentity(patched) === PATCHED_CLIENT_SHA256 ? patched : undefined
+}
+
+export function patchDshFileDropClientSource(source: string): string | undefined {
+  const identity = sourceIdentity(source)
+  if (identity === PATCHED_CLIENT_SHA256) return source
+  if (identity === COMPOSER_DROP_PATCHED_CLIENT_SHA256) return patchComposerFilePaste(source)
+  if (identity === PRE_COMPOSER_DROP_PATCHED_CLIENT_SHA256) return patchComposerCardDrop(source)
+  if (identity === PRE_KNOWLEDGE_PATCHED_CLIENT_SHA256) return patchWorkspaceDropOwnership(source)
+  const legacy = patchLegacyDshFileDropClientSource(source)
+  if (!legacy) return undefined
+  const patched = legacy
+    .replace('      const { sessionId, inputActions, getDraft } = opts', `      const { sessionId, inputActions, getDraft } = opts
+      // odyssey:image-file-intake:start
+      const images = files.filter(file => file.type?.startsWith('image/'))
+      if (images.length && typeof inputActions?.addImageFiles === 'function') {
+        const error = inputActions.addImageFiles(images)
+        if (error) { statusStore.set(error); return }
+        files = files.filter(file => !images.includes(file))
+        statusStore.set(null)
+        if (!files.length) return
+      }
+      // odyssey:image-file-intake:end`)
+    .replace('        const shellPaths = drainShellPaths()', `        const shellPaths = drainShellPaths()
+        // odyssey:image-file-drop:start
+        if (files.some(file => file.type?.startsWith('image/')) && typeof optsRef.current.inputActions?.addImageFiles === 'function') {
+          busyRef.current = true
+          try { await processFiles(files, optsRef.current) } finally { busyRef.current = false }
+          return
+        }
+        // odyssey:image-file-drop:end`)
+  return sourceIdentity(patched) === PRE_KNOWLEDGE_PATCHED_CLIENT_SHA256 ? patchWorkspaceDropOwnership(patched) : undefined
 }
 
 function pluginPaths(dshHome: string): {
@@ -259,7 +386,12 @@ export async function ensureDshFileDropResearchCanvasCompatibility(
   if (
     identity !== PRISTINE_CLIENT_SHA256 &&
     identity !== LEGACY_PATCHED_CLIENT_SHA256 &&
-    identity !== INLINE_REFERENCE_PATCHED_CLIENT_SHA256
+    identity !== INLINE_REFERENCE_PATCHED_CLIENT_SHA256 &&
+    identity !== PRE_NOTES_PATCHED_CLIENT_SHA256 &&
+    identity !== PRE_IMAGE_PATCHED_CLIENT_SHA256 &&
+    identity !== PRE_KNOWLEDGE_PATCHED_CLIENT_SHA256 &&
+    identity !== PRE_COMPOSER_DROP_PATCHED_CLIENT_SHA256 &&
+    identity !== COMPOSER_DROP_PATCHED_CLIENT_SHA256
   ) {
     return {
       status: 'unsupported',

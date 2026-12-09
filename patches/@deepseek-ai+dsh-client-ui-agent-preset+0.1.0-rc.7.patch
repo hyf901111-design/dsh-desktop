@@ -1,13 +1,16 @@
 diff --git a/node_modules/@deepseek-ai/dsh-client-ui-agent-preset/lib/client.js b/node_modules/@deepseek-ai/dsh-client-ui-agent-preset/lib/client.js
-index 259765c..26703b2 100644
+index 259765c..07abb1f 100644
 --- a/node_modules/@deepseek-ai/dsh-client-ui-agent-preset/lib/client.js
 +++ b/node_modules/@deepseek-ai/dsh-client-ui-agent-preset/lib/client.js
-@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
+@@ -18,9 +18,9 @@ window.__ModuleLoader__.load({
+ 			error: "Could not load agent presets.",
+ 			userTrust: "Custom",
  			seatHint: "Agent preset for the session you are about to start",
- 			headerHint: "The agent preset this session runs, fixed when it started",
+-			headerHint: "The agent preset this session runs, fixed when it started",
++			headerHint: "Wait for the current task to finish before switching modes",
  			nav: "Agent presets",
 -			sectionIntro: "A preset is the plugin composition one session's agent runs — its tools, prompt, and capabilities. Duplicate an existing one and make it yours, or let the agent draft one for you in Creator mode.",
-+			sectionIntro: "Standard mode is the fixed Agent preset used by Sherlock for every new session.",
++			sectionIntro: "Use Standard mode for general tasks or Build mode for a multi-panel research workbench.",
  			builtIn: "Built-in",
  			setDefault: "Set as default",
  			view: "View",
@@ -32,10 +35,10 @@ index 259765c..26703b2 100644
 +			packageFile: "Package",
 +			packageContents: "Contents",
 +			packageContentsValue: "{count} files",
-+			packageVersion: "Created with Sherlock {version}",
++			packageVersion: "Created with EWork Odyssey {version}",
 +			importWarningAbsolutePaths: "Some files contain absolute paths and may need editing on this computer.",
 +			importWarningPossibleSecrets: "Some files may contain API keys, tokens, or other secrets. Review them after importing.",
-+			importWarningVersionMismatch: "This package was created with another Sherlock version and may need changes.",
++			importWarningVersionMismatch: "This package was created with another EWork Odyssey version and may need changes.",
 +			importConfirm: "Import",
 +			importing: "Importing…",
 +			readingPackage: "Reading package…",
@@ -45,12 +48,15 @@ index 259765c..26703b2 100644
  		};
  		/** Simplified Chinese copy. */
  		const zh = {
-@@ -76,7 +101,7 @@ window.__ModuleLoader__.load({
+@@ -74,9 +99,9 @@ window.__ModuleLoader__.load({
+ 			error: "无法加载 Agent 预设。",
+ 			userTrust: "自定义",
  			seatHint: "即将开始的这个会话所用的 Agent 预设",
- 			headerHint: "本会话运行的 Agent 预设，开始时即固定",
+-			headerHint: "本会话运行的 Agent 预设，开始时即固定",
++			headerHint: "当前任务完成后可切换模式",
  			nav: "Agent 预设",
 -			sectionIntro: "预设即一个会话的 Agent 所运行的插件组装 —— 它的工具、提示词与能力。复制一份既有预设改成自己的，或用「创造模式」让 Agent 帮你创建。",
-+			sectionIntro: "Sherlock 的所有新会话固定使用标准模式。",
++			sectionIntro: "标准模式适合通用任务，构建模式优先创建由独立面板组成的研究工作台。",
  			builtIn: "内置",
  			setDefault: "设为默认",
  			view: "查看",
@@ -75,10 +81,10 @@ index 259765c..26703b2 100644
 +			packageFile: "压缩包",
 +			packageContents: "内容",
 +			packageContentsValue: "{count} 个文件",
-+			packageVersion: "由 Sherlock {version} 创建",
++			packageVersion: "由 EWork Odyssey {version} 创建",
 +			importWarningAbsolutePaths: "部分文件包含绝对路径，换到这台电脑后可能需要调整。",
 +			importWarningPossibleSecrets: "部分文件可能包含 API Key、Token 或其他密钥，请在导入后检查。",
-+			importWarningVersionMismatch: "该压缩包由另一个 Sherlock 版本创建，可能需要调整。",
++			importWarningVersionMismatch: "该压缩包由另一个 EWork Odyssey 版本创建，可能需要调整。",
 +			importConfirm: "导入",
 +			importing: "正在导入…",
 +			readingPackage: "正在读取压缩包…",
@@ -88,16 +94,46 @@ index 259765c..26703b2 100644
  		};
  		const BUILT_IN_PRESET_KEYS = {
  			standard: {
-@@ -333,7 +383,7 @@ window.__ModuleLoader__.load({
+@@ -188,23 +238,12 @@ window.__ModuleLoader__.load({
+ 		* @param props - composed slot props.
+ 		* @returns the label, or null when the session records no preset.
+ 		*/
+-		function AgentPresetLabel({ sessionId, useSessions, useAgentPresets, load, t }) {
+-			const preset = useSessions((state) => state.byId[sessionId]?.agentPreset);
+-			const options = useAgentPresets((state) => state.options);
+-			(0, react.useEffect)(() => {
+-				if (preset !== void 0) load();
+-			}, [preset, load]);
+-			if (preset === void 0) return null;
+-			const option = options.find((entry) => entry.id === preset);
+-			const text = option === void 0 ? void 0 : presetDisplayText(option, t);
+-			return (0, react_jsx_runtime.jsxs)("span", {
+-				className: AgentPresetLabel_module_css_default.label,
+-				title: text?.description ?? t("headerHint"),
+-				children: [(0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconAgentPresetOutline16, {
+-					size: 14,
+-					className: AgentPresetLabel_module_css_default.icon
+-				}), text?.name ?? preset]
+-			});
++		function AgentPresetLabel({ sessionId, useSessions, ...props }) {
++			const session = useSessions((state) => state.byId[sessionId]);
++			return (0, react_jsx_runtime.jsx)(AgentPresetSeat, { ...props, current: session?.agentPreset, locked: session?.running === true });
++		}
++		function ModeIcon({ id = "standard", className, size = 16 }) {
++			return (0, react_jsx_runtime.jsx)("svg", { className, width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true, "data-mode-icon": id, children: (0, react_jsx_runtime.jsx)("path", { d: id === "build" ? "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" : "m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18" }) });
+ 		}
+ 		//#endregion
+ 		//#region lib/types/client/PresetMenu.js
+@@ -333,7 +372,7 @@ window.__ModuleLoader__.load({
  		}
  		//#endregion
  		//#region \0dsh-css:/home/runner/work/deepseek-harness/deepseek-harness/packages/client/ui-agent-preset/src/client/AgentPresetSeat.module.css.mjs
 -		const css$1 = ".cubgiG_seat{max-width:min(100%,240px);min-height:28px;color:var(--dsw-alias-label-primary);white-space:nowrap;text-overflow:ellipsis;cursor:pointer;background:0 0;border:none;border-radius:16px;align-items:center;gap:4px;padding:0 8px;font-size:13px;font-weight:500;line-height:20px;display:inline-flex;overflow:hidden}.cubgiG_seat:not(:disabled):hover,.cubgiG_seat[aria-expanded=true]{background:var(--dsw-alias-interactive-bg-hover)}.cubgiG_seat:disabled{cursor:default;color:var(--dsw-alias-label-quaternary)}.cubgiG_seatIcon{color:var(--dsw-alias-label-primary);flex:none}.cubgiG_introIcon{animation:.15s cubic-bezier(.16,1,.3,1) both cubgiG_seat-icon-in}@keyframes cubgiG_seat-icon-in{0%{opacity:0;transform:scale(.5)}to{opacity:1;transform:scale(1)}}.cubgiG_introText{white-space:pre;display:inline-block}.cubgiG_introChar{white-space:pre;opacity:0;animation:.4s ease-out forwards cubgiG_seat-char-in;display:inline-block}@keyframes cubgiG_seat-char-in{0%{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){.cubgiG_introIcon,.cubgiG_introChar{opacity:1;animation:none}}.cubgiG_chevron{color:var(--dsw-alias-label-caption);flex:none}.cubgiG_item{flex-direction:column;gap:2px;max-width:280px;display:flex}.cubgiG_itemName{color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px}.cubgiG_itemDesc{color:var(--dsw-alias-label-caption);white-space:normal;font-size:12px;line-height:16px}";
-+		const css$1 = ".cubgiG_seat{max-width:min(100%,240px);min-height:28px;color:var(--dsw-alias-label-primary);white-space:nowrap;text-overflow:ellipsis;cursor:pointer;background:0 0;border:none;border-radius:16px;align-items:center;gap:4px;padding:0 8px;font-size:13px;font-weight:500;line-height:20px;display:inline-flex;overflow:hidden}.cubgiG_seat:not(:disabled):hover,.cubgiG_seat[aria-expanded=true]{background:var(--dsw-alias-interactive-bg-hover)}.cubgiG_seat:disabled{cursor:default;color:var(--dsw-alias-label-quaternary)}.cubgiG_seatIcon{color:var(--dsw-alias-label-primary);flex:none}.cubgiG_introIcon{animation:.15s cubic-bezier(.16,1,.3,1) both cubgiG_seat-icon-in}@keyframes cubgiG_seat-icon-in{0%{opacity:0;transform:scale(.5)}to{opacity:1;transform:scale(1)}}.cubgiG_introText{white-space:pre;display:inline-block}.cubgiG_introChar{white-space:pre;opacity:0;animation:.4s ease-out forwards cubgiG_seat-char-in;display:inline-block}@keyframes cubgiG_seat-char-in{0%{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){.cubgiG_introIcon,.cubgiG_introChar{opacity:1;animation:none}}.cubgiG_chevron{color:var(--dsw-alias-label-caption);flex:none}.cubgiG_picker{min-width:420px}.cubgiG_searchShell{box-sizing:border-box;width:100%;height:36px;color:var(--dsw-alias-label-caption);background:var(--dsw-alias-bg-module-platform);border:1px solid var(--dsw-alias-border-l2);border-radius:10px;align-items:center;gap:8px;padding:0 10px;display:flex;transition:border-color .15s ease,box-shadow .15s ease,background .15s ease}.cubgiG_searchShell:focus-within{background:var(--dsw-alias-bg-base);border-color:#4d6bfe;box-shadow:0 0 0 3px #4d6bfe1f}.cubgiG_searchIcon{flex:none}.cubgiG_search{min-width:0;width:100%;height:100%;color:var(--dsw-alias-label-primary);background:0 0;border:0;outline:0;padding:0;font:inherit}.cubgiG_search::-webkit-search-cancel-button{opacity:.55}.cubgiG_groupLabel{width:100%;color:var(--dsw-alias-label-caption);text-transform:none;letter-spacing:.02em;border-top:1px solid var(--dsw-alias-border-l3);padding-top:10px;font-size:11px;font-weight:500;line-height:16px;display:block}.cubgiG_item{box-sizing:border-box;flex-direction:column;gap:1px;width:376px;min-width:0;border-radius:9px;padding:7px 10px;display:flex;transition:background .12s ease,transform .12s ease}.cubgiG_item:hover{background:var(--dsw-alias-interactive-bg-hover)}.cubgiG_selectedItem{background:#4d6bfe12}.cubgiG_selectedItem:hover{background:#4d6bfe1c}.cubgiG_itemName{color:var(--dsw-alias-label-primary);white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:13px;font-weight:500;line-height:19px}.cubgiG_itemDesc{color:var(--dsw-alias-label-tertiary);white-space:normal;overflow-wrap:anywhere;font-size:12px;line-height:17px}.cubgiG_empty{color:var(--dsw-alias-label-caption);text-align:center;padding:20px 8px;display:block}.cubgiG_awesome{box-sizing:border-box;width:336px;color:#3154df;background:#4d6bfe0d;border-radius:9px;align-items:center;gap:8px;padding:9px 10px;font-weight:500;display:flex;transition:background .12s ease}.cubgiG_awesome:hover{background:#4d6bfe18}.cubgiG_awesomeIcon{flex:none}.cubgiG_awesomeText{flex:1}.cubgiG_awesomeArrow{opacity:.6;font-size:15px}[role=menu]:has(.cubgiG_item){width:420px!important;max-width:calc(100vw - 24px)}[role=menu]:has(.cubgiG_searchShell){width:376px!important;max-width:calc(100vw - 24px);max-height:min(360px,calc(100vh - 24px))!important;border-radius:14px!important;box-shadow:0 18px 46px #0000001f,0 3px 10px #00000012!important;overflow:hidden}[role=menu]:has(.cubgiG_searchShell)>[role=presentation]:first-child{min-height:0;padding:8px!important;overflow-y:auto!important}[role=menu]:has(.cubgiG_searchShell) [role=menuitem]{border-radius:9px!important;margin:1px 0!important;padding:0!important}[role=menu]:has(.cubgiG_searchShell)>[role=presentation]:last-child{flex:none;padding:8px!important}@media (prefers-reduced-motion:reduce){.cubgiG_searchShell,.cubgiG_item,.cubgiG_awesome{transition:none}}";
++		const css$1 = ".cubgiG_seat{max-width:min(100%,240px);min-height:28px;color:var(--dsw-alias-label-primary);white-space:nowrap;text-overflow:ellipsis;cursor:pointer;background:0 0;border:none;border-radius:16px;align-items:center;gap:4px;padding:0 8px;font-size:13px;font-weight:500;line-height:20px;display:inline-flex;overflow:hidden}.cubgiG_seat:not(:disabled):hover,.cubgiG_seat[aria-expanded=true]{background:var(--dsw-alias-interactive-bg-hover)}.cubgiG_seat:disabled{cursor:default;color:var(--dsw-alias-label-quaternary)}.cubgiG_seatIcon{color:var(--dsw-alias-label-primary);flex:none}.cubgiG_introIcon{animation:.15s cubic-bezier(.16,1,.3,1) both cubgiG_seat-icon-in}@keyframes cubgiG_seat-icon-in{0%{opacity:0;transform:scale(.5)}to{opacity:1;transform:scale(1)}}.cubgiG_introText{white-space:pre;display:inline-block}.cubgiG_introChar{white-space:pre;opacity:0;animation:.4s ease-out forwards cubgiG_seat-char-in;display:inline-block}@keyframes cubgiG_seat-char-in{0%{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){.cubgiG_introIcon,.cubgiG_introChar{opacity:1;animation:none}}.cubgiG_chevron{color:var(--dsw-alias-label-caption);flex:none}.cubgiG_picker{display:inline-flex;min-width:0;flex:none;-webkit-app-region:no-drag}.cubgiG_searchShell{box-sizing:border-box;width:100%;height:36px;color:var(--dsw-alias-label-caption);background:var(--dsw-alias-bg-module-platform);border:1px solid var(--dsw-alias-border-l2);border-radius:10px;align-items:center;gap:8px;padding:0 10px;display:flex;transition:border-color .15s ease,box-shadow .15s ease,background .15s ease}.cubgiG_searchShell:focus-within{background:var(--dsw-alias-bg-base);border-color:#4d6bfe;box-shadow:0 0 0 3px #4d6bfe1f}.cubgiG_searchIcon{flex:none}.cubgiG_search{min-width:0;width:100%;height:100%;color:var(--dsw-alias-label-primary);background:0 0;border:0;outline:0;padding:0;font:inherit}.cubgiG_search::-webkit-search-cancel-button{opacity:.55}.cubgiG_groupLabel{width:100%;color:var(--dsw-alias-label-caption);text-transform:none;letter-spacing:.02em;border-top:1px solid var(--dsw-alias-border-l3);padding-top:10px;font-size:11px;font-weight:500;line-height:16px;display:block}.cubgiG_item{box-sizing:border-box;flex-direction:column;gap:1px;width:376px;min-width:0;border-radius:9px;padding:7px 10px;display:flex;transition:background .12s ease,transform .12s ease}.cubgiG_item:hover{background:var(--dsw-alias-interactive-bg-hover)}.cubgiG_selectedItem{background:transparent}.cubgiG_item{width:100%;padding:9px 10px;background:transparent!important}.cubgiG_itemName{display:flex;align-items:center;gap:9px;font-weight:550}.cubgiG_itemName>svg{flex:none}.cubgiG_itemDesc{padding-left:27px}[role=menu]:has(.cubgiG_item) [role=menuitem]{border-radius:10px;margin:2px 0;transition:background-color 150ms ease}[role=menu]:has(.cubgiG_item) [role=menuitem]:has(.cubgiG_selectedItem){background:color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent)}[role=menu]:has(.cubgiG_item) [role=menuitem]:hover{background:var(--dsw-alias-interactive-bg-hover)}.cubgiG_selectedItem:hover{background:#4d6bfe1c}.cubgiG_itemName{color:var(--dsw-alias-label-primary);white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:13px;font-weight:500;line-height:19px}.cubgiG_itemDesc{color:var(--dsw-alias-label-tertiary);white-space:normal;overflow-wrap:anywhere;font-size:12px;line-height:17px}.cubgiG_empty{color:var(--dsw-alias-label-caption);text-align:center;padding:20px 8px;display:block}.cubgiG_awesome{box-sizing:border-box;width:336px;color:#3154df;background:#4d6bfe0d;border-radius:9px;align-items:center;gap:8px;padding:9px 10px;font-weight:500;display:flex;transition:background .12s ease}.cubgiG_awesome:hover{background:#4d6bfe18}.cubgiG_awesomeIcon{flex:none}.cubgiG_awesomeText{flex:1}.cubgiG_awesomeArrow{opacity:.6;font-size:15px}[role=menu]:has(.cubgiG_item){width:420px!important;max-width:calc(100vw - 24px)}[role=menu]:has(.cubgiG_searchShell){width:376px!important;max-width:calc(100vw - 24px);max-height:min(360px,calc(100vh - 24px))!important;border-radius:14px!important;box-shadow:0 18px 46px #0000001f,0 3px 10px #00000012!important;overflow:hidden}[role=menu]:has(.cubgiG_searchShell)>[role=presentation]:first-child{min-height:0;padding:8px!important;overflow-y:auto!important}[role=menu]:has(.cubgiG_searchShell) [role=menuitem]{border-radius:9px!important;margin:1px 0!important;padding:0!important}[role=menu]:has(.cubgiG_searchShell)>[role=presentation]:last-child{flex:none;padding:8px!important}@media (prefers-reduced-motion:reduce){.cubgiG_searchShell,.cubgiG_item,.cubgiG_awesome{transition:none}}";
  		const tagId$1 = "@deepseek-ai/dsh-client-ui-agent-preset/AgentPresetSeat.module.css";
  		if (typeof document !== "undefined" && document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId$1) + "]") === null) {
  			const tag = document.createElement("style");
-@@ -346,6 +396,21 @@ window.__ModuleLoader__.load({
+@@ -346,6 +385,21 @@ window.__ModuleLoader__.load({
  			"seatIcon": "cubgiG_seatIcon",
  			"introChar": "cubgiG_introChar",
  			"chevron": "cubgiG_chevron",
@@ -119,7 +155,19 @@ index 259765c..26703b2 100644
  			"itemName": "cubgiG_itemName",
  			"introIcon": "cubgiG_introIcon",
  			"itemDesc": "cubgiG_itemDesc",
-@@ -419,7 +484,21 @@ window.__ModuleLoader__.load({
+@@ -388,8 +442,9 @@ window.__ModuleLoader__.load({
+ 		* @param props - composed slot props.
+ 		* @returns the chip, or null when the deployment composes no presets.
+ 		*/
+-		function AgentPresetSeat({ load, select, introduced, useAgentPresetSeat, t }) {
+-			const state = useAgentPresetSeat((snapshot) => snapshot);
++		function AgentPresetSeat({ load, select, introduced, useAgentPresetSeat, t, current, locked = false }) {
++			const snapshot = useAgentPresetSeat((snapshot) => snapshot);
++			const state = { ...snapshot, current: current ?? snapshot.current };
+ 			const [open, setOpen] = (0, react.useState)(false);
+ 			(0, react.useEffect)(() => {
+ 				load();
+@@ -419,7 +474,21 @@ window.__ModuleLoader__.load({
  				label,
  				introduced
  			]);
@@ -128,13 +176,13 @@ index 259765c..26703b2 100644
 +				type: "button",
 +				className: AgentPresetSeat_module_css_default.seat,
 +				"data-agent-preset-fallback": "",
-+				title: state.error ?? t("seatHint"),
-+				disabled: state.busy,
++				title: locked ? t("headerHint") : state.error ?? t("seatHint"),
++				disabled: state.busy || locked,
 +				onClick: () => {
 +					load();
 +				},
 +				children: [
-+					(0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconAgentPresetOutline16, { className: AgentPresetSeat_module_css_default.seatIcon }),
++					(0, react_jsx_runtime.jsx)(ModeIcon, { id: state.current || "standard", className: AgentPresetSeat_module_css_default.seatIcon }),
 +					(0, react_jsx_runtime.jsx)("span", { children: t("presetStandardName") }),
 +					(0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconChevronDownOutline14, { className: AgentPresetSeat_module_css_default.chevron })
 +				]
@@ -142,7 +190,7 @@ index 259765c..26703b2 100644
  			const characters = Array.from(label);
  			const stagger = introStaggerMs(characters.length);
  			const shownLabel = introducing ? (0, react_jsx_runtime.jsx)("span", {
-@@ -430,34 +509,38 @@ window.__ModuleLoader__.load({
+@@ -430,46 +499,50 @@ window.__ModuleLoader__.load({
  					children: character
  				}, index))
  			}) : label;
@@ -154,7 +202,7 @@ index 259765c..26703b2 100644
 +						className: `${AgentPresetSeat_module_css_default.item} ${option.id === state.current ? AgentPresetSeat_module_css_default.selectedItem : ""}`,
 +						children: [(0, react_jsx_runtime.jsx)("span", {
 +							className: AgentPresetSeat_module_css_default.itemName,
-+							children: text.name
++							children: [(0, react_jsx_runtime.jsx)(ModeIcon, { id: option.id, size: 18 }), text.name]
 +						}), (0, react_jsx_runtime.jsx)("span", {
 +							className: AgentPresetSeat_module_css_default.itemDesc,
 +							children: text.description ?? t("noDescription")
@@ -197,7 +245,22 @@ index 259765c..26703b2 100644
  				anchor: (0, react_jsx_runtime.jsxs)("button", {
  					type: "button",
  					className: AgentPresetSeat_module_css_default.seat,
-@@ -488,6 +571,7 @@ window.__ModuleLoader__.load({
+ 					"aria-haspopup": "menu",
+ 					"aria-expanded": open,
+-					title: state.error ?? t("seatHint"),
+-					disabled: state.busy,
++					title: locked ? t("headerHint") : state.error ?? t("seatHint"),
++					disabled: state.busy || locked,
+ 					onClick: () => {
+ 						setOpen((value) => !value);
+ 					},
+ 					children: [
+-						(0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconAgentPresetOutline16, { className: introducing ? `${AgentPresetSeat_module_css_default.seatIcon} ${AgentPresetSeat_module_css_default.introIcon}` : AgentPresetSeat_module_css_default.seatIcon }),
++						(0, react_jsx_runtime.jsx)(ModeIcon, { id: state.current || "standard", className: introducing ? `${AgentPresetSeat_module_css_default.seatIcon} ${AgentPresetSeat_module_css_default.introIcon}` : AgentPresetSeat_module_css_default.seatIcon }),
+ 						shownLabel,
+ 						(0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconChevronDownOutline14, { className: AgentPresetSeat_module_css_default.chevron })
+ 					]
+@@ -488,6 +561,7 @@ window.__ModuleLoader__.load({
  		*/
  		/** The agent-preset settings namespace on the host wire. */
  		const AGENT_PRESET_SETTINGS_NS = "agent-presets";
@@ -205,11 +268,11 @@ index 259765c..26703b2 100644
  		/**
  		* Human text for a rejected wire call. A transport failure rejects with an
  		* Error; a host or a runtime can reject with anything, and the surface still
-@@ -520,6 +604,32 @@ window.__ModuleLoader__.load({
+@@ -520,6 +594,31 @@ window.__ModuleLoader__.load({
  			}
  			return response.result.ok ? void 0 : response.result.error.message;
  		}
-+		/** Reduce every roster-backed surface to Sherlock's single standard mode. */
++		/** Reduce every roster-backed surface to EWork Odyssey's single standard mode. */
 +		async function normalizeStandardPresetRoster(api, roster) {
 +			const standard = roster.presets.find((preset) => preset.id === STANDARD_AGENT_PRESET_ID);
 +			if (standard === void 0) return {
@@ -221,14 +284,13 @@ index 259765c..26703b2 100644
 +				},
 +				error: null
 +			};
-+			const error = standard.isDefault ? void 0 : await writeDefaultPreset(api, STANDARD_AGENT_PRESET_ID);
++			const modes = roster.presets.filter((preset) => ["standard", "build"].includes(preset.id));
++			const validDefault = modes.some((preset) => preset.isDefault);
++			const error = validDefault ? void 0 : await writeDefaultPreset(api, STANDARD_AGENT_PRESET_ID);
 +			return {
 +				roster: {
 +					...roster,
-+					presets: [{
-+						...standard,
-+						isDefault: true
-+					}],
++					presets: modes.map((preset) => ({ ...preset, isDefault: validDefault ? preset.isDefault : preset.id === "standard" })),
 +					authorable: false,
 +					hasDocument: false
 +				},
@@ -238,7 +300,7 @@ index 259765c..26703b2 100644
  		/**
  		* Read the roster, folding both refusal shapes into one message.
  		*
-@@ -625,9 +735,10 @@ window.__ModuleLoader__.load({
+@@ -625,9 +724,10 @@ window.__ModuleLoader__.load({
  			* @returns once the snapshot reflects the host.
  			*/
  			async load() {
@@ -252,7 +314,7 @@ index 259765c..26703b2 100644
  				const [first] = presets;
  				if (first === void 0) {
  					this.set({
-@@ -641,7 +752,7 @@ window.__ModuleLoader__.load({
+@@ -641,7 +741,7 @@ window.__ModuleLoader__.load({
  					const described = await this.api.settings.describe({});
  					this.set({
  						status: "ready",
@@ -261,7 +323,7 @@ index 259765c..26703b2 100644
  						writable: described.result.ok && described.result.value.writable,
  						options: presetOptions(presets),
  						currentValue: presets.find((preset) => preset.isDefault)?.id ?? first.id
-@@ -707,6 +818,8 @@ window.__ModuleLoader__.load({
+@@ -707,6 +807,8 @@ window.__ModuleLoader__.load({
  			rows: [],
  			copy: null,
  			view: null,
@@ -270,7 +332,7 @@ index 259765c..26703b2 100644
  			pendingDelete: null,
  			deleting: false,
  			revealedPaths: {}
-@@ -724,6 +837,13 @@ window.__ModuleLoader__.load({
+@@ -724,6 +826,13 @@ window.__ModuleLoader__.load({
  			if (!PRESET_ID.test(draft.id)) return "idInvalid";
  			if (rows.some((row) => row.id === draft.id)) return "idTaken";
  		}
@@ -284,7 +346,7 @@ index 259765c..26703b2 100644
  		/** Reads the roster and drives the copy dialog, viewer, and location reveals. */
  		var AgentPresetSectionController = class {
  			api;
-@@ -755,9 +875,10 @@ window.__ModuleLoader__.load({
+@@ -755,9 +864,10 @@ window.__ModuleLoader__.load({
  			* @returns once the snapshot reflects the host.
  			*/
  			async load() {
@@ -298,7 +360,7 @@ index 259765c..26703b2 100644
  				if (presets.length === 0) {
  					this.set({
  						status: "unavailable",
-@@ -773,7 +894,7 @@ window.__ModuleLoader__.load({
+@@ -773,7 +883,7 @@ window.__ModuleLoader__.load({
  				const kept = Object.fromEntries(Object.entries(revealed).filter(([id]) => presets.some((preset) => preset.id === id)));
  				this.set({
  					status: "ready",
@@ -307,7 +369,7 @@ index 259765c..26703b2 100644
  					authorable,
  					hasDocument,
  					rows: presets.map((preset) => ({ ...preset })),
-@@ -911,6 +1032,143 @@ window.__ModuleLoader__.load({
+@@ -911,6 +1021,143 @@ window.__ModuleLoader__.load({
  					this.set({ error: messageOf(error) });
  				}
  			}
@@ -451,7 +513,7 @@ index 259765c..26703b2 100644
  			/**
  			* Ask for confirmation before deleting one preset.
  			* @param id - the preset to delete, or null to dismiss the confirmation.
-@@ -974,16 +1232,25 @@ window.__ModuleLoader__.load({
+@@ -974,16 +1221,25 @@ window.__ModuleLoader__.load({
  		};
  		//#endregion
  		//#region \0dsh-css:/home/runner/work/deepseek-harness/deepseek-harness/packages/client/ui-agent-preset/src/client/AgentPresetSection.module.css.mjs
@@ -479,7 +541,7 @@ index 259765c..26703b2 100644
  			"brokenBadge": "rtSEdW_brokenBadge",
  			"inUse": "rtSEdW_inUse",
  			"cards": "rtSEdW_cards",
-@@ -1104,6 +1371,84 @@ window.__ModuleLoader__.load({
+@@ -1104,6 +1360,84 @@ window.__ModuleLoader__.load({
  				})
  			});
  		}
@@ -528,7 +590,7 @@ index 259765c..26703b2 100644
 +								(0, react_jsx_runtime.jsx)("dd", { children: draft.fileName }),
 +								(0, react_jsx_runtime.jsx)("dt", { children: t("packageContents") }),
 +								(0, react_jsx_runtime.jsx)("dd", { children: t("packageContentsValue", { count: draft.fileCount }) }),
-+								draft.sourceDshVersion === void 0 ? null : (0, react_jsx_runtime.jsx)("dt", { children: "Sherlock" }),
++								draft.sourceDshVersion === void 0 ? null : (0, react_jsx_runtime.jsx)("dt", { children: "EWork Odyssey" }),
 +								draft.sourceDshVersion === void 0 ? null : (0, react_jsx_runtime.jsx)("dd", { children: t("packageVersion", { version: draft.sourceDshVersion }) })
 +							]
 +						}),
@@ -564,7 +626,7 @@ index 259765c..26703b2 100644
  		/**
  		* Render one card's description, clamped by CSS and offered in full on hover.
  		* The tooltip is attached only while the text is actually cut off, so a short
-@@ -1191,9 +1536,12 @@ window.__ModuleLoader__.load({
+@@ -1191,9 +1525,12 @@ window.__ModuleLoader__.load({
  			return (0, react_jsx_runtime.jsxs)("div", {
  				className: AgentPresetSection_module_css_default.section,
  				children: [
@@ -580,7 +642,7 @@ index 259765c..26703b2 100644
  					}),
  					(0, react_jsx_runtime.jsx)("p", {
  						className: AgentPresetSection_module_css_default.intro,
-@@ -1267,52 +1615,7 @@ window.__ModuleLoader__.load({
+@@ -1267,52 +1604,7 @@ window.__ModuleLoader__.load({
  													})
  												]
  											}),
@@ -634,7 +696,7 @@ index 259765c..26703b2 100644
  												className: AgentPresetSection_module_css_default.revealedPath,
  												children: [(0, react_jsx_runtime.jsx)("span", {
  													className: AgentPresetSection_module_css_default.revealedPathLabel,
-@@ -1329,13 +1632,22 @@ window.__ModuleLoader__.load({
+@@ -1329,13 +1621,22 @@ window.__ModuleLoader__.load({
  					(0, react_jsx_runtime.jsx)(CopyDialog, {
  						state,
  						t,
@@ -660,7 +722,7 @@ index 259765c..26703b2 100644
  					(0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Modal, {
  						open: state.view !== null,
  						onClose: () => {
-@@ -1444,12 +1756,13 @@ window.__ModuleLoader__.load({
+@@ -1444,12 +1745,13 @@ window.__ModuleLoader__.load({
  						this.set({ error: response.result.error.message });
  						return;
  					}
@@ -672,12 +734,38 @@ index 259765c..26703b2 100644
  						options: presetOptions(presets),
 -						current: this.staged ?? this.currentSession()?.agentPreset ?? this.fallback,
 -						error: null
-+						current: this.fallback,
++						current: this.staged ?? (presets.some((preset) => preset.id === this.currentSession()?.agentPreset) ? this.currentSession().agentPreset : this.fallback),
 +						error: normalized.error
  					});
  				} catch (error) {
  					this.set({ error: messageOf(error) });
-@@ -1689,6 +2002,15 @@ window.__ModuleLoader__.load({
+@@ -1500,8 +1802,14 @@ window.__ModuleLoader__.load({
+ 			async apply() {
+ 				const staged = this.staged;
+ 				const session = this.currentSession();
+-				if (staged === void 0 || session === void 0) return;
+-				if (!session.blank || session.agentPreset === staged) {
++				if (staged === void 0) {
++					const state = this.store.getSnapshot();
++					const current = state.options.some((option) => option.id === session?.agentPreset) ? session.agentPreset : this.fallback;
++					if (current && state.current !== current) this.set({ current });
++					return;
++				}
++				if (session === void 0) return;
++				if (session.agentPreset === staged) {
+ 					this.staged = void 0;
+ 					return;
+ 				}
+@@ -1655,7 +1963,7 @@ window.__ModuleLoader__.load({
+ 						id: "agent-preset",
+ 						order: -10,
+ 						locale: "settings.agentPreset",
+-						inject: labelInjected
++						inject: seatInjected
+ 					}, AgentPresetLabel);
+ 					return () => {
+ 						stop();
+@@ -1689,6 +1997,15 @@ window.__ModuleLoader__.load({
  				},
  				confirmCopy: () => section.confirmCopy(),
  				openLocation: (id) => section.openLocation(id),
@@ -693,7 +781,7 @@ index 259765c..26703b2 100644
  				...creatorDraft === void 0 ? {} : { startCreatorDraft: creatorDraft },
  				confirmDelete: (id) => {
  					section.confirmDelete(id);
-@@ -1714,6 +2036,9 @@ window.__ModuleLoader__.load({
+@@ -1714,6 +2031,9 @@ window.__ModuleLoader__.load({
  		}
  		//#endregion
  		exports.AGENT_PRESET_SETTINGS_NS = AGENT_PRESET_SETTINGS_NS;

@@ -1,0 +1,274 @@
+{
+  "fileKey": "Jkyr5rMvgM8GNH6E68xnqd",
+  "design": "B / Remix Icon Fill",
+  "collapsedRail": {
+    "hitSize": 36,
+    "glyphSize": 20,
+    "gap": 8,
+    "centerStep": 44,
+    "note": "用户于2026-11-09要求收紧，Figma原设计20px间距改为8px；点击区域保持36px。"
+  },
+  "assets": [
+    {
+      "file": "odyssey-b-sidebar-18.svg",
+      "role": "sidebar",
+      "size": 18,
+      "nodeId": "4542:368390",
+      "sha256": "a6a7969e3257dd7bdfcf9f4e2519d3c9e663b055e05f57027e79ac5670e7fa47"
+    },
+    {
+      "file": "odyssey-b-sidebar-20.svg",
+      "role": "sidebar",
+      "size": 20,
+      "nodeId": "4542:368304",
+      "sha256": "550240a6dc3734de2d7551fcc707ef872b7b685fa1053ab1e3ea013ebfeee38d"
+    },
+    {
+      "file": "odyssey-b-search-18.svg",
+      "role": "search",
+      "size": 18,
+      "nodeId": "4542:368516",
+      "sha256": "4b070f32c10ef887419c0da6ba1d553ab9ab037735a68cdb60cc7abac5649235"
+    },
+    {
+      "file": "odyssey-b-search-20.svg",
+      "role": "search",
+      "size": 20,
+      "nodeId": "4542:368306",
+      "sha256": "9df8e2bc47cdd3d30eff73431f034aa04526af1c179f9109b1b4096f0ead4888"
+    },
+    {
+      "file": "odyssey-b-new-chat-18.svg",
+      "role": "new-chat",
+      "size": 18,
+      "nodeId": "4542:368519",
+      "sha256": "272a41a1608097541549c8a087cff72fe1863e362e2f9a5fc91cc1ffcdef27c8"
+    },
+    {
+      "file": "odyssey-b-new-chat-20.svg",
+      "role": "new-chat",
+      "size": 20,
+      "nodeId": "4542:368310",
+      "sha256": "cd8ca66cba3dc1f7b71e936e292920b141657509d92e879febf02cae98366c29"
+    },
+    {
+      "file": "odyssey-b-research-18.svg",
+      "role": "research",
+      "size": 18,
+      "nodeId": "4542:368523",
+      "sha256": "d2d9c1369f960b9dd1e89eb5219d9a33b5af87668c0b9478834a7ce5c8714db4"
+    },
+    {
+      "file": "odyssey-b-research-20.svg",
+      "role": "research",
+      "size": 20,
+      "nodeId": "4542:368312",
+      "sha256": "9a2ff95f8130409cbcb655bd86bb7fa613097de1028289f6abfeaee3cb4fd2f8"
+    },
+    {
+      "file": "odyssey-b-note-add-18.svg",
+      "role": "note-add",
+      "size": 18,
+      "nodeId": "I4550:368174;4550:367897",
+      "sha256": "4baae61b4b92e2f8479e9f8d1af32f328c2eb16241ad2d9a26cd3c0e8cb34e81"
+    },
+    {
+      "file": "odyssey-b-note-add-20.svg",
+      "role": "note-add",
+      "size": 20,
+      "nodeId": "4542:368314",
+      "sha256": "df9719b0e12428a52965e5eeffccada9b61ca7c97e76d62b1fd9cba77368d538"
+    },
+    {
+      "file": "odyssey-b-workspace-add-18.svg",
+      "role": "workspace-add",
+      "size": 18,
+      "nodeId": "4542:368458",
+      "sha256": "e0b4e4aa557469fbaca52d321693f92163e3d867b6aa31bad63f0665c01c9a95"
+    },
+    {
+      "file": "odyssey-b-workspace-add-20.svg",
+      "role": "workspace-add",
+      "size": 20,
+      "nodeId": "4542:368308",
+      "sha256": "0b2f25f8afcddae83d3a08eca8fd9bb3d5d1c2b40c75e7e01b74be7da9d0e381"
+    },
+    {
+      "file": "odyssey-b-folder-open-18.svg",
+      "role": "folder-open",
+      "size": 18,
+      "nodeId": "4542:368460",
+      "sha256": "d46358addb8776cdfd58f821329d81500da7615a6e54ba3f1602a71e88c00d99"
+    },
+    {
+      "file": "odyssey-b-folder-closed-18.svg",
+      "role": "folder-closed",
+      "size": 18,
+      "nodeId": "4542:368495",
+      "sha256": "901f01007ee0744bf816b451f6fc549670d28db0ce4300c674aca07af8bf156f"
+    },
+    {
+      "file": "odyssey-b-notifications-20.svg",
+      "role": "notifications",
+      "size": 20,
+      "nodeId": "4542:368319",
+      "sha256": "ffbdb0c61e22f0824b79e1fd322791ac8cc2d395eb059c9b62da6fa56dc775f3"
+    },
+    {
+      "file": "odyssey-b-more-18.svg",
+      "role": "more",
+      "size": 18,
+      "nodeId": "4542:368529",
+      "sha256": "931298b966e6a5eadad4d9505573b935a001346f854afaaa51fc814f44d59b70"
+    },
+    {
+      "file": "odyssey-b-more-20.svg",
+      "role": "more",
+      "size": 20,
+      "nodeId": "4542:368316",
+      "sha256": "4624dfe7d185a43b2b1349abcf88d5cf624d564ae6d87384cdd072e7e526241b"
+    },
+    {
+      "file": "odyssey-b-personal-category-18.svg",
+      "role": "personal-category",
+      "size": 18,
+      "nodeId": "4542:368408",
+      "sha256": "5e82e7676e1dc0a6a01144b09616e6fc8d0ce1e3df058a73d549a9be85903431"
+    },
+    {
+      "file": "odyssey-b-shared-category-18.svg",
+      "role": "shared-category",
+      "size": 18,
+      "nodeId": "4542:368433",
+      "sha256": "6568394a5e71cf3c8e907b7cab0afc3d3d7e2492da35cc8087093813dc31a1eb"
+    },
+    {
+      "file": "odyssey-b-shared-session-18.svg",
+      "role": "shared-session",
+      "size": 18,
+      "nodeId": "4550:368030",
+      "sha256": "7c65d5bc9dc3d4164917a11cc0bf5aefa34d5aa374504d79d3c83764a3a6eaee"
+    },
+    {
+      "file": "odyssey-b-plugin-18.svg",
+      "role": "plugin",
+      "size": 18,
+      "nodeId": "I4550:368174;4550:367902",
+      "sha256": "0370dd8557320ec965e6f47dde32f03aecd85d8d322b70563c8216bdbe740c6f"
+    },
+    {
+      "file": "odyssey-b-scheduled-18.svg",
+      "role": "scheduled",
+      "size": 18,
+      "nodeId": "I4550:368174;4550:367907",
+      "sha256": "a68b823a977ab42b9b5e8b1b9ad460fef79d689208553b4300cce00a2231c46c"
+    },
+    {
+      "file": "odyssey-b-new-tab-18.svg",
+      "role": "new-tab",
+      "size": 18,
+      "nodeId": "4556:368320",
+      "sha256": "9a09976f0cf9d0ff10d15d93819e01f641534d11227b38335daf2d4f9b5ade8e"
+    },
+    {
+      "file": "odyssey-b-bottom-panel-18.svg",
+      "role": "bottom-panel",
+      "size": 18,
+      "nodeId": "4556:368324",
+      "sha256": "b26fd1305a63105f786be66c2b8fcc32712161d840d351898b1daa15590eea02"
+    },
+    {
+      "file": "odyssey-b-right-panel-18.svg",
+      "role": "right-panel",
+      "size": 18,
+      "nodeId": "4556:368328",
+      "sha256": "04dda0266b93d97f2842b44bf99ba7e209fadb8ee430a6c1d7ef5983c2f7fdd9"
+    },
+    {
+      "file": "odyssey-board-folder-closed-18.svg",
+      "role": "board-folder-closed",
+      "size": 18,
+      "nodeId": "4572:368608",
+      "sha256": "6367f49969117f12239d4e6e42a80d14925b365f7a9af9f09c4919dca5268d5c"
+    },
+    {
+      "file": "odyssey-board-folder-open-18.svg",
+      "role": "board-folder-open",
+      "size": 18,
+      "nodeId": "4572:368630",
+      "sha256": "3f71957ee95de618feeadd5d703bd1d8e35a7e2b88706ea648e4a567ae55c3ef"
+    },
+    {
+      "file": "odyssey-home-browser-28.svg",
+      "role": "home-browser",
+      "size": 28,
+      "nodeId": "4677:370298",
+      "sha256": "feecd8b3b25f29ad01d8e117390ffc46f6925381be4d71e364995abb5a54c0a2"
+    },
+    {
+      "file": "odyssey-home-browser-32.svg",
+      "role": "home-browser",
+      "size": 32,
+      "nodeId": "4685:368873",
+      "sha256": "9e9de41aa5a1ffce225f5919d71eabfa427ef3c70c9b054c687ba09525c9a4b2"
+    },
+    {
+      "file": "odyssey-home-plugin-28.svg",
+      "role": "home-plugin",
+      "size": 28,
+      "nodeId": "4768:396702",
+      "sha256": "a1112756bd484418490b6f7a50fa186fbe84488ef1609a2f101a6299fd6bb2b8",
+      "source": "Phosphor Icons plug-fill (MIT)"
+    },
+    {
+      "file": "odyssey-home-plugin-32.svg",
+      "role": "home-plugin",
+      "size": 32,
+      "nodeId": "4768:396704",
+      "sha256": "9a16594e457e58e4505d49bc3156cd79df0659c3631d61dc868efc89486f7607",
+      "source": "Phosphor Icons plug-fill (MIT)"
+    },
+    {
+      "file": "odyssey-home-scheduled-28.svg",
+      "role": "home-scheduled",
+      "size": 28,
+      "nodeId": "4677:370304",
+      "sha256": "d386d5e77be9cae7a7b5ad6b8354401b91cdcb140e2f8bbacc53d586ef3d2bc5"
+    },
+    {
+      "file": "odyssey-home-scheduled-32.svg",
+      "role": "home-scheduled",
+      "size": 32,
+      "nodeId": "4685:368876",
+      "sha256": "0dda0ffae827b36a9dd3ee62c5a0f83debe4b9754eeb07567f573c2235055589"
+    },
+    {
+      "file": "odyssey-home-research-28.svg",
+      "role": "home-research",
+      "size": 28,
+      "nodeId": "4768:396706",
+      "sha256": "dceae92b1e73dd889b4cfff31d095136661b6e6485b903d6a852550bd1b324d4"
+    },
+    {
+      "file": "odyssey-home-research-32.svg",
+      "role": "home-research",
+      "size": 32,
+      "nodeId": "4768:396709",
+      "sha256": "cab5a8d3b9bdd65ded032b35b0658cbf6f4c082d47563dc0cce5581af0a744d2"
+    },
+    {
+      "file": "odyssey-home-note-28.svg",
+      "role": "home-note",
+      "size": 28,
+      "nodeId": "4760:396466",
+      "sha256": "375bd09b0ab80557de23cfd9ef33aaeda126de69a1caeb924658efbad12353f3"
+    },
+    {
+      "file": "odyssey-home-note-32.svg",
+      "role": "home-note",
+      "size": 32,
+      "nodeId": "4760:396469",
+      "sha256": "dfa1afd29a1281dd9f8ca521e35592287bf44ccb2ecf28310ad74264a1de48af"
+    }
+  ]
+}

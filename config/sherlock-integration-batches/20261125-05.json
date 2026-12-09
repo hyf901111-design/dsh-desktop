@@ -1,0 +1,243 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261125-05",
+  "branch": "codex/integration/20261125-05",
+  "baseMainCommit": "1a49fabe40e4d96882801b42b397685cdee4e750",
+  "expectedMainCommit": "1a49fabe40e4d96882801b42b397685cdee4e750",
+  "createdAt": "2026-11-25T15:44:11.772Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "应用工厂原生工作区、右栏用例、响应式画板与 GitHub 项目部署发布",
+        "branch": "codex/feat/app-factory-20261125",
+        "baseCommit": "16ccd3c9ad61ebf882fc3b37649a278d7114b7a1",
+        "tipCommit": "bd0f64f27f407bd98d54509c7982c725a974f38e",
+        "commits": [
+          {
+            "commit": "2a9bec345c659de7f890df71947d979f75d592a6",
+            "parents": [
+              "16ccd3c9ad61ebf882fc3b37649a278d7114b7a1"
+            ],
+            "subject": "关闭不透明对话右栏的整面背景模糊"
+          },
+          {
+            "commit": "bd0f64f27f407bd98d54509c7982c725a974f38e",
+            "parents": [
+              "2a9bec345c659de7f890df71947d979f75d592a6"
+            ],
+            "subject": "验证活动详情滚动时右栏实底与静态气泡的合成"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/figma-panels.css"
+          },
+          {
+            "status": "M",
+            "path": "test/figma-home-materials.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers",
+              "2",
+              "test/figma-home-materials.test.js",
+              "-t",
+              "paints the opaque conversation panel"
+            ],
+            "outcome": "passed",
+            "summary": "同一浏览器旧材质与修复材质的合成树、气泡像素、深浅主题和不同页面。",
+            "verifiedCommit": "bd0f64f27f407bd98d54509c7982c725a974f38e",
+            "completedAt": "2026-11-27T04:56:46.898870Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers",
+              "2",
+              "test/conversation-ticker-motion-browser.test.js",
+              "test/conversation-live-activity-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "对话状态文本在窄栏、缩放与辅助动态设置上的显示和滚动。",
+            "verifiedCommit": "bd0f64f27f407bd98d54509c7982c725a974f38e",
+            "completedAt": "2026-11-27T04:57:11.795010Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "客户端及后端共享工具的 TypeScript 类型检查。",
+            "verifiedCommit": "bd0f64f27f407bd98d54509c7982c725a974f38e",
+            "completedAt": "2026-11-27T04:57:24.668933Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "源码更改空白字符检查。",
+            "verifiedCommit": "bd0f64f27f407bd98d54509c7982c725a974f38e",
+            "completedAt": "2026-11-27T04:57:24.686930Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "逐帧测量用户录屏，核对 macOS 原生窗口对照：相同气泡和滚动文字下，去除不透明背景模糊后整面合成层由 20 降至 18，气泡可见。旧版隔离环境未稳定复现录屏的偶发消失。"
+        },
+        "acceptanceCriteria": [
+          "进入工厂立即新建并选中新应用会话，首条消息前原生工作区可选，首条消息复用同一会话。",
+          "工作区欢迎背景渐隐循环波动，应用工厂欢迎顶栏与内容同色且无分割线，生成中的顶栏可拖动窗口。",
+          "首页快捷入口的长名称完整可见，应用管理通过独立套餐生图服务生成并保存透明主题图标。",
+          "已发布的 Folio 使用其源仓库构建，可在日常账户中打开、驾驶、查看地图并恢复原会话。",
+          "套餐模型在应用工厂首次输出截断后自动在原工作区会话接续，省略耗尽的推理、保留草稿回执和真实停止操作。",
+          "套餐 Flash 仅在原应用续写步骤采用较大输出预算，之后恢复会话默认值并尊重手动选定的额度。",
+          "工作区新应用收到首条用户提示后更新原会话标题，恢复旧占位名，保留手动标题。",
+          "切换应用项目时同步选中所属工作区的最近会话；新项目创建、项目内切换及没有可见历史时，新会话和右侧对话一致。",
+          "画框位于前景控件之下；选中、拖动、缩放及重新打开历史原型均维持画框顺序。",
+          "项目切换菜单移除“项目对话”，选择已有项目可继续恢复其原有会话。",
+          "拖动释放后坐标可持久化，鼠标捕获转移时也能完成编辑。已选画框内部可以开始框选并实时看到命中对象。",
+          "常见完整图标题材即时呈现，自定义描述继续走专用生图服务。",
+          "应用预览复用 PPT 点选、框选、评论与右侧原生引用。",
+          "原型和预览的选中底板连续滑动，快速反向时保持当前位置。",
+          "生成后操作验证保护作者的真实业务数据。",
+          "套餐 DeepSeek Flash 在有待生成的首份应用源码时可直接使用 32768 输出预算，已保存后的普通步骤恢复默认，用户显式设置优先。",
+          "原生预览中的静态控件文案按用户提交的点或框的 DOM 位置精确修改；重复文字、原脚本和其他提示保留原样。",
+          "通用 patch 和全页 save 涉及标记改名时，仅写入标记控件文案；另有布局或功能需求可通过对应标记单独保存。",
+          "首页、侧栏、菜单、工作区及提示可见名为创建新应用；真实图形参考用于定制图标，已发布的旧图获得兼容显示；新建或切换 session 时右侧加载提示在消息区居中。",
+          "有明确主体的定制绘制在同一次生图请求里附上主题原形，保留明确点名的镂空细节，同时在首页尺寸下与内置图形相称。",
+          "创建新应用首页入口的加号加粗，维持原有点击区及外径。",
+          "右侧加号菜单的新对话使用与相邻菜单相同的圆角单色描边。",
+          "正常及窄窗的空会话欢迎页不随滚轮移动，全部快捷操作可点击，有聊天记录时可以正常滚动。",
+          "Kimi K3.1 Pro 创建新应用的初次保存及自动接续默认使用套餐已有的 32768 输出额度，后续普通模型步骤和用户自设限额保持原值。",
+          "托管模型连接中断后在同一请求上自动按字节接回，不重复模型预留、结算或执行工具。",
+          "在原生插槽 DOM 中欢迎区静止且加载提示居中。创建加号采用 2.5 的中等线宽。",
+          "知识库、浏览器右侧空对话各显示三个可编辑快捷用例，原有会话正确加载。",
+          "探索页制作演示文稿、制作研究报告使用对话首页，有效保留主题选择；创建研究看板打开对应看板。",
+          "新应用首页显示绘制参考原型，生成源码使用较小灰色等宽字和尊重减少动态效果的流光。",
+          "套餐及官方直连对话、创建应用和多轮历史按所选型号及剩余上下文确定单次输出上限。",
+          "额度较低时兼容按可用余额缩减，保留显式小上限、旧网关和同一请求断线续传语义。",
+          "重复构建仍能完整保留探索跳转以及接受真实的原生渲染补丁一致性检查。",
+          "应用模式及普通对话发送后即时显示真实阶段。",
+          "目标空响应限次恢复，已执行操作不重复；原项目授权可跨轮重新取得，历史不重复显示计时器。",
+          "正文及时呈现模型针对当前任务实际撰写的阶段性回复；工具执行之后按真实结果继续。",
+          "普通、右栏及目标会话不显示模型更新统计或目标运行轮次，空等待不制造模板消息。",
+          "自动接续之前已经向用户汇报的具体结果，去掉每段重新介绍计划的开场。",
+          "执行长期目标后的普通追问可以回到原游戏并继续修改。",
+          "有实际发现时在耗时操作之前写出对象、观察和下一步；严格格式与普通快速回复保持直接。",
+          "旧会话整理记录不阻断真实发现；Kimi 独立开场限时；网页表单边说明边读取实际页面。",
+          "右侧实时显示当前请求和公开活动，各应用对话可调用已授权的网页搜索与原文读取。",
+          "原型矩形在捕获转移时仍可完成拖画并持久化，取消和撤销重做保持可用。",
+          "演示组件可从更多菜单打开思维导图、查看并编辑其具体需求。",
+          "侧栏改变宽度时工作区边缘与容器在同一帧对齐。",
+          "签名桌面主进程的导入保持可启动，联网工具按对话上下文在后端提供。",
+          "客户端各对话复用已配置的搜索、原文读取和权限受控的文件交付；笔记右侧可直接打开真实附件。",
+          "公开活动滚动不回显用户输入，应用和画板操作的真实错误可反馈给当前任务。",
+          "应用从公开来源导入的通用素材可离线按项目读取，支持按需使用本地三维库。",
+          "插件、插件内项目、定时任务与用户发布的应用可从顶栏逐级回到前一页面并保留起点状态。",
+          "侧栏在最小窗口下按可用高度收纳末端图标，更多和消息中心均可点。",
+          "各模式的实底对话右栏不再创建整面背景模糊图层，浅深主题、消息和处理中滚动可用。"
+        ],
+        "risks": [
+          "单次服务仍有输出限制。接续仍无草稿进展时停止，允许用户调整请求。"
+        ],
+        "generatedAt": "2026-11-27T04:57:24.686962Z"
+      },
+      "merged": {
+        "mergeCommit": "084a0c8cd24e8caf98ce43164f465b611a857f20",
+        "verificationCommit": "084a0c8cd24e8caf98ce43164f465b611a857f20",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/app-factory-agent.test.js",
+              "test/app-factory-attachments-browser.test.ts",
+              "test/app-factory-board-browser.test.ts",
+              "test/app-factory-multiapp-browser.test.ts",
+              "test/app-factory-native-assets.test.ts",
+              "test/app-factory-publish-browser.test.ts",
+              "test/app-factory-publish-dialog.test.ts",
+              "test/app-factory-storage-browser.test.ts",
+              "test/app-factory-workspace-browser.test.ts",
+              "test/figma-home-entry-spacing.test.js",
+              "test/image-factory-native.test.js",
+              "test/navigation-shortcuts.test.ts",
+              "test/turn-client-mode.test.js",
+              "test/workspace-surface-host.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
+            "verifiedCommit": "084a0c8cd24e8caf98ce43164f465b611a857f20",
+            "completedAt": "2026-11-27T04:57:35.154Z",
+            "timeoutMs": 150000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "084a0c8cd24e8caf98ce43164f465b611a857f20",
+            "completedAt": "2026-11-27T04:57:35.154Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-11-27T04:57:35.154Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/app-factory-agent.test.js",
+        "test/app-factory-attachments-browser.test.ts",
+        "test/app-factory-board-browser.test.ts",
+        "test/app-factory-multiapp-browser.test.ts",
+        "test/app-factory-native-assets.test.ts",
+        "test/app-factory-publish-browser.test.ts",
+        "test/app-factory-publish-dialog.test.ts",
+        "test/app-factory-storage-browser.test.ts",
+        "test/app-factory-workspace-browser.test.ts",
+        "test/figma-home-entry-spacing.test.js",
+        "test/image-factory-native.test.js",
+        "test/navigation-shortcuts.test.ts",
+        "test/turn-client-mode.test.js",
+        "test/workspace-surface-host.test.ts"
+      ],
+      "timeoutMs": 150000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    }
+  ],
+  "mainSynchronizations": []
+}

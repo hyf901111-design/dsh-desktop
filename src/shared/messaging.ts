@@ -1,0 +1,275 @@
+import type { AthenaIdentity, AthenaProfile } from './athena-profile'
+import type { ModelProviderGroup } from '@deepseek-ai/dsh-host-apiproxy/api'
+import type { KnowledgeFolder } from './knowledge-library'
+
+export const MESSAGING_ATHENA = 'athena:personal'
+export const ATHENA_PERSON = { id: MESSAGING_ATHENA, name: 'Athena' } as const
+export function isMessagingAssistant(id: unknown): id is `athena:${string}` {
+  return typeof id === 'string' && (id === MESSAGING_ATHENA || /^athena:[a-f0-9-]{36}$/u.test(id))
+}
+export function isMessagingGroupAssistant(id: unknown): id is `assistant-${string}` {
+  return typeof id === 'string' && /^assistant-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(id)
+}
+export const ATHENA_APPS = ['browser', 'knowledge', 'image-factory', 'research', 'note', 'spreadsheet', 'presentation', 'scheduled', 'app-factory', 'plugin'] as const
+export type AthenaApp = typeof ATHENA_APPS[number]
+export const MESSAGING_REQUEST = 'messaging:request'
+export const MESSAGING_CHANGED = 'messaging:changed'
+export const MESSAGING_OPEN_CONVERSATION = 'messaging:open-conversation'
+export const MESSAGING_ATTACHMENT_LIMIT = 20 * 1024 * 1024
+export const MESSAGING_ATTACHMENT_COUNT = 4
+export const MESSAGING_TEXT_LIMIT = 8000
+export const MESSAGING_GROUP_CONTEXT_LIMIT = 32_000
+export const MESSAGING_GROUP_MEMBER_LIMIT = 30
+export const MESSAGING_GROUP_TASK_LIMIT = 600
+export const MESSAGING_REACTION_LIMIT = 8
+export const MESSAGING_REACTION_BATCH = 100
+export const MESSAGING_FORWARD_LIMIT = 30
+export const MESSAGING_FORWARD_BYTES = 64 * 1024
+
+export type MessagingPerson = { id: string; name: string; avatarRevision?: string; assistantCharacter?: string }
+export type MessagingOrganizationContact = MessagingPerson & { organizationIds?: string[] }
+export type MessagingContactMatch = { contact: MessagingPerson; external: boolean; added: boolean }
+export type MessagingExternalContact = MessagingPerson & { added: boolean }
+export type MessagingRoomAssistantInput = { id: string; profileId: string; name: string; character: string }
+export type MessagingRoomAssistant = MessagingRoomAssistantInput & { ownerId: string }
+export type MessagingGroupJoinNotice = { id: string; createdAt: number; people: MessagingPerson[] }
+export type MessagingRoom = {
+  id: string; name: string; memberIds: string[]; ownerId?: string; externalMembers?: MessagingPerson[];
+  assistants?: MessagingRoomAssistant[]; joinNotices?: MessagingGroupJoinNotice[];
+}
+export function messagingRoomAssistantPeople(room: MessagingRoom | undefined): MessagingPerson[] {
+  return (room?.assistants ?? []).map(({ id, name, character }) => ({ id, name, assistantCharacter: character }))
+}
+export type MessagingGroupChange =
+  | { operation: 'rename'; name: string }
+  | { operation: 'invite'; memberIds: string[]; assistantIds?: string[] }
+  | { operation: 'remove'; memberId: string }
+  | { operation: 'leave' }
+export type MessagingDirectory = {
+  self: MessagingPerson
+  historySync?: true
+  organization: MessagingPerson | null
+  organizations?: MessagingPerson[]
+  contacts: MessagingOrganizationContact[]
+  externalContacts?: MessagingExternalContact[]
+  personalContacts?: MessagingPerson[]
+  rooms: MessagingRoom[]
+}
+
+export type MessagingAttachment = { id: string; name: string; mime: string; size: number }
+export type MessagingForwardedEntry = {
+  senderName: string
+  text: string
+  createdAt: number
+  attachmentIds: string[]
+}
+export type MessagingForwardedBundle = { title: string; messages: MessagingForwardedEntry[] }
+// Keep each bundle readable by existing clients. New clients use the children
+// to open the original records behind those entries.
+export type MessagingForwardedRecord = {
+  forwarded: MessagingForwardedBundle
+  forwardedChildren?: MessagingForwardedChild[]
+}
+export type MessagingForwardedChild = MessagingForwardedRecord & { index: number }
+export type MessagingGroupAssignment = { assistantId: string; task: string }
+export type MessagingReaction = { emoji: string; userId: string; name: string }
+export type MessagingReactionState = { id: string; reactions: MessagingReaction[] }
+export type MessagingWireMessage = {
+  id: string
+  senderId: string
+  senderName: string
+  recipientId?: string
+  roomId?: string
+  text: string
+  mentions: string[]
+  groupAssignments?: MessagingGroupAssignment[]
+  attachments: MessagingAttachment[]
+  replyTo?: string
+  forwarded?: MessagingForwardedBundle
+  forwardedChildren?: MessagingForwardedChild[]
+  createdAt: number
+  recallUntil?: number
+}
+export type MessagingMessage = MessagingWireMessage & {
+  conversationId: string
+  status: 'queued' | 'sent' | 'failed'
+  error?: string
+  recalled?: boolean
+  forwardBatchId?: string
+  groupKnowledgeScope?: string
+}
+export type MessagingDraft = {
+  conversationId: string | null
+  text: string
+  attachments: MessagingAttachment[]
+  replyTo?: string
+  mentions: string[]
+}
+export type MessagingConversation = {
+  id: string
+  kind: 'direct' | 'group'
+  title: string
+  memberIds: string[]
+  ownerId?: string
+  readOnly?: boolean
+  unread: number
+  updatedAt: number
+  lastMessage?: MessagingMessage
+}
+export type MessagingSnapshot = {
+  status: 'signed-out' | 'connecting' | 'online' | 'offline' | 'organization-required'
+  accountId: string | null
+  directory: MessagingDirectory | null
+  addedContactIds: string[]
+  conversations: MessagingConversation[]
+  unread: number
+  refreshedAt: number | null
+  assistant?: AthenaIdentity
+  subAssistants?: Array<AthenaIdentity & { id: string }>
+  recording?: true
+  recordingPreview?: true
+  error?: string
+}
+export type MessagingThread = {
+  conversationId: string | null
+  messages: MessagingMessage[]
+  draft: MessagingDraft
+  athenaPending?: true
+  groupAssistantTyping?: string[]
+  groupAssistantProgress?: { assistantId: string; label: string }
+  joinNotice?: MessagingPerson[]
+  joinNotices?: MessagingGroupJoinNotice[]
+  recalledIds?: string[]
+  removedIds?: string[]
+}
+export type MessagingPreview = { attachment: MessagingAttachment; bytes: Uint8Array | null }
+export type MessagingTarget = { conversationId?: string | null }
+export type MessagingNotificationTarget = { accountId: string; conversationId: string }
+export const MESSAGING_STICKER_SIZE = 144
+export const MESSAGING_STICKER_COUNT = 60
+export const MESSAGING_STICKER_BYTES = 96 * 1024
+export type MessagingStickerImage = { name: string; bytes: Uint8Array }
+export type MessagingSticker = MessagingStickerImage & { id: string }
+
+export type AssistantMemoryCommand =
+  | { type: 'document-read' }
+  | { type: 'document-save'; content: string; expectedHash: string }
+  | { type: 'settings'; use: boolean }
+
+export type AssistantMemoryDocument = {
+  enabled: boolean
+  content: string
+  hash: string
+  error?: string
+  rows: { id: string; title: string; content: string }[]
+}
+
+export type MessagingRequests = {
+  snapshot: [{}, MessagingSnapshot]
+  refresh: [{}, MessagingSnapshot]
+  'athena-profile': [{ accountId: string; assistantId?: string }, AthenaProfile]
+  'athena-models': [{ accountId: string }, ModelProviderGroup[]]
+  'athena-knowledge-folders': [{ accountId: string }, KnowledgeFolder[]]
+  'athena-memory': [{ accountId: string; assistantId: string; command: AssistantMemoryCommand }, AssistantMemoryDocument]
+  'save-athena-profile': [{ accountId: string; assistantId?: string; profile: AthenaProfile }, AthenaProfile]
+  'create-assistant': [{ accountId: string; profile: AthenaProfile }, MessagingConversation]
+  'remove-assistant': [{ accountId: string; assistantId: string }, MessagingSnapshot]
+  directory: [{ query?: string }, MessagingDirectory | null]
+  'contact-avatar': [{ accountId: string; personId: string; revision: string }, { image?: string }]
+  'lookup-contact': [{ publicId: string }, MessagingContactMatch]
+  'add-contact': [{ publicId: string; contactId: string }, MessagingContactMatch]
+  'create-direct': [{ userId: string }, MessagingConversation]
+  'create-group': [{ title: string; userIds: string[]; assistantIds?: string[] }, MessagingConversation]
+  'manage-group': [{ conversationId: string; change: MessagingGroupChange }, MessagingRoom | null]
+  thread: [MessagingTarget & { before?: { createdAt: number; id: string }; reconcileSince?: number; reconcileIds?: string[] }, MessagingThread]
+  'has-message': [{ conversationId: string; messageId: string }, { exists: boolean }]
+  'list-reactions': [{ accountId: string; conversationId: string; messageIds: string[] }, { messages: MessagingReactionState[]; recent: string[] }]
+  'set-reaction': [{ accountId: string; conversationId: string; messageId: string; emoji: string; active: boolean }, { reactions: MessagingReaction[]; recent: string[] }]
+  'set-visible-thread': [{ conversationId: string | null }, { ok: true }]
+  'mark-read': [{ conversationId: string }, MessagingSnapshot]
+  'save-draft': [MessagingTarget & { text: string; replyTo?: string | null; mentions?: string[] }, MessagingDraft]
+  send: [{ conversationId: string; text: string; attachmentIds?: string[]; replyTo?: string | null; mentions?: string[] }, MessagingMessage]
+  'list-stickers': [{ accountId: string }, MessagingSticker[]]
+  'save-sticker': [{ accountId: string; image: MessagingStickerImage }, MessagingSticker]
+  'remove-sticker': [{ accountId: string; stickerId: string }, { ok: true }]
+  'send-sticker': [{ accountId: string; conversationId: string; image: MessagingStickerImage }, MessagingMessage]
+  forward: [{ conversationId: string; messageId: string }, MessagingMessage]
+  'forward-many': [{ accountId: string; sourceConversationId: string; conversationId: string; messageIds: string[] }, MessagingMessage]
+  'forward-each': [{ accountId: string; sourceConversationId: string; conversationId: string; messageIds: string[] }, MessagingMessage[]]
+  retry: [{ messageId: string }, MessagingMessage]
+  'recall-message': [{ messageId: string }, MessagingSnapshot]
+  'remove-message': [{ messageId: string }, MessagingSnapshot]
+  'remove-messages': [{ accountId: string; conversationId: string; messageIds: string[] }, MessagingSnapshot]
+  'remove-conversation': [{ accountId: string; conversationId: string }, MessagingSnapshot]
+  'choose-files': [MessagingTarget, MessagingDraft]
+  'attach-files': [MessagingTarget & { paths: string[] }, MessagingDraft]
+  'attach-knowledge-file': [{ conversationId: string; fileId: string }, MessagingDraft]
+  'attach-data': [MessagingTarget & { files: { name: string; bytes: Uint8Array }[] }, MessagingDraft]
+  'remove-attachment': [MessagingTarget & { attachmentId: string }, MessagingDraft]
+  'replace-draft-attachment': [MessagingTarget & { attachmentId: string; name: string; bytes: Uint8Array }, MessagingDraft]
+  'preview-attachment': [{ attachmentId: string }, MessagingPreview]
+  'open-attachment': [{ attachmentId: string }, { ok: true }]
+  'reveal-attachment': [{ attachmentId: string }, { ok: true }]
+  'save-attachment': [{ attachmentId: string }, { ok: boolean }]
+  'capture-screenshot': [MessagingTarget, MessagingDraft]
+  'capture-recording': [MessagingTarget, MessagingDraft]
+  'stop-recording': [{}, { ok: true }]
+  'show-recording-preview': [{}, { ok: true }]
+}
+export type MessagingAction = keyof MessagingRequests
+export type MessagingRequest<Action extends MessagingAction = MessagingAction> = {
+  [Key in Action]: { action: Key } & MessagingRequests[Key][0]
+}[Action]
+export type MessagingResult<Action extends MessagingAction> = MessagingRequests[Action][1]
+
+export function messagingOrganizations(directory: MessagingDirectory | null): MessagingPerson[] {
+  if (directory?.organizations?.length) return directory.organizations
+  return directory?.organization ? [directory.organization] : []
+}
+
+export function messagingContactOrganizations(contact: MessagingOrganizationContact, organizations: MessagingPerson[]): MessagingPerson[] {
+  const { organizationIds } = contact
+  if (organizationIds) return organizations.filter(organization => organizationIds.includes(organization.id))
+  return organizations.length === 1 ? organizations : []
+}
+
+export function messagingDirectContacts(directory: MessagingDirectory | null): MessagingPerson[] {
+  return directory ? [...directory.contacts, ...(directory.externalContacts ?? [])] : []
+}
+
+export function messagingGroupContacts(directory: MessagingDirectory | null): MessagingPerson[] {
+  return directory ? [...directory.contacts, ...(directory.externalContacts ?? []).filter(person => person.added)] : []
+}
+
+export function messagingConversationId(kind: 'direct' | 'group', id: string): string {
+  return `${kind}:${id}`
+}
+
+export function isMessagingPublicId(value: unknown): value is string {
+  return typeof value === 'string' && /^\d{10}$/.test(value)
+}
+
+export function canRecallMessagingMessage(message: MessagingMessage, accountId: string | null) {
+  return message.senderId === accountId && message.status === 'sent' && !message.recalled &&
+    (message.recallUntil ?? 0) > Date.now()
+}
+
+const PROACTIVE_AGENT_PREFIX = /^【(?:由\s*)?([^\n【】]{1,48}?)\s*代发】(?:\r?\n|\s+)/u
+
+export function formatProactiveAgentMessage(text: string, assistantName?: string): string {
+  const body = text.trim()
+  if (PROACTIVE_AGENT_PREFIX.test(body)) return body
+  const label = (assistantName ?? '').trim().replace(/[【】\r\n]/gu, '').slice(0, 48) || '智能体'
+  return `【由 ${label} 代发】\n${body}`
+}
+
+export function parseProactiveAgentMessage(text: string): { agentName?: string; body: string } {
+  const match = PROACTIVE_AGENT_PREFIX.exec(text)
+  if (!match) return { body: text }
+  return { agentName: match[1]!.trim(), body: text.slice(match[0].length) }
+}
+
+export function recalledMessagingMessage(message: MessagingMessage): MessagingMessage {
+  return { ...message, text: '', mentions: [], groupAssignments: undefined, attachments: [], replyTo: undefined, forwarded: undefined, forwardedChildren: undefined, recallUntil: undefined,
+    recalled: true, status: 'sent', error: undefined }
+}

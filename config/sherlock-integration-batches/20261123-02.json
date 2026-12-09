@@ -1,0 +1,989 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261123-02",
+  "branch": "codex/integration/20261123-02",
+  "baseMainCommit": "545ed9527cf1524dae00736ebacae80a4e3b31ad",
+  "expectedMainCommit": "545ed9527cf1524dae00736ebacae80a4e3b31ad",
+  "createdAt": "2026-11-23T06:12:22.379Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "验证随包 Python 签名和专用依赖的工作区安装说明",
+        "branch": "codex/feat/workspace-improvements-20261123",
+        "baseCommit": "105e54a4fe7f8a90d4e3aeb3c6e1a334a4ab1e85",
+        "tipCommit": "edf040735df8226fd1620f083b2cfb60948b05fd",
+        "commits": [
+          {
+            "commit": "a329ca0cf38a8b141e41c266c854f3fe3961a3f2",
+            "parents": [
+              "105e54a4fe7f8a90d4e3aeb3c6e1a334a4ab1e85"
+            ],
+            "subject": "让金融技能直接使用内置依赖并在工作区安装可选分析包"
+          },
+          {
+            "commit": "edf040735df8226fd1620f083b2cfb60948b05fd",
+            "parents": [
+              "a329ca0cf38a8b141e41c266c854f3fe3961a3f2"
+            ],
+            "subject": "将 Python 时区数据库纳入应用资源封印并保留原生库签名"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "package.json"
+          },
+          {
+            "status": "M",
+            "path": "skills/ework-finance-analysis/SKILL.md"
+          },
+          {
+            "status": "M",
+            "path": "skills/ework-finance-analysis/references/breakout-patterns.md"
+          },
+          {
+            "status": "M",
+            "path": "skills/ework-finance-analysis/references/ib-models.md"
+          },
+          {
+            "status": "M",
+            "path": "skills/ework-finance-analysis/references/price-action-tools.md"
+          },
+          {
+            "status": "M",
+            "path": "skills/ework-finance-analysis/references/quant-factor-research.md"
+          },
+          {
+            "status": "M",
+            "path": "skills/ework-finance-analysis/references/systematic-strategies.md"
+          },
+          {
+            "status": "M",
+            "path": "skills/ework-finance-analysis/references/valuation-pricing.md"
+          },
+          {
+            "status": "M",
+            "path": "skills/ework-finance-analysis/scripts/run_signal.py"
+          },
+          {
+            "status": "M",
+            "path": "test/macos-pdf-resource-signing.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面端类型检查",
+            "verifiedCommit": "edf040735df8226fd1620f083b2cfb60948b05fd",
+            "completedAt": "2026-11-23T10:18:28.947294+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "--testTimeout=30000",
+              "test/harness-bundled-package-resolution.test.ts",
+              "test/harness-parent-lifetime.test.ts",
+              "test/packaged-runtime-patches.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "内置任务工具路径、进程生命周期与打包钩子",
+            "verifiedCommit": "edf040735df8226fd1620f083b2cfb60948b05fd",
+            "completedAt": "2026-11-23T10:18:22.680606+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "--testTimeout=30000",
+              "test/macos-package-runtime.test.ts",
+              "test/macos-pdf-resource-signing.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "模拟全新用户运行任务进程，读回 Word、Excel、PowerPoint 并检查包内依赖",
+            "verifiedCommit": "edf040735df8226fd1620f083b2cfb60948b05fd",
+            "completedAt": "2026-11-23T10:18:39.430705+00:00",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "变更位于任务进程及打包流程，使用真实任务执行器在空用户目录验证。"
+        },
+        "acceptanceCriteria": [
+          "系统 PATH 下可使用包内 Node、Python 和文件搜索",
+          "无须安装开发工具即可生成并读回办公文件"
+        ],
+        "risks": [
+          "Intel 运行时在 Apple 芯片通过 Rosetta 验证，未在独立 Intel 设备上测试。"
+        ],
+        "generatedAt": "2026-11-23T10:18:39.471203+00:00"
+      },
+      "merged": {
+        "mergeCommit": "099a51539f3c612b3dbee7ecfbd9c47fe088214d",
+        "verificationCommit": "099a51539f3c612b3dbee7ecfbd9c47fe088214d",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/problem-feedback-worker.test.js",
+              "test/research-board-notifications-center.test.ts",
+              "test/collaboration-client.test.ts",
+              "test/home-operations-actions.test.ts",
+              "test/home-operations-navigation.test.ts",
+              "test/image-factory-canvases.test.ts",
+              "test/image-factory-native.test.js",
+              "test/image-factory-layer-gesture.test.ts",
+              "test/image-factory-canvas-workspace.test.ts",
+              "test/sidebar-session-switcher-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/problem-feedback-worker.test.js test/research-board-notifications-center.test.ts test/collaboration-client.test.ts test/home-operations-actions.test.ts test/home-operations-navigation.test.ts test/image-factory-canvases.test.ts test/image-factory-native.test.js test/image-factory-layer-gesture.test.ts test/image-factory-canvas-workspace.test.ts test/sidebar-session-switcher-browser.test.ts",
+            "verifiedCommit": "099a51539f3c612b3dbee7ecfbd9c47fe088214d",
+            "completedAt": "2026-11-23T10:18:44.033Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/notes-service.test.ts",
+              "test/notes-inline-ai-browser.test.ts",
+              "-t",
+              "sidebar image prompt|image questions|image.*after reopening|Space-prompt image"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/notes-service.test.ts test/notes-inline-ai-browser.test.ts -t sidebar image prompt|image questions|image.*after reopening|Space-prompt image",
+            "verifiedCommit": "099a51539f3c612b3dbee7ecfbd9c47fe088214d",
+            "completedAt": "2026-11-23T10:18:44.033Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "acknowledges Enter immediately|shows image chat admission"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/pending-conversation-rendered.test.js -t acknowledges Enter immediately|shows image chat admission",
+            "verifiedCommit": "099a51539f3c612b3dbee7ecfbd9c47fe088214d",
+            "completedAt": "2026-11-23T10:18:44.033Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/sidebar-new-session-actions.test.ts",
+              "-t",
+              "opens a new .+ session without reusing the previous app session"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/sidebar-new-session-actions.test.ts -t opens a new .+ session without reusing the previous app session",
+            "verifiedCommit": "099a51539f3c612b3dbee7ecfbd9c47fe088214d",
+            "completedAt": "2026-11-23T10:18:44.033Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "099a51539f3c612b3dbee7ecfbd9c47fe088214d",
+            "completedAt": "2026-11-23T10:18:44.033Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workbench-output-limit.test.js",
+              "test/workbench-resume-request.test.js",
+              "test/conversation-components-policy.test.js",
+              "test/workbench-mixed-document-adapter.test.js",
+              "test/workbench-execution-policy.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/workbench-output-limit.test.js test/workbench-resume-request.test.js test/conversation-components-policy.test.js test/workbench-mixed-document-adapter.test.js test/workbench-execution-policy.test.js",
+            "verifiedCommit": "099a51539f3c612b3dbee7ecfbd9c47fe088214d",
+            "completedAt": "2026-11-23T10:18:44.033Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workbench-prototype-evidence.test.js",
+              "-t",
+              "workbench document follow-ups"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/workbench-prototype-evidence.test.js -t workbench document follow-ups",
+            "verifiedCommit": "099a51539f3c612b3dbee7ecfbd9c47fe088214d",
+            "completedAt": "2026-11-23T10:18:44.033Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/component-delivery-scope.test.js",
+              "test/workbench-grouped-quantity.test.js",
+              "test/workbench-explicit-scope.test.js",
+              "test/research-generation-watch.test.js",
+              "test/research-planning-feedback.test.js",
+              "test/research-workbench-feedback.test.js",
+              "test/workbench-feedback-upgrade-preservation.test.js",
+              "test/generation-progress-persistence.test.js",
+              "--testTimeout=30000",
+              "--maxWorkers=1"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/component-delivery-scope.test.js test/workbench-grouped-quantity.test.js test/workbench-explicit-scope.test.js test/research-generation-watch.test.js test/research-planning-feedback.test.js test/research-workbench-feedback.test.js test/workbench-feedback-upgrade-preservation.test.js test/generation-progress-persistence.test.js --testTimeout=30000 --maxWorkers=1",
+            "verifiedCommit": "099a51539f3c612b3dbee7ecfbd9c47fe088214d",
+            "completedAt": "2026-11-23T10:18:44.033Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workbench-scrollbar-theme-browser.test.js",
+              "--testTimeout=30000",
+              "--maxWorkers=1"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/workbench-scrollbar-theme-browser.test.js --testTimeout=30000 --maxWorkers=1",
+            "verifiedCommit": "099a51539f3c612b3dbee7ecfbd9c47fe088214d",
+            "completedAt": "2026-11-23T10:18:44.033Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-11-23T10:18:44.033Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "工作台输出上限续作、同会话文档恢复与覆盖校验",
+        "branch": "codex/feat/board-continuation-20261123",
+        "baseCommit": "545ed9527cf1524dae00736ebacae80a4e3b31ad",
+        "tipCommit": "ec05ee287273ee26f6032563de807a6cf677959f",
+        "commits": [
+          {
+            "commit": "c5a6e287239ac53dfcf8dacbf55d5125390723cd",
+            "parents": [
+              "545ed9527cf1524dae00736ebacae80a4e3b31ad"
+            ],
+            "subject": "在工作台输出达到上限时保留原任务并按执行进展有限续作"
+          },
+          {
+            "commit": "e223e529005b1e01752d0d472e056100eb9da7ca",
+            "parents": [
+              "c5a6e287239ac53dfcf8dacbf55d5125390723cd"
+            ],
+            "subject": "修复工作台续作沿用同会话附件并读取 Markdown 正文"
+          },
+          {
+            "commit": "a25322a542bcebe37baf05cc285bfe186c3e719a",
+            "parents": [
+              "e223e529005b1e01752d0d472e056100eb9da7ca"
+            ],
+            "subject": "修复历史看板规划截断后发送继续时丢失原任务和附件"
+          },
+          {
+            "commit": "ec05ee287273ee26f6032563de807a6cf677959f",
+            "parents": [
+              "a25322a542bcebe37baf05cc285bfe186c3e719a"
+            ],
+            "subject": "修复看板将分组统计当成缺失明细并复核历史卡片"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/component-delivery-scope.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/conversation-components-policy.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/index.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-document-evidence.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-execution-policy.js"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/workbench-grouped-quantity.js"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/workbench-output-limit.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-panel-delivery.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-plan.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-prototype-evidence.js"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/workbench-resume-request.js"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/workbench-text-document.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/profile-runtime-patches.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/research-generation-watch.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/research-partial-delivery.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/research-workbench-feedback.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/lib/workbench-output-limit.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/generation-progress-persistence.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/research-generation-watch.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/research-planning-feedback.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/research-workbench-feedback.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/workbench-feedback-upgrade-preservation.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/workbench-grouped-quantity.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/workbench-mixed-document-adapter.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/workbench-output-limit.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/workbench-prototype-evidence.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/workbench-resume-request.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workbench-output-limit.test.js",
+              "test/workbench-resume-request.test.js",
+              "test/conversation-components-policy.test.js",
+              "test/workbench-mixed-document-adapter.test.js",
+              "test/workbench-execution-policy.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "验证真实代理循环在上限时续作、历史手动恢复和文档子任务。",
+            "verifiedCommit": "ec05ee287273ee26f6032563de807a6cf677959f",
+            "completedAt": "2026-11-23T06:33:56.910070+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workbench-prototype-evidence.test.js",
+              "-t",
+              "workbench document follow-ups"
+            ],
+            "outcome": "passed",
+            "summary": "验证同会话附件恢复、覆盖优先级与文件读取限制。",
+            "verifiedCommit": "ec05ee287273ee26f6032563de807a6cf677959f",
+            "completedAt": "2026-11-23T06:33:49.881702+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/component-delivery-scope.test.js",
+              "test/workbench-grouped-quantity.test.js",
+              "test/workbench-explicit-scope.test.js",
+              "test/research-generation-watch.test.js",
+              "test/research-planning-feedback.test.js",
+              "test/research-workbench-feedback.test.js",
+              "test/workbench-feedback-upgrade-preservation.test.js",
+              "test/generation-progress-persistence.test.js",
+              "--testTimeout=30000",
+              "--maxWorkers=1"
+            ],
+            "outcome": "passed",
+            "summary": "验证结构图表、分组索引、旧卡片恢复和真实覆盖缺口。",
+            "verifiedCommit": "ec05ee287273ee26f6032563de807a6cf677959f",
+            "completedAt": "2026-11-23T06:35:05.896479+00:00",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "用截图会话和在用计划的只读重放核对上限与旧卡回执，测试检查客户端实际回执行为。"
+        },
+        "acceptanceCriteria": [
+          "首次读完报告后达到输出上限会有限续作，已创建的面板不会重复创建",
+          "同会话复指文档可读取原上传的 Markdown，历史纯读取回合可手动继续",
+          "准确核验分组计数、趋势、排名与索引，恢复有依据的旧卡误报并保留真实缺项"
+        ],
+        "risks": [
+          "自动续作有上限且受用户停止与权限状态约束。",
+          "模型验证使用本地模拟服务，原始会话仅离线重放。"
+        ],
+        "generatedAt": "2026-11-23T06:35:06.525023+00:00"
+      },
+      "merged": {
+        "mergeCommit": "0a4bda67e2b81cf0a9e5965d1cc8785b74e3b0c8",
+        "verificationCommit": "0a4bda67e2b81cf0a9e5965d1cc8785b74e3b0c8",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/problem-feedback-worker.test.js",
+              "test/research-board-notifications-center.test.ts",
+              "test/collaboration-client.test.ts",
+              "test/home-operations-actions.test.ts",
+              "test/home-operations-navigation.test.ts",
+              "test/image-factory-canvases.test.ts",
+              "test/image-factory-native.test.js",
+              "test/image-factory-layer-gesture.test.ts",
+              "test/image-factory-canvas-workspace.test.ts",
+              "test/sidebar-session-switcher-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/problem-feedback-worker.test.js test/research-board-notifications-center.test.ts test/collaboration-client.test.ts test/home-operations-actions.test.ts test/home-operations-navigation.test.ts test/image-factory-canvases.test.ts test/image-factory-native.test.js test/image-factory-layer-gesture.test.ts test/image-factory-canvas-workspace.test.ts test/sidebar-session-switcher-browser.test.ts",
+            "verifiedCommit": "0a4bda67e2b81cf0a9e5965d1cc8785b74e3b0c8",
+            "completedAt": "2026-11-23T06:35:25.728Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/notes-service.test.ts",
+              "test/notes-inline-ai-browser.test.ts",
+              "-t",
+              "sidebar image prompt|image questions|image.*after reopening|Space-prompt image"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/notes-service.test.ts test/notes-inline-ai-browser.test.ts -t sidebar image prompt|image questions|image.*after reopening|Space-prompt image",
+            "verifiedCommit": "0a4bda67e2b81cf0a9e5965d1cc8785b74e3b0c8",
+            "completedAt": "2026-11-23T06:35:25.728Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "acknowledges Enter immediately|shows image chat admission"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/pending-conversation-rendered.test.js -t acknowledges Enter immediately|shows image chat admission",
+            "verifiedCommit": "0a4bda67e2b81cf0a9e5965d1cc8785b74e3b0c8",
+            "completedAt": "2026-11-23T06:35:25.728Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/sidebar-new-session-actions.test.ts",
+              "-t",
+              "opens a new .+ session without reusing the previous app session"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/sidebar-new-session-actions.test.ts -t opens a new .+ session without reusing the previous app session",
+            "verifiedCommit": "0a4bda67e2b81cf0a9e5965d1cc8785b74e3b0c8",
+            "completedAt": "2026-11-23T06:35:25.728Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "0a4bda67e2b81cf0a9e5965d1cc8785b74e3b0c8",
+            "completedAt": "2026-11-23T06:35:25.728Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workbench-output-limit.test.js",
+              "test/workbench-resume-request.test.js",
+              "test/conversation-components-policy.test.js",
+              "test/workbench-mixed-document-adapter.test.js",
+              "test/workbench-execution-policy.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/workbench-output-limit.test.js test/workbench-resume-request.test.js test/conversation-components-policy.test.js test/workbench-mixed-document-adapter.test.js test/workbench-execution-policy.test.js",
+            "verifiedCommit": "0a4bda67e2b81cf0a9e5965d1cc8785b74e3b0c8",
+            "completedAt": "2026-11-23T06:35:25.728Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workbench-prototype-evidence.test.js",
+              "-t",
+              "workbench document follow-ups"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/workbench-prototype-evidence.test.js -t workbench document follow-ups",
+            "verifiedCommit": "0a4bda67e2b81cf0a9e5965d1cc8785b74e3b0c8",
+            "completedAt": "2026-11-23T06:35:25.728Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/component-delivery-scope.test.js",
+              "test/workbench-grouped-quantity.test.js",
+              "test/workbench-explicit-scope.test.js",
+              "test/research-generation-watch.test.js",
+              "test/research-planning-feedback.test.js",
+              "test/research-workbench-feedback.test.js",
+              "test/workbench-feedback-upgrade-preservation.test.js",
+              "test/generation-progress-persistence.test.js",
+              "--testTimeout=30000",
+              "--maxWorkers=1"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/component-delivery-scope.test.js test/workbench-grouped-quantity.test.js test/workbench-explicit-scope.test.js test/research-generation-watch.test.js test/research-planning-feedback.test.js test/research-workbench-feedback.test.js test/workbench-feedback-upgrade-preservation.test.js test/generation-progress-persistence.test.js --testTimeout=30000 --maxWorkers=1",
+            "verifiedCommit": "0a4bda67e2b81cf0a9e5965d1cc8785b74e3b0c8",
+            "completedAt": "2026-11-23T06:35:25.728Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "recordedAt": "2026-11-23T06:35:25.728Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "表格触控板横滚与组件滑块双向同步",
+        "branch": "codex/feat/table-scroll-sync-20261123",
+        "baseCommit": "545ed9527cf1524dae00736ebacae80a4e3b31ad",
+        "tipCommit": "0dd382bac8187e29dbf3b2978c2cebf374fa39bb",
+        "commits": [
+          {
+            "commit": "0dd382bac8187e29dbf3b2978c2cebf374fa39bb",
+            "parents": [
+              "545ed9527cf1524dae00736ebacae80a4e3b31ad"
+            ],
+            "subject": "修复表格重排和触控板滚动后滑块不同步"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-scrollbars.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/research-grid-ui.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/workbench-scrollbar-theme-browser.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workbench-scrollbar-theme-browser.test.js",
+              "--testTimeout=30000",
+              "--maxWorkers=1"
+            ],
+            "outcome": "passed",
+            "summary": "验证原生与沙箱多表、触控板横滚、卡片重排及拖动反馈。",
+            "verifiedCommit": "0dd382bac8187e29dbf3b2978c2cebf374fa39bb",
+            "completedAt": "2026-11-23T06:55:41.648985+00:00",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "隔离桌面客户端复现表格移至96而宿主滑块停在0，Chromium 重放原表并核验滚动、反向和拖动后的修复。"
+        },
+        "acceptanceCriteria": [
+          "卡片尺寸变化后横向触控板滚动与滑块保持一致",
+          "拖动滑块控制同一张表，多张表独立工作"
+        ],
+        "risks": [
+          "已用原始表格重放，未修改用户原会话数据。"
+        ],
+        "generatedAt": "2026-11-23T06:55:41.649233+00:00"
+      },
+      "merged": {
+        "mergeCommit": "e3e890ce8c28a753e2818600a0ab0656986d1461",
+        "verificationCommit": "e3e890ce8c28a753e2818600a0ab0656986d1461",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/problem-feedback-worker.test.js",
+              "test/research-board-notifications-center.test.ts",
+              "test/collaboration-client.test.ts",
+              "test/home-operations-actions.test.ts",
+              "test/home-operations-navigation.test.ts",
+              "test/image-factory-canvases.test.ts",
+              "test/image-factory-native.test.js",
+              "test/image-factory-layer-gesture.test.ts",
+              "test/image-factory-canvas-workspace.test.ts",
+              "test/sidebar-session-switcher-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/problem-feedback-worker.test.js test/research-board-notifications-center.test.ts test/collaboration-client.test.ts test/home-operations-actions.test.ts test/home-operations-navigation.test.ts test/image-factory-canvases.test.ts test/image-factory-native.test.js test/image-factory-layer-gesture.test.ts test/image-factory-canvas-workspace.test.ts test/sidebar-session-switcher-browser.test.ts",
+            "verifiedCommit": "e3e890ce8c28a753e2818600a0ab0656986d1461",
+            "completedAt": "2026-11-23T06:55:51.865Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/notes-service.test.ts",
+              "test/notes-inline-ai-browser.test.ts",
+              "-t",
+              "sidebar image prompt|image questions|image.*after reopening|Space-prompt image"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/notes-service.test.ts test/notes-inline-ai-browser.test.ts -t sidebar image prompt|image questions|image.*after reopening|Space-prompt image",
+            "verifiedCommit": "e3e890ce8c28a753e2818600a0ab0656986d1461",
+            "completedAt": "2026-11-23T06:55:51.865Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "acknowledges Enter immediately|shows image chat admission"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/pending-conversation-rendered.test.js -t acknowledges Enter immediately|shows image chat admission",
+            "verifiedCommit": "e3e890ce8c28a753e2818600a0ab0656986d1461",
+            "completedAt": "2026-11-23T06:55:51.865Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/sidebar-new-session-actions.test.ts",
+              "-t",
+              "opens a new .+ session without reusing the previous app session"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/sidebar-new-session-actions.test.ts -t opens a new .+ session without reusing the previous app session",
+            "verifiedCommit": "e3e890ce8c28a753e2818600a0ab0656986d1461",
+            "completedAt": "2026-11-23T06:55:51.865Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "e3e890ce8c28a753e2818600a0ab0656986d1461",
+            "completedAt": "2026-11-23T06:55:51.865Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workbench-output-limit.test.js",
+              "test/workbench-resume-request.test.js",
+              "test/conversation-components-policy.test.js",
+              "test/workbench-mixed-document-adapter.test.js",
+              "test/workbench-execution-policy.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/workbench-output-limit.test.js test/workbench-resume-request.test.js test/conversation-components-policy.test.js test/workbench-mixed-document-adapter.test.js test/workbench-execution-policy.test.js",
+            "verifiedCommit": "e3e890ce8c28a753e2818600a0ab0656986d1461",
+            "completedAt": "2026-11-23T06:55:51.865Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workbench-prototype-evidence.test.js",
+              "-t",
+              "workbench document follow-ups"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/workbench-prototype-evidence.test.js -t workbench document follow-ups",
+            "verifiedCommit": "e3e890ce8c28a753e2818600a0ab0656986d1461",
+            "completedAt": "2026-11-23T06:55:51.865Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/component-delivery-scope.test.js",
+              "test/workbench-grouped-quantity.test.js",
+              "test/workbench-explicit-scope.test.js",
+              "test/research-generation-watch.test.js",
+              "test/research-planning-feedback.test.js",
+              "test/research-workbench-feedback.test.js",
+              "test/workbench-feedback-upgrade-preservation.test.js",
+              "test/generation-progress-persistence.test.js",
+              "--testTimeout=30000",
+              "--maxWorkers=1"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/component-delivery-scope.test.js test/workbench-grouped-quantity.test.js test/workbench-explicit-scope.test.js test/research-generation-watch.test.js test/research-planning-feedback.test.js test/research-workbench-feedback.test.js test/workbench-feedback-upgrade-preservation.test.js test/generation-progress-persistence.test.js --testTimeout=30000 --maxWorkers=1",
+            "verifiedCommit": "e3e890ce8c28a753e2818600a0ab0656986d1461",
+            "completedAt": "2026-11-23T06:55:51.865Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workbench-scrollbar-theme-browser.test.js",
+              "--testTimeout=30000",
+              "--maxWorkers=1"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/workbench-scrollbar-theme-browser.test.js --testTimeout=30000 --maxWorkers=1",
+            "verifiedCommit": "e3e890ce8c28a753e2818600a0ab0656986d1461",
+            "completedAt": "2026-11-23T06:55:51.865Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-11-23T06:55:51.865Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/problem-feedback-worker.test.js",
+        "test/research-board-notifications-center.test.ts",
+        "test/collaboration-client.test.ts",
+        "test/home-operations-actions.test.ts",
+        "test/home-operations-navigation.test.ts",
+        "test/image-factory-canvases.test.ts",
+        "test/image-factory-native.test.js",
+        "test/image-factory-layer-gesture.test.ts",
+        "test/image-factory-canvas-workspace.test.ts",
+        "test/sidebar-session-switcher-browser.test.ts"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/notes-service.test.ts",
+        "test/notes-inline-ai-browser.test.ts",
+        "-t",
+        "sidebar image prompt|image questions|image.*after reopening|Space-prompt image"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/pending-conversation-rendered.test.js",
+        "-t",
+        "acknowledges Enter immediately|shows image chat admission"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/sidebar-new-session-actions.test.ts",
+        "-t",
+        "opens a new .+ session without reusing the previous app session"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/workbench-output-limit.test.js",
+        "test/workbench-resume-request.test.js",
+        "test/conversation-components-policy.test.js",
+        "test/workbench-mixed-document-adapter.test.js",
+        "test/workbench-execution-policy.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/workbench-prototype-evidence.test.js",
+        "-t",
+        "workbench document follow-ups"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/component-delivery-scope.test.js",
+        "test/workbench-grouped-quantity.test.js",
+        "test/workbench-explicit-scope.test.js",
+        "test/research-generation-watch.test.js",
+        "test/research-planning-feedback.test.js",
+        "test/research-workbench-feedback.test.js",
+        "test/workbench-feedback-upgrade-preservation.test.js",
+        "test/generation-progress-persistence.test.js",
+        "--testTimeout=30000",
+        "--maxWorkers=1"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/workbench-scrollbar-theme-browser.test.js",
+        "--testTimeout=30000",
+        "--maxWorkers=1"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}

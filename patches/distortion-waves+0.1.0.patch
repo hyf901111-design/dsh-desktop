@@ -1,0 +1,88 @@
+diff --git a/node_modules/distortion-waves/dist/index.cjs b/node_modules/distortion-waves/dist/index.cjs
+index 74d4e44..c9b3b18 100644
+--- a/node_modules/distortion-waves/dist/index.cjs
++++ b/node_modules/distortion-waves/dist/index.cjs
+@@ -164,6 +164,19 @@ float edgeSDF(vec2 p, vec2 halfSize, float radius) {
+ vec2 perimeterAt(vec2 p, vec2 halfSize, float r) {
+   float ex = max(halfSize.x - r, 0.0);
+   float ey = max(halfSize.y - r, 0.0);
++  // A ray from the center meets the same perimeter location at every depth.
++  // Choosing the nearest side for interior pixels leaves a diagonal seam.
++  vec2 corner = vec2(ex, ey);
++  vec2 ap = abs(p);
++  vec2 scale = ap / halfSize;
++  vec2 edge = ap / max(max(scale.x, scale.y), 1e-6);
++  if (r > 0.0 && all(greaterThan(edge, corner))) {
++    vec2 direction = normalize(ap);
++    float offset = direction.x * ey - direction.y * ex;
++    float distance = dot(direction, corner) + sqrt(max(r * r - offset * offset, 0.0));
++    edge = direction * distance;
++  }
++  p = sign(p) * edge;
+   float arc = 0.5 * PI * r;
+   float P = 4.0 * (ex + ey + arc);
+   float ax = abs(p.x), ay = abs(p.y);
+@@ -279,7 +292,8 @@ void main() {
+   float d = w.d, time = uF[5], glow = uF[11], rim = uF[13];
+   vec2 c = p - uSize * 0.5;
+   float inset = max(-edgeSDF(c, uSize * 0.5, uCorner), 0.0);
+-  bool nearEdge = rim > 0.0 && inset < max(uRimWidth * 2.2 * (1.0 + 1.9 * uUneven), uHairW * 0.5 + 0.75);
++  float rimReach = uRimWidth * 2.2 * (1.0 + 1.9 * uUneven);
++  bool nearEdge = rim > 0.0 && inset < max(rimReach, uHairW * 0.5 + 0.75);
+   if (glow <= 0.0 && !nearEdge) {
+     outColor = vec4((col + dither(gl_FragCoord.xy) / 255.0) * own, own);
+     return;
+@@ -309,7 +323,8 @@ void main() {
+     float thickness = 1.0;
+     if (uUneven > 0.0) thickness = max(1.0 + (rimThickness(edge.x, edge.y) - 1.0) * uUneven, 0.04);
+     float hk = inset / (uRimWidth * thickness);
+-    float hug = exp(-hk * hk);
++    // Bright lobes must fade to zero before the shader skips the interior.
++    float hug = exp(-hk * hk) * (1.0 - smoothstep(rimReach * 0.6, max(rimReach, 1e-4), inset));
+     float reached = 1.0 - smoothstep(-uLead * 0.7, uLead * 0.5, d);
+     float kept = smoothstep(-uRimSoftness, uRimSoftness, d + (uF[3] - uF[12]) / w.g);
+     shimmer = 0.5 + 0.5 * sin(time * 3.4 - edge.x / edge.y * 4.0 * PI);
+diff --git a/node_modules/distortion-waves/dist/index.es.js b/node_modules/distortion-waves/dist/index.es.js
+index ddef541..62cb6d5 100644
+--- a/node_modules/distortion-waves/dist/index.es.js
++++ b/node_modules/distortion-waves/dist/index.es.js
+@@ -426,6 +426,19 @@ float edgeSDF(vec2 p, vec2 halfSize, float radius) {
+ vec2 perimeterAt(vec2 p, vec2 halfSize, float r) {
+   float ex = max(halfSize.x - r, 0.0);
+   float ey = max(halfSize.y - r, 0.0);
++  // A ray from the center meets the same perimeter location at every depth.
++  // Choosing the nearest side for interior pixels leaves a diagonal seam.
++  vec2 corner = vec2(ex, ey);
++  vec2 ap = abs(p);
++  vec2 scale = ap / halfSize;
++  vec2 edge = ap / max(max(scale.x, scale.y), 1e-6);
++  if (r > 0.0 && all(greaterThan(edge, corner))) {
++    vec2 direction = normalize(ap);
++    float offset = direction.x * ey - direction.y * ex;
++    float distance = dot(direction, corner) + sqrt(max(r * r - offset * offset, 0.0));
++    edge = direction * distance;
++  }
++  p = sign(p) * edge;
+   float arc = 0.5 * PI * r;
+   float P = 4.0 * (ex + ey + arc);
+   float ax = abs(p.x), ay = abs(p.y);
+@@ -541,7 +554,8 @@ void main() {
+   float d = w.d, time = uF[5], glow = uF[11], rim = uF[13];
+   vec2 c = p - uSize * 0.5;
+   float inset = max(-edgeSDF(c, uSize * 0.5, uCorner), 0.0);
+-  bool nearEdge = rim > 0.0 && inset < max(uRimWidth * 2.2 * (1.0 + 1.9 * uUneven), uHairW * 0.5 + 0.75);
++  float rimReach = uRimWidth * 2.2 * (1.0 + 1.9 * uUneven);
++  bool nearEdge = rim > 0.0 && inset < max(rimReach, uHairW * 0.5 + 0.75);
+   if (glow <= 0.0 && !nearEdge) {
+     outColor = vec4((col + dither(gl_FragCoord.xy) / 255.0) * own, own);
+     return;
+@@ -571,7 +585,8 @@ void main() {
+     float thickness = 1.0;
+     if (uUneven > 0.0) thickness = max(1.0 + (rimThickness(edge.x, edge.y) - 1.0) * uUneven, 0.04);
+     float hk = inset / (uRimWidth * thickness);
+-    float hug = exp(-hk * hk);
++    // Bright lobes must fade to zero before the shader skips the interior.
++    float hug = exp(-hk * hk) * (1.0 - smoothstep(rimReach * 0.6, max(rimReach, 1e-4), inset));
+     float reached = 1.0 - smoothstep(-uLead * 0.7, uLead * 0.5, d);
+     float kept = smoothstep(-uRimSoftness, uRimSoftness, d + (uF[3] - uF[12]) / w.g);
+     shimmer = 0.5 + 0.5 * sin(time * 3.4 - edge.x / edge.y * 4.0 * PI);

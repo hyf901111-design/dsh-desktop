@@ -1,0 +1,1157 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261123-03",
+  "branch": "codex/integration/20261123-03",
+  "baseMainCommit": "3449a79e3410e31df11492f859855b75d670c626",
+  "expectedMainCommit": "3449a79e3410e31df11492f859855b75d670c626",
+  "createdAt": "2026-11-23T14:57:28.313Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "演示最终交付卡片",
+        "branch": "codex/feat/ppt-layout-edit-20261123",
+        "baseCommit": "6c722daea0dd7a5242833c559e2374cbfca2cbe9",
+        "tipCommit": "cb7a5997f1abdd07ed30066463d31420257c4de1",
+        "commits": [
+          {
+            "commit": "cb7a5997f1abdd07ed30066463d31420257c4de1",
+            "parents": [
+              "6c722daea0dd7a5242833c559e2374cbfca2cbe9"
+            ],
+            "subject": "让完成轮次的演示交付回执显示为可打开的文件卡片"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "docs/presentation-files-delivery.md"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/presentation-files.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/deliverable-cards.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/delivery-file-model.d.mts"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/delivery-file-model.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/deliverable-cards.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/deliverable-cards.test.js",
+              "test/delivery-file-model.test.js",
+              "test/presentation-files.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "158 项聚焦验证，包括终止回执在闭轮后呈现的原生与 Code Mode 文件卡片",
+            "verifiedCommit": "cb7a5997f1abdd07ed30066463d31420257c4de1",
+            "completedAt": "2026-11-23T16:26:13.630535+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "投影组件与卡片挂载测试通过，待共享客户端原生会话验证可打开的最终文件。"
+        },
+        "acceptanceCriteria": [
+          "已有演示实际按内容重排",
+          "新建办公报告生成可编辑品牌页",
+          "真实文件验收成功后停止"
+        ],
+        "risks": [
+          "特殊素材型和动画页需个别设计；模型会话质量需现场复核。"
+        ],
+        "generatedAt": "2026-11-23T16:26:13.630535+00:00"
+      },
+      "merged": {
+        "mergeCommit": "53a28d02c0c7d07f92bad03a0a037f9a00da152c",
+        "verificationCommit": "53a28d02c0c7d07f92bad03a0a037f9a00da152c",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/bundled-ppt-skill.test.ts",
+              "test/integration-bundled-skill.test.js",
+              "-t",
+              "discoverable through|actual shipped PPT"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/bundled-ppt-skill.test.ts test/integration-bundled-skill.test.js -t discoverable through|actual shipped PPT",
+            "verifiedCommit": "53a28d02c0c7d07f92bad03a0a037f9a00da152c",
+            "completedAt": "2026-11-23T16:26:30.135Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "python3",
+              "-B",
+              "test/efund_layout_edit_test.py"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：python3 -B test/efund_layout_edit_test.py",
+            "verifiedCommit": "53a28d02c0c7d07f92bad03a0a037f9a00da152c",
+            "completedAt": "2026-11-23T16:26:30.135Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-11-23T16:26:30.135Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "主页悬停会话列表、看板文件夹与桌面启动页修复",
+        "branch": "codex/feat/home-hover-status-20261123",
+        "baseCommit": "3449a79e3410e31df11492f859855b75d670c626",
+        "tipCommit": "2133970ab5499a5bfadc56a6dc54c6d64911b7cc",
+        "commits": [
+          {
+            "commit": "58660bf04bcbe6da50b3aed7577ef8d25bb906ac",
+            "parents": [
+              "3449a79e3410e31df11492f859855b75d670c626"
+            ],
+            "subject": "修复：桌面客户端新开窗口进入主页，同窗口刷新保留会话"
+          },
+          {
+            "commit": "2133970ab5499a5bfadc56a6dc54c6d64911b7cc",
+            "parents": [
+              "58660bf04bcbe6da50b3aed7577ef8d25bb906ac"
+            ],
+            "subject": "修复：主页悬停面板同步侧栏会话、运行指示和看板文件夹"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/patch-research-board-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/session-view-preferences.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/patch-web-frontend-loading.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/browser/native-menus.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/navigation-shortcuts.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-boards-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/sidebar-session-switcher.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-board-sidebar-overflow.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/sidebar-new-session-actions.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/sidebar-session-switcher-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面端类型检查",
+            "verifiedCommit": "2133970ab5499a5bfadc56a6dc54c6d64911b7cc",
+            "completedAt": "2026-11-23T16:54:30.784314+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "--testTimeout=30000",
+              "test/sidebar-session-switcher-browser.test.ts",
+              "test/sidebar-session-search.test.ts",
+              "test/browser-menu-overlay-focus.test.ts",
+              "test/sidebar-session-recency.test.ts",
+              "test/research-board-activity.test.ts",
+              "test/research-board-sidebar-overflow.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "会话筛选和排序、运行状态、看板分组与浏览器原生浮层",
+            "verifiedCommit": "2133970ab5499a5bfadc56a6dc54c6d64911b7cc",
+            "completedAt": "2026-11-23T16:54:33.779471+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "--testTimeout=30000",
+              "test/sidebar-new-session-actions.test.ts",
+              "-t",
+              "fresh desktop window|opens Home directly|opens a new .+ session without reusing the previous app session"
+            ],
+            "outcome": "passed",
+            "summary": "打开和刷新客户端、主页与手动打开表格等应用",
+            "verifiedCommit": "2133970ab5499a5bfadc56a6dc54c6d64911b7cc",
+            "completedAt": "2026-11-23T16:54:31.729236+00:00",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "在 Chromium 中验证真实侧栏与浮层、当前会话在前五条、实时载入动画和分组交互。已对桌面运行时验证旧表格选择、新窗口、同窗口刷新和手动打开应用。"
+        },
+        "acceptanceCriteria": [
+          "当前会话在悬停面板中可见，排序、草稿筛选与展开侧栏一致",
+          "会话运行时显示原生旋转指示，结束后消失，浏览器网页浮层也同步",
+          "看板直接分为个人和协作两个看板文件夹，沿用手动顺序",
+          "桌面新开窗口进入主页，刷新当前窗口保留所打开的会话"
+        ],
+        "risks": [
+          "本次验证覆盖隔离窗口和运行时，未替换用户正在使用的客户端。"
+        ],
+        "generatedAt": "2026-11-23T16:54:33.819268+00:00"
+      },
+      "merged": {
+        "mergeCommit": "83840766f115e7f655ede41480c4ba6b66e69d4b",
+        "verificationCommit": "83840766f115e7f655ede41480c4ba6b66e69d4b",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/bundled-ppt-skill.test.ts",
+              "test/integration-bundled-skill.test.js",
+              "-t",
+              "discoverable through|actual shipped PPT"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/bundled-ppt-skill.test.ts test/integration-bundled-skill.test.js -t discoverable through|actual shipped PPT",
+            "verifiedCommit": "83840766f115e7f655ede41480c4ba6b66e69d4b",
+            "completedAt": "2026-11-23T22:09:17.199Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "python3",
+              "-B",
+              "test/efund_layout_edit_test.py"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：python3 -B test/efund_layout_edit_test.py",
+            "verifiedCommit": "83840766f115e7f655ede41480c4ba6b66e69d4b",
+            "completedAt": "2026-11-23T22:09:17.199Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "83840766f115e7f655ede41480c4ba6b66e69d4b",
+            "completedAt": "2026-11-23T22:09:17.199Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "--testTimeout=30000",
+              "test/sidebar-session-switcher-browser.test.ts",
+              "test/sidebar-session-search.test.ts",
+              "test/browser-menu-overlay-focus.test.ts",
+              "test/sidebar-session-recency.test.ts",
+              "test/research-board-activity.test.ts",
+              "test/research-board-sidebar-overflow.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 --testTimeout=30000 test/sidebar-session-switcher-browser.test.ts test/sidebar-session-search.test.ts test/browser-menu-overlay-focus.test.ts test/sidebar-session-recency.test.ts test/research-board-activity.test.ts test/research-board-sidebar-overflow.test.ts",
+            "verifiedCommit": "83840766f115e7f655ede41480c4ba6b66e69d4b",
+            "completedAt": "2026-11-23T22:09:17.199Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "--testTimeout=30000",
+              "test/sidebar-new-session-actions.test.ts",
+              "-t",
+              "fresh desktop window|opens Home directly|opens a new .+ session without reusing the previous app session"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 --testTimeout=30000 test/sidebar-new-session-actions.test.ts -t fresh desktop window|opens Home directly|opens a new .+ session without reusing the previous app session",
+            "verifiedCommit": "83840766f115e7f655ede41480c4ba6b66e69d4b",
+            "completedAt": "2026-11-23T22:09:17.199Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "recordedAt": "2026-11-23T22:09:17.199Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "消息中心外部点击关闭与图像原比例文案",
+        "branch": "codex/feat/notification-ratio-20261124",
+        "baseCommit": "3449a79e3410e31df11492f859855b75d670c626",
+        "tipCommit": "59c05631008667a1938488e66951ff6e2c91c736",
+        "commits": [
+          {
+            "commit": "9323dd89cd8517803d8107c7f2a8382f220560b3",
+            "parents": [
+              "3449a79e3410e31df11492f859855b75d670c626"
+            ],
+            "subject": "修复：点击演示编辑器及其他菜单外区域时关闭消息中心"
+          },
+          {
+            "commit": "59c05631008667a1938488e66951ff6e2c91c736",
+            "parents": [
+              "9323dd89cd8517803d8107c7f2a8382f220560b3"
+            ],
+            "subject": "调整：图像画布比例选项显示为原比例"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/view.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notification-center.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-board-notifications-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/image-factory-layer-gesture.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/pending-conversation-rendered.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/research-board-notifications-center.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面端类型检查",
+            "verifiedCommit": "59c05631008667a1938488e66951ff6e2c91c736",
+            "completedAt": "2026-11-23T22:48:46.582988+00:00",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/research-board-notifications-center.test.ts",
+              "test/image-factory-layer-gesture.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "消息中心和图像画布交互",
+            "verifiedCommit": "59c05631008667a1938488e66951ff6e2c91c736",
+            "completedAt": "2026-11-23T22:48:41.351835+00:00",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "restores a custom canvas ratio"
+            ],
+            "outcome": "passed",
+            "summary": "Chromium 实测恢复原始画布宽高",
+            "verifiedCommit": "59c05631008667a1938488e66951ff6e2c91c736",
+            "completedAt": "2026-11-23T22:48:48.341037+00:00",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 实测跨域演示框架、阻止冒泡的外部控件、菜单内筛选和铃铛开关。通过图像菜单验证 16:9 切回 257×389。"
+        },
+        "acceptanceCriteria": [
+          "点击嵌入的编辑器或普通界面可关闭消息中心，菜单内筛选正常",
+          "图像菜单显示原比例并恢复源图尺寸"
+        ],
+        "risks": [],
+        "generatedAt": "2026-11-23T22:48:48.372003+00:00"
+      },
+      "merged": {
+        "mergeCommit": "85e85a651e0937308209328938573ff3f24d5b35",
+        "verificationCommit": "85e85a651e0937308209328938573ff3f24d5b35",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/bundled-ppt-skill.test.ts",
+              "test/integration-bundled-skill.test.js",
+              "-t",
+              "discoverable through|actual shipped PPT"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/bundled-ppt-skill.test.ts test/integration-bundled-skill.test.js -t discoverable through|actual shipped PPT",
+            "verifiedCommit": "85e85a651e0937308209328938573ff3f24d5b35",
+            "completedAt": "2026-11-23T22:53:59.262Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "python3",
+              "-B",
+              "test/efund_layout_edit_test.py"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：python3 -B test/efund_layout_edit_test.py",
+            "verifiedCommit": "85e85a651e0937308209328938573ff3f24d5b35",
+            "completedAt": "2026-11-23T22:53:59.262Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "85e85a651e0937308209328938573ff3f24d5b35",
+            "completedAt": "2026-11-23T22:53:59.262Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "--testTimeout=30000",
+              "test/sidebar-session-switcher-browser.test.ts",
+              "test/sidebar-session-search.test.ts",
+              "test/browser-menu-overlay-focus.test.ts",
+              "test/sidebar-session-recency.test.ts",
+              "test/research-board-activity.test.ts",
+              "test/research-board-sidebar-overflow.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 --testTimeout=30000 test/sidebar-session-switcher-browser.test.ts test/sidebar-session-search.test.ts test/browser-menu-overlay-focus.test.ts test/sidebar-session-recency.test.ts test/research-board-activity.test.ts test/research-board-sidebar-overflow.test.ts",
+            "verifiedCommit": "85e85a651e0937308209328938573ff3f24d5b35",
+            "completedAt": "2026-11-23T22:53:59.262Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "--testTimeout=30000",
+              "test/sidebar-new-session-actions.test.ts",
+              "-t",
+              "fresh desktop window|opens Home directly|opens a new .+ session without reusing the previous app session"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 --testTimeout=30000 test/sidebar-new-session-actions.test.ts -t fresh desktop window|opens Home directly|opens a new .+ session without reusing the previous app session",
+            "verifiedCommit": "85e85a651e0937308209328938573ff3f24d5b35",
+            "completedAt": "2026-11-23T22:53:59.262Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "85e85a651e0937308209328938573ff3f24d5b35",
+            "completedAt": "2026-11-23T22:53:59.262Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/research-board-notifications-center.test.ts",
+              "test/image-factory-layer-gesture.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 test/research-board-notifications-center.test.ts test/image-factory-layer-gesture.test.ts",
+            "verifiedCommit": "85e85a651e0937308209328938573ff3f24d5b35",
+            "completedAt": "2026-11-23T22:53:59.262Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "restores a custom canvas ratio"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 test/pending-conversation-rendered.test.js -t restores a custom canvas ratio",
+            "verifiedCommit": "85e85a651e0937308209328938573ff3f24d5b35",
+            "completedAt": "2026-11-23T22:53:59.262Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-11-23T22:53:59.262Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "首次安装预置自选研究看板、侧栏最近会话与知识库加号对齐",
+        "branch": "codex/feat/starter-board-sidebar-20261124",
+        "baseCommit": "3449a79e3410e31df11492f859855b75d670c626",
+        "tipCommit": "dd4635c07c218f4d44bb960c37d5b62d6ecb0f0f",
+        "commits": [
+          {
+            "commit": "5c66dbffad685329912b72d177053f17908608fc",
+            "parents": [
+              "3449a79e3410e31df11492f859855b75d670c626"
+            ],
+            "subject": "对齐知识库新建文件夹加号与计数徽标"
+          },
+          {
+            "commit": "01d416dc0a4a23b7d9d103cc31d02d6c330f172e",
+            "parents": [
+              "5c66dbffad685329912b72d177053f17908608fc"
+            ],
+            "subject": "首次安装预置可编辑的自选研究看板并保留删除状态"
+          },
+          {
+            "commit": "309c4faf7b6222f71c55d036d2ea9fe4d3d51098",
+            "parents": [
+              "01d416dc0a4a23b7d9d103cc31d02d6c330f172e"
+            ],
+            "subject": "侧栏支持在目录与最近使用的会话之间切换"
+          },
+          {
+            "commit": "46e5e45ae4a4bde094f303956ed28a8a813e74b6",
+            "parents": [
+              "309c4faf7b6222f71c55d036d2ea9fe4d3d51098"
+            ],
+            "subject": "在自选列表预置宽基指数并正确显示指数联动行情与公告"
+          },
+          {
+            "commit": "83a07dfd591ae0d31d95775214a176767ffc0775",
+            "parents": [
+              "46e5e45ae4a4bde094f303956ed28a8a813e74b6"
+            ],
+            "subject": "统一：收起侧栏后按当前视图展示主页会话列表"
+          },
+          {
+            "commit": "bf6a56c6e99ba5c4226f98025dfdeeb2c04963d7",
+            "parents": [
+              "83a07dfd591ae0d31d95775214a176767ffc0775"
+            ],
+            "subject": "修复公告组件手动切换公司时无法解除行情联动"
+          },
+          {
+            "commit": "dd4635c07c218f4d44bb960c37d5b62d6ecb0f0f",
+            "parents": [
+              "bf6a56c6e99ba5c4226f98025dfdeeb2c04963d7"
+            ],
+            "subject": "修复客户端更换端口后侧栏视图和最近会话顺序丢失"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/board-directories.js"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/watchlist-board.d.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/watchlist-board.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/financial-widget-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/home-guide-native.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/patch-research-board-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/financial/public-widget-data.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/home-theme-preferences.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/research-boards-service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/launch-root.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/research-boards-store.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/research-canvas-storage.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-b-icons.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/knowledge/workspace.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-boards-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/scheduled/view.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/sidebar-recent-sessions.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/sidebar-session-switcher.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/sidebar-session-storage.d.mts"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/sidebar-session-storage.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/financial-widget-announcements-public.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/financial-widget-announcements.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/fixtures/sidebar-recent-sessions-browser.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/home-guide-session.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/knowledge-workspace-rendered.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/scheduled-task-view.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/sidebar-recent-sessions-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/sidebar-session-switcher-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/starter-watchlist-board.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面端类型检查",
+            "verifiedCommit": "dd4635c07c218f4d44bb960c37d5b62d6ecb0f0f",
+            "completedAt": "2026-11-23T23:45:36.121064+00:00",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/starter-watchlist-board.test.js",
+              "test/home-guide-session.test.ts",
+              "test/financial-widget-announcements.test.js",
+              "test/financial-widget-announcements-public.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "首次安装、删除与重启、首页演示和行情公告联动",
+            "verifiedCommit": "dd4635c07c218f4d44bb960c37d5b62d6ecb0f0f",
+            "completedAt": "2026-11-23T23:45:34.702418+00:00",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/sidebar-recent-sessions-browser.test.js",
+              "test/sidebar-session-recency.test.ts",
+              "test/sidebar-session-switcher-browser.test.ts",
+              "test/sidebar-session-search.test.ts",
+              "test/image-history-navigation.test.js",
+              "test/research-canvas-storage.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "侧栏切换、最近会话排序、主页悬停与会话打开",
+            "verifiedCommit": "dd4635c07c218f4d44bb960c37d5b62d6ecb0f0f",
+            "completedAt": "2026-11-23T23:45:49.067819+00:00",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/knowledge-workspace-rendered.test.js",
+              "-t",
+              "lists real session modes|aligns folder counts|moves existing files into a new folder"
+            ],
+            "outcome": "passed",
+            "summary": "知识库目录实际布局和交互",
+            "verifiedCommit": "dd4635c07c218f4d44bb960c37d5b62d6ecb0f0f",
+            "completedAt": "2026-11-23T23:45:43.029595+00:00",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 对照深浅主题计数标签、侧栏顺序及最近会话入口。原生组件检查选择指数和股票时详情、新闻、公告联动。"
+        },
+        "acceptanceCriteria": [
+          "首次安装可在个人看板打开带有五个原生组件的自选研究看板，允许修改和删除",
+          "搜索左侧按钮切换目录和最近使用会话，悬停面板跟随切换",
+          "文件夹加号和统计标签对齐"
+        ],
+        "risks": [],
+        "generatedAt": "2026-11-23T23:45:49.113012+00:00"
+      },
+      "merged": {
+        "mergeCommit": "8109f79d4162d1cf42f1d71910e56767c32e14b7",
+        "verificationCommit": "8109f79d4162d1cf42f1d71910e56767c32e14b7",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/bundled-ppt-skill.test.ts",
+              "test/integration-bundled-skill.test.js",
+              "-t",
+              "discoverable through|actual shipped PPT"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/bundled-ppt-skill.test.ts test/integration-bundled-skill.test.js -t discoverable through|actual shipped PPT",
+            "verifiedCommit": "8109f79d4162d1cf42f1d71910e56767c32e14b7",
+            "completedAt": "2026-11-23T23:52:10.939Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "python3",
+              "-B",
+              "test/efund_layout_edit_test.py"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：python3 -B test/efund_layout_edit_test.py",
+            "verifiedCommit": "8109f79d4162d1cf42f1d71910e56767c32e14b7",
+            "completedAt": "2026-11-23T23:52:10.939Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "8109f79d4162d1cf42f1d71910e56767c32e14b7",
+            "completedAt": "2026-11-23T23:52:10.939Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "--testTimeout=30000",
+              "test/sidebar-session-switcher-browser.test.ts",
+              "test/sidebar-session-search.test.ts",
+              "test/browser-menu-overlay-focus.test.ts",
+              "test/sidebar-session-recency.test.ts",
+              "test/research-board-activity.test.ts",
+              "test/research-board-sidebar-overflow.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 --testTimeout=30000 test/sidebar-session-switcher-browser.test.ts test/sidebar-session-search.test.ts test/browser-menu-overlay-focus.test.ts test/sidebar-session-recency.test.ts test/research-board-activity.test.ts test/research-board-sidebar-overflow.test.ts",
+            "verifiedCommit": "8109f79d4162d1cf42f1d71910e56767c32e14b7",
+            "completedAt": "2026-11-23T23:52:10.939Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "--testTimeout=30000",
+              "test/sidebar-new-session-actions.test.ts",
+              "-t",
+              "fresh desktop window|opens Home directly|opens a new .+ session without reusing the previous app session"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 --testTimeout=30000 test/sidebar-new-session-actions.test.ts -t fresh desktop window|opens Home directly|opens a new .+ session without reusing the previous app session",
+            "verifiedCommit": "8109f79d4162d1cf42f1d71910e56767c32e14b7",
+            "completedAt": "2026-11-23T23:52:10.939Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "8109f79d4162d1cf42f1d71910e56767c32e14b7",
+            "completedAt": "2026-11-23T23:52:10.939Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/research-board-notifications-center.test.ts",
+              "test/image-factory-layer-gesture.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 test/research-board-notifications-center.test.ts test/image-factory-layer-gesture.test.ts",
+            "verifiedCommit": "8109f79d4162d1cf42f1d71910e56767c32e14b7",
+            "completedAt": "2026-11-23T23:52:10.939Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "restores a custom canvas ratio"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 test/pending-conversation-rendered.test.js -t restores a custom canvas ratio",
+            "verifiedCommit": "8109f79d4162d1cf42f1d71910e56767c32e14b7",
+            "completedAt": "2026-11-23T23:52:10.939Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "8109f79d4162d1cf42f1d71910e56767c32e14b7",
+            "completedAt": "2026-11-23T23:52:10.939Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/starter-watchlist-board.test.js",
+              "test/home-guide-session.test.ts",
+              "test/financial-widget-announcements.test.js",
+              "test/financial-widget-announcements-public.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 test/starter-watchlist-board.test.js test/home-guide-session.test.ts test/financial-widget-announcements.test.js test/financial-widget-announcements-public.test.ts",
+            "verifiedCommit": "8109f79d4162d1cf42f1d71910e56767c32e14b7",
+            "completedAt": "2026-11-23T23:52:10.939Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/sidebar-recent-sessions-browser.test.js",
+              "test/sidebar-session-recency.test.ts",
+              "test/sidebar-session-switcher-browser.test.ts",
+              "test/sidebar-session-search.test.ts",
+              "test/image-history-navigation.test.js",
+              "test/research-canvas-storage.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 test/sidebar-recent-sessions-browser.test.js test/sidebar-session-recency.test.ts test/sidebar-session-switcher-browser.test.ts test/sidebar-session-search.test.ts test/image-history-navigation.test.js test/research-canvas-storage.test.ts",
+            "verifiedCommit": "8109f79d4162d1cf42f1d71910e56767c32e14b7",
+            "completedAt": "2026-11-23T23:52:10.939Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/knowledge-workspace-rendered.test.js",
+              "-t",
+              "lists real session modes|aligns folder counts|moves existing files into a new folder"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 test/knowledge-workspace-rendered.test.js -t lists real session modes|aligns folder counts|moves existing files into a new folder",
+            "verifiedCommit": "8109f79d4162d1cf42f1d71910e56767c32e14b7",
+            "completedAt": "2026-11-23T23:52:10.939Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-11-23T23:52:10.939Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/bundled-ppt-skill.test.ts",
+        "test/integration-bundled-skill.test.js",
+        "-t",
+        "discoverable through|actual shipped PPT"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "test/efund_layout_edit_test.py"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--maxWorkers=1",
+        "--testTimeout=30000",
+        "test/sidebar-session-switcher-browser.test.ts",
+        "test/sidebar-session-search.test.ts",
+        "test/browser-menu-overlay-focus.test.ts",
+        "test/sidebar-session-recency.test.ts",
+        "test/research-board-activity.test.ts",
+        "test/research-board-sidebar-overflow.test.ts"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--maxWorkers=1",
+        "--testTimeout=30000",
+        "test/sidebar-new-session-actions.test.ts",
+        "-t",
+        "fresh desktop window|opens Home directly|opens a new .+ session without reusing the previous app session"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--maxWorkers=1",
+        "test/research-board-notifications-center.test.ts",
+        "test/image-factory-layer-gesture.test.ts"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--maxWorkers=1",
+        "test/pending-conversation-rendered.test.js",
+        "-t",
+        "restores a custom canvas ratio"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--maxWorkers=1",
+        "test/starter-watchlist-board.test.js",
+        "test/home-guide-session.test.ts",
+        "test/financial-widget-announcements.test.js",
+        "test/financial-widget-announcements-public.test.ts"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--maxWorkers=1",
+        "test/sidebar-recent-sessions-browser.test.js",
+        "test/sidebar-session-recency.test.ts",
+        "test/sidebar-session-switcher-browser.test.ts",
+        "test/sidebar-session-search.test.ts",
+        "test/image-history-navigation.test.js",
+        "test/research-canvas-storage.test.ts"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--maxWorkers=1",
+        "test/knowledge-workspace-rendered.test.js",
+        "-t",
+        "lists real session modes|aligns folder counts|moves existing files into a new folder"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}

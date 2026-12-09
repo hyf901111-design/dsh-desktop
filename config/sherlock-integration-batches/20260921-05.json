@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20260921-05",
+  "branch": "codex/integration/20260921-05",
+  "baseMainCommit": "9affb9c1d9f52f0061b0c0ca89ecd6b1b8d22cb5",
+  "expectedMainCommit": "9affb9c1d9f52f0061b0c0ca89ecd6b1b8d22cb5",
+  "createdAt": "2026-09-21T14:32:40.538Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "组件任务右侧栏关闭与页签缩略",
+        "branch": "codex/feat/component-panel-close-20260921",
+        "baseCommit": "c20630558332a414e1be86e270282f38eef13415",
+        "tipCommit": "0ff0193e26d2a268ed347313af979e2ea49e17d3",
+        "commits": [
+          {
+            "commit": "0ff0193e26d2a268ed347313af979e2ea49e17d3",
+            "parents": [
+              "c20630558332a414e1be86e270282f38eef13415"
+            ],
+            "subject": "修复：拥挤页签保留图标并隐藏非选中关闭按钮"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/figma-panels.css"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "12项页签和任务界面测试与类型检查通过",
+            "verifiedCommit": "0ff0193e26d2a268ed347313af979e2ea49e17d3",
+            "completedAt": "2026-09-21T15:25:32.419897+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/figma-panel-tab-overflow.test.ts",
+              "test/scheduled-task-view.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "12项页签和任务界面测试与类型检查通过",
+            "verifiedCommit": "0ff0193e26d2a268ed347313af979e2ea49e17d3",
+            "completedAt": "2026-09-21T15:25:32.419897+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "DOM回归覆盖收起重开、草稿保留及切换页签；集成客户端待验证"
+        },
+        "acceptanceCriteria": [
+          "关闭按钮收起整个右侧栏",
+          "再次展开保留组件页签和草稿",
+          "页签拥挤时文字省略"
+        ],
+        "risks": [],
+        "generatedAt": "2026-09-21T15:25:32.419897+00:00"
+      },
+      "merged": {
+        "mergeCommit": "b71c34e0d22890199aef142d1ab6bf5a5249b2ad",
+        "verificationCommit": "b71c34e0d22890199aef142d1ab6bf5a5249b2ad",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "b71c34e0d22890199aef142d1ab6bf5a5249b2ad",
+            "completedAt": "2026-09-21T15:25:47.535Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/scheduled-task-view.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/scheduled-task-view.test.ts",
+            "verifiedCommit": "b71c34e0d22890199aef142d1ab6bf5a5249b2ad",
+            "completedAt": "2026-09-21T15:25:47.535Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-09-21T15:25:47.535Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/scheduled-task-view.test.ts"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

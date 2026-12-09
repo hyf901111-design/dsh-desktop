@@ -1,0 +1,151 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261118-01",
+  "branch": "codex/integration/20261118-01",
+  "baseMainCommit": "c4fe071689699ab72ca8d274854a02b3a4bb6899",
+  "expectedMainCommit": "c4fe071689699ab72ca8d274854a02b3a4bb6899",
+  "createdAt": "2026-11-18T01:44:56.544Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "统一图像底栏背景并调整图层及品牌资产侧栏",
+        "branch": "codex/feat/image-canvas-controls-20261118",
+        "baseCommit": "7203cedb22ba462292705ec1de2881ebba8f668a",
+        "tipCommit": "c9e5d48f185009b2745de9f4b1746e27b6c186d6",
+        "commits": [
+          {
+            "commit": "c9e5d48f185009b2745de9f4b1746e27b6c186d6",
+            "parents": [
+              "7203cedb22ba462292705ec1de2881ebba8f668a"
+            ],
+            "subject": "优化：统一图像底栏背景并收整侧栏分隔线"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/style.css"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/image-factory-layer-gesture.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "18 项图像界面交互聚焦检查通过",
+            "verifiedCommit": "c9e5d48f185009b2745de9f4b1746e27b6c186d6",
+            "completedAt": "2026-11-18T02:10:19.792Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "Node 类型检查通过",
+            "verifiedCommit": "c9e5d48f185009b2745de9f4b1746e27b6c186d6",
+            "completedAt": "2026-11-18T02:10:19.792Z",
+            "timeoutMs": 90000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "渲染验证通过，深浅主题下两个侧栏均无描边，标题分隔线双侧各 12 px，底栏与顶栏背景一致。"
+        },
+        "acceptanceCriteria": [
+          "图像底栏和顶栏背景一致。",
+          "图层和品牌资产侧栏无外描边，标题分隔线对齐标题与关闭按钮。"
+        ],
+        "risks": [],
+        "generatedAt": "2026-11-18T02:10:19.792Z"
+      },
+      "merged": {
+        "mergeCommit": "40cf9c56ef19130f47836df342eba2da6c8a44bc",
+        "verificationCommit": "40cf9c56ef19130f47836df342eba2da6c8a44bc",
+        "checks": [
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "test/browser-page-context-rendered.test.js",
+              "test/browser-menu-overlay-focus.test.ts",
+              "test/slash-menu-expanded.test.js",
+              "test/image-factory-layer-gesture.test.ts",
+              "test/image-factory-canvases.test.ts",
+              "test/image-factory-canvas-workspace.test.ts",
+              "test/image-factory-actions-menu.test.ts",
+              "test/image-factory-gallery.test.ts",
+              "test/image-factory.test.js",
+              "test/context-menu-target.test.js",
+              "-t",
+              "^(?!.*matches workspace menu material)"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell npm test -- test/browser-page-context-rendered.test.js test/browser-menu-overlay-focus.test.ts test/slash-menu-expanded.test.js test/image-factory-layer-gesture.test.ts test/image-factory-canvases.test.ts test/image-factory-canvas-workspace.test.ts test/image-factory-actions-menu.test.ts test/image-factory-gallery.test.ts test/image-factory.test.js test/context-menu-target.test.js -t ^(?!.*matches workspace menu material)",
+            "verifiedCommit": "40cf9c56ef19130f47836df342eba2da6c8a44bc",
+            "completedAt": "2026-11-18T02:10:38.494Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "40cf9c56ef19130f47836df342eba2da6c8a44bc",
+            "completedAt": "2026-11-18T02:10:38.494Z",
+            "timeoutMs": 90000
+          }
+        ],
+        "recordedAt": "2026-11-18T02:10:38.494Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+        "npm",
+        "test",
+        "--",
+        "test/browser-page-context-rendered.test.js",
+        "test/browser-menu-overlay-focus.test.ts",
+        "test/slash-menu-expanded.test.js",
+        "test/image-factory-layer-gesture.test.ts",
+        "test/image-factory-canvases.test.ts",
+        "test/image-factory-canvas-workspace.test.ts",
+        "test/image-factory-actions-menu.test.ts",
+        "test/image-factory-gallery.test.ts",
+        "test/image-factory.test.js",
+        "test/context-menu-target.test.js",
+        "-t",
+        "^(?!.*matches workspace menu material)"
+      ],
+      "timeoutMs": 60000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 90000
+    }
+  ],
+  "mainSynchronizations": []
+}

@@ -1,0 +1,24 @@
+[data-workspace-distortion-wave] > [data-workspace-wave-layer] {
+  position: absolute;
+  inset: 0;
+  z-index: 32;
+  overflow: hidden;
+  border-radius: var(--odyssey-workspace-radius, inherit);
+  pointer-events: none;
+  transition: opacity 420ms ease-out;
+}
+
+[data-workspace-distortion-wave=leaving] > [data-workspace-wave-layer] {
+  opacity: 0;
+}
+
+[data-workspace-distortion-wave=static] > [data-workspace-wave-layer] {
+  box-shadow: inset 0 0 0 1px rgb(67 124 206 / .36), inset 0 0 14px -5px rgb(67 124 206 / .28);
+}
+
+/* The separate native browser view sits above the shell. Keep a narrow,
+   constant rail for the shell border so the page never jumps when work starts. */
+body[data-workspace-surface=browser] .eb-viewport {
+  inset-inline: 2px;
+  inset-block-end: 2px;
+}

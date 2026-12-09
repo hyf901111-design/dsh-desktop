@@ -1,0 +1,244 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261203-03",
+  "branch": "codex/integration/20261203-03",
+  "baseMainCommit": "65422ea7fb055070a4e7a67fde7598fa53be60e9",
+  "expectedMainCommit": "65422ea7fb055070a4e7a67fde7598fa53be60e9",
+  "createdAt": "2026-12-03T03:08:57.225Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "Windows 1.8.6 开发预览的独立验签和差分更新",
+        "branch": "codex/feat/windows-preview-signed-update-20261203",
+        "baseCommit": "d6e5a6a3f18e8ef5d3f0691d40548666eb0bc8f8",
+        "tipCommit": "80ae19c4df2fb01210a66a523716859de2104a6a",
+        "commits": [
+          {
+            "commit": "4626501d3fb0b4e1c0d734937ecb436da87ef08b",
+            "parents": [
+              "d6e5a6a3f18e8ef5d3f0691d40548666eb0bc8f8"
+            ],
+            "subject": "更新：接入 Windows 开发预览独立验签与差分更新"
+          },
+          {
+            "commit": "726ba4af46ddd10c033e859349f9cb4c1ecaeada",
+            "parents": [
+              "4626501d3fb0b4e1c0d734937ecb436da87ef08b"
+            ],
+            "subject": "修复：显式解析 Windows 打包后的更新组件入口"
+          },
+          {
+            "commit": "80ae19c4df2fb01210a66a523716859de2104a6a",
+            "parents": [
+              "726ba4af46ddd10c033e859349f9cb4c1ecaeada"
+            ],
+            "subject": "发布：为 Windows 1.8.6 预览隔离安装包路径与更新源"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "config/sherlock-stable-download-worker.toml"
+          },
+          {
+            "status": "A",
+            "path": "docs/sherlock-windows-preview-update.md"
+          },
+          {
+            "status": "M",
+            "path": "electron-builder.dev.cjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/cloudflare-r2-multipart-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/cloudflare-r2-multipart-worker.d.mts"
+          },
+          {
+            "status": "M",
+            "path": "scripts/cloudflare-r2-multipart-worker.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/desktop-release-channels.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/desktop-release-cohort.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/lib/windows-preview-update.d.mts"
+          },
+          {
+            "status": "A",
+            "path": "scripts/lib/windows-preview-update.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/publish-cloudflare-release.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/publish-windows-preview-release.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/restore-packaged-runtime-patches.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/sherlock-release-download.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/sign-windows-preview-update.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/update/update-manager.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/update/windows-preview-provider.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/cloudflare-release.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/stable-download-worker.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/windows-preview-update.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "80ae19c4df2fb01210a66a523716859de2104a6a",
+            "completedAt": "2026-12-03T01:28:40.663Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/windows-preview-update.test.ts",
+              "test/windows-preview-paths.test.js",
+              "test/stable-download-worker.test.ts",
+              "test/cloudflare-release.test.ts",
+              "test/desktop-release-cohort.test.js",
+              "test/update-manager.test.ts",
+              "test/update-check-error-routing.test.ts",
+              "test/update-restart-receipt.test.ts",
+              "test/update.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "55 项更新与发布聚焦测试通过。",
+            "verifiedCommit": "80ae19c4df2fb01210a66a523716859de2104a6a",
+            "completedAt": "2026-12-03T01:28:40.663Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "此前回环测试已验证实际 Windows 客户端验签、差分、安装和重启。本次隔离资源路径及正式打包仍须验收。"
+        },
+        "acceptanceCriteria": [
+          "按当前用户安装未签名的开发预览。",
+          "校验签名清单和完整的安装包 SHA-512，支持差分更新。",
+          "保留既有 Windows 1.8.6 手动版，独立发布新的 1.8.6 预览入口。"
+        ],
+        "risks": [
+          "需要从通过发布门禁的主分支重新打包并核对生产公钥及公开路由。"
+        ],
+        "generatedAt": "2026-12-03T01:29:03.279Z"
+      },
+      "merged": {
+        "mergeCommit": "299303db214f643d22cb57a2b260b201e5afe523",
+        "verificationCommit": "299303db214f643d22cb57a2b260b201e5afe523",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "299303db214f643d22cb57a2b260b201e5afe523",
+            "completedAt": "2026-12-03T03:10:00.234Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/windows-preview-update.test.ts",
+              "test/windows-preview-paths.test.js",
+              "test/stable-download-worker.test.ts",
+              "test/cloudflare-release.test.ts",
+              "test/desktop-release-cohort.test.js",
+              "test/update-manager.test.ts",
+              "test/update-check-error-routing.test.ts",
+              "test/update-restart-receipt.test.ts",
+              "test/update.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/windows-preview-update.test.ts test/windows-preview-paths.test.js test/stable-download-worker.test.ts test/cloudflare-release.test.ts test/desktop-release-cohort.test.js test/update-manager.test.ts test/update-check-error-routing.test.ts test/update-restart-receipt.test.ts test/update.test.ts",
+            "verifiedCommit": "299303db214f643d22cb57a2b260b201e5afe523",
+            "completedAt": "2026-12-03T03:10:00.234Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-03T03:10:00.234Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/windows-preview-update.test.ts",
+        "test/windows-preview-paths.test.js",
+        "test/stable-download-worker.test.ts",
+        "test/cloudflare-release.test.ts",
+        "test/desktop-release-cohort.test.js",
+        "test/update-manager.test.ts",
+        "test/update-check-error-routing.test.ts",
+        "test/update-restart-receipt.test.ts",
+        "test/update.test.ts"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

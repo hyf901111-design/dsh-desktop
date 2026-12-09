@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261202-06",
+  "branch": "codex/integration/20261202-06",
+  "baseMainCommit": "d5bd5ac268c999ea7b6e9599a6976c8dfa339c52",
+  "expectedMainCommit": "d5bd5ac268c999ea7b6e9599a6976c8dfa339c52",
+  "createdAt": "2026-12-02T15:19:21.417Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "奥德赛额度重置通知展示",
+        "branch": "codex/feat/odyssey-quota-reset-notice-20261202",
+        "baseCommit": "e9f7bb97eab444e295f8ead1fa36ba953fc403a1",
+        "tipCommit": "3bb09ce7b3e5aea1592bd2c8e80b8dc9885f9ea8",
+        "commits": [
+          {
+            "commit": "3bb09ce7b3e5aea1592bd2c8e80b8dc9885f9ea8",
+            "parents": [
+              "e9f7bb97eab444e295f8ead1fa36ba953fc403a1"
+            ],
+            "subject": "在消息中心展示奥德赛额度重置通知"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/research-board-notifications-ui.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/quota-reset-notification.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/quota-reset-notification.test.ts",
+              "test/research-boards-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "消息中心通知展示、标已读及协作服务 63 项聚焦测试通过",
+            "verifiedCommit": "3bb09ce7b3e5aea1592bd2c8e80b8dc9885f9ea8",
+            "completedAt": "2026-12-02T11:06:29.449Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "使用 DOM 夹具运行实际消息中心组件，验证标题、正文、未读和标记已读。"
+        },
+        "acceptanceCriteria": [
+          "收到 quotaReset 事件后展示原始标题和正文",
+          "能在消息中心标记已读"
+        ],
+        "risks": [
+          "完整文案需要此桌面客户端改动，通知来源为独立管理后台分支。尚无共享客户端验收。"
+        ],
+        "generatedAt": "2026-12-02T11:06:29.449Z"
+      },
+      "merged": {
+        "mergeCommit": "5520ace607967452772b8500b0bc3a33560f7227",
+        "verificationCommit": "5520ace607967452772b8500b0bc3a33560f7227",
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/quota-reset-notification.test.ts",
+              "test/research-boards-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/quota-reset-notification.test.ts test/research-boards-service.test.ts",
+            "verifiedCommit": "5520ace607967452772b8500b0bc3a33560f7227",
+            "completedAt": "2026-12-02T15:19:32.974Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "recordedAt": "2026-12-02T15:19:32.974Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "test/quota-reset-notification.test.ts",
+        "test/research-boards-service.test.ts"
+      ],
+      "timeoutMs": 60000
+    }
+  ],
+  "mainSynchronizations": []
+}

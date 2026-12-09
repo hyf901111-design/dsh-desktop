@@ -32,3 +32,14 @@ export function canGrantWindowPermission(
     isHarnessUrl(requestingUrl)
   )
 }
+
+export function canGrantComposerMicrophone(
+  requestingUrl: string | undefined,
+  mainUrl: string,
+  isMainFrame: boolean,
+  lease: boolean,
+  mediaTypes: readonly string[]
+): boolean {
+  if (!lease || !isMainFrame || !requestingUrl || !isHarnessUrl(requestingUrl) || !isHarnessUrl(mainUrl)) return false
+  return mediaTypes.length === 1 && mediaTypes[0] === 'audio' && new URL(requestingUrl).origin === new URL(mainUrl).origin
+}

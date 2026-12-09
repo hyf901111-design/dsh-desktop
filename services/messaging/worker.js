@@ -1,0 +1,472 @@
+import { createHash } from 'node:crypto'
+import { authenticate, authError, hash } from '../accounts/auth.js'
+import { readForwardedRecord } from '../../src/shared/messaging-forwarded.ts'
+import { MESSAGING_GROUP_TASK_LIMIT, MESSAGING_REACTION_BATCH, MESSAGING_REACTION_LIMIT } from '../../src/shared/messaging.ts'
+import { isMessagingEmoji } from '../../src/shared/messaging-emoji.ts'
+import {
+  accessibleAttachment, acknowledge, addContact, addPersonalContact, createRoom, findContact, findPersonalContact, finishAttachment, getMembership,
+  manageRoom, messagingDisplayName, ownedRoomAssistant, readAccountAvatar, readAssistantTyping, readDirectory, readInbox, readMessageReactions, readRecalls, recallMessage, removeExpired, reserveAttachment, sendMessage, setAssistantTyping, setMessageReaction, writeAccountAvatar
+} from './repository.js'
+
+import { deleteHistory, deleteHistoryConversation, findHistoryFile, importHistory, readHistory, saveHistoryFile } from './history.js'
+import { groupReminderRequest, sendDueGroupReminders } from './group-reminders.js'
+
+const PREFIX = '/v1/messaging'
+const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+const MAX_AVATAR_BYTES = 512 * 1024
+const MAX_JSON_BYTES = 64 * 1024
+const MAX_INBOX_BYTES = 6 * 1024 * 1024
+const MAX_TEXT_LENGTH = 8000
+const MAX_ROOM_MEMBERS = 30
+const MAX_ATTACHMENTS = 4
+const MAX_ACK_IDS = 100
+const isAccountId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value)
+const isId = value => typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value)
+const isAssistantId = value => typeof value === 'string' && value.startsWith('assistant-') && isId(value.slice(10))
+const isAssistantProfile = value => value === 'athena:personal' || (typeof value === 'string' && value.startsWith('athena:') && isId(value.slice(7)))
+const isName = value => typeof value === 'string' && value.length <= 180 && value.trim().length > 0 &&
+  !/[\p{Cc}]/u.test(value)
+const isFileName = value => isName(value) && !/[/\\]/.test(value) && !['.', '..'].includes(value)
+const isMime = value => typeof value === 'string' && value.length <= 120 &&
+  /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/.test(value)
+const isObject = value => !!value && typeof value === 'object' && !Array.isArray(value)
+const isRoomName = value => isName(value) && value.trim().length <= 120
+const privateHeaders = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }
+const json = (body, status = 200) => Response.json(body, { status, headers: privateHeaders })
+
+class RequestError extends Error {
+  constructor(code, status = 400) {
+    super(code)
+    this.status = status
+  }
+}
+
+function requireRequest(condition, code = 'INVALID_REQUEST', status = 400) {
+  if (!condition) throw new RequestError(code, status)
+}
+
+async function readBody(request, limit, timeoutMs) {
+  const length = request.headers.get('content-length')
+  requireRequest(length === null || /^\d+$/.test(length))
+  requireRequest(length === null || Number(length) <= limit, 'REQUEST_TOO_LARGE', 413)
+  const reader = request.body?.getReader()
+  requireRequest(reader)
+  const chunks = []
+  let size = 0
+  let timer
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new RequestError('REQUEST_TIMEOUT', 408)), timeoutMs)
+  })
+  try {
+    while (true) {
+      const { done, value } = await Promise.race([reader.read(), timeout])
+      if (done) break
+      size += value.byteLength
+      requireRequest(size <= limit, 'REQUEST_TOO_LARGE', 413)
+      chunks.push(value)
+    }
+    requireRequest(size > 0 && (length === null || size === Number(length)))
+    return Buffer.concat(chunks, size)
+  } finally {
+    clearTimeout(timer)
+    void reader.cancel().catch(() => {})
+  }
+}
+
+async function readJson(request, limit = MAX_JSON_BYTES) {
+  requireRequest(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/json',
+    'INVALID_CONTENT_TYPE', 415)
+  const raw = await readBody(request, limit, 5000)
+  let value
+  try { value = JSON.parse(raw.toString('utf8')) } catch { throw new RequestError('INVALID_REQUEST') }
+  requireRequest(isObject(value))
+  return value
+}
+
+function readIds(values, validate, limit) {
+  requireRequest(Array.isArray(values) && values.length <= limit && values.every(value => validate(value)))
+  return [...new Set(values)]
+}
+
+function readAttachment(value) {
+  requireRequest(isObject(value) && isId(value.id) && isFileName(value.name) && isMime(value.mime) &&
+    Number.isInteger(value.size) && value.size > 0 && value.size <= MAX_ATTACHMENT_BYTES)
+  return { id: value.id, name: value.name, mime: value.mime, size: value.size }
+}
+
+async function postMessage(request, db, user, actor, path) {
+  const { id, recipientId, roomId, text, replyTo, mentions = [], attachments = [], forwarded, forwardedChildren, assistantId, groupAssignments } = await readJson(request)
+  requireRequest(isId(id) && (isAccountId(recipientId) ? roomId === undefined : recipientId === undefined && isId(roomId)) &&
+    recipientId !== user.id && (replyTo === undefined || isId(replyTo)) &&
+    typeof text === 'string' && text.length <= MAX_TEXT_LENGTH &&
+    Array.isArray(attachments) && attachments.length <= MAX_ATTACHMENTS)
+  const files = attachments.map(readAttachment)
+  requireRequest(new Set(files.map(file => file.id)).size === files.length && (text.trim() || files.length))
+  const mentionIds = readIds(mentions, isAccountId, MAX_ROOM_MEMBERS)
+  const merged = path !== '/messages'
+  requireRequest(assistantId === undefined || (!merged && isAssistantId(assistantId) && roomId && replyTo &&
+    mentionIds.every(isAssistantId) && (!files.length || !mentionIds.length)))
+  requireRequest(groupAssignments === undefined || (assistantId && Array.isArray(groupAssignments) &&
+    groupAssignments.length > 0 && groupAssignments.length === mentionIds.length &&
+    groupAssignments.every(item => isObject(item) && mentionIds.includes(item.assistantId) &&
+      typeof item.task === 'string' && item.task.trim().length > 0 && item.task.length <= MESSAGING_GROUP_TASK_LIMIT) &&
+    new Set(groupAssignments.map(item => item.assistantId)).size === groupAssignments.length))
+  requireRequest(merged ? text.trim() && replyTo === undefined && !mentionIds.length : forwarded === undefined)
+  requireRequest(path === '/messages/merged/nested' ? Array.isArray(forwardedChildren) : forwardedChildren === undefined)
+  const record = merged ? readForwardedRecord(forwarded, forwardedChildren, files.map(file => file.id)) : undefined
+  requireRequest(!merged || record)
+  const content = {
+    id, ...(recipientId ? { recipientId } : { roomId }), text,
+    mentions: mentionIds, attachments: files, ...(replyTo ? { replyTo } : {}),
+    ...(groupAssignments && { groupAssignments: groupAssignments.map(({ assistantId, task }) => ({ assistantId, task: task.trim() })) }),
+    ...record
+  }
+  const assistant = assistantId && await ownedRoomAssistant(db, actor, roomId, assistantId)
+  if (assistantId && !assistant) return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
+  const displayName = messagingDisplayName(user)
+  const message = { ...content, senderId: assistantId ?? user.id, senderName: assistant ? `${displayName}的${assistant.name}` : displayName, createdAt: Date.now() }
+  const saved = await sendMessage(db, actor, message, hash(JSON.stringify({ ...content, assistantId })))
+  if (saved.result === 'conflict') return authError('MESSAGE_ID_CONFLICT', 409)
+  if (saved.result === 'unavailable') return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
+  if (saved.result === 'recalled') return authError('MESSAGE_RECALLED', 409)
+  return json({ message: projectGroupAssignments({ ...message, mentions: saved.assistantMentions ?? message.mentions,
+    createdAt: saved.createdAt, recallUntil: saved.recallUntil }) })
+}
+
+function projectGroupAssignments(message) {
+  if (!message.groupAssignments) return message
+  const { groupAssignments, ...body } = message
+  const accepted = groupAssignments.filter(item => message.mentions.includes(item.assistantId))
+  return { ...body, ...(accepted.length && { groupAssignments: accepted }) }
+}
+
+function inboxResponse(messages, recalls, assistantTyping) {
+  const opening = '{"messages":['
+  const closing = `],"recalls":${JSON.stringify(recalls)}${assistantTyping ? `,"assistantTyping":${JSON.stringify(assistantTyping)}` : ''}}`
+  let remaining = MAX_INBOX_BYTES - Buffer.byteLength(opening) - Buffer.byteLength(closing)
+  const page = []
+  // Keep older clients below their response limit. Unacknowledged messages stay in order for the next poll.
+  for (const message of messages) {
+    const item = JSON.stringify(projectGroupAssignments(message))
+    remaining -= Buffer.byteLength(item) + Number(page.length > 0)
+    if (remaining < 0) break
+    page.push(item)
+  }
+  return new Response(opening + page.join(',') + closing, { headers: { ...privateHeaders, 'content-type': 'application/json' } })
+}
+
+function readRoomAssistants(assistants) {
+  requireRequest(Array.isArray(assistants) && assistants.length <= MAX_ROOM_MEMBERS)
+  const entries = assistants.map(value => {
+    requireRequest(isObject(value) && isAssistantId(value.id) && isAssistantProfile(value.profileId) &&
+      isName(value.name) && value.name.length <= 48 && typeof value.character === 'string' && /^[a-z-]{1,24}$/.test(value.character))
+    return { id: value.id, profileId: value.profileId, name: value.name.trim(), character: value.character }
+  }).sort((left, right) => left.id.localeCompare(right.id))
+  requireRequest(new Set(entries.map(entry => entry.id)).size === entries.length && new Set(entries.map(entry => entry.profileId)).size === entries.length)
+  return entries
+}
+
+async function postRoom(request, db, user, actor, withAssistants) {
+  const { id = crypto.randomUUID(), name, memberIds, assistants = [] } = await readJson(request)
+  requireRequest(isId(id) && isRoomName(name))
+  const members = readIds(memberIds, isAccountId, MAX_ROOM_MEMBERS)
+  const roster = [...new Set([user.id, ...members])].sort()
+  const entries = readRoomAssistants(assistants)
+  requireRequest((withAssistants ? entries.length > 0 : entries.length === 0) &&
+    roster.length + entries.length >= 2 && roster.length + entries.length <= MAX_ROOM_MEMBERS)
+  const { result, room } = await createRoom(db, actor, { id, name: name.trim(), memberIds: roster, assistants: entries }, Date.now())
+  if (result === 'unavailable') return authError('ROOM_MEMBERS_UNAVAILABLE', 403)
+  if (result === 'conflict') return authError('ROOM_ID_CONFLICT', 409)
+  return json({ room }, result === 'created' ? 201 : 200)
+}
+
+async function postRoomManagement(request, db, actor, withAssistants) {
+  const change = await readJson(request)
+  if (withAssistants) change.operation = 'invite'
+  requireRequest(isId(change.id))
+  switch (change.operation) {
+    case 'rename':
+      requireRequest(isRoomName(change.name))
+      change.name = change.name.trim()
+      break
+    case 'invite':
+      change.memberIds = readIds(change.memberIds, isAccountId, MAX_ROOM_MEMBERS)
+      change.assistants = withAssistants ? readRoomAssistants(change.assistants) : []
+      requireRequest(withAssistants ? change.assistants.length > 0 : change.memberIds.length > 0)
+      requireRequest(change.memberIds.length + change.assistants.length <= MAX_ROOM_MEMBERS)
+      break
+    case 'remove':
+      requireRequest(isAccountId(change.memberId) && change.memberId !== actor.user_id)
+      break
+    case 'leave':
+      break
+    default:
+      throw new RequestError('INVALID_REQUEST')
+  }
+  const { result, room } = await manageRoom(db, actor, change, MAX_ROOM_MEMBERS, Date.now())
+  if (result === 'missing') return authError('ROOM_NOT_FOUND', 404)
+  if (result === 'forbidden') return authError('ROOM_MANAGEMENT_FORBIDDEN', 403)
+  if (result === 'members') return authError('ROOM_MEMBERS_UNAVAILABLE', 403)
+  if (result === 'limit') return authError('ROOM_MEMBER_LIMIT_REACHED', 409)
+  return json({ room })
+}
+
+async function postContact(request, db, user, actor, adding) {
+  const { publicId, contactId } = await readJson(request)
+  requireRequest(typeof publicId === 'string' && /^\d{10}$/.test(publicId), 'INVALID_PUBLIC_ID')
+  requireRequest(!adding || isAccountId(contactId))
+  const match = actor
+    ? adding ? await addContact(db, actor, publicId, contactId) : await findContact(db, actor, publicId)
+    : adding ? await addPersonalContact(db, user.id, publicId, contactId) : await findPersonalContact(db, user.id, publicId)
+  if (!match) return authError('MESSAGING_CONTACT_UNAVAILABLE', 404)
+  if (match.id === user.id) return authError('MESSAGING_CONTACT_SELF', 409)
+  return json({
+    contact: { id: match.id, name: match.name }, organizationId: match.organizationId,
+    external: Boolean(match.external), added: Boolean(match.added)
+  })
+}
+
+async function upload(request, db, bucket, actor, id, url) {
+  const name = url.searchParams.get('name')
+  const mime = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+  requireRequest(url.searchParams.getAll('name').length === 1 && isFileName(name) && isMime(mime))
+  const data = await readBody(request, MAX_ATTACHMENT_BYTES, 30_000)
+  const attachment = { id, name, mime, size: data.byteLength }
+  const fingerprint = createHash('sha256').update(data).digest('hex')
+  const reserved = await reserveAttachment(db, actor, attachment, fingerprint, Date.now())
+  if (!reserved) return authError('ATTACHMENT_UNAVAILABLE', 409)
+  if (reserved.ready !== 1) {
+    await bucket.put(reserved.object_key, data, { onlyIf: new Headers({ 'if-none-match': '*' }), sha256: fingerprint })
+    if (!await finishAttachment(db, actor, reserved.object_key, Date.now())) {
+      await bucket.delete(reserved.object_key)
+      return authError('ATTACHMENT_UNAVAILABLE', 403)
+    }
+  }
+  return json({ attachment })
+}
+
+async function download(db, bucket, actor, id) {
+  const attachment = await accessibleAttachment(db, actor, id, Date.now())
+  if (!attachment) return authError('ATTACHMENT_NOT_FOUND', 404)
+  return attachmentResponse(bucket, attachment)
+}
+
+async function attachmentResponse(bucket, attachment) {
+  const object = await bucket.get(attachment.object_key)
+  if (!object) return authError('ATTACHMENT_NOT_FOUND', 404)
+  const filename = encodeURIComponent(attachment.name).replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16))
+  return new Response(object.body, { headers: {
+    ...privateHeaders, 'content-type': attachment.mime, 'content-length': String(attachment.size),
+    'content-disposition': "attachment; filename*=UTF-8''" + filename
+  } })
+}
+
+async function accountAvatar(request, db, user, owner, headers, limiter) {
+  if (request.method === 'GET') {
+    const avatar = await readAccountAvatar(db, user.id, owner)
+    if (!avatar || (!avatar.revision && user.id !== owner)) return authError('AVATAR_NOT_FOUND', 404)
+    if (!avatar.revision) return new Response(null, { status: 204, headers })
+    const png = Uint8Array.from(avatar.png)
+    return new Response(png, { headers: { ...headers, 'content-type': 'image/png', 'content-length': String(png.byteLength), etag: '"' + avatar.revision + '"' } })
+  }
+  if (limiter && !(await limiter.limit({ key: 'account-avatar:' + user.id })).success)
+    return authError('MESSAGING_SERVICE_BUSY', 429)
+  if (request.method === 'DELETE') {
+    await writeAccountAvatar(db, user.id, null, null)
+    return new Response(null, { status: 204, headers })
+  }
+  requireRequest(request.headers.get('content-type') === 'image/png', 'INVALID_CONTENT_TYPE', 415)
+  const png = await readBody(request, MAX_AVATAR_BYTES, 5000)
+  requireRequest(png.length >= 45 && png.readBigUInt64BE(0) === 0x89504e470d0a1a0an &&
+    png.readUInt32BE(8) === 13 && png.toString('ascii', 12, 16) === 'IHDR' &&
+    png.readUInt32BE(16) === 256 && png.readUInt32BE(20) === 256 &&
+    png.subarray(-12).toString('hex') === '0000000049454e44ae426082', 'INVALID_AVATAR')
+  const revision = hash(png)
+  const saved = await writeAccountAvatar(db, user.id, revision, png, request.headers.get('if-none-match') === '*')
+  if (!saved) return authError('AVATAR_ALREADY_CONFIGURED', 412)
+  return new Response(null, { status: 204, headers })
+}
+
+async function postHistory(request, db, owner) {
+  const { message, title } = await readJson(request, 96 * 1024)
+  requireRequest(isObject(message) && isId(message.id) && isName(title) &&
+    typeof message.senderName === 'string' && message.senderName.length <= 209 &&
+    typeof message.text === 'string' && message.text.length <= MAX_TEXT_LENGTH &&
+    Number.isSafeInteger(message.createdAt) && message.createdAt >= 0 &&
+    (message.recalled === undefined || typeof message.recalled === 'boolean') &&
+    (message.replyTo === undefined || isId(message.replyTo)) &&
+    Array.isArray(message.attachments) && message.attachments.length <= MAX_ATTACHMENTS)
+  const { id, conversationId, senderId, senderName, roomId, recipientId, createdAt, text, replyTo, recalled } = message
+  if (isAssistantProfile(conversationId)) {
+    requireRequest((senderId === owner || senderId === conversationId) && roomId === undefined && recipientId === undefined)
+  } else if (roomId !== undefined) {
+    requireRequest(isId(roomId) && conversationId === 'group:' + roomId && recipientId === undefined && isAccountId(senderId))
+  } else {
+    requireRequest(isAccountId(senderId) && isAccountId(recipientId) && (senderId === owner || recipientId === owner) &&
+      conversationId === 'direct:' + (senderId === owner ? recipientId : senderId))
+  }
+  const attachments = message.attachments.map(readAttachment)
+  const mentions = readIds(message.mentions, isAccountId, MAX_ROOM_MEMBERS)
+  const forwarding = message.forwarded === undefined ? undefined
+    : readForwardedRecord(message.forwarded, message.forwardedChildren, attachments.map(file => file.id))
+  requireRequest(message.forwarded === undefined ? message.forwardedChildren === undefined : forwarding)
+  const saved = { id, conversationId, senderId, senderName, createdAt,
+    ...(roomId && { roomId }), ...(recipientId && { recipientId }),
+    ...(recalled ? { recalled: true, text: '', mentions: [], attachments: [] }
+      : { text, mentions, attachments, ...(replyTo && { replyTo }), ...forwarding }) }
+  return json({ attachments: await importHistory(db, owner, saved, title) })
+}
+
+async function historyRequest(request, db, bucket, owner, path, url) {
+  if (path === '/history') {
+    const after = url.searchParams.get('after') ?? '0'
+    requireRequest([...url.searchParams.keys()].every(key => key === 'after') && url.searchParams.getAll('after').length <= 1 &&
+      /^\d+$/.test(after) && Number.isSafeInteger(Number(after)))
+    const items = await readHistory(db, owner, Number(after))
+    return json({ items: items.map(item => 'message' in item ? { ...item, message: projectGroupAssignments(item.message) } : item) })
+  }
+  if (path === '/history/import') return postHistory(request, db, owner)
+  if (path === '/history/delete') {
+    const { ids } = await readJson(request)
+    await deleteHistory(db, owner, readIds(ids, isId, MAX_ACK_IDS))
+    return json({ ok: true })
+  }
+  if (path === '/history/conversation/delete') {
+    const { conversationId, before } = await readJson(request)
+    requireRequest(typeof conversationId === 'string' &&
+      (isAssistantProfile(conversationId) || /^(direct|group):[A-Za-z0-9_-]{1,128}$/u.test(conversationId)) &&
+      Number.isSafeInteger(before) && before >= 0)
+    await deleteHistoryConversation(db, owner, conversationId, Math.min(before, Date.now()))
+    return json({ ok: true })
+  }
+  const attachmentId = path.slice('/history/attachments/'.length)
+  if (request.method === 'GET') {
+    const found = await findHistoryFile(db, owner, attachmentId)
+    return found ? attachmentResponse(bucket, found) : authError('ATTACHMENT_NOT_FOUND', 404)
+  }
+  const messageId = url.searchParams.get('messageId')
+  const mime = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+  requireRequest(isId(messageId) && url.searchParams.getAll('messageId').length === 1 && isMime(mime))
+  const bytes = await readBody(request, MAX_ATTACHMENT_BYTES, 30_000)
+  return await saveHistoryFile(db, bucket, owner, messageId, attachmentId, bytes, mime)
+    ? json({ ok: true }) : authError('ATTACHMENT_UNAVAILABLE', 409)
+}
+
+export async function handleMessaging(request, env) {
+  const url = new URL(request.url)
+  const path = url.pathname.startsWith(PREFIX + '/') ? url.pathname.slice(PREFIX.length) : ''
+  const attachmentId = path.startsWith('/attachments/') ? path.slice('/attachments/'.length) : null
+  const historyAttachmentId = path.startsWith('/history/attachments/') ? path.slice('/history/attachments/'.length) : null
+  const avatarOwner = path.startsWith('/avatars/') ? path.slice('/avatars/'.length) : null
+  const method = request.method
+  const expectedMethod = ({
+    '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST',
+    '/rooms': 'POST', '/rooms/with-assistants': 'POST', '/rooms/manage': 'POST', '/rooms/invite-with-assistants': 'POST',
+    '/rooms/assistant-reminders': method === 'GET' ? 'GET' : 'POST', '/rooms/assistant-typing': 'POST', '/inbox': 'GET', '/ack': 'POST',
+    '/messages': 'POST', '/messages/merged': 'POST', '/messages/merged/nested': 'POST', '/messages/recall': 'POST',
+    '/messages/react': 'POST', '/messages/reactions': 'POST',
+    '/history': 'GET', '/history/import': 'POST', '/history/delete': 'POST', '/history/conversation/delete': 'POST'
+  })[path]
+  const avatarRequest = path === '/avatar' || isAccountId(avatarOwner)
+  if (!expectedMethod && !avatarRequest && !isId(attachmentId) && !isId(historyAttachmentId)) return authError('NOT_FOUND', 404)
+  if (expectedMethod ? expectedMethod !== method : avatarRequest
+    ? method !== 'GET' && (path !== '/avatar' || !['PUT', 'DELETE'].includes(method)) : !['GET', 'PUT'].includes(method)) {
+    return authError('METHOD_NOT_ALLOWED', 405)
+  }
+
+  const db = env.ACCOUNTS_DB
+  const bucket = env.MESSAGING_ATTACHMENTS
+  if (!db || !bucket) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
+  try {
+    requireRequest(!url.search || path === '/history' || ((attachmentId || historyAttachmentId) && method === 'PUT'))
+    const user = await authenticate(request, env, ['/directory', '/messages', '/messages/merged', '/messages/merged/nested'].includes(path))
+    if (!user) return authError('LOGIN_REQUIRED')
+    if (avatarRequest) return await accountAvatar(request, db, user, avatarOwner ?? user.id, privateHeaders, env.MESSAGING_WRITE_LIMITER)
+    if (path === '/directory') return json({ ...await readDirectory(db, user), historySync: true })
+    if (path === '/history' || path === '/history/import' || path === '/history/delete' || path === '/history/conversation/delete' || historyAttachmentId) {
+      if (method !== 'GET' && env.MESSAGING_WRITE_LIMITER) {
+        const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: `history:${user.id}` })
+        if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
+      }
+      return await historyRequest(request, db, bucket, user.id, path, url)
+    }
+    const actor = await getMembership(db, user.id)
+    const contactRequest = path === '/contacts/lookup' || path === '/contacts/add'
+    if (!actor && !contactRequest) return authError('MESSAGING_ORGANIZATION_REQUIRED', 403)
+    if (contactRequest && !env.MESSAGING_WRITE_LIMITER) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
+    if ((method === 'POST' && path !== '/ack' && path !== '/messages/reactions' || method === 'PUT') && env.MESSAGING_WRITE_LIMITER) {
+      const key = contactRequest ? `contacts:${user.id}` : path === '/rooms/assistant-typing' ? `typing:${user.id}` : user.id
+      const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key })
+      if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
+    }
+    if (contactRequest) return await postContact(request, db, user, actor, path === '/contacts/add')
+    switch (path) {
+      case '/rooms':
+      case '/rooms/with-assistants':
+        return await postRoom(request, db, user, actor, path === '/rooms/with-assistants')
+      case '/rooms/manage':
+      case '/rooms/invite-with-assistants':
+        return await postRoomManagement(request, db, actor, path === '/rooms/invite-with-assistants')
+      case '/rooms/assistant-reminders': {
+        const result = await groupReminderRequest(db, actor, method === 'GET' ? { action: 'list' } : await readJson(request), Date.now())
+        return result.error ? authError(result.error, result.status) : json(result)
+      }
+      case '/rooms/assistant-typing': {
+        const { roomId, assistantId, messageId, active } = await readJson(request)
+        requireRequest(isId(roomId) && isAssistantId(assistantId) && isId(messageId) && typeof active === 'boolean')
+        return await setAssistantTyping(db, actor, { roomId, assistantId, messageId, active }, Date.now())
+          ? json({ ok: true }) : authError('MESSAGE_TARGET_UNAVAILABLE', 403)
+      }
+      case '/messages':
+      case '/messages/merged':
+      case '/messages/merged/nested':
+        return await postMessage(request, db, user, actor, path)
+      case '/messages/recall': {
+        const { id } = await readJson(request)
+        requireRequest(isId(id))
+        return await recallMessage(db, actor, id, Date.now()) ? json({ ok: true }) : authError('MESSAGE_RECALL_UNAVAILABLE', 404)
+      }
+      case '/messages/react': {
+        const { messageId, emoji, active } = await readJson(request)
+        requireRequest(isId(messageId) && isMessagingEmoji(emoji) && typeof active === 'boolean')
+        const reactions = await setMessageReaction(db, actor, messageId, emoji, active, Date.now(), MESSAGING_REACTION_LIMIT)
+        if (!reactions) return authError('MESSAGE_REACTION_UNAVAILABLE', 404)
+        if (active && !reactions.some(item => item.emoji === emoji && item.userId === user.id))
+          return authError('MESSAGE_REACTION_LIMIT', 409)
+        return json({ reactions })
+      }
+      case '/messages/reactions': {
+        const { messageIds } = await readJson(request)
+        return json({ messages: await readMessageReactions(db, actor, readIds(messageIds, isId, MESSAGING_REACTION_BATCH), Date.now()) })
+      }
+      case '/inbox': {
+        const now = Date.now()
+        const visibleRoom = request.headers.get('x-ework-im-visible-room')
+        requireRequest(visibleRoom === null || isId(visibleRoom))
+        const [messages, recalls, assistantTyping] = await Promise.all([readInbox(db, actor, now), readRecalls(db, actor, now),
+          visibleRoom ? readAssistantTyping(db, actor, visibleRoom, now) : undefined])
+        return inboxResponse(messages, recalls, assistantTyping)
+      }
+      case '/ack': {
+        const { ids, recalls = [] } = await readJson(request)
+        await acknowledge(db, actor, readIds(ids, isId, MAX_ACK_IDS), readIds(recalls, isId, MAX_ACK_IDS))
+        return json({ ok: true })
+      }
+      default:
+        if (method === 'PUT') return await upload(request, db, bucket, actor, attachmentId, url)
+        return await download(db, bucket, actor, attachmentId)
+    }
+  } catch (error) {
+    if (error instanceof RequestError) return authError(error.message, error.status)
+    return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
+  }
+}
+
+export default {
+  fetch: handleMessaging,
+  scheduled(controller, env, ctx) {
+    const now = Date.now()
+    if (controller.cron === '*/5 * * * *') ctx.waitUntil(removeExpired(env.ACCOUNTS_DB, env.MESSAGING_ATTACHMENTS, now))
+    else ctx.waitUntil(sendDueGroupReminders(env.ACCOUNTS_DB, now))
+  }
+}

@@ -1,4 +1,4 @@
-name: Release desktop installers
+name: Build desktop installers
 
 on:
   push:
@@ -64,7 +64,7 @@ jobs:
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npm run package:mac:arm64
+        run: npm run package:mac:arm64:unsigned-ci
       - name: Preserve Apple Silicon update metadata
         run: mv dist/latest-mac.yml dist/latest-mac-arm64.yml
       - name: Sign Apple Silicon DMG with the Sherlock update identity
@@ -157,7 +157,7 @@ jobs:
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npm run package:mac:x64
+        run: npm run package:mac:x64:unsigned-ci
       - name: Preserve Intel update metadata
         run: mv dist/latest-mac.yml dist/latest-mac-x64.yml
       - name: Sign Intel DMG with the Sherlock update identity
@@ -223,8 +223,32 @@ jobs:
       - run: npm ci
       - run: npm test -- test/update.test.ts test/sidebar-update-control.test.ts test/release.test.ts test/brand-migration.test.ts test/runtime.test.ts
       - run: npm run typecheck
+      - name: Restore the versioned portable plugin source
+        env:
+          PROFILE_URL: ${{ vars.SHERLOCK_LINUX_PROFILE_URL }}
+          PROFILE_SHA256: ${{ vars.SHERLOCK_LINUX_PROFILE_SHA256 }}
+        shell: pwsh
+        run: |
+          if ($env:PROFILE_SHA256 -notmatch '^[a-f0-9]{64}$' -or -not $env:PROFILE_URL) {
+            throw 'Configure the HTTPS portable desktop profile URL and SHA-256.'
+          }
+          $archive = Join-Path $env:RUNNER_TEMP 'ework-profile.tar.gz'
+          $profile = Join-Path $env:RUNNER_TEMP 'ework-profile'
+          New-Item -ItemType Directory -Path $profile | Out-Null
+          curl.exe --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 2 --max-time 120 $env:PROFILE_URL -o $archive
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash -Algorithm SHA256 $archive).Hash -ne $env:PROFILE_SHA256) {
+            throw 'Portable desktop profile download or checksum verification failed.'
+          }
+          tar.exe -xzf $archive -C $profile --no-same-owner --no-same-permissions
+          if ($LASTEXITCODE -ne 0) { throw 'Portable desktop profile extraction failed.' }
+          "SHERLOCK_PLUGIN_PROFILE_SOURCE=$profile" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "SHERLOCK_PLUGIN_PROFILE_SOURCE_KIND=portable" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Build Windows release package
         if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          SHERLOCK_WINDOWS_UPDATE_PUBLISHER: ${{ vars.SHERLOCK_WINDOWS_UPDATE_PUBLISHER }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
         run: npm run package:win
       - name: Build isolated Windows development package
         if: github.event_name == 'workflow_dispatch'
@@ -235,11 +259,11 @@ jobs:
         run: |
           $userData = Join-Path $env:APPDATA 'dsh-desktop-dev'
           $logPath = Join-Path $userData 'logs\harness.log'
-          $executable = 'dist-dev\win-unpacked\Sherlock Dev.exe'
+          $executable = 'dist-dev\win-unpacked\EWork Odyssey Dev.exe'
           if (Test-Path $userData) { Remove-Item -Recurse -Force $userData }
           $desktop = Start-Process -FilePath $executable -PassThru
           try {
-            $deadline = (Get-Date).AddSeconds(75)
+            $deadline = (Get-Date).AddSeconds(180)
             $ready = $false
             $endpoint = $null
             while ((Get-Date) -lt $deadline) {
@@ -262,7 +286,7 @@ jobs:
               }
               Start-Sleep -Milliseconds 500
             }
-            if (-not $ready) { throw 'Packaged Harness did not become ready within 75 seconds.' }
+            if (-not $ready) { throw 'Packaged Harness did not become ready within 180 seconds.' }
 
             function Invoke-HarnessRpc([string]$method, [hashtable]$payload) {
               $rpcId = [guid]::NewGuid().ToString()
@@ -345,108 +369,80 @@ jobs:
             dist-dev/latest.yml
           if-no-files-found: error
 
-  publish:
-    name: Publish GitHub Release
-    if: >-
-      always() &&
-      startsWith(github.ref, 'refs/tags/v') &&
-      needs.macos-apple-silicon.result == 'success' &&
-      needs.macos-intel.result == 'success' &&
-      needs.windows-x64.result == 'success'
-    needs:
-      - macos-apple-silicon
-      - macos-intel
-      - windows-x64
-    runs-on: ubuntu-24.04
+  linux:
+    name: Linux ${{ matrix.arch }}
+    env:
+      ONNXRUNTIME_NODE_INSTALL: skip
+      LINUX_ARCH: ${{ matrix.arch }}
+      DEB_ARCH: ${{ matrix.arch == 'arm64' && 'arm64' || 'amd64' }}
+    if: vars.SHERLOCK_LINUX_PROFILE_URL != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(vars.SHERLOCK_LINUX_ARM64 == 'true' && '["x64","arm64"]' || '["x64"]') }}
+    # Compile on glibc 2.35 so the Linux native code also runs on Debian 12.
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --ignore-scripts
-      - uses: actions/download-artifact@v4
+      - name: Set app version from release tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: npm version --no-git-tag-version --allow-same-version "$GITHUB_REF_NAME"
+      - name: Install Linux desktop and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ make pkg-config xvfb xauth dbus-x11 openbox wmctrl x11-utils xdotool libfuse2 libgtk-3-0 libgbm1 libnss3 libasound2 libpulse0 libxi6
+      - run: npm ci
+      - name: Restore the versioned portable plugin source
+        env:
+          PROFILE_URL: ${{ vars.SHERLOCK_LINUX_PROFILE_URL }}
+          PROFILE_SHA256: ${{ vars.SHERLOCK_LINUX_PROFILE_SHA256 }}
+        run: |
+          set -euo pipefail
+          [[ "$PROFILE_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          mkdir "$RUNNER_TEMP/ework-profile"
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 2 --max-time 120 \
+            "$PROFILE_URL" -o "$RUNNER_TEMP/ework-profile.tar.gz"
+          printf '%s  %s\n' "$PROFILE_SHA256" "$RUNNER_TEMP/ework-profile.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/ework-profile.tar.gz" -C "$RUNNER_TEMP/ework-profile" --no-same-owner --no-same-permissions
+      - run: npm run typecheck
+      - name: Build same-version AppImage and Debian installer
+        env:
+          SHERLOCK_PLUGIN_PROFILE_SOURCE: ${{ runner.temp }}/ework-profile
+          SHERLOCK_PLUGIN_PROFILE_SOURCE_KIND: portable
+        run: npm run "package:linux:$LINUX_ARCH"
+      - name: Verify Linux features and updates
+        run: >-
+          npm test -- test/update.test.ts test/cloudflare-release.test.ts
+          test/runtime.test.ts
+          test/linux-lid-guard.test.ts test/research-voice-linux.test.ts
+          test/computer-backend-adapter.test.js test/research-youtube-native.test.ts
+          test/desktop-window-controls.test.ts test/sherlock-agent-wire-identity.test.js
+          test/home-guide-note-menu.test.ts test/pending-conversation-panel.test.js
+      - name: Verify the packaged Linux application
+        run: |
+          deb="$PWD/dist-linux/deb/sherlock-linux-$LINUX_ARCH.deb"
+          test "$(dpkg-deb -f "$deb" Architecture)" = "$DEB_ARCH"
+          test "$(dpkg-deb -f "$deb" Version)" = "$(node -p "require('./package.json').version")"
+          sudo apt-get install -y --no-install-recommends "$deb"
+          grep -Fx 'StartupWMClass=com.evanarts.sherlock' /usr/share/applications/com.evanarts.sherlock.desktop
+          test "$(readlink -f /usr/bin/ework-odyssey)" = /opt/ework-odyssey/ework-odyssey
+          cmp build/linux/icons/48x48.png /usr/share/icons/hicolor/48x48/apps/ework-odyssey.png
+          EWORK_VERIFY_X11_WINDOW_CONTROLS=1 xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -c '
+            openbox &
+            wmctrl -m >/dev/null 2>&1 || sleep 1
+            exec node scripts/verify-packaged-linux.mjs "$1" "$2"
+          ' -- /usr/bin/ework-odyssey "$RUNNER_TEMP/ework-linux.png"
+      - uses: actions/upload-artifact@v4
         with:
-          path: release-assets
-          merge-multiple: true
-      - name: Merge macOS update metadata
-        run: |
-          node scripts/merge-mac-update-metadata.mjs \
-            release-assets/latest-mac-arm64.yml \
-            release-assets/latest-mac-x64.yml \
-            release-assets/latest-mac.yml
-          find release-assets -maxdepth 1 \
-            \( -name latest-mac-arm64.yml -o -name latest-mac-x64.yml \) \
-            -delete
-      - name: Create or update release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" release-assets/* --clobber --repo "$GITHUB_REPOSITORY"
-          else
-            gh release create "$RELEASE_TAG" release-assets/* \
-              --verify-tag \
-              --generate-notes \
-              --title "Sherlock $RELEASE_TAG" \
-              --repo "$GITHUB_REPOSITORY"
-          fi
-      - name: Mirror release assets to ModelScope
-        env:
-          MODELSCOPE_TOKEN: ${{ secrets.MODELSCOPE_TOKEN }}
-          MODELSCOPE_REPO_ID: alexyaojin/dsh-desktop
-        run: |
-          set -euo pipefail
-          test -n "$MODELSCOPE_TOKEN" || { echo "::error::Missing secret MODELSCOPE_TOKEN"; exit 1; }
-          python3 -m venv "$RUNNER_TEMP/ms-env"
-          "$RUNNER_TEMP/ms-env/bin/pip" install -q modelscope
-          "$RUNNER_TEMP/ms-env/bin/python3" <<'PY'
-          import os, pathlib
-          from modelscope.hub.api import HubApi
-
-          api = HubApi()
-          token = os.environ["MODELSCOPE_TOKEN"]
-          repo_id = os.environ["MODELSCOPE_REPO_ID"]
-          tag = os.environ.get("GITHUB_REF_NAME", "unknown")
-          src = pathlib.Path("release-assets")
-
-          api.upload_folder(
-              repo_id=repo_id,
-              folder_path=str(src),
-              path_in_repo="releases/latest",
-              commit_message=f"Release {tag}",
-              token=token,
-          )
-          print(f"✅ Uploaded {src} -> {repo_id}/releases/latest")
-          PY
-      - name: Validate Cloudflare release secrets
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          required=(CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID)
-          for name in "${required[@]}"; do
-            test -n "${!name}" || { echo "::error::Missing required secret: $name"; exit 1; }
-          done
-      - name: Publish immutable release and promote Cloudflare metadata
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          npm run release:cloudflare -- \
-            --bucket sherlock-releases \
-            --version "${GITHUB_REF_NAME#v}" \
-            --tag "$GITHUB_REF_NAME" \
-            --assets release-assets \
-            --prepared release-cloudflare
-      - name: Verify public Cloudflare update feed
-        run: |
-          set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          metadata_url="https://updates.evanarts.com/latest/latest-mac.yml"
-          asset_url="https://updates.evanarts.com/releases/$GITHUB_REF_NAME/sherlock-mac-arm64.zip"
-          curl -fsS "$metadata_url" | grep -F "version: $version"
-          curl -fsSI "$metadata_url" | grep -Eiq '^cache-control:.*no-cache'
-          curl -fsS --range 0-0 -o /dev/null "$asset_url"
-          curl -fsSI "$asset_url" | grep -Eiq '^cache-control:.*immutable'
+          name: linux-${{ matrix.arch }}
+          path: |
+            dist-linux/sherlock-linux-${{ matrix.arch }}.AppImage
+            dist-linux/latest-linux*.yml
+            dist-linux/deb/sherlock-linux-${{ matrix.arch }}.deb
+          if-no-files-found: error

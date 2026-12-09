@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20260908-03",
+  "branch": "codex/integration/20260908-03",
+  "baseMainCommit": "4304827e02c86db5aed5bac8042d7314810b85b2",
+  "expectedMainCommit": "4304827e02c86db5aed5bac8042d7314810b85b2",
+  "createdAt": "2026-09-08T05:45:42.851Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "统一组件创建、排队和生成进度背景",
+        "branch": "codex/feat/canvas-polish-20260908",
+        "baseCommit": "9ed8858594ffb310ea0e9099913012860e1abfd9",
+        "tipCommit": "d94e9d7c323f38f61e3550c4cd80b67480a58e37",
+        "commits": [
+          {
+            "commit": "d94e9d7c323f38f61e3550c4cd80b67480a58e37",
+            "parents": [
+              "9ed8858594ffb310ea0e9099913012860e1abfd9"
+            ],
+            "subject": "优化：统一组件创建和生成过程的背景色"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "patches/@deepseek-ai+dsh-client-ui-conversation+0.1.0-rc.7.patch"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/research-container-chrome.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "17项组件交互检查通过",
+            "verifiedCommit": "d94e9d7c323f38f61e3550c4cd80b67480a58e37",
+            "completedAt": "2026-09-08T08:41:05.646725+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "浏览器核验16种状态组合：容器创建、排队、生成、失败和总结/导图排队、生成均在深浅主题下与外框底色一致；创建输入在切换主题后保留，提交按钮正常可用。"
+        },
+        "acceptanceCriteria": [
+          "组件创建、排队、生成与失败状态的内部底色跟随统一组件外框",
+          "深色 #171717、浅色纯白，保留输入和操作按钮"
+        ],
+        "risks": [
+          "本地测试，未发布或变更更新源"
+        ],
+        "generatedAt": "2026-09-08T08:41:05.646725+00:00"
+      },
+      "merged": {
+        "mergeCommit": "717e3a30074374617d8961d40ac78bd6b6b63ef1",
+        "verificationCommit": "717e3a30074374617d8961d40ac78bd6b6b63ef1",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/research-container-chrome.test.ts",
+              "test/research-workbench.test.js",
+              "test/research-html-theme.test.js",
+              "test/desktop-shell-controls.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/research-container-chrome.test.ts test/research-workbench.test.js test/research-html-theme.test.js test/desktop-shell-controls.test.ts",
+            "verifiedCommit": "717e3a30074374617d8961d40ac78bd6b6b63ef1",
+            "completedAt": "2026-09-08T08:42:13.475Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "717e3a30074374617d8961d40ac78bd6b6b63ef1",
+            "completedAt": "2026-09-08T08:42:13.475Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-09-08T08:42:13.475Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/research-container-chrome.test.ts",
+        "test/research-workbench.test.js",
+        "test/research-html-theme.test.js",
+        "test/desktop-shell-controls.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

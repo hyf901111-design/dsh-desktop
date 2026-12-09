@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20260908-02",
+  "branch": "codex/integration/20260908-02",
+  "baseMainCommit": "7a4586b2af97ef15b616bfe47b1dabdd2e9d62de",
+  "expectedMainCommit": "7a4586b2af97ef15b616bfe47b1dabdd2e9d62de",
+  "createdAt": "2026-09-08T01:33:54.603Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "组件恢复与 EWork Odyssey 品牌更新",
+        "branch": "codex/feat/component-resilience-20260908",
+        "baseCommit": "60e11ee194e28e5e5825e0f2c9d43f7a91954a02",
+        "tipCommit": "ecbb0e246d4e26778022b667fba8b21f4e83cb23",
+        "commits": [
+          {
+            "commit": "ecbb0e246d4e26778022b667fba8b21f4e83cb23",
+            "parents": [
+              "60e11ee194e28e5e5825e0f2c9d43f7a91954a02"
+            ],
+            "subject": "优化：账户菜单增加图标并缩小登录标识"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/account-ui.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过；实际渲染验证所有账户菜单项包含图标、访客登录弹窗 Logo 宽度为 88px，头像大写与主题正常",
+            "verifiedCommit": "ecbb0e246d4e26778022b667fba8b21f4e83cb23",
+            "completedAt": "2026-09-08T04:06:08.667326+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "类型检查通过；实际渲染验证所有账户菜单项包含图标、访客登录弹窗 Logo 宽度为 88px，头像大写与主题正常"
+        },
+        "acceptanceCriteria": [
+          "未登录使用用户提供的 Group 71.svg",
+          "登录后显示用户名首字",
+          "浅色黑底白字，深色橙底深色字",
+          "英文用户名首字母大写",
+          "账户菜单现有选项显示线条图标",
+          "登录弹窗 Logo 缩至 88px"
+        ],
+        "risks": [
+          "稳定应用 ID 和用户数据目录沿用以保留现有配置"
+        ],
+        "generatedAt": "2026-09-08T04:06:08.667326+00:00"
+      },
+      "merged": {
+        "mergeCommit": "7787c4e3d7465ff468f7f8c6c1c50acce9ddee04",
+        "verificationCommit": "7787c4e3d7465ff468f7f8c6c1c50acce9ddee04",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/research-artifact-resilience.test.js",
+              "test/research-task-runtime.test.js",
+              "test/research-workbench.test.js",
+              "test/research-html-theme.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/research-artifact-resilience.test.js test/research-task-runtime.test.js test/research-workbench.test.js test/research-html-theme.test.js",
+            "verifiedCommit": "7787c4e3d7465ff468f7f8c6c1c50acce9ddee04",
+            "completedAt": "2026-09-08T04:08:34.899Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/sherlock-composer-workspace-ui.test.ts",
+              "-t",
+              "dense table|runtime errors|native container|generated HTML frame|stale HTML"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/sherlock-composer-workspace-ui.test.ts -t dense table|runtime errors|native container|generated HTML frame|stale HTML",
+            "verifiedCommit": "7787c4e3d7465ff468f7f8c6c1c50acce9ddee04",
+            "completedAt": "2026-09-08T04:08:34.899Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-09-08T04:08:34.899Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/research-artifact-resilience.test.js",
+        "test/research-task-runtime.test.js",
+        "test/research-workbench.test.js",
+        "test/research-html-theme.test.js"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/sherlock-composer-workspace-ui.test.ts",
+        "-t",
+        "dense table|runtime errors|native container|generated HTML frame|stale HTML"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

@@ -1,7 +1,8 @@
 {
   "name": "sherlock",
-  "version": "0.8.1",
-  "description": "Sherlock local-first desktop knowledge assistant.",
+  "version": "1.9.6",
+  "description": "EWork Odyssey local-first desktop knowledge assistant.",
+  "desktopName": "com.evanarts.sherlock.desktop",
   "private": true,
   "type": "module",
   "main": "./out/main/index.js",
@@ -25,9 +26,23 @@
     "agent"
   ],
   "scripts": {
+    "admin": "npm run admin:build && node scripts/start-admin-console.mjs --open",
+    "admin:build": "vite build --config services/admin-console/vite.config.mjs",
+    "admin:online:provision": "node scripts/provision-admin-online.mjs",
+    "admin:online:check": "wrangler deploy --dry-run --config services/admin-console/wrangler.jsonc",
+    "admin:online:deploy": "node scripts/deploy-admin-online.mjs",
+    "test:admin:online": "node scripts/test-admin-online.mjs",
+    "admin:local": "npm run admin:build && node scripts/start-admin-console.mjs --local --open",
+    "admin:migrate": "node scripts/start-admin-console.mjs --migrate --migrate-only",
+    "test:admin": "node scripts/test-admin-console.mjs && node scripts/test-admin-server.mjs",
     "postinstall": "patch-package && node scripts/patch-web-frontend-loading.mjs && node scripts/install-brand-assets.mjs && node scripts/install-pdfjs-assets.mjs && install-electron --no",
-    "dev": "electron-vite dev",
-    "build": "node scripts/patch-web-frontend-loading.mjs && node scripts/install-brand-assets.mjs && node scripts/install-pdfjs-assets.mjs && electron-vite build",
+    "predev": "node scripts/ensure-local-dependencies.mjs && npm run build:presentation",
+    "prebuild": "node scripts/ensure-local-dependencies.mjs && node scripts/prepare-memory-model.mjs",
+    "preprepare:bundled-plugin-profile": "node scripts/ensure-local-dependencies.mjs",
+    "dev": "npm run build:native:voice && npm run build:native:computer && npm run build:native:factory && npm run build:native:youtube && npm run build:native:power && electron-vite dev",
+    "build:presentation": "node packages/presentation-editor/build.mjs",
+    "test:presentation:toolbar": "npm run build:presentation && vitest run test/presentation-toolbar-popovers-browser.test.ts",
+    "build": "npm run build:presentation && npm run build:native:voice && npm run build:native:computer && npm run build:native:factory && npm run build:native:youtube && npm run build:native:power && node scripts/patch-web-frontend-loading.mjs && node scripts/install-brand-assets.mjs && node scripts/install-pdfjs-assets.mjs && electron-vite build",
     "icons:generate": "node scripts/generate-app-icons.mjs",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json",
@@ -38,23 +53,40 @@
     "git:integration": "node scripts/manage-sherlock-integration.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:fund-service": "vitest run test/financial-routing.test.js test/financial-routing-review.test.js test/fund-research-runtime.test.js test/fund-research-yingmi.test.js test/fund-research-operations.test.js test/fund-data-service.test.js test/fund-data-deployment.test.js test/account-service.test.ts && node scripts/test-fund-data-worker.mjs && node scripts/test-fund-research-operations-worker.mjs && node scripts/test-financial-routing-worker.mjs",
+    "fund-service:check": "wrangler deploy --dry-run --config services/fund-data/wrangler.jsonc",
+    "fund-service:deploy": "node scripts/deploy-fund-data-service.mjs",
     "package:dir": "npm run build && electron-builder --dir",
     "prepare:bundled-plugin-profile": "node scripts/prepare-bundled-plugin-profile.mjs",
     "package:formal:dir": "npm run prepare:bundled-plugin-profile && npm run build && electron-builder --dir --publish never --config electron-builder.notarized.cjs --config.mac.notarize=false",
     "package:dev:dir": "npm run build && electron-builder --dir --config electron-builder.dev.cjs",
-    "package:dev:win": "node scripts/verify-target.mjs win32 x64 && npm run build && electron-builder --win --x64 --publish never --config electron-builder.dev.cjs",
+    "package:dev:win": "node scripts/verify-target.mjs win32 x64 && npm run prepare:bundled-plugin-profile && npm run build && electron-builder --win --x64 --publish never --config electron-builder.dev.cjs",
     "package:mac": "npm run build && electron-builder --mac --publish never && npm run verify:package:mac -- --app auto",
-    "package:mac:arm64": "node scripts/verify-target.mjs darwin arm64 && npm run build && electron-builder --mac --arm64 --publish never && npm run verify:package:mac -- --app \"dist/mac-arm64/Sherlock.app\"",
-    "package:mac:x64": "node scripts/verify-target.mjs darwin x64 && npm run build && electron-builder --mac --x64 --publish never && npm run verify:package:mac -- --app \"dist/mac/Sherlock.app\"",
-    "package:mac:notarized:arm64": "node scripts/verify-target.mjs darwin arm64 && npm run prepare:bundled-plugin-profile && npm run build && electron-builder --mac --arm64 --publish never --config electron-builder.notarized.cjs && npm run verify:package:mac -- --app \"dist-notarized/mac-arm64/Sherlock.app\"",
+    "package:mac:arm64": "node scripts/verify-target.mjs darwin arm64 && npm run build && electron-builder --mac --arm64 --publish never && npm run verify:package:mac -- --app \"dist/mac-arm64/EWork Odyssey.app\"",
+    "package:mac:arm64:unsigned-ci": "node scripts/verify-target.mjs darwin arm64 && npm run build && electron-builder --mac --arm64 --publish never && npm run verify:package:mac -- --app \"dist/mac-arm64/EWork Odyssey.app\" --skip-signature",
+    "package:mac:x64": "node scripts/verify-target.mjs darwin x64 && npm run build && electron-builder --mac --x64 --publish never && npm run verify:package:mac -- --app \"dist/mac/EWork Odyssey.app\"",
+    "package:mac:x64:unsigned-ci": "node scripts/verify-target.mjs darwin x64 && npm run build && electron-builder --mac --x64 --publish never && npm run verify:package:mac -- --app \"dist/mac/EWork Odyssey.app\" --skip-signature",
+    "package:mac:notarized:arm64": "node scripts/verify-target.mjs darwin arm64 && npm run prepare:bundled-plugin-profile && npm run build && electron-builder --mac --arm64 --publish never --config electron-builder.notarized.cjs && npm run verify:package:mac -- --app \"dist-notarized/mac-arm64/EWork Odyssey.app\"",
     "verify:package:mac": "node scripts/verify-packaged-macos.mjs",
     "release:cloudflare": "node scripts/publish-cloudflare-release.mjs",
     "release:cloudflare:prune-oldest": "node scripts/prune-oldest-cloudflare-release.mjs",
-    "package:win": "node scripts/verify-target.mjs win32 x64 && npm run build && electron-builder --win --x64 --publish never",
+    "package:linux:x64": "node scripts/package-linux.mjs x64",
+    "package:linux:arm64": "node scripts/package-linux.mjs arm64",
+    "package:win": "node scripts/verify-target.mjs win32 x64 && node -e \"require('./electron-builder.windows.cjs')\" && npm run prepare:bundled-plugin-profile && npm run build && electron-builder --win --x64 --publish never --config electron-builder.windows.cjs && node scripts/desktop-release-cohort.mjs --verify-windows dist",
     "sync:plugins:to-dev": "node scripts/sync-plugin-profile.mjs formal-to-dev",
-    "sync:plugins:to-formal": "node scripts/sync-plugin-profile.mjs dev-to-formal"
+    "sync:plugins:to-formal": "node scripts/sync-plugin-profile.mjs dev-to-formal",
+    "build:native:voice": "node scripts/build-research-voice.mjs",
+    "build:native:youtube": "node scripts/build-youtube-player.mjs",
+    "build:native:power": "node scripts/build-power-helper.mjs",
+    "fund-service:capabilities": "node scripts/check-fund-research-capabilities.mjs",
+    "build:native:computer": "node scripts/prepare-computer-driver.mjs && node scripts/build-computer-stroke.mjs && node scripts/prepare-computer-candidates.mjs && node scripts/build-computer-windows.mjs",
+    "build:native:factory": "node scripts/build-app-factory-windows.mjs",
+    "prepare:memory-model": "node scripts/prepare-memory-model.mjs"
   },
   "dependencies": {
+    "@blocknote/core": "0.55.0",
+    "@blocknote/mantine": "0.55.0",
+    "@blocknote/react": "0.55.0",
     "@deepseek-ai/cordis-plugin-group": "1.0.1",
     "@deepseek-ai/dsh": "0.1.0-rc.7",
     "@deepseek-ai/dsh-anonymous-user-id": "0.1.0-rc.7",
@@ -75,38 +107,78 @@
     "@deepseek-ai/dsh-subprocess": "0.1.0-rc.7",
     "@deepseek-ai/dsh-timeout": "0.1.0-rc.7",
     "@deepseek-ai/dsh-workflow": "0.1.0-rc.7",
+    "@huggingface/tokenizers": "0.2.0",
+    "@mantine/core": "8.3.11",
+    "@mantine/hooks": "8.3.11",
+    "@modelcontextprotocol/sdk": "1.30.0",
+    "@trycua/cua-driver": "0.28.2",
+    "@univerjs/preset-sheets-core": "1.4.0",
+    "@univerjs/preset-sheets-filter": "1.4.0",
+    "@univerjs/preset-sheets-sort": "1.4.0",
+    "@univerjs/presets": "1.4.0",
+    "@xmldom/xmldom": "0.9.12",
+    "ajv": "8.20.0",
     "apache-arrow": "18.1.0",
     "cheerio": "^1.2.0",
+    "classic-level": "3.0.0",
+    "distortion-waves": "0.1.0",
+    "docx": "9.10.0",
+    "dsh-computer-backends": "file:packages/dsh-computer-backends",
     "dsh-desktop-market-installer": "file:packages/dsh-desktop-market-installer",
+    "dsh-fund-research-runtime": "file:packages/dsh-fund-research-runtime",
+    "dsh-integration-runtime": "file:packages/dsh-integration-runtime",
+    "dsh-memory-runtime": "file:packages/dsh-memory-runtime",
+    "dsh-research-collaboration": "file:packages/dsh-research-collaboration",
     "dsh-research-task-runtime": "file:packages/dsh-research-task-runtime",
     "dsh-web-search-session-model": "file:packages/dsh-web-search-session-model",
     "electron-updater": "^6.8.9",
+    "exceljs": "4.4.0",
+    "fflate": "0.8.2",
+    "mdast-util-from-markdown": "2.0.3",
+    "mdast-util-gfm": "3.1.0",
+    "micromark-extension-gfm": "3.0.0",
     "node": "24.9.0",
+    "npm": "11.6.2",
+    "onnxruntime-node": "1.31.1",
+    "pinyin-pro": "3.29.5",
     "pnpm": "10.34.5",
     "qrcode": "^1.5.4",
-    "sanitize-html": "^2.17.7"
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "rxjs": "7.8.2",
+    "sanitize-html": "^2.17.7",
+    "sqlite-vec": "0.1.9",
+    "tough-cookie": "5.1.2",
+    "ws": "8.21.3",
+    "y-prosemirror": "1.3.7",
+    "y-protocols": "1.0.6",
+    "yaml": "^2.8.3",
+    "yjs": "13.6.32"
   },
   "devDependencies": {
     "@types/node": "24.10.1",
     "@types/qrcode": "^1.5.6",
+    "@types/react": "18.3.28",
+    "@types/react-dom": "18.3.7",
     "@types/sanitize-html": "^2.16.1",
+    "@types/ws": "8.18.1",
     "electron": "43.4.0",
     "electron-builder": "26.15.3",
     "electron-vite": "5.0.0",
     "happy-dom": "^20.11.6",
+    "jsdom": "^26.1.0",
     "patch-package": "^8.0.1",
     "pdfjs-dist": "4.10.38",
     "typescript": "5.9.3",
     "vitest": "^4.1.10",
-    "wrangler": "4.125.0",
-    "yaml": "^2.8.3"
+    "wrangler": "4.125.0"
   },
   "overrides": {
     "koffi": "3.1.5"
   },
   "build": {
     "appId": "io.dsh.desktop",
-    "productName": "Sherlock",
+    "productName": "EWork Odyssey",
     "asar": false,
     "npmRebuild": false,
     "compression": "maximum",
@@ -124,6 +196,7 @@
     "files": [
       "out/**/*",
       "node_modules/**/*",
+      "!node_modules/.cache/odyssey-pptist/**",
       "!node_modules/pdfjs-dist/**",
       "!node_modules/@napi-rs/canvas/**",
       "!node_modules/@napi-rs/canvas-*/**",
@@ -133,8 +206,32 @@
     ],
     "extraResources": [
       {
+        "from": "build/app-factory-libraries",
+        "to": "app-factory-libraries",
+        "filter": [
+          "*.br",
+          "*LICENSE.txt"
+        ]
+      },
+      {
+        "from": "docs/licenses/peekaboo-MIT.txt",
+        "to": "third-party/Peekaboo-MIT.txt"
+      },
+      {
+        "from": "build/figma-generation/LICENSE-react-bits.md",
+        "to": "third-party/React-Bits-LICENSE.md"
+      },
+      {
+        "from": "build/integration-catalog",
+        "to": "integration-catalog"
+      },
+      {
         "from": "build/app-icon.png",
         "to": "icon.png"
+      },
+      {
+        "from": "build/brand/odyssey-menu-bar.png",
+        "to": "brand/odyssey-menu-bar.png"
       },
       {
         "from": "build/harness-node-entry.mjs",
@@ -159,12 +256,38 @@
       {
         "from": "skills",
         "to": "sherlock-skills"
+      },
+      {
+        "from": "build/native",
+        "to": "native",
+        "filter": [
+          "research-voice.node",
+          "computer-stroke.node",
+          "computer-launch.node",
+          "computer-capture.node",
+          "youtube-player.node",
+          "sherlock-power-helper",
+          "cua-driver",
+          "cua-driver-version.json",
+          "cua-driver-MIT.txt",
+          "peekaboo",
+          "computer-candidates.json"
+        ]
+      },
+      {
+        "from": "scripts/macos/update-recovery.cjs",
+        "to": "update-recovery.cjs"
+      },
+      {
+        "from": "build/memory-model",
+        "to": "memory-model"
       }
     ],
     "publish": [
       {
         "provider": "generic",
-        "url": "https://updates.evanarts.com/latest/"
+        "url": "https://updates.evanarts.com/latest/",
+        "useMultipleRangeRequest": false
       }
     ],
     "artifactName": "sherlock-${os}-${arch}.${ext}",
@@ -172,18 +295,45 @@
       "category": "public.app-category.developer-tools",
       "icon": "build/icon.icns",
       "hardenedRuntime": true,
+      "signIgnore": [
+        "/Contents/Resources/task-python/lib/python3[.]12/site-packages/(?:pytz|tzdata)/zoneinfo/(?:[A-Za-z0-9_+-]+/)*[A-Za-z0-9_+-]+$"
+      ],
       "gatekeeperAssess": false,
       "target": [
         "dmg",
         "zip"
-      ]
+      ],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "EWork Odyssey 需要使用麦克风，将你的语音指令转为研究画布组件。",
+        "NSSpeechRecognitionUsageDescription": "EWork Odyssey 使用语音识别将你的指令转成文字，并在研究画布中执行。"
+      },
+      "entitlements": "build/entitlements.mac.plist"
     },
     "dmg": {
       "format": "UDBZ"
     },
     "win": {
       "icon": "build/icon.ico",
-      "verifyUpdateCodeSignature": false,
+      "verifyUpdateCodeSignature": true,
+      "extraResources": [
+        {
+          "from": "build/native",
+          "to": "native",
+          "filter": [
+            "ework-computer-use-win.exe",
+            "app-factory-sandbox.exe"
+          ]
+        },
+        {
+          "from": "build/native/windows-research-voice",
+          "to": "windows-research-voice",
+          "filter": [
+            "sherlock-research-voice.exe",
+            "ggml-base-q5_1.bin",
+            "*LICENSE.txt"
+          ]
+        }
+      ],
       "target": [
         {
           "target": "nsis",
@@ -200,6 +350,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
-    }
+    },
+    "afterPack": "scripts/restore-packaged-runtime-patches.mjs"
   }
 }

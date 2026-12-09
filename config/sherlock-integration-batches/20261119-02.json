@@ -1,0 +1,182 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261119-02",
+  "branch": "codex/integration/20261119-02",
+  "baseMainCommit": "572a1b16b7c6d6b2e8cb72821f390cf218e68010",
+  "expectedMainCommit": "572a1b16b7c6d6b2e8cb72821f390cf218e68010",
+  "createdAt": "2026-11-19T04:55:13.826Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "统一顶栏标题与展开按钮间距",
+        "branch": "codex/feat/navigation-shortcuts-20261119",
+        "baseCommit": "8029ccd00df0b551557f6547caa107fdfe648db4",
+        "tipCommit": "250311417ea45cdf97de23f8fec3bd823c32b657",
+        "commits": [
+          {
+            "commit": "250311417ea45cdf97de23f8fec3bd823c32b657",
+            "parents": [
+              "8029ccd00df0b551557f6547caa107fdfe648db4"
+            ],
+            "subject": "统一长短标题与顶栏展开按钮的间距"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/workspace-topbar.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/browser-app-rendered.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查",
+            "verifiedCommit": "250311417ea45cdf97de23f8fec3bd823c32b657",
+            "completedAt": "2026-11-20T00:15:18.743Z",
+            "timeoutMs": 90000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/e41f203b7505f1fb/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "test/browser-app-rendered.test.js",
+              "test/knowledge-workspace-rendered.test.js",
+              "-t",
+              "aligns the browser title|keeps the workspace toggle equally close|keeps the shared switcher expanded|keeps workspace modes|opens workspace tabs on click|workspace width and opacity|sizes top-bar labels|keeps the full top-bar editor|across the draggable knowledge header",
+              "--testTimeout",
+              "20000"
+            ],
+            "outcome": "passed",
+            "summary": "12 项工作区顶栏渲染验证",
+            "verifiedCommit": "250311417ea45cdf97de23f8fec3bd823c32b657",
+            "completedAt": "2026-11-20T00:15:18.743Z",
+            "timeoutMs": 90000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "常规、紧凑、窄三种宽度下短标题与长标题的展开按钮间距一致。"
+        },
+        "acceptanceCriteria": [
+          "问候等短标题与长标题的按钮间距一致",
+          "窄栏长标题仍按现有宽度省略",
+          "工作区页签继续正常展开收起"
+        ],
+        "risks": [
+          "本地构建后复测 macOS 界面"
+        ],
+        "generatedAt": "2026-11-20T00:15:18.743Z"
+      },
+      "merged": {
+        "mergeCommit": "946d57c4cda2836675986924e23f1ff593eeec6b",
+        "verificationCommit": "946d57c4cda2836675986924e23f1ff593eeec6b",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "946d57c4cda2836675986924e23f1ff593eeec6b",
+            "completedAt": "2026-11-20T00:35:36.265Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/navigation-shortcuts.test.ts",
+              "test/browser-app-native.test.js",
+              "test/image-factory.test.js",
+              "test/image-factory-native.test.js",
+              "test/image-factory-canvas-workspace.test.ts",
+              "test/workspace-surface-host.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/navigation-shortcuts.test.ts test/browser-app-native.test.js test/image-factory.test.js test/image-factory-native.test.js test/image-factory-canvas-workspace.test.ts test/workspace-surface-host.test.ts",
+            "verifiedCommit": "946d57c4cda2836675986924e23f1ff593eeec6b",
+            "completedAt": "2026-11-20T00:35:36.265Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/e41f203b7505f1fb/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "test/browser-app-rendered.test.js",
+              "test/knowledge-workspace-rendered.test.js",
+              "-t",
+              "shares editable shortcuts|uses the owner-matched native workspace tabs|opens workspace tabs only|hides the native add actions on Images and Browser"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/e41f203b7505f1fb/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell npm test -- test/browser-app-rendered.test.js test/knowledge-workspace-rendered.test.js -t shares editable shortcuts|uses the owner-matched native workspace tabs|opens workspace tabs only|hides the native add actions on Images and Browser",
+            "verifiedCommit": "946d57c4cda2836675986924e23f1ff593eeec6b",
+            "completedAt": "2026-11-20T00:35:36.265Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "recordedAt": "2026-11-20T00:35:36.265Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 60000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/navigation-shortcuts.test.ts",
+        "test/browser-app-native.test.js",
+        "test/image-factory.test.js",
+        "test/image-factory-native.test.js",
+        "test/image-factory-canvas-workspace.test.ts",
+        "test/workspace-surface-host.test.ts"
+      ],
+      "timeoutMs": 60000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/e41f203b7505f1fb/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+        "npm",
+        "test",
+        "--",
+        "test/browser-app-rendered.test.js",
+        "test/knowledge-workspace-rendered.test.js",
+        "-t",
+        "shares editable shortcuts|uses the owner-matched native workspace tabs|opens workspace tabs only|hides the native add actions on Images and Browser"
+      ],
+      "timeoutMs": 60000
+    }
+  ],
+  "mainSynchronizations": []
+}

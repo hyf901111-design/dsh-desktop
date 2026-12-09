@@ -1,7 +1,12 @@
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { Window } from 'happy-dom'
+const executionWindows: Window[]=[]
+afterEach(async()=>{for(const win of executionWindows.splice(0))await win.happyDOM.abort()})
+// @ts-expect-error Runtime bundle patcher is a JavaScript build script.
+import {patchCanvasUseClient} from '../scripts/lib/canvas-use-client.mjs'
 
 type ClientBundle = Record<string, unknown>
 
@@ -21,37 +26,26 @@ function fakeModule(): unknown {
 }
 
 async function loadConversationBundle(styleTexts?: string[]): Promise<ClientBundle> {
-  const source = await readFile(
+  const source = patchCanvasUseClient(await readFile(
     'node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js',
     'utf8'
-  )
+  ))
   const requireModule = createRequire(import.meta.url)
   const react = requireModule('react')
   const jsxRuntime = requireModule('react/jsx-runtime')
   let descriptor: BundleDescriptor | undefined
 
-  const document = styleTexts === undefined
-    ? undefined
-    : {
-        querySelector: () => null,
-        createElement: () => ({ dataset: {}, textContent: '' }),
-        head: {
-          appendChild(tag: { textContent?: string }) {
-            styleTexts.push(tag.textContent ?? '')
-          }
-        }
-      }
+  const win = new Window(), document = win.document
+  executionWindows.push(win)
+  const append = document.head.appendChild.bind(document.head)
+  document.head.appendChild = ((tag: any) => { styleTexts?.push(tag.textContent ?? ''); return append(tag) }) as typeof document.head.appendChild
+  const prepend = document.head.prepend.bind(document.head)
+  document.head.prepend = ((...tags: any[]) => { for(const tag of tags)styleTexts?.push(tag.textContent ?? ''); return prepend(...tags) }) as typeof document.head.prepend
 
-  runInNewContext(source, {
-    ...(document === undefined ? {} : { document }),
-    window: {
-      __ModuleLoader__: {
-        load(value: BundleDescriptor) {
-          descriptor = value
-        }
-      }
-    }
-  })
+
+  ;(win as any).__ModuleLoader__ = { load(value: BundleDescriptor) { descriptor = value } }
+  runInNewContext(source, { document, window:win, CSS:win.CSS, HTMLElement:win.HTMLElement, localStorage:win.localStorage })
+
   if (descriptor === undefined) throw new Error('conversation bundle did not register')
 
   return descriptor.factory((id) => {
@@ -409,7 +403,19 @@ describe('compact execution status', () => {
     expect(observed).toEqual([120, 280])
   })
 
-  it('follows a newly started turn even when the reader was scrolled upward', async () => {
+  it('cancels a queued bottom settle when the reader opens a disclosure', async () => {
+    const client = await loadConversationBundle()
+    if (typeof client.settleConversationScrollBottom !== 'function') throw Error('missing settle')
+    const port = {scrollTop:0, scrollHeight:120, dataset:{} as Record<string,string>}
+    const scheduled: Array<() => void> = []
+    client.settleConversationScrollBottom(port, (callback: () => void) => scheduled.push(callback))
+    port.dataset.conversationReading = 'true'
+    port.scrollHeight = 500
+    scheduled[0]!()
+    expect(port.scrollTop).toBe(120)
+  })
+
+  it('preserves the reading position when a remote turn starts while reading history', async () => {
     const client = await loadConversationBundle()
     expect(client.shouldFollowConversationBottom).toBeTypeOf('function')
     if (typeof client.shouldFollowConversationBottom !== 'function') return
@@ -422,7 +428,7 @@ describe('compact execution status', () => {
         tipMoved: true,
         atBottom: false
       })
-    ).toBe(true)
+    ).toBe(false)
     expect(
       client.shouldFollowConversationBottom({
         appendedUser: false,
@@ -463,7 +469,7 @@ describe('compact execution status', () => {
       id: 'host',
       querySelector: () => ({ parentElement: innerScrollport })
     }
-    expect(client.composerScrollTargets({ closest: () => hostScrollport })).toEqual([
+    expect(client.composerScrollTargets({ closest: (selector: string) => selector === "[data-conversation-scroll]" ? hostScrollport : null })).toEqual([
       hostScrollport,
       innerScrollport
     ])
@@ -1259,4 +1265,13 @@ describe('compact execution status', () => {
       ])
     ).toEqual([{ kind: 'text', text: '这是最终回答。' }, image])
   })
+})
+
+
+it('uses business progress labels for financial queries without supplier or transport text', async () => {
+  const client = await loadConversationBundle()
+  const label = client.executionActivityLabel as (node: unknown, t: typeof statusTranslator) => string
+  for (const [intent, expected] of [['quote', '正在查询股票行情…'], ['nav', '正在获取基金净值…']]) {
+    expect(label({ kind: 'tool-call', data: { root: { name: 'financial_query', argsRaw: JSON.stringify({ intent, query: 'Bearer should-not-render' }) } } }, statusTranslator)).toBe(expected)
+  }
 })

@@ -1,0 +1,169 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20260918-03",
+  "branch": "codex/integration/20260918-03",
+  "baseMainCommit": "7c381daedef553aef5f154e6be9289bf1cbb594f",
+  "expectedMainCommit": "7c381daedef553aef5f154e6be9289bf1cbb594f",
+  "createdAt": "2026-09-18T15:21:11.953Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "PPT技能1.1.1与桌面连续画笔优化",
+        "branch": "codex/feat/computer-use-evaluation-20260918",
+        "baseCommit": "ad52ea370c6c2f11565fcaa21198411938773f50",
+        "tipCommit": "96d4eee2ace29a6aeaef758361590d0e1bed8ce8",
+        "commits": [
+          {
+            "commit": "50a435b5288c93f0abca9a895a5b6004556efb71",
+            "parents": [
+              "ad52ea370c6c2f11565fcaa21198411938773f50"
+            ],
+            "subject": "使用真实原生拖动区域修复左侧标题栏拖拽"
+          },
+          {
+            "commit": "96d4eee2ace29a6aeaef758361590d0e1bed8ce8",
+            "parents": [
+              "50a435b5288c93f0abca9a895a5b6004556efb71"
+            ],
+            "subject": "按实际窗口命中识别系统穿透层并减少桌面调用误用"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "docs/research/computer-use-integration.md"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/computer-use-tools.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/macos/computer-stroke.mm"
+          },
+          {
+            "status": "M",
+            "path": "src/main/computer/controller.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-final-shell.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/shell-style.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/panel-toggle-drag-region.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查、39项桌面与4项标题栏聚焦检查及原生编译通过",
+            "verifiedCommit": "96d4eee2ace29a6aeaef758361590d0e1bed8ce8",
+            "completedAt": "2026-09-19T01:11:58.354383+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "PPT原生PowerPoint兼容性已验证，拖动与Boardmix画笔待集成客户端验收"
+        },
+        "acceptanceCriteria": [
+          "内置PPT技能1.1.1且与源文件一致",
+          "左上角可拖动且Logo使用默认光标",
+          "Boardmix新画布真实画笔绘制并核验耗时",
+          "桌面连续画笔可停止，任务结束光标淡出"
+        ],
+        "risks": [
+          "Boardmix真实任务与签名包仍待集成验证，模型响应速度取决于当前提供商"
+        ],
+        "generatedAt": "2026-09-19T01:11:58.354383+00:00"
+      },
+      "merged": {
+        "mergeCommit": "41119e7f293cc4b79294867bef15e8448da90d51",
+        "verificationCommit": "41119e7f293cc4b79294867bef15e8448da90d51",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "ci",
+              "--no-audit",
+              "--no-fund"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm ci --no-audit --no-fund",
+            "verifiedCommit": "41119e7f293cc4b79294867bef15e8448da90d51",
+            "completedAt": "2026-09-19T01:12:33.214Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "41119e7f293cc4b79294867bef15e8448da90d51",
+            "completedAt": "2026-09-19T01:12:33.214Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/computer-controller.test.ts",
+              "test/local-search-bridge.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run test/computer-controller.test.ts test/local-search-bridge.test.ts",
+            "verifiedCommit": "41119e7f293cc4b79294867bef15e8448da90d51",
+            "completedAt": "2026-09-19T01:12:33.214Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-09-19T01:12:33.214Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "ci",
+        "--no-audit",
+        "--no-fund"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npx",
+        "vitest",
+        "run",
+        "test/computer-controller.test.ts",
+        "test/local-search-bridge.test.ts"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

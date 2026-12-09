@@ -1,0 +1,778 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261201-07",
+  "branch": "codex/integration/20261201-07",
+  "baseMainCommit": "245b8576ecfd976ad83a02aa95b8ce1392c539ec",
+  "expectedMainCommit": "245b8576ecfd976ad83a02aa95b8ce1392c539ec",
+  "createdAt": "2026-12-01T15:30:50.839Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "1.8.5 更新日志、首次启动与设置重看",
+        "branch": "codex/feat/release-185-introduction-20261201",
+        "baseCommit": "b10b1e321ae3a32c3f2af9dd1202780cb30c1a8a",
+        "tipCommit": "bf3abbd49d2f45d3ea3f7822bee9609dffa3dbbc",
+        "commits": [
+          {
+            "commit": "bf3abbd49d2f45d3ea3f7822bee9609dffa3dbbc",
+            "parents": [
+              "b10b1e321ae3a32c3f2af9dd1202780cb30c1a8a"
+            ],
+            "subject": "补齐 1.8.5 中英文更新日志，并支持首次安装显示和设置重看应用介绍"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "README.md"
+          },
+          {
+            "status": "M",
+            "path": "README.zh.md"
+          },
+          {
+            "status": "A",
+            "path": "docs/releases/sherlock-1.8.5.md"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/figma-updates-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/post-update-intro.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/about-info.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-settings.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/post-update-intro.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/post-update-intro.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/post-update-intro-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/post-update-intro.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/update-about-flow.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/update-release-notes.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过。",
+            "verifiedCommit": "bf3abbd49d2f45d3ea3f7822bee9609dffa3dbbc",
+            "completedAt": "2026-12-01T14:49:45.263Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=3",
+              "test/post-update-intro.test.ts",
+              "test/post-update-intro-browser.test.ts",
+              "test/update-release-notes.test.ts",
+              "test/settings-about.test.ts",
+              "test/update-about-flow.test.js",
+              "test/figma-update-layout.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "35 项通过，包括新安装/升级/重开、设置中英文重看、实际弹窗主题与动画及发布日志逐项一致。",
+            "verifiedCommit": "bf3abbd49d2f45d3ea3f7822bee9609dffa3dbbc",
+            "completedAt": "2026-12-01T14:49:45.263Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实 Chromium 运行原生设置和介绍弹窗，验证键盘关闭、重看、首次提示与欢迎窗口顺序、深浅主题及减少动态效果设置。"
+        },
+        "acceptanceCriteria": [
+          "首次安装和从旧版升级均在主界面就绪后展示一次 1.8.5 引导，重开不重复。",
+          "设置的关于页可重看既有高清应用介绍，包含中英日志，文档与客户端内容对应。"
+        ],
+        "risks": [
+          "发布包版本须按正式流程由发布工作区递增到 1.8.5 才会开启介绍。安装器、发布平台与网上可用性由正式发布验证。"
+        ],
+        "generatedAt": "2026-12-01T14:49:45.263Z"
+      },
+      "merged": {
+        "mergeCommit": "494628a00b1b22df73a33082c840b00e816139f0",
+        "verificationCommit": "494628a00b1b22df73a33082c840b00e816139f0",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "494628a00b1b22df73a33082c840b00e816139f0",
+            "completedAt": "2026-12-01T15:31:05.932Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=3",
+              "test/post-update-intro.test.ts",
+              "test/post-update-intro-browser.test.ts",
+              "test/update-release-notes.test.ts",
+              "test/settings-about.test.ts",
+              "test/update-about-flow.test.js",
+              "test/figma-update-layout.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell npm test -- --maxWorkers=3 test/post-update-intro.test.ts test/post-update-intro-browser.test.ts test/update-release-notes.test.ts test/settings-about.test.ts test/update-about-flow.test.js test/figma-update-layout.test.ts",
+            "verifiedCommit": "494628a00b1b22df73a33082c840b00e816139f0",
+            "completedAt": "2026-12-01T15:31:05.932Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "recordedAt": "2026-12-01T15:31:05.932Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "三端同步开放正式更新与手动 Windows 开发预览",
+        "branch": "codex/feat/release-185-delivery-20261201",
+        "baseCommit": "bf3abbd49d2f45d3ea3f7822bee9609dffa3dbbc",
+        "tipCommit": "0aec00ba08fb1e980ffb252c83593b07d60b5c91",
+        "commits": [
+          {
+            "commit": "34eb9d84b2ee402c77b55fdabb3c5933403b5098",
+            "parents": [
+              "bf3abbd49d2f45d3ea3f7822bee9609dffa3dbbc"
+            ],
+            "subject": "发布：支持手动安装的 Windows 开发预览与 Mac、Linux 同步开放"
+          },
+          {
+            "commit": "9bf2a13864e6316f8d5f68ff2304011ae523b9e5",
+            "parents": [
+              "34eb9d84b2ee402c77b55fdabb3c5933403b5098"
+            ],
+            "subject": "发布：按精确提交保留五条独立平台开发分支"
+          },
+          {
+            "commit": "0aec00ba08fb1e980ffb252c83593b07d60b5c91",
+            "parents": [
+              "9bf2a13864e6316f8d5f68ff2304011ae523b9e5"
+            ],
+            "subject": "文档：将三端下载与安装方式列入发布范围"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "config/sherlock-parked-experiments.json"
+          },
+          {
+            "status": "M",
+            "path": "docs/releases/sherlock-1.8.5.md"
+          },
+          {
+            "status": "M",
+            "path": "docs/sherlock-formal-release-runbook.md"
+          },
+          {
+            "status": "M",
+            "path": "script/build_and_run.sh"
+          },
+          {
+            "status": "M",
+            "path": "scripts/cloudflare-r2-multipart-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/cloudflare-r2-multipart-worker.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/cloudflare-release-plan.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/desktop-release-channels.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/desktop-release-cohort.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/publish-cloudflare-release.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/sherlock-release-download.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/verify-formal-git-state.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/desktop-release-cohort.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/formal-git-state.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/stable-download-worker.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过。",
+            "verifiedCommit": "0aec00ba08fb1e980ffb252c83593b07d60b5c91",
+            "completedAt": "2026-12-01T14:58:44.314Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=3",
+              "test/release.test.ts",
+              "test/cloudflare-release.test.ts",
+              "test/desktop-release-cohort.test.js",
+              "test/stable-download-worker.test.ts",
+              "test/release-download-range.test.js",
+              "test/cloudflare-release-retention.test.ts",
+              "test/formal-git-state.test.ts",
+              "test/update-release-notes.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "91 项聚焦检查通过，包括正式通道、开发预览、签名范围、HTTP 更新路由及发布说明。",
+            "verifiedCommit": "0aec00ba08fb1e980ffb252c83593b07d60b5c91",
+            "completedAt": "2026-12-01T14:58:44.314Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实 Worker 接口的请求与响应测试覆盖 Mac 和 Linux 可更新、Windows 预览手动下载且不会出现在正式更新源。最终安装包另在各平台验收。"
+        },
+        "acceptanceCriteria": [
+          "保持三端同版本、同提交验证，一次生效，独立开发预览可手动安装。",
+          "保留未验收的平台原型引用与工作树，按精确 tip 确定正式源码。"
+        ],
+        "risks": [
+          "macOS 未公证、Windows 开发预览未签名。仅在最终安装验收通过后开放。"
+        ],
+        "generatedAt": "2026-12-01T14:58:44.314Z"
+      },
+      "merged": {
+        "mergeCommit": "3cd23a417e39aa46ceb5888b1fc914ba31d690c5",
+        "verificationCommit": "3cd23a417e39aa46ceb5888b1fc914ba31d690c5",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "3cd23a417e39aa46ceb5888b1fc914ba31d690c5",
+            "completedAt": "2026-12-01T15:31:29.815Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=3",
+              "test/post-update-intro.test.ts",
+              "test/post-update-intro-browser.test.ts",
+              "test/update-release-notes.test.ts",
+              "test/settings-about.test.ts",
+              "test/update-about-flow.test.js",
+              "test/figma-update-layout.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell npm test -- --maxWorkers=3 test/post-update-intro.test.ts test/post-update-intro-browser.test.ts test/update-release-notes.test.ts test/settings-about.test.ts test/update-about-flow.test.js test/figma-update-layout.test.ts",
+            "verifiedCommit": "3cd23a417e39aa46ceb5888b1fc914ba31d690c5",
+            "completedAt": "2026-12-01T15:31:29.815Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=3",
+              "test/release.test.ts",
+              "test/cloudflare-release.test.ts",
+              "test/desktop-release-cohort.test.js",
+              "test/stable-download-worker.test.ts",
+              "test/release-download-range.test.js",
+              "test/cloudflare-release-retention.test.ts",
+              "test/formal-git-state.test.ts",
+              "test/update-release-notes.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=3 test/release.test.ts test/cloudflare-release.test.ts test/desktop-release-cohort.test.js test/stable-download-worker.test.ts test/release-download-range.test.js test/cloudflare-release-retention.test.ts test/formal-git-state.test.ts test/update-release-notes.test.ts",
+            "verifiedCommit": "3cd23a417e39aa46ceb5888b1fc914ba31d690c5",
+            "completedAt": "2026-12-01T15:31:29.815Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "recordedAt": "2026-12-01T15:31:29.815Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "Windows 开发预览内置工作区插件",
+        "branch": "codex/feat/release-185-windows-preview-20261201",
+        "baseCommit": "bf3abbd49d2f45d3ea3f7822bee9609dffa3dbbc",
+        "tipCommit": "8f6372c45503c0075702ddadbff2142243d0965f",
+        "commits": [
+          {
+            "commit": "dc0e73db90572fd6d8102556d3be77850092b09b",
+            "parents": [
+              "bf3abbd49d2f45d3ea3f7822bee9609dffa3dbbc"
+            ],
+            "subject": "修复 Windows 开发预览安装包缺少内置工作区插件"
+          },
+          {
+            "commit": "8f6372c45503c0075702ddadbff2142243d0965f",
+            "parents": [
+              "dc0e73db90572fd6d8102556d3be77850092b09b"
+            ],
+            "subject": "修复 Windows 插件补丁和内置数据源的路径边界判断"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": ".github/workflows/release.yml"
+          },
+          {
+            "status": "M",
+            "path": "electron-builder.dev.cjs"
+          },
+          {
+            "status": "M",
+            "path": "package.json"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/free-data-skill.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/patch-research-board-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/release.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/windows-preview-paths.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=3",
+              "test/release.test.ts",
+              "test/app-identity.test.ts",
+              "test/post-update-intro.test.ts",
+              "test/windows-preview-paths.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "33 项预览包、身份、首次启动和路径边界通过。",
+            "verifiedCommit": "8f6372c45503c0075702ddadbff2142243d0965f",
+            "completedAt": "2026-12-01T15:00:57.827Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "本卡仅变更构建与安装预检。最终 NSIS 的系统安装和介绍待正式源码构建后执行。"
+        },
+        "acceptanceCriteria": [
+          "Windows 预览脚本提前准备并打包正式工作区插件",
+          "预览仍使用 development 身份和独立配置，渠道为手工下载",
+          "Windows 原生路径允许同一目录中的补丁和技能文件，拒绝指向兄弟目录的 junction"
+        ],
+        "risks": [
+          "最终 Windows 安装与实测在正式提交构建后执行。",
+          "free-data-sources.test.js 的两项政策取数提示词断言在原 bf3abbd49 与候选均失败，其他 24 项均通过。"
+        ],
+        "generatedAt": "2026-12-01T15:00:57.827Z"
+      },
+      "merged": {
+        "mergeCommit": "9ef17bae2ff96b8e594c531ab9834aa38bae024d",
+        "verificationCommit": "9ef17bae2ff96b8e594c531ab9834aa38bae024d",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "9ef17bae2ff96b8e594c531ab9834aa38bae024d",
+            "completedAt": "2026-12-01T15:31:58.029Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=3",
+              "test/post-update-intro.test.ts",
+              "test/post-update-intro-browser.test.ts",
+              "test/update-release-notes.test.ts",
+              "test/settings-about.test.ts",
+              "test/update-about-flow.test.js",
+              "test/figma-update-layout.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell npm test -- --maxWorkers=3 test/post-update-intro.test.ts test/post-update-intro-browser.test.ts test/update-release-notes.test.ts test/settings-about.test.ts test/update-about-flow.test.js test/figma-update-layout.test.ts",
+            "verifiedCommit": "9ef17bae2ff96b8e594c531ab9834aa38bae024d",
+            "completedAt": "2026-12-01T15:31:58.029Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=3",
+              "test/release.test.ts",
+              "test/cloudflare-release.test.ts",
+              "test/desktop-release-cohort.test.js",
+              "test/stable-download-worker.test.ts",
+              "test/release-download-range.test.js",
+              "test/cloudflare-release-retention.test.ts",
+              "test/formal-git-state.test.ts",
+              "test/update-release-notes.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=3 test/release.test.ts test/cloudflare-release.test.ts test/desktop-release-cohort.test.js test/stable-download-worker.test.ts test/release-download-range.test.js test/cloudflare-release-retention.test.ts test/formal-git-state.test.ts test/update-release-notes.test.ts",
+            "verifiedCommit": "9ef17bae2ff96b8e594c531ab9834aa38bae024d",
+            "completedAt": "2026-12-01T15:31:58.029Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=3",
+              "test/release.test.ts",
+              "test/app-identity.test.ts",
+              "test/post-update-intro.test.ts",
+              "test/windows-preview-paths.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=3 test/release.test.ts test/app-identity.test.ts test/post-update-intro.test.ts test/windows-preview-paths.test.js",
+            "verifiedCommit": "9ef17bae2ff96b8e594c531ab9834aa38bae024d",
+            "completedAt": "2026-12-01T15:31:58.029Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-12-01T15:31:58.029Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "修复 Linux x64 安装的侧栏插件终端缺少 PTY",
+        "branch": "codex/feat/release-185-linux-plugin-pty-20261201",
+        "baseCommit": "245b8576ecfd976ad83a02aa95b8ce1392c539ec",
+        "tipCommit": "401ac7fd0f6c635ad368a49b7df79919aa3d3805",
+        "commits": [
+          {
+            "commit": "401ac7fd0f6c635ad368a49b7df79919aa3d3805",
+            "parents": [
+              "245b8576ecfd976ad83a02aa95b8ce1392c539ec"
+            ],
+            "subject": "修复 Linux x64 离线侧栏终端缺少原生绑定"
+          }
+        ],
+        "files": [
+          {
+            "status": "A",
+            "path": "scripts/linux/plugin-pty/CMakeLists.txt"
+          },
+          {
+            "status": "A",
+            "path": "scripts/linux/plugin-pty/build.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/linux/research-voice/build.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/prepare-bundled-plugin-profile.mjs"
+          },
+          {
+            "status": "A",
+            "path": "test/linux-plugin-pty.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/linux-plugin-pty.test.js",
+              "test/bundled-plugin-profile.test.ts",
+              "test/research-voice-linux.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "17 项通过，覆盖非目标平台、未知源码、目标指纹/坏绑定、插件安装与 UOS 兼容语音。",
+            "verifiedCommit": "401ac7fd0f6c635ad368a49b7df79919aa3d3805",
+            "completedAt": "2026-12-01T15:28:20.633705Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "已在独立 Colima amd64 进程及实际 UOS 20 SP1 glibc 2.28 系统副本验证。旧 1.8.4 用户资料中侧栏 PTY 失败。使用已校验便携源走完整 prepare:bundled-plugin-profile，从插件自己的 1.1.0 源码和 N-API 编译，UOS 已从最终 staging 的插件包成功启动 /bin/sh、写入固定文本、读回并退出。 证据 /private/tmp/ework-release-1.8.5.t1baxOL8/platform-linux-185/evidence/pty-full-staging-uos.json"
+        },
+        "acceptanceCriteria": [
+          "Linux x64 离线侧栏终端可在同版本插件内启动；不依赖系统联网或安装脚本。",
+          "Linux 插件原生文件参与内容指纹，macOS、Windows 与 Linux ARM64 保持原有打包分支。"
+        ],
+        "risks": [
+          "实际 ELF 在 Apple Silicon 宿主的隔离 amd64 翻译环境执行；版本化最终 Linux 安装包仍需构建后按两种入口实测。"
+        ],
+        "generatedAt": "2026-12-01T15:28:20.633705Z"
+      },
+      "merged": {
+        "mergeCommit": "f2a447a63d76499d11c0fa669ed4416597b22e4b",
+        "verificationCommit": "f2a447a63d76499d11c0fa669ed4416597b22e4b",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "f2a447a63d76499d11c0fa669ed4416597b22e4b",
+            "completedAt": "2026-12-01T15:33:39.779Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=3",
+              "test/post-update-intro.test.ts",
+              "test/post-update-intro-browser.test.ts",
+              "test/update-release-notes.test.ts",
+              "test/settings-about.test.ts",
+              "test/update-about-flow.test.js",
+              "test/figma-update-layout.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell npm test -- --maxWorkers=3 test/post-update-intro.test.ts test/post-update-intro-browser.test.ts test/update-release-notes.test.ts test/settings-about.test.ts test/update-about-flow.test.js test/figma-update-layout.test.ts",
+            "verifiedCommit": "f2a447a63d76499d11c0fa669ed4416597b22e4b",
+            "completedAt": "2026-12-01T15:33:39.779Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=3",
+              "test/release.test.ts",
+              "test/cloudflare-release.test.ts",
+              "test/desktop-release-cohort.test.js",
+              "test/stable-download-worker.test.ts",
+              "test/release-download-range.test.js",
+              "test/cloudflare-release-retention.test.ts",
+              "test/formal-git-state.test.ts",
+              "test/update-release-notes.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=3 test/release.test.ts test/cloudflare-release.test.ts test/desktop-release-cohort.test.js test/stable-download-worker.test.ts test/release-download-range.test.js test/cloudflare-release-retention.test.ts test/formal-git-state.test.ts test/update-release-notes.test.ts",
+            "verifiedCommit": "f2a447a63d76499d11c0fa669ed4416597b22e4b",
+            "completedAt": "2026-12-01T15:33:39.779Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=3",
+              "test/release.test.ts",
+              "test/app-identity.test.ts",
+              "test/post-update-intro.test.ts",
+              "test/windows-preview-paths.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=3 test/release.test.ts test/app-identity.test.ts test/post-update-intro.test.ts test/windows-preview-paths.test.js",
+            "verifiedCommit": "f2a447a63d76499d11c0fa669ed4416597b22e4b",
+            "completedAt": "2026-12-01T15:33:39.779Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/linux-plugin-pty.test.js",
+              "test/bundled-plugin-profile.test.ts",
+              "test/research-voice-linux.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/linux-plugin-pty.test.js test/bundled-plugin-profile.test.ts test/research-voice-linux.test.ts",
+            "verifiedCommit": "f2a447a63d76499d11c0fa669ed4416597b22e4b",
+            "completedAt": "2026-12-01T15:33:39.779Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "recordedAt": "2026-12-01T15:33:39.779Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=3",
+        "test/post-update-intro.test.ts",
+        "test/post-update-intro-browser.test.ts",
+        "test/update-release-notes.test.ts",
+        "test/settings-about.test.ts",
+        "test/update-about-flow.test.js",
+        "test/figma-update-layout.test.ts"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=3",
+        "test/release.test.ts",
+        "test/cloudflare-release.test.ts",
+        "test/desktop-release-cohort.test.js",
+        "test/stable-download-worker.test.ts",
+        "test/release-download-range.test.js",
+        "test/cloudflare-release-retention.test.ts",
+        "test/formal-git-state.test.ts",
+        "test/update-release-notes.test.ts"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=3",
+        "test/release.test.ts",
+        "test/app-identity.test.ts",
+        "test/post-update-intro.test.ts",
+        "test/windows-preview-paths.test.js"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/linux-plugin-pty.test.js",
+        "test/bundled-plugin-profile.test.ts",
+        "test/research-voice-linux.test.ts"
+      ],
+      "timeoutMs": 300000
+    }
+  ],
+  "mainSynchronizations": []
+}

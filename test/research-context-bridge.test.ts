@@ -2,11 +2,21 @@ import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ResearchContextBridge, readStoredResearchCanvas, registerResearchContextHandlers } from '../src/main/state/research-context-bridge'
+import { homeWorkbenchStudySpec } from '../packages/dsh-research-task-runtime/home-workbench-study-contract.js'
+import { ResearchContextBridge, readStoredResearchCanvas, readActiveResearchCanvas, registerResearchContextHandlers } from '../src/main/state/research-context-bridge'
 import { ResearchCanvasStorage } from '../src/main/state/research-canvas-storage'
 import { FileResearchPreviewAuthorizationStorage, ResearchFilePreviewRegistry } from '../src/main/state/research-file-preview'
 
 const cleanups: Array<() => Promise<unknown>> = []
+it('上下文仅取本地当前页业务组件，完整看板仍供定时任务使用', async () => {
+  const f=await fixture(),original=readStoredResearchCanvas(f.storage,'parent'),tabs=[{id:'first',name:'市场面',nodeIds:['file','report']},{id:'second',name:'我司',nodeIds:[]}]
+  const canvas={...original,artifacts:[...original.artifacts,{id:'tabs',containerSpec:{version:1,type:'board-tabs',tabs}}]}
+  expect(readActiveResearchCanvas(f.storage,'parent',canvas)).toEqual({files:[original.files[0]],artifacts:[original.artifacts[0]]})
+  f.storage.setItem('ework.research.tabs.view.v1:parent',JSON.stringify({navId:'tabs',activeId:'second'}))
+  expect(readActiveResearchCanvas(f.storage,'parent',canvas)).toEqual({files:[],artifacts:[]})
+  expect(readStoredResearchCanvas(f.storage,'parent')).toEqual(original)
+  expect(readActiveResearchCanvas(f.storage,'parent',original)).toEqual(original)
+})
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup() })
 async function fixture(options = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'research-context-')))
@@ -36,6 +46,76 @@ async function fixture(options = {}) {
 }
 
 describe('trusted research canvas capture', () => {
+  it('captures the selected research study facts, parameters and report source for follow-up questions', async () => {
+    const f = await fixture()
+    const valuation = homeWorkbenchStudySpec('valuation', '600519')!
+    valuation.scenarios['600519'] = { pe: 25, epsChange: 5 }
+    const roles = ['disclosure', 'performance', 'peers', 'valuation', 'matrix', 'dividend', 'cashflow', 'directory', 'reader', 'analysis', 'news'] as const
+    const artifacts = roles.map(role => ({ id: role, kind: 'generated-container', title: role, generationStatus: 'completed', containerSpec: role === 'valuation' || role === 'matrix' ? { ...homeWorkbenchStudySpec(role, '600519')!, scenarios: valuation.scenarios } : homeWorkbenchStudySpec(role, '600519') }))
+    f.storage.setItem('sherlock.research.canvas.files.v1:parent', '[]')
+    f.storage.setItem('sherlock.research.canvas.artifacts.v1:parent', JSON.stringify(artifacts))
+    const capture = await f.bridge.capture({ sessionId: 'parent' })
+    const { sources } = await (await f.snapshot({ sessionId: 'parent', captureId: capture.captureId })).json()
+    const byId = Object.fromEntries(sources.map((source: any) => [source.id, source]))
+    for (const role of roles) { expect(byId[role].status).toBe('ready'); expect(byId[role].text).toContain('2026-04-30') }
+    expect(byId.valuation.text).toContain('贵州茅台')
+    expect(byId.valuation.text).toContain('25.00')
+    expect(byId.valuation.text).toContain('5.00%')
+    expect(byId.valuation.text).toContain('1723.58')
+    expect(byId.valuation.text).toContain('情景假设')
+    expect(byId.matrix.text).toContain('EPS变化')
+    expect(byId.matrix.text).toContain('1723.58')
+    expect(byId.performance.text).toContain('539.09')
+    expect(byId.disclosure.text).toContain('269.10')
+    expect(byId.cashflow.text).toContain('924.64')
+    expect(byId.directory.text).toContain('2026年第一季度报告')
+    expect(byId.peers.text).toContain('五粮液')
+    expect(byId.reader.text).toContain('1688.38')
+    expect(byId.reader.text).toMatch(/https:\/\//)
+    expect(byId.dividend.text).toContain('尚未实施')
+    expect(byId.analysis.text).toContain('经营')
+    expect(byId.news.text).toContain('人民财讯')
+  })
+  it('freezes the selected study report and excludes unavailable or invalid study payloads', async () => {
+    const f = await fixture()
+    const nodes = [
+      { id: 'quarter', containerSpec: homeWorkbenchStudySpec('reader', '600519', { reportKind: 'quarter' }) },
+      { id: 'annual', containerSpec: homeWorkbenchStudySpec('reader', '000568') },
+      { id: 'missing', containerSpec: homeWorkbenchStudySpec('reader', null) },
+      { id: 'invalid', containerSpec: { ...homeWorkbenchStudySpec('analysis', '600519'), arbitrary: 'private-secret' } }
+    ].map(node => ({ ...node, kind: 'generated-container', title: node.id, generationStatus: 'completed', containerPrompt: 'private-prompt' }))
+    f.storage.setItem('sherlock.research.canvas.files.v1:parent', '[]')
+    f.storage.setItem('sherlock.research.canvas.artifacts.v1:parent', JSON.stringify(nodes))
+    const capture = await f.bridge.capture({ sessionId: 'parent' })
+    f.storage.setItem('sherlock.research.canvas.artifacts.v1:parent', '[]')
+    const { sources } = await (await f.snapshot({ sessionId: 'parent', captureId: capture.captureId })).json()
+    expect(sources[0].text).toContain('2026年第一季度报告')
+    expect(sources[0].text).toContain('539.09')
+    expect(sources[0].text).toContain('未经审计')
+    expect(sources[0].text).not.toContain('2025产品收入')
+    expect(sources[1].text).toContain('泸州老窖')
+    expect(sources[1].text).toContain('257.31')
+    expect(sources[2].text).toBe('')
+    expect(sources[3].text).toBe('')
+    expect(JSON.stringify(sources)).not.toMatch(/private-secret|private-prompt/)
+  })
+  it('exposes scheduled requests only through the authenticated session-bound local bridge',async()=>{
+    const calls:unknown[]=[],f=await fixture({scheduledTask:async(value:unknown)=>{calls.push(value);return {status:'saved',taskId:'watch-1'}},canReadSession:(id:string)=>id==='parent'})
+    const request={sessionId:'parent',action:'create',requestId:'message-1',humanRequest:'设置涨跌幅超过3%的定时提醒',symbols:['sh510310'],thresholdPercent:3}
+    const post=(body:unknown,headers:Record<string,string>={})=>fetch(f.endpoint.url+'/scheduled-tasks',{method:'POST',headers:{authorization:`Bearer ${f.endpoint.token}`,'content-type':'application/json',...headers},body:JSON.stringify(body)})
+    expect((await post(request,{authorization:'Bearer invalid'})).status).toBe(403)
+    expect((await post(request,{origin:'https://example.com'})).status).toBe(403)
+    expect((await post({...request,sessionId:'other'})).status).toBe(403)
+    expect(calls).toHaveLength(0)
+    const response=await post(request);expect(response.status).toBe(200);expect(await response.json()).toEqual({status:'saved',taskId:'watch-1'});expect(calls).toEqual([request])
+  })
+  it('freezes note-owned sources in a separate session-bound capture without including research board files',async()=>{
+    const f=await fixture(),sources=[{id:'note-file',title:'笔记附件',kind:'file',text:'',status:'ready',path:f.file,revision:{size:1,mtimeMs:2}}]
+    const capture=f.bridge.captureSources('parent',sources);sources[0]!.title='后来修改'
+    const response=await f.snapshot({sessionId:'parent',captureId:capture.captureId});expect(response.status).toBe(200)
+    expect((await response.json()).sources).toEqual([{...sources[0],title:'笔记附件'}])
+    expect((await f.snapshot({sessionId:'other',captureId:capture.captureId})).status).toBe(404)
+  })
   it('captures static HTML body evidence without executing or indexing scripts and styles', async () => {
     const f = await fixture()
     f.storage.setItem('sherlock.research.canvas.files.v1:parent', '[]')
@@ -174,4 +254,10 @@ describe('trusted research canvas capture', () => {
     const broken = await fixture({ readCanvas: () => { throw new Error('/private/token secret') } })
     await expect(broken.bridge.capture({ sessionId: 'parent' })).rejects.not.toThrow('/private')
   })
+})
+
+it('rechecks shared access for existing captures and invalidates session handles',async()=>{
+ let allowed=true;const f=await fixture({canReadSession:()=>allowed});const capture=await f.bridge.capture({sessionId:'parent'})
+ allowed=false;expect((await f.snapshot({sessionId:'parent',captureId:capture.captureId})).status).toBe(404);await expect(f.bridge.capture({sessionId:'parent'})).rejects.toThrow()
+ allowed=true;f.bridge.invalidateSession('parent');expect((await f.snapshot({sessionId:'parent',captureId:capture.captureId})).status).toBe(404)
 })

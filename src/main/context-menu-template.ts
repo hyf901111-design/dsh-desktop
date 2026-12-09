@@ -1,5 +1,5 @@
 import type { MenuItemConstructorOptions } from 'electron'
-import { isAbsolute } from 'node:path'
+import { isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export interface ContextMenuState {
@@ -21,6 +21,7 @@ export interface ContextMenuState {
 
 export interface ContextMenuActions {
   openLink: (url: string) => void
+  openDesktopLink: (url: string) => void
   copyLink: (url: string) => void
   copyImage: () => void
   revealItem: (path: string) => void
@@ -28,6 +29,7 @@ export interface ContextMenuActions {
 
 interface ContextMenuLabels {
   openLink: string
+  openDesktopLink: string
   copyLink: string
   copyImage: string
   revealItem: string
@@ -41,7 +43,8 @@ interface ContextMenuLabels {
 
 const labels: Record<'en' | 'zh', ContextMenuLabels> = {
   en: {
-    openLink: 'Open Link in Browser',
+    openLink: 'Open in App Browser',
+    openDesktopLink: 'Open in Desktop Browser',
     copyLink: 'Copy Link Address',
     copyImage: 'Copy Image',
     revealItem: 'Show in Finder',
@@ -53,7 +56,8 @@ const labels: Record<'en' | 'zh', ContextMenuLabels> = {
     selectAll: 'Select All'
   },
   zh: {
-    openLink: '在浏览器中打开链接',
+    openLink: '在客户端浏览器中打开',
+    openDesktopLink: '在桌面浏览器中打开',
     copyLink: '复制链接地址',
     copyImage: '复制图片',
     revealItem: '在 Finder 中显示',
@@ -82,17 +86,22 @@ export function isExternalWebUrl(rawUrl: string): boolean {
 /**
  * Resolve the first existing absolute filesystem path carried by the native
  * context event or by metadata on the clicked rendered element. Relative
- * display labels are intentionally ignored: the renderer's title/aria-label
- * must supply their absolute backing path before Finder is offered.
+ * display labels resolve against the owning session workspace, never the
+ * currently previewed document or another conversation's directory.
  */
 export function resolveFinderPath(
   values: readonly string[],
-  exists: (path: string) => boolean
+  exists: (path: string) => boolean,
+  cwd?: string | null
 ): string {
   for (const raw of values) {
     const value = raw.trim()
     if (value === '') continue
+    if (/^(?:https?:|mailto:|javascript:|data:|\/\/)/i.test(value)) continue
     const candidates: string[] = []
+    if (cwd && isAbsolute(cwd) && !isAbsolute(value) && !/^[a-z][a-z0-9+.-]*:/i.test(value)) {
+      try { candidates.push(resolve(cwd, decodeURIComponent(value))) } catch {}
+    }
     if (value.startsWith('file:')) {
       try {
         candidates.push(fileURLToPath(value))
@@ -105,6 +114,9 @@ export function resolveFinderPath(
     if (slash > 0) candidates.push(value.slice(slash))
 
     for (const candidate of candidates) {
+      // A closing parenthesis, quote or space can be part of a real filename.
+      // Only try prose punctuation cleanup after checking the exact target.
+      if (isAbsolute(candidate) && exists(candidate)) return candidate
       const normalized = candidate.trim().replace(/[\s\])}>，。；：、'"”’]+$/u, '')
       if (isAbsolute(normalized) && exists(normalized)) return normalized
     }
@@ -143,6 +155,9 @@ export function buildContextMenuTemplate(
       linkItems.push({
         label: text.openLink,
         click: () => actions.openLink(state.linkURL)
+      },{
+        label: text.openDesktopLink,
+        click: () => actions.openDesktopLink(state.linkURL)
       })
     }
     linkItems.push({

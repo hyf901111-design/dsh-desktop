@@ -1,0 +1,190 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261109-53",
+  "branch": "codex/integration/20261109-53",
+  "baseMainCommit": "b46dc4dc58593f67c0e500f318cbc68ce5f0357f",
+  "expectedMainCommit": "b46dc4dc58593f67c0e500f318cbc68ce5f0357f",
+  "createdAt": "2026-11-09T15:22:48.608Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "修正翻译状态按钮真实悬停颜色",
+        "branch": "codex/feat/browser-app-figma-20261109",
+        "baseCommit": "027a1f719b37fe82323533fda5892e3d9d0f9492",
+        "tipCommit": "7523ce3a1d4d70c1051a24dbc347748178badf6f",
+        "commits": [
+          {
+            "commit": "7523ce3a1d4d70c1051a24dbc347748178badf6f",
+            "parents": [
+              "027a1f719b37fe82323533fda5892e3d9d0f9492"
+            ],
+            "subject": "修正翻译状态按钮悬停背景优先级并补充实际颜色回归"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "docs/superpowers/plans/2026-11-10-browser-page-context-actions.md"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/browser/style.css"
+          },
+          {
+            "status": "M",
+            "path": "test/browser-page-context-rendered.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/browser-menu-overlay-focus.test.ts",
+              "test/browser-menu-preload-key.test.js",
+              "test/browser-status-zoom.test.ts",
+              "test/browser-translation.test.ts",
+              "test/browser-page-context-rendered.test.js",
+              "test/browser-page-actions-service.test.ts",
+              "test/browser-page-actions-view.test.ts",
+              "test/browser-translation-runtime.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "78项直接相关检查通过，包含无mouse事件光标反馈、还原状态与宿主reset间距。",
+            "verifiedCommit": "7523ce3a1d4d70c1051a24dbc347748178badf6f",
+            "completedAt": "2026-11-10T14:48:30.296736+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/tsc",
+              "--noEmit",
+              "-p",
+              "tsconfig.node.json"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过。",
+            "verifiedCommit": "7523ce3a1d4d70c1051a24dbc347748178badf6f",
+            "completedAt": "2026-11-10T14:48:30.296736+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "computed hover颜色、内边距和还原回归通过；31cc原客户端菜单逐行高亮与真实模型一键还原已观察，本CSS增量待最终包观察。"
+        },
+        "acceptanceCriteria": [
+          "网页右键提供另存、打印、刷新、翻译或还原以及询问EWork，旧菜单操作不能作用到另一页签或会话。",
+          "当前配置模型分批翻译页面公开文字并保留布局与交互，不建立聊天会话；支持取消、部分结果提示与安全还原。",
+          "网页内容作为不可信数据，模型不执行工具；不读取表单值，旧文档和迟到结果不能覆盖新内容。",
+          "询问EWork框选后显示蓝色区域和邻近询问浮窗，无编号；实际选区原图通过既有File图片入口加入全局草稿。",
+          "浮窗和原生右栏使用同一草稿/引用/图片及发送流程；支持双向更新、IME、原生撤销重做，成功ACK后收起，失败保留。",
+          "关闭浮窗保留草稿与图片；删除选区只移除自身图片，切页、导航、缩放和外来owner取消旧UI。",
+          "pending仅首次实际发送创建会话，受控rightSession迁移保留浮窗，绝不跟随其他owner。",
+          "全局More使用系统磨砂，浏览器More保持不透明无横纵可见滚动条；界面菜单覆盖实时网页，无捕获或替换。",
+          "最终从干净集成预览提交本地签名构建，更新原日常客户端，保留用户历史、模型和站点存储，不公开发布。",
+          "右键图片提供保存图片，使用原图片地址/原生另存对话框与下载记录，内嵌图片不把大dataURL持久化；站点下载策略仍生效。",
+          "网页右键外观复用看板WorkbenchContextMenu及菜单材质，保留复制/链接/图像操作；有限itemId与token验证，鼠标点位按hostzoom和pagebounds换算。",
+          "用户入口为框选并询问AI，浮窗标题询问AI；十字状态右键吞完整手势后取消，不触发底层网页菜单。",
+          "预热不挂载不抢焦点，模式就绪有可见和AX提示；合成前台验证改为显式interactive，后台集成不抢用户输入。",
+          "侧栏更多和纯材料菜单不接管主窗口激活，箭头/Enter/Escape经有限桥仍可操作，未painted时Esc也能取消，外部失焦不抢回来。",
+          "布局刷新和内部焦点变化不误取消框选；截图超时明确提示且可以重试，旧截图不会影响新的operation。",
+          "网页右键hover在非key原生菜单可见，仍保持主窗口激活。",
+          "翻译状态左侧留出间距；点击已翻译直接恢复原文，成功后按钮隐藏且地址栏恢复宽度，失败保留状态。",
+          "框选期间不重挂底部圆角层，保留鼠标捕获；取消后恢复普通布局。"
+        ],
+        "risks": [
+          "翻译覆盖可读DOM文字和显示属性；canvas、关闭shadow DOM、不可访问frame及超预算内容明确为部分覆盖。",
+          "网站撤销登录、会话过期或服务端策略不能由客户端永久绕过。",
+          "本轮仅previewOnly本地集成供用户测试，不执行完整批次接受或晋升main，不对外发布。",
+          "重复前台原生夹具曾被用户正在输入的文字干扰，该次结果不记通过；本轮集成只重跑后台聚焦检查，最后在原客户端观察。"
+        ],
+        "generatedAt": "2026-11-10T14:48:30.296736+00:00"
+      },
+      "merged": {
+        "mergeCommit": "7224741d8eef11db10d17518ebc94b40ceeb3186",
+        "verificationCommit": "7224741d8eef11db10d17518ebc94b40ceeb3186",
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/browser-app-model.test.ts",
+              "test/browser-app-view.test.ts",
+              "test/browser-app-native.test.js",
+              "test/default-web-links-client.test.js",
+              "test/conversation-browser.test.ts",
+              "test/workspace-surface-host.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：./node_modules/.bin/vitest run test/browser-app-model.test.ts test/browser-app-view.test.ts test/browser-app-native.test.js test/default-web-links-client.test.js test/conversation-browser.test.ts test/workspace-surface-host.test.ts",
+            "verifiedCommit": "7224741d8eef11db10d17518ebc94b40ceeb3186",
+            "completedAt": "2026-11-10T14:57:06.225Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/tsc",
+              "--noEmit",
+              "-p",
+              "tsconfig.node.json"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+            "verifiedCommit": "7224741d8eef11db10d17518ebc94b40ceeb3186",
+            "completedAt": "2026-11-10T14:57:06.225Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/verify-browser-app-native.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/verify-browser-app-native.mjs",
+            "verifiedCommit": "7224741d8eef11db10d17518ebc94b40ceeb3186",
+            "completedAt": "2026-11-10T14:57:06.225Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-11-10T14:57:06.225Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "test/browser-app-model.test.ts",
+        "test/browser-app-view.test.ts",
+        "test/browser-app-native.test.js",
+        "test/default-web-links-client.test.js",
+        "test/conversation-browser.test.ts",
+        "test/workspace-surface-host.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "./node_modules/.bin/tsc",
+        "--noEmit",
+        "-p",
+        "tsconfig.node.json"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/verify-browser-app-native.mjs"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

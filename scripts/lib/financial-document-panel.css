@@ -1,0 +1,37 @@
+.ew-document-research,.ew-document-filings {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  scrollbar-width: thin;
+}
+.ew-document-research > li,.ew-document-year li { min-width: 0; padding: 9px 2px; border-bottom: 1px solid var(--fw-border) }
+.ew-document-byline { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px }
+.ew-document-byline > span { min-width: 0; color: var(--fw-muted); font-size: 11px; overflow-wrap: anywhere }
+.ew-document-research a,.ew-document-year a { color: var(--fw-text); text-decoration: none; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere }
+.ew-document-research a:is(:hover,:focus-visible),.ew-document-year a:is(:hover,:focus-visible) { color: var(--fw-accent); text-decoration: underline }
+.ew-document-research time,.ew-document-year time { flex: none; color: var(--fw-muted); white-space: nowrap; font-size: 10px; font-variant-numeric: tabular-nums }
+.ew-document-filings { container: document-filings / inline-size }
+.ew-document-filter { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; color: var(--fw-muted); font-size: 11px }
+.ew-document-filter select {
+  max-width: 65%;
+  padding: 4px 8px;
+  border: 1px solid var(--fw-border);
+  border-radius: 5px;
+  background: var(--fw-control);
+  color: var(--fw-text);
+  font: inherit;
+}
+.ew-document-year h4 { margin: 10px 0 1px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--fw-text) }
+.ew-document-year ul { padding: 0; margin: 0; list-style: none }
+.ew-document-year li { display: grid; grid-template-columns: max-content minmax(0,1fr) auto; align-items: baseline; gap: 8px }
+.ew-document-kind { padding: 2px 5px; border-radius: 4px; color: var(--fw-text); background: var(--fw-control); font-size: 10px }
+@container document-filings (max-width: 330px) {
+  .ew-document-year li { grid-template-columns: minmax(0,1fr) auto; row-gap: 4px }
+  .ew-document-kind { grid-area: 1 / 1; justify-self: start }
+  .ew-document-year time { grid-area: 1 / 2 }
+  .ew-document-year a { grid-column: 1 / -1 }
+}

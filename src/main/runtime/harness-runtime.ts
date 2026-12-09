@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { ChildProcessWithoutNullStreams, SpawnOptionsWithoutStdio } from 'node:child_process'
 import { createWriteStream, existsSync, type WriteStream } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
@@ -15,9 +16,17 @@ export interface HarnessRuntimeOptions {
   bundledWebSearchEntry: string
   bundledMarketInstallerEntry: string
   bundledResearchTaskEntry: string
+  bundledFundResearchEntry?: string
+  bundledIntegrationEntry?: string
+  computerUseBinary?: string
+  computerUseExecutables?: Record<string, string>
+  integrationEndpoint?: {url:string;token:string}
+  bundledMemoryEntry?: string
+  memoryEndpoint?: {url:string;token:string}
   localSearchUrl: string
+  accountEndpoint?: { url: string; token: string }
   localSearchToken: string
-  researchContext?: { url: string; token: string }
+  researchContext?: { url: string; token: string; boardsToken?:string }
   dshHome: string
   logPath: string
   launchProcess(
@@ -50,7 +59,8 @@ export function buildHarnessSpawnOptions(
   localSearch?: { url: string; token: string },
   bundledMarketInstallerEntry?: string,
   bundledResearchTaskEntry?: string,
-  researchContext?: { url: string; token: string }
+  researchContext?: { url: string; token: string; boardsToken?:string },
+  bundledFundResearchEntry?: string
 ): SpawnOptionsWithoutStdio {
   const { ELECTRON_RUN_AS_NODE: _runAsNode, ...parentEnvironment } = environment
   const pathKey = platform === 'win32' ? 'Path' : 'PATH'
@@ -60,6 +70,7 @@ export function buildHarnessSpawnOptions(
     env: {
       ...parentEnvironment,
       DSH_HOME: dshHome,
+      SHERLOCK_DESKTOP_PARENT_PID: String(process.pid),
       ...(bundledSkillDirectory
         ? { DSH_BUNDLED_SKILL_DIR: bundledSkillDirectory }
         : {}),
@@ -72,16 +83,21 @@ export function buildHarnessSpawnOptions(
       ...(bundledResearchTaskEntry
         ? { DSH_DESKTOP_RESEARCH_TASK_ENTRY: bundledResearchTaskEntry }
         : {}),
+      ...(bundledFundResearchEntry
+        ? { DSH_DESKTOP_FUND_RESEARCH_ENTRY: bundledFundResearchEntry }
+        : {}),
       ...(localSearch
         ? {
             SHERLOCK_LOCAL_SEARCH_URL: localSearch.url,
-            SHERLOCK_LOCAL_SEARCH_TOKEN: localSearch.token
+            SHERLOCK_LOCAL_SEARCH_TOKEN: localSearch.token,
+            DSH_WEB_FETCH_PROVIDER: process.env.DSH_WEB_FETCH_PROVIDER ?? 'sherlock-browser'
           }
         : {}),
       ...(researchContext
         ? {
             SHERLOCK_RESEARCH_CONTEXT_URL: researchContext.url,
-            SHERLOCK_RESEARCH_CONTEXT_TOKEN: researchContext.token
+            SHERLOCK_RESEARCH_CONTEXT_TOKEN: researchContext.token,
+            SHERLOCK_RESEARCH_BOARDS_TOKEN: researchContext.boardsToken
           }
         : {}),
       NO_COLOR: '1',
@@ -159,7 +175,7 @@ export class HarnessRuntime {
       return
     }
     if (!existsSync(this.options.dshPatchPath)) {
-      this.setState('failed', `Sherlock runtime patch was not found: ${this.options.dshPatchPath}`)
+      this.setState('failed', `EWork Odyssey runtime patch was not found: ${this.options.dshPatchPath}`)
       return
     }
 
@@ -195,7 +211,7 @@ export class HarnessRuntime {
     this.writeLog(`\n[desktop] starting ${new Date().toISOString()}`)
     this.writeLog(`[desktop] launch directory ${launchDirectory}`)
     this.writeLog(`[desktop] endpoint ${url}`)
-    this.setState('starting', 'Starting Sherlock…')
+    this.setState('starting', 'Starting EWork Odyssey…')
 
     let child: ChildProcessWithoutNullStreams
     try {
@@ -206,7 +222,13 @@ export class HarnessRuntime {
           launchDirectory,
           this.options.dshHome,
           process.platform,
-          process.env,
+          { ...process.env, SHERLOCK_ACCOUNT_BRIDGE: this.options.accountEndpoint ? JSON.stringify(this.options.accountEndpoint) : undefined,
+            EWORK_COMPUTER_USE_BINARY:this.options.computerUseBinary,
+            EWORK_COMPUTER_USE_EXECUTABLES: this.options.computerUseExecutables ? JSON.stringify(this.options.computerUseExecutables) : undefined,
+            EWORK_INTEGRATION_BRIDGE:this.options.integrationEndpoint?JSON.stringify(this.options.integrationEndpoint):undefined,
+            EWORK_MEMORY_BRIDGE:this.options.memoryEndpoint?JSON.stringify(this.options.memoryEndpoint):undefined,
+            DSH_DESKTOP_MEMORY_ENTRY:this.options.bundledMemoryEntry,
+            DSH_DESKTOP_INTEGRATION_ENTRY:this.options.bundledIntegrationEntry },
           this.options.bundledSkillDirectory,
           this.options.bundledWebSearchEntry,
           {
@@ -215,7 +237,8 @@ export class HarnessRuntime {
           },
           this.options.bundledMarketInstallerEntry,
           this.options.bundledResearchTaskEntry,
-          this.options.researchContext
+          this.options.researchContext,
+          this.options.bundledFundResearchEntry
         )
       )
     } catch (error) {
@@ -508,6 +531,31 @@ async function reservePort(): Promise<number> {
   })
 }
 
+// The web server listens before the frontend and RPC routes are registered.
+export async function probeHarnessReady(url: string, request: typeof fetch = fetch): Promise<boolean> {
+  const signal = AbortSignal.timeout(2_000)
+  const page = await request(url, { redirect: 'manual', signal })
+  await page.body?.cancel()
+  if (!page.ok || !/^text\/html\b/i.test(page.headers.get('content-type') ?? '')) return false
+
+  const method = 'host.describe'
+  const rpcId = randomUUID()
+  const response = await request(new URL('/api/' + method, url), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ type: 'client-request', rpcId, method, payload: {} }),
+    redirect: 'manual',
+    signal
+  })
+  if (!response.ok || !/^application\/json\b/i.test(response.headers.get('content-type') ?? '')) {
+    await response.body?.cancel()
+    return false
+  }
+  const reply = await response.json()
+  return reply?.type === 'server-response' && reply.rpcId === rpcId &&
+    reply.result?.ok === true && typeof reply.result.value?.version === 'string'
+}
+
 async function waitUntilReady(
   url: string,
   isAlive: () => boolean,
@@ -518,10 +566,9 @@ async function waitUntilReady(
   let readySince: number | undefined
   while (Date.now() < deadline && isAlive()) {
     try {
-      const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(1_000) })
       const stability = updateReadyStability(
         readySince,
-        response.status >= 200 && response.status < 500,
+        await probeHarnessReady(url),
         Date.now(),
         stabilityWindowMs
       )

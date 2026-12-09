@@ -4,6 +4,8 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { prepareLinuxPluginPty } from './linux/plugin-pty/build.mjs'
+import { syncProfileRuntimePatches } from './lib/profile-runtime-patches.mjs'
 import { patchBetterSidebarPackage } from './lib/patch-sherlock-better-sidebar.mjs'
 import { patchSherlockOfficePreviewPackage } from './lib/patch-sherlock-office-preview.mjs'
 
@@ -101,14 +103,20 @@ async function copyInstalledPlugin(source, target) {
 
 async function validatePortableTree(root) {
   const prohibitedNames = new Set(['.credentials.yaml', 'settings.yaml', 'sessions', 'workspaces'])
+  const sdkSessionModules = new Set([
+    path.join('node_modules', '@anthropic-ai', 'sdk', 'resources', 'beta', 'sessions'),
+    path.join('node_modules', '@anthropic-ai', 'sdk', 'src', 'resources', 'beta', 'sessions')
+  ])
   const pending = [root]
   while (pending.length > 0) {
     const directory = pending.pop()
     for (const entry of await readdir(directory, { withFileTypes: true })) {
-      if (prohibitedNames.has(entry.name)) {
-        throw new Error(`Refusing to bundle user-owned Harness data: ${path.join(directory, entry.name)}`)
-      }
       const entryPath = path.join(directory, entry.name)
+      // The SDK ships source and compiled API modules named "sessions".
+      const sdkSource = entry.isDirectory() && sdkSessionModules.has(path.relative(root, entryPath))
+      if (prohibitedNames.has(entry.name) && !sdkSource) {
+        throw new Error(`Refusing to bundle user-owned Harness data: ${entryPath}`)
+      }
       const stat = await lstat(entryPath)
       if (stat.isSymbolicLink()) {
         const resolved = await realpath(entryPath)
@@ -123,10 +131,15 @@ async function validatePortableTree(root) {
 }
 
 async function main() {
+  if (process.platform === 'linux' && !process.env.SHERLOCK_PLUGIN_PROFILE_SOURCE) {
+    throw new Error('Linux packaging requires SHERLOCK_PLUGIN_PROFILE_SOURCE. See docs/sherlock-linux.md.')
+  }
   const sourceProfile = path.resolve(
     process.env.SHERLOCK_PLUGIN_PROFILE_SOURCE || defaultSourceProfile
   )
   const sourceManifestPath = path.join(sourceProfile, 'package.json')
+  const portableSource = process.env.SHERLOCK_PLUGIN_PROFILE_SOURCE_KIND === 'portable'
+  const pluginSources = portableSource ? 'vendor' : 'node_modules'
   const [policy, sourceManifest] = await Promise.all([
     readFile(policyPath, 'utf8').then(JSON.parse),
     readFile(sourceManifestPath, 'utf8').then(JSON.parse)
@@ -175,7 +188,7 @@ async function main() {
     await mkdir(vendorRoot, { recursive: true })
     const dependencies = {}
     for (const packageName of policy.plugins) {
-      const installedPath = path.join(sourceProfile, 'node_modules', ...packageName.split('/'))
+      const installedPath = path.join(sourceProfile, pluginSources, ...packageName.split('/'))
       const packageSource = await realpath(installedPath)
       const relativeVendorPath = vendorRelativePath(packageName)
       const vendorPath = path.join(stagedProfile, ...relativeVendorPath.split('/'))
@@ -226,7 +239,9 @@ async function main() {
       ),
       writeFile(
         path.join(stagedProfile, 'pnpm-workspace.yaml'),
-        'packages:\n  - .\n\nnodeLinker: hoisted\nautoInstallPeers: false\n',
+        // The registry advertises 1.2.2 while its tarball returns 404. Keep the
+        // previously packaged, compatible source-map-js until the source is valid.
+        'packages:\n  - .\n\nnodeLinker: hoisted\nautoInstallPeers: false\noverrides:\n  source-map-js: 1.2.1\n',
         'utf8'
       ),
       writeFile(
@@ -235,6 +250,10 @@ async function main() {
         'utf8'
       )
     ])
+
+    if (portableSource) {
+      await cp(path.join(sourceProfile, 'pnpm-lock.yaml'), path.join(stagedProfile, 'pnpm-lock.yaml'))
+    }
 
     const pnpmPath = path.join(projectRoot, 'node_modules', 'pnpm', 'bin', 'pnpm.cjs')
     const install = spawnSync(
@@ -256,12 +275,17 @@ async function main() {
     for (const packageName of policy.runtimePackages) {
       await lstat(path.join(stagedProfile, 'node_modules', packageName, 'package.json'))
     }
+    const runtimePatchFingerprint = await syncProfileRuntimePatches(projectRoot, stagedProfile)
+    const ptyFingerprint = await prepareLinuxPluginPty(stagedProfile)
     await validatePortableTree(stagedProfile)
 
     // electron-builder excludes directory segments named node_modules from extraResources.
     // Ship the installed offline tree under a neutral name and restore it on first launch.
     await rename(path.join(stagedProfile, 'node_modules'), path.join(stagedProfile, 'modules'))
-    const contentFingerprint = (await portableTreeFingerprint(vendorRoot)).digest('hex')
+    const contentFingerprint = (await portableTreeFingerprint(vendorRoot))
+      .update(runtimePatchFingerprint)
+      .update(ptyFingerprint)
+      .digest('hex')
     await writeFile(
       path.join(stagedProfile, 'sherlock-profile-content.sha256'),
       `${contentFingerprint}\n`,

@@ -1,0 +1,236 @@
+/*
+ * Figma 49/52/60: hover and press only change tone; panel motion has its own
+ * geometry transition. Button labels and hit areas stay fixed throughout.
+ */
+:root {
+  --odyssey-motion-panel-duration: 260ms;
+  --odyssey-motion-panel-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --odyssey-motion-hover-duration: 120ms;
+  --odyssey-motion-press-duration: 80ms;
+  --odyssey-motion-menu-duration: 140ms;
+}
+
+/* The controller adds readiness after the first stable panel layout. This
+   prevents a persisted open panel from animating on application boot. */
+/* The sidebar slides horizontally at its full size. Its vertical bounds,
+   content opacity and corner radius stay fixed during both directions. */
+:root[data-odyssey-motion-ready="true"] .t8lSSG_panel {
+  visibility:visible;
+  /* A settled panel lets its loading shapes sample the same viewport light as the canvas. */
+  transform:none;
+  clip-path:none;
+  transition:
+    transform var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease),
+    visibility 0s;
+}
+:root[data-odyssey-motion-ready="true"] .t8lSSG_panel.t8lSSG_panelHidden {
+  transform:translateX(calc(100% + var(--odyssey-panel-edge) + 10px));
+  visibility:hidden;
+  pointer-events:none;
+  transition:
+    transform var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease),
+    visibility 0s var(--odyssey-motion-panel-duration);
+}
+:root[data-odyssey-motion-ready="true"] #root [data-dsh-frame]>[data-pane="conversation"] {
+  transition:margin-right var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease);
+}
+:root[data-odyssey-motion-ready="true"] body[data-odyssey-resizing] #root [data-dsh-frame]>[data-pane="conversation"] { transition:none; }
+
+:root[data-odyssey-motion-ready="true"] .t8lSSG_bottomPanel {
+  visibility: visible;
+  transform: translateY(0);
+  transition:
+    transform var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease),
+    height var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease),
+    visibility 0s linear 0s;
+}
+
+:root[data-odyssey-motion-ready="true"] .t8lSSG_bottomPanel.t8lSSG_bottomPanelHidden {
+  visibility: hidden;
+  transform: translateY(calc(100% + 22px));
+  transition:
+    transform var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease),
+    height var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease),
+    visibility 0s linear var(--odyssey-motion-panel-duration);
+}
+
+/* Each target property interpolates its existing variable-driven geometry.
+   A rapid reversal therefore resumes from the browser's current frame. */
+:root[data-odyssey-motion-ready="true"] .wSkVaW_root[data-odyssey-page] {
+  transition: height var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease);
+}
+
+:root[data-odyssey-motion-ready="true"] .wSkVaW_root[data-odyssey-page="conversation"] {
+  transition:
+    width var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease),
+    height var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease);
+}
+
+:root[data-odyssey-motion-ready="true"]
+  .wSkVaW_root[data-odyssey-page="home"] > [data-center-composer-host] {
+  transition: width var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease);
+}
+
+:root[data-odyssey-motion-ready="true"]
+  .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHero {
+  transition: max-width var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease);
+}
+
+:root[data-odyssey-motion-ready="true"]
+  body:has([data-odyssey-page="research"]) .wSkVaW_header {
+  transition: padding-right var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease);
+}
+
+:root[data-odyssey-motion-ready="true"] .t8lSSG_toggleCluster {
+  transition:
+    right var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease),
+    top var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease);
+}
+
+[data-dsh-panel-host] [data-odyssey-panel-entry],
+[data-dsh-panel-host] .t8lSSG_bottomClose,
+.hHd-Xa_toggle,
+.t8lSSG_tabBarPlus,
+.t8lSSG_tabClose,
+[data-odyssey-tab-overflow-trigger] {
+  transition:
+    color var(--odyssey-motion-hover-duration) ease-out,
+    background-color var(--odyssey-motion-hover-duration) ease-out;
+}
+
+[data-dsh-panel-host] [data-odyssey-panel-entry]:active:not(:disabled),
+[data-dsh-panel-host] .t8lSSG_bottomClose:active:not(:disabled),
+.hHd-Xa_toggle:active:not(:disabled),
+.t8lSSG_tabBarPlus:active:not(:disabled),
+.t8lSSG_tabClose:active:not(:disabled),
+[data-odyssey-tab-overflow-trigger]:active:not(:disabled) {
+  transform: none;
+  transition-duration: var(--odyssey-motion-press-duration);
+}
+
+.t8lSSG_tab,
+[data-odyssey-tab-overflow-option],
+body [role="menu"]:has([data-odyssey-file-menu-label]) [role="menuitem"] {
+  transition:
+    color var(--odyssey-motion-hover-duration) ease-out,
+    background-color var(--odyssey-motion-hover-duration) ease-out;
+}
+
+.t8lSSG_tab:active,
+[data-odyssey-tab-overflow-option]:active:not(:disabled),
+body [role="menu"]:has([data-odyssey-file-menu-label]) [role="menuitem"]:active:not(:disabled) {
+  transform: none;
+  transition-duration: var(--odyssey-motion-press-duration);
+}
+
+/* Only conversation-to-research entry is armed by the controller.
+   Individual translate preserves the toolbar's native horizontal centering. */
+@keyframes odyssey-canvas-toolbar-enter {
+  from { opacity: 0; translate: 0 80px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+[data-research-global-toolbar][data-odyssey-toolbar-enter] {
+  animation: odyssey-canvas-toolbar-enter 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-research-global-toolbar][data-odyssey-toolbar-enter] {
+    animation: none;
+  }
+}
+
+@keyframes odyssey-panel-menu-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+[data-odyssey-tab-overflow-menu],
+body [role="menu"]:has([data-odyssey-file-menu-label]),
+[data-ework-command-menu-selection],
+[data-ework-command-surface],
+[data-knowledge-cascading-options] {
+  animation: odyssey-panel-menu-enter var(--odyssey-motion-menu-duration) ease-out both;
+}
+
+[data-dsh-panel-host] [data-odyssey-panel-entry] > svg,
+[data-dsh-panel-host] .t8lSSG_bottomClose > svg {
+  transition: color var(--odyssey-motion-hover-duration) ease-out;
+}
+
+/* Drag frames must follow the pointer exactly; there is no size tween. */
+body[data-dsh-sidebar-dragging] :is(
+  .t8lSSG_panel,
+  .t8lSSG_bottomPanel,
+  .t8lSSG_toggleCluster,
+  .wSkVaW_root[data-odyssey-page],
+  .wSkVaW_root[data-odyssey-page="home"] > [data-center-composer-host],
+  .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHero,
+  .wSkVaW_root[data-odyssey-page="research"] .wSkVaW_header
+) {
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --odyssey-motion-panel-duration: 0ms;
+    --odyssey-motion-hover-duration: 0ms;
+    --odyssey-motion-press-duration: 0ms;
+    --odyssey-motion-menu-duration: 0ms;
+  }
+
+  :root[data-odyssey-motion-ready="true"] :is(
+    .t8lSSG_panel,
+    .t8lSSG_bottomPanel,
+    .t8lSSG_toggleCluster,
+    .wSkVaW_root[data-odyssey-page],
+    .wSkVaW_root[data-odyssey-page="home"] > [data-center-composer-host],
+    .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHero,
+    .wSkVaW_root[data-odyssey-page="research"] .wSkVaW_header
+  ),
+  [data-dsh-panel-host] [data-odyssey-panel-entry],
+  [data-dsh-panel-host] .t8lSSG_bottomClose,
+  .hHd-Xa_toggle,
+  .t8lSSG_tab,
+  .t8lSSG_tabBarPlus,
+  .t8lSSG_tabClose,
+  [data-odyssey-tab-overflow-trigger],
+  [data-odyssey-tab-overflow-option],
+  body [role="menu"]:has([data-odyssey-file-menu-label]) [role="menuitem"],
+  [data-dsh-panel-host] [data-odyssey-panel-entry] > svg,
+  [data-dsh-panel-host] .t8lSSG_bottomClose > svg {
+    transition: none;
+  }
+
+  [data-dsh-panel-host] [data-odyssey-panel-entry]:active:not(:disabled),
+  [data-dsh-panel-host] .t8lSSG_bottomClose:active:not(:disabled),
+  .hHd-Xa_toggle:active:not(:disabled),
+  .t8lSSG_tab:active,
+  .t8lSSG_tabBarPlus:active:not(:disabled),
+  .t8lSSG_tabClose:active:not(:disabled),
+  [data-odyssey-tab-overflow-trigger]:active:not(:disabled),
+  [data-odyssey-tab-overflow-option]:active:not(:disabled),
+  body [role="menu"]:has([data-odyssey-file-menu-label]) [role="menuitem"]:active:not(:disabled) {
+    transform: none;
+  }
+
+  [data-odyssey-tab-overflow-menu],
+  body [role="menu"]:has([data-odyssey-file-menu-label]),
+  [data-ework-command-menu-selection],
+  [data-ework-command-surface],
+  [data-knowledge-cascading-options] {
+    animation: none;
+  }
+}
+
+@media(prefers-reduced-motion:reduce) {
+  :root[data-odyssey-motion-ready="true"] #root [data-dsh-frame]>[data-pane="conversation"],
+  :root[data-odyssey-motion-ready="true"] .t8lSSG_panel,
+  :root[data-odyssey-motion-ready="true"] .t8lSSG_panel>:is(.t8lSSG_tabBar,.t8lSSG_panelBody) { transition:none !important; }
+}
+
+/* Native window edges follow the drag immediately. Do not repeatedly retarget
+   panel geometry transitions for each intermediate window size. */
+:root[data-odyssey-window-resizing] :is(.t8lSSG_panel,.t8lSSG_bottomPanel,.pI_x6G_sidebarCol,.pI_x6G_centerCol,.wSkVaW_composerHero,.wSkVaW_header,.t8lSSG_toggleCluster,[data-pane="conversation"]) {
+  transition: none !important;
+}

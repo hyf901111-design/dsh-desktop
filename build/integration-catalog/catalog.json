@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "id": "custom-api",
+      "kind": "tool",
+      "name": "自定义 API",
+      "description": "导入 OpenAPI，或配置你自己的 HTTP 接口。",
+      "publisher": "EWork",
+      "version": "1.0.0",
+      "minClientVersion": "1.0.6",
+      "permissions": [
+        "连接后逐项选择工具",
+        "凭据由客户端加密保存"
+      ],
+      "manifest": {
+        "type": "api",
+        "name": "自定义 API",
+        "url": ""
+      },
+      "category": "developer"
+    },
+    {
+      "id": "remote-mcp",
+      "kind": "tool",
+      "name": "远程 MCP 服务器",
+      "description": "填写服务地址，发现并选择允许调用的工具。",
+      "publisher": "EWork",
+      "version": "1.0.0",
+      "minClientVersion": "1.0.6",
+      "permissions": [
+        "连接后逐项选择工具",
+        "凭据由客户端加密保存"
+      ],
+      "manifest": {
+        "type": "mcp-http",
+        "name": "远程 MCP",
+        "url": ""
+      },
+      "category": "developer"
+    },
+    {
+      "id": "local-mcp",
+      "kind": "tool",
+      "name": "本机 MCP 服务器",
+      "description": "使用本机命令连接 MCP 工具。",
+      "publisher": "EWork",
+      "version": "1.0.0",
+      "minClientVersion": "1.0.6",
+      "permissions": [
+        "连接后逐项选择工具",
+        "凭据由客户端加密保存"
+      ],
+      "manifest": {
+        "type": "mcp-stdio",
+        "name": "本机 MCP",
+        "command": "",
+        "args": ""
+      },
+      "category": "developer"
+    }
+  ]
+}

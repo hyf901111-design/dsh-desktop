@@ -1,3 +1,10 @@
+import {parseAudioSpec} from '../../../packages/dsh-research-task-runtime/audio-template-contract.js'
+import {parseDerivedSpec} from '../../../packages/dsh-research-task-runtime/derived-template-contract.js'
+import {parseYoutubeSpec} from '../../../packages/dsh-research-task-runtime/youtube-template-contract.js'
+import {parseIframeSpec} from '../../../packages/dsh-research-task-runtime/iframe-template-contract.js'
+import {financialWidgetSpec} from '../../../packages/dsh-research-task-runtime/financial-widget-contract.js'
+import {parseHomeWorkbenchStudySpec} from '../../../packages/dsh-research-task-runtime/home-workbench-study-contract.js'
+import {detachConversationComponentNode,type JsonObject} from '../../../packages/dsh-research-task-runtime/conversation-component-contract.js'
 import { createHash, randomBytes } from 'node:crypto'
 import { parseResearchHtmlArtifact, RESEARCH_HTML_LIMIT_ERROR } from '../../../packages/dsh-research-task-runtime/html-artifact.js'
 import { constants, realpathSync } from 'node:fs'
@@ -87,12 +94,40 @@ function sanitizeNode(value: unknown): ClipboardNode {
   if (input.kind === 'web-link') { output.url = publicUrl(input.url); output.titleMode = ['custom', 'manual'].includes(String(input.titleMode)) ? 'custom' : 'auto' }
   if (input.containerSpec !== undefined) {
     const spec = record(input.containerSpec)
-    if (spec.type === 'html') {
+    if (spec.type === 'research-study') {
+      const study = parseHomeWorkbenchStudySpec(spec)
+      if (study === null) throw new Error('研究组件配置无效。')
+      // The copied snapshot keeps the effective company/report/parameters, but
+      // cannot retain a dependency on a node in the originating board.
+      delete study.linkedSourceId
+      output.containerSpec = study
+    } else if (spec.type === 'financial-widget') {
+      const financial = financialWidgetSpec(spec)
+      if (financial === null) throw new Error('金融组件配置无效。')
+      // Freeze the effective linked-news query using the single cross-surface contract.
+      output.containerSpec = detachConversationComponentNode({ ...output, containerSpec: financial as unknown as JsonObject } as JsonObject).containerSpec
+    } else if (spec.type === 'summary' || spec.type === 'mind-map' && Object.hasOwn(spec,'source')) {
+      const derived=parseDerivedSpec(spec)
+      if(derived===null)throw new Error('派生组件结果或来源无效。')
+      output.containerSpec=derived
+    } else if (spec.type === 'audio') {
+      const audio=parseAudioSpec(spec)
+      if(audio===null)throw new Error('音频组件格式无效。')
+      output.containerSpec=audio
+    } else if (spec.type === 'youtube') {
+      const youtube=parseYoutubeSpec(spec)
+      if(youtube===null)throw new Error('YouTube视频组件格式无效。')
+      output.containerSpec=youtube
+    } else if (spec.type === 'iframe') {
+      const iframe=parseIframeSpec(spec)
+      if(iframe===null)throw new Error('嵌入网页组件格式无效。')
+      output.containerSpec=iframe
+    } else if (spec.type === 'html') {
       const html = parseResearchHtmlArtifact(spec)
       if (html === null) throw new Error(`网页组件格式无效；${RESEARCH_HTML_LIMIT_ERROR}`)
       output.containerSpec = html
     } else {
-      if (!['markdown', 'table', 'chart', 'kpi', 'web', 'mind-map'].includes(String(spec.type))) throw new Error('组件类型不支持复制。')
+      if (!['markdown', 'table', 'chart', 'kpi', 'web', 'iframe', 'mind-map'].includes(String(spec.type))) throw new Error('组件类型不支持复制。')
       output.containerSpec = safeSpec(spec)
     }
   }
@@ -101,7 +136,12 @@ function sanitizeNode(value: unknown): ClipboardNode {
       : ['queued', 'running', 'pending'].includes(String(input.generationStatus)) ? 'interrupted'
       : ['draft', 'failed', 'cancelled', 'interrupted'].includes(String(input.generationStatus)) ? input.generationStatus
       : input.containerSpec !== undefined || typeof input.excerpt === 'string' && input.excerpt.trim() ? 'completed' : 'failed'
-    if (input.kind === 'generated-container') output.refreshMinutes = 0
+    if (input.kind === 'generated-container') {
+      output.refreshMinutes = 0
+      // The existing research paste canonicalizer requires this string metadata.
+      // Conversation snapshots have completed content and need no generation prompt.
+      if (output.containerPrompt === undefined) output.containerPrompt = ''
+    }
   }
   if (input.creationMode === 'selection') output.creationMode = 'selection'
   if (input.sourceNodeIds !== undefined) {
@@ -121,8 +161,14 @@ function sanitizeNode(value: unknown): ClipboardNode {
     })
   }
   if (input.kind === 'file' && opaque(input.assetId)) output.assetId = input.assetId
+  if (['financial-widget', 'research-study'].includes(String((output.containerSpec as RecordValue | undefined)?.type))) {
+    for (const key of ['messageId', 'sourceNodeIds', 'generationSources', 'creationMode']) delete output[key]
+  }
   return output
 }
+// Reusable personal templates pass through the same bounded content contract as
+// component copies. Neither path grants filesystem or preview capabilities.
+export {sanitizeNode as sanitizeResearchClipboardNode}
 
 // Parse only the bounded array-of-strings subset Finder puts on the pasteboard.
 function plistPaths(bytes: Buffer): string[] {
@@ -168,14 +214,14 @@ export class ResearchCanvasClipboard {
   private reference(): string | null {
     if (this.has(RESEARCH_CLIPBOARD_FORMAT)) {
       const data = this.options.clipboard.readBuffer(RESEARCH_CLIPBOARD_FORMAT)
-      if (data.length !== 48 || !opaque(data.toString())) throw new Error('Sherlock 剪贴板引用无效，请重新复制。')
+      if (data.length !== 48 || !opaque(data.toString())) throw new Error('EWork Odyssey 剪贴板引用无效，请重新复制。')
       return data.toString()
     }
     const html = this.options.clipboard.readHTML()
     if (!/<meta\b[^>]*\bname\s*=\s*(?:"sherlock-research-clipboard"|'sherlock-research-clipboard'|sherlock-research-clipboard(?=\s|\/?>))/i.test(html)) return null
-    if (html.length > MAX_HTML_ENVELOPE) throw new Error('Sherlock 剪贴板引用无效，请重新复制。')
+    if (html.length > MAX_HTML_ENVELOPE) throw new Error('EWork Odyssey 剪贴板引用无效，请重新复制。')
     const ref = html.match(/<meta name="sherlock-research-clipboard" content="([a-f0-9]{48})">/)?.[1]
-    if (!ref) throw new Error('Sherlock 剪贴板引用无效，请重新复制。')
+    if (!ref) throw new Error('EWork Odyssey 剪贴板引用无效，请重新复制。')
     return ref
   }
   private nativePaths(): string[] | null {
@@ -203,15 +249,18 @@ export class ResearchCanvasClipboard {
       return { available: boundedText(this.options.clipboard.readText()).length > 0 }
     } catch { return { available: false } }
   }
-  copy(value: unknown): Promise<{ ok: boolean; error?: string }> {
+  copy(value: unknown, guard:()=>boolean=()=>true): Promise<{ ok: boolean; error?: string }> {
     return this.serial(async () => {
       const created: string[] = []
+      const check=()=>{if(!guard())throw Error('组件操作已取消，宿主身份或权限已变化。')}
       try {
+        check()
         const input = record(value)
         if (!exactKeys(input, ['sessionId', 'nodes']) || !boundedId(input.sessionId) || !Array.isArray(input.nodes) || input.nodes.length === 0 || input.nodes.length > MAX_FILES) throw new Error('一次最多复制 100 个组件。')
         const nodes = input.nodes.map(sanitizeNode)
         if (new Set(nodes.map((node) => node.id)).size !== nodes.length || Buffer.byteLength(JSON.stringify(nodes)) > MAX_SNAPSHOT) throw new Error('组件内容过大或标识重复。')
         await this.ensureStore()
+        check()
         let total = 0
         for (const [i, node] of nodes.entries()) if (node.kind === 'file') {
           const raw = record(input.nodes[i]); let source: { path: string; name: string } | null
@@ -226,9 +275,10 @@ export class ResearchCanvasClipboard {
         const snapshotId = newId(); const target = path.join(this.root, 'snapshots', `${snapshotId}.json`)
         const snapshot = { version: 1, nodes }
         if (Buffer.byteLength(JSON.stringify(snapshot)) > MAX_SNAPSHOT) throw new Error('组件快照不能超过 2 MiB。')
-        await this.atomicJson(target, snapshot); created.push(target)
-        const text = nodes.map((node) => String(node.excerpt || node.title || node.name || 'Sherlock 组件')).join('\n\n').slice(0, MAX_TEXT)
+        check();await this.atomicJson(target, snapshot); created.push(target)
+        const text = nodes.map((node) => String(node.excerpt || node.title || node.name || 'EWork Odyssey 组件')).join('\n\n').slice(0, MAX_TEXT)
         // A single Electron write preserves both the opaque HTML envelope and text fallback.
+        check()
         this.options.clipboard.write({ text, html: `<meta name="sherlock-research-clipboard" content="${snapshotId}"><span>${text.replace(/[&<>]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[char]!)}</span>` })
         return { ok: true }
       } catch (error) {
@@ -266,6 +316,9 @@ export class ResearchCanvasClipboard {
         } catch (error) { await Promise.all(created.map((target) => rm(target, { recursive: true, force: true }).catch(() => {}))); throw error }
       } catch (error) { throw new Error(error instanceof Error && !('code' in error) ? error.message : '剪贴板资源已失效或不可用，请重新复制。') }
     })
+  }
+  async resolveExportAsset(assetId:string):Promise<{path:string;name:string;contentType:string}|null> {
+    try { const asset=await this.loadAsset(assetId);return {path:asset.path,name:asset.manifest.name,contentType:asset.manifest.mimeType} } catch { return null }
   }
   async admit(value: unknown): Promise<ResearchClipboardAdmission | null> {
     try {

@@ -377,7 +377,7 @@ describe('Research canvas file drops', () => {
     expect(workspace.getSnapshot().artifacts).toMatchObject([
       {
         kind: 'assistant-result', messageId: 'message-1', excerpt: markdown,
-        width: 520, sizeMode: 'auto'
+        width: 320, sizeMode: 'auto'
       },
       {
         kind: 'assistant-excerpt', messageId: 'message-2', excerpt: 'margin expanded'
@@ -418,11 +418,11 @@ describe('Research canvas file drops', () => {
     })
 
     expect(workspace.getSnapshot().files[0]).toMatchObject({
-      width: 320, height: 216, sizeMode: 'auto', aspectRatio: 16 / 9
+      width: 320, height: 246, sizeMode: 'auto', aspectRatio: 16 / 9
     })
     expect(new client.ResearchWorkspaceRegistry(storage)
       .for('geometry-session').getSnapshot().files[0]).toMatchObject({
-        width: 320, height: 216, sizeMode: 'auto', aspectRatio: 16 / 9
+        width: 320, height: 246, sizeMode: 'auto', aspectRatio: 16 / 9
       })
   })
 
@@ -529,7 +529,7 @@ describe('Research canvas file drops', () => {
     )).toEqual({ scale: 0.5, x: -1_100, y: -700 })
   })
 
-  it('normalizes natural image ratio against the existing 36px titled-frame geometry', async () => {
+  it('normalizes natural image ratio against the shared 64px title and 2px frame geometry', async () => {
     const client = await loadConversationClient()
     expect(client.researchImageGeometryForNaturalSize).toBeTypeOf('function')
     if (typeof client.researchImageGeometryForNaturalSize !== 'function') return
@@ -539,7 +539,7 @@ describe('Research canvas file drops', () => {
       authorizationId: 'authorization-1', source: 'computer', x: 0, y: 0,
       width: 320, height: 272, sizeMode: 'auto'
     }, 1600, 900)).toMatchObject({
-      width: 320, height: 216, sizeMode: 'auto', aspectRatio: 16 / 9
+      width: 320, height: 246, sizeMode: 'auto', aspectRatio: 16 / 9
     })
     expect(client.researchImageGeometryForNaturalSize({}, 0, 900)).toBeNull()
   })
@@ -551,7 +551,7 @@ describe('Research canvas file drops', () => {
         typeof client.parseResearchPrompt !== 'function') return
 
     const files = [{ id: 'f1', name: 'report.pdf', path: '/w/report.pdf' }]
-    const prefix = '␞SHERLOCK_RESEARCH_FILES_V1 {"files":[{"id":"f1","name":"report.pdf","path":"/w/report.pdf"}]}␟'
+    const prefix = '␞EWORK_ODYSSEY_RESEARCH_FILES_V1 {"files":[{"id":"f1","name":"report.pdf","path":"/w/report.pdf"}]}␟'
     const prompt = client.serializeResearchPrompt(files, 'compare these')
 
     expect(prompt).toBe(`${prefix}compare these`)
@@ -559,6 +559,7 @@ describe('Research canvas file drops', () => {
       text: 'compare these',
       files
     })
+    expect(client.parseResearchPrompt(prompt.replace('EWORK_ODYSSEY', 'SHERLOCK'))).toEqual({ text: 'compare these', files })
     expect(client.parseResearchPrompt(`before ${prefix}compare these`)).toEqual({
       text: `before ${prefix}compare these`,
       files: []
@@ -1256,8 +1257,7 @@ describe('Research canvas file drops', () => {
       'sherlock.research.canvas.files.v1:session-7'
     )
     expect(client.parseResearchCanvasFileNodes(JSON.stringify(valid))).toEqual([{
-      ...valid[0], width: 320, height: 320 / (17 / 22) + 36,
-      sizeMode: 'auto', aspectRatio: 17 / 22
+      ...valid[0], width: 320, height: 220, sizeMode: 'auto'
     }])
     expect(client.parseResearchCanvasFileNodes('[{"id":"1","name":"a","source":"computer","x":null,"y":2}]')).toEqual([])
     expect(client.parseResearchCanvasFileNodes('bad-json')).toEqual([])
@@ -1280,11 +1280,11 @@ describe('Research canvas file drops', () => {
     ]))).toEqual([
       {
         id: 'first', path: '/w/first.txt', name: 'first.txt', mediaType: 'text/plain',
-        source: 'computer', x: 1, y: 2, width: 420, height: 320, sizeMode: 'auto'
+        source: 'computer', x: 1, y: 2, width: 320, height: 220, sizeMode: 'auto'
       },
       {
         id: 'name-only', name: 'name-only.txt', source: 'sherlock', x: 9, y: 10,
-        width: 220, height: 64, sizeMode: 'auto'
+        width: 320, height: 220, sizeMode: 'auto'
       }
     ])
   })
@@ -1442,8 +1442,7 @@ describe('Research canvas file drops', () => {
 
     client.saveResearchCanvasFiles(memoryStorage, 's1', nodes)
     expect(client.loadResearchCanvasFiles(memoryStorage, 's1')).toEqual([{
-      ...nodes[0], width: 320, height: 320 / (17 / 22) + 36,
-      sizeMode: 'auto', aspectRatio: 17 / 22
+      ...nodes[0], width: 320, height: 220, sizeMode: 'auto'
     }])
 
     const storage = {
@@ -1475,7 +1474,7 @@ describe('Research canvas file drops', () => {
     expect(workspace.getSnapshot().files).toEqual([{
       id: 'stable-file', path: '/w/stable.pdf', name: 'stable.pdf',
       source: 'sherlock', x: 12, y: 34, width: 320,
-      height: 320 / (17 / 22) + 36, sizeMode: 'auto', aspectRatio: 17 / 22
+      height: 220, sizeMode: 'auto'
     }])
 
     workspace.setFiles([{
@@ -1485,7 +1484,7 @@ describe('Research canvas file drops', () => {
     expect(JSON.parse(values.get(key) ?? '[]')).toEqual([{
       id: 'next-file', path: '/w/next.pdf', name: 'next.pdf',
       source: 'sherlock', x: 56, y: 78, width: 320,
-      height: 320 / (17 / 22) + 36, sizeMode: 'auto', aspectRatio: 17 / 22
+      height: 220, sizeMode: 'auto'
     }])
   })
 
@@ -1552,42 +1551,42 @@ describe('Research canvas file drops', () => {
     expect(client.researchNodeViewportRect(
       { id: 'a', name: 'a.txt', source: 'computer', x: 50, y: 50 },
       { scale: 2, x: 10, y: 20 }
-    )).toEqual({ left: -110, top: 56, right: 330, bottom: 184, width: 440, height: 128 })
+    )).toEqual({ left: -210, top: -100, right: 430, bottom: 340, width: 640, height: 440 })
   })
 
-  it('normalizes legacy rich and generic node geometry from one type policy', async () => {
+  it('uses S entries for unsized files and retains image and assistant geometry policies', async () => {
     const client = await loadConversationClient()
     expect(client.normalizeResearchCanvasNodeGeometry).toBeTypeOf('function')
     if (typeof client.normalizeResearchCanvasNodeGeometry !== 'function') return
 
     expect(client.normalizeResearchCanvasNodeGeometry({
       id: 'generic', name: 'archive.doc', previewEligible: false, source: 'computer', x: 0, y: 0
-    })).toEqual({ width: 220, height: 64, sizeMode: 'auto', resizable: false })
+    })).toEqual({ width: 320, height: 220, sizeMode: 'auto', resizable: false })
     expect(client.normalizeResearchCanvasNodeGeometry({
       id: 'text', name: 'notes.txt', contentType: 'text/plain; charset=utf-8',
       source: 'computer', x: 0, y: 0
-    })).toEqual({ width: 420, height: 320, sizeMode: 'auto', resizable: true })
+    })).toEqual({ width: 320, height: 220, sizeMode: 'auto', resizable: true })
     expect(client.normalizeResearchCanvasNodeGeometry({
       id: 'markdown', name: 'notes.md', contentType: 'text/markdown; charset=utf-8',
       source: 'computer', x: 0, y: 0
-    })).toEqual({ width: 420, height: 320, sizeMode: 'auto', resizable: true })
+    })).toEqual({ width: 320, height: 220, sizeMode: 'auto', resizable: true })
     expect(client.normalizeResearchCanvasNodeGeometry({
       id: 'icon', name: 'favicon.ico', contentType: 'image/x-icon',
       source: 'computer', x: 0, y: 0
-    })).toEqual({ width: 320, height: 276, sizeMode: 'auto', aspectRatio: 4 / 3, resizable: true })
+    })).toEqual({ width: 320, height: 306, sizeMode: 'auto', aspectRatio: 4 / 3, resizable: true })
     expect(client.normalizeResearchCanvasNodeGeometry({
       id: 'assistant', kind: 'assistant-result', messageId: 'm1', title: 'Answer',
       excerpt: 'Evidence', x: 0, y: 0
-    })).toEqual({ width: 520, height: 300, sizeMode: 'auto', resizable: true })
+    })).toEqual({ width: 320, height: 220, sizeMode: 'auto', resizable: true })
     expect(client.normalizeResearchCanvasNodeGeometry({
       id: 'image', name: 'chart.png', mediaType: 'image/png', source: 'computer', x: 0, y: 0
-    })).toEqual({ width: 320, height: 276, sizeMode: 'auto', aspectRatio: 4 / 3, resizable: true })
+    })).toEqual({ width: 320, height: 306, sizeMode: 'auto', aspectRatio: 4 / 3, resizable: true })
     expect(client.normalizeResearchCanvasNodeGeometry({
       id: 'pdf', name: 'filing.pdf', mediaType: 'application/pdf', source: 'computer', x: 0, y: 0
-    })).toEqual({ width: 320, height: 320 / (17 / 22) + 36, sizeMode: 'auto', aspectRatio: 17 / 22, resizable: true })
+    })).toEqual({ width: 320, height: 220, sizeMode: 'auto', resizable: true })
     expect(client.normalizeResearchCanvasNodeGeometry({
       id: 'html', name: 'model.html', mediaType: 'text/html', source: 'computer', x: 0, y: 0
-    })).toEqual({ width: 480, height: 360, sizeMode: 'auto', resizable: true })
+    })).toEqual({ width: 320, height: 220, sizeMode: 'auto', resizable: true })
   })
 
   it('repairs invalid geometry and clamps finite manual sizes to the shared ceiling', async () => {
@@ -1598,7 +1597,7 @@ describe('Research canvas file drops', () => {
     expect(client.normalizeResearchCanvasNodeGeometry({
       id: 'assistant', kind: 'assistant-result', width: -1, height: Number.NaN,
       sizeMode: 'broken', x: 0, y: 0
-    })).toEqual({ width: 520, height: 300, sizeMode: 'auto', resizable: true })
+    })).toEqual({ width: 320, height: 220, sizeMode: 'auto', resizable: true })
     expect(client.normalizeResearchCanvasNodeGeometry({
       id: 'assistant', kind: 'assistant-result', width: 9000, height: 8000,
       sizeMode: 'manual', x: 0, y: 0
@@ -1632,7 +1631,7 @@ describe('Research canvas file drops', () => {
     expect(client.resizeResearchCanvasNode(node, 'se', { x: 80, y: 40 }, 2))
       .toMatchObject({ x: 20, y: 10, width: 400, height: 260, sizeMode: 'manual' })
     expect(client.resizeResearchCanvasNode({ ...node, x: 100, y: 100 }, 'nw', { x: 40, y: 20 }, 2))
-      .toMatchObject({ x: 100, y: 105, width: 360, height: 230, sizeMode: 'manual' })
+      .toMatchObject({ x: 110, y: 105, width: 340, height: 230, sizeMode: 'manual' })
     expect(client.resizeResearchCanvasNode(node, 'ne', { x: 80, y: -40 }, 2))
       .toMatchObject({ x: 20, y: -10, width: 400, height: 260, sizeMode: 'manual' })
     expect(client.resizeResearchCanvasNode(node, 'sw', { x: -80, y: 40 }, 2))
@@ -1711,7 +1710,7 @@ describe('Research canvas file drops', () => {
     })
   })
 
-  it('persists the first PDF page ratio only for an auto node that still has the default ratio', async () => {
+  it('records PDF page ratio without resizing its closed entry or overwriting manual geometry', async () => {
     const client = await loadConversationClient()
     expect(client.researchPdfGeometryForPage).toBeTypeOf('function')
     if (typeof client.researchPdfGeometryForPage !== 'function') return
@@ -1722,11 +1721,14 @@ describe('Research canvas file drops', () => {
       sizeMode: 'auto', aspectRatio: 17 / 22
     }
     expect(client.researchPdfGeometryForPage(initial, 600, 800)).toEqual({
-      width: 320, height: 320 / 0.75 + 36, sizeMode: 'auto', aspectRatio: 0.75
+      width: 320, height: initial.height, sizeMode: 'auto', aspectRatio: 0.75
     })
     expect(client.researchPdfGeometryForPage({
-      ...initial, height: 320 / 0.75 + 32, aspectRatio: 0.75
-    }, 612, 792)).toBeNull()
+      ...initial, aspectRatio: 0.75
+    }, 600, 800)).toBeNull()
+    expect(client.researchPdfGeometryForPage({ ...initial, width: 320, height: 220 }, 600, 800)).toEqual({
+      width: 320, height: 220, sizeMode: 'auto', aspectRatio: 0.75
+    })
     expect(client.researchPdfGeometryForPage({
       ...initial, width: 540, height: 540 / 1.4 + 32,
       sizeMode: 'manual', aspectRatio: 1.4
@@ -1742,7 +1744,7 @@ describe('Research canvas file drops', () => {
       id: 'html', name: 'model.html', mediaType: 'text/html', source: 'computer',
       x: 0, y: 0, width: 480, height: 360, sizeMode: 'auto'
     }, 'nw', { x: 4000, y: 4000 }, 1)).toMatchObject({
-      x: 80, y: 60, width: 320, height: 240, sizeMode: 'manual'
+      x: 160, y: 130, width: 160, height: 100, sizeMode: 'manual'
     })
     expect(client.resizeResearchCanvasNode({
       id: 'assistant', kind: 'assistant-result', x: 0, y: 0,
@@ -1754,7 +1756,7 @@ describe('Research canvas file drops', () => {
       id: 'image', name: 'chart.png', mediaType: 'image/png', source: 'computer',
       x: 0, y: 0, width: 320, height: 272, sizeMode: 'auto', aspectRatio: 4 / 3
     }, 'se', { x: 80, y: 40 }, 2)).toMatchObject({
-      x: 20, y: 15, width: 360, height: 306, sizeMode: 'manual', aspectRatio: 4 / 3
+      x: 20, y: 15, width: 360, height: 336, sizeMode: 'manual', aspectRatio: 4 / 3
     })
   })
 
@@ -1770,18 +1772,18 @@ describe('Research canvas file drops', () => {
     }
 
     expect(client.normalizeResearchCanvasNodeGeometry(wideImage)).toEqual({
-      width: 928, height: 152, sizeMode: 'manual', aspectRatio: 8, resizable: true
+      width: 688, height: 152, sizeMode: 'manual', aspectRatio: 8, resizable: true
     })
     expect(client.resizeResearchCanvasNode(
       wideImage, 'se', { x: -5000, y: -5000 }, 1
     )).toMatchObject({
-      x: 0, y: 0, width: 928, height: 152,
+      x: 0, y: 0, width: 688, height: 152,
       sizeMode: 'manual', aspectRatio: 8
     })
     expect(client.normalizeResearchCanvasNodeGeometry({
       ...wideImage, id: 'tall-image', width: 120, aspectRatio: 0.25
     })).toEqual({
-      width: 160, height: 676, sizeMode: 'manual', aspectRatio: 0.25, resizable: true
+      width: 160, height: 706, sizeMode: 'manual', aspectRatio: 0.25, resizable: true
     })
   })
 
@@ -1798,14 +1800,14 @@ describe('Research canvas file drops', () => {
     })
     const workspace = new client.ResearchWorkspaceRegistry(storage).for(sessionId)
     expect(workspace.getSnapshot().files[0]).toMatchObject({
-      width: 480, height: 360, sizeMode: 'auto'
+      width: 320, height: 220, sizeMode: 'auto'
     })
 
     workspace.resizeNode('html', 'se', { x: 40, y: 20 }, 1)
     workspace.persist()
     expect(new client.ResearchWorkspaceRegistry(storage).for(sessionId)
       .getSnapshot().files[0]).toMatchObject({
-        x: 40, y: 40, width: 520, height: 380, sizeMode: 'manual'
+        x: 40, y: 40, width: 360, height: 240, sizeMode: 'manual'
       })
   })
 
@@ -1895,7 +1897,7 @@ describe('Research canvas file drops', () => {
     expect(artifacts).toEqual([
       {
         id: 'a1', kind: 'assistant-result', messageId: 'm1', title: 'Answer',
-        excerpt: 'Text', x: 1, y: 2, width: 520, height: 300, sizeMode: 'auto'
+        excerpt: 'Text', x: 1, y: 2, width: 320, height: 220, sizeMode: 'auto'
       }
     ])
     expect(client.parseResearchCanvasArtifactNodes('bad-json')).toEqual([])
@@ -1971,14 +1973,14 @@ describe('Research canvas file drops', () => {
     expect(placed).toEqual([{
       id: 'artifact-1', messageId: 'm1', kind: 'assistant-result',
       title: 'Answer', excerpt: 'Evidence', x: 120, y: 80,
-      width: 520, height: 300, sizeMode: 'auto'
+      width: 320, height: 220, sizeMode: 'auto'
     }])
     expect(client.placeResearchCanvasArtifact(
       placed, { ...payload, title: 'Revised' }, { x: 240, y: 160 }, () => 'unused'
     )).toEqual([{
       id: 'artifact-1', messageId: 'm1', kind: 'assistant-result',
       title: 'Answer', excerpt: 'Evidence', x: 240, y: 160,
-      width: 520, height: 300, sizeMode: 'auto'
+      width: 320, height: 220, sizeMode: 'auto'
     }])
   })
 
@@ -2783,7 +2785,9 @@ describe('Research canvas file drops', () => {
     const original = JSON.stringify(nodes)
     const place = client.researchCanvasGeneratedPlacement as any
     const result = place(nodes, ['a'], kind)
-    expect(result).toMatchObject({ x: 652, y: 100, width: 520, height: 300 })
+    // Generating cards stay compact; completed content can choose its own size.
+    const dimensions = kind === 'summary' ? { width: 320, height: 220 } : { width: 400, height: 300 }
+    expect(result).toMatchObject({ x: 360 + 32 + dimensions.width / 2, y: 100, ...dimensions })
     expect(JSON.stringify(nodes)).toBe(original)
   })
 
@@ -2791,10 +2795,15 @@ describe('Research canvas file drops', () => {
     const client = await loadConversationClient()
     const nodes = [{ id: 'a', kind: 'assistant-result', x: 1800, y: 1000, width: 520, height: 300 }]
     const context = { viewport: { x: -400, y: -100, scale: 0.5 }, canvasSize: { width: 600, height: 500 } }
-    // Source is at screen (500, 400). Its right neighbor is off-screen;
-    // the left neighbor fits without changing the viewport or existing geometry.
-    expect(client.researchCanvasGeneratedPlacement(nodes, ['a'], kind, 'standard', context))
-      .toMatchObject({ x: 1248, y: 1000 })
+    // The old left neighbor also enters the reserved bottom toolbar region now.
+    // Reposition within the 32 px inset of the usable canvas, retaining the current zoom.
+    const result = client.researchCanvasGeneratedPlacement(nodes, ['a'], kind, 'standard', context)
+    const rect = client.researchNodeViewportRect({ ...result, kind: kind === 'summary' ? 'generated-summary' : 'generated-mind-map' }, context.viewport)
+    expect(rect.left).toBeGreaterThanOrEqual(32)
+    expect(rect.right).toBeLessThanOrEqual(568)
+    expect(rect.top).toBeGreaterThanOrEqual(32)
+    expect(rect.bottom).toBeLessThanOrEqual(380)
+    expect(result.viewport).toBeUndefined()
   })
 
   it('keeps a large multi-selection result in the visible canvas instead of beyond the group', async () => {
@@ -2802,10 +2811,15 @@ describe('Research canvas file drops', () => {
     const nodes = [{ id: 'a', kind: 'assistant-result', x: -1000, y: -1000, width: 520, height: 300 }, { id: 'b', kind: 'assistant-result', x: 3000, y: 3000, width: 520, height: 300 }]
     const context = { viewport: { x: 0, y: 0, scale: 1 }, canvasSize: { width: 600, height: 400 } }
     const result = client.researchCanvasGeneratedPlacement(nodes, ['a', 'b'], 'create', 'standard', context)
-    expect(result.x - result.width / 2).toBeGreaterThanOrEqual(12)
-    expect(result.x + result.width / 2).toBeLessThanOrEqual(588)
-    expect(result.y - result.height / 2).toBeGreaterThanOrEqual(12)
-    expect(result.y + result.height / 2).toBeLessThanOrEqual(388)
+    // Keep the compact loading dimensions and fit within the usable canvas.
+    expect(result).toMatchObject({ width: 400, height: 300 })
+    expect(result.viewport.scale).toBeCloseTo((400 - 88 - 64) / 300)
+    const rect = client.researchNodeViewportRect({ ...result, kind: 'generated-container' }, result.viewport)
+    expect(rect.left).toBeGreaterThanOrEqual(32 - 1e-6)
+    expect(rect.right).toBeLessThanOrEqual(568 + 1e-6)
+    expect(rect.top).toBeGreaterThanOrEqual(32 - 1e-6)
+    expect(rect.bottom).toBeLessThanOrEqual(280 + 1e-6)
+    expect(context.viewport).toEqual({ x: 0, y: 0, scale: 1 })
   })
 
   it.each(['mind-map', 'summary', 'create'])('preserves the visible leading corner as %s grows through task completion', async (kind) => {
@@ -2825,7 +2839,15 @@ describe('Research canvas file drops', () => {
     workspace.updateNodeGeometry(created.id, { height: completed.height + 100, sizeMode: 'auto' })
     const measured = workspace.getSnapshot().artifacts.find((node: any) => node.id === created.id)
     expect(measured.y - measured.height / 2).toBe(corner.top)
-    expect(workspace.getSnapshot().viewport).toEqual(snapshot.viewport)
+    expect(measured.width).toBe(656)
+    expect(measured.height).toBe(456)
+    const view = workspace.getSnapshot().viewport
+    expect(view.scale).toBeCloseTo((600 - 88 - 64) / 456)
+    const rect = client.researchNodeViewportRect(measured, view)
+    expect(rect.left).toBeGreaterThanOrEqual(32 - 1e-6)
+    expect(rect.right).toBeLessThanOrEqual(768 + 1e-6)
+    expect(rect.top).toBeGreaterThanOrEqual(32 - 1e-6)
+    expect(rect.bottom).toBeLessThanOrEqual(480 + 1e-6)
   })
 
   it.each([90, 1_000_000])('creates above an existing stack of %i and preserves it through undo, redo and reload', async (stackOrder) => {
@@ -2876,7 +2898,7 @@ describe('Research canvas file drops', () => {
     expect(client.parseResearchContainerSpec(spec)).toEqual(spec)
     expect(workspace.applyGenerationInspection(target.id, { taskId: 'html-task', canvasNodeId: target.id, state: 'completed', lastSeq: 2, finalOutput: JSON.stringify(spec) })).toBe(true)
     const node = workspace.getSnapshot().artifacts.find((n: any) => n.id === target.id)
-    expect(node).toMatchObject({ generationStatus: 'completed', containerSpec: spec, width: 960, height: 680 })
+    expect(node).toMatchObject({ generationStatus: 'completed', containerSpec: spec, width: 656, height: 456 })
     const evidence = client.researchGenerationSources(workspace.getSnapshot(), [target.id], true)
     expect(evidence[0].text).toContain('9月8日 & 广州')
     expect(evidence[0].text).not.toMatch(/privateCode|private-css|onclick|<html/)
@@ -2911,10 +2933,13 @@ describe('Research canvas file drops', () => {
   it('keeps host and canvas HTML parser, static evidence, and sandbox documents equivalent', async () => {
     const client = await loadConversationClient()
     const host = await import('../packages/dsh-research-task-runtime/html-artifact.js')
-    for (const html of ['<h1>活动 &amp; 地点</h1><script>secret</script>', '<head><style>private</style></head><p>&#x4E2D;文</p>', '<p>safe</p><script>unclosed', '<main>' + '"'.repeat(150_000) + '</main>', '文'.repeat(66_667)]) {
+    // Vitest rewrites imported function text by adding statement semicolons.
+    const stablePreview = (value: string) => value.replace(/;\\n/g, '\\n')
+    for (const html of ['<h1>活动 &amp; 地点</h1><script>secret</script>', '<head><style>private</style></head><p>&#x4E2D;文</p>', '<meta name="sherlock-theme" content="light"><p>固定浅色</p>', '<p>safe</p><script>unclosed', '<main>' + '"'.repeat(150_000) + '</main>', '文'.repeat(66_667)]) {
       const spec = { version: 1, type: 'html', title: '一致性', html }
       expect(client.parseResearchContainerSpec(spec)).toEqual(host.parseResearchHtmlArtifact(spec))
-      expect(client.buildResearchHtmlPreview(html, spec.title) === host.buildResearchHtmlPreview(html, spec.title)).toBe(true)
+      expect(stablePreview(client.buildResearchHtmlPreview(html, spec.title)) === stablePreview(host.buildResearchHtmlPreview(html, spec.title))).toBe(true)
+      expect(stablePreview(client.buildResearchHtmlPreview(html, spec.title, 'dark')) === stablePreview(host.buildResearchHtmlPreview(html, spec.title, 'dark'))).toBe(true)
       if (host.parseResearchHtmlArtifact(spec)) {
         const node = { id: 'html', title: spec.title, kind: 'generated-container', generationStatus: 'completed', containerSpec: spec }
         expect(client.researchGenerationSources({ files: [], artifacts: [node] }, ['html'], true)?.[0]?.text).toBe(host.researchHtmlText(html) || spec.title)
@@ -2959,6 +2984,13 @@ describe('Research canvas file drops', () => {
     expect(client.normalizeResearchWebUrl).toBeTypeOf('function')
     if (typeof client.normalizeResearchWebUrl !== 'function') return
 
+    for(const [input,expected] of [
+      ['www.baidu.com','https://www.baidu.com/'],
+      ['baidu.com','https://baidu.com/'],
+      [' ui.shadcn.com/charts/bar#charts ','https://ui.shadcn.com/charts/bar#charts'],
+      ['//example.com/path?q=1','https://example.com/path?q=1'],
+      ['example.com:8443/path','https://example.com:8443/path']
+    ])expect(client.normalizeResearchWebUrl(input)).toBe(expected)
     expect(client.normalizeResearchWebUrl(' HTTPS://Example.com:443/dashboard '))
       .toBe('https://example.com/dashboard')
     expect(client.normalizeResearchWebUrl('http://Example.com:80/path'))
@@ -3052,14 +3084,15 @@ describe('Research canvas file drops', () => {
     expect(client.researchCanvasViewportPlacement).toBeTypeOf('function')
     if (typeof client.researchCanvasViewportPlacement !== 'function') return
     const snapshot = {
+      files: [], artifacts: [],
       viewport: { scale: 0.5, x: -100, y: -50 },
       canvasSize: { width: 800, height: 600 }
     }
 
     expect(client.researchCanvasViewportPlacement(snapshot, 'web-link', 0))
-      .toEqual({ x: 1_000, y: 700, width: 720, height: 480, sizeMode: 'auto' })
+      .toEqual({ x: 1_000, y: 612, width: 656, height: 456, sizeMode: 'auto' })
     expect(client.researchCanvasViewportPlacement(snapshot, 'generated-container', 8))
-      .toEqual({ x: 1_144, y: 844, width: 520, height: 300, sizeMode: 'auto' })
+      .toEqual({ x: 1_144, y: 756, width: 400, height: 280, sizeMode: 'auto' })
     expect(client.researchCanvasViewportPlacement(snapshot, 'unknown', 0)).toBeNull()
   })
 
@@ -3090,6 +3123,17 @@ describe('Research canvas file drops', () => {
     })).toBe(false)
   })
 
+  it('retains stored web-link dimensions when the new-link default changes to L', async () => {
+    const client = await loadConversationClient()
+    for (const sizeMode of ['auto', 'manual']) {
+      const node = { id: 'legacy-link', kind: 'web-link', messageId: 'legacy-link', title: 'example.com', excerpt: 'https://example.com/', url: 'https://example.com/', x: 1100, y: 1200, width: 720, height: 480, sizeMode }
+      const storage = memoryStorage({ 'sherlock.research.canvas.artifacts.v1:legacy-link-session': JSON.stringify([node]) })
+      const workspace = new client.ResearchWorkspaceRegistry(storage).for('legacy-link-session')
+      workspace.setCanvasSize({ width: 800, height: 600 })
+      expect(workspace.getSnapshot().artifacts[0]).toMatchObject({ x: 1100, y: 1200, width: 720, height: 480, sizeMode })
+    }
+  })
+
   it('creates, updates, selects, and restores global-toolbar artifacts through the workspace', async () => {
     const client = await loadClientBundle('dsh-client-ui-conversation')
     const storage = memoryStorage({})
@@ -3108,9 +3152,10 @@ describe('Research canvas file drops', () => {
     const link = workspace.createWebLink('https://Example.com/dashboard')
     expect(link).toMatchObject({
       kind: 'web-link', title: 'example.com', url: 'https://example.com/dashboard',
-      x: 400, y: 300, width: 720, height: 480
+      x: 400, y: 256, width: 656, height: 456
     })
     expect(workspace.getSnapshot().selection.selectedNodeIds).toEqual([link.id])
+    expect(workspace.getSnapshot().viewport.scale).toBeCloseTo((600 - 88 - 64) / 456)
     expect(workspace.updateWebLink(link.id, 'javascript:alert(1)')).toBe(false)
     expect(workspace.updateWebLink(link.id, 'https://example.org/next')).toBe(true)
 
@@ -3118,7 +3163,7 @@ describe('Research canvas file drops', () => {
     expect(container).toMatchObject({
       kind: 'generated-container', generationStatus: 'draft',
       containerPrompt: '', refreshMinutes: 0,
-      x: 424, y: 324, width: 520, height: 300
+      x: 400 + 24 / workspace.getSnapshot().viewport.scale, y: 256 + 24 / workspace.getSnapshot().viewport.scale, width: 656, height: 220
     })
     expect(workspace.updateContainerDraft(container.id, '  ')).toBe(false)
     expect(workspace.updateContainerDraft(container.id, '制作月度收入柱状图')).toBe(true)
@@ -3134,5 +3179,49 @@ describe('Research canvas file drops', () => {
       containerPrompt: '制作月度收入柱状图', refreshMinutes: 5
     }])
     expect(restored.selection.selectedNodeIds).toEqual([container.id])
+  })
+})
+
+describe('Chat sent file tags', () => {
+  it('renders serialized file references as research-style filename tags in historical bubbles', async () => {
+    const { renderToStaticMarkup } = requireModule('react-dom/server')
+    const React = requireModule('react')
+    const client = await loadClientBundle('dsh-client-ui-conversation', {
+      '@deepseek-ai/dsh-client-ui-primitives': {
+        MessageText: ({ text }: { text: string }) => React.createElement('span', null, text)
+      },
+      '@deepseek-ai/dsh-client-ui-attachment': { ImageGallery: () => null }
+    })
+    const controller = new AbortController()
+    const paths = ['/Users/test/中文 文件.png', '/Users/test/a`b.pdf']
+    const refs = await Promise.all(paths.map((path) => client.chatFileReferenceCodec.serialize(client.chatFileReference(path).ref, controller.signal)))
+    const openFile = vi.fn()
+    const bubbleProps = {
+      openFile,
+      content: [{ type: 'text', text: `比较 ${refs.join(' 和 ')} 的内容` }],
+      t: (key: string) => key
+    }
+    const html = renderToStaticMarkup(React.createElement(client.UserStyleBubble, bubbleProps))
+    const buttons: any[] = []
+    function visit(element: any): void {
+      if (Array.isArray(element)) { element.forEach(visit); return }
+      if (!element || typeof element !== 'object') return
+      if (typeof element.type === 'function') { visit(element.type(element.props)); return }
+      if (element.type === 'button' && element.props['data-ref-chip'] === 'research-file') buttons.push(element)
+      visit(element.props?.children)
+    }
+    visit(client.UserStyleBubble(bubbleProps))
+    expect(buttons).toHaveLength(2)
+    buttons[1].props.onClick()
+    expect(openFile).toHaveBeenCalledWith(paths[1])
+    expect(html).toContain('data-research-inline="true"')
+    expect(html).toContain('<span style="white-space:pre-wrap">比较 </span>')
+    expect(html).not.toContain('/Users/test')
+    expect(html).not.toContain('📎')
+    expect(html).toContain('中文 文件.png')
+    expect(html).toContain('a`b.pdf')
+    expect(html.match(/data-ref-chip="research-file"/g)).toHaveLength(2)
+    expect(html).toContain('比较 ')
+    expect(html).toContain(' 的内容')
   })
 })

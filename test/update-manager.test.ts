@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+vi.mock('../src/main/update/native-install', async importOriginal => ({ ...await importOriginal<typeof import('../src/main/update/native-install')>(), prepareNativeMacInstall: async () => {} }))
+vi.mock('../src/main/update/restart-receipt', () => ({ consumeUpdateRestartReceipt: () => undefined, writeUpdateRestartReceipt: vi.fn(), cancelUpdateRestartReceipt: vi.fn() }))
+vi.mock('../src/main/update/mac-update-recovery', () => ({ armMacRenameRecovery: async () => undefined, repairRenamedMacDock: async () => {} }))
+import { afterAll, describe, expect, it, vi } from 'vitest'
 
 const fakes = vi.hoisted(() => {
   class FakeAutoUpdater {
@@ -13,7 +16,7 @@ const fakes = vi.hoisted(() => {
       return this
     }
 
-    private emit(event: string, value: unknown): void {
+    emit(event: string, value: unknown): void {
       for (const listener of this.listeners.get(event) ?? []) listener(value)
     }
 
@@ -27,7 +30,7 @@ const fakes = vi.hoisted(() => {
       return ['/tmp/sherlock-update.zip']
     }
 
-    quitAndInstall(): void {}
+    quitAndInstall(..._args: unknown[]): void {}
   }
 
   return {
@@ -40,8 +43,10 @@ const fakes = vi.hoisted(() => {
 })
 
 vi.mock('electron', () => ({
+  autoUpdater: { quitAndInstall: () => fakes.autoUpdater.quitAndInstall(false, true) },
   app: {
     getVersion: () => '0.5.0',
+    getPath: () => '/isolated-test',
     isPackaged: true,
     isReady: () => false
   },
@@ -63,12 +68,14 @@ import {
   checkForUpdates,
   downloadAvailableUpdate,
   getUpdateStatus,
+  installDownloadedUpdate,
   registerUpdateHandlers,
+  setUpdateRestartPreparation,
   startUpdateManager,
   stopUpdateManager
 } from '../src/main/update/update-manager'
 
-afterEach(() => stopUpdateManager())
+afterAll(() => stopUpdateManager())
 
 describe('desktop update manager', () => {
   it('rejects every update action from a child frame', async () => {
@@ -92,7 +99,7 @@ describe('desktop update manager', () => {
       const handler = fakes.ipcHandlers.get(channel)
       expect(handler, channel).toBeTypeOf('function')
       await expect(Promise.resolve().then(() => handler?.(childEvent))).rejects.toThrow(
-        'main Sherlock window'
+        'main EWork Odyssey window'
       )
     }
   })
@@ -101,29 +108,36 @@ describe('desktop update manager', () => {
     expect(fakes.ipcHandle.mock.calls.map(([channel]) => channel)).toContain('updates:check')
   })
 
-  it('discovers without downloading and downloads only after the explicit action', async () => {
-    const download = vi.spyOn(fakes.autoUpdater, 'downloadUpdate')
-    const quitAndInstall = vi.spyOn(fakes.autoUpdater, 'quitAndInstall')
-    const prepareToInstall = vi.fn(async () => {})
-    startUpdateManager({ prepareToInstall })
-
-    await checkForUpdates()
-    expect(getUpdateStatus()).toMatchObject({
-      phase: 'available',
-      availableVersion: '0.6.0'
-    })
-    expect(fakes.autoUpdater.autoDownload).toBe(false)
-    expect(download).not.toHaveBeenCalled()
-
-    await downloadAvailableUpdate()
-    expect(download).toHaveBeenCalledOnce()
-    expect(getUpdateStatus()).toMatchObject({
-      phase: 'downloaded',
-      availableVersion: '0.6.0'
-    })
-    await vi.waitFor(() => {
-      expect(prepareToInstall).toHaveBeenCalledOnce()
-      expect(quitAndInstall).toHaveBeenCalledWith(false, true)
-    })
+  it('discovers and downloads in the background, prepares first and only quits after the explicit install action', async () => {
+    const download=vi.spyOn(fakes.autoUpdater,'downloadUpdate'),quit=vi.spyOn(fakes.autoUpdater,'quitAndInstall')
+    startUpdateManager();setUpdateRestartPreparation(async()=>{})
+    await checkForUpdates();await vi.waitFor(()=>expect(getUpdateStatus().phase).toBe('downloaded'))
+    expect(fakes.autoUpdater.autoDownload).toBe(false);expect(fakes.autoUpdater.autoInstallOnAppQuit).toBe(false)
+    expect(download).toHaveBeenCalledOnce();expect(quit).not.toHaveBeenCalled()
+    await installDownloadedUpdate();await installDownloadedUpdate()
+    expect(getUpdateStatus()).toMatchObject({phase:'installing',installStage:'restarting',availableVersion:'0.6.0'})
+    expect(quit).toHaveBeenCalledOnce()
   })
+  it('forwards actual downloaded and total bytes from updater events', () => {
+    fakes.autoUpdater.emit('download-progress', {percent:44.4,transferred:44400000,total:100000000,downloadKind:'differential',archiveBytes:545000000,reusedBytes:445000000,resumedBytes:10000000})
+    expect(getUpdateStatus()).toMatchObject({phase:'downloading',transferredBytes:44400000,totalBytes:100000000,downloadKind:'differential',archiveBytes:545000000,reusedBytes:445000000,resumedBytes:10000000})
+  })
+
+  it('allows another install attempt after the native installer reports an error', async () => {
+    const quitAndInstall = vi.spyOn(fakes.autoUpdater, 'quitAndInstall').mockClear()
+    fakes.autoUpdater.emit('error', new Error('Installation authorization cancelled'))
+    expect(getUpdateStatus()).toMatchObject({ phase: 'error', manual: true })
+    await checkForUpdates(true)
+    await vi.waitFor(()=>expect(getUpdateStatus().phase).toBe('downloaded'))
+    expect(quitAndInstall).not.toHaveBeenCalled()
+    const originalPlatform = process.platform
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    try {
+      await installDownloadedUpdate()
+      expect(quitAndInstall).toHaveBeenCalledExactlyOnceWith(true, true)
+    } finally {
+      Object.defineProperty(process, 'platform', { value: originalPlatform })
+    }
+  })
+
 })

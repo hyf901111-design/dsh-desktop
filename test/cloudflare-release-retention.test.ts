@@ -11,6 +11,7 @@ const inventory: ReleaseInventory = {
     '0.6.0': [
       'releases/v0.6.0/sherlock-mac-arm64.zip',
       'releases/v0.6.0/sherlock-mac-arm64.zip.blockmap',
+      'releases/v0.6.0/sherlock-mac-arm64-legacy.zip.blockmap',
       'releases/v0.6.0/sherlock-mac-arm64.dmg'
     ],
     '0.6.1': [
@@ -22,7 +23,7 @@ const inventory: ReleaseInventory = {
 }
 
 describe('Cloudflare release retention', () => {
-  it('deletes exactly the oldest immutable version after recording the verified current release', () => {
+  it('deletes the oldest installers and preserves its updater blockmaps', () => {
     const plan = buildReleaseRetentionPlan({
       inventory,
       currentVersion: '0.6.2',
@@ -34,13 +35,35 @@ describe('Cloudflare release retention', () => {
     })
 
     expect(plan.deletedVersion).toBe('0.6.0')
-    expect(plan.deleteKeys).toEqual(inventory.releases['0.6.0'])
-    expect(Object.keys(plan.nextInventory.releases)).toEqual(['0.6.1', '0.6.2'])
+    expect(plan.deleteKeys).toEqual([
+      'releases/v0.6.0/sherlock-mac-arm64.zip',
+      'releases/v0.6.0/sherlock-mac-arm64.dmg'
+    ])
+    expect(Object.keys(plan.nextInventory.releases)).toEqual(['0.6.0', '0.6.1', '0.6.2'])
+    expect(plan.nextInventory.releases['0.6.0']).toEqual([
+      'releases/v0.6.0/sherlock-mac-arm64.zip.blockmap',
+      'releases/v0.6.0/sherlock-mac-arm64-legacy.zip.blockmap'
+    ])
     expect(plan.nextInventory.releases['0.6.2']).toEqual([
       'releases/v0.6.2/sherlock-mac-arm64.dmg',
       'releases/v0.6.2/sherlock-mac-arm64.zip',
       'releases/v0.6.2/sherlock-mac-arm64.zip.blockmap'
     ])
+  })
+
+  it('prunes the next oldest installers on later releases while retaining earlier blockmaps', () => {
+    const retiredBlockmaps = ['releases/v0.5.9/sherlock-mac-arm64.zip.blockmap']
+    const plan = buildReleaseRetentionPlan({
+      inventory: {
+        schemaVersion: 1,
+        releases: { '0.5.9': retiredBlockmaps, ...inventory.releases }
+      },
+      currentVersion: '0.6.2',
+      currentKeys: ['releases/v0.6.2/sherlock-mac-arm64.zip']
+    })
+
+    expect(plan.deletedVersion).toBe('0.6.0')
+    expect(plan.nextInventory.releases['0.5.9']).toEqual(retiredBlockmaps)
   })
 
   it('sorts semantic versions numerically instead of lexicographically', () => {

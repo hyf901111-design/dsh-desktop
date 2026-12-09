@@ -1,0 +1,410 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261124-01",
+  "branch": "codex/integration/20261124-01",
+  "baseMainCommit": "98e10f41c958aaf3fa5f80285160d46d625d4486",
+  "expectedMainCommit": "98e10f41c958aaf3fa5f80285160d46d625d4486",
+  "createdAt": "2026-11-24T10:34:05.694Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "高负载时减少主页装饰绘制并恢复失效画面",
+        "branch": "codex/feat/render-pressure-20261124",
+        "baseCommit": "98e10f41c958aaf3fa5f80285160d46d625d4486",
+        "tipCommit": "23a7b8c8601067b2088a31192e51f2a070f08a97",
+        "commits": [
+          {
+            "commit": "23a7b8c8601067b2088a31192e51f2a070f08a97",
+            "parents": [
+              "98e10f41c958aaf3fa5f80285160d46d625d4486"
+            ],
+            "subject": "修复高负载下主页壁纸丢帧、图形上下文丢失后空白及跨页面资源占用"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/figma-home.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-themes.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/home-theme-controller.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/home-theme-motion-browser.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/home-theme-controller.test.ts",
+              "test/home-theme-motion-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "37 项聚焦用例通过，含浏览器主动触发 WebGL 上下文丢失及退出后资源释放。",
+            "verifiedCommit": "23a7b8c8601067b2088a31192e51f2a070f08a97",
+            "completedAt": "2026-11-24T10:33:41.858708+00:00",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/home-theme-controls.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "5 项主题偏好和轮播用例通过。",
+            "verifiedCommit": "23a7b8c8601067b2088a31192e51f2a070f08a97",
+            "completedAt": "2026-11-24T10:33:41.858708+00:00",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过。",
+            "verifiedCommit": "23a7b8c8601067b2088a31192e51f2a070f08a97",
+            "completedAt": "2026-11-24T10:33:41.858708+00:00",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 实际 WebGL 上下文丢失后显示静态图，当前输入保留，页面切换后释放并恢复图形资源。"
+        },
+        "acceptanceCriteria": [
+          "窗口失焦或非主页时停止持续绘制，重新激活后恢复。",
+          "连续慢帧时减少壁纸绘制，帧率恢复后解除限速。",
+          "静止壁纸丢失图形上下文时仍有可见背景，保留输入内容与壁纸选择。"
+        ],
+        "risks": [
+          "尚未在报告问题的设备上复测持续高负载及其他页面的整窗频闪。"
+        ],
+        "generatedAt": "2026-11-24T10:33:55.170717+00:00"
+      },
+      "merged": {
+        "mergeCommit": "2000bbebf36290496dded4eda56dad35732d18f2",
+        "verificationCommit": "2000bbebf36290496dded4eda56dad35732d18f2",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "2000bbebf36290496dded4eda56dad35732d18f2",
+            "completedAt": "2026-11-24T10:34:23.657Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-11-24T10:34:23.657Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "归档日志与知识库历史交付物兼容",
+        "branch": "codex/feat/workspace-session-archive-20261124",
+        "baseCommit": "70d7ca2eec1b712821d8d8d06c0bd23a9de973b7",
+        "tipCommit": "b8300d651789e83ae6d0d5872419d2570b1a739a",
+        "commits": [
+          {
+            "commit": "b8300d651789e83ae6d0d5872419d2570b1a739a",
+            "parents": [
+              "70d7ca2eec1b712821d8d8d06c0bd23a9de973b7"
+            ],
+            "subject": "归档后继续从会话历史识别已交付的工作区文件"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/main/knowledge/history-backfill.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/knowledge-history-backfill.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/workspace-session-management.test.js",
+              "test/workspace-session-archive-browser.test.js",
+              "test/figma-workspace-folder-menu.test.ts",
+              "test/session-identity-list.test.ts",
+              "test/knowledge-history-backfill.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "通过 18 项聚焦检查，包含活动及归档会话交付物扫描。",
+            "verifiedCommit": "b8300d651789e83ae6d0d5872419d2570b1a739a",
+            "completedAt": "2026-11-24T22:30:32.513477+00:00",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过。",
+            "verifiedCommit": "b8300d651789e83ae6d0d5872419d2570b1a739a",
+            "completedAt": "2026-11-24T22:30:32.513477+00:00",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 测试验证工作区会话菜单、设置中的预览、恢复与删除。"
+        },
+        "acceptanceCriteria": [
+          "归档父会话时移动已有派生后代的日志，保留工作区文件和日志内容。",
+          "恢复仅移动选中会话，支持旧归档及中断后的自动修复。",
+          "已归档记录中的交付文件仍可被知识库收录。"
+        ],
+        "risks": [
+          "首次打开旧数据会将已标记归档的日志移到归档目录。"
+        ],
+        "generatedAt": "2026-11-24T22:30:32.513477+00:00"
+      },
+      "merged": {
+        "mergeCommit": "b05a08019bae4cae457e69d80d1b50e7779f54b2",
+        "verificationCommit": "b05a08019bae4cae457e69d80d1b50e7779f54b2",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "b05a08019bae4cae457e69d80d1b50e7779f54b2",
+            "completedAt": "2026-11-24T22:30:36.277Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/workspace-session-management.test.js",
+              "test/workspace-session-archive-browser.test.js",
+              "test/figma-workspace-folder-menu.test.ts",
+              "test/sidebar-recent-sessions-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 test/workspace-session-management.test.js test/workspace-session-archive-browser.test.js test/figma-workspace-folder-menu.test.ts test/sidebar-recent-sessions-browser.test.js",
+            "verifiedCommit": "b05a08019bae4cae457e69d80d1b50e7779f54b2",
+            "completedAt": "2026-11-24T22:30:36.277Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-11-24T22:30:36.277Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "看板会话菜单跨网页的模糊及滚动条修复",
+        "branch": "codex/feat/app-context-actions-20261125",
+        "baseCommit": "911543b1f120421eb7ca1e883fb548865bd77ffa",
+        "tipCommit": "571551f83c87d6b42a443e4641725deb9e907bcd",
+        "commits": [
+          {
+            "commit": "571551f83c87d6b42a443e4641725deb9e907bcd",
+            "parents": [
+              "911543b1f120421eb7ca1e883fb548865bd77ffa"
+            ],
+            "subject": "让看板会话菜单使用原生磨砂材质并完整展示所有操作"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/browser/native-menus.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-board-dialogs.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-boards-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/browser-page-context-rendered.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/native-file-menu.test.ts",
+              "test/deliverable-cards.test.js",
+              "test/pptx-annotation-delivery.test.js",
+              "test/presentation-reply-action.test.js",
+              "test/figma-workspace-folder-menu.test.ts",
+              "test/delivery-file-model.test.js",
+              "test/knowledge-composer.test.js",
+              "test/sidebar-file-reference.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/browser-page-context-rendered.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "246 项聚焦检查通过，覆盖看板四个操作、非整数缩放下的投影尺寸和菜单材质。",
+            "verifiedCommit": "571551f83c87d6b42a443e4641725deb9e907bcd",
+            "completedAt": "2026-11-25T03:19:42.768666+00:00",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过。",
+            "verifiedCommit": "571551f83c87d6b42a443e4641725deb9e907bcd",
+            "completedAt": "2026-11-25T03:19:42.768666+00:00",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 验证看板四项操作在非整数缩放下完整显示，原生菜单投影使用磨砂材质。"
+        },
+        "acceptanceCriteria": [
+          "交付卡片原生菜单根据文件类型打开内置应用。",
+          "表格侧栏隐藏添加按钮，研究、笔记和演示绑定当前应用。",
+          "会话菜单按项目数量完整展开。",
+          "文件目录拖入当前输入框成为可发送的文件引用，知识库与文件目录均不会误触发分屏提示。",
+          "浏览器中点击会话菜单保持当前页面，跨网页菜单采用原生模糊。",
+          "看板会话菜单覆盖网页时使用原生磨砂，四项完整显示，无横向和纵向滚动条。"
+        ],
+        "risks": [
+          "文件编辑模式沿用已有导入和会话权限检查。"
+        ],
+        "generatedAt": "2026-11-25T03:19:42.768666+00:00"
+      },
+      "merged": {
+        "mergeCommit": "24dd08ac841c76e9099bffe25dc8145ee221eca3",
+        "verificationCommit": "24dd08ac841c76e9099bffe25dc8145ee221eca3",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "24dd08ac841c76e9099bffe25dc8145ee221eca3",
+            "completedAt": "2026-11-25T03:20:01.918Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/workspace-session-management.test.js",
+              "test/workspace-session-archive-browser.test.js",
+              "test/figma-workspace-folder-menu.test.ts",
+              "test/sidebar-recent-sessions-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 test/workspace-session-management.test.js test/workspace-session-archive-browser.test.js test/figma-workspace-folder-menu.test.ts test/sidebar-recent-sessions-browser.test.js",
+            "verifiedCommit": "24dd08ac841c76e9099bffe25dc8145ee221eca3",
+            "completedAt": "2026-11-25T03:20:01.918Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/native-file-menu.test.ts",
+              "test/deliverable-cards.test.js",
+              "test/pptx-annotation-delivery.test.js",
+              "test/presentation-reply-action.test.js",
+              "test/figma-workspace-folder-menu.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 test/native-file-menu.test.ts test/deliverable-cards.test.js test/pptx-annotation-delivery.test.js test/presentation-reply-action.test.js test/figma-workspace-folder-menu.test.ts",
+            "verifiedCommit": "24dd08ac841c76e9099bffe25dc8145ee221eca3",
+            "completedAt": "2026-11-25T03:20:01.918Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-11-25T03:20:01.918Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--maxWorkers=1",
+        "test/workspace-session-management.test.js",
+        "test/workspace-session-archive-browser.test.js",
+        "test/figma-workspace-folder-menu.test.ts",
+        "test/sidebar-recent-sessions-browser.test.js"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--maxWorkers=1",
+        "test/native-file-menu.test.ts",
+        "test/deliverable-cards.test.js",
+        "test/pptx-annotation-delivery.test.js",
+        "test/presentation-reply-action.test.js",
+        "test/figma-workspace-folder-menu.test.ts"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}

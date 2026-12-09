@@ -1,3 +1,4 @@
+import {patchFigmaFilePreview} from '../scripts/lib/figma-file-preview-client.mjs'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
@@ -9,12 +10,25 @@ import {
   type HTMLElement as HappyDOMHTMLElement
 } from 'happy-dom'
 import { describe, expect, it, vi } from 'vitest'
+import { canvasWheelPassThroughPatch } from '../scripts/lib/patch-research-board-client.mjs'
+import { patchFigmaFinalConversation } from '../scripts/lib/patch-figma-final-shell.mjs'
+
+type TestResearchVoiceBridge = {
+  setActive(value: { sessionId: string; active: boolean }): Promise<{ ok: boolean; error?: string }>
+  start(value: { sessionId: string; requestId: string }): Promise<{ ok: boolean; error?: string }>
+  stop(value: { sessionId: string; requestId: string }): Promise<{ ok: boolean; error?: string }>
+  cancel(value: { sessionId: string; requestId: string }): Promise<{ ok: boolean; error?: string }>
+  subscribe(listener: (event: Record<string, unknown>) => void): () => void
+}
 
 type ClientBundle = Record<string, unknown>
 type ComponentType<Props> = (props: Props) => unknown
 type ReactNode = unknown
 
 const requireModule = createRequire(import.meta.url)
+const { patchComposerNoticeDismissal } = requireModule('../scripts/lib/composer-submit-policy.mjs') as {
+  patchComposerNoticeDismissal(source: string): string
+}
 const { createElement, StrictMode, useEffect, useLayoutEffect, useSyncExternalStore } = requireModule('react') as {
   createElement: (type: unknown, props?: unknown, ...children: unknown[]) => unknown
   StrictMode: unknown
@@ -73,6 +87,7 @@ async function loadClientBundle(
   packageName: string,
   dshDesktop?: {
     showItemInFolder?(path: string): Promise<{ ok: boolean }>
+    researchVoice?: TestResearchVoiceBridge
     getPathForFile?(file: File): string
     researchCanvasStorage?: {
       getItem(key: string): string | null
@@ -135,6 +150,7 @@ async function loadClientBundle(
         querySelector: () => null,
         createElement: () => ({
           dataset: {} as Record<string, string>,
+          setAttribute() {},
           textContent: ''
         }),
         head: {
@@ -161,6 +177,7 @@ async function loadClientBundle(
   })
 
   runInNewContext(source, {
+    Date: globalThis.Date,
     AbortController: globalThis.AbortController,
     TextDecoder: globalThis.TextDecoder,
     TextEncoder: globalThis.TextEncoder,
@@ -172,10 +189,15 @@ async function loadClientBundle(
     HTMLTextAreaElement: options?.window?.HTMLTextAreaElement,
     Text: options?.window?.Text,
     ResizeObserver: options?.window?.ResizeObserver,
+    MutationObserver: options?.window?.MutationObserver,
+    CustomEvent: options?.window?.CustomEvent,
     requestAnimationFrame: options?.window?.requestAnimationFrame?.bind(options.window),
     cancelAnimationFrame: options?.window?.cancelAnimationFrame?.bind(options.window),
     setTimeout,
     clearTimeout,
+    setInterval,
+    clearInterval,
+    queueMicrotask,
     JSON: options?.json ?? globalThis.JSON
   })
   if (descriptor === undefined) throw new Error(`${packageName} did not register its client bundle`)
@@ -336,7 +358,9 @@ async function mountConversationRoot(
         viewport: { scale: number; x: number; y: number }
         canvasSize: { width: number; height: number }
         pendingMessageJump: string | null
+        unavailableSourceMessageIds: string[]
       }
+      setPendingMessageJump(messageId: string | null): void
       assistantActionsActive(): boolean
       focusNode(nodeId: string): boolean
       removeSelectedFile(fileId: string): void
@@ -408,7 +432,7 @@ async function mountConversationRoot(
   const sidebarRoot = createRoot(detailsPortalHost)
   const transitions = { enter: 0, leave: 0 }
   const translate = (key: string) => ({
-    'hero.headline': '迷雾之中，洞见真相',
+    'hero.headline': '探索更远，洞见更深。',
     'hero.preview': '预览版',
     'research.right.conversation': '对话',
     'research.right.files': '文件',
@@ -446,10 +470,11 @@ async function mountConversationRoot(
     return value
   }
   const researchSidebar = new (client.ResearchSidebarCoordinator as new () => {
-    attach(service: Record<string, unknown>, t: (key: string) => string): () => void
+    attach(service: Record<string, unknown>, t: (key: string) => string, sessions: unknown): () => void
   })()
   const detachResearchSidebar = researchSidebar.attach({
     registerTab(descriptor: Record<string, unknown>) {
+      if (descriptor.id !== 'sherlock-research-conversation') return () => undefined
       sidebarDescriptor = descriptor
       return () => { sidebarDescriptor = undefined }
     },
@@ -459,7 +484,6 @@ async function mountConversationRoot(
     }),
     openTab(seed: Record<string, unknown>, scope: { sessionId: string }) {
       const state = sidebarStateFor(scope.sessionId)
-      state.panelOpen = true
       state.splits = {
         kind: 'leaf', id: 'pane-1', active: seed.id,
         tabs: [seed, { id: 'files-tab', type: 'editor', title: 'Files' }]
@@ -468,8 +492,7 @@ async function mountConversationRoot(
       lifecycle?.enterResearch()
     },
     updateTab: () => undefined,
-    closeTab(_tabId: string, scope: { sessionId: string }) {
-      sidebarStateFor(scope.sessionId).panelOpen = false
+    closeTab() {
       transitions.leave += 1
       lifecycle?.leaveResearch()
     },
@@ -480,7 +503,9 @@ async function mountConversationRoot(
         ...(patch.width === undefined ? {} : { width: patch.width })
       })
     }
-  }, translate)
+  }, translate, {
+    list: { subscribe: () => () => undefined, getSnapshot: () => ({ current: activeSidebarSessionId, byId: {} }) }
+  })
   const renderSidebar = (activeSessionId: string) => {
     const Component = sidebarDescriptor?.component as ComponentType<Record<string, unknown>>
     sidebarRoot.render(createElement(Component, {
@@ -698,6 +723,7 @@ async function mountConversationRoot(
     researchWorkspaces,
     session,
     sessionId,
+    sidebarStateFor,
     transitions,
     workspace: researchWorkspaces.for(sessionId),
     async rerenderSession(
@@ -937,6 +963,7 @@ async function mountResearchCanvas(options: {
     setItem(key: string, value: string): void
   }
   dshDesktop?: {
+    researchVoice?: TestResearchVoiceBridge
     getPathForFile?(file: File): string
     researchCanvasWheel?: {
       setRegion(value: Record<string, unknown>): boolean
@@ -985,6 +1012,7 @@ async function mountResearchCanvas(options: {
     cancel?(request: Record<string, unknown>): Promise<Record<string, unknown>>
   }
   fetch?: (input: string, init?: RequestInit) => Promise<Response>
+  transformSource?: (source: string) => string
 }) {
   const browserWindow = new Window({ url: 'https://sherlock.local/' })
   const { sessionId } = options
@@ -1094,7 +1122,8 @@ async function mountResearchCanvas(options: {
   const client = await loadClientBundle('dsh-client-ui-conversation', options.dshDesktop, {
     document: browserWindow.document,
     window: browserWindow,
-    modules: options.modules
+    modules: options.modules,
+    transformSource: options.transformSource
   })
   const OfficeCoordinator = client.ResearchOfficePreviewCoordinator as new () => {
     attach(service: unknown): () => void
@@ -1110,6 +1139,7 @@ async function mountResearchCanvas(options: {
         artifacts: Array<Record<string, unknown>>
         selection: { selectedNodeIds: string[]; orderedFileIds: string[] }
         viewport: { scale: number; x: number; y: number }
+        canvasSize: { width: number; height: number; availableWidth?: number }
         pendingMessageJump: string | null
       }
       setViewport(viewport: { scale: number; x: number; y: number }): void
@@ -1190,6 +1220,40 @@ async function mountResearchCanvas(options: {
 }
 
 describe('Sherlock workspace and composer controls', () => {
+  it('defers canvas-wide state updates until native window resizing settles', async () => {
+    const animationFrames = { callbacks: new Map<number, FrameRequestCallback>(), cancelled: [] as number[] }
+    const mounted = await mountResearchCanvas({ sessionId: 'window-resize-coalescing', animationFrames })
+    const { browserWindow: win, canvas, workspace } = mounted
+    let width = 800
+    Object.defineProperty(canvas, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ left: 0, top: 0, right: width, bottom: 600, width, height: 600 })
+    })
+    const frame = async () => {
+      const jobs = [...animationFrames.callbacks.values()]
+      animationFrames.callbacks.clear()
+      await act(async () => { jobs.forEach(callback => callback(0)) })
+    }
+    try {
+      win.dispatchEvent(new win.Event('resize'))
+      await frame()
+      expect(workspace.getSnapshot().canvasSize.width).toBe(800)
+      win.document.documentElement.dataset.odysseyWindowResizing = ''
+      for (const next of [920, 1060, 1180]) {
+        width = next
+        win.dispatchEvent(new win.Event('resize'))
+        await frame()
+      }
+      expect(workspace.getSnapshot().canvasSize.width).toBe(800)
+      delete win.document.documentElement.dataset.odysseyWindowResizing
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 170)) })
+      await frame()
+      expect(workspace.getSnapshot().canvasSize.width).toBe(1180)
+    } finally {
+      await mounted.cleanup()
+    }
+  })
+
   it('opens details for the selected Inspect call while preserving trajectory', async () => {
     const source = await readFile(
       'node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js',
@@ -1370,11 +1434,12 @@ describe('Sherlock workspace and composer controls', () => {
     expect(browserWindow.getComputedStyle(label).color).toBe('rgb(15, 17, 21)')
   })
 
-  it('renders light-theme user messages with a neutral surface and dark text', async () => {
+  it('renders light-theme user messages with a black surface and the dark content palette', async () => {
     const browserWindow = new Window({ url: 'https://sherlock.local/' })
     await loadClientBundle('dsh-client-ui-conversation', undefined, {
       document: browserWindow.document,
-      window: browserWindow
+      window: browserWindow,
+      transformSource: patchFigmaFinalConversation
     })
     browserWindow.document.body.style.setProperty(
       '--dsw-alias-bg-module-platform',
@@ -1398,11 +1463,9 @@ describe('Sherlock workspace and composer controls', () => {
     expect(inlineCode).not.toBeNull()
     if (bubble === null || text === null || inlineCode === null) return
 
-    expect(browserWindow.getComputedStyle(bubble).backgroundColor).toBe(
-      'rgb(245, 246, 247)'
-    )
-    expect(browserWindow.getComputedStyle(text).color).toBe('rgb(15, 17, 21)')
-    expect(browserWindow.getComputedStyle(inlineCode).color).toBe('rgb(15, 17, 21)')
+    expect(browserWindow.getComputedStyle(bubble).backgroundColor).toMatch(/^(#000|rgb\(0, 0, 0\))$/)
+    expect(browserWindow.getComputedStyle(text).color).toMatch(/^(#e5e5e5|rgb\(229, 229, 229\))$/)
+    expect(browserWindow.getComputedStyle(inlineCode).color).toMatch(/^(#e5e5e5|rgb\(229, 229, 229\))$/)
   })
 
   it('keeps sent Research tags in the same compact inline rhythm as the composer', async () => {
@@ -1463,7 +1526,7 @@ describe('Sherlock workspace and composer controls', () => {
     expect(chipStyle.textOverflow).toBe('ellipsis')
   })
 
-  it('focuses workspace search after the collapsed sidebar remounts as expanded', async () => {
+  it('shows workspace search only after the sidebar expands and focuses it when activated', async () => {
     const browserWindow = new Window({ url: 'https://sherlock.local/' })
     const restoreGlobals = installBrowserGlobals(browserWindow)
     const primitives = new Proxy(
@@ -1569,6 +1632,8 @@ describe('Sherlock workspace and composer controls', () => {
       await act(async () => {
         renderBrowser(false)
       })
+      expect(container.querySelector('button[aria-label="search.sessions.aria"]')).toBeNull()
+      await act(async () => { renderBrowser(true) })
       const searchButton = container.querySelector(
         'button[aria-label="search.sessions.aria"]'
       ) as HappyDOMHTMLElement | null
@@ -2018,7 +2083,7 @@ describe('Sherlock workspace and composer controls', () => {
     })
     expect(calls[1]).toEqual({
       name: 'setPanelState',
-      args: [{ open: true, width: 420 }, { sessionId: 'research-session' }]
+      args: [{ open: true, width: 340 }, { sessionId: 'research-session' }]
     })
 
     coordinator.leave('research-session')
@@ -2042,6 +2107,37 @@ describe('Sherlock workspace and composer controls', () => {
         args: [{ open: false, width: 438 }, { sessionId: 'research-session' }]
       }
     ])
+  })
+
+  it.each([true, false])('preserves the app-history pane with saved open=%s after leaving Images', async (panelOpen) => {
+    const mounted = await mountConversationRoot('chat')
+    const { browserWindow, sessionId, sidebarStateFor } = mounted
+    const doc = browserWindow.document
+    const surface = (value?: string) => act(async () => {
+      if (value) doc.body.dataset.workspaceSurface = value
+      else delete doc.body.dataset.workspaceSurface
+      doc.dispatchEvent(new browserWindow.CustomEvent('sherlock:workspace-surface-change'))
+    })
+    try {
+      await surface('image-factory')
+      const image = sidebarStateFor(sessionId)
+      Object.assign(image, { panelOpen: true, width: 427 })
+      const factoryId = 'factory-history'
+      const factory = sidebarStateFor(factoryId)
+      Object.assign(factory, { panelOpen, width: 489 })
+
+      // A history row releases the old surface before the restored app arrives.
+      await surface()
+      await mounted.rerenderSession(factoryId)
+      expect(factory).toMatchObject({ panelOpen, width: 489 })
+      await surface('app-factory')
+
+      expect(image).toMatchObject({ panelOpen: true, width: 427 })
+      expect(factory).toMatchObject({ panelOpen, width: 489 })
+      expect(factory.splits.tabs).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: 'sherlock-research-conversation' })
+      ]))
+    } finally { await mounted.cleanup() }
   })
 
   it('restores each session Research sidebar width instead of inheriting another mode width', async () => {
@@ -2083,7 +2179,7 @@ describe('Sherlock workspace and composer controls', () => {
     coordinator.attach(service, (key: string) => key)
 
     coordinator.enter('research-session')
-    expect(panelStates.at(-1)).toEqual({ open: true, width: 420 })
+    expect(panelStates.at(-1)).toEqual({ open: true, width: 340 })
 
     state.width = 384
     coordinator.leave('research-session')
@@ -2751,7 +2847,7 @@ describe('Sherlock workspace and composer controls', () => {
     expect(selected).toEqual(['memory-files'])
   })
 
-  it('renders theme-aware light and dark dotted research surfaces', async () => {
+  it('renders pure white and dark gray research surfaces with dots', async () => {
     const browserWindow = new Window({ url: 'https://sherlock.local/' })
     const client = await loadClientBundle('dsh-client-ui-conversation', undefined, {
       document: browserWindow.document
@@ -2771,16 +2867,17 @@ describe('Sherlock workspace and composer controls', () => {
     expect(canvas).not.toBeNull()
     if (canvas === null) return
 
+    expect(browserWindow.getComputedStyle(canvas).backgroundImage).toContain('radial-gradient')
     expect(canvas.getAttribute('tabindex')).toBe('0')
     expect(browserWindow.getComputedStyle(canvas).backgroundPosition).toBe(
       '-10px -10px'
     )
     expect(browserWindow.getComputedStyle(canvas).backgroundColor).toBe(
-      'rgb(247, 248, 250)'
+      'rgb(255, 255, 255)'
     )
     browserWindow.document.body.setAttribute('data-ds-dark-theme', '')
     expect(browserWindow.getComputedStyle(canvas).backgroundColor).toBe(
-      'rgb(23, 25, 29)'
+      'rgb(24, 24, 24)'
     )
   })
 
@@ -2879,7 +2976,7 @@ describe('Sherlock workspace and composer controls', () => {
 
       expect(renderedMarkdown).toContain(markdown)
       expect(host.querySelector('[data-production-markdown]')?.textContent).toBe(markdown)
-      expect(heights.at(-1)).toBe(337)
+      expect(heights.at(-1)).toBe(367)
 
       await act(async () => {
         root.render(createElement(Card, {
@@ -2947,6 +3044,7 @@ describe('Sherlock workspace and composer controls', () => {
       expect(image).not.toBeNull()
       expect(image?.getAttribute('src')).toBe('sherlock-preview://capability-1/revenue.png')
       if (image === null) return
+      await act(async () => { workspace.setSelection({ selectedNodeIds: [...workspace.getSnapshot().files, ...workspace.getSnapshot().artifacts].map(n => String(n.id)), orderedFileIds: workspace.getSnapshot().files.map(n => String(n.id)) }) })
       const viewportBeforeWheel = workspace.getSnapshot().viewport
       image.dispatchEvent(new mounted.browserWindow.WheelEvent('wheel', {
         bubbles: true, cancelable: true, deltaY: 120
@@ -3089,7 +3187,7 @@ describe('Sherlock workspace and composer controls', () => {
         office.dispatchEvent(metaWheel)
         const zoomed = mounted.workspace.getSnapshot().viewport
         expect(metaWheel.defaultPrevented).toBe(true)
-        expect(zoomed.scale).toBeCloseTo(1.105170918, 8)
+        expect(zoomed.scale).toBeCloseTo(1.221402758, 8)
         expect((280 - zoomed.x) / zoomed.scale).toBeCloseTo(280, 7)
         expect((190 - zoomed.y) / zoomed.scale).toBeCloseTo(190, 7)
       }
@@ -3522,6 +3620,7 @@ describe('Sherlock workspace and composer controls', () => {
       expect(preview?.querySelector('code')?.getAttribute('class')).toBe('language-ts')
       expect(mounted.host.querySelector('[data-research-file-card="text-1"]')?.getAttribute('style'))
         .toContain('width: 420px')
+      await act(async () => { mounted.workspace.setSelection({ selectedNodeIds: [...mounted.workspace.getSnapshot().files, ...mounted.workspace.getSnapshot().artifacts].map(n => String(n.id)), orderedFileIds: mounted.workspace.getSnapshot().files.map(n => String(n.id)) }) })
       const viewportBeforeWheel = mounted.workspace.getSnapshot().viewport
       preview?.dispatchEvent(new mounted.browserWindow.WheelEvent('wheel', {
         bubbles: true, cancelable: true, deltaY: 120
@@ -3829,7 +3928,7 @@ describe('Sherlock workspace and composer controls', () => {
       expect(mounted.host.querySelector('[data-research-node-title]')?.textContent)
         .toContain('1 / 3')
       expect(mounted.workspace.getSnapshot().files[0]).toMatchObject({
-        width: 320, height: 320 / 0.75 + 36, aspectRatio: 0.75, sizeMode: 'auto'
+        width: 320, height: 320 / 0.75 + 66, aspectRatio: 0.75, sizeMode: 'auto'
       })
       expect(harness.getDocumentInputs[0]).toEqual({
         url: 'sherlock-preview://capability-pdf-1/',
@@ -3843,6 +3942,7 @@ describe('Sherlock workspace and composer controls', () => {
       expect(harness.renders.map(({ page }) => page)).toEqual([1, 2])
       expect(pdfCanvases.every((canvas) => canvas.width * canvas.height <= 8_000_000)).toBe(true)
       if (pdfBody === null) return
+      await act(async () => { mounted.workspace.setSelection({ selectedNodeIds: [...mounted.workspace.getSnapshot().files, ...mounted.workspace.getSnapshot().artifacts].map(n => String(n.id)), orderedFileIds: mounted.workspace.getSnapshot().files.map(n => String(n.id)) }) })
       const viewportBeforeWheel = mounted.workspace.getSnapshot().viewport
       let bubbledWheels = 0
       mounted.browserWindow.document.addEventListener('wheel', () => { bubbledWheels += 1 })
@@ -3872,7 +3972,7 @@ describe('Sherlock workspace and composer controls', () => {
       const zoomed = mounted.workspace.getSnapshot().viewport
       expect(metaWheel.defaultPrevented).toBe(true)
       expect(bubbledWheels).toBe(1)
-      expect(zoomed.scale).toBeCloseTo(1.105170918, 8)
+      expect(zoomed.scale).toBeCloseTo(1.221402758, 8)
       expect((320 - zoomed.x) / zoomed.scale).toBeCloseTo(320, 7)
       expect((240 - zoomed.y) / zoomed.scale).toBeCloseTo(240, 7)
 
@@ -3891,7 +3991,7 @@ describe('Sherlock workspace and composer controls', () => {
       const pinched = mounted.workspace.getSnapshot().viewport
       expect(pinch.defaultPrevented).toBe(true)
       expect(bubbledWheels).toBe(1)
-      expect(pinched.scale).toBeCloseTo(1, 8)
+      expect(pinched.scale).toBeCloseTo(Math.exp(-.12), 8)
       expect((320 - pinched.x) / pinched.scale).toBeCloseTo(320, 7)
       expect((240 - pinched.y) / pinched.scale).toBeCloseTo(240, 7)
       pdfBody.scrollTop = 872
@@ -3914,7 +4014,7 @@ describe('Sherlock workspace and composer controls', () => {
         bodySize.height = 531
         ;(mounted.workspace as unknown as {
           updateNodeGeometry(id: string, geometry: Record<string, unknown>): void
-        }).updateNodeGeometry('pdf-1', { width: 400, height: 400 / 0.75 + 36 })
+        }).updateNodeGeometry('pdf-1', { width: 400, height: 400 / 0.75 + 66 })
         resizeObserverCallbacks.at(-1)?.()
         await Promise.resolve(); await Promise.resolve()
       })
@@ -3941,7 +4041,7 @@ describe('Sherlock workspace and composer controls', () => {
       expect(restoreSequence).toBe(2)
       expect(mounted.host.querySelectorAll('[data-research-pdf-page]')).toHaveLength(3)
       expect(mounted.workspace.getSnapshot().files[0]).toMatchObject({
-        width: 400, height: 400 / 0.75 + 36, aspectRatio: 0.75, sizeMode: 'auto'
+        width: 400, height: 400 / 0.75 + 66, aspectRatio: 0.75, sizeMode: 'auto'
       })
       await mounted.cleanup()
       cleaned = true
@@ -4063,7 +4163,7 @@ describe('Sherlock workspace and composer controls', () => {
         .toContain('encrypted.pdf')
       expect(mounted.host.querySelector('[data-research-pdf-error]')).not.toBeNull()
       expect(mounted.workspace.getSnapshot().files[0]).toMatchObject({
-        width: 540, height: 540 / 1.4 + 36, sizeMode: 'manual', aspectRatio: 1.4
+        width: 540, height: 540 / 1.4 + 66, sizeMode: 'manual', aspectRatio: 1.4
       })
       expect(releases).toHaveLength(1)
     } finally {
@@ -4080,7 +4180,7 @@ describe('Sherlock workspace and composer controls', () => {
       files: [{
         id: 'pdf-body-size', name: 'body-size.pdf', source: 'computer',
         authorizationId: 'authorization-body-size', contentType: 'application/pdf',
-        x: 200, y: 200, width: 320, height: 320 / 0.75 + 36,
+        x: 200, y: 200, width: 320, height: 320 / 0.75 + 66,
         sizeMode: 'auto', aspectRatio: 0.75
       }],
       pdfjs: harness.pdfjs,
@@ -4132,7 +4232,7 @@ describe('Sherlock workspace and composer controls', () => {
         ;(mounted.workspace as unknown as {
           updateNodeGeometry(id: string, geometry: Record<string, unknown>): void
         }).updateNodeGeometry('pdf-body-size', {
-          width: 400, height: 400 / 0.75 + 36, sizeMode: 'manual'
+          width: 400, height: 400 / 0.75 + 66, sizeMode: 'manual'
         })
         resizeObserverCallbacks.at(-1)?.()
         await Promise.resolve(); await Promise.resolve()
@@ -4352,6 +4452,7 @@ describe('Sherlock workspace and composer controls', () => {
       expect(card.style.width).toBe('480px')
       expect(card.style.height).toBe('360px')
       expect(card.querySelector('[data-research-preview-shield]')).not.toBeNull()
+      await act(async () => { mounted.workspace.setSelection({ selectedNodeIds: [...mounted.workspace.getSnapshot().files, ...mounted.workspace.getSnapshot().artifacts].map(n => String(n.id)), orderedFileIds: mounted.workspace.getSnapshot().files.map(n => String(n.id)) }) })
       const viewportBeforeWheel = mounted.workspace.getSnapshot().viewport
       const htmlWheel = new mounted.browserWindow.WheelEvent('wheel', {
         bubbles: true, cancelable: true, deltaY: 120
@@ -5919,6 +6020,68 @@ describe('Sherlock workspace and composer controls', () => {
     ])
   })
 
+  it('dismisses the right composer error without changing the draft or its selected component reference', async () => {
+    const browserWindow = new Window({ url: 'https://sherlock.local/' })
+    const restoreGlobals = installBrowserGlobals(browserWindow)
+    const client = await loadClientBundle('dsh-client-ui-conversation', undefined, {
+      document: browserWindow.document, window: browserWindow, exposeInputBar: true,
+      transformSource: source => {
+        const patched = patchComposerNoticeDismissal(source)
+        expect(patchComposerNoticeDismissal(patched)).toBe(patched)
+        return patched
+      },
+      modules: {
+        '@deepseek-ai/dsh-client-runtime/client': { createSnapshotStore },
+        '@deepseek-ai/dsh-client-ui-primitives': { Tooltip: ({ children }: any) => children },
+        '@deepseek-ai/dsh-client-ui-attachment': { DropOverlay: () => null, AttachmentRail: () => null }
+      }
+    })
+    const shell = new (client.SessionInputShell as any)({ actx: {}, defaultSink: () => undefined })
+    const artifact = { id: 'overview', messageId: 'overview-message', title: '市场概览', excerpt: '原始资料' }
+    const board = { files: [], artifacts: [artifact], selection: { selectedNodeIds: [artifact.id] } }
+    const workspace = { subscribe: () => () => {}, getSnapshot: () => board }
+    shell.setDraft('总结')
+    shell.insertReference((client.researchArtifactReference as any)(artifact), {
+      start: 0, end: 0, draftRev: shell.snapshot.draftRev
+    })
+    const before = shell.snapshot
+    expect(before.occurrences).toHaveLength(1)
+    const host = browserWindow.document.createElement('div')
+    browserWindow.document.body.appendChild(host)
+    const root = createRoot(host)
+    const props = {
+      useSession: (select: any) => select({ running: false, promptError: null, subagent: null, removed: false }),
+      useInput: (select: any) => useSyncExternalStore(shell.state.subscribe, () => select(shell.snapshot), () => select(shell.snapshot)),
+      inputActions: shell.actions, keyboard: shell, renderSlot: () => null,
+      useNotices: (select: any) => useSyncExternalStore(shell.notices.subscribe, () => select(shell.notices.getSnapshot()), () => null),
+      useLexicon: (select: any) => select(new Map()), useMenuLauncher: (select: any) => select(null),
+      useProjection: (_name: string, select?: any) => select?.(undefined),
+      researchCanvasWorkspace: workspace, researchFileReferences: [], researchArtifactReferences: [artifact],
+      sessionId: 'board-notice', t: (key: string) => key, variant: 'composer'
+    }
+    try {
+      await act(async () => {
+        root.render(createElement(client.__testInputBar as any, props))
+        shell.notify('error', '未能载入最新看板。')
+      })
+      const notice = () => host.querySelector('[data-composer-notice]')
+      expect(notice()?.textContent).toContain('未能载入最新看板。')
+      const close = notice()?.querySelector<HappyDOMHTMLElement>('button[aria-label="关闭对话提示"]')
+      expect(close).toBeTruthy()
+      await act(async () => close?.click())
+      expect(notice()).toBeNull()
+      expect(shell.notices.getSnapshot()).toBeNull()
+      expect(shell.snapshot.draft).toBe(before.draft)
+      expect(shell.snapshot.occurrences).toEqual(before.occurrences)
+      await act(async () => shell.notify('error', '同步仍暂时不可用。'))
+      expect(notice()?.textContent).toContain('同步仍暂时不可用。')
+    } finally {
+      await act(async () => root.unmount())
+      host.remove()
+      restoreGlobals()
+    }
+  }, 15000)
+
   it('renders progressive canvas context in the actual InputBar with metadata-only expansion and per-send optout', async () => {
     const browserWindow = new Window({ url: 'https://sherlock.local/' })
     const restoreGlobals = installBrowserGlobals(browserWindow)
@@ -7002,6 +7165,57 @@ describe('Sherlock workspace and composer controls', () => {
     }
   })
 
+  it('arranges legacy native and HTML containers into bounded manual rows without deleting long content', async () => {
+    const html = '<main>Long HTML</main>'
+    const mounted = await mountResearchCanvas({ sessionId: 'arrange-real-size', artifacts: [
+      { id: 'long-native', kind: 'generated-container', messageId: 'native', title: 'Report', excerpt: 'Report', x: 100, y: 100, width: 560, height: 300, sizeMode: 'manual', generationStatus: 'completed', refreshMinutes: 0, containerPrompt: '报告', containerSpec: { version: 1, type: 'markdown', title: 'Report', content: 'Long report' } },
+      { id: 'long-html', kind: 'generated-container', messageId: 'html', title: 'HTML', excerpt: 'HTML', x: 200, y: 200, width: 700, height: 300, sizeMode: 'manual', generationStatus: 'completed', refreshMinutes: 0, containerPrompt: 'HTML', containerSpec: { version: 1, type: 'html', title: 'HTML', html } }
+    ] })
+    try {
+      const { host, workspace, canvas, browserWindow } = mounted
+      const content = host.querySelector('[data-research-artifact-card="long-native"] .rScV5Q_containerContent')!
+      Object.defineProperty(content, 'scrollHeight', { configurable: true, value: 3200 })
+      ;(workspace as any).fitHtmlContent('long-html', html, { width: 960, height: 3600 })
+      await act(async () => { canvas.dispatchEvent(new browserWindow.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 460, clientY: 320 })) })
+      await act(async () => { click(browserWindow, host.querySelector('[data-research-context-arrange]') as HappyDOMElement | null) })
+      const nodes = workspace.getSnapshot().artifacts
+      expect(nodes.find(node => node.id === 'long-native')).toMatchObject({ width: 720, sizeMode: 'manual', containerSpec: { content: 'Long report' } })
+      expect(nodes.find(node => node.id === 'long-html')).toMatchObject({ width: 720, sizeMode: 'manual', containerSpec: { html } })
+      for (const node of nodes) {
+        expect(Number(node.height)).toBeGreaterThan(300)
+        expect(Number(node.height)).toBeLessThanOrEqual(1440)
+      }
+      expect(nodes[0]!.height).toBe(nodes[1]!.height)
+      expect(nodes[0]!.y).toBe(nodes[1]!.y)
+      const [a, b] = nodes as any[]
+      expect(Math.abs(a.x - b.x) >= (a.width + b.width) / 2 || Math.abs(a.y - b.y) >= (a.height + b.height) / 2).toBe(true)
+      expect(content.getAttribute('style')).toBeNull()
+    } finally { await mounted.cleanup() }
+  })
+
+  it.each(['chart', 'table'])('keeps %s geometry stable across repeated arrange with viewport-filling content', async (type) => {
+    const spec = type === 'chart'
+      ? { version: 1, type, title: '趋势', variant: 'line', labels: ['一月', '二月'], series: [{ name: '指数', values: [100, 102] }] }
+      : { version: 1, type, title: '趋势', columns: ['月份', '指数'], rows: [['一月', 100], ['二月', 102]] }
+    const mounted = await mountResearchCanvas({ sessionId: 'arrange-stable-chart', artifacts: [
+      { id: 'chart', kind: 'generated-container', messageId: 'chart', title: '趋势', excerpt: '趋势', x: 100, y: 100, width: 720, height: 600, sizeMode: 'manual', generationStatus: 'completed', refreshMinutes: 0, containerPrompt: '走势图', containerSpec: spec }
+    ] })
+    try {
+      const { host, workspace, canvas, browserWindow } = mounted
+      const content = host.querySelector('[data-research-artifact-card="chart"] .rScV5Q_containerContent')!
+      // Responsive content can fill the existing frame without overflowing it.
+      Object.defineProperty(content, 'scrollHeight', { configurable: true, get: () => Number(workspace.getSnapshot().artifacts[0]!.height) - 66 })
+      const arrange = async () => {
+        await act(async () => { canvas.dispatchEvent(new browserWindow.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 460, clientY: 320 })) })
+        await act(async () => { click(browserWindow, host.querySelector('[data-research-context-arrange]') as HappyDOMElement | null) })
+      }
+      await arrange()
+      const first = workspace.getSnapshot().artifacts[0]
+      for (let i = 0; i < 3; i++) await arrange()
+      expect(workspace.getSnapshot().artifacts[0]).toEqual(first)
+    } finally { await mounted.cleanup() }
+  })
+
   it('organizes mixed canvas components into a compact content-aware layout that fits the viewport', async () => {
     const storage = new MemoryStorage()
     const mounted = await mountResearchCanvas({
@@ -7090,9 +7304,10 @@ describe('Sherlock workspace and composer controls', () => {
         const height = Number(node.height) * after.viewport.scale
         const centerX = Number(node.x) * after.viewport.scale + after.viewport.x
         const centerY = Number(node.y) * after.viewport.scale + after.viewport.y
-        expect(centerX - width / 2).toBeGreaterThanOrEqual(47)
-        expect(centerX + width / 2).toBeLessThanOrEqual(953)
-        expect(centerY - height / 2).toBeGreaterThanOrEqual(47)
+        // The shared workbench fitter reserves 32 px at the canvas edges.
+        expect(centerX - width / 2).toBeGreaterThanOrEqual(31)
+        expect(centerX + width / 2).toBeLessThanOrEqual(969)
+        expect(centerY - height / 2).toBeGreaterThanOrEqual(31)
         expect(centerY + height / 2).toBeLessThanOrEqual(653)
       }
       expect(after.viewport.scale).toBeLessThanOrEqual(1)
@@ -7103,6 +7318,65 @@ describe('Sherlock workspace and composer controls', () => {
       ) as Array<Record<string, unknown>>
       expect(persisted.map(({ id, x, y }) => ({ id, x, y })))
         .toEqual(after.artifacts.map(({ id, x, y }) => ({ id, x, y })))
+    } finally {
+      await mounted.cleanup()
+    }
+  })
+
+  it('organizes completed HTML and data components into bounded rows while preserving every result', async () => {
+    const storage = new MemoryStorage()
+    const componentCases = [
+      { type: 'html', width: 1200, height: 1600, spec: { html: '<main>完整长页面</main>' } },
+      { type: 'kpi', width: 640, height: 980, spec: { items: [{ label: '收入', value: '12 亿' }] } },
+      { type: 'table', width: 720, height: 1440, spec: { columns: ['收入'], rows: [[12]] } },
+      { type: 'chart', width: 1100, height: 920, spec: { variant: 'line', labels: ['一月'], series: [{ name: '收入', values: [12] }] } }
+    ]
+    const artifacts = componentCases.flatMap(({ type, width, height, spec }) =>
+      ['auto', 'manual'].map((sizeMode) => ({
+        id: `${type}-${sizeMode}`, kind: 'generated-container', messageId: `${type}-${sizeMode}`,
+        title: type, excerpt: type, generationStatus: 'completed', containerPrompt: type,
+        generationLastSeq: 1, sourceNodeIds: [], refreshMinutes: 0,
+        containerSpec: { version: 1, type, title: type, ...spec },
+        x: -1200, y: -900, width, height, sizeMode
+      }))
+    )
+    const mounted = await mountResearchCanvas({
+      sessionId: 'session-organize-fitted-components', storage, artifacts
+    })
+    try {
+      const { browserWindow, canvas, host, workspace } = mounted
+      await act(async () => {
+        workspace.setCanvasSize({ width: 1600, height: 1000 })
+        canvas.dispatchEvent(new browserWindow.MouseEvent('contextmenu', {
+          bubbles: true, cancelable: true, clientX: 460, clientY: 320
+        }))
+      })
+      await act(async () => { click(browserWindow, host.querySelector('[data-research-context-arrange]')) })
+
+      const after = workspace.getSnapshot()
+      for (const original of artifacts) {
+        const node = after.artifacts.find((candidate) => candidate.id === original.id)!
+        expect(node).toMatchObject({ width: 720, sizeMode: 'manual', containerSpec: original.containerSpec })
+        expect(Number(node.height)).toBeGreaterThan(0)
+        expect(Number(node.height)).toBeLessThanOrEqual(1440)
+      }
+      const rectangles = after.artifacts.map((node) => ({
+        left: Number(node.x) - Number(node.width) / 2,
+        right: Number(node.x) + Number(node.width) / 2,
+        top: Number(node.y) - Number(node.height) / 2,
+        bottom: Number(node.y) + Number(node.height) / 2
+      }))
+      for (const [index, first] of rectangles.entries()) {
+        for (const second of rectangles.slice(index + 1)) {
+          expect(first.right + 24 <= second.left || second.right + 24 <= first.left
+            || first.bottom + 24 <= second.top || second.bottom + 24 <= first.top).toBe(true)
+        }
+      }
+      const persisted = JSON.parse(
+        storage.getItem('sherlock.research.canvas.artifacts.v1:session-organize-fitted-components') ?? '[]'
+      ) as Array<Record<string, unknown>>
+      expect(persisted.map(({ id, width, height, sizeMode }) => ({ id, width, height, sizeMode })))
+        .toEqual(after.artifacts.map(({ id, width, height, sizeMode }) => ({ id, width, height, sizeMode })))
     } finally {
       await mounted.cleanup()
     }
@@ -7801,9 +8075,9 @@ describe('Sherlock workspace and composer controls', () => {
       expect(detailMenu?.getAttribute('role')).toBe('menu')
       expect(Array.from(detailMenu?.querySelectorAll('[role="menuitem"]') ?? [])
         .map((item) => item.textContent)).toEqual([
-          '简要不超过 3 层，高度概括',
-          '常规平衡阅读效率与内容理解',
-          '详细充分展开内容关系细节'
+          '简要保留核心主题',
+          '常规覆盖重点与主要关系',
+          '详细展开细节与依据'
         ])
       const brief = host.querySelector('[data-research-mind-map-detail="brief"]')
       expect(brief).not.toBeNull()
@@ -7824,10 +8098,10 @@ describe('Sherlock workspace and composer controls', () => {
         sourceNodeIds: ['file-a', 'file-b'],
         title: '思维导图',
         // Keep the new card inside the 800px canvas instead of off its right edge.
-        x: 528,
-        y: 162,
-        width: 520,
-        height: 300,
+        x: 460,
+        y: 240,
+        width: 656,
+        height: 456,
         sizeMode: 'auto'
       }])
       expect(workspace.getSnapshot().selection.selectedNodeIds).toEqual([
@@ -8319,6 +8593,157 @@ describe('Sherlock workspace and composer controls', () => {
     }
   })
 
+  it('shows honest queued, research and recovery stages without raw tool arguments or generated code', async () => {
+    const client = await loadClientBundle('dsh-client-ui-conversation')
+    expect(client.researchGenerationPresentation).toBeTypeOf('function')
+    if (typeof client.researchGenerationPresentation !== 'function') return
+    const present = client.researchGenerationPresentation
+    expect(present({ generationStatus: 'queued' })).toMatchObject({ stage: 'queued', title: '等待开始' })
+    expect(present({ generationStatus: 'queued', generationEvents: [{ type: 'tool-started', tool: '检索网页' }] })).toMatchObject({ stage: 'researching', title: '正在查找资料' })
+    expect(present({ generationStatus: 'running', generationEvents: [] })).toMatchObject({ stage: 'planning', title: '正在整理需求' })
+    expect(present({ generationStatus: 'running', generationEvents: [{ type: 'tool-started', tool: '检索网页' }] })).toMatchObject({ stage: 'researching', title: '正在查找资料' })
+    expect(present({ generationStatus: 'running', generationEvents: [{ type: 'tool-started', tool: '检索网页' }, { type: 'tool-finished', failed: true }] })).toMatchObject({ stage: 'recovering', title: '正在调整检索' })
+    const result = present({ generationStatus: 'running', generationEvents: [{ type: 'assistant-delta', text: '<script>secret</script>' }], generationPartialText: '<script>secret</script>' })
+    expect(result).toMatchObject({ stage: 'building', title: '正在绘制组件' })
+    expect(JSON.stringify(result)).not.toContain('secret')
+  })
+
+  it('collapses only host-identified canvas subagent instructions and preserves their full record', async () => {
+    const browserWindow = new Window({ url: 'https://sherlock.local/' })
+    const client = await loadClientBundle('dsh-client-ui-conversation', undefined, { document: browserWindow.document, window: browserWindow })
+    expect(client.researchTaskInputSummary).toBeTypeOf('function')
+    expect(client.ResearchTaskInputRecord).toBeTypeOf('function')
+    if (typeof client.researchTaskInputSummary !== 'function' || typeof client.ResearchTaskInputRecord !== 'function') return
+    const content = [{ type: 'text', text: '内部交付规则\n用户需求：生成 ETF 监控面板\n\n主机已获取以下网页证据：来源全文' }]
+    const node = { kind: 'user', data: { content } }
+    const identity = { mode: 'one-shot', label: '画布生成任务' }
+    expect(client.researchTaskInputSummary(node, null)).toBeNull()
+    expect(client.researchTaskInputSummary(node, { mode: 'one-shot', label: '其他任务' })).toBeNull()
+    expect(client.researchTaskInputSummary({ ...node, kind: 'steering' }, identity)).toBeNull()
+    expect(client.researchTaskInputSummary(node, identity)).toBe('生成 ETF 监控面板')
+    const markup = renderToStaticMarkup(createElement(client.ResearchTaskInputRecord, {
+      summary: '生成 ETF 监控面板', children: createElement('div', null, '来源全文与内部交付规则')
+    }))
+    expect(markup).toContain('生成需求与参考资料')
+    expect(markup).toContain('生成 ETF 监控面板')
+    expect(markup).toContain('来源全文与内部交付规则')
+    expect(markup).not.toMatch(/<details[^>]*\sopen(?:=|>)/)
+  })
+
+  it('turns real generation events into bounded terminal rows without exposing code or tool arguments', async () => {
+    const browserWindow = new Window({ url: 'https://sherlock.local/' })
+    const client = await loadClientBundle('dsh-client-ui-conversation', undefined, { document: browserWindow.document, window: browserWindow })
+    expect(client.researchGenerationLog).toBeTypeOf('function')
+    if (typeof client.researchGenerationLog !== 'function') return
+    const rows = client.researchGenerationLog({
+      generationStatus: 'running',
+      generationEvents: [
+        { seq: 1, type: 'started' },
+        { seq: 2, type: 'tool-started', tool: '检索网页', input: 'private query' },
+        { seq: 3, type: 'tool-finished' },
+        { seq: 4, type: 'assistant-delta', text: '<style>secret</style><table><svg><button>' }
+      ]
+    }) as Array<{ id: string; text: string }>
+    expect(rows.map(row => row.text)).toEqual(expect.arrayContaining([
+      '编排页面布局与配色', '生成数据表格', '绘制图表与数据图形', '制作页面交互控件'
+    ]))
+    expect(JSON.stringify(rows)).not.toMatch(/secret|private|<style>|<table>/)
+    expect(new Set(rows.map(row => row.id)).size).toBe(rows.length)
+    const waiting = client.researchGenerationLog({ generationStatus: 'queued', generationEvents: [] })
+    expect(JSON.stringify(waiting)).not.toMatch(/检索|图表|配色|完成/)
+    const failed = client.researchGenerationLog({ generationStatus: 'running', generationEvents: [
+      { seq: 1, type: 'tool-started', tool: '检索网页' }, { seq: 2, type: 'tool-finished', failed: true }
+    ] })
+    expect(JSON.stringify(failed)).toContain('正在调整这一步的处理，已取得的内容会保留')
+    expect(JSON.stringify(failed)).not.toContain('检索响应已返回')
+    await browserWindow.happyDOM.abort()
+  })
+
+  it('shows real progress immediately without simulated activity and stops timers after unmount', async () => {
+    const browserWindow = new Window({ url: 'https://sherlock.local/' })
+    const restoreGlobals = installBrowserGlobals(browserWindow)
+    vi.useFakeTimers()
+    const client = await loadClientBundle('dsh-client-ui-conversation', undefined, {
+      document: browserWindow.document, window: browserWindow,
+      transformSource: source => source.replace('\t\texports.apply = apply;', '\t\texports.apply = apply;\n\t\texports.__testGenerationProcess = ResearchGenerationProcess;')
+    })
+    const host = browserWindow.document.createElement('div')
+    browserWindow.document.body.appendChild(host)
+    const root = createRoot(host)
+    const onCancel = vi.fn()
+    try {
+      const node = { generationTaskId: 'terminal-task', generationStatus: 'running', generationEvents: [
+        { seq: 1, type: 'started' }, { seq: 2, type: 'tool-started', tool: '检索网页' }, { seq: 3, type: 'tool-finished', time: Date.now() }
+      ] }
+      await act(async () => { root.render(createElement(client.__testGenerationProcess, { node, onCancel })) })
+      expect(host.querySelectorAll('[data-research-generation-row]')).toHaveLength(2)
+      for (let i = 0; i < 3; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(260) })
+      expect(host.querySelectorAll('[data-research-generation-row]')).toHaveLength(2)
+      expect(host.querySelector('[data-research-generation-visual]')?.getAttribute('aria-hidden')).toBe('true')
+      expect(host.querySelector('[role="status"]')?.textContent).toBe('正在整理资料')
+      expect(host.querySelector('[data-research-generation-activity]')?.textContent).toContain('刚刚收到响应')
+      const building = { ...node, generationLastSeq: 4, generationEvents: [...node.generationEvents, { seq: 4, type: 'assistant-delta', text: '<main><style>private-code' }] }
+      await act(async () => { root.render(createElement(client.__testGenerationProcess, { node: building, onCancel })) })
+      expect(host.textContent).toContain('编排页面布局与配色')
+      expect(host.textContent).not.toContain('正在接收新内容')
+      expect(host.textContent).not.toContain('把内容组织到组件中')
+      expect(host.querySelector('.rScV5Q_generationFooter [data-research-generation-cancel]')).not.toBeNull()
+      expect(host.querySelector('.rScV5Q_generationFooter .rScV5Q_generationSpinner')?.textContent).toBe('')
+      await act(async () => { await vi.advanceTimersByTimeAsync(1800) })
+      const stagnantRows = host.querySelectorAll('.rScV5Q_generationStamp').length
+      expect(stagnantRows).toBe(0)
+      await act(async () => { root.render(createElement(client.__testGenerationProcess, { node: { ...building, generationLastSeq: 20 }, onCancel })) })
+      expect(host.querySelectorAll('.rScV5Q_generationStamp')).toHaveLength(0)
+      expect(host.textContent).not.toContain('private-code')
+      const stop = host.querySelector('[data-research-generation-cancel]')
+      if (stop === null) throw new Error('Missing stop button')
+      await act(async () => { click(browserWindow, stop) })
+      expect(onCancel).toHaveBeenCalledWith(expect.objectContaining({ generationLastSeq: 20 }))
+      await act(async () => { root.unmount() })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      await act(async () => { root.unmount() })
+      vi.useRealTimers(); host.remove(); restoreGlobals()
+    }
+  })
+
+  it('uses the real addressed-session catalog and updates folded input when historical metadata arrives', async () => {
+    const browserWindow = new Window({ url: 'https://sherlock.local/' })
+    const restoreGlobals = installBrowserGlobals(browserWindow)
+    const client = await loadClientBundle('dsh-client-ui-conversation', undefined, {
+      document: browserWindow.document, window: browserWindow,
+      transformSource: (source) => source.replace('function QueryRail({', 'function OriginalQueryRail({').replace('\t\texports.apply = apply;', '\t\texports.apply = apply;\n\t\texports.__testChatView = ChatView;\n\t\tfunction QueryRail() { return null; }'),
+      modules: { '@deepseek-ai/dsh-client-ui-primitives': new Proxy({}, { get: () => () => null }) }
+    })
+    const content = '内部交付规则\n用户需求：生成 ETF 监控面板\n\n主机已获取以下网页证据：来源全文'
+    const address = { mode: 'one-shot', parentSessionId: 'parent', childSessionId: 'child' }
+    const session = createSelectorStore({ chat: { order: ['u'], nodes: new Map([['u', { kind: 'user', key: 'u', data: { content: [{ type: 'text', text: content }] } }]]), timeline: { turns: new Map() } }, subagent: { address, parentAvailable: true } as Record<string, unknown> | null, queue: [], running: false, openState: 'open', openError: null, hasMore: false, loadingOlder: false })
+    const catalogs = createSelectorStore({ byId: {}, subagentsByParent: {} as Record<string, unknown> })
+    const host = browserWindow.document.createElement('div')
+    browserWindow.document.body.appendChild(host)
+    const root = createRoot(host)
+    try {
+      await act(async () => { root.render(createElement(client.__testChatView as any, {
+        useSession: session.useSelector, useSessions: catalogs.useSelector, useStore: (select: any) => select({}),
+        renderSlot: (_name: string, props: any) => createElement('div', { 'data-original-input': '' }, props.node.data.content[0].text),
+        sessionId: 'child', chatScroll: { read: () => null, save: () => undefined }, t: (key: string) => key
+      })) })
+      expect(host.querySelector('[data-research-task-input]')).toBeNull()
+      expect(host.querySelector('[data-original-input]')?.textContent).toBe(content)
+      const trusted = { state: 'ready', entries: [{ kind: 'child', id: 'child', mode: 'one-shot', label: '画布生成任务' }], parentAvailable: true }
+      await act(async () => { catalogs.update({ subagentsByParent: { parent: trusted } }) })
+      expect(host.querySelector('[data-research-task-input]')).not.toBeNull()
+      expect(host.querySelector('[data-research-task-input-details]')?.hasAttribute('open')).toBe(false)
+      expect(host.querySelector('[data-original-input]')?.textContent).toBe(content)
+      expect(host.querySelector('[data-research-task-input] > div')?.textContent).toBe('生成 ETF 监控面板')
+      await act(async () => { catalogs.update({ subagentsByParent: { parent: { ...trusted, entries: [{ ...trusted.entries[0], id: 'other-child' }] } } }) })
+      expect(host.querySelector('[data-research-task-input]')).toBeNull()
+      await act(async () => { catalogs.update({ subagentsByParent: { parent: trusted } }); session.update({ subagent: null }) })
+      expect(host.querySelector('[data-research-task-input]')).toBeNull()
+      expect(host.querySelector('[data-original-input]')?.textContent).toBe(content)
+    } finally { await act(async () => { root.unmount() }); host.remove(); restoreGlobals() }
+  })
+
   it('renders generation progress in the destination component and removes it after completion', async () => {
     const mounted = await mountResearchCanvas({
       sessionId: 'session-generation-process',
@@ -8341,7 +8766,7 @@ describe('Sherlock workspace and composer controls', () => {
             { taskId: 'task-process', canvasNodeId: target.id, seq: 1, type: 'queued' },
             { taskId: 'task-process', canvasNodeId: target.id, seq: 2, type: 'started' },
             { taskId: 'task-process', canvasNodeId: target.id, seq: 3, type: 'tool-started', tool: '读取文件' },
-            { taskId: 'task-process', canvasNodeId: target.id, seq: 4, type: 'assistant-delta', text: '正在归纳关键关系' }
+            { taskId: 'task-process', canvasNodeId: target.id, seq: 4, type: 'assistant-delta', text: '{"version":1,"type":"html","html":"<style>.secret{color:red}</style>' }
           ]
         })
       })
@@ -8349,11 +8774,13 @@ describe('Sherlock workspace and composer controls', () => {
       const cardSelector = `[data-research-artifact-card="${String(target.id)}"]`
       const runningCard = mounted.host.querySelector(cardSelector)
       expect(runningCard?.getAttribute('data-research-generation-state')).toBe('running')
-      expect(runningCard?.querySelector('[data-research-node-title]')?.textContent).toBe('思维导图')
+      expect(runningCard?.querySelector('.rScV5Q_nodeTitleText')?.textContent).toBe('思维导图')
       expect(runningCard?.querySelector('[data-research-generation-process]')?.textContent)
-        .toContain('正在读取文件')
+        .toContain('正在绘制组件')
       expect(runningCard?.querySelector('[data-research-generation-process]')?.textContent)
-        .toContain('正在归纳关键关系')
+        .not.toMatch(/version|secret|style|color:red/)
+      expect(runningCard?.querySelector('[data-research-generation-stage="building"]')).not.toBeNull()
+      expect(runningCard?.querySelector('[data-research-generation-visual]')?.getAttribute('aria-hidden')).toBe('true')
       expect(runningCard?.querySelector('[data-research-generation-cancel]')?.textContent).toBe('停止')
       expect(runningCard?.hasAttribute('data-research-generated-mind-map')).toBe(false)
 
@@ -8408,7 +8835,7 @@ describe('Sherlock workspace and composer controls', () => {
       })),
       generationPartialText: '内容'.repeat(6000)
     }
-    expect(client.researchGenerationAutoGeometry(active)).toEqual({ width: 640, height: 560 })
+    expect(client.researchGenerationAutoGeometry(active)).toEqual({ width: 480, height: 300 })
     expect(client.researchGenerationAutoGeometry({ ...active, sizeMode: 'manual' })).toBeNull()
     expect(client.researchGenerationFinalGeometry(active, '# 简要导图')).toEqual({
       width: 840, height: 700
@@ -8669,7 +9096,7 @@ describe('Sherlock workspace and composer controls', () => {
       expect(mindMap?.getAttribute('data-research-mind-map-detail')).toBe('detailed')
       expect(mounted.host.querySelector('[data-research-generated-mind-map]')).not.toBeNull()
       expect(mounted.host.querySelector(
-        '[data-research-generated-mind-map] > [data-research-node-title][data-research-node-move-handle]'
+        '[data-research-generated-mind-map] > [data-research-node-title][data-research-node-move-handle] .rScV5Q_nodeTitleText'
       )?.textContent).toBe('思维导图')
       expect(Array.from(
         mounted.host.querySelectorAll('[data-research-mind-map-node]')
@@ -9458,8 +9885,8 @@ describe('Sherlock workspace and composer controls', () => {
     })
     expect(svg).toContain('<svg')
     expect(svg).toContain('收入趋势')
-    expect(svg).toContain('rgb(0,80,150)')
-    expect(svg).toContain('STHeiti_YFD')
+    expect(svg).toContain('#3b82f6')
+    expect(svg).toContain('font-family="Arial,Helvetica Neue,PingFang SC,sans-serif"')
     expect(svg).not.toMatch(/script|foreignObject|var\(--/)
   })
 
@@ -9685,7 +10112,7 @@ describe('Sherlock workspace and composer controls', () => {
         '制作收入、利润和现金流三项核心指标'
       ) as Record<string, unknown>
       const generatedId = String(target.id)
-      fetchMock.mockImplementationOnce(async () => ({
+      fetchMock.mockImplementation(async () => ({
         ok: true,
         status: 202,
         async json() {
@@ -9718,8 +10145,14 @@ describe('Sherlock workspace and composer controls', () => {
         parentSessionId: session.sessionId,
         canvasNodeId: generatedId,
         kind: 'container',
-        prompt: '制作收入、利润和现金流三项核心指标'
+        prompt: expect.stringContaining('制作收入、利润和现金流三项核心指标')
       })
+      expect(payload.prompt).toContain('720×600');
+      expect(target.prompt).toBe('制作收入、利润和现金流三项核心指标');
+      (mounted.workspace as any).failGeneration(generatedId, '模拟可重试错误');
+      const retry = mounted.workspace.retryGeneration(generatedId) as Record<string, unknown>;
+      expect(retry.prompt).toBe(target.prompt);
+      expect(await hub.generateResearchSelection(session, { sessionId: session.sessionId, kind: retry.kind, targetNodeId: generatedId, prompt: retry.prompt })).toMatchObject({ ok: true });
       expect(mounted.workspace.applyGenerationInspection(generatedId, {
         taskId: 'task-container', canvasNodeId: generatedId, state: 'completed',
         lastSeq: 3, completedAt: 1_000, events: [],
@@ -9790,6 +10223,53 @@ describe('Sherlock workspace and composer controls', () => {
       await mounted.cleanup()
     }
   })
+
+  it('keeps dense table columns readable and renders short safe source links', async () => {
+    const mounted = await mountResearchCanvas({ sessionId: 'table-resilience', artifacts: [{
+      id: 'dense', kind: 'generated-container', messageId: 'dense', title: '政策', excerpt: '政策', x: 400, y: 300, width: 540, height: 600, sizeMode: 'manual', generationStatus: 'completed', containerPrompt: '政策比较', refreshMinutes: 0,
+      containerSpec: { version: 1, type: 'table', title: '政策', columns: ['时间','政策','要点','影响','来源'], rows: [['2026.09','政策正文','要点内容','影响说明','[国家医保局](https://example.org/very/long/path/to/document.html)']] }
+    }] });
+    try {
+      const table = mounted.host.querySelector('[data-research-container-table]') as any;
+      expect(table.style.tableLayout).toBe('fixed'); expect(table.style.minWidth).toBe('640px');
+      expect(table.querySelector('a').textContent).toBe('国家医保局');
+      expect(table.querySelector('a').getAttribute('href')).toBe('https://example.org/very/long/path/to/document.html');
+      expect(table.textContent).not.toContain('/very/long');
+    } finally { await mounted.cleanup(); }
+  });
+
+  it('retains readable HTML content on runtime errors and requires a host click to open a source', async () => {
+    const mounted = await mountResearchCanvas({ sessionId: 'html-resilience', artifacts: [{
+      id: 'safe', kind: 'generated-container', messageId: 'safe', title: '新闻', excerpt: '新闻', x: 400, y: 300, width: 720, height: 600, sizeMode: 'manual', generationStatus: 'completed', containerPrompt: '新闻', refreshMinutes: 0,
+      containerSpec: { version: 1, type: 'html', title: '新闻', html: '<h1>已有真实研究内容</h1><a href="https://example.org/news">新闻来源</a><script>throw Error("private")</script>' }
+    }] });
+    try {
+      const frame = mounted.host.querySelector('[data-research-html-artifact]') as any;
+      expect(mounted.host.textContent).not.toContain('阅读内容');
+      expect(mounted.host.querySelector('a[href="https://example.org/news"]')).toBeNull();
+      const ownWindow = { postMessage: vi.fn() };
+      Object.defineProperty(frame, 'contentWindow', { configurable: true, value: ownWindow });
+      const send = async (data: unknown, source: unknown = ownWindow) => { await act(async () => { mounted.browserWindow.dispatchEvent(new mounted.browserWindow.MessageEvent('message', { data, source: source as any })); }); };
+      await act(async () => mounted.workspace.updateSelection([], 'replace'));
+      await send({ type: 'sherlock-content-pointer', metaKey: false, shiftKey: false }, mounted.browserWindow);
+      expect(mounted.workspace.getSnapshot().selection.selectedNodeIds).toEqual([]);
+      await send({ type: 'sherlock-content-pointer', metaKey: false, shiftKey: false });
+      expect(mounted.workspace.getSnapshot().selection.selectedNodeIds).toEqual(['safe']);
+      expect(mounted.host.querySelector('[data-research-html-artifact]')).toBe(frame);
+      await send({ type: 'sherlock-content-pointer', metaKey: true, shiftKey: false });
+      expect(mounted.workspace.getSnapshot().selection.selectedNodeIds).toEqual([]);
+      await send({ type: 'sherlock-source-request', url: 'https://attacker.invalid' });
+      expect(mounted.host.textContent).not.toContain('打开来源：');
+      await send({ type: 'sherlock-source-request', url: 'https://example.org/news' });
+      expect(mounted.host.textContent).toContain('打开来源：新闻来源');
+      await send({ type: 'sherlock-content-failed' }, mounted.browserWindow);
+      expect(mounted.host.querySelector('[data-research-html-artifact]')).not.toBeNull();
+      await send({ type: 'sherlock-content-failed' });
+      expect(mounted.host.querySelector('[data-research-html-artifact]')).toBeNull();
+      expect(mounted.host.textContent).toContain('已有真实研究内容');
+      expect(mounted.host.textContent).not.toContain('private');
+    } finally { await mounted.cleanup(); }
+  });
 
   it('renders all five native container types without executable HTML', async () => {
     const authorize = vi.fn(async (value: { url: string }) => ({ url: value.url }))
@@ -9883,6 +10363,7 @@ describe('Sherlock workspace and composer controls', () => {
     try {
       const { browserWindow, host, workspace } = mounted
       expect(host.querySelector('[data-research-container-kpi]')?.textContent).toContain('12 亿')
+      await act(async () => { click(browserWindow, host.querySelector('[data-research-container-more]')) })
       await act(async () => {
         click(browserWindow, host.querySelector('[data-research-container-refresh]'))
         await Promise.resolve()
@@ -9901,15 +10382,11 @@ describe('Sherlock workspace and composer controls', () => {
       expect(host.querySelector('[data-research-container-kpi]')?.textContent).toContain('12 亿')
       expect(host.querySelector('[data-research-container-refreshing]')).not.toBeNull()
 
-      const interval = host.querySelector('[data-research-container-refresh-interval]') as HTMLSelectElement | null
+      await act(async () => { click(browserWindow, host.querySelector('[data-research-container-more]')) })
+      const interval = host.querySelector('[data-research-container-refresh-minutes="5"]')
       expect(interval).not.toBeNull()
       if (interval !== null) {
-        Object.getOwnPropertyDescriptor(
-          browserWindow.HTMLSelectElement.prototype, 'value'
-        )?.set?.call(interval, '5')
-        await act(async () => {
-          interval.dispatchEvent(new browserWindow.Event('change', { bubbles: true }) as unknown as Event)
-        })
+        await act(async () => { click(browserWindow, interval) })
         expect(workspace.getSnapshot().artifacts[0]).toMatchObject({ refreshMinutes: 5 })
       }
     } finally {
@@ -10312,7 +10789,7 @@ describe('Sherlock workspace and composer controls', () => {
       await act(async () => { canvas.dispatchEvent(wheel) })
       const zoomed = workspace.getSnapshot().viewport
       expect(wheel.defaultPrevented).toBe(true)
-      expect(zoomed.scale).toBeCloseTo(1.105170918, 8)
+      expect(zoomed.scale).toBeCloseTo(1.221402758, 8)
       expect((360 - zoomed.x) / zoomed.scale).toBeCloseTo(360, 7)
       expect((260 - zoomed.y) / zoomed.scale).toBeCloseTo(260, 7)
     } finally {
@@ -10335,7 +10812,7 @@ describe('Sherlock workspace and composer controls', () => {
       await act(async () => { canvas.dispatchEvent(pinch) })
       const zoomed = workspace.getSnapshot().viewport
       expect(pinch.defaultPrevented).toBe(true)
-      expect(zoomed.scale).toBeCloseTo(1.105170918, 8)
+      expect(zoomed.scale).toBeCloseTo(1.377127764, 8)
       expect((360 - zoomed.x) / zoomed.scale).toBeCloseTo(360, 7)
       expect((260 - zoomed.y) / zoomed.scale).toBeCloseTo(260, 7)
     } finally {
@@ -10448,15 +10925,20 @@ describe('Sherlock workspace and composer controls', () => {
         { ...valid, clientY: Number.NaN },
         { ...valid, deltaY: 4_097 },
         { ...valid, deltaMode: 1 },
+        { ...valid, ctrlKey: 'true' },
         { ...valid, unexpected: true }
       ]) {
         await sendNative(invalid)
         expect(workspace.getSnapshot().viewport).toEqual(initial)
       }
 
+      await sendNative({ ...valid, ctrlKey: true, deltaY: -40 });
+      expect(workspace.getSnapshot().viewport.scale).toBeCloseTo(Math.exp(.32), 8);
+      await sendNative({ ...valid, ctrlKey: true, deltaY: 40 });
+      expect(workspace.getSnapshot().viewport.scale).toBeCloseTo(initial.scale, 8);
       await sendNative(valid)
       const zoomed = workspace.getSnapshot().viewport
-      expect(zoomed.scale).toBeCloseTo(1.105170918, 8)
+      expect(zoomed.scale).toBeCloseTo(1.221402758, 8)
       expect((300 - zoomed.x) / zoomed.scale).toBeCloseTo(300, 7)
       expect((150 - zoomed.y) / zoomed.scale).toBeCloseTo(150, 7)
 
@@ -10537,6 +11019,7 @@ describe('Sherlock workspace and composer controls', () => {
       expect(commandListeners.size).toBe(1)
       if (shield === null || iframe === null) return
 
+      await act(async () => { workspace.setSelection({ selectedNodeIds: [iframe.closest('[data-research-node-id]')!.getAttribute('data-research-node-id')!], orderedFileIds: [] }) })
       const initial = workspace.getSnapshot().viewport
       const ordinary = new browserWindow.WheelEvent('wheel', {
         bubbles: true, cancelable: true, deltaY: -100
@@ -11614,6 +12097,72 @@ describe('Sherlock workspace and composer controls', () => {
     }
   })
 
+  it.each(['generated-container', 'generated-summary', 'generated-mind-map', 'web-link'])(
+    'does not jump to a synthetic source when activating %s', async (kind) => {
+      const mounted = await mountConversationRoot('research')
+      const canvasHost = mounted.browserWindow.document.createElement('div')
+      mounted.browserWindow.document.body.appendChild(canvasHost)
+      const canvasRoot = createRoot(canvasHost)
+      try {
+        const { browserWindow, client, detailsPortalHost, researchWorkspaces, sessionId, workspace } = mounted
+        await act(async () => {
+          workspace.setArtifacts([{
+            id: 'standalone', kind, messageId: 'standalone', title: '板块行情',
+            excerpt: '行情走势', x: 100, y: 80, generationStatus: 'completed',
+            sourceNodeIds: ['file-a'], containerPrompt: '板块行情', refreshMinutes: 0,
+            ...(kind === 'generated-container' ? { containerSpec: {
+              version: 1, type: 'kpi', title: '板块行情', items: [{ label: '指数', value: '100' }]
+            } } : {}),
+            ...(kind === 'web-link' ? { url: 'https://example.com' } : {})
+          }])
+          canvasRoot.render(createElement(client.ResearchCanvas as ComponentType<Record<string, unknown>>, {
+            sessionId, researchWorkspaces, t: (key: string) => key
+          }))
+        })
+        const card = canvasHost.querySelector('[data-research-artifact-card="standalone"]')
+        expect(card).not.toBeNull()
+        for (const event of [
+          new browserWindow.Event('dblclick', { bubbles: true }),
+          new browserWindow.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+        ]) {
+          await act(async () => { card?.dispatchEvent(event) })
+          expect(detailsPortalHost.querySelector('.sRp_sourceStatus')).toBeNull()
+          expect(workspace.getSnapshot().pendingMessageJump).toBeNull()
+          expect(workspace.getSnapshot().unavailableSourceMessageIds).toEqual([])
+        }
+      } finally {
+        await act(async () => { canvasRoot.unmount() })
+        await mounted.cleanup()
+      }
+    }
+  )
+
+  it('dismisses missing-source feedback automatically and when editing the composer', async () => {
+    const mounted = await mountConversationRoot('research')
+    try {
+      const { browserWindow, detailsPortalHost, workspace } = mounted
+      await act(async () => { workspace.setPendingMessageJump('missing') })
+      const status = detailsPortalHost.querySelector('.sRp_sourceStatus')
+      expect(status).not.toBeNull()
+      const statusStyle = browserWindow.getComputedStyle(status!)
+      expect(statusStyle.top).toBe('10px')
+      expect(statusStyle.bottom).toBe('auto')
+      expect(statusStyle.pointerEvents).toBe('none')
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 3100)) })
+      expect(detailsPortalHost.querySelector('.sRp_sourceStatus')).toBeNull()
+      await act(async () => { workspace.setPendingMessageJump('missing') })
+      expect(detailsPortalHost.querySelector('.sRp_sourceStatus')).not.toBeNull()
+      const composer = detailsPortalHost.querySelector('[data-research-composer-host]')
+      expect(composer).not.toBeNull()
+      await act(async () => {
+        composer?.dispatchEvent(new browserWindow.Event('input', { bubbles: true }))
+      })
+      expect(detailsPortalHost.querySelector('.sRp_sourceStatus')).toBeNull()
+    } finally {
+      await mounted.cleanup()
+    }
+  })
+
   it('opens an artifact source safely and reports a missing source without removing its snapshot', async () => {
     const sourceMessageId = 'm1"][data-owned="false'
     const mounted = await mountConversationRoot('research', {
@@ -12176,6 +12725,21 @@ describe('Sherlock workspace and composer controls', () => {
     )
   })
 
+  it('renders an empty Trajectory with the docked composer instead of the Chat hero', async () => {
+    const mounted = await mountConversationRoot('trajectory')
+    try {
+      await act(async () => {
+        mounted.session.update({ composerPhase: 'blank', blank: true })
+      })
+      expect(mounted.host.querySelector('[data-phase]')?.getAttribute('data-phase')).toBe('active')
+      expect(mounted.host.querySelector('[data-test-trajectory-view]')).not.toBeNull()
+      expect(mounted.browserWindow.document.querySelector('[data-test-composer-bar]')
+        ?.classList.contains('uV2eYG_hero')).toBe(false)
+    } finally {
+      await mounted.cleanup()
+    }
+  })
+
   it('keeps a blank Research session in the full canvas layout with a docked composer', async () => {
     const mounted = await mountConversationRoot('research')
     try {
@@ -12207,8 +12771,8 @@ describe('Sherlock workspace and composer controls', () => {
       const emptyState = mounted.detailsPortalHost.querySelector('[data-research-empty-state]')
       const workspaceRow = mounted.detailsPortalHost.querySelector('[data-research-empty-workspace-row]')
       const composer = mounted.detailsPortalHost.querySelector('[data-test-composer-bar]')
-      expect(emptyState?.textContent).toContain('迷雾之中，洞见真相')
-      expect(emptyState?.textContent).toContain('预览版')
+      expect(emptyState?.textContent).toContain('探索更远，洞见更深。')
+      expect(emptyState?.textContent).not.toContain('预览版')
       expect(workspaceRow).not.toBeNull()
       expect(composer).not.toBeNull()
       if (workspaceRow === null || composer === null) return
@@ -12228,7 +12792,7 @@ describe('Sherlock workspace and composer controls', () => {
       })
 
       expect(mounted.detailsPortalHost.querySelector('[data-research-empty-state]')).toBeNull()
-      expect(mounted.detailsPortalHost.querySelector('[data-research-empty-workspace-row]')).toBeNull()
+      expect(mounted.detailsPortalHost.querySelector('.wSkVaW_heroWorkspaceRow')).toBeNull()
       expect(composer?.getAttribute('data-test-composer-has-accessory')).toBe('false')
     } finally {
       await mounted.cleanup()
@@ -12457,9 +13021,9 @@ describe('Sherlock workspace and composer controls', () => {
       }
     ) as { scale: number; x: number; y: number }
 
-    expect(next.scale).toBeCloseTo(1.105170918, 8)
-    expect(next.x).toBeCloseTo(-10.5170918, 7)
-    expect(next.y).toBeCloseTo(-8.41367344, 7)
+    expect(next.scale).toBeCloseTo(1.221402758, 8)
+    expect((100 - next.x) / next.scale).toBeCloseTo(100, 7)
+    expect((80 - next.y) / next.scale).toBeCloseTo(80, 7)
   })
 
   it('uses tuned trackpad pinch sensitivity while keeping the pointer anchored', async () => {
@@ -12478,9 +13042,9 @@ describe('Sherlock workspace and composer controls', () => {
       }
     ) as { scale: number; x: number; y: number }
 
-    expect(next.scale).toBeCloseTo(1.105170918, 8)
-    expect(next.x).toBeCloseTo(-10.5170918, 7)
-    expect(next.y).toBeCloseTo(-8.41367344, 7)
+    expect(next.scale).toBeCloseTo(1.377127764, 8)
+    expect((100 - next.x) / next.scale).toBeCloseTo(100, 7)
+    expect((80 - next.y) / next.scale).toBeCloseTo(80, 7)
   })
 
   it('pans the research viewport without changing its zoom', async () => {
@@ -12514,4 +13078,423 @@ describe('Sherlock workspace and composer controls', () => {
 
     expect(next).toEqual({ scale: 1.25, x: -14, y: -60 })
   })
+})
+
+describe('Research voice toolbar', () => {
+  async function mountVoice() {
+    let listener = (_event: Record<string, unknown>) => {}
+    const bridge = {
+      setActive: vi.fn(async () => ({ ok: true })),
+      start: vi.fn(async (_value: { sessionId: string; requestId: string }) => ({ ok: true })),
+      stop: vi.fn(async () => ({ ok: true })),
+      cancel: vi.fn(async () => ({ ok: true })),
+      subscribe: vi.fn((next: typeof listener) => { listener = next; return vi.fn() })
+    }
+    const generate = vi.fn(async () => ({ ok: true }))
+    const mounted = await mountResearchCanvas({
+      sessionId: 'voice-session', dshDesktop: { researchVoice: bridge },
+      selectionGeneration: { generate }
+    })
+    return { ...mounted, bridge, generate,
+      emit: (event: Record<string, unknown>) => listener({ sessionId: 'voice-session', ...event }) }
+  }
+
+  it('shows live audio feedback and creates exactly one executing container for the final instruction', async () => {
+    const mounted = await mountVoice()
+    try {
+      const { host, bridge, emit, generate, workspace } = mounted
+      const button = host.querySelector('[data-research-global-voice]') as HappyDOMHTMLElement | null
+      expect(button).not.toBeNull()
+      await act(async () => { button!.click() })
+      const requestId = bridge.start.mock.calls[0]![0].requestId
+      await act(async () => {
+        emit({ type: 'state', requestId, state: 'listening' })
+        emit({ type: 'partial', requestId, text: '创建一个倒计时' })
+        emit({ type: 'level', requestId, level: 0.8 })
+      })
+      expect(button!.textContent).toBe('语音')
+      expect(host.querySelector('[data-research-voice-feedback] [role="status"]')?.textContent).toContain('创建一个倒计时')
+      expect(host.querySelector('[data-research-voice-wave]')?.getAttribute('data-level')).toBe('0.8')
+      await act(async () => { (host.querySelector('[data-research-voice-finish]') as HappyDOMHTMLElement).click() })
+      expect(bridge.stop).toHaveBeenCalledWith({ sessionId: 'voice-session', requestId })
+      expect(host.querySelector('[data-research-voice-feedback]')?.textContent).toContain('识别中')
+      expect(host.querySelector('[data-research-voice-finish]')?.hasAttribute('disabled')).toBe(true)
+      await act(async () => {
+        emit({ type: 'final', requestId, text: '创建一个倒计时' })
+        emit({ type: 'final', requestId, text: '创建一个倒计时' })
+      })
+      expect(generate).toHaveBeenCalledTimes(1)
+      expect(generate).toHaveBeenCalledWith(expect.objectContaining({
+        kind: 'container', sessionId: 'voice-session', prompt: '创建一个倒计时'
+      }))
+      expect(workspace.getSnapshot().artifacts).toHaveLength(1)
+      expect(workspace.getSnapshot().artifacts[0]).toMatchObject({
+        kind: 'generated-container', containerPrompt: '创建一个倒计时', generationStatus: 'queued'
+      })
+    } finally { await mounted.cleanup() }
+  })
+
+  it.each(['toggle', 'hold-start'])('finishes and submits exactly once through the Fn %s gesture', async (gesture) => {
+    const mounted = await mountVoice()
+    try {
+      await act(async () => { mounted.emit({ type: gesture }) })
+      const requestId = mounted.bridge.start.mock.calls[0]![0].requestId
+      await act(async () => { mounted.emit({ type: 'state', requestId, state: 'listening' }); mounted.emit({ type: 'finish' }); mounted.emit({ type: 'finish' }) })
+      expect(mounted.bridge.stop).toHaveBeenCalledTimes(1)
+      await act(async () => { mounted.emit({ type: 'final', requestId, text: '生成销售图表' }); mounted.emit({ type: 'final', requestId, text: '生成销售图表' }) })
+      expect(mounted.generate).toHaveBeenCalledTimes(1)
+    } finally { await mounted.cleanup() }
+  })
+
+  it('cancels with Escape and rejects cancelled, other-session and post-unmount results', async () => {
+    const mounted = await mountVoice()
+    const { bridge, emit, host, browserWindow, generate } = mounted
+    await act(async () => { emit({ type: 'toggle' }) })
+    const requestId = bridge.start.mock.calls[0]![0].requestId
+    await act(async () => {
+      emit({ type: 'state', requestId, state: 'listening' })
+      browserWindow.document.dispatchEvent(new browserWindow.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      emit({ type: 'final', requestId, text: '不得创建' })
+    })
+    expect(bridge.cancel).toHaveBeenCalledWith({ sessionId: 'voice-session', requestId })
+    expect(host.querySelector('[data-research-voice-feedback]')).toBeNull()
+    expect(generate).not.toHaveBeenCalled()
+    await act(async () => { emit({ type: 'toggle' }) })
+    const secondId = bridge.start.mock.calls[1]![0].requestId
+    await act(async () => { emit({ type: 'final', sessionId: 'other', requestId: secondId, text: '不得创建' }) })
+    expect(generate).not.toHaveBeenCalled()
+    await mounted.cleanup()
+    await act(async () => { emit({ type: 'final', requestId: secondId, text: '不得创建' }) })
+    expect(generate).not.toHaveBeenCalled()
+    expect(bridge.setActive).toHaveBeenLastCalledWith({ sessionId: 'voice-session', active: false })
+  })
+
+  it('reports native activation failure without starting an invalid recording request', async () => {
+    const mounted = await mountVoice()
+    try {
+      mounted.bridge.setActive.mockImplementation(async () => ({ ok: false, error: '原生语音模块不可用' }))
+      await act(async () => { (mounted.host.querySelector('[data-research-global-voice]') as HappyDOMHTMLElement).click() })
+      expect(mounted.bridge.start).not.toHaveBeenCalled()
+      expect(mounted.host.querySelector('[role="alert"]')?.textContent).toContain('原生语音模块不可用')
+    } finally { await mounted.cleanup() }
+  })
+
+  it.each(['toolbar', 'fn'])('cancels before activation completes when ended by %s', async (source) => {
+    const mounted = await mountVoice()
+    try {
+      const { bridge, emit, host, generate, workspace } = mounted
+      const activation = deferred<{ ok: boolean }>()
+      bridge.setActive.mockImplementationOnce(() => activation.promise)
+      const button = host.querySelector('[data-research-global-voice]') as HappyDOMHTMLElement
+      await act(async () => { button.click() })
+      expect(bridge.start).not.toHaveBeenCalled()
+      await act(async () => {
+        if (source === 'toolbar') button.click()
+        else emit({ type: 'toggle' })
+        activation.resolve({ ok: true })
+      })
+      expect(bridge.start).not.toHaveBeenCalled()
+      expect(bridge.stop).not.toHaveBeenCalled()
+      expect(host.querySelector('[data-research-voice-feedback]')).toBeNull()
+      expect(generate).not.toHaveBeenCalled()
+      expect(workspace.getSnapshot().artifacts).toHaveLength(0)
+    } finally { await mounted.cleanup() }
+  })
+
+  it('keeps pending microphone permission visible and prevents premature completion', async () => {
+    const mounted = await mountVoice()
+    try {
+      await act(async () => { mounted.emit({ type: 'toggle' }) })
+      expect(mounted.host.querySelector('[data-research-voice-feedback]')?.textContent)
+        .toContain('等待麦克风权限')
+      expect(mounted.host.querySelector('[data-research-voice-finish]')?.hasAttribute('disabled')).toBe(true)
+      expect(mounted.host.querySelector('[data-research-voice-cancel]')?.hasAttribute('disabled')).toBe(false)
+    } finally { await mounted.cleanup() }
+  })
+
+  it('keeps the compact recording controls separate from canvas selection and pan', async () => {
+    const mounted = await mountVoice()
+    try {
+      const { emit, bridge, workspace, browserWindow, host, canvas, generate } = mounted
+      await act(async () => { workspace.createContainerDraft(); emit({ type: 'toggle' }) })
+      const requestId = bridge.start.mock.calls[0]![0].requestId
+      await act(async () => {
+        emit({ type: 'state', requestId, state: 'listening' })
+        emit({ type: 'partial', requestId, text: '创建一个倒计时' })
+      })
+      const before = workspace.getSnapshot()
+      const feedback = host.querySelector('[data-research-voice-feedback]') as HappyDOMHTMLElement
+      const wave = feedback.querySelector('[data-research-voice-wave]') as HappyDOMHTMLElement
+      const cancel = feedback.querySelector('[data-research-voice-cancel]') as HappyDOMHTMLElement
+      const finish = feedback.querySelector('[data-research-voice-finish]') as HappyDOMHTMLElement
+      expect(feedback.querySelectorAll('button')).toHaveLength(2)
+      expect(cancel.getAttribute('aria-label')).toMatch(/取消/)
+      expect(finish.getAttribute('aria-label')).toMatch(/完成|结束/)
+      const wheel = new browserWindow.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 100 })
+      await act(async () => {
+        cancel.dispatchEvent(pointer(browserWindow, 'pointerdown', { x: 380, y: 420, pointerId: 91 }))
+        wave.dispatchEvent(wheel)
+        ;(canvas as HappyDOMHTMLElement).focus()
+        browserWindow.document.dispatchEvent(new browserWindow.KeyboardEvent('keydown', { code: 'Space', bubbles: true }))
+        finish.dispatchEvent(pointer(browserWindow, 'pointerdown', { x: 380, y: 420, pointerId: 92 }))
+      })
+      expect(workspace.getSnapshot().selection).toEqual(before.selection)
+      expect(workspace.getSnapshot().viewport).toEqual(before.viewport)
+      expect(wheel.defaultPrevented).toBe(false)
+      expect(canvas.getAttribute('data-research-operation')).toBeNull()
+      await act(async () => {
+        cancel.click()
+        emit({ type: 'final', requestId, text: '不得创建' })
+      })
+      expect(bridge.cancel).toHaveBeenCalledWith({ sessionId: 'voice-session', requestId })
+      expect(host.querySelector('[data-research-voice-feedback]')).toBeNull()
+      expect(generate).not.toHaveBeenCalled()
+      expect(workspace.getSnapshot().artifacts).toHaveLength(1)
+    } finally { await mounted.cleanup() }
+  })
+
+  it('shows permission errors and leaves empty recognition without a canvas component', async () => {
+    const mounted = await mountVoice()
+    try {
+      const { bridge, emit, host, generate } = mounted
+      await act(async () => { emit({ type: 'toggle' }) })
+      const requestId = bridge.start.mock.calls[0]![0].requestId
+      await act(async () => { emit({ type: 'error', requestId, code: 'permission-denied', message: '请允许麦克风访问' }) })
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain('请允许麦克风访问')
+      const retry = host.querySelector('[role="alert"] button[aria-label*="重"]') as HappyDOMHTMLElement
+      expect(retry).not.toBeNull()
+      await act(async () => { retry.click() })
+      const secondId = bridge.start.mock.calls[1]![0].requestId
+      await act(async () => { emit({ type: 'final', requestId: secondId, text: '  ' }) })
+      expect(generate).not.toHaveBeenCalled()
+      expect(mounted.workspace.getSnapshot().artifacts).toHaveLength(0)
+      const close = host.querySelector('[role="alert"] button[aria-label*="关闭"]') as HappyDOMHTMLElement
+      expect(close).not.toBeNull()
+      await act(async () => { close.click() })
+      expect(host.querySelector('[data-research-voice-feedback]')).toBeNull()
+    } finally { await mounted.cleanup() }
+  })
+})
+
+describe('generated component theme', () => {
+  it('caps oversized HTML at L and presents a summary while retaining the full source for expanded reading', async () => {
+    const html = '<main><h1>长图表</h1><svg width="1200" height="1200"></svg><p>最后一行</p></main>'
+    const mounted = await mountResearchCanvas({ sessionId: 'html-autofit', artifacts: [{
+      id: 'html-auto', kind: 'generated-container', messageId: 'html-auto', title: '长图表', excerpt: '长图表', x: 500, y: 400, width: 960, height: 680, sizeMode: 'auto',
+      generationStatus: 'completed', containerPrompt: '生成长图表', refreshMinutes: 0,
+      containerSpec: { version: 1, type: 'html', title: '长图表', html }
+    }] })
+    try {
+      const frame = mounted.host.querySelector('[data-research-html-artifact]') as any
+      const originalSrc = frame.getAttribute('srcdoc')
+      const ownWindow = { postMessage: vi.fn() }
+      Object.defineProperty(frame, 'contentWindow', { configurable: true, value: ownWindow })
+      const card = mounted.host.querySelector('[data-research-artifact-card="html-auto"]') as any
+      expect(card.getAttribute('data-research-auto-sizing')).toBe('true')
+      const send = async (data: Record<string, unknown>, source: unknown = ownWindow) => {
+        await act(async () => { mounted.browserWindow.dispatchEvent(new mounted.browserWindow.MessageEvent('message', { data, source: source as any })) })
+      }
+      await send({ type: 'sherlock-content-size', width: 1200, height: 1300 }, mounted.browserWindow)
+      await send({ type: 'sherlock-content-size', width: 1200, height: 1300, html: 'untrusted' })
+      await send({ type: 'sherlock-content-size', width: 9000, height: 1300 })
+      expect(mounted.workspace.getSnapshot().artifacts[0]).toMatchObject({ width: 960, height: 680 })
+      await send({ type: 'sherlock-content-hover', active: true })
+      expect(card.hasAttribute('data-research-content-hover')).toBe(true)
+      await act(async () => { mounted.browserWindow.document.body.dispatchEvent(new mounted.browserWindow.PointerEvent('pointermove', { bubbles: true })) })
+      expect(card.hasAttribute('data-research-content-hover')).toBe(false)
+      await send({ type: 'sherlock-content-size', width: 1200, height: 1300 })
+      const fitted = mounted.workspace.getSnapshot().artifacts[0] as any
+      expect(fitted).toMatchObject({ width: 656, height: 456, sizeMode: 'auto' })
+      expect(fitted.x - fitted.width / 2).toBe(20)
+      expect(fitted.y - fitted.height / 2).toBe(60)
+      expect(mounted.host.querySelector('[data-component-summary=true]')).not.toBeNull()
+      expect(fitted.containerSpec.html).toBe(html)
+      expect(originalSrc).toContain('最后一行')
+      await send({ type: 'sherlock-content-size', width: 1300, height: 1400 })
+      await send({ type: 'sherlock-content-size', width: 1400, height: 1500 })
+      const settled = mounted.workspace.getSnapshot().artifacts[0]
+      await send({ type: 'sherlock-content-size', width: 1500, height: 1600 })
+      expect(mounted.workspace.getSnapshot().artifacts[0]).toEqual(settled)
+    } finally { await mounted.cleanup() }
+  })
+
+  it('respects manual sizing, stale HTML and finite auto-fit budgets in persisted canvas state', async () => {
+    const html = '<main>内容</main>'
+    const mounted = await mountResearchCanvas({ sessionId: 'html-autofit-guards', artifacts: [{
+      id: 'html-guard', kind: 'generated-container', messageId: 'html-guard', title: '尺寸', excerpt: '尺寸', x: 500, y: 400, width: 960, height: 680, sizeMode: 'auto',
+      generationStatus: 'completed', containerPrompt: '生成页面', refreshMinutes: 0,
+      containerSpec: { version: 1, type: 'html', title: '尺寸', html }
+    }] })
+    try {
+      const workspace = mounted.workspace as any
+      const fit = (source: string, width: number, height: number) => workspace.fitHtmlContent('html-guard', source, { width, height })
+      expect(fit('<main>旧页面</main>', 1200, 1300)).toBe(false)
+      await act(async () => { expect(fit(html, 800, 600)).toBe(true) })
+      expect(fit(html, Infinity, 1300)).toBe(false)
+      await act(async () => { expect(fit(html, 1100, 4200)).toBe(false) })
+      expect(workspace.getSnapshot().artifacts[0].height).toBe(456)
+      await act(async () => { workspace.updateNodeGeometry('html-guard', { width: 700, height: 500, sizeMode: 'manual' }) })
+      expect(fit(html, 1500, 1500)).toBe(false)
+      expect(workspace.getSnapshot().artifacts[0]).toMatchObject({ width: 700, height: 500, sizeMode: 'manual' })
+      expect(mounted.host.querySelector('[data-research-artifact-card="html-guard"]')?.hasAttribute('data-research-auto-sizing')).toBe(false)
+    } finally { await mounted.cleanup() }
+  })
+
+  it('keeps a single-point line chart visible on the canvas and in its SVG export', async () => {
+    const spec = { version: 1, type: 'chart', title: '单月收入', variant: 'line', labels: ['一月'], series: [{ name: '收入', values: [12] }] }
+    const mounted = await mountResearchCanvas({ sessionId: 'single-point-theme', artifacts: [{
+      id: 'single-point', kind: 'generated-container', messageId: 'single-point', title: '单月收入', excerpt: '单月收入', x: 100, y: 100,
+      generationStatus: 'completed', containerPrompt: '生成单月收入图表', refreshMinutes: 0, containerSpec: spec
+    }] })
+    try {
+      const point = mounted.host.querySelector('[data-research-container-chart] circle')
+      expect(point).not.toBeNull()
+      expect(point?.getAttribute('fill')).toBe('var(--sherlock-chart-1)')
+      expect(Number(point?.getAttribute('r'))).toBeGreaterThan(0)
+      const svg = (mounted.client.buildResearchContainerChartSvg as any)(spec, 'dark')
+      expect(svg).toContain('<circle')
+      expect(svg).toContain('#93c5fd')
+    } finally { await mounted.cleanup() }
+  })
+
+  it('sends resolved app theme without replacing the live HTML frame or its document', async () => {
+    const mounted = await mountResearchCanvas({ sessionId: 'component-theme', artifacts: [{
+      id: 'html-theme', kind: 'generated-container', messageId: 'html-theme', title: '主题页', excerpt: '主题页', x: 100, y: 100,
+      generationStatus: 'completed', containerPrompt: '生成主题页', refreshMinutes: 0,
+      containerSpec: { version: 1, type: 'html', title: '主题页', html: '<button>保留计数</button>' }
+    }] })
+    try {
+      const frame = mounted.host.querySelector('[data-research-html-artifact]') as any
+      expect(frame).not.toBeNull()
+      const originalSrc = frame.getAttribute('srcdoc')
+      const postMessage = vi.fn()
+      Object.defineProperty(frame, 'contentWindow', { configurable: true, value: { postMessage } })
+      await act(async () => { frame.dispatchEvent(new mounted.browserWindow.Event('load')) })
+      expect(postMessage).toHaveBeenLastCalledWith({ type: 'sherlock-theme', colorScheme: 'light' }, '*')
+      await act(async () => {
+        mounted.browserWindow.document.body.setAttribute('data-ds-dark-theme', '')
+        await new Promise(resolve => setTimeout(resolve, 10))
+      })
+      expect(postMessage).toHaveBeenLastCalledWith({ type: 'sherlock-theme', colorScheme: 'dark' }, '*')
+      expect(mounted.host.querySelector('[data-research-html-artifact]')).toBe(frame)
+      expect(frame.getAttribute('srcdoc')).toBe(originalSrc)
+      await act(async () => {
+        mounted.browserWindow.document.body.removeAttribute('data-ds-dark-theme')
+        await new Promise(resolve => setTimeout(resolve, 10))
+      })
+      expect(postMessage).toHaveBeenLastCalledWith({ type: 'sherlock-theme', colorScheme: 'light' }, '*')
+      expect(frame.getAttribute('srcdoc')).toBe(originalSrc)
+    } finally { await mounted.cleanup() }
+  })
+
+  it('uses theme tokens in native chart marks and literal theme colors in exported SVG', async () => {
+    const spec = { version: 1, type: 'chart', title: '趋势', variant: 'line', labels: ['一', '二'], series: [{ name: '收入', values: [1, 2] }] }
+    const mounted = await mountResearchCanvas({ sessionId: 'native-component-theme', artifacts: [{
+      id: 'chart-theme', kind: 'generated-container', messageId: 'chart-theme', title: '趋势', excerpt: '趋势', x: 100, y: 100,
+      generationStatus: 'completed', containerPrompt: '生成图表', refreshMinutes: 0, containerSpec: spec
+    }] })
+    try {
+      expect(mounted.host.querySelector('[data-research-container-chart] polyline')?.getAttribute('stroke')).toBe('var(--sherlock-chart-1)')
+      expect(mounted.host.querySelector('[data-research-container-chart] polyline')?.getAttribute('stroke-width')).toBe('2')
+      expect(mounted.host.querySelectorAll('[data-research-container-chart] circle')).toHaveLength(0)
+      expect(mounted.host.querySelector('.rScV5Q_chartGrid')?.getAttribute('stroke-dasharray')).toBe('4 4')
+      const content = mounted.host.querySelector('.rScV5Q_containerContent') as any
+      expect(mounted.browserWindow.getComputedStyle(content).getPropertyValue('--sherlock-bg')).toBe('#ffffff')
+      await act(async () => { mounted.browserWindow.document.body.setAttribute('data-ds-dark-theme', '') })
+      // Happy DOM caches ancestor selectors on existing nodes after body changes.
+      // A fresh CSS probe verifies the resolved dark rule independently of that cache.
+      const darkProbe = content.cloneNode(false)
+      content.parentElement.appendChild(darkProbe)
+      expect(mounted.browserWindow.getComputedStyle(darkProbe).getPropertyValue('--sherlock-bg')).toBe('#171717')
+      expect(mounted.browserWindow.getComputedStyle(content).getPropertyValue('--sherlock-font-sans')).toContain('Arial')
+      const build = mounted.client.buildResearchContainerChartSvg as any
+      expect(build(spec, 'light')).toContain('#3b82f6')
+      expect(build(spec, 'dark')).toContain('#93c5fd')
+      expect(build(spec, 'dark')).toContain('#171717')
+      expect(build(spec, 'dark')).not.toMatch(/var\(--|script/)
+      expect(build(spec, 'light')).toContain('stroke-dasharray="4 4"')
+      expect(build(spec, 'light')).toContain('stroke-width="2"')
+      expect(build(spec, 'light')).not.toContain('<circle')
+    } finally { await mounted.cleanup() }
+  })
+})
+
+
+describe('Workbench staggered reveal and component task descriptions', () => {
+  it('reveals the second frame after 500ms while preserving its real progress and task description', async () => {
+    const browserWindow = new Window();
+    const restore = installBrowserGlobals(browserWindow);
+    vi.useFakeTimers();
+    let root: ReturnType<typeof createRoot> | undefined;
+    try {
+      const client = await loadClientBundle('dsh-client-ui-conversation', undefined, { document: browserWindow.document, window: browserWindow });
+      const Card = client.ResearchCanvasArtifactCard as ComponentType<Record<string, unknown>>;
+      const host = browserWindow.document.createElement('div');
+      browserWindow.document.body.appendChild(host);
+      root = createRoot(host);
+      const now = Date.now();
+      const node = { id: 'first', kind: 'generated-container', title: '链上数据', messageId: 'first', excerpt: '', containerPrompt: '链上研究', generationStatus: 'running', generationTaskId: 'task', generationEvents: [{ type: 'tool-started', tool: '搜索资料', detail: 'BTC 资金费率' }], width:720, height:600, x:360, y:300, containerSizePreset:'medium', sizeMode:'auto', workbenchRevealAt:now };
+      await act(async () => { root!.render(createElement('div', null, createElement(Card,{node}), createElement(Card,{node:{...node,id:'second',workbenchRevealAt:now+500}}))); });
+      expect(host.querySelectorAll('[data-research-artifact-card]')).toHaveLength(1);
+      expect(host.textContent).toContain('BTC 资金费率');
+      expect(host.querySelector('[data-research-generation-foreground] strong')?.textContent).toContain('链上数据');
+      expect(host.querySelector('[data-research-generation-description]')?.textContent).toContain('BTC 资金费率');
+      await act(async () => { await vi.advanceTimersByTimeAsync(499); });
+      expect(host.querySelectorAll('[data-research-artifact-card]')).toHaveLength(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(host.querySelectorAll('[data-research-artifact-card]')).toHaveLength(2);
+    } finally { if (root) await act(async()=>root!.unmount()); vi.useRealTimers(); restore(); await browserWindow.happyDOM.close(); }
+  });
+});
+
+it('routes preview wheel to the canvas until that component is selected', async () => {
+  const mounted = await mountResearchCanvas({sessionId:'wheel-selection',transformSource:canvasWheelPassThroughPatch,artifacts:[{id:'wheel-card',kind:'generated-container',messageId:'wheel-card',title:'组件滚轮',excerpt:'内容',generationStatus:'completed',sourceNodeIds:[],containerPrompt:'离线内容',refreshMinutes:0,x:400,y:300,width:500,height:400,sizeMode:'manual',containerSpec:{version:1,type:'html',title:'组件滚轮',html:'<main style="height:1800px">可滚动页面</main>'}}]})
+  try {
+    const body=mounted.host.querySelector('[data-research-preview-body]')!
+    const before=mounted.workspace.getSnapshot().viewport
+    const wheel=()=>new mounted.browserWindow.WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:80})
+    let event=wheel()
+    await act(async()=>{body.dispatchEvent(event)})
+    expect(event.defaultPrevented).toBe(true)
+    expect(mounted.workspace.getSnapshot().viewport.y).toBe(before.y-80)
+    await act(async()=>{mounted.workspace.setSelection({selectedNodeIds:['wheel-card'],orderedFileIds:[]})})
+    const selected=mounted.workspace.getSnapshot().viewport
+    event=wheel();await act(async()=>{body.dispatchEvent(event)})
+    expect(event.defaultPrevented).toBe(false)
+    expect(mounted.workspace.getSnapshot().viewport).toEqual(selected)
+    const fromNonScrollingIframe=wheel()
+    Object.defineProperty(fromNonScrollingIframe,'__sherlockCanvasPan',{value:true})
+    await act(async()=>{body.dispatchEvent(fromNonScrollingIframe)})
+    expect(fromNonScrollingIframe.defaultPrevented).toBe(true)
+    expect(mounted.workspace.getSnapshot().viewport.y).toBe(selected.y-80)
+  } finally {await mounted.cleanup()}
+})
+
+it('pans the canvas over a selected component with no scrollable content', async () => {
+  const mounted = await mountResearchCanvas({sessionId:'wheel-empty-component',transformSource:canvasWheelPassThroughPatch,artifacts:[{id:'wheel-empty',kind:'generated-container',messageId:'wheel-empty',title:'研究摘要',excerpt:'简要结论',generationStatus:'completed',sourceNodeIds:[],containerPrompt:'生成摘要',refreshMinutes:0,x:400,y:300,width:320,height:220,sizeMode:'manual',containerSpec:{version:1,type:'markdown',title:'研究摘要',content:'简要结论'}}]})
+  try {
+    await act(async()=>{mounted.workspace.setSelection({selectedNodeIds:['wheel-empty'],orderedFileIds:[]})})
+    const body=mounted.host.querySelector('[data-research-preview-body]')!
+    expect(body.closest('[data-research-node-id]')?.hasAttribute('data-research-artifact-card')).toBe(true)
+    expect(body.closest('[data-research-preview-interactive]')).not.toBeNull()
+    const before=mounted.workspace.getSnapshot().viewport
+    const wheel=new mounted.browserWindow.WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:80})
+    await act(async()=>{body.dispatchEvent(wheel)})
+    expect(wheel.defaultPrevented).toBe(true)
+    expect(mounted.workspace.getSnapshot().viewport.y).toBe(before.y-80)
+  } finally {await mounted.cleanup()}
+})
+
+it('fills the component width with a single PDF page in both notes and research',async()=>{
+ const bodySize={width:640,height:400},harness=createPdfJsHarness({pageCount:1,pageWidth:600,pageHeight:800})
+ const mounted=await mountResearchCanvas({sessionId:'note-pdf-fit-width',pdfjs:harness.pdfjs,pdfBodySize:bodySize,resizeObserverCallbacks:[],transformSource:source=>patchFigmaFilePreview(source).replace('exports.ResearchCanvasFileCard = ResearchCanvasFileCard;','exports.__NotePdfPreview = ResearchCanvasPdfPreview;exports.ResearchCanvasFileCard = ResearchCanvasFileCard;'),dshDesktop:{researchPreview:{restore:async()=>({authorizationId:'grant',capabilityToken:'cap',url:'sherlock-preview://cap/'}),release:async()=>({ok:true})}}})
+ const host=mounted.browserWindow.document.createElement('div');mounted.host.append(host);const root=createRoot(host),Preview=mounted.client.__NotePdfPreview as any
+ try{
+  await act(async()=>{root.render(createElement(Preview,{node:{id:'notes-pdf',name:'notes.pdf',authorizationId:'grant',aspectRatio:.75,noteDocument:true},sessionId:'note-files:fit-width',visible:true}));await Promise.resolve();await Promise.resolve();await Promise.resolve()})
+  await act(async()=>{await Promise.resolve();await Promise.resolve();await Promise.resolve()})
+  expect((host.querySelector('[data-research-pdf-preview]') as unknown as HTMLCanvasElement)?.style.width).toBe('640px')
+  await act(async()=>root.render(createElement(Preview,{node:{id:'research-pdf',name:'research.pdf',authorizationId:'grant',aspectRatio:.75},sessionId:'research-preview',visible:true})))
+  await act(async()=>{await Promise.resolve();await Promise.resolve();await Promise.resolve()})
+  expect((host.querySelector('[data-research-pdf-preview]') as unknown as HTMLCanvasElement)?.style.width).toBe('640px')
+ }finally{await act(async()=>root.unmount());await mounted.cleanup()}
 })

@@ -1,0 +1,184 @@
+import React, { useEffect, useRef, useState, type ReactNode } from 'react'
+import { visibleReplyText } from '../../../packages/presentation-editor/overlay/reply-text.js'
+import type { MessagingAttachment, MessagingMessage, MessagingPerson, MessagingPreview } from '../../shared/messaging'
+import { isMessagingAssistant, isMessagingGroupAssistant } from '../../shared/messaging'
+import { DEFAULT_ATHENA_PROFILE } from '../../shared/athena-profile'
+import { AssistantFace } from './assistant-face'
+import { assistantImages } from './assistant-images'
+import { useContactAvatar } from './contact-avatar'
+import { MessagingIcon, type IconName } from './icons'
+
+export type ReadAttachment = (id: string) => Promise<MessagingPreview>
+export type ThumbnailSizes = Map<string, { width: number; height: number }>
+
+export function timeLabel(value: number, date = false) {
+  if (!value) return ''
+  const at = new Date(value)
+  const time = at.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+  const today = at.toDateString() === new Date().toDateString()
+  if (!date && today) return time
+  return today ? `今天 ${time}` : at.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' }) + (date ? ` ${time}` : '')
+}
+
+export function sizeLabel(size: number) {
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`
+}
+
+export function attachmentKind(file: MessagingAttachment) {
+  return file.mime === 'application/pdf' || /\.pdf$/i.test(file.name) ? 'PDF'
+    : /\.(\w{1,5})$/.exec(file.name)?.[1]?.toUpperCase() || '文件'
+}
+
+// Only passive media is mounted from received bytes. Other files are saved through the OS dialog.
+export const imageMime = /^image\/(?:png|jpeg|gif|webp|bmp|avif)$/i
+export function messageText(message: MessagingMessage) {
+  return isMessagingAssistant(message.senderId) || isMessagingGroupAssistant(message.senderId)
+    ? visibleReplyText(message.text, true) : message.text
+}
+
+export function summary(message?: MessagingMessage) {
+  if (!message) return ''
+  if (message.recalled) return '已撤回一条消息'
+  if (message.forwarded) return message.forwarded.title
+  const file = message.attachments[0]
+  return messageText(message).replace(/\s+/g, ' ').trim() || (file ? imageMime.test(file.mime) ? '[图片]' : `[文件] ${file.name}` : '')
+}
+
+export function IconButton({ icon, label, children, className = '', ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
+  icon: IconName
+  label: string
+  children?: ReactNode
+}) {
+  return <button {...props} type="button" className={`im-icon-button ${className}`} aria-label={label} title={label}>
+    <MessagingIcon name={icon} />{children}
+  </button>
+}
+
+export function Avatar({ name, group = false, self = false, image, athena = false, character = DEFAULT_ATHENA_PROFILE.character, personId }: {
+  name: string; group?: boolean; self?: boolean; image?: string; athena?: boolean; character?: string; personId?: string
+}) {
+  const remote = useContactAvatar(!group && !athena && !self && !image ? personId : undefined)
+  if (athena) {
+    const artwork = assistantImages[character]
+    const original = character === 'athena' || !artwork
+    return <span className="im-avatar im-athena-avatar" aria-hidden="true" data-character={original ? 'athena' : character}>
+      {original ? <span className="im-athena-face">
+        <img src={assistantImages.athena} alt="" draggable={false} />
+        <span className="im-athena-gaze im-athena-eye-left" />
+        <span className="im-athena-gaze im-athena-eye-right" />
+        <span className="im-athena-lid im-athena-eye-left" />
+        <span className="im-athena-lid im-athena-eye-right" />
+        <span className="im-athena-smile" />
+      </span> : <AssistantFace character={character} artwork={artwork} />}
+    </span>
+  }
+  const swatch = ['#5170a9', '#51866e', '#9c5887', '#976e51', '#6e62a0', '#527b97']
+  const index = Array.from(name).reduce((value, char) => value + (char.codePointAt(0) ?? 0), 0) % swatch.length
+  const artwork = image ?? remote.image
+  return <span ref={remote.target} className="im-avatar" data-group={group} data-self={self}
+    style={{ backgroundColor: swatch[index] }} aria-hidden="true">
+    {group ? <MessagingIcon name="people" />
+      : artwork ? <img src={artwork} alt="" draggable={false} /> : Array.from(name.trim())[0]?.toUpperCase() || '·'}
+  </span>
+}
+
+function useMediaUrl(file: MessagingAttachment, load: ReadAttachment, mime: string, enabled: boolean) {
+  const [state, setState] = useState<{ id: string; url?: string; failed?: boolean }>()
+  useEffect(() => {
+    if (!enabled) return
+    let active = true
+    let url: string | undefined
+    void load(file.id).then(({ bytes }) => {
+      if (!active) return
+      if (!bytes) { setState({ id: file.id, failed: true }); return }
+      url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: mime }))
+      setState({ id: file.id, url })
+    }).catch(() => {
+      if (active) setState({ id: file.id, failed: true })
+    })
+    return () => { active = false; if (url) URL.revokeObjectURL(url) }
+  }, [enabled, file.id, load, mime])
+  return state?.id === file.id ? state : undefined
+}
+
+function FileArtwork({ attachment }: { attachment: MessagingAttachment }) {
+  const kind = attachmentKind(attachment)
+  return <span className="im-file-art" data-kind={kind}>
+    {kind === 'PDF' ? 'PDF' : <MessagingIcon name={imageMime.test(attachment.mime) ? 'image' : 'document'} />}
+  </span>
+}
+
+export function AttachmentCard({ attachment, load, open, thumbnail = true, compact = false, thumbnailSizes }: {
+  attachment: MessagingAttachment; load: ReadAttachment; open: () => void; thumbnail?: boolean; compact?: boolean; thumbnailSizes?: ThumbnailSizes
+}) {
+  const target = useRef<HTMLButtonElement>(null)
+  const [seen, setSeen] = useState(false)
+  const wantsImage = thumbnail && imageMime.test(attachment.mime)
+  useEffect(() => {
+    const node = target.current
+    const Observer = node?.ownerDocument.defaultView?.IntersectionObserver
+    if (!node || !wantsImage || seen) return
+    if (!Observer) { setSeen(true); return }
+    const observer = new Observer(entries => { if (entries.some(entry => entry.isIntersecting)) setSeen(true) }, { rootMargin: '160px' })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [seen, wantsImage])
+  const media = useMediaUrl(attachment, load, attachment.mime, wantsImage && seen)
+  const size = wantsImage ? thumbnailSizes?.get(attachment.id) : undefined
+  const imageStyle = size && {
+    width: `min(${size.width}px, calc(var(--im-thumbnail-max-height) * ${size.width / size.height}))`,
+    aspectRatio: `${size.width} / ${size.height}`
+  }
+  const showsThumbnail = wantsImage && (!!media?.url || !!size)
+  return <button type="button" ref={target} className="im-file-card" title={attachment.name} data-attachment-id={attachment.id}
+    aria-label={`预览 ${attachment.name}`} data-image={showsThumbnail} data-compact={compact} onClick={open}>
+    {showsThumbnail
+      ? media?.url ? <img src={media.url} alt={attachment.name} style={imageStyle} draggable={false} onLoad={event => {
+          const { naturalWidth: width, naturalHeight: height } = event.currentTarget
+          if (!thumbnailSizes || !width || !height || size) return
+          // Keep geometry for recent images without retaining their decoded bytes.
+          const oldest = thumbnailSizes.keys().next().value
+          if (oldest && thumbnailSizes.size >= 1024) thumbnailSizes.delete(oldest)
+          thumbnailSizes.set(attachment.id, { width, height })
+        }} /> : <span className="im-thumbnail-placeholder" style={imageStyle} aria-hidden="true">
+          <MessagingIcon name="image" />
+        </span>
+      : <><FileArtwork attachment={attachment} />
+        <span className="im-file-label">
+          <strong>{attachment.name}</strong>
+          <small>{attachmentKind(attachment)} · {sizeLabel(attachment.size)}</small>
+        </span>
+        <MessagingIcon name="right" /></>}
+  </button>
+}
+
+export function PersonRow({ person, detail, selected, disabled, onClick }: {
+  person: MessagingPerson; detail?: string; selected?: boolean; disabled?: boolean; onClick: () => void
+}) {
+  return <button type="button" className="im-person-row" onClick={onClick} aria-pressed={selected} disabled={disabled}>
+    <Avatar name={person.name} personId={person.id} athena={isMessagingAssistant(person.id) || isMessagingGroupAssistant(person.id)}
+      character={person.assistantCharacter} /><span>{person.name}</span>
+    {detail && <small className="im-person-detail">{detail}</small>}
+    {selected !== undefined && <span className="im-check">{selected && <MessagingIcon name="check" />}</span>}
+  </button>
+}
+
+export function Modal({ name, dismiss, children, className = '' }: { name: string; dismiss: () => void; children: ReactNode; className?: string }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const node = dialog.current
+    if (!node) return
+    node.showModal()
+    return () => node.close()
+  }, [])
+  return <dialog ref={dialog} className={`im-dialog ${className}`} aria-label={name}
+    onCancel={event => { event.preventDefault(); dismiss() }}
+    onClick={event => { if (event.target === event.currentTarget) dismiss() }}>
+    <div className="im-dialog-body">
+      <header><strong>{name}</strong><IconButton label="关闭" icon="close" onClick={dismiss} /></header>
+      {children}
+    </div>
+  </dialog>
+}

@@ -70,9 +70,25 @@ npm run git:integration:preflight -- --repo /absolute/path/to/integration-202608
 npm run git:integration -- sync-main --repo /absolute/path/to/integration-20260831-01 --manifest /absolute/path/to/integration-20260831-01/config/sherlock-integration-batches/20260831-01.json
 ```
 
+若 `sync-main` 保留了 main 冲突，先在集成 worktree 中解决并提交合并，保留 `MERGE_HEAD` 指定的 main 父提交。然后调用执行器 API `continueIntegrationMain`，提供原批次 ID、该完整 main SHA、持久 owner token 并先 `dryRun: true`。该入口只接受干净的双父提交边界（第一个父提交必须是活动租约 tip，第二个必须是明确确认的规范 main 历史），要求原 manifest 字节未变，并重新执行声明检查；之后由执行器记录同步与 CAS 推进租约。不要手改 manifest 或 lease。恢复已记录边界后，再正常 `sync-main` 到 canonical main 的最新提交。
+
+### 恢复已合入的历史登记
+
+若当前规范 `main` 已随某个功能分支合入，或多个预览合并之后才补完整批次验证，先用以下命令核对历史边界：
+
+```bash
+npm run git:integration -- reconcile-records --repo <integration-worktree> --manifest <manifest> --confirm-batch <batch> --confirm-tip <current-integration-sha> --confirm-main <current-main-sha> --dry-run --json
+```
+
+执行器验证持久 owner、精确提交、干净工作树及原合并边界。待登记功能必须是历史双父合并的精确第二父提交，且交接卡仍与该功能分支匹配。确认 dry-run 后去掉该参数，执行器在当前集成提交上统一执行一次完整的声明检查。全部通过后提交历史登记，分别记录原合并提交和实际验证提交，再更新租约。后续仍须通过接受预检并取得用户对精确集成 tip 的验收。
+
+历史补登记会收集本轮所有失败的检查组；任何一组失败都不会写入清单或租约。
+
 ## 5. 接受、晋升与取消
 
 用户先在批准的共享客户端中接受精确 integration tip；Plan B 到位前不在 feature worktree 构建共享客户端。接受只记录元数据，不推进 `main`：
+
+接受和晋升预检中，已登记合并的功能分支可以继续开发。只有原交接 tip 仍是该分支的祖先、原双父合并在集成第一父提交历史中且第二父提交精确匹配交接 tip、验证提交位于该合并之后并包含于当前集成时，才按原交接范围核对提交、文件和检查证据。报告明确列出留待另行交接的后继 tip；不会自动合入后继、移动引用或改写交接卡。分支回退、改写、脏工作树及不匹配的历史证据仍阻止验收。新功能的 merge/continue 预检继续要求 live tip 精确匹配。
 
 ```bash
 npm run git:integration:preflight -- --repo /absolute/path/to/integration-20260831-01 --phase accept --manifest /absolute/path/to/integration-20260831-01/config/sherlock-integration-batches/20260831-01.json --commit <accepted-integration-sha>
@@ -120,3 +136,25 @@ npm run git:handoff -- --help
 npm run git:integration:preflight -- --help
 npm run git:integration -- --help
 ```
+
+## 已合并功能的后续修复
+
+### 仅供本地测试的聚焦预览
+
+当用户只要求本地测试且不允许重跑历史功能检查时，执行器 API `mergeIntegrationFeature` 可显式传入 `previewOnly: true`，先 `dryRun: true` 再执行。它仍执行正常合并预检、所有权检查和功能交接卡中的全部检查，创建并保留合并提交，但不会写入 `merged` 完整批次验证记录；`accept` 和 `promote` 继续阻止未完整验证的批次。
+
+如果已有解决冲突后提交的未记录合并，使用 `continueIntegrationPreview`，提供同一持久 owner token、精确 `confirmBatchId` 和 `confirmTip`，先 dry run。它只接受父提交精确匹配租约和原交接 tip 的干净合并边界，运行原功能聚焦检查后推进预览租约，不更改清单或伪造完整批次验证。原功能分支可以已有严格后继，以便随后通过正常 `refreshIntegrationHandoff` 更新交接卡。
+
+预览完成后仍按本地测试构建手册启动；不得把 `preview-ready` 当作正式验收。未来正式集成仍须使用原有 `continue` 完整验证当前声明检查。此入口不替代 Plan B 的共享构建器或 Plan C 的隔离预览。
+
+验收前功能分支继续修复时，先重新生成交接卡，再使用受所有权和精确 tip 保护的更新入口。旧卡和证据保留在 Git 历史；新卡必须是同一分支、以原交接 tip 为基线的严格后继，更新后必须重新执行 merge、accept、promote。已接受批次不能刷新。
+
+```bash
+node scripts/refresh-sherlock-integration-handoff.mjs --repo <integration-worktree> --manifest <manifest> --handoff <new-card> --confirm-batch <batch> --confirm-tip <current-integration-sha> --dry-run
+```
+
+确认 dry-run 后去掉该参数执行。此入口不接受脏工作区，不改变功能引用，也不复用旧 tip 的检查结论。
+
+## 向未验收批次追加独立功能
+
+执行器 API `appendIntegrationHandoff` 可追加另一张有效交接卡。调用前仍需检查工作区干净；使用已有持久 owner token，并精确提供 `confirmBatchId` 与 `confirmTip`，先 `dryRun: true` 再执行。该入口拒绝已验收批次、重复功能、失效交接卡及错误所有者；保留原功能与合并证据，把新功能的检查加入批次。追加只登记交接卡，后续仍须执行 `merge` 预检与合并，并由用户验收；不得手改清单或释放租约来代替此流程。

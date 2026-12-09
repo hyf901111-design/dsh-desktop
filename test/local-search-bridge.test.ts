@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { LocalSearchBridge } from '../src/main/search/local-search-bridge'
 
 async function postSearch(
@@ -189,4 +189,31 @@ describe('LocalSearchBridge', () => {
 
     await expect(postSearch(endpoint, { query: 'test' })).rejects.toBeInstanceOf(TypeError)
   })
+})
+
+it('routes authenticated fetch requests to the rendered browser reader', async () => {
+  const readPage = vi.fn(async (url: string) => ({ url, statusCode:200, body:{kind:'text',content:'已登录页面正文'},truncated:false }))
+  const bridge = new LocalSearchBridge({ search: async () => ({sources:[],truncated:false}), readPage })
+  const endpoint = await bridge.start()
+  try {
+    const response = await fetch(`${endpoint.url}/fetch`, {method:'POST',headers:{authorization:`Bearer ${endpoint.token}`,'content-type':'application/json'},body:JSON.stringify({url:'https://example.com/document'})})
+    expect(response.status).toBe(200)
+    expect((await response.json()).body.content).toBe('已登录页面正文')
+    expect(readPage).toHaveBeenCalledOnce()
+    const unauthorized = await fetch(`${endpoint.url}/fetch`, {method:'POST'})
+    expect(unauthorized.status).toBe(401)
+  } finally { await bridge.stop() }
+})
+
+it('only forwards authenticated browser operations with their execution session', async () => {
+  const browserUse = vi.fn(async (input: unknown) => ({observation:{url:'https://www.baidu.com'},input}))
+  const bridge = new LocalSearchBridge({search:async()=>({sources:[],truncated:false}),browserUse})
+  const endpoint=await bridge.start()
+  try {
+    const denied=await fetch(`${endpoint.url}/browser`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'open',sessionId:'s',url:'https://www.baidu.com'})})
+    expect(denied.status).toBe(401);expect(browserUse).not.toHaveBeenCalled()
+    const response=await fetch(`${endpoint.url}/browser`,{method:'POST',headers:{authorization:`Bearer ${endpoint.token}`,'content-type':'application/json'},body:JSON.stringify({op:'open',sessionId:'s',url:'https://www.baidu.com'})})
+    expect(response.status).toBe(200)
+    expect(browserUse.mock.calls[0]?.[0]).toEqual({op:'open',sessionId:'s',url:'https://www.baidu.com'})
+  }finally{await bridge.stop()}
 })

@@ -1,0 +1,191 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261016-06",
+  "branch": "codex/integration/20261016-06",
+  "baseMainCommit": "5a9e926e2a59d160a3a722814c9ff068d1b82fba",
+  "expectedMainCommit": "5a9e926e2a59d160a3a722814c9ff068d1b82fba",
+  "createdAt": "2026-10-16T07:43:13.419Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "统一所有菜单的半透明背景",
+        "branch": "codex/feat/scrollbar-update-polish-20261016",
+        "baseCommit": "7e2f7a4f03ef0eda54cb73e5ecb3145f15b30c39",
+        "tipCommit": "b11894893ca92f30ac8f016eb0b1968eb6d9b117",
+        "commits": [
+          {
+            "commit": "b11894893ca92f30ac8f016eb0b1968eb6d9b117",
+            "parents": [
+              "7e2f7a4f03ef0eda54cb73e5ecb3145f15b30c39"
+            ],
+            "subject": "修复：派生和笔记菜单旧底色覆盖统一背景"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "docs/releases/sherlock-1.3.3.md"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/figma-derived-menu-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/about-info.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-refinements.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/style.css"
+          },
+          {
+            "status": "M",
+            "path": "test/slash-menu-expanded.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "48项菜单/笔记/日志检查及typecheck通过，证据/tmp/ework-menu-material-final-confirmed.log与-final-type.log。",
+            "verifiedCommit": "b11894893ca92f30ac8f016eb0b1968eb6d9b117",
+            "completedAt": "2026-10-16T07:47:54.650337+00:00",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "48项菜单/笔记/日志检查及typecheck通过，证据/tmp/ework-menu-material-final-confirmed.log与-final-type.log。",
+            "verifiedCommit": "b11894893ca92f30ac8f016eb0b1968eb6d9b117",
+            "completedAt": "2026-10-16T07:47:54.650337+00:00",
+            "timeoutMs": 30000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/menu-surface-theme.test.ts",
+              "test/slash-menu-expanded.test.js",
+              "test/notes-native-menu.test.ts",
+              "test/skill-command-patch.test.js",
+              "test/update-release-notes.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "48项菜单/笔记/日志检查及typecheck通过，证据/tmp/ework-menu-material-final-confirmed.log与-final-type.log。",
+            "verifiedCommit": "b11894893ca92f30ac8f016eb0b1968eb6d9b117",
+            "completedAt": "2026-10-16T07:47:54.650337+00:00",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实Chromium深浅主题验证后加载原生和派生CSS、BlockNote行/壳：共用背景blur阴影，非活动行透明，hover/selected保留；原生独立笔记窗口仅统一rgba底色，不宣称CSS可模糊父窗口。"
+        },
+        "acceptanceCriteria": [
+          "所有菜单背景复用图1工作区的半透明底色/blur24/边框阴影",
+          "保留现有布局、内容、操作和主题切换",
+          "与已授权1.3.3一起发布，上传前验收真实客户端"
+        ],
+        "risks": [
+          "正式包尚未重建和上传；必须从干净main重新签名打包",
+          "research-derived-menu-final.test.ts在未修改main也因已打包代码锚点歧义不能启动；并非本次背景回归。真实derivedCSS后加载的Chromium检查已覆盖本次变更。"
+        ],
+        "generatedAt": "2026-10-16T07:47:54.650337+00:00"
+      },
+      "merged": {
+        "mergeCommit": "13c4d4993e730dd3185e22b327491bd742e09b4f",
+        "verificationCommit": "13c4d4993e730dd3185e22b327491bd742e09b4f",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "13c4d4993e730dd3185e22b327491bd742e09b4f",
+            "completedAt": "2026-10-16T07:47:59.291Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check",
+            "verifiedCommit": "13c4d4993e730dd3185e22b327491bd742e09b4f",
+            "completedAt": "2026-10-16T07:47:59.291Z",
+            "timeoutMs": 30000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/menu-surface-theme.test.ts",
+              "test/slash-menu-expanded.test.js",
+              "test/notes-native-menu.test.ts",
+              "test/skill-command-patch.test.js",
+              "test/update-release-notes.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/menu-surface-theme.test.ts test/slash-menu-expanded.test.js test/notes-native-menu.test.ts test/skill-command-patch.test.js test/update-release-notes.test.ts",
+            "verifiedCommit": "13c4d4993e730dd3185e22b327491bd742e09b4f",
+            "completedAt": "2026-10-16T07:47:59.291Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-10-16T07:47:59.291Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "timeoutMs": 30000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/menu-surface-theme.test.ts",
+        "test/slash-menu-expanded.test.js",
+        "test/notes-native-menu.test.ts",
+        "test/skill-command-patch.test.js",
+        "test/update-release-notes.test.ts"
+      ],
+      "timeoutMs": 180000
+    }
+  ],
+  "mainSynchronizations": []
+}

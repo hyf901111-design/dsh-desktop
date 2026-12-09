@@ -1,0 +1,785 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20260922-01",
+  "branch": "codex/integration/20260922-01",
+  "baseMainCommit": "d797cb43c5fc81efa4cf8ef17f3e5f49d3402215",
+  "expectedMainCommit": "d797cb43c5fc81efa4cf8ef17f3e5f49d3402215",
+  "createdAt": "2026-09-22T06:48:37.478Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "EWork 插件应用MCP技能与统一菜单",
+        "branch": "codex/feat/ework-integrations-20260922",
+        "baseCommit": "dca7bcdf0f6ec8938f073096af50552aeebca73e",
+        "tipCommit": "08a78bae122c0c5c21ae10ec5b3d6d67db0137a9",
+        "commits": [
+          {
+            "commit": "ae8c99ede6c9aa8bb155da92a4335691abf18294",
+            "parents": [
+              "dca7bcdf0f6ec8938f073096af50552aeebca73e"
+            ],
+            "subject": "展示内置PPT制作技能并锁定启用状态"
+          },
+          {
+            "commit": "08a78bae122c0c5c21ae10ec5b3d6d67db0137a9",
+            "parents": [
+              "ae8c99ede6c9aa8bb155da92a4335691abf18294"
+            ],
+            "subject": "打开设置时退出插件等工作区页面"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-integration-runtime/skill-provider.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/integrations/bundled-skills.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/integrations/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/integrations/style.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/integrations/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/workspace-surface-host.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/integration-ui.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/integration-bundled-runtime.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/integration-bundled-skill.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/integration-view.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/workspace-surface-host.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "Builtin PPT locked skill and settings navigation typecheck",
+            "verifiedCommit": "08a78bae122c0c5c21ae10ec5b3d6d67db0137a9",
+            "completedAt": "2026-09-22T10:06:21.984546+00:00",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "--maxWorkers=4",
+              "test/integration-view.test.ts",
+              "test/integration-skill-detail.test.js",
+              "test/integration-skill-use.test.ts",
+              "test/integration-skill-composer.test.ts",
+              "test/integration-ipc.test.ts",
+              "test/integration-harness-e2e.test.js",
+              "test/profile-runtime-patches.test.js",
+              "test/preload-main-frame.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/integration-bundled-runtime.test.js",
+              "test/integration-bundled-skill.test.js",
+              "test/integration-skill-policy.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "Builtin PPT locked skill and settings navigation focused",
+            "verifiedCommit": "08a78bae122c0c5c21ae10ec5b3d6d67db0137a9",
+            "completedAt": "2026-09-22T10:06:24.916299+00:00",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/validate-integration-catalog.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "Builtin PPT locked skill and settings navigation catalog",
+            "verifiedCommit": "08a78bae122c0c5c21ae10ec5b3d6d67db0137a9",
+            "completedAt": "2026-09-22T10:06:24.992457+00:00",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "技能独立滚动已通过实际客户端核验；内置PPT锁定、正文与真实运行时调用以及设置退出完成聚焦检查，待本次包核验。"
+        },
+        "acceptanceCriteria": [
+          "右侧工作区入口与四类市场正确，返回和右屏按钮保留",
+          "API、MCP和技能经过真实Harness运行时，撤权与账号隔离生效",
+          "各类展开菜单使用中性透明模糊材质"
+        ],
+        "risks": [
+          "Google/Notion真实外部授权及生产Broker部署尚未验收",
+          "MCP动态OAuth不支持，当前支持显式Bearer/Header/无认证与STDIO",
+          "需在集成客户端进行原生验收后由用户接受精确提交"
+        ],
+        "generatedAt": "2026-09-22T10:06:25.035228+00:00"
+      },
+      "merged": {
+        "mergeCommit": "995aa555a991b504d54c923b121ab3c68b391988",
+        "verificationCommit": "995aa555a991b504d54c923b121ab3c68b391988",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "995aa555a991b504d54c923b121ab3c68b391988",
+            "completedAt": "2026-09-22T10:07:29.019Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "--maxWorkers=4",
+              "test/account-service.test.ts",
+              "test/bundled-plugin-profile.test.ts",
+              "test/figma-command-menu-layout.test.js",
+              "test/figma-panel-motion-runtime.test.ts",
+              "test/harness-bundled-package-resolution.test.ts",
+              "test/integration-broker.test.js",
+              "test/integration-catalog-worker.test.js",
+              "test/integration-catalog.test.ts",
+              "test/integration-client-flow.test.ts",
+              "test/integration-context.test.ts",
+              "test/integration-harness-e2e.test.js",
+              "test/integration-http-api.test.ts",
+              "test/integration-installer.test.ts",
+              "test/integration-ipc.test.ts",
+              "test/integration-legacy-connections.test.ts",
+              "test/integration-legacy-skills.test.ts",
+              "test/integration-mcp.test.ts",
+              "test/integration-oauth.test.ts",
+              "test/integration-openapi.test.ts",
+              "test/integration-operations.test.ts",
+              "test/integration-policy.test.ts",
+              "test/integration-providers.test.ts",
+              "test/integration-runtime-bridge.test.ts",
+              "test/integration-runtime-errors.test.js",
+              "test/integration-runtime.test.js",
+              "test/integration-service.test.ts",
+              "test/integration-skill-policy.test.js",
+              "test/integration-skills.test.ts",
+              "test/integration-store.test.ts",
+              "test/integration-task-dependencies.test.ts",
+              "test/integration-vault.test.ts",
+              "test/integration-view.test.ts",
+              "test/menu-surface-theme.test.ts",
+              "test/preload-main-frame.test.ts",
+              "test/profile-runtime-patches.test.js",
+              "test/research-task-integrations.test.js",
+              "test/scheduled-task-view.test.ts",
+              "test/sherlock-office-theme.test.js",
+              "test/workspace-surface-host.test.ts",
+              "test/scheduled-tasks.test.ts",
+              "test/component-scheduled-tasks.test.ts",
+              "test/research-task-runtime.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run --maxWorkers=4 test/account-service.test.ts test/bundled-plugin-profile.test.ts test/figma-command-menu-layout.test.js test/figma-panel-motion-runtime.test.ts test/harness-bundled-package-resolution.test.ts test/integration-broker.test.js test/integration-catalog-worker.test.js test/integration-catalog.test.ts test/integration-client-flow.test.ts test/integration-context.test.ts test/integration-harness-e2e.test.js test/integration-http-api.test.ts test/integration-installer.test.ts test/integration-ipc.test.ts test/integration-legacy-connections.test.ts test/integration-legacy-skills.test.ts test/integration-mcp.test.ts test/integration-oauth.test.ts test/integration-openapi.test.ts test/integration-operations.test.ts test/integration-policy.test.ts test/integration-providers.test.ts test/integration-runtime-bridge.test.ts test/integration-runtime-errors.test.js test/integration-runtime.test.js test/integration-service.test.ts test/integration-skill-policy.test.js test/integration-skills.test.ts test/integration-store.test.ts test/integration-task-dependencies.test.ts test/integration-vault.test.ts test/integration-view.test.ts test/menu-surface-theme.test.ts test/preload-main-frame.test.ts test/profile-runtime-patches.test.js test/research-task-integrations.test.js test/scheduled-task-view.test.ts test/sherlock-office-theme.test.js test/workspace-surface-host.test.ts test/scheduled-tasks.test.ts test/component-scheduled-tasks.test.ts test/research-task-runtime.test.js",
+            "verifiedCommit": "995aa555a991b504d54c923b121ab3c68b391988",
+            "completedAt": "2026-09-22T10:07:29.019Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/validate-integration-catalog.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/validate-integration-catalog.mjs",
+            "verifiedCommit": "995aa555a991b504d54c923b121ab3c68b391988",
+            "completedAt": "2026-09-22T10:07:29.019Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-09-22T10:07:29.019Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "研究画布草稿输入与生成任务预览修正",
+        "branch": "codex/feat/research-component-spec-20260922",
+        "baseCommit": "09cf79c115db286e0c9a4c07c740ea0105e1353e",
+        "tipCommit": "9ee5ef321472ff66db088df6bd9109a18cbc6268",
+        "commits": [
+          {
+            "commit": "9ee5ef321472ff66db088df6bd9109a18cbc6268",
+            "parents": [
+              "09cf79c115db286e0c9a4c07c740ea0105e1353e"
+            ],
+            "subject": "修正画布草稿输入布局与生成过程提示"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/canvas-creation-tools.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/figma-generation-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-refinements.css"
+          },
+          {
+            "status": "A",
+            "path": "test/figma-canvas-draft-layout.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/figma-subagent-panel-width.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/figma-canvas-draft-layout.test.ts",
+              "test/figma-subagent-panel-width.test.ts",
+              "test/research-generation-controls.test.ts",
+              "test/figma-canvas-gestures-ui.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "46项聚焦测试通过，覆盖链接输入区、聚焦描边、按钮提示及子任务首帧宽度。",
+            "verifiedCommit": "9ee5ef321472ff66db088df6bd9109a18cbc6268",
+            "completedAt": "2026-09-23T02:26:25.833185+00:00",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过。",
+            "verifiedCommit": "9ee5ef321472ff66db088df6bd9109a18cbc6268",
+            "completedAt": "2026-09-23T02:26:25.833185+00:00",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "功能工作树不构建共享客户端；集成后在原生客户端检查。"
+        },
+        "acceptanceCriteria": [
+          "链接输入区随卡片高度伸缩，创建按钮贴底",
+          "智能容器输入框聚焦时不增加高亮描边",
+          "生成卡片右上角功能按钮悬停显示文字提示",
+          "子代理生成任务右侧预览首帧即占满内容宽度"
+        ],
+        "risks": [
+          "按钮悬停与真实尺寸响应需在集成客户端复验。"
+        ],
+        "generatedAt": "2026-09-23T02:26:25.833185+00:00"
+      },
+      "merged": {
+        "mergeCommit": "020ac807e91b47b115707a0c49e5fe995b3635d3",
+        "verificationCommit": "020ac807e91b47b115707a0c49e5fe995b3635d3",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "020ac807e91b47b115707a0c49e5fe995b3635d3",
+            "completedAt": "2026-09-23T02:27:02.660Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "--maxWorkers=4",
+              "test/account-service.test.ts",
+              "test/bundled-plugin-profile.test.ts",
+              "test/figma-command-menu-layout.test.js",
+              "test/figma-panel-motion-runtime.test.ts",
+              "test/harness-bundled-package-resolution.test.ts",
+              "test/integration-broker.test.js",
+              "test/integration-catalog-worker.test.js",
+              "test/integration-catalog.test.ts",
+              "test/integration-client-flow.test.ts",
+              "test/integration-context.test.ts",
+              "test/integration-harness-e2e.test.js",
+              "test/integration-http-api.test.ts",
+              "test/integration-installer.test.ts",
+              "test/integration-ipc.test.ts",
+              "test/integration-legacy-connections.test.ts",
+              "test/integration-legacy-skills.test.ts",
+              "test/integration-mcp.test.ts",
+              "test/integration-oauth.test.ts",
+              "test/integration-openapi.test.ts",
+              "test/integration-operations.test.ts",
+              "test/integration-policy.test.ts",
+              "test/integration-providers.test.ts",
+              "test/integration-runtime-bridge.test.ts",
+              "test/integration-runtime-errors.test.js",
+              "test/integration-runtime.test.js",
+              "test/integration-service.test.ts",
+              "test/integration-skill-policy.test.js",
+              "test/integration-skills.test.ts",
+              "test/integration-store.test.ts",
+              "test/integration-task-dependencies.test.ts",
+              "test/integration-vault.test.ts",
+              "test/integration-view.test.ts",
+              "test/menu-surface-theme.test.ts",
+              "test/preload-main-frame.test.ts",
+              "test/profile-runtime-patches.test.js",
+              "test/research-task-integrations.test.js",
+              "test/scheduled-task-view.test.ts",
+              "test/sherlock-office-theme.test.js",
+              "test/workspace-surface-host.test.ts",
+              "test/scheduled-tasks.test.ts",
+              "test/component-scheduled-tasks.test.ts",
+              "test/research-task-runtime.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run --maxWorkers=4 test/account-service.test.ts test/bundled-plugin-profile.test.ts test/figma-command-menu-layout.test.js test/figma-panel-motion-runtime.test.ts test/harness-bundled-package-resolution.test.ts test/integration-broker.test.js test/integration-catalog-worker.test.js test/integration-catalog.test.ts test/integration-client-flow.test.ts test/integration-context.test.ts test/integration-harness-e2e.test.js test/integration-http-api.test.ts test/integration-installer.test.ts test/integration-ipc.test.ts test/integration-legacy-connections.test.ts test/integration-legacy-skills.test.ts test/integration-mcp.test.ts test/integration-oauth.test.ts test/integration-openapi.test.ts test/integration-operations.test.ts test/integration-policy.test.ts test/integration-providers.test.ts test/integration-runtime-bridge.test.ts test/integration-runtime-errors.test.js test/integration-runtime.test.js test/integration-service.test.ts test/integration-skill-policy.test.js test/integration-skills.test.ts test/integration-store.test.ts test/integration-task-dependencies.test.ts test/integration-vault.test.ts test/integration-view.test.ts test/menu-surface-theme.test.ts test/preload-main-frame.test.ts test/profile-runtime-patches.test.js test/research-task-integrations.test.js test/scheduled-task-view.test.ts test/sherlock-office-theme.test.js test/workspace-surface-host.test.ts test/scheduled-tasks.test.ts test/component-scheduled-tasks.test.ts test/research-task-runtime.test.js",
+            "verifiedCommit": "020ac807e91b47b115707a0c49e5fe995b3635d3",
+            "completedAt": "2026-09-23T02:27:02.660Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/validate-integration-catalog.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/validate-integration-catalog.mjs",
+            "verifiedCommit": "020ac807e91b47b115707a0c49e5fe995b3635d3",
+            "completedAt": "2026-09-23T02:27:02.660Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/research-html-theme.test.js",
+              "test/research-design-policy.test.js",
+              "test/research-task-runtime.test.js",
+              "test/shared-component-validation.test.js",
+              "test/research-generation-controls.test.ts",
+              "test/figma-canvas-gestures-ui.test.ts",
+              "test/research-generation-expand-final.test.ts",
+              "test/research-derived-task-presentation.test.ts",
+              "test/research-canvas-render-performance.test.ts",
+              "test/research-board-client-adapter.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/research-html-theme.test.js test/research-design-policy.test.js test/research-task-runtime.test.js test/shared-component-validation.test.js test/research-generation-controls.test.ts test/figma-canvas-gestures-ui.test.ts test/research-generation-expand-final.test.ts test/research-derived-task-presentation.test.ts test/research-canvas-render-performance.test.ts test/research-board-client-adapter.test.js --reporter=dot",
+            "verifiedCommit": "020ac807e91b47b115707a0c49e5fe995b3635d3",
+            "completedAt": "2026-09-23T02:27:02.660Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/computer-controller.test.ts",
+              "test/computer-vision.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run test/computer-controller.test.ts test/computer-vision.test.js",
+            "verifiedCommit": "020ac807e91b47b115707a0c49e5fe995b3635d3",
+            "completedAt": "2026-09-23T02:27:02.660Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "020ac807e91b47b115707a0c49e5fe995b3635d3",
+            "completedAt": "2026-09-23T02:27:02.660Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-09-23T02:27:02.660Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "同进程多窗口电脑键盘输入修复",
+        "branch": "codex/feat/computer-keyboard-routing-20260923",
+        "baseCommit": "d797cb43c5fc81efa4cf8ef17f3e5f49d3402215",
+        "tipCommit": "f581564df312e43484dd8995c252a23302e9ee89",
+        "commits": [
+          {
+            "commit": "37e2e4f8ce4aa335e8baa065f85dfe04a09bdf5f",
+            "parents": [
+              "d797cb43c5fc81efa4cf8ef17f3e5f49d3402215"
+            ],
+            "subject": "修复：同进程多窗口下的电脑键盘输入"
+          },
+          {
+            "commit": "f7e1f43583b9179e8ffa05f7dbef08859deb74f0",
+            "parents": [
+              "37e2e4f8ce4aa335e8baa065f85dfe04a09bdf5f"
+            ],
+            "subject": "修复：识别桌面驱动异常形式的多窗口键盘拒绝"
+          },
+          {
+            "commit": "f581564df312e43484dd8995c252a23302e9ee89",
+            "parents": [
+              "f7e1f43583b9179e8ffa05f7dbef08859deb74f0"
+            ],
+            "subject": "文档：补充多窗口键盘拒绝的SDK异常路径"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "docs/research/computer-use-integration.md"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/computer-use-tools.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/computer/controller.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/computer-controller.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/computer-controller.test.ts",
+              "test/computer-vision.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "Computer Use 控制器与视觉准入 53 项聚焦测试通过",
+            "verifiedCommit": "f581564df312e43484dd8995c252a23302e9ee89",
+            "completedAt": "2026-09-23T01:26:48Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过",
+            "verifiedCommit": "f581564df312e43484dd8995c252a23302e9ee89",
+            "completedAt": "2026-09-23T01:26:48Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "功能 worktree 不构建或替换共享客户端；真实飞书输入在集成客户端验收"
+        },
+        "acceptanceCriteria": [
+          "飞书同进程多窗口下对明确坐标的输入框执行 type，文字在目标输入框可见且未进入其他窗口",
+          "同一拒绝码下 key 和有定位的 hotkey 到达精确目标窗口，原前台应用恢复",
+          "无定位或 AX 写入结果不确定时不盲目重复输入，并返回可供继续操作的新观察"
+        ],
+        "risks": [
+          "前台辅助投递会短暂改变系统焦点，真实并行使用需在客户端观察",
+          "Cua Driver 对 Web 输入的 AX 回读不能作为渲染结果证据，需核对截图"
+        ],
+        "generatedAt": "2026-09-23T01:26:48Z"
+      },
+      "merged": {
+        "mergeCommit": "67f20d73719c59feadf9463591b63dbe9f99a9d5",
+        "verificationCommit": "67f20d73719c59feadf9463591b63dbe9f99a9d5",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "67f20d73719c59feadf9463591b63dbe9f99a9d5",
+            "completedAt": "2026-09-23T01:34:22.565Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "--maxWorkers=4",
+              "test/account-service.test.ts",
+              "test/bundled-plugin-profile.test.ts",
+              "test/figma-command-menu-layout.test.js",
+              "test/figma-panel-motion-runtime.test.ts",
+              "test/harness-bundled-package-resolution.test.ts",
+              "test/integration-broker.test.js",
+              "test/integration-catalog-worker.test.js",
+              "test/integration-catalog.test.ts",
+              "test/integration-client-flow.test.ts",
+              "test/integration-context.test.ts",
+              "test/integration-harness-e2e.test.js",
+              "test/integration-http-api.test.ts",
+              "test/integration-installer.test.ts",
+              "test/integration-ipc.test.ts",
+              "test/integration-legacy-connections.test.ts",
+              "test/integration-legacy-skills.test.ts",
+              "test/integration-mcp.test.ts",
+              "test/integration-oauth.test.ts",
+              "test/integration-openapi.test.ts",
+              "test/integration-operations.test.ts",
+              "test/integration-policy.test.ts",
+              "test/integration-providers.test.ts",
+              "test/integration-runtime-bridge.test.ts",
+              "test/integration-runtime-errors.test.js",
+              "test/integration-runtime.test.js",
+              "test/integration-service.test.ts",
+              "test/integration-skill-policy.test.js",
+              "test/integration-skills.test.ts",
+              "test/integration-store.test.ts",
+              "test/integration-task-dependencies.test.ts",
+              "test/integration-vault.test.ts",
+              "test/integration-view.test.ts",
+              "test/menu-surface-theme.test.ts",
+              "test/preload-main-frame.test.ts",
+              "test/profile-runtime-patches.test.js",
+              "test/research-task-integrations.test.js",
+              "test/scheduled-task-view.test.ts",
+              "test/sherlock-office-theme.test.js",
+              "test/workspace-surface-host.test.ts",
+              "test/scheduled-tasks.test.ts",
+              "test/component-scheduled-tasks.test.ts",
+              "test/research-task-runtime.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run --maxWorkers=4 test/account-service.test.ts test/bundled-plugin-profile.test.ts test/figma-command-menu-layout.test.js test/figma-panel-motion-runtime.test.ts test/harness-bundled-package-resolution.test.ts test/integration-broker.test.js test/integration-catalog-worker.test.js test/integration-catalog.test.ts test/integration-client-flow.test.ts test/integration-context.test.ts test/integration-harness-e2e.test.js test/integration-http-api.test.ts test/integration-installer.test.ts test/integration-ipc.test.ts test/integration-legacy-connections.test.ts test/integration-legacy-skills.test.ts test/integration-mcp.test.ts test/integration-oauth.test.ts test/integration-openapi.test.ts test/integration-operations.test.ts test/integration-policy.test.ts test/integration-providers.test.ts test/integration-runtime-bridge.test.ts test/integration-runtime-errors.test.js test/integration-runtime.test.js test/integration-service.test.ts test/integration-skill-policy.test.js test/integration-skills.test.ts test/integration-store.test.ts test/integration-task-dependencies.test.ts test/integration-vault.test.ts test/integration-view.test.ts test/menu-surface-theme.test.ts test/preload-main-frame.test.ts test/profile-runtime-patches.test.js test/research-task-integrations.test.js test/scheduled-task-view.test.ts test/sherlock-office-theme.test.js test/workspace-surface-host.test.ts test/scheduled-tasks.test.ts test/component-scheduled-tasks.test.ts test/research-task-runtime.test.js",
+            "verifiedCommit": "67f20d73719c59feadf9463591b63dbe9f99a9d5",
+            "completedAt": "2026-09-23T01:34:22.565Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/validate-integration-catalog.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/validate-integration-catalog.mjs",
+            "verifiedCommit": "67f20d73719c59feadf9463591b63dbe9f99a9d5",
+            "completedAt": "2026-09-23T01:34:22.565Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/research-html-theme.test.js",
+              "test/research-design-policy.test.js",
+              "test/research-task-runtime.test.js",
+              "test/shared-component-validation.test.js",
+              "test/research-generation-controls.test.ts",
+              "test/figma-canvas-gestures-ui.test.ts",
+              "test/research-generation-expand-final.test.ts",
+              "test/research-derived-task-presentation.test.ts",
+              "test/research-canvas-render-performance.test.ts",
+              "test/research-board-client-adapter.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/research-html-theme.test.js test/research-design-policy.test.js test/research-task-runtime.test.js test/shared-component-validation.test.js test/research-generation-controls.test.ts test/figma-canvas-gestures-ui.test.ts test/research-generation-expand-final.test.ts test/research-derived-task-presentation.test.ts test/research-canvas-render-performance.test.ts test/research-board-client-adapter.test.js --reporter=dot",
+            "verifiedCommit": "67f20d73719c59feadf9463591b63dbe9f99a9d5",
+            "completedAt": "2026-09-23T01:34:22.565Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/computer-controller.test.ts",
+              "test/computer-vision.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run test/computer-controller.test.ts test/computer-vision.test.js",
+            "verifiedCommit": "67f20d73719c59feadf9463591b63dbe9f99a9d5",
+            "completedAt": "2026-09-23T01:34:22.565Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "67f20d73719c59feadf9463591b63dbe9f99a9d5",
+            "completedAt": "2026-09-23T01:34:22.565Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-09-23T01:34:22.565Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npx",
+        "vitest",
+        "run",
+        "--maxWorkers=4",
+        "test/account-service.test.ts",
+        "test/bundled-plugin-profile.test.ts",
+        "test/figma-command-menu-layout.test.js",
+        "test/figma-panel-motion-runtime.test.ts",
+        "test/harness-bundled-package-resolution.test.ts",
+        "test/integration-broker.test.js",
+        "test/integration-catalog-worker.test.js",
+        "test/integration-catalog.test.ts",
+        "test/integration-client-flow.test.ts",
+        "test/integration-context.test.ts",
+        "test/integration-harness-e2e.test.js",
+        "test/integration-http-api.test.ts",
+        "test/integration-installer.test.ts",
+        "test/integration-ipc.test.ts",
+        "test/integration-legacy-connections.test.ts",
+        "test/integration-legacy-skills.test.ts",
+        "test/integration-mcp.test.ts",
+        "test/integration-oauth.test.ts",
+        "test/integration-openapi.test.ts",
+        "test/integration-operations.test.ts",
+        "test/integration-policy.test.ts",
+        "test/integration-providers.test.ts",
+        "test/integration-runtime-bridge.test.ts",
+        "test/integration-runtime-errors.test.js",
+        "test/integration-runtime.test.js",
+        "test/integration-service.test.ts",
+        "test/integration-skill-policy.test.js",
+        "test/integration-skills.test.ts",
+        "test/integration-store.test.ts",
+        "test/integration-task-dependencies.test.ts",
+        "test/integration-vault.test.ts",
+        "test/integration-view.test.ts",
+        "test/menu-surface-theme.test.ts",
+        "test/preload-main-frame.test.ts",
+        "test/profile-runtime-patches.test.js",
+        "test/research-task-integrations.test.js",
+        "test/scheduled-task-view.test.ts",
+        "test/sherlock-office-theme.test.js",
+        "test/workspace-surface-host.test.ts",
+        "test/scheduled-tasks.test.ts",
+        "test/component-scheduled-tasks.test.ts",
+        "test/research-task-runtime.test.js"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/validate-integration-catalog.mjs"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/research-html-theme.test.js",
+        "test/research-design-policy.test.js",
+        "test/research-task-runtime.test.js",
+        "test/shared-component-validation.test.js",
+        "test/research-generation-controls.test.ts",
+        "test/figma-canvas-gestures-ui.test.ts",
+        "test/research-generation-expand-final.test.ts",
+        "test/research-derived-task-presentation.test.ts",
+        "test/research-canvas-render-performance.test.ts",
+        "test/research-board-client-adapter.test.js",
+        "--reporter=dot"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npx",
+        "vitest",
+        "run",
+        "test/computer-controller.test.ts",
+        "test/computer-vision.test.js"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

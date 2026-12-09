@@ -1,0 +1,188 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261010-04",
+  "branch": "codex/integration/20261010-04",
+  "baseMainCommit": "042b3cc46d62b2a8623fe7fe9e09b14282e83fc3",
+  "expectedMainCommit": "042b3cc46d62b2a8623fe7fe9e09b14282e83fc3",
+  "createdAt": "2026-10-10T15:10:18.557Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "免费源面板刷新参数兼容与分钟区间修正",
+        "branch": "codex/feat/free-data-skill-20261010",
+        "baseCommit": "eb47be48549908e98a6e4e8f1ca7c90271eee03a",
+        "tipCommit": "620cfa56e74f2261073bcb208500e6e68f305b31",
+        "commits": [
+          {
+            "commit": "06fa543b75fbda5ae9a8c0b605c96eb2c36a2a2e",
+            "parents": [
+              "eb47be48549908e98a6e4e8f1ca7c90271eee03a"
+            ],
+            "subject": "修复：兼容免费源面板重复刷新频率并拒绝冲突配置"
+          },
+          {
+            "commit": "70192c19d5076bd26f2344eabb8cdf9cc90e7642",
+            "parents": [
+              "06fa543b75fbda5ae9a8c0b605c96eb2c36a2a2e"
+            ],
+            "subject": "修复：分钟量价图按真实周期显示筛选范围"
+          },
+          {
+            "commit": "620cfa56e74f2261073bcb208500e6e68f305b31",
+            "parents": [
+              "70192c19d5076bd26f2344eabb8cdf9cc90e7642"
+            ],
+            "subject": "修复：窄宽度量价区间控件允许换行"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "docs/superpowers/plans/2026-10-11-free-data-generation-fast-path.md"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/component-refresh-policy.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/market-price-volume.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-plan.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench.js"
+          },
+          {
+            "status": "A",
+            "path": "test/market-price-volume-minute.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/workbench-public-data.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "/Users/heyafeng/Documents/ChatGPT/sherlock-desktop/node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workbench-public-data.test.js",
+              "test/component-refresh-policy.test.js",
+              "test/market-price-volume-minute.test.js",
+              "test/workbench-chart-motion.test.js",
+              "test/component-source-binding.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "刷新参数兼容、权限、实际分钟区间与映射聚焦检查通过",
+            "verifiedCommit": "620cfa56e74f2261073bcb208500e6e68f305b31",
+            "completedAt": "2026-10-11T01:12:45.784038+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "/Users/heyafeng/Documents/ChatGPT/sherlock-desktop/node_modules/typescript/bin/tsc",
+              "--noEmit",
+              "-p",
+              "tsconfig.node.json"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过",
+            "verifiedCommit": "620cfa56e74f2261073bcb208500e6e68f305b31",
+            "completedAt": "2026-10-11T01:12:45.784038+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "功能worktree禁止构建共享客户端；集成版本进行实际客户端生成和分钟刷新验收"
+        },
+        "acceptanceCriteria": [
+          "客户端3类工作台首次生成真实内容与每分钟刷新绑定",
+          "保留显式模型与推理设置，常用免费模板不逐卡启动模型",
+          "数据失败/取消独立处理，修改需求不复用旧来源"
+        ],
+        "risks": [
+          "免费接口为尽力而为",
+          "公共来源依赖网络和源站响应",
+          "旧工作台前端夹具26项失败已用原基线对照记录，未当作通过"
+        ],
+        "generatedAt": "2026-10-11T01:12:45.784038+00:00"
+      },
+      "merged": {
+        "mergeCommit": "e0879b60dfc80dadfa3659a41aacbf1f8202d786",
+        "verificationCommit": "e0879b60dfc80dadfa3659a41aacbf1f8202d786",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "/Users/heyafeng/Documents/ChatGPT/sherlock-desktop/node_modules/vitest/vitest.mjs",
+              "run",
+              "test/free-data-sources.test.js",
+              "test/integration-bundled-skill.test.js",
+              "test/research-component-source-tools.test.js",
+              "test/component-agent-scope.test.js",
+              "test/research-task-runtime.test.js",
+              "-t",
+              "free data|builtin free|immutable bundled|visible DataYes|current China|Shenwan|fund holdings|scope|offline|permission|connected|grants|source preference"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node /Users/heyafeng/Documents/ChatGPT/sherlock-desktop/node_modules/vitest/vitest.mjs run test/free-data-sources.test.js test/integration-bundled-skill.test.js test/research-component-source-tools.test.js test/component-agent-scope.test.js test/research-task-runtime.test.js -t free data|builtin free|immutable bundled|visible DataYes|current China|Shenwan|fund holdings|scope|offline|permission|connected|grants|source preference",
+            "verifiedCommit": "e0879b60dfc80dadfa3659a41aacbf1f8202d786",
+            "completedAt": "2026-10-11T01:13:31.116Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "/Users/heyafeng/Documents/ChatGPT/sherlock-desktop/node_modules/typescript/bin/tsc",
+              "--noEmit",
+              "-p",
+              "tsconfig.node.json"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node /Users/heyafeng/Documents/ChatGPT/sherlock-desktop/node_modules/typescript/bin/tsc --noEmit -p tsconfig.node.json",
+            "verifiedCommit": "e0879b60dfc80dadfa3659a41aacbf1f8202d786",
+            "completedAt": "2026-10-11T01:13:31.116Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-10-11T01:13:31.116Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "node",
+        "/Users/heyafeng/Documents/ChatGPT/sherlock-desktop/node_modules/vitest/vitest.mjs",
+        "run",
+        "test/free-data-sources.test.js",
+        "test/integration-bundled-skill.test.js",
+        "test/research-component-source-tools.test.js",
+        "test/component-agent-scope.test.js",
+        "test/research-task-runtime.test.js",
+        "-t",
+        "free data|builtin free|immutable bundled|visible DataYes|current China|Shenwan|fund holdings|scope|offline|permission|connected|grants|source preference"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "/Users/heyafeng/Documents/ChatGPT/sherlock-desktop/node_modules/typescript/bin/tsc",
+        "--noEmit",
+        "-p",
+        "tsconfig.node.json"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

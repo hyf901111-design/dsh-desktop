@@ -1,0 +1,178 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261015-02",
+  "branch": "codex/integration/20261015-02",
+  "baseMainCommit": "0ebaf0b84fe9f385be575b19ee8e5b133efe8ea1",
+  "expectedMainCommit": "0ebaf0b84fe9f385be575b19ee8e5b133efe8ea1",
+  "createdAt": "2026-10-15T06:10:36.286Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "首页新增六款主题、移除指定主题与展开按钮优化",
+        "branch": "codex/feat/home-theme-switch-20261015",
+        "baseCommit": "927fc3c7f9c5ca1aa59e289a674da3821ab4aec1",
+        "tipCommit": "8d1b51de7e0bea90abb5321ab0ecb0cb9fe30387",
+        "commits": [
+          {
+            "commit": "1a29fe190b300f5f3aac011dca2363e4a34d866a",
+            "parents": [
+              "927fc3c7f9c5ca1aa59e289a674da3821ab4aec1"
+            ],
+            "subject": "调整：首页移除指定主题并增强展开按钮辨识度"
+          },
+          {
+            "commit": "8d1b51de7e0bea90abb5321ab0ecb0cb9fe30387",
+            "parents": [
+              "1a29fe190b300f5f3aac011dca2363e4a34d866a"
+            ],
+            "subject": "新增：首页接入六款动态主题与预览卡片"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/figma-home.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-theme-configs.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-theme-shaders.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-themes.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/figma-home-materials.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/home-theme-controller.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/home-theme-motion-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/home-theme-renderer-browser.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/home-theme-controller.test.ts",
+              "test/home-theme-renderer-browser.test.js",
+              "test/home-theme-motion-browser.test.js",
+              "test/figma-home-materials.test.js",
+              "test/figma-home-entry-spacing.test.js",
+              "--maxWorkers=1",
+              "--testTimeout=30000",
+              "--hookTimeout=60000"
+            ],
+            "outcome": "passed",
+            "summary": "45项主题、渲染、动效、窗口居中、展开按钮材质与输入布局聚焦检查通过",
+            "verifiedCommit": "8d1b51de7e0bea90abb5321ab0ecb0cb9fe30387",
+            "completedAt": "2026-10-15T08:49:04.072503+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过",
+            "verifiedCommit": "8d1b51de7e0bea90abb5321ab0ecb0cb9fe30387",
+            "completedAt": "2026-10-15T08:49:04.072503+00:00",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "差异检查通过",
+            "verifiedCommit": "8d1b51de7e0bea90abb5321ab0ecb0cb9fe30387",
+            "completedAt": "2026-10-15T08:49:04.072503+00:00",
+            "timeoutMs": 30000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实Chromium渲染13款动态背景的深浅色并对照Figma检查，14主题循环及键盘切换、旧LotusTech偏好回退、三种窗口宽度中三卡与背景中心误差小于0.6px均通过；展开按钮在明暗背景上保持清晰。最终客户端将在集成构建后复核。"
+        },
+        "acceptanceCriteria": [
+          "新增Haseeb、Kirian、Splines、Antiquue、EmreTuran、AbramovDesign六款动态背景及Figma预览",
+          "移除LotusTech并让旧偏好安全回退默认主题",
+          "底部三卡相对背景区域居中，侧栏和窄窗口下正常",
+          "右上角展开按钮具有更明显的半透明底色",
+          "最终客户端实际复核并保持打开供用户测试"
+        ],
+        "risks": [],
+        "generatedAt": "2026-10-15T08:49:04.072503+00:00"
+      },
+      "merged": {
+        "mergeCommit": "9639096a625966fc926183df3cf36d94b62c368b",
+        "verificationCommit": "9639096a625966fc926183df3cf36d94b62c368b",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "9639096a625966fc926183df3cf36d94b62c368b",
+            "completedAt": "2026-10-15T08:52:20.933Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check",
+            "verifiedCommit": "9639096a625966fc926183df3cf36d94b62c368b",
+            "completedAt": "2026-10-15T08:52:20.933Z",
+            "timeoutMs": 30000
+          }
+        ],
+        "recordedAt": "2026-10-15T08:52:20.933Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "timeoutMs": 30000
+    }
+  ],
+  "mainSynchronizations": []
+}

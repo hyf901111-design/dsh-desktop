@@ -1,0 +1,212 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261201-01",
+  "branch": "codex/integration/20261201-01",
+  "baseMainCommit": "1ab7ed2680e7e3ec08df314e6bcea2e4a21fa09e",
+  "expectedMainCommit": "1ab7ed2680e7e3ec08df314e6bcea2e4a21fa09e",
+  "createdAt": "2026-11-30T23:33:35.125Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "EWork Odyssey 发版脚本独立集成",
+        "branch": "codex/feat/desktop-release-scripts-20261201",
+        "baseCommit": "1ab7ed2680e7e3ec08df314e6bcea2e4a21fa09e",
+        "tipCommit": "fc1b8e86e79b27f9291e29f2e79f504c84c075e4",
+        "commits": [
+          {
+            "commit": "fc1b8e86e79b27f9291e29f2e79f504c84c075e4",
+            "parents": [
+              "1ab7ed2680e7e3ec08df314e6bcea2e4a21fa09e"
+            ],
+            "subject": "发布：集成三端归档验收、Windows 签名和同步更新流程"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": ".github/workflows/release.yml"
+          },
+          {
+            "status": "M",
+            "path": "config/sherlock-stable-download-worker.toml"
+          },
+          {
+            "status": "M",
+            "path": "docs/sherlock-formal-release-runbook.md"
+          },
+          {
+            "status": "A",
+            "path": "electron-builder.windows.cjs"
+          },
+          {
+            "status": "M",
+            "path": "package.json"
+          },
+          {
+            "status": "M",
+            "path": "scripts/cloudflare-r2-multipart-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/cloudflare-r2-multipart-worker.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/cloudflare-release-plan.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/cloudflare-release-retention.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/desktop-release-channels.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/desktop-release-cohort.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/prepare-bundled-plugin-profile.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/publish-cloudflare-release.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/sherlock-release-download.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/cloudflare-release.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/desktop-release-cohort.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/release-download-range.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/release.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/stable-download-worker.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/desktop-release-cohort.test.js",
+              "test/cloudflare-release.test.ts",
+              "test/stable-download-worker.test.ts",
+              "test/release-download-range.test.js",
+              "test/release.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "5 组发布测试，57 项通过。",
+            "verifiedCommit": "fc1b8e86e79b27f9291e29f2e79f504c84c075e4",
+            "completedAt": "2026-11-30T23:33:33.744Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "fc1b8e86e79b27f9291e29f2e79f504c84c075e4",
+            "completedAt": "2026-11-30T23:33:33.744Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "本批仅涉及打包、签名校验和发布脚本。Windows 11 已用真实预览 NSIS 确认未签名安装器会被拒绝。"
+        },
+        "acceptanceCriteria": [
+          "三端产物与安装证据绑定同一提交及版本。",
+          "不可变资源公开验证后用单一记录开放更新。",
+          "旧 CI 发布入口关闭，构建和开发版预览继续可用。"
+        ],
+        "risks": [
+          "Windows 构建机仍需接入公开可信签名身份。",
+          "Linux 客户端源码与打包入口属于独立集成范围。",
+          "PPT 编辑器版本标记测试在修改前的 main 上已有同样失败。"
+        ],
+        "generatedAt": "2026-11-30T23:33:33.744Z"
+      },
+      "merged": {
+        "mergeCommit": "95835f2a4b218d96d65ddd367a332b12bad111c7",
+        "verificationCommit": "95835f2a4b218d96d65ddd367a332b12bad111c7",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/desktop-release-cohort.test.js",
+              "test/cloudflare-release.test.ts",
+              "test/stable-download-worker.test.ts",
+              "test/release-download-range.test.js",
+              "test/release.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/desktop-release-cohort.test.js test/cloudflare-release.test.ts test/stable-download-worker.test.ts test/release-download-range.test.js test/release.test.ts",
+            "verifiedCommit": "95835f2a4b218d96d65ddd367a332b12bad111c7",
+            "completedAt": "2026-11-30T23:34:00.768Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "95835f2a4b218d96d65ddd367a332b12bad111c7",
+            "completedAt": "2026-11-30T23:34:00.768Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-11-30T23:34:00.768Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/desktop-release-cohort.test.js",
+        "test/cloudflare-release.test.ts",
+        "test/stable-download-worker.test.ts",
+        "test/release-download-range.test.js",
+        "test/release.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

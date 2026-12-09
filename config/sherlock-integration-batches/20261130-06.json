@@ -1,0 +1,824 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261130-06",
+  "branch": "codex/integration/20261130-06",
+  "baseMainCommit": "e9428b89626cbf2b72f6176b048e41689b8bcbc2",
+  "expectedMainCommit": "e9428b89626cbf2b72f6176b048e41689b8bcbc2",
+  "createdAt": "2026-11-30T07:05:48.649Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "创建应用欢迎页随机灵感",
+        "branch": "codex/feat/factory-random-inspiration-20261130",
+        "baseCommit": "e9428b89626cbf2b72f6176b048e41689b8bcbc2",
+        "tipCommit": "9559b5aea1e2d28d62081887ed2bcb812b050d0a",
+        "commits": [
+          {
+            "commit": "9559b5aea1e2d28d62081887ed2bcb812b050d0a",
+            "parents": [
+              "e9428b89626cbf2b72f6176b048e41689b8bcbc2"
+            ],
+            "subject": "在创建应用欢迎页用骰子抽取五十条可编辑的随机灵感"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/spreadsheet-client.mjs"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/inspiration.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/ui-copy.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/spreadsheet/icons.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-workspace-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/pending-conversation-rendered.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/workspace-mode-welcome.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过",
+            "verifiedCommit": "9559b5aea1e2d28d62081887ed2bcb812b050d0a",
+            "completedAt": "2026-11-30T07:05:31.420448+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/app-factory-workspace-browser.test.ts",
+              "test/workspace-mode-welcome.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "浏览器验证骰子按钮、两轮去重抽取、中英文及三类对话的草稿替换",
+            "verifiedCommit": "9559b5aea1e2d28d62081887ed2bcb812b050d0a",
+            "completedAt": "2026-11-30T07:05:31.420448+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "shows the app factory welcome"
+            ],
+            "outcome": "passed",
+            "summary": "原生对话组件验证保留手写草稿、可编辑、没有自动发送",
+            "verifiedCommit": "9559b5aea1e2d28d62081887ed2bcb812b050d0a",
+            "completedAt": "2026-11-30T07:05:31.420448+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "浏览器渲染的创建页按钮与右侧对话组件聚焦检查通过"
+        },
+        "acceptanceCriteria": [
+          "实心骰子按钮按当前语言随机填入可编辑的应用提示词",
+          "每轮50条不重复，手写内容保留，由用户决定发送"
+        ],
+        "risks": [],
+        "generatedAt": "2026-11-30T07:05:31.420448+00:00"
+      },
+      "merged": {
+        "mergeCommit": "1faa6f2ce57580c64ff4c49c93b1b707144c120b",
+        "verificationCommit": "1faa6f2ce57580c64ff4c49c93b1b707144c120b",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "1faa6f2ce57580c64ff4c49c93b1b707144c120b",
+            "completedAt": "2026-11-30T07:06:36.073Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/app-factory-workspace-browser.test.ts",
+              "test/workspace-mode-welcome.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/app-factory-workspace-browser.test.ts test/workspace-mode-welcome.test.js",
+            "verifiedCommit": "1faa6f2ce57580c64ff4c49c93b1b707144c120b",
+            "completedAt": "2026-11-30T07:06:36.073Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "shows the app factory welcome"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/pending-conversation-rendered.test.js -t shows the app factory welcome",
+            "verifiedCommit": "1faa6f2ce57580c64ff4c49c93b1b707144c120b",
+            "completedAt": "2026-11-30T07:06:36.073Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-11-30T07:06:36.073Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "首页应用管理与探索应用程序分页",
+        "branch": "codex/feat/home-manage-apps-20261130",
+        "baseCommit": "0cc7583f2f9860703ce7344b35e2ec7c9b3802a5",
+        "tipCommit": "401d53feeb6524a1b4ac03d139644093920cd22a",
+        "commits": [
+          {
+            "commit": "401d53feeb6524a1b4ac03d139644093920cd22a",
+            "parents": [
+              "0cc7583f2f9860703ce7344b35e2ec7c9b3802a5"
+            ],
+            "subject": "加深浅色幽丝浮光壁纸的粒子与丝带纹理"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/home-ghost-fibers-renderer.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-theme-assets/react-bits/ghost-fibers-light.png"
+          },
+          {
+            "status": "M",
+            "path": "test/home-theme-preview-browser.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查",
+            "verifiedCommit": "401d53feeb6524a1b4ac03d139644093920cd22a",
+            "completedAt": "2026-11-30T08:14:46.866330+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/home-app-pagination-browser.test.ts",
+              "test/figma-home-entry-spacing.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "首页管理入口、外观、宽窄窗口和键盘导航",
+            "verifiedCommit": "401d53feeb6524a1b4ac03d139644093920cd22a",
+            "completedAt": "2026-11-30T08:14:50.553204+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/explore-menu-browser.test.ts",
+              "-t",
+              "pages the live application grid|centers each application page|fades application tile backgrounds"
+            ],
+            "outcome": "passed",
+            "summary": "验证深浅主题应用卡片悬停和移出过渡、减少动态效果、应用图标尺寸和分页",
+            "verifiedCommit": "401d53feeb6524a1b4ac03d139644093920cd22a",
+            "completedAt": "2026-11-30T08:14:57.653643+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/explore-random-wallpapers-browser.test.ts",
+              "-t",
+              "changes entire wallpaper pages"
+            ],
+            "outcome": "passed",
+            "summary": "两种窗口尺寸下的壁纸分页回归",
+            "verifiedCommit": "401d53feeb6524a1b4ac03d139644093920cd22a",
+            "completedAt": "2026-11-30T08:15:06.633064+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/explore-quota-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "管理用量页签切换回归",
+            "verifiedCommit": "401d53feeb6524a1b4ac03d139644093920cd22a",
+            "completedAt": "2026-11-30T08:15:11.750081+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "SHERLOCK_TEST_CHROMIUM=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/home-theme-preview-browser.test.js",
+              "-t",
+              "keeps light ghost fibers"
+            ],
+            "outcome": "passed",
+            "summary": "浅色幽丝浮光首页在三个动画时刻的纸色与纹理对比度",
+            "verifiedCommit": "401d53feeb6524a1b4ac03d139644093920cd22a",
+            "completedAt": "2026-11-30T08:15:13.324207+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实浏览器验证应用卡片在深浅主题的移入淡入、相邻卡片切换和移出淡出，验证减少动态效果偏好；渲染核验首页三个动画时刻并比对缩略图和深色输出"
+        },
+        "acceptanceCriteria": [
+          "首页管理入口位于加号左侧",
+          "探索的应用程序页签展示首页所有图标与名称并可打开",
+          "放不下时可上下整页切换，圆点标识当前页",
+          "每一页包括末页垂直居中，各种留白和比例的图标等视觉尺寸",
+          "鼠标划入及划出应用卡片时背景平滑过渡",
+          "浅色幽丝浮光在对话首页清晰可见，缩略图使用相同渲染"
+        ],
+        "risks": [],
+        "generatedAt": "2026-11-30T08:14:34.247557+00:00"
+      },
+      "merged": {
+        "mergeCommit": "d8c432ddc09cdfb64dadf3323b919b337a108792",
+        "verificationCommit": "d8c432ddc09cdfb64dadf3323b919b337a108792",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "d8c432ddc09cdfb64dadf3323b919b337a108792",
+            "completedAt": "2026-11-30T08:15:17.361Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/app-factory-workspace-browser.test.ts",
+              "test/workspace-mode-welcome.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/app-factory-workspace-browser.test.ts test/workspace-mode-welcome.test.js",
+            "verifiedCommit": "d8c432ddc09cdfb64dadf3323b919b337a108792",
+            "completedAt": "2026-11-30T08:15:17.361Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "shows the app factory welcome"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/pending-conversation-rendered.test.js -t shows the app factory welcome",
+            "verifiedCommit": "d8c432ddc09cdfb64dadf3323b919b337a108792",
+            "completedAt": "2026-11-30T08:15:17.361Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/home-app-pagination-browser.test.ts",
+              "test/figma-home-entry-spacing.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/home-app-pagination-browser.test.ts test/figma-home-entry-spacing.test.js",
+            "verifiedCommit": "d8c432ddc09cdfb64dadf3323b919b337a108792",
+            "completedAt": "2026-11-30T08:15:17.361Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/explore-menu-browser.test.ts",
+              "-t",
+              "pages the live application grid"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/explore-menu-browser.test.ts -t pages the live application grid",
+            "verifiedCommit": "d8c432ddc09cdfb64dadf3323b919b337a108792",
+            "completedAt": "2026-11-30T08:15:17.361Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/explore-random-wallpapers-browser.test.ts",
+              "-t",
+              "changes entire wallpaper pages"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/explore-random-wallpapers-browser.test.ts -t changes entire wallpaper pages",
+            "verifiedCommit": "d8c432ddc09cdfb64dadf3323b919b337a108792",
+            "completedAt": "2026-11-30T08:15:17.361Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/explore-quota-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/explore-quota-browser.test.ts",
+            "verifiedCommit": "d8c432ddc09cdfb64dadf3323b919b337a108792",
+            "completedAt": "2026-11-30T08:15:17.361Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/sidebar-vibrancy.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/sidebar-vibrancy.test.ts",
+            "verifiedCommit": "d8c432ddc09cdfb64dadf3323b919b337a108792",
+            "completedAt": "2026-11-30T08:15:17.361Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "SHERLOCK_TEST_CHROMIUM=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/panel-toggle-drag-region.test.js",
+              "-t",
+              "uses an opaque shell"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env SHERLOCK_TEST_CHROMIUM=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/panel-toggle-drag-region.test.js -t uses an opaque shell",
+            "verifiedCommit": "d8c432ddc09cdfb64dadf3323b919b337a108792",
+            "completedAt": "2026-11-30T08:15:17.361Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-11-30T08:15:17.361Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "macOS 全屏工作区和侧栏显示稳定性",
+        "branch": "codex/feat/fullscreen-render-20261130",
+        "baseCommit": "17135007c766771ad499203d1c8116c0e5db5e6f",
+        "tipCommit": "6ccf79855449b3a723ba25fa744550e52208632a",
+        "commits": [
+          {
+            "commit": "6ccf79855449b3a723ba25fa744550e52208632a",
+            "parents": [
+              "17135007c766771ad499203d1c8116c0e5db5e6f"
+            ],
+            "subject": "限制欢迎页波纹图层大小，修复高分屏全屏时侧栏间歇缺图"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/shared/workspace-welcome-dots.css"
+          },
+          {
+            "status": "M",
+            "path": "test/panel-toggle-drag-region.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面端类型检查",
+            "verifiedCommit": "6ccf79855449b3a723ba25fa744550e52208632a",
+            "completedAt": "2026-11-30T07:51:59.180361+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/sidebar-vibrancy.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "窗口材质与侧栏回归",
+            "verifiedCommit": "6ccf79855449b3a723ba25fa744550e52208632a",
+            "completedAt": "2026-11-30T07:51:59.660785+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "SHERLOCK_TEST_CHROMIUM=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/panel-toggle-drag-region.test.js",
+              "-t",
+              "uses an opaque shell"
+            ],
+            "outcome": "passed",
+            "summary": "5K 分辨率深浅主题和全屏往返的渲染样式",
+            "verifiedCommit": "6ccf79855449b3a723ba25fa744550e52208632a",
+            "completedAt": "2026-11-30T07:52:00.974042+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "实际 5K 外接屏原生全屏采样、图块预算和侧栏稳定性复验"
+        },
+        "acceptanceCriteria": [
+          "原生全屏研究页左侧图标持续可见",
+          "退出全屏恢复窗口材质，重新进入和切换主题保持可用"
+        ],
+        "risks": [
+          "四项独立的桌面控件旧断言在本地主干与本分支同样失败。"
+        ],
+        "generatedAt": "2026-11-30T07:51:45.501731+00:00"
+      },
+      "merged": {
+        "mergeCommit": "7f8a469a1064204499eaff7e465ab7582fc333ef",
+        "verificationCommit": "7f8a469a1064204499eaff7e465ab7582fc333ef",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "7f8a469a1064204499eaff7e465ab7582fc333ef",
+            "completedAt": "2026-11-30T07:52:04.951Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/app-factory-workspace-browser.test.ts",
+              "test/workspace-mode-welcome.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/app-factory-workspace-browser.test.ts test/workspace-mode-welcome.test.js",
+            "verifiedCommit": "7f8a469a1064204499eaff7e465ab7582fc333ef",
+            "completedAt": "2026-11-30T07:52:04.951Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "shows the app factory welcome"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/pending-conversation-rendered.test.js -t shows the app factory welcome",
+            "verifiedCommit": "7f8a469a1064204499eaff7e465ab7582fc333ef",
+            "completedAt": "2026-11-30T07:52:04.951Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/home-app-pagination-browser.test.ts",
+              "test/figma-home-entry-spacing.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/home-app-pagination-browser.test.ts test/figma-home-entry-spacing.test.js",
+            "verifiedCommit": "7f8a469a1064204499eaff7e465ab7582fc333ef",
+            "completedAt": "2026-11-30T07:52:04.951Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/explore-menu-browser.test.ts",
+              "-t",
+              "pages the live application grid"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/explore-menu-browser.test.ts -t pages the live application grid",
+            "verifiedCommit": "7f8a469a1064204499eaff7e465ab7582fc333ef",
+            "completedAt": "2026-11-30T07:52:04.951Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/explore-random-wallpapers-browser.test.ts",
+              "-t",
+              "changes entire wallpaper pages"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/explore-random-wallpapers-browser.test.ts -t changes entire wallpaper pages",
+            "verifiedCommit": "7f8a469a1064204499eaff7e465ab7582fc333ef",
+            "completedAt": "2026-11-30T07:52:04.951Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/explore-quota-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/explore-quota-browser.test.ts",
+            "verifiedCommit": "7f8a469a1064204499eaff7e465ab7582fc333ef",
+            "completedAt": "2026-11-30T07:52:04.951Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/sidebar-vibrancy.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/sidebar-vibrancy.test.ts",
+            "verifiedCommit": "7f8a469a1064204499eaff7e465ab7582fc333ef",
+            "completedAt": "2026-11-30T07:52:04.951Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "SHERLOCK_TEST_CHROMIUM=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/panel-toggle-drag-region.test.js",
+              "-t",
+              "uses an opaque shell"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env SHERLOCK_TEST_CHROMIUM=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/panel-toggle-drag-region.test.js -t uses an opaque shell",
+            "verifiedCommit": "7f8a469a1064204499eaff7e465ab7582fc333ef",
+            "completedAt": "2026-11-30T07:52:04.951Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-11-30T07:52:04.951Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "npm",
+        "test",
+        "--",
+        "test/app-factory-workspace-browser.test.ts",
+        "test/workspace-mode-welcome.test.js"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "npm",
+        "test",
+        "--",
+        "test/pending-conversation-rendered.test.js",
+        "-t",
+        "shows the app factory welcome"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "npm",
+        "test",
+        "--",
+        "test/home-app-pagination-browser.test.ts",
+        "test/figma-home-entry-spacing.test.js"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "npm",
+        "test",
+        "--",
+        "test/explore-menu-browser.test.ts",
+        "-t",
+        "pages the live application grid"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "npm",
+        "test",
+        "--",
+        "test/explore-random-wallpapers-browser.test.ts",
+        "-t",
+        "changes entire wallpaper pages"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "npm",
+        "test",
+        "--",
+        "test/explore-quota-browser.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/sidebar-vibrancy.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "env",
+        "SHERLOCK_TEST_CHROMIUM=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "npm",
+        "test",
+        "--",
+        "test/panel-toggle-drag-region.test.js",
+        "-t",
+        "uses an opaque shell"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

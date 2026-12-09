@@ -111,7 +111,7 @@ describe('GitHub release contract', () => {
     expect(splash.match(/src="sherlock-logo\.svg"/g)).toHaveLength(2)
     expect(splash).toContain('class="logo-sheen"')
     expect(splash).toContain('class="keyhole-pulse"')
-    expect(splash).toContain('width: min(212px, 42vw)')
+    expect(splash).toContain('width: min(128px, 32vw)')
     expect(splash).toContain('logo-sheen 5.6s')
     expect(splash).toContain("document.documentElement.lang = 'zh-CN'")
     expect(splash).not.toContain('mask: url(')
@@ -160,13 +160,12 @@ describe('GitHub release contract', () => {
 
     expect(packageJson.dependencies['electron-updater']).toBeTruthy()
     expect(packageJson.build.publish).toEqual([
-      { provider: 'generic', url: 'https://updates.evanarts.com/latest/' }
+      { provider: 'generic', url: 'https://updates.evanarts.com/latest/', useMultipleRangeRequest: false }
     ])
-    expect(packageJson.build.win.verifyUpdateCodeSignature).toBe(false)
+    expect(packageJson.build.win.verifyUpdateCodeSignature).toBe(true)
     for (const asset of [
       'latest-mac-arm64.yml',
       'latest-mac-x64.yml',
-      'latest-mac.yml',
       'latest.yml',
       'sherlock-mac-arm64.zip.blockmap',
       'sherlock-mac-x64.zip.blockmap',
@@ -174,7 +173,6 @@ describe('GitHub release contract', () => {
     ]) {
       expect(workflow).toContain(asset)
     }
-    expect(workflow).toContain('merge-mac-update-metadata.mjs')
   })
 
   it('keeps builder jobs from attempting implicit tag publishing', async () => {
@@ -185,11 +183,15 @@ describe('GitHub release contract', () => {
     for (const script of [
       'package:mac',
       'package:mac:arm64',
+      'package:mac:arm64:unsigned-ci',
       'package:mac:x64',
+      'package:mac:x64:unsigned-ci',
       'package:win'
     ]) {
       expect(packageJson.scripts[script]).toContain('--publish never')
     }
+    expect(packageJson.scripts['package:mac:arm64:unsigned-ci']).toContain('--skip-signature')
+    expect(packageJson.scripts['package:mac:x64:unsigned-ci']).toContain('--skip-signature')
   })
 
   it('builds a legacy updater bridge and an Apple-notarized public installer', async () => {
@@ -226,7 +228,7 @@ describe('GitHub release contract', () => {
     expect(legacyBridgeBuilder).toContain('Squirrel.framework')
     expect(legacyBridgeBuilder).toContain('Mantle.framework')
     expect(legacyBridgeBuilder).toContain('ReactiveObjC.framework')
-    expect(legacyBridgeSource).toContain('Contents/Resources/Sherlock.app')
+    expect(legacyBridgeSource).toContain('Contents/Resources/EWork Odyssey.app')
     expect(legacyBridgeSource).toContain('com.evanarts.sherlock')
     expect(legacyBridgeSource).toContain('io.dsh.desktop')
     expect(legacyBridgeSource).toContain('moveItem')
@@ -280,8 +282,11 @@ describe('GitHub release contract', () => {
     expect(packageJson.scripts['package:dev:win']).toContain('verify-target.mjs win32 x64')
     expect(packageJson.scripts['package:dev:win']).toContain('electron-builder.dev.cjs')
     expect(packageJson.scripts['package:dev:win']).toContain('--publish never')
+    expect(packageJson.scripts['package:dev:win']).toContain('npm run prepare:bundled-plugin-profile && npm run build')
+    expect(developmentConfig).toContain("{ from: 'build/sherlock-plugin-profile', to: 'sherlock-plugin-profile' }")
+    expect(developmentConfig).toContain('publish: null')
     expect(developmentConfig).toContain("appId: 'io.dsh.desktop.dev'")
-    expect(developmentConfig).toContain("productName: 'Sherlock Dev'")
+    expect(developmentConfig).toContain("productName: 'EWork Odyssey Dev'")
     expect(developmentConfig).toContain("output: 'dist-dev'")
     expect(developmentConfig).toContain("dshDesktopChannel: 'development'")
     expect(developmentConfig).toContain(
@@ -291,10 +296,11 @@ describe('GitHub release contract', () => {
     expect(main).toContain("app.commandLine.getSwitchValue('sherlock-user-data-dir')")
     expect(main).toContain("app.commandLine.getSwitchValue('sherlock-app-data-dir')")
     expect(main).toContain("app.setPath('userData', identity.userData)")
-    expect(main).toContain('if (!developmentBuild)')
+    expect(main).toContain("developmentBuild && process.platform === 'win32' && await initializeWindowsPreviewUpdates()")
+    expect(main).toMatch(/if \(\(!developmentBuild \|\| previewUpdates\) && !acceptanceOrigin\) \{\s+startUpdateManager\(\)/u)
   })
 
-  it('builds and publishes every supported platform', async () => {
+  it('collects tag build artifacts and preserves the isolated Windows preview', async () => {
     const workflow = await readFile(
       path.join(projectRoot, '.github', 'workflows', 'release.yml'),
       'utf8'
@@ -305,7 +311,7 @@ describe('GitHub release contract', () => {
     expect(workflow).toContain('runs-on: windows-2022')
     expect(workflow).toContain('npm run package:dev:win')
     expect(workflow).toContain('Smoke test packaged Windows Harness')
-    expect(workflow).toContain("$executable = 'dist-dev\\win-unpacked\\Sherlock Dev.exe'")
+    expect(workflow).toContain("$executable = 'dist-dev\\win-unpacked\\EWork Odyssey Dev.exe'")
     expect(workflow).toContain('Packaged Windows Harness smoke test passed.')
     expect(workflow).toContain("Invoke-HarnessRpc 'workspace.create'")
     expect(workflow).toContain("Invoke-HarnessRpc 'session.create'")
@@ -324,7 +330,7 @@ describe('GitHub release contract', () => {
     ).toHaveLength(3)
   })
 
-  it('signs both macOS architectures without Apple services and atomically publishes Cloudflare', async () => {
+  it('requires build signing and leaves public publication to the desktop cohort', async () => {
     const workflow = await readFile(
       path.join(projectRoot, '.github', 'workflows', 'release.yml'),
       'utf8'
@@ -333,8 +339,8 @@ describe('GitHub release contract', () => {
     for (const secret of [
       'SHERLOCK_MACOS_CSC_LINK',
       'SHERLOCK_MACOS_CSC_KEY_PASSWORD',
-      'CLOUDFLARE_API_TOKEN',
-      'CLOUDFLARE_ACCOUNT_ID'
+      'WIN_CSC_LINK',
+      'WIN_CSC_KEY_PASSWORD'
     ]) {
       expect(workflow).toContain(`secrets.${secret}`)
     }
@@ -344,10 +350,11 @@ describe('GitHub release contract', () => {
     expect(workflow.match(/codesign --keychain .*--timestamp=none --force/g)).toHaveLength(2)
     expect(workflow.match(/refresh-mac-update-metadata\.mjs/g)).toHaveLength(2)
     expect(workflow.match(/CSC_IDENTITY_AUTO_DISCOVERY: 'false'/g)).toHaveLength(2)
-    expect(workflow).toContain('npm run release:cloudflare')
-    expect(workflow).toContain('--bucket sherlock-releases')
-    expect(workflow).toContain('https://updates.evanarts.com/latest/latest-mac.yml')
-    expect(workflow).toContain('Mirror release assets to ModelScope')
+    expect(workflow).toContain('npm run package:mac:arm64:unsigned-ci')
+    expect(workflow).toContain('npm run package:mac:x64:unsigned-ci')
+    expect(workflow).toContain('vars.SHERLOCK_WINDOWS_UPDATE_PUBLISHER')
+    expect(workflow).not.toContain('npm run release:cloudflare')
+    expect(workflow).not.toMatch(/^  publish:/m)
     expect(workflow).not.toContain('notarytool')
     expect(workflow).not.toContain('stapler')
     expect(workflow).not.toContain('spctl --assess')
@@ -362,7 +369,7 @@ describe('GitHub release contract', () => {
     )
   })
 
-  it('routes the published download through the official website', async () => {
+  it('links both READMEs to the EWork Odyssey stable download and Homebrew cask', async () => {
     const readmes = await Promise.all(
       ['README.md', 'README.zh.md'].map((file) =>
         readFile(path.join(projectRoot, file), 'utf8')
@@ -370,7 +377,8 @@ describe('GitHub release contract', () => {
     )
 
     for (const readme of readmes) {
-      expect(readme).toContain('https://www.dshdesktop.com/#download')
+      expect(readme).toContain('https://updates.evanarts.com/download/EWork-Odyssey-mac-arm64.dmg')
+      expect(readme).toContain('brew install --cask ework-odyssey')
       expect(readme).not.toContain('| Platform | Package | Download |')
       expect(readme).not.toContain('| 平台 | 安装包 | 下载 |')
       expect(readme).not.toContain('Coming soon')

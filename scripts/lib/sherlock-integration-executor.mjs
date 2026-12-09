@@ -15,7 +15,7 @@ import {
   validateFeatureHandoff,
   validateIntegrationBatchManifest
 } from './sherlock-integration-model.mjs'
-import { preflightIntegrationAction } from './sherlock-integration-preflight.mjs'
+import { preflightIntegrationAction, verifyFeatureHandoff } from './sherlock-integration-preflight.mjs'
 import {
   isAncestor,
   listRegisteredWorktrees,
@@ -316,9 +316,16 @@ function requirePassingPreflight(repository, phase, manifestPath, featureBranch,
   return report
 }
 
-function runDeclaredChecks(repository, checks, verifiedCommit, now) {
+function declaredCheckFailure(diagnostic) {
+  const error = new Error(`集成检查失败：${diagnostic}`)
+  error.checkFailure = true
+  return error
+}
+
+function runDeclaredChecks(repository, checks, verifiedCommit, now, { label = '已在暂存合并树执行', collectFailures = false } = {}) {
   const evidence = []
-  for (const check of checks) {
+  const failures = []
+  for (const [index, check] of checks.entries()) {
     const result = spawnSync(check.argv[0], check.argv.slice(1), {
       cwd: repository,
       encoding: 'utf8',
@@ -328,19 +335,22 @@ function runDeclaredChecks(repository, checks, verifiedCommit, now) {
     })
     if (result.error || result.status !== 0) {
       const diagnostic = result.error?.message || result.stderr || result.stdout || `退出码 ${result.status}`
-      const error = new Error(`集成检查失败：${check.argv.join(' ')}；${diagnostic.trim()}`)
-      error.checkFailure = true
-      throw error
+      const command = check.argv.join(' ')
+      if (!collectFailures) throw declaredCheckFailure(`${command}；${diagnostic.trim()}`)
+      const detail = diagnostic.trim()
+      failures.push(`第 ${index + 1} 组 ${command}；${detail.length > 5000 ? detail.slice(0, 5000) + '…' : detail}`)
+      continue
     }
     evidence.push({
       argv: [...check.argv],
       outcome: 'passed',
-      summary: `已在暂存合并树执行：${check.argv.join(' ')}`,
+      summary: `${label}：${check.argv.join(' ')}`,
       verifiedCommit,
       completedAt: now,
       timeoutMs: check.timeoutMs
     })
   }
+  if (failures.length) throw declaredCheckFailure(`共 ${failures.length}/${checks.length} 组未通过，未补登记。\n${failures.join('\n\n')}`)
   return evidence
 }
 
@@ -436,8 +446,9 @@ function mergeActions(featureBranch, checks) {
   ]
 }
 
-export function mergeIntegrationFeature({ integrationRepository, manifestPath, featureBranch, ownerToken, dryRun, now }) {
+export function mergeIntegrationFeature({ integrationRepository, manifestPath, featureBranch, ownerToken, dryRun, now, previewOnly = false }) {
   if (typeof dryRun !== 'boolean') fail('dryRun 必须为布尔值。')
+  if (typeof previewOnly !== 'boolean') fail('previewOnly 必须为布尔值。')
   checkedNow(now)
   const state = readManifestForMutation(integrationRepository, manifestPath)
   const feature = selectedFeature(state.manifest, featureBranch)
@@ -445,7 +456,10 @@ export function mergeIntegrationFeature({ integrationRepository, manifestPath, f
   requirePassingPreflight(state.context.worktreeRoot, 'merge', state.manifestPath, featureBranch)
   verifyMutationOwner(state.context, state.lease, ownerToken)
   if (isAncestor(state.context.worktreeRoot, feature.handoff.tipCommit, state.context.head)) fail('功能 tip 已在集成历史中；请使用 continue 恢复记录。')
-  const actions = mergeActions(featureBranch, state.manifest.integrationChecks)
+  const declared = previewOnly ? feature.handoff.checks : state.manifest.integrationChecks
+  if (previewOnly && !declared.length) fail('本地预览需要功能交接卡声明聚焦检查。')
+  const actions = mergeActions(featureBranch, declared)
+  if (previewOnly) actions.splice(-1, 1, action('preview-only', '仅准备本地预览；不记录完整合并验证，不允许验收或晋升。'))
   if (dryRun) return { schemaVersion: 1, status: 'planned', batchId: state.lease.batchId, branch: state.lease.branch, beforeCommit: state.context.head, afterCommit: state.context.head, actions }
 
   const beforeCommit = state.context.head
@@ -467,7 +481,7 @@ export function mergeIntegrationFeature({ integrationRepository, manifestPath, f
     fail(`合并命令失败：${merge.stderr.trim() || merge.stdout.trim()}`)
   }
   try {
-    const stagedChecks = runDeclaredChecks(state.context.worktreeRoot, state.manifest.integrationChecks, '0'.repeat(40), now)
+    const stagedChecks = runDeclaredChecks(state.context.worktreeRoot, declared, '0'.repeat(40), now)
     runGit(state.context.worktreeRoot, ['commit', '-m', `集成：合并功能 ${featureBranch}`])
     const mergeCommit = resolveRepositoryContext(state.context.worktreeRoot).head
     const parents = mergeParents(state.context.worktreeRoot, mergeCommit)
@@ -481,6 +495,7 @@ export function mergeIntegrationFeature({ integrationRepository, manifestPath, f
       nextTip: mergeCommit,
       updatedAt: now
     })
+    if (previewOnly) return { schemaVersion: 1, status: 'preview-ready', batchId: state.lease.batchId, branch: state.lease.branch, beforeCommit, afterCommit: mergeCommit, checks, actions }
     const afterCommit = recordMergedFeature({ repository: state.context.worktreeRoot, lease: advancedLease, manifest: state.manifest, manifestPath: state.manifestPath, featureBranch, mergeCommit, checks, now, ownerToken })
     return { schemaVersion: 1, status: 'merged', batchId: state.lease.batchId, branch: state.lease.branch, beforeCommit, afterCommit, actions }
   } catch (error) {
@@ -491,6 +506,31 @@ export function mergeIntegrationFeature({ integrationRepository, manifestPath, f
     }
     return mergeRecoveryResult({ repository: state.context.worktreeRoot, manifestPath: state.manifestPath, featureBranch, beforeCommit, actions })
   }
+}
+
+/** Resume a preserved, committed merge for local preview without claiming full batch verification.
+ * A successor handoff may then be refreshed; accept/promote still reject the unrecorded feature.
+ */
+export function continueIntegrationPreview({ integrationRepository, manifestPath, featureBranch, ownerToken, confirmBatchId, confirmTip, dryRun, now }) {
+  if (typeof dryRun !== 'boolean') fail('dryRun 必须为布尔值。')
+  checkedNow(now)
+  const state = readManifestForMutation(integrationRepository, manifestPath)
+  requireExactConfirmation(confirmBatchId, state.lease.batchId, 'confirmBatchId')
+  requireExactConfirmation(confirmTip, state.context.head, 'confirmTip')
+  verifyMutationOwner(state.context, state.lease, ownerToken, { requireLeaseTip: false })
+  sourceClean(state.context.worktreeRoot, '集成 worktree')
+  const feature = selectedFeature(state.manifest, featureBranch), parents = mergeParents(state.context.worktreeRoot, state.context.head)
+  if (feature.merged || state.lease.acceptedTip || !feature.handoff.checks.length || parents.length !== 2 || parents[1] !== feature.handoff.tipCommit ||
+    state.lease.currentTip !== state.context.head && parents[0] !== state.lease.currentTip ||
+    !isAncestor(state.context.worktreeRoot, feature.handoff.tipCommit, resolveCommit(state.context.worktreeRoot, `refs/heads/${featureBranch}`))) fail('本地预览只接受匹配租约与原功能 tip 的未验收合并边界。')
+  const actions = feature.handoff.checks.map(check => action('run-feature-check', '仅运行功能聚焦检查；完整批次验证保持待完成。', check.argv))
+  if (dryRun) return { schemaVersion: 1, status: 'planned', batchId: state.lease.batchId, branch: state.lease.branch, beforeCommit: state.context.head, afterCommit: state.context.head, actions }
+  const digest = manifestDigest(state.manifestPath)
+  const checks = runDeclaredChecks(state.context.worktreeRoot, feature.handoff.checks, state.context.head, now)
+  sourceClean(state.context.worktreeRoot, '集成 worktree')
+  if (resolveRepositoryContext(state.context.worktreeRoot).head !== state.context.head || manifestDigest(state.manifestPath) !== digest) fail('预览检查期间集成边界发生变化。')
+  if (state.lease.currentTip !== state.context.head) updateActiveBatchTip({ repository: state.context.worktreeRoot, ownerToken, expectedRevision: state.lease.revision, expectedTip: state.lease.currentTip, nextTip: state.context.head, updatedAt: now })
+  return { schemaVersion: 1, status: 'preview-ready', batchId: state.lease.batchId, branch: state.lease.branch, beforeCommit: state.context.head, afterCommit: state.context.head, checks, actions }
 }
 
 export function continueIntegrationFeature({ integrationRepository, manifestPath, featureBranch, ownerToken, dryRun, now }) {
@@ -753,6 +793,132 @@ export function synchronizeIntegrationMain({ integrationRepository, manifestPath
   }
 }
 
+// Like feature continuation, the owner first commits a resolved Git merge.
+// Only the exact two-parent boundary may then advance its lease and ledger.
+export function continueIntegrationMain({ integrationRepository, manifestPath, confirmBatchId, confirmMainCommit, ownerToken, dryRun, now }) {
+  if (typeof dryRun !== 'boolean') fail('dryRun 必须为布尔值。')
+  checkedNow(now)
+  const state = readManifestForMutation(integrationRepository, manifestPath)
+  verifyMutationOwner(state.context, state.lease, ownerToken, { requireLeaseTip: false })
+  requireExactConfirmation(confirmBatchId, state.lease.batchId, 'confirmBatchId')
+  const parents = mergeParents(state.context.worktreeRoot, state.context.head)
+  if (parents.length !== 2 || parents[0] !== state.lease.currentTip) fail('恢复 main 同步需要精确匹配租约 tip 的双父提交边界。')
+  requireExactConfirmation(confirmMainCommit, parents[1], 'confirmMainCommit')
+  if (isAncestor(state.context.worktreeRoot, parents[1], state.lease.currentTip)) fail('恢复边界必须包含尚未集成的 main 提交。')
+  const main = canonicalMainWorktree(state.context.worktreeRoot)
+  sourceClean(main.worktreeRoot, '规范 main worktree')
+  if (parents[1] === state.manifest.expectedMainCommit || !isAncestor(state.context.worktreeRoot, state.manifest.expectedMainCommit, parents[1]) || !isAncestor(state.context.worktreeRoot, parents[1], main.head)) fail('恢复边界必须同步 expectedMainCommit 之后的规范 main 历史。')
+  if (runGit(state.context.worktreeRoot, ['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { allowFailure: true }).status === 0) fail('main 冲突必须先解决并提交。')
+  const originalManifestBlob = runGit(state.context.worktreeRoot, ['rev-parse', `${state.lease.currentTip}:${state.lease.manifestPath}`]).stdout.trim()
+  const currentManifestBlob = runGit(state.context.worktreeRoot, ['hash-object', '--no-filters', '--', state.lease.manifestPath]).stdout.trim()
+  if (originalManifestBlob !== currentManifestBlob) fail('恢复边界不得修改原集成清单字节。')
+  requirePassingPreflight(state.context.worktreeRoot, 'sync-main', state.manifestPath, undefined, main.worktreeRoot)
+  const actions = [action('continue-main-sync', '重新验证精确的已解决 main 合并边界，再由执行器推进租约并记录同步证据。')]
+  if (dryRun) return resultFor('planned', state, state.context.head, state.context.head, actions)
+  try {
+    const checks = runDeclaredChecks(state.context.worktreeRoot, state.manifest.integrationChecks, state.context.head, now)
+    const lease = updateActiveBatchTip({ repository: state.context.worktreeRoot, ownerToken, expectedRevision: state.lease.revision, expectedTip: state.lease.currentTip, nextTip: state.context.head, updatedAt: now })
+    const afterCommit = recordMainSynchronization({ repository: state.context.worktreeRoot, lease, manifest: state.manifest, manifestPath: state.manifestPath, previousMainCommit: state.manifest.expectedMainCommit, mainCommit: parents[1], mergeCommit: state.context.head, checks, now, ownerToken })
+    return resultFor('main-synchronized', state, state.context.head, afterCommit, actions)
+  } catch (error) {
+    if (error?.checkFailure) fail(error.message)
+    return recoveryResult({ batchId: state.lease.batchId, branch: state.lease.branch, beforeCommit: state.context.head, repository: state.context.worktreeRoot, actions })
+  }
+}
+
+/** Record merges already present on the batch's first-parent history after testing its current tree. */
+export function reconcileIntegrationRecords({ integrationRepository, manifestPath, confirmBatchId, confirmTip, confirmMainCommit, ownerToken, dryRun, now }) {
+  if (typeof dryRun !== 'boolean') fail('dryRun 必须为布尔值。')
+  checkedNow(now)
+  const state = readManifestForMutation(integrationRepository, manifestPath)
+  const { context, lease, manifest } = state
+  const repository = context.worktreeRoot
+  verifyMutationOwner(context, lease, ownerToken)
+  requireExactConfirmation(confirmBatchId, lease.batchId, 'confirmBatchId')
+  requireExactConfirmation(confirmTip, context.head, 'confirmTip')
+  if (lease.acceptedTip) fail('已接受的批次不能恢复历史登记。')
+  sourceClean(repository, '集成 worktree')
+  if (runGit(repository, ['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { allowFailure: true }).status === 0) fail('必须先结束进行中的合并。')
+  const digest = manifestDigest(state.manifestPath)
+  const main = canonicalMainWorktree(repository)
+  sourceClean(main.worktreeRoot, '规范 main worktree')
+  requireExactConfirmation(confirmMainCommit, main.head, 'confirmMainCommit')
+  if (!isAncestor(repository, manifest.expectedMainCommit, main.head) || !isAncestor(repository, main.head, context.head)) {
+    fail('当前 main 必须继承批次已登记的 main，并已包含在当前集成提交中。')
+  }
+  const history = runGit(repository, ['rev-list', '--first-parent', '--parents', `${manifest.baseMainCommit}..${context.head}`])
+    .stdout.trim().split('\n').map(line => line.split(' '))
+  if (history.at(-1)?.[1] !== manifest.baseMainCommit) fail('批次基线不在当前集成的第一父提交历史上。')
+  const merges = history.filter(parents => parents.length === 3)
+  const featureMerges = new Map()
+  for (const feature of manifest.features.filter(entry => !entry.merged)) {
+    const { branch, tipCommit } = feature.handoff
+    const boundary = merges.find(([, first, second]) => second === tipCommit && !isAncestor(repository, tipCommit, first))
+    if (!boundary) fail(`${branch} 缺少精确的历史合并边界。`)
+    requirePassingPreflight(repository, 'continue', state.manifestPath, branch)
+    featureMerges.set(branch, boundary[0])
+  }
+  let mainMerge
+  if (manifest.expectedMainCommit !== main.head) {
+    const boundary = merges.find(([, first, second]) => !isAncestor(repository, main.head, first) && isAncestor(repository, main.head, second))
+    if (!boundary) fail('当前 main 缺少可核实的历史合并边界。')
+    mainMerge = boundary[0]
+  }
+  if (!mainMerge && featureMerges.size === 0) fail('没有待恢复的历史登记。')
+  if (!manifest.integrationChecks.length) fail('恢复历史登记需要批次声明验证命令。')
+
+  const actions = [
+    ...(mainMerge ? [action('recover-main-record', `恢复 main ${main.head} 的历史登记，原合并提交为 ${mainMerge}。`)] : []),
+    ...Array.from(featureMerges, ([branch, mergeCommit]) =>
+      action('recover-feature-record', `恢复 ${branch} 的历史登记，原合并提交为 ${mergeCommit}。`)),
+    ...manifest.integrationChecks.map(check =>
+      action('run-integration-check', `在当前集成提交 ${context.head} 执行声明的检查。`, [...check.argv])),
+    action('commit-historical-records', '检查全部成功后提交历史登记并推进租约。')
+  ]
+  if (dryRun) return resultFor('planned', state, context.head, context.head, actions)
+
+  let checks
+  try {
+    checks = runDeclaredChecks(repository, manifest.integrationChecks, context.head, now, {
+      label: '已在当前集成提交执行', collectFailures: true
+    })
+  } catch (error) {
+    if (error?.checkFailure) fail(error.message)
+    throw error
+  }
+  const current = readManifestForMutation(repository, state.manifestPath)
+  verifyMutationOwner(current.context, current.lease, ownerToken)
+  sourceClean(repository, '集成 worktree')
+  sourceClean(main.worktreeRoot, '规范 main worktree')
+  if (current.context.head !== context.head || current.lease.revision !== lease.revision ||
+      manifestDigest(state.manifestPath) !== digest || currentMainTip(repository) !== main.head) {
+    fail('验证期间集成提交、租约、清单或 main 已变化，请重新预检。')
+  }
+  for (const feature of manifest.features.filter(entry => featureMerges.has(entry.handoff.branch))) assertLiveFeatureTip(repository, feature)
+  const evidence = { verificationCommit: context.head, checks, recordedAt: now }
+  const next = validateIntegrationBatchManifest({
+    ...manifest,
+    expectedMainCommit: main.head,
+    mainSynchronizations: mainMerge ? [...manifest.mainSynchronizations, {
+      previousMainCommit: manifest.expectedMainCommit, mainCommit: main.head, mergeCommit: mainMerge, ...evidence
+    }] : manifest.mainSynchronizations,
+    features: manifest.features.map(feature => {
+      const mergeCommit = featureMerges.get(feature.handoff.branch)
+      return mergeCommit ? { ...feature, merged: { mergeCommit, ...evidence } } : feature
+    })
+  })
+  try {
+    writeFileSync(state.manifestPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
+    runGit(repository, ['add', '--', lease.manifestPath])
+    runGit(repository, ['commit', '-m', '集成：恢复历史合并验证登记', '--only', '--', lease.manifestPath])
+    const afterCommit = resolveRepositoryContext(repository).head
+    updateActiveBatchTip({ repository, ownerToken, expectedRevision: lease.revision, expectedTip: context.head, nextTip: afterCommit, updatedAt: now })
+    return resultFor('records-reconciled', state, context.head, afterCommit, actions)
+  } catch {
+    return recoveryResult({ batchId: lease.batchId, branch: lease.branch, beforeCommit: context.head, repository, actions })
+  }
+}
+
 export function acceptIntegrationBatch({ integrationRepository, manifestPath, commit, confirmBatchId, ownerToken, now }) {
   checkedNow(now)
   const state = readManifestForMutation(integrationRepository, manifestPath)
@@ -845,4 +1011,68 @@ export function cancelIntegrationBatch({ integrationRepository, manifestPath, co
     fail(error instanceof Error ? error.message : String(error))
   }
   return resultFor('cancelled', state, state.context.head, state.context.head, actions)
+}
+
+// Replace a stale card only with a verified descendant; keep the original in Git history.
+export function refreshIntegrationHandoff({ integrationRepository, manifestPath, handoffPath, confirmBatchId, confirmTip, ownerToken, dryRun, now }) {
+  if (typeof dryRun !== 'boolean') fail('dryRun 必须为布尔值。')
+  checkedNow(now)
+  const state = readManifestForMutation(integrationRepository, manifestPath)
+  requireExactConfirmation(confirmBatchId, state.lease.batchId, 'confirmBatchId')
+  requireExactConfirmation(confirmTip, state.context.head, 'confirmTip')
+  sourceClean(state.context.worktreeRoot, '集成 worktree')
+  verifyMutationOwner(state.context, state.lease, ownerToken)
+  if (state.lease.acceptedTip) fail('已接受的批次不能更新交接卡。')
+  const handoff = validateFeatureHandoff(JSON.parse(readFileSync(handoffPath, 'utf8')))
+  const previous = selectedFeature(state.manifest, handoff.branch)
+  const previousIntegrated = previous.merged || isAncestor(state.context.worktreeRoot, previous.handoff.tipCommit, state.context.head)
+  if (handoff.baseCommit !== (previousIntegrated ? previous.handoff.tipCommit : previous.handoff.baseCommit) || handoff.tipCommit === previous.handoff.tipCommit ||
+      !isAncestor(state.context.worktreeRoot, previous.handoff.tipCommit, handoff.tipCommit)) {
+    fail('新交接卡必须以原功能 tip 为基线并指向其严格后继。')
+  }
+  const report = verifyFeatureHandoff({ repository: state.context.worktreeRoot, handoff, batchMainCommit: state.context.head })
+  if (!report.ok) fail(`新交接卡预检失败：${report.findings.map(item => item.message).join('；')}`)
+  const next = validateIntegrationBatchManifest({ ...state.manifest, features: state.manifest.features.map(feature =>
+    feature.handoff.branch === handoff.branch ? { handoff } : feature) })
+  const actions = [action('refresh-handoff', '记录经验证的后继交接卡，清除旧合并证据，要求重新合并和验收。')]
+  if (dryRun) return resultFor('planned', state, state.context.head, state.context.head, actions)
+  writeFileSync(state.manifestPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
+  runGit(state.context.worktreeRoot, ['add', '--', state.lease.manifestPath])
+  runGit(state.context.worktreeRoot, ['commit', '-m', `集成：更新功能交接 ${handoff.branch} 至 ${handoff.tipCommit}`])
+  const afterCommit = resolveRepositoryContext(state.context.worktreeRoot).head
+  updateActiveBatchTip({ repository: state.context.worktreeRoot, ownerToken, expectedRevision: state.lease.revision,
+    expectedTip: state.lease.currentTip, nextTip: afterCommit, updatedAt: now })
+  return resultFor('prepared', state, state.context.head, afterCommit, actions)
+}
+
+/** Add a separately verified feature to an unaccepted batch without replacing its owner or history. */
+export function appendIntegrationHandoff({ integrationRepository, manifestPath, handoffPath, confirmBatchId, confirmTip, ownerToken, dryRun, now }) {
+  if (typeof dryRun !== 'boolean') fail('dryRun 必须为布尔值。')
+  checkedNow(now)
+  const state = readManifestForMutation(integrationRepository, manifestPath)
+  requireExactConfirmation(confirmBatchId, state.lease.batchId, 'confirmBatchId')
+  requireExactConfirmation(confirmTip, state.context.head, 'confirmTip')
+  sourceClean(state.context.worktreeRoot)
+  verifyMutationOwner(state.context, state.lease, ownerToken)
+  if (state.lease.acceptedTip) fail('已接受的批次不能追加功能。')
+  const handoff = validateFeatureHandoff(JSON.parse(readFileSync(handoffPath, 'utf8')))
+  if (state.manifest.features.some(feature => feature.handoff.branch === handoff.branch)) fail('功能分支已登记，不能重复追加。')
+  const report = verifyFeatureHandoff({ repository: state.context.worktreeRoot, handoff, batchMainCommit: state.context.head })
+  if (!report.ok) fail(`新交接卡预检失败：${report.findings.map(item => item.message).join('；')}`)
+  const checks = [...state.manifest.integrationChecks]
+  for (const check of handoff.checks) {
+    if (!checks.some(existing => JSON.stringify(existing.argv) === JSON.stringify(check.argv) && existing.timeoutMs === check.timeoutMs)) {
+      checks.push({ argv: check.argv, timeoutMs: check.timeoutMs })
+    }
+  }
+  const next = validateIntegrationBatchManifest({ ...state.manifest, features: [...state.manifest.features, { handoff }], integrationChecks: checks })
+  const actions = [action('append-handoff', '追加经验证的新功能交接卡及检查，保留现有功能和合并证据；需要重新合并及验收。')]
+  if (dryRun) return resultFor('planned', state, state.context.head, state.context.head, actions)
+  writeFileSync(state.manifestPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
+  runGit(state.context.worktreeRoot, ['add', '--', state.lease.manifestPath])
+  runGit(state.context.worktreeRoot, ['commit', '-m', `集成：追加功能交接 ${handoff.branch}`])
+  const afterCommit = resolveRepositoryContext(state.context.worktreeRoot).head
+  updateActiveBatchTip({ repository: state.context.worktreeRoot, ownerToken, expectedRevision: state.lease.revision,
+    expectedTip: state.lease.currentTip, nextTip: afterCommit, updatedAt: now })
+  return resultFor('prepared', state, state.context.head, afterCommit, actions)
 }

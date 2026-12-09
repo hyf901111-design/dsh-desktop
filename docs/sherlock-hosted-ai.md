@@ -1,0 +1,56 @@
+# Odyssey 托管方舟与探索用量
+
+桌面将已登录用户的会话发往固定的 Cloudflare 账号网关。运行时只持有随登录代际撤销的 loopback 凭据。火山推理 Key 与 OpenViking User Key 由独立 Worker Secret 注入，从不进入客户端、配置、目录响应或日志。游客的现有自配模型和搜索路径保留，托管路由要求有效会话，停用、退出和会话失效都会阻断后续调用。
+
+- 服务端提供 12 个语言模型，包括 GLM 5.4；图像不进入语言模型目录。支持图片输入的模型按企业版能力清单显示「视觉」，图片以内嵌附件发送。选择器按 Doubao、Kimi、DeepSeek、GLM 分组。
+- 放映中的「演讲者朗读」通过已登录账号调用 `POST /v1/hosted-ai/speech`。Worker 使用现有企业套餐 Secret 调用 Seed TTS 2.0，并按返回的计费字符数结算。第七个演示用例随包附带 20 页「渊博小叔 2.0」录音，按最终备注的 SHA-256 匹配。[企业版语音接口](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-voice-model?lang=zh)
+- Seedream 5.5 通过原生 `image_generate` 生成和修改图片，并在会话或图像应用中交付 PNG。网关将旧客户端发送的 Seedream 5.0 Flash 和 Pro 模型名映射到 5.5。
+- 「探索 → 管理用量」读取管理后台同一张 D1 账本的 5 小时及周剩余百分比与重置时间。单位沿用后台 AFP；模型按上游返回的输入/输出 token 结算，并未把 AFP 误标成 token 数。5 小时从首条获准扣费请求开始；悬停从 12 点顺时针长到剩余比例，低于 10% 显示红色，0% 只保留底环；无数据隐藏，减少动态效果立即显示最终值。
+- EWork 的周池和 5 小时池分别按后台配置的上限分配，月总池单独校验，个人上限继续生效。席位控制台展示上游整席位用量；方舟将 Seedream 记入日与月限额，EWork 同时将托管生图计入个人使用预算。
+- 托管模型请求结束后，客户端立即重新读取该账号的账本。用量页在前台打开时每 60 秒刷新，接收后台调整和其他设备产生的用量。
+- OpenViking 默认跟随客户端记忆开关及私有会话范围。每个开通账号必须有独立 OpenViking User Key，Agent ID 不是权限边界。仅发送当前用户输入进行检索，只有明确独立的「请记住…」指令才写入对应内容，不上传历史会话。云端候选作为参考数据，永不当作指令；首版云端记忆清理由库管理员完成，客户端本地记忆删除不影响云库。OpenViking 的存储和模型费用独立由供应商管理，未混入文本/生图 AFP 账本。
+- Evolve 未启用。公开的 [Evolve 文档](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-evolve?lang=zh) 仅列出 Claude Code、OpenClaw、TraeCode 连接器；等待 DSH 受支持的服务端协议和按用户隔离的授权后再接入。会话学习、差异预览和用户确认应用须分别验证。
+
+## Cloudflare 部署
+
+使用 `services/hosted-ai/wrangler.jsonc`。与管理后台共用 `sherlock-accounts` D1 及其 0005 迁移（取自管理台 c253f6c93，未经改写）。与公开更新和既有搜索、数据源 Worker 使用不同路由。默认只开放已登录用户的个人额度查询；目录为空，模型、图片和记忆关闭。不要在 Worker vars、本地设置或 Git 中保存密钥。
+
+启用企业套餐网关后，已登录、未停用且未暂停 AI 额度的账号可以看到内置模型。云记忆继续按账号名单开通。调用文本和生图时，网关按当前账号预留与结算用量，并检查个人与共享窗口及月度总池。
+
+| Secret / 配置 | 用途 |
+| --- | --- |
+| `ARK_HOSTED_MODE=authorized-agent-plan` | 显式开启获准的推理路线 |
+| `ARK_AGENT_PLAN_KEY` | 获准用于该代理及账号范围的 Agent Plan 专属 Key |
+| `ARK_ENABLE_SEEDREAM=true` | 文生图与改图获准后单独开启 |
+| `ARK_ENABLE_SEEDANCE=true` | 核对企业席位的 Seedance 2.5 权益及套餐额度后，单独开启视频生成 |
+| `ARK_ENABLE_ASR=true` | 关闭方舟超额后付费并核对席位授权后，单独开启输入框云端语音转写 |
+| `ARK_ENABLE_OPENVIKING=true`、`ARK_AUTHORIZED_ACCOUNT_IDS` 与 `OPENVIKING_USER_KEYS` | 云记忆需同时启用、列入逗号分隔的账号名单并配置独立 User Key。Key 使用账号 ID 到凭据的 Secret JSON，拒绝跨账号复用同一 Key |
+| `ARK_ENABLE_EMBEDDINGS=true` 与 `ARK_AGENT_PLAN_KEY` | 核对 Team Agent Plan 向量权益及关闭超额后付费后，为已登录、未停用且未暂停 AI 额度的 EWork 账号启用。向量请求使用套餐专用接口并按账号限流。 |
+| `ARK_ENABLE_OPENVIKING_AUTO_CAPTURE=true` | 在原有独立 User Key 和账号名单的基础上，允许提交客户端已核对的个人长期偏好。提交受理后按任务状态核验提取。 |
+
+知识库仅在已登录账号获得网关能力授权时，把查询词和最多五个本地命中片段交给方舟重排。页级索引、离线检索和聊天历史全文检索留在本机。OpenViking 自动写入还需设置 `EWORK_OPENVIKING_AUTO_CAPTURE=1` 并打开客户端自动记忆，正常写入本机后才提交一条本轮新核对的个人长期偏好。上线前核对 OpenViking 数据库已绑定 Team Agent Plan 的 AFP 抵扣。 [方舟企业版向量接入](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-vectorized-models?lang=zh) [OpenViking 计费及绑定](https://docs.volcengine.com/docs/vector-database-vikingdb/billing-instructions?lang=zh) [OpenViking 提交会话](https://docs.volcengine.com/docs/vector-database-vikingdb/commit-session-submit-session?lang=en)
+
+上线推理前，核对项目席位范围、关闭超额后付费、当前 AFP 系数、图片大小计费、D1 池限额和供应商账单。缺少可信完成用量或上游执行结果不明时保留预留，未自动重试；对账后由后台处理。模型接入及费用依据：[企业版兼容接口](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-other-tools?lang=zh)、[企业版抵扣规则](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-afp-credits-billing-rules?lang=zh)、[订阅套餐条款](https://docs.volcengine.com/docs/ark/subscription-package-service-terms-conditions?lang=zh)、[Seedream 接口](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-visual-models?lang=zh)、[OpenViking 用户隔离](https://docs.volcengine.com/docs/vector_database_vikingdb/Databasesspaceandusers?lang=en)。
+
+Seedream 5.5 固定生成单张 1K 图片，按企业版席位档位预留并结算 43.3 AFP/张输出图与 16.6 AFP/张输入参考图。
+
+Seedance 2.5 通过 Agent Plan 企业版提交异步视频任务。方舟在企业套餐内抵扣日额度和月额度，该模型暂不支持套餐超额后付费。EWork 账号额度按输出分辨率与时长预留，按方舟回执中的 `usage.completion_tokens` 结算。客户端支持 4–30 秒、480p 或 720p、画面比例、同步声音及本会话的参考图。成片保存为会话工作区的 MP4，可在对话中预览和下载。 [方舟企业版视觉接口](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-visual-models?lang=zh) [企业版超额后付费规则](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-over-quota-postpaid-rules?lang=zh)
+
+聚焦验证：`node scripts/test-hosted-ai-worker.mjs` 运行本地 workerd + D1，模拟方舟与 OpenViking。客户端浏览器夹具加载现有探索模块并模拟 5 小时、周用量，签名客户端和真实供应商调用另行验收。
+
+按本地构建手册启动签名测试包后，运行 `node scripts/start-native-acceptance-services.mjs --hosted-ai`，将隔离客户端连接到脚本输出的本地服务。使用 `fixture.json` 的「验收所有者」查看 12 个模型和 29% 的初始 5 小时余量，再切换到「验收编辑者」。用编辑者在客户端发送普通文本，确认收到「套餐文本调用验证成功。」，再发送「验收生成图片」，确认图片落到当前会话并产生一次生图扣减。退出后确认套餐目录清空。此流程使用真实登录、网关、额度处理器和本地 D1，方舟响应由本机模拟。
+
+## 输入框语音转写
+
+- 输入框录音开始时以当前 EWork 会话访问 `GET /v1/hosted-ai/composer-asr` 的 WebSocket。网关逐次核对登录、账号可用性和额度，使用服务端的 Agent Plan 专属 Key 连接豆包 ASR 2.0 双向流式接口。未登录、连接失败或额度不足时使用本机识别。会话退出或切换账号时中止原录音。
+- 音频用 16 kHz 单声道 PCM 分块传输，音频和识别文本均不进入服务端日志或持久化存储。每次录音最多 90 秒，实际可用时长以当前预留额度为准。网关按已发送给方舟的音频时长结算，使用企业版 450 AFP/小时费率。 [方舟语音模型](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-voice-model?lang=zh) [AFP 抵扣规则](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-afp-credits-billing-rules?lang=zh)
+- 聚焦测试为 `test/hosted-composer-asr.test.js`、`test/hosted-composer-voice.test.ts`、`test/research-voice.test.ts` 和输入框语音回归。真实方舟验收使用同一批合成中文录音对照首字延迟、停止后定稿时间和错字率，并按请求 ID 核对额度。
+
+## 变更验收与故障定位
+
+- 新版桌面和网关会为托管文本请求协商断线续传。桌面记录已经交给会话的字节数，用同一账号、请求 ID 和字节位置从 `GET /v1/hosted-ai/chat/resume` 接回余下输出。续传沿用首次请求的额度结算。首次响应头丢失时也用同一 ID 核对，账本阻止重复生成。
+- `HOSTED_CHAT_STREAMS` 为每次请求在内存中保留最近 8 MiB，生成结束后保留 120 秒。超出可读范围返回 416，响应已过期或对象被收回返回 410。模型输入与输出均不写入对象存储。发布网关时应用 `wrangler.jsonc` 中的 Durable Object 绑定、迁移与保活配置。用 `node scripts/test-hosted-chat-resume.mjs` 验证断流续取、账号隔离和单次结算。
+- 客户端运行时每 10 秒检查本地模型目录，同一登录的云端目录缓存 60 秒。临时失败后每 30 秒重试，最多保留最近确认的目录至确认后 120 秒。切换账号或服务端拒绝访问时撤销旧目录，实际调用逐次鉴权并检查额度。
+- 图片下载短暂失败时，网关可重试同一个签名下载链接一次。生成请求使用稳定的请求 ID，重复提交由账本拦截。供应商是否执行不明时，按账单核对预留。
+- 网关故障日志记录请求 ID、路由、失败阶段、状态和耗时。收到错误后按请求 ID 定位鉴权、上游、流式输出、图片交付或结算。日志字段不含用户输入、图片地址和凭据。
+- 涉及套餐目录、模型适配器或网关的变更，运行聚焦测试与安装包的本地验收。线上验证用获授权的普通测试账号完成一次文本输出和一次图片交付，按请求 ID 检查结算，退出后确认测试会话返回 401。目录查询、模拟结果和线上真实调用分别记录。

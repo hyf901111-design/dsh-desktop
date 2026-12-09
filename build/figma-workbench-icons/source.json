@@ -1,0 +1,28 @@
+{
+  "fileKey": "Jkyr5rMvgM8GNH6E68xnqd",
+  "reference": "21V 新版工作台 · 完整中文版 / 组件与交互",
+  "retrieved": "2026-09-28",
+  "icons": {
+    "refresh": "1775:180702",
+    "ask": "1775:166670",
+    "more": "1775:166697",
+    "close": "1775:166694",
+    "expand": "1775:166660",
+    "duplicate": "1775:166680",
+    "rename": "1775:166716",
+    "edit": "1775:166664",
+    "settings": "1775:166731",
+    "branch": "1775:198991",
+    "summary": "1775:198993",
+    "plus": "1775:166719",
+    "download": "1775:166677"
+  },
+  "notes": "13个Figma原始资源保持原字节；渲染层统一16px光学框、1.5px圆角描边与主题色。expand 放大到14.5px并保留原稿90度旋转。5个补充图标同一构建管线，非Figma导出。",
+  "supplementaryIcons": {
+    "link": "EWork supplementary vector in the reference stroke family",
+    "voice": "EWork supplementary vector in the reference stroke family",
+    "schedule": "EWork supplementary vector in the reference stroke family",
+    "data": "EWork supplementary vector in the reference stroke family",
+    "remove": "EWork supplementary vector in the reference stroke family"
+  }
+}

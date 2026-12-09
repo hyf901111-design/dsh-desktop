@@ -1,0 +1,199 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261127-01",
+  "branch": "codex/integration/20261127-01",
+  "baseMainCommit": "92574b0895553557fd2bf2858f9f00cf99f6dca3",
+  "expectedMainCommit": "92574b0895553557fd2bf2858f9f00cf99f6dca3",
+  "createdAt": "2026-11-27T06:13:12.735Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "应用修改滚动源码的文字扫光",
+        "branch": "codex/feat/app-factory-run-feedback-20261127",
+        "baseCommit": "09b348331bd2bc94c55e40736728ce3f6505d749",
+        "tipCommit": "23b4c61d5de8bef16c3439ff6b242488d5be0936",
+        "commits": [
+          {
+            "commit": "23b4c61d5de8bef16c3439ff6b242488d5be0936",
+            "parents": [
+              "09b348331bd2bc94c55e40736728ce3f6505d749"
+            ],
+            "subject": "为滚动源码预览添加文字扫光"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/generation.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/generation.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-generation-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "通过 TypeScript 类型检查。",
+            "verifiedCommit": "23b4c61d5de8bef16c3439ff6b242488d5be0936",
+            "completedAt": "2026-11-27T12:35:49.967Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/app-factory-generation-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "9 项聚焦测试通过，验证高亮在字形内移动、输出暂停后停止。",
+            "verifiedCommit": "23b4c61d5de8bef16c3439ff6b242488d5be0936",
+            "completedAt": "2026-11-27T12:35:49.967Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "浏览器渲染确认源码随块到达滚动至最新片段、两端渐隐。按原样式分别渲染浅色和深色圆球，确认环形描边已减弱。 已浏览器核对仅在写入时有字形高亮扫动。"
+        },
+        "acceptanceCriteria": [
+          "在已经打开的应用中触发真实修改，观察中央蒙版的动态圆球和单行代码预览。",
+          "写入时跟随源码，左右两端渐隐。工具返回后维持最后一段真实源码。",
+          "浅色灰边和深色亮边减弱，圆球动画正常。",
+          "真实编辑流中观察扫光横向移动，输出暂停后停止。"
+        ],
+        "risks": [
+          "签名客户端的真实模型修改场景待构建后验证。"
+        ],
+        "generatedAt": "2026-11-27T12:35:49.967Z"
+      },
+      "merged": {
+        "mergeCommit": "966c4eac3ee193bd33529315d283a603697a5b01",
+        "verificationCommit": "966c4eac3ee193bd33529315d283a603697a5b01",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/patch-web-frontend-loading.mjs",
+            "verifiedCommit": "966c4eac3ee193bd33529315d283a603697a5b01",
+            "completedAt": "2026-11-27T12:36:27.150Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "966c4eac3ee193bd33529315d283a603697a5b01",
+            "completedAt": "2026-11-27T12:36:27.150Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "test/app-factory-agent.test.js",
+              "test/app-factory-goal-scope.test.js",
+              "test/app-factory-goal-loop.test.js",
+              "test/app-factory-generation-stream.test.js",
+              "test/app-factory-generation-browser.test.ts",
+              "test/browser-page-reader.test.ts",
+              "test/conversation-response-history.test.js",
+              "test/conversation-response-history-browser.test.js",
+              "test/conversation-live-activity.test.js",
+              "test/hosted-quota-notice.test.js",
+              "test/browser-sidebar-entry.test.ts",
+              "test/app-factory-project-directory-browser.test.ts",
+              "test/app-factory-workspace-browser.test.ts",
+              "test/app-factory-editor-menus-browser.test.ts",
+              "test/resident-conversations.test.js",
+              "test/app-factory-conversations.test.ts",
+              "test/app-factory-preview-mark-storage.test.ts",
+              "test/navigation-shortcuts.test.ts",
+              "test/workspace-origin-back-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell npm test -- test/app-factory-agent.test.js test/app-factory-goal-scope.test.js test/app-factory-goal-loop.test.js test/app-factory-generation-stream.test.js test/app-factory-generation-browser.test.ts test/browser-page-reader.test.ts test/conversation-response-history.test.js test/conversation-response-history-browser.test.js test/conversation-live-activity.test.js test/hosted-quota-notice.test.js test/browser-sidebar-entry.test.ts test/app-factory-project-directory-browser.test.ts test/app-factory-workspace-browser.test.ts test/app-factory-editor-menus-browser.test.ts test/resident-conversations.test.js test/app-factory-conversations.test.ts test/app-factory-preview-mark-storage.test.ts test/navigation-shortcuts.test.ts test/workspace-origin-back-browser.test.ts",
+            "verifiedCommit": "966c4eac3ee193bd33529315d283a603697a5b01",
+            "completedAt": "2026-11-27T12:36:27.150Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-11-27T12:36:27.150Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "node",
+        "scripts/patch-web-frontend-loading.mjs"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+        "npm",
+        "test",
+        "--",
+        "test/app-factory-agent.test.js",
+        "test/app-factory-goal-scope.test.js",
+        "test/app-factory-goal-loop.test.js",
+        "test/app-factory-generation-stream.test.js",
+        "test/app-factory-generation-browser.test.ts",
+        "test/browser-page-reader.test.ts",
+        "test/conversation-response-history.test.js",
+        "test/conversation-response-history-browser.test.js",
+        "test/conversation-live-activity.test.js",
+        "test/hosted-quota-notice.test.js",
+        "test/browser-sidebar-entry.test.ts",
+        "test/app-factory-project-directory-browser.test.ts",
+        "test/app-factory-workspace-browser.test.ts",
+        "test/app-factory-editor-menus-browser.test.ts",
+        "test/resident-conversations.test.js",
+        "test/app-factory-conversations.test.ts",
+        "test/app-factory-preview-mark-storage.test.ts",
+        "test/navigation-shortcuts.test.ts",
+        "test/workspace-origin-back-browser.test.ts"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}

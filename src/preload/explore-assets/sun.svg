@@ -1,0 +1,5 @@
+<svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
+  <circle cx="10" cy="10" r="4.2" fill="#AAAAAA"/>
+  <path fill="#AAAAAA" d="M9 2a1 1 0 0 1 2 0v1.5a1 1 0 0 1-2 0V2ZM9 16.5a1 1 0 0 1 2 0V18a1 1 0 0 1-2 0v-1.5ZM2 9h1.5a1 1 0 0 1 0 2H2a1 1 0 0 1 0-2Zm14.5 0H18a1 1 0 0 1 0 2h-1.5a1 1 0 0 1 0-2Z"/>
+  <path fill="#AAAAAA" transform="rotate(45 10 10)" d="M9 2a1 1 0 0 1 2 0v1.5a1 1 0 0 1-2 0V2ZM9 16.5a1 1 0 0 1 2 0V18a1 1 0 0 1-2 0v-1.5ZM2 9h1.5a1 1 0 0 1 0 2H2a1 1 0 0 1 0-2Zm14.5 0H18a1 1 0 0 1 0 2h-1.5a1 1 0 0 1 0-2Z"/>
+</svg>

@@ -1,0 +1,427 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261113-16",
+  "branch": "codex/integration/20261113-16",
+  "baseMainCommit": "f30de3f17aca5022db6009fd342cad50aeba88f4",
+  "expectedMainCommit": "f6a0efafde76177403a2cff59b7baa0ba7b0bc57",
+  "createdAt": "2026-11-13T13:19:29.284Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "表格组件页签的完整标题",
+        "branch": "codex/feat/spreadsheet-mode-20261113",
+        "baseCommit": "3e5f16571c98c7848437c2f6005be76c36d39079",
+        "tipCommit": "eeb8c9c6ee5fc988da9939e623194513cf0a7908",
+        "commits": [
+          {
+            "commit": "eeb8c9c6ee5fc988da9939e623194513cf0a7908",
+            "parents": [
+              "3e5f16571c98c7848437c2f6005be76c36d39079"
+            ],
+            "subject": "保持客户端更多菜单的长标题换行宽度"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/verify-spreadsheet-live.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/spreadsheet/view.css"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查",
+            "verifiedCommit": "eeb8c9c6ee5fc988da9939e623194513cf0a7908",
+            "completedAt": "2026-11-14T07:13:26.097Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/verify-spreadsheet-live.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "Electron 检查标题悬停提示和菜单换行",
+            "verifiedCommit": "eeb8c9c6ee5fc988da9939e623194513cf0a7908",
+            "completedAt": "2026-11-14T07:13:26.097Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Electron 窗口实测长标题悬停和更多菜单中完整显示。"
+        },
+        "acceptanceCriteria": [
+          "截断页签悬停显示完整名称",
+          "更多菜单完整显示长标题"
+        ],
+        "risks": [],
+        "generatedAt": "2026-11-14T07:13:26.097Z"
+      },
+      "merged": {
+        "mergeCommit": "c29e0376c19b21b57e4dff7a69f90cf5a321e4bd",
+        "verificationCommit": "7dcd918c88ca9f775dfb11b7ea7f80b29a7378ba",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npm run typecheck",
+            "verifiedCommit": "7dcd918c88ca9f775dfb11b7ea7f80b29a7378ba",
+            "completedAt": "2026-11-14T07:35:38.894Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/spreadsheet-workbook.test.ts",
+              "test/spreadsheet-store.test.ts",
+              "test/spreadsheet-files.test.ts",
+              "test/spreadsheet-inline-references.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node node_modules/vitest/vitest.mjs run test/spreadsheet-workbook.test.ts test/spreadsheet-store.test.ts test/spreadsheet-files.test.ts test/spreadsheet-inline-references.test.js",
+            "verifiedCommit": "7dcd918c88ca9f775dfb11b7ea7f80b29a7378ba",
+            "completedAt": "2026-11-14T07:35:38.894Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/verify-spreadsheet-live.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/verify-spreadsheet-live.mjs",
+            "verifiedCommit": "7dcd918c88ca9f775dfb11b7ea7f80b29a7378ba",
+            "completedAt": "2026-11-14T07:35:38.894Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=4",
+              "--testTimeout=15000",
+              "test/account-service.test.ts",
+              "test/hosted-ark-runtime.test.js",
+              "test/explore-quota-browser.test.ts",
+              "test/hosted-quota-notice.test.js",
+              "test/image-generation-tool.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npm test -- --maxWorkers=4 --testTimeout=15000 test/account-service.test.ts test/hosted-ark-runtime.test.js test/explore-quota-browser.test.ts test/hosted-quota-notice.test.js test/image-generation-tool.test.js",
+            "verifiedCommit": "7dcd918c88ca9f775dfb11b7ea7f80b29a7378ba",
+            "completedAt": "2026-11-14T07:35:38.894Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-ai-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/test-hosted-ai-worker.mjs",
+            "verifiedCommit": "7dcd918c88ca9f775dfb11b7ea7f80b29a7378ba",
+            "completedAt": "2026-11-14T07:35:38.894Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-11-14T07:35:38.894Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "切换账号后立即刷新套餐模型",
+        "branch": "codex/feat/hosted-ai-d1-20261114",
+        "baseCommit": "aaca84a0d5347eaaca600aa78cc1bcc4ac00e074",
+        "tipCommit": "6695040c6a490976788eeef5c36130c6187fd4a2",
+        "commits": [
+          {
+            "commit": "6695040c6a490976788eeef5c36130c6187fd4a2",
+            "parents": [
+              "aaca84a0d5347eaaca600aa78cc1bcc4ac00e074"
+            ],
+            "subject": "同步账户切换后的套餐模型运行时状态"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/hosted-ai.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/hosted-ark-runtime.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面类型检查",
+            "verifiedCommit": "6695040c6a490976788eeef5c36130c6187fd4a2",
+            "completedAt": "2026-11-14T07:46:55.764Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/hosted-ark-runtime.test.js",
+              "test/account-service.test.ts",
+              "test/image-generation-tool.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "账户桥接、模型目录和生图测试",
+            "verifiedCommit": "6695040c6a490976788eeef5c36130c6187fd4a2",
+            "completedAt": "2026-11-14T07:46:55.764Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "本提交仅修改主进程与模型桥接。客户端端到端验证在共享签名包完成。"
+        },
+        "acceptanceCriteria": [
+          "账户 A、B 切换后第一条消息即可调用套餐模型",
+          "退出后清除上一账户的套餐模型"
+        ],
+        "risks": [],
+        "generatedAt": "2026-11-14T07:46:55.764Z"
+      },
+      "merged": {
+        "mergeCommit": "678cb1d0c07605a46f299a37015f1b9a08f64607",
+        "verificationCommit": "678cb1d0c07605a46f299a37015f1b9a08f64607",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "678cb1d0c07605a46f299a37015f1b9a08f64607",
+            "completedAt": "2026-11-14T07:47:07.789Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/spreadsheet-workbook.test.ts",
+              "test/spreadsheet-store.test.ts",
+              "test/spreadsheet-files.test.ts",
+              "test/spreadsheet-inline-references.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/spreadsheet-workbook.test.ts test/spreadsheet-store.test.ts test/spreadsheet-files.test.ts test/spreadsheet-inline-references.test.js",
+            "verifiedCommit": "678cb1d0c07605a46f299a37015f1b9a08f64607",
+            "completedAt": "2026-11-14T07:47:07.789Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/verify-spreadsheet-live.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/verify-spreadsheet-live.mjs",
+            "verifiedCommit": "678cb1d0c07605a46f299a37015f1b9a08f64607",
+            "completedAt": "2026-11-14T07:47:07.789Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=4",
+              "--testTimeout=15000",
+              "test/account-service.test.ts",
+              "test/hosted-ark-runtime.test.js",
+              "test/explore-quota-browser.test.ts",
+              "test/hosted-quota-notice.test.js",
+              "test/image-generation-tool.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=4 --testTimeout=15000 test/account-service.test.ts test/hosted-ark-runtime.test.js test/explore-quota-browser.test.ts test/hosted-quota-notice.test.js test/image-generation-tool.test.js",
+            "verifiedCommit": "678cb1d0c07605a46f299a37015f1b9a08f64607",
+            "completedAt": "2026-11-14T07:47:07.789Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-ai-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-hosted-ai-worker.mjs",
+            "verifiedCommit": "678cb1d0c07605a46f299a37015f1b9a08f64607",
+            "completedAt": "2026-11-14T07:47:07.789Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-11-14T07:47:07.789Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/spreadsheet-workbook.test.ts",
+        "test/spreadsheet-store.test.ts",
+        "test/spreadsheet-files.test.ts",
+        "test/spreadsheet-inline-references.test.js"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/verify-spreadsheet-live.mjs"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=4",
+        "--testTimeout=15000",
+        "test/account-service.test.ts",
+        "test/hosted-ark-runtime.test.js",
+        "test/explore-quota-browser.test.ts",
+        "test/hosted-quota-notice.test.js",
+        "test/image-generation-tool.test.js"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-hosted-ai-worker.mjs"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": [
+    {
+      "previousMainCommit": "f30de3f17aca5022db6009fd342cad50aeba88f4",
+      "mainCommit": "f6a0efafde76177403a2cff59b7baa0ba7b0bc57",
+      "mergeCommit": "7d4e48ad203128cb9692c17aafb0dca49ee2acca",
+      "verificationCommit": "7d4e48ad203128cb9692c17aafb0dca49ee2acca",
+      "checks": [
+        {
+          "argv": [
+            "npm",
+            "run",
+            "typecheck"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run typecheck",
+          "verifiedCommit": "7d4e48ad203128cb9692c17aafb0dca49ee2acca",
+          "completedAt": "2026-11-14T07:32:53.339Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "node",
+            "node_modules/vitest/vitest.mjs",
+            "run",
+            "test/spreadsheet-workbook.test.ts",
+            "test/spreadsheet-store.test.ts",
+            "test/spreadsheet-files.test.ts",
+            "test/spreadsheet-inline-references.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/spreadsheet-workbook.test.ts test/spreadsheet-store.test.ts test/spreadsheet-files.test.ts test/spreadsheet-inline-references.test.js",
+          "verifiedCommit": "7d4e48ad203128cb9692c17aafb0dca49ee2acca",
+          "completedAt": "2026-11-14T07:32:53.339Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "node",
+            "scripts/verify-spreadsheet-live.mjs"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：node scripts/verify-spreadsheet-live.mjs",
+          "verifiedCommit": "7d4e48ad203128cb9692c17aafb0dca49ee2acca",
+          "completedAt": "2026-11-14T07:32:53.339Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "--maxWorkers=4",
+            "--testTimeout=15000",
+            "test/account-service.test.ts",
+            "test/hosted-ark-runtime.test.js",
+            "test/explore-quota-browser.test.ts",
+            "test/hosted-quota-notice.test.js",
+            "test/image-generation-tool.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- --maxWorkers=4 --testTimeout=15000 test/account-service.test.ts test/hosted-ark-runtime.test.js test/explore-quota-browser.test.ts test/hosted-quota-notice.test.js test/image-generation-tool.test.js",
+          "verifiedCommit": "7d4e48ad203128cb9692c17aafb0dca49ee2acca",
+          "completedAt": "2026-11-14T07:32:53.339Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "node",
+            "scripts/test-hosted-ai-worker.mjs"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：node scripts/test-hosted-ai-worker.mjs",
+          "verifiedCommit": "7d4e48ad203128cb9692c17aafb0dca49ee2acca",
+          "completedAt": "2026-11-14T07:32:53.339Z",
+          "timeoutMs": 120000
+        }
+      ],
+      "recordedAt": "2026-11-14T07:32:53.339Z"
+    }
+  ]
+}

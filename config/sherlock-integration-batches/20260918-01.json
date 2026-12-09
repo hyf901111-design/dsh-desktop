@@ -1,0 +1,151 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20260918-01",
+  "branch": "codex/integration/20260918-01",
+  "baseMainCommit": "68a294f2854ad061b2a0d12c53a1f96b62858c5b",
+  "expectedMainCommit": "68a294f2854ad061b2a0d12c53a1f96b62858c5b",
+  "createdAt": "2026-09-17T16:16:29.255Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "PPT技能1.1.0与右键目标捕获",
+        "branch": "codex/feat/canvas-use-tasks-20260917",
+        "baseCommit": "19240c07e81e732b072d2ff45b143cb16cb0106f",
+        "tipCommit": "02ccc1edc8ebc90896ab49dc6fffb438cbd3c4bd",
+        "commits": [
+          {
+            "commit": "02ccc1edc8ebc90896ab49dc6fffb438cbd3c4bd",
+            "parents": [
+              "19240c07e81e732b072d2ff45b143cb16cb0106f"
+            ],
+            "subject": "记录目录颜色节点顺序的PowerPoint对照验证"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "docs/efund-ppt-110-audit.md"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/efund-ppt-110.test.js",
+              "test/efund-ppt-109.test.js",
+              "test/efund-ppt-108.test.js",
+              "test/efund-ppt-107.test.js",
+              "test/bundled-ppt-skill.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "6项PPT聚焦检查通过，新增XML顺序失败用例",
+            "verifiedCommit": "02ccc1edc8ebc90896ab49dc6fffb438cbd3c4bd",
+            "completedAt": "2026-09-18T10:04:18.231804+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "集成包启动后核验真实Finder目标与技能版本"
+        },
+        "acceptanceCriteria": [
+          "技能版本1.1.0拦截旧成品样式缺陷",
+          "右键事件目标优先于坐标回查"
+        ],
+        "risks": [],
+        "generatedAt": "2026-09-18T10:04:18.231804+00:00"
+      },
+      "merged": {
+        "mergeCommit": "36bb2b3d9c4c7ee664be7ed106b1c845efed3f6a",
+        "verificationCommit": "36bb2b3d9c4c7ee664be7ed106b1c845efed3f6a",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "ci",
+              "--no-audit",
+              "--no-fund"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm ci --no-audit --no-fund",
+            "verifiedCommit": "36bb2b3d9c4c7ee664be7ed106b1c845efed3f6a",
+            "completedAt": "2026-09-18T10:04:52.006Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/canvas-use.test.js",
+              "test/research-canvas-actions-client.test.js",
+              "test/research-canvas-action-bridge.test.ts",
+              "test/research-canvas-actions.test.js",
+              "test/component-interaction-state.test.js",
+              "test/research-native-web.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run test/canvas-use.test.js test/research-canvas-actions-client.test.js test/research-canvas-action-bridge.test.ts test/research-canvas-actions.test.js test/component-interaction-state.test.js test/research-native-web.test.ts",
+            "verifiedCommit": "36bb2b3d9c4c7ee664be7ed106b1c845efed3f6a",
+            "completedAt": "2026-09-18T10:04:52.006Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npx",
+              "tsc",
+              "-p",
+              "tsconfig.node.json",
+              "--noEmit"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx tsc -p tsconfig.node.json --noEmit",
+            "verifiedCommit": "36bb2b3d9c4c7ee664be7ed106b1c845efed3f6a",
+            "completedAt": "2026-09-18T10:04:52.006Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-09-18T10:04:52.006Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "ci",
+        "--no-audit",
+        "--no-fund"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npx",
+        "vitest",
+        "run",
+        "test/canvas-use.test.js",
+        "test/research-canvas-actions-client.test.js",
+        "test/research-canvas-action-bridge.test.ts",
+        "test/research-canvas-actions.test.js",
+        "test/component-interaction-state.test.js",
+        "test/research-native-web.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npx",
+        "tsc",
+        "-p",
+        "tsconfig.node.json",
+        "--noEmit"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

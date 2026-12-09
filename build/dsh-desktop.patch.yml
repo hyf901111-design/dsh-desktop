@@ -9,15 +9,23 @@
 - id: llm-deepseek
   disabled: true
 
-# Search follows the model selected for the active session. The provider reads
-# that route's user-configured endpoint and credential for each request, so the
-# desktop never requires or silently falls back to DEEPSEEK_API_KEY.
+# Desktop auto search uses EWork's authenticated Doubao gateway. The provider
+# also honors explicit model-native and disabled settings.
 - id: web
   config:
     searchProvider: sherlock-session-model
 
 - id: web-search-deepseek
   disabled: true
+
+# The sidebar and the explicitly requested history tool share Harness's local
+# FTS5 index. Keep it in this profile and open it only on the first search.
+- id: session-query-sqlite
+  config:
+    path: !!js dshHomePath('session-search-index.sqlite')
+    progressPath: !!js dshHomePath('session-search-progress.json')
+    openAt: first-search
+    transcriptOnly: true
 
 - insert:
     - id: directory-picker-electron-desktop-surface
@@ -39,6 +47,17 @@
     - id: sherlock-research-task-runtime
       name: dsh-research-task-runtime
 
+    # Fund research exposes one product-owned capability. Provider-specific
+    # tools, transport details and credentials stay behind its private adapter.
+    - id: sherlock-fund-research-runtime
+      name: dsh-fund-research-runtime
+
+    - id: ework-integration-runtime
+      name: dsh-integration-runtime
+
+    - id: ework-memory-runtime
+      name: dsh-memory-runtime
+
 # dsh-market normally offers to restart its own Node process after mutations.
 # The desktop shell has the real lifecycle authority, so keep that behavior off
 # whenever the optional plugin is present in the composed profile.
@@ -46,3 +65,7 @@
   config:
     profile: web
     allowRestart: false
+
+# Retire the earlier local financial adapter: normal conversations use the hosted business entry.
+- id: sherlock-tonghuashun-mcp
+  disabled: true

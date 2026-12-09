@@ -1,0 +1,381 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261205-01",
+  "branch": "codex/integration/20261205-01",
+  "baseMainCommit": "ea1d976172d3ffe0919c2b10f444c2df7c94570b",
+  "expectedMainCommit": "ea1d976172d3ffe0919c2b10f444c2df7c94570b",
+  "createdAt": "2026-12-04T23:08:19.501Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "易沟通文件页签空状态",
+        "branch": "codex/feat/yigoutong-20261205",
+        "baseCommit": "87e6f34343ca425db0e15c1685526ae8e30e5f32",
+        "tipCommit": "76e4afdb0af3d78345b76e0395b76869b2a1a801",
+        "commits": [
+          {
+            "commit": "76e4afdb0af3d78345b76e0395b76869b2a1a801",
+            "parents": [
+              "87e6f34343ca425db0e15c1685526ae8e30e5f32"
+            ],
+            "subject": "为易沟通文件页签添加文档插画空状态"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/messaging/conversation.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.css"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-workspace-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过",
+            "verifiedCommit": "76e4afdb0af3d78345b76e0395b76869b2a1a801",
+            "completedAt": "2026-12-05T15:02:52.323Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers",
+              "2",
+              "test/messaging-workspace-browser.test.ts",
+              "test/messaging-desktop.test.ts",
+              "test/messaging-ai-capabilities.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "28 项聚焦测试通过，覆盖收信和会话文件空态及列表切换",
+            "verifiedCommit": "76e4afdb0af3d78345b76e0395b76869b2a1a801",
+            "completedAt": "2026-12-05T15:02:52.323Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "在渲染工作区核对文件为空时显示居中插画，存在文件时显示文件列表。"
+        },
+        "acceptanceCriteria": [
+          "无文件时居中显示折角文档插画",
+          "有附件时显示文件列表和原有预览操作"
+        ],
+        "risks": [],
+        "generatedAt": "2026-12-05T15:02:52.323Z"
+      },
+      "merged": {
+        "mergeCommit": "8e0ea65315c89a9cad452fd479c6094b726c2929",
+        "verificationCommit": "8e0ea65315c89a9cad452fd479c6094b726c2929",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "8e0ea65315c89a9cad452fd479c6094b726c2929",
+            "completedAt": "2026-12-05T15:21:52.825Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/messaging-workspace-browser.test.ts",
+              "test/messaging-desktop.test.ts",
+              "test/navigation-shortcuts.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/account-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
+            "verifiedCommit": "8e0ea65315c89a9cad452fd479c6094b726c2929",
+            "completedAt": "2026-12-05T15:21:52.825Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
+            "verifiedCommit": "8e0ea65315c89a9cad452fd479c6094b726c2929",
+            "completedAt": "2026-12-05T15:21:52.825Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers",
+              "2",
+              "test/sidebar-update-control.test.ts",
+              "test/update-ui.test.ts",
+              "test/update-background-ui.test.ts",
+              "test/browser-menu-overlay-focus.test.ts",
+              "test/browser-page-actions-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --maxWorkers 2 test/sidebar-update-control.test.ts test/update-ui.test.ts test/update-background-ui.test.ts test/browser-menu-overlay-focus.test.ts test/browser-page-actions-service.test.ts",
+            "verifiedCommit": "8e0ea65315c89a9cad452fd479c6094b726c2929",
+            "completedAt": "2026-12-05T15:21:52.825Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/browser-app-rendered.test.js",
+              "-t",
+              "sidebar update notice"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/browser-app-rendered.test.js -t sidebar update notice",
+            "verifiedCommit": "8e0ea65315c89a9cad452fd479c6094b726c2929",
+            "completedAt": "2026-12-05T15:21:52.825Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-05T15:21:52.825Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "内置网页和侧栏更新弹层的原生层级",
+        "branch": "codex/feat/browser-sidebar-layer-20261205",
+        "baseCommit": "ea1d976172d3ffe0919c2b10f444c2df7c94570b",
+        "tipCommit": "a3315335c06b6017451d2bfcb3ab4718286a3905",
+        "commits": [
+          {
+            "commit": "a3315335c06b6017451d2bfcb3ab4718286a3905",
+            "parents": [
+              "ea1d976172d3ffe0919c2b10f444c2df7c94570b"
+            ],
+            "subject": "修复内置浏览器遮挡侧栏更新弹层"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/browser/native-menus.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/sidebar-update-control.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/browser-app-rendered.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过",
+            "verifiedCommit": "a3315335c06b6017451d2bfcb3ab4718286a3905",
+            "completedAt": "2026-12-05T09:27:15.530Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers",
+              "2",
+              "test/sidebar-update-control.test.ts",
+              "test/update-ui.test.ts",
+              "test/update-background-ui.test.ts",
+              "test/browser-menu-overlay-focus.test.ts",
+              "test/browser-page-actions-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "74 项更新和浏览器浮层测试通过",
+            "verifiedCommit": "a3315335c06b6017451d2bfcb3ab4718286a3905",
+            "completedAt": "2026-12-05T09:27:15.530Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/browser-app-rendered.test.js",
+              "-t",
+              "sidebar update notice"
+            ],
+            "outcome": "passed",
+            "summary": "更新浮层投影和操作透传回归通过",
+            "verifiedCommit": "a3315335c06b6017451d2bfcb3ab4718286a3905",
+            "completedAt": "2026-12-05T09:27:15.530Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实 Electron 原生网页上方完整绘制。验证详情展开、滚动、按钮点击回调、Esc 和网页持续播放。"
+        },
+        "acceptanceCriteria": [
+          "侧栏更新弹层完整显示在内置网页上方",
+          "更新详情可展开和滚动，按钮可操作，Esc 可关闭",
+          "网页原生视图持续显示且无截图替换"
+        ],
+        "risks": [],
+        "generatedAt": "2026-12-05T09:27:15.530Z"
+      },
+      "merged": {
+        "mergeCommit": "b51defa5575a6501eeea53b8847d81f0785b3f9e",
+        "verificationCommit": "b51defa5575a6501eeea53b8847d81f0785b3f9e",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "b51defa5575a6501eeea53b8847d81f0785b3f9e",
+            "completedAt": "2026-12-05T09:27:39.979Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/messaging-workspace-browser.test.ts",
+              "test/messaging-desktop.test.ts",
+              "test/navigation-shortcuts.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/account-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
+            "verifiedCommit": "b51defa5575a6501eeea53b8847d81f0785b3f9e",
+            "completedAt": "2026-12-05T09:27:39.979Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
+            "verifiedCommit": "b51defa5575a6501eeea53b8847d81f0785b3f9e",
+            "completedAt": "2026-12-05T09:27:39.979Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers",
+              "2",
+              "test/sidebar-update-control.test.ts",
+              "test/update-ui.test.ts",
+              "test/update-background-ui.test.ts",
+              "test/browser-menu-overlay-focus.test.ts",
+              "test/browser-page-actions-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --maxWorkers 2 test/sidebar-update-control.test.ts test/update-ui.test.ts test/update-background-ui.test.ts test/browser-menu-overlay-focus.test.ts test/browser-page-actions-service.test.ts",
+            "verifiedCommit": "b51defa5575a6501eeea53b8847d81f0785b3f9e",
+            "completedAt": "2026-12-05T09:27:39.979Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/browser-app-rendered.test.js",
+              "-t",
+              "sidebar update notice"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/browser-app-rendered.test.js -t sidebar update notice",
+            "verifiedCommit": "b51defa5575a6501eeea53b8847d81f0785b3f9e",
+            "completedAt": "2026-12-05T09:27:39.979Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-05T09:27:39.979Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "test/messaging-workspace-browser.test.ts",
+        "test/messaging-desktop.test.ts",
+        "test/navigation-shortcuts.test.ts",
+        "test/workspace-surface-host.test.ts",
+        "test/account-service.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-messaging-worker.mjs"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "--maxWorkers",
+        "2",
+        "test/sidebar-update-control.test.ts",
+        "test/update-ui.test.ts",
+        "test/update-background-ui.test.ts",
+        "test/browser-menu-overlay-focus.test.ts",
+        "test/browser-page-actions-service.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "test/browser-app-rendered.test.js",
+        "-t",
+        "sidebar update notice"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

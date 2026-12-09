@@ -1,0 +1,1317 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261019-05",
+  "branch": "codex/integration/20261019-05",
+  "baseMainCommit": "8d3a95a694da3011c7f9b108f71df9d0496ebaeb",
+  "expectedMainCommit": "23e02a4ac318d7404d048c7389de4780d2f034f6",
+  "createdAt": "2026-10-19T07:54:46.619Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "修复工作台回执与真实SDK严格输出协议",
+        "branch": "codex/feat/openterminal-style-20261019",
+        "baseCommit": "798c5cbef04ddac3e660fc60e31df58af01925f1",
+        "tipCommit": "b8b8a00285006f5f9bdc45c7ac806ff50e0d309a",
+        "commits": [
+          {
+            "commit": "07504604a8389e94a34de06f00e6976c756b1c70",
+            "parents": [
+              "798c5cbef04ddac3e660fc60e31df58af01925f1"
+            ],
+            "subject": "补充真实SDK工作台回执协议回归修复计划"
+          },
+          {
+            "commit": "b8b8a00285006f5f9bdc45c7ac806ff50e0d309a",
+            "parents": [
+              "07504604a8389e94a34de06f00e6976c756b1c70"
+            ],
+            "subject": "修复工作台回执的真实SDK输出契约并补充边界回归"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "docs/superpowers/plans/2026-10-21-workbench-announcement-range.md"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench.js"
+          },
+          {
+            "status": "A",
+            "path": "test/workbench-sdk-receipt.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/workbench-sdk-receipt.test.js",
+              "test/workbench-dataset-view.test.js",
+              "test/research-workbench-feedback.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "最终3文件44项通过，真实SDK新增4项RED→GREEN；Task11独立Spec/QualityPASS。日志/tmp/task11-receipt-final.log、task11-sdk-red.log、task11-sdk-green.log。",
+            "verifiedCommit": "b8b8a00285006f5f9bdc45c7ac806ff50e0d309a",
+            "completedAt": "2026-10-21T14:49:54.450Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "根agent最终提交类型检查通过；/tmp/workbench-final-b8b8a002-typecheck-20261021.log。",
+            "verifiedCommit": "b8b8a00285006f5f9bdc45c7ac806ff50e0d309a",
+            "completedAt": "2026-10-21T14:49:54.450Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check",
+              "798c5cbef04ddac3e660fc60e31df58af01925f1..b8b8a00285006f5f9bdc45c7ac806ff50e0d309a"
+            ],
+            "outcome": "passed",
+            "summary": "完整交接增量差异检查通过；/tmp/workbench-final-b8b8a002-diffcheck-20261021.log。",
+            "verifiedCommit": "b8b8a00285006f5f9bdc45c7ac806ff50e0d309a",
+            "completedAt": "2026-10-21T14:49:54.450Z",
+            "timeoutMs": 30000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "仅补严格工具返回schema两字段，无UI实现修改。实际原生C暴露错误并保持failed留档，24卡记录及停止18项证据保留；修复真实SDK离线边界通过，尚待新签名包原生D验证，不以mock或首卡速度冒称完成。"
+        },
+        "acceptanceCriteria": [
+          "refreshStatus与refreshGuidance按既有真实未验证语义返回，通过SDK validate及生产render；additionalProperties:false不放宽。",
+          "accepted首次实际创建一规划一任务并产生模型可读JSON；相同完整请求幂等，改内容复用requestId仍拒绝。",
+          "prepared正常路径及preparing既有状态的合成SDK契约保持；未知额外输出仍INVALID_TOOL_OUTPUT。",
+          "不改来源/日期/权限/预算/Notes或requestId语义，不删除C失败内容；集成后新D验证不再因回执错误重复建卡。"
+        ],
+        "risks": [
+          "Task2仍未通过。原生C因输出协议错误生成4套24卡，已停止父及剩余18测试任务，5completed/1failed/18cancelled保留；不能记成功或比较全程速度。",
+          "Task11扩展planning-phase有3项在BASE075也失败：2365<2200、1792<1500、source panels schema投影/引用期望。未解决，未标绿，与此前7项冻结legacy分开；后续规划合同调查待续。",
+          "preparing以SDKpostexecute替换值验证契约，不声称自然并发业务分支已覆盖。",
+          "未运行全套；仅未验收批次20261019-05本地构建/新原生D，保留Notes9e49与用户正文日期草稿；不发布/accept/promote/push。"
+        ],
+        "generatedAt": "2026-10-21T14:49:54.450Z"
+      },
+      "merged": {
+        "mergeCommit": "e5c0667d777de908d5b971e239d8fc9889ca8830",
+        "verificationCommit": "e5c0667d777de908d5b971e239d8fc9889ca8830",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/openterminal-dark-controls.test.js",
+              "test/openterminal-layout.test.js",
+              "test/workbench-openterminal.test.js",
+              "test/workbench-style.test.js",
+              "test/workbench-component-presentation.test.js",
+              "test/research-grid-workbench.test.js",
+              "test/financial-widget-layout.test.js",
+              "test/bundled-component-skill.test.js",
+              "test/integration-bundled-skill.test.js",
+              "test/component-data-refresh.test.js",
+              "test/research-canvas-tools.test.js",
+              "test/research-market-native-table.test.js",
+              "test/research-fund-workbench.test.js",
+              "test/research-generation-controls.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/openterminal-dark-controls.test.js test/openterminal-layout.test.js test/workbench-openterminal.test.js test/workbench-style.test.js test/workbench-component-presentation.test.js test/research-grid-workbench.test.js test/financial-widget-layout.test.js test/bundled-component-skill.test.js test/integration-bundled-skill.test.js test/component-data-refresh.test.js test/research-canvas-tools.test.js test/research-market-native-table.test.js test/research-fund-workbench.test.js test/research-generation-controls.test.ts --reporter=dot",
+            "verifiedCommit": "e5c0667d777de908d5b971e239d8fc9889ca8830",
+            "completedAt": "2026-10-21T14:52:48.301Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "e5c0667d777de908d5b971e239d8fc9889ca8830",
+            "completedAt": "2026-10-21T14:52:48.301Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check",
+            "verifiedCommit": "e5c0667d777de908d5b971e239d8fc9889ca8830",
+            "completedAt": "2026-10-21T14:52:48.301Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/memory-view.test.ts",
+              "test/memory-service.test.ts",
+              "test/memory-document.test.ts",
+              "test/memory-runtime.test.js",
+              "--maxWorkers=1",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/memory-view.test.ts test/memory-service.test.ts test/memory-document.test.ts test/memory-runtime.test.js --maxWorkers=1 --reporter=dot",
+            "verifiedCommit": "e5c0667d777de908d5b971e239d8fc9889ca8830",
+            "completedAt": "2026-10-21T14:52:48.301Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "e5c0667d777de908d5b971e239d8fc9889ca8830",
+            "completedAt": "2026-10-21T14:52:48.301Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/notes-challenge-intent.test.ts",
+              "test/notes-challenge-runtime.test.js",
+              "test/notes-challenge-controller-browser.test.js",
+              "--maxWorkers=2"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run test/notes-challenge-intent.test.ts test/notes-challenge-runtime.test.js test/notes-challenge-controller-browser.test.js --maxWorkers=2",
+            "verifiedCommit": "e5c0667d777de908d5b971e239d8fc9889ca8830",
+            "completedAt": "2026-10-21T14:52:48.301Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check",
+            "verifiedCommit": "e5c0667d777de908d5b971e239d8fc9889ca8830",
+            "completedAt": "2026-10-21T14:52:48.301Z",
+            "timeoutMs": 30000
+          }
+        ],
+        "recordedAt": "2026-10-21T14:52:48.301Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "逐条记忆启用开关与删除二次确认",
+        "branch": "codex/feat/memory-editor-20261020",
+        "baseCommit": "7d1f388105367888c2ad23fdcd58789586319262",
+        "tipCommit": "23f29fc55f3fe0a0791d64bcaff9745cade24e8b",
+        "commits": [
+          {
+            "commit": "80b8fcc46adf3d09ccb3b4f239d88c9dd833b050",
+            "parents": [
+              "7d1f388105367888c2ad23fdcd58789586319262"
+            ],
+            "subject": "为逐条记忆增加启用开关和删除确认"
+          },
+          {
+            "commit": "23f29fc55f3fe0a0791d64bcaff9745cade24e8b",
+            "parents": [
+              "80b8fcc46adf3d09ccb3b4f239d88c9dd833b050"
+            ],
+            "subject": "修正未关联项目记忆的开关提示"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/notes-locale.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/memory/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/memory/style.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/memory/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/memory-service.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/memory-view.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/memory-view.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "记忆界面29项测试通过，含未关联项目禁用开关中英文诚实提示；日志 /tmp/memory-row-controls-view-final-20261020.log。前一功能提交80b8fcc4的4文件86项验证记录保留于旧交接卡。",
+            "verifiedCommit": "23f29fc55f3fe0a0791d64bcaff9745cade24e8b",
+            "completedAt": "2026-10-20T06:03:20.857890+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript检查通过；日志 /tmp/memory-row-controls-typecheck-final-20261020.log。",
+            "verifiedCommit": "23f29fc55f3fe0a0791d64bcaff9745cade24e8b",
+            "completedAt": "2026-10-20T06:03:20.857890+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "功能worktree按授权不构建或替换共享客户端；已运行真实DOM行为回归，真实客户端视觉与点击验收交由集成批次05，未声称已完成native验收。"
+        },
+        "acceptanceCriteria": [
+          "每条记忆卡片右上角及编辑状态均有独立开关，顶部全局开关保留。",
+          "active经disable停用、disabled经enable启用、candidate经accept明确确认；superseded保持关闭且不可直接复活。",
+          "删除按钮只打开原生可访问确认对话框；取消、关闭和Escape均不删除，确认后才发送绑定原revision的delete动作。",
+          "删除有未保存修改的记忆时明确提示草稿会丢弃；取消或冲突保留草稿，确认删除成功后才清除。",
+          "状态切换不覆盖输入；本地状态变更推进对应草稿revision，后台冲突保持冲突可见。",
+          "账号变化关闭私密对话框并忽略旧动作返回；中英文切换同步卡片与打开的确认对话框。"
+        ],
+        "risks": [
+          "真实客户端视觉与点击验收等待集成批次05；本分支未构建、未改用户记忆存储。",
+          "未绑定所属项目的待确认记忆沿用既有服务规则，不能直接启用。",
+          "草稿仍仅保留在preload内存，应用重载或完全退出后不额外持久化。"
+        ],
+        "generatedAt": "2026-10-20T06:03:20.857890+00:00"
+      },
+      "merged": {
+        "mergeCommit": "8ff33257baa3e13a691e43d92f9f7eef6e45f62e",
+        "verificationCommit": "8ff33257baa3e13a691e43d92f9f7eef6e45f62e",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/openterminal-dark-controls.test.js",
+              "test/openterminal-layout.test.js",
+              "test/workbench-openterminal.test.js",
+              "test/workbench-style.test.js",
+              "test/workbench-component-presentation.test.js",
+              "test/research-grid-workbench.test.js",
+              "test/financial-widget-layout.test.js",
+              "test/bundled-component-skill.test.js",
+              "test/integration-bundled-skill.test.js",
+              "test/component-data-refresh.test.js",
+              "test/research-canvas-tools.test.js",
+              "test/research-market-native-table.test.js",
+              "test/research-fund-workbench.test.js",
+              "test/research-generation-controls.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/openterminal-dark-controls.test.js test/openterminal-layout.test.js test/workbench-openterminal.test.js test/workbench-style.test.js test/workbench-component-presentation.test.js test/research-grid-workbench.test.js test/financial-widget-layout.test.js test/bundled-component-skill.test.js test/integration-bundled-skill.test.js test/component-data-refresh.test.js test/research-canvas-tools.test.js test/research-market-native-table.test.js test/research-fund-workbench.test.js test/research-generation-controls.test.ts --reporter=dot",
+            "verifiedCommit": "8ff33257baa3e13a691e43d92f9f7eef6e45f62e",
+            "completedAt": "2026-10-20T06:12:13.192Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "8ff33257baa3e13a691e43d92f9f7eef6e45f62e",
+            "completedAt": "2026-10-20T06:12:13.192Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check",
+            "verifiedCommit": "8ff33257baa3e13a691e43d92f9f7eef6e45f62e",
+            "completedAt": "2026-10-20T06:12:13.192Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/memory-view.test.ts",
+              "test/memory-service.test.ts",
+              "test/memory-document.test.ts",
+              "test/memory-runtime.test.js",
+              "--maxWorkers=1",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/memory-view.test.ts test/memory-service.test.ts test/memory-document.test.ts test/memory-runtime.test.js --maxWorkers=1 --reporter=dot",
+            "verifiedCommit": "8ff33257baa3e13a691e43d92f9f7eef6e45f62e",
+            "completedAt": "2026-10-20T06:12:13.192Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "8ff33257baa3e13a691e43d92f9f7eef6e45f62e",
+            "completedAt": "2026-10-20T06:12:13.192Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-10-20T06:12:13.192Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "补齐新增笔记挑战与研究组件英文界面",
+        "branch": "codex/feat/notes-challenge-v16-20261021",
+        "baseCommit": "efa50f9fd04b6154f04af8977e0b9a3a83d4b07b",
+        "tipCommit": "472152a69af14ce2b62887d98d02f8b5b0fa10f9",
+        "commits": [
+          {
+            "commit": "472152a69af14ce2b62887d98d02f8b5b0fa10f9",
+            "parents": [
+              "efa50f9fd04b6154f04af8977e0b9a3a83d4b07b"
+            ],
+            "subject": "补齐笔记挑战与研究组件新增功能的英文界面和回执"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/client-capabilities.d.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/client-capabilities.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/notes-locale.d.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/notes-locale.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-locale.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/notes-activity.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/notes-challenge-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/research-workbench-feedback.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/workbench-localization.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/challenge-controller.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/challenge-coverage.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/challenge-ui.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/challenge.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/client-capability-actions.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/component-presentation-controls.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/component-snapshots.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/editor.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/native-component-block.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/replacement-review.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/workspace-notes.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/notes-capability-receipt-locale.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/notes-challenge-client-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/notes-challenge-controller-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/notes-challenge-layout-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/notes-client-capabilities-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/notes-english-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/notes-header-runtime.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/notes-recent-locale.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/research-workbench-feedback.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/workbench-new-ui-localization.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/notes-english-browser.test.js",
+              "test/notes-header-runtime.test.js",
+              "test/notes-client-capabilities-browser.test.js",
+              "test/notes-recent-locale.test.js",
+              "test/notes-capability-receipt-locale.test.js",
+              "test/workbench-new-ui-localization.test.js",
+              "test/research-workbench-feedback.test.js",
+              "--maxWorkers=2"
+            ],
+            "outcome": "passed",
+            "summary": "43项最终英文显示、状态保留、结构回执及研究locale检查通过；/tmp/notes-new-features-english-final-focused-20261022.log。",
+            "verifiedCommit": "472152a69af14ce2b62887d98d02f8b5b0fa10f9",
+            "completedAt": "2026-10-22T07:58:38.653Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/notes-header-runtime.test.js",
+              "test/notes-activity.test.js",
+              "test/notes-client-capability-actions.test.ts",
+              "test/notes-client-capabilities-browser.test.js",
+              "test/notes-component-snapshots.test.ts",
+              "test/notes-component-presentation.test.ts",
+              "--maxWorkers=2"
+            ],
+            "outcome": "passed",
+            "summary": "45项activity/真实能力链/组件样式/导出snapshots通过；/tmp/notes-recent-english-root-final-focused-20261022.log。",
+            "verifiedCommit": "472152a69af14ce2b62887d98d02f8b5b0fa10f9",
+            "completedAt": "2026-10-22T07:58:38.653Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "env",
+              "SHERLOCK_TEST_SIDEBAR_SOURCE=/Users/heyafeng/Documents/ChatGPT/sherlock-desktop/build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js",
+              "npx",
+              "vitest",
+              "run",
+              "test/notes-challenge-client-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "5项真实sidebar含英文切换通过；/tmp/notes-challenge-evidence-english-browser-20261022.log。只读既有fixture，没有feature构建。",
+            "verifiedCommit": "472152a69af14ce2b62887d98d02f8b5b0fa10f9",
+            "completedAt": "2026-10-22T07:58:38.653Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/notes-challenge-layout-browser.test.js",
+              "-t",
+              "places persistent note tools before export"
+            ],
+            "outcome": "passed",
+            "summary": "英文宽度、窄头部可达及中文128px保留通过；/tmp/notes-challenge-english-width-green-20261022.log。",
+            "verifiedCommit": "472152a69af14ce2b62887d98d02f8b5b0fa10f9",
+            "completedAt": "2026-10-22T07:58:38.653Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "/tmp/notes-new-features-english-final-typecheck-20261022.log exit0。",
+            "verifiedCommit": "472152a69af14ce2b62887d98d02f8b5b0fa10f9",
+            "completedAt": "2026-10-22T07:58:38.653Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check",
+              "efa50f9fd04b6154f04af8977e0b9a3a83d4b07b..472152a69af14ce2b62887d98d02f8b5b0fa10f9"
+            ],
+            "outcome": "passed",
+            "summary": "完整本轮差异检查通过。",
+            "verifiedCommit": "472152a69af14ce2b62887d98d02f8b5b0fa10f9",
+            "completedAt": "2026-10-22T07:58:38.653Z",
+            "timeoutMs": 30000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "旧原生英文界面确实显示中文AI挑战与程序回执。真实Chromium中英切换已验证保留正文、草稿和review记录；新签名客户端仍需原生核验，尚未宣称完成。"
+        },
+        "acceptanceCriteria": [
+          "挑战档位/描述、评论按钮/等待/aria、段落tooltip、替换对照及固定证据检查显示随语言切换。",
+          "组件样式、菜单、刷新/RSS/设置状态和程序化结构回执显示英文；用户正文、源数据/新闻、模型原始内容及未知错误不被批量改写。",
+          "英文说明弹层和header工具按实际文字尺寸显示，中文尺寸保留；切语言不卸载整篇笔记、不丢替换标记或草稿、不触发校验/生成。",
+          "从集成来源构建本地测试客户端，保持打开；广泛目标继续暂停。"
+        ],
+        "risks": [
+          "研究回执功能分支v7与已集成v8存在既有差异：合并须保留v8的subscribeSession/refreshSnapshot/refreshHistory等业务，仅加入locale hook，marker升v9支持既有v8重装；保留集成业务测试并验证locale/feedback后才能构建。",
+          "本轮不翻译用户或模型的自由正文；两句旧host提示已与模型reply.text混合且缺provenance，未用尾部猜测替换。",
+          "仅本地，不版本号变更、发布、公证、上传、推送或main晋升。"
+        ],
+        "generatedAt": "2026-10-22T07:58:38.653Z"
+      },
+      "merged": {
+        "mergeCommit": "6ed6ab647ea3f16dc73aa4e8f9a73112de7d2174",
+        "verificationCommit": "6ed6ab647ea3f16dc73aa4e8f9a73112de7d2174",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/openterminal-dark-controls.test.js",
+              "test/openterminal-layout.test.js",
+              "test/workbench-openterminal.test.js",
+              "test/workbench-style.test.js",
+              "test/workbench-component-presentation.test.js",
+              "test/research-grid-workbench.test.js",
+              "test/financial-widget-layout.test.js",
+              "test/bundled-component-skill.test.js",
+              "test/integration-bundled-skill.test.js",
+              "test/component-data-refresh.test.js",
+              "test/research-canvas-tools.test.js",
+              "test/research-market-native-table.test.js",
+              "test/research-fund-workbench.test.js",
+              "test/research-generation-controls.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/openterminal-dark-controls.test.js test/openterminal-layout.test.js test/workbench-openterminal.test.js test/workbench-style.test.js test/workbench-component-presentation.test.js test/research-grid-workbench.test.js test/financial-widget-layout.test.js test/bundled-component-skill.test.js test/integration-bundled-skill.test.js test/component-data-refresh.test.js test/research-canvas-tools.test.js test/research-market-native-table.test.js test/research-fund-workbench.test.js test/research-generation-controls.test.ts --reporter=dot",
+            "verifiedCommit": "6ed6ab647ea3f16dc73aa4e8f9a73112de7d2174",
+            "completedAt": "2026-10-22T08:03:57.583Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "6ed6ab647ea3f16dc73aa4e8f9a73112de7d2174",
+            "completedAt": "2026-10-22T08:03:57.583Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check",
+            "verifiedCommit": "6ed6ab647ea3f16dc73aa4e8f9a73112de7d2174",
+            "completedAt": "2026-10-22T08:03:57.583Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/memory-view.test.ts",
+              "test/memory-service.test.ts",
+              "test/memory-document.test.ts",
+              "test/memory-runtime.test.js",
+              "--maxWorkers=1",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/memory-view.test.ts test/memory-service.test.ts test/memory-document.test.ts test/memory-runtime.test.js --maxWorkers=1 --reporter=dot",
+            "verifiedCommit": "6ed6ab647ea3f16dc73aa4e8f9a73112de7d2174",
+            "completedAt": "2026-10-22T08:03:57.583Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "6ed6ab647ea3f16dc73aa4e8f9a73112de7d2174",
+            "completedAt": "2026-10-22T08:03:57.583Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/notes-challenge-intent.test.ts",
+              "test/notes-challenge-runtime.test.js",
+              "test/notes-challenge-controller-browser.test.js",
+              "--maxWorkers=2"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run test/notes-challenge-intent.test.ts test/notes-challenge-runtime.test.js test/notes-challenge-controller-browser.test.js --maxWorkers=2",
+            "verifiedCommit": "6ed6ab647ea3f16dc73aa4e8f9a73112de7d2174",
+            "completedAt": "2026-10-22T08:03:57.583Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check",
+            "verifiedCommit": "6ed6ab647ea3f16dc73aa4e8f9a73112de7d2174",
+            "completedAt": "2026-10-22T08:03:57.583Z",
+            "timeoutMs": 30000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/calendar-tool-client.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run test/calendar-tool-client.test.js",
+            "verifiedCommit": "6ed6ab647ea3f16dc73aa4e8f9a73112de7d2174",
+            "completedAt": "2026-10-22T08:03:57.583Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/shared-calendar.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run test/shared-calendar.test.ts",
+            "verifiedCommit": "6ed6ab647ea3f16dc73aa4e8f9a73112de7d2174",
+            "completedAt": "2026-10-22T08:03:57.583Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check",
+              "23e02a4ac318d7404d048c7389de4780d2f034f6..9653363fea3c957e57e95f378621af191fa379a5"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check 23e02a4ac318d7404d048c7389de4780d2f034f6..9653363fea3c957e57e95f378621af191fa379a5",
+            "verifiedCommit": "6ed6ab647ea3f16dc73aa4e8f9a73112de7d2174",
+            "completedAt": "2026-10-22T08:03:57.583Z",
+            "timeoutMs": 30000
+          }
+        ],
+        "recordedAt": "2026-10-22T08:03:57.583Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "协作看板共享日历及只读事项详情",
+        "branch": "codex/feat/shared-calendar-20261021",
+        "baseCommit": "23e02a4ac318d7404d048c7389de4780d2f034f6",
+        "tipCommit": "9653363fea3c957e57e95f378621af191fa379a5",
+        "commits": [
+          {
+            "commit": "1533dac1aac02f5e0077ee9cca14982770365f41",
+            "parents": [
+              "23e02a4ac318d7404d048c7389de4780d2f034f6"
+            ],
+            "subject": "规划协作看板共享日历与并发验收范围"
+          },
+          {
+            "commit": "3b82ff5cee2f0d7941aa473e16347a8d8eb26f0a",
+            "parents": [
+              "1533dac1aac02f5e0077ee9cca14982770365f41"
+            ],
+            "subject": "支持协作看板日历共享事项与并发持久同步"
+          },
+          {
+            "commit": "a4c0fdff9af302820d24733805988abd8d118465",
+            "parents": [
+              "3b82ff5cee2f0d7941aa473e16347a8d8eb26f0a"
+            ],
+            "subject": "修复共享日历只读成员查看完整事项详情"
+          },
+          {
+            "commit": "9653363fea3c957e57e95f378621af191fa379a5",
+            "parents": [
+              "a4c0fdff9af302820d24733805988abd8d118465"
+            ],
+            "subject": "保持日历详情分层样式并用真实浏览器验证全文展示"
+          }
+        ],
+        "files": [
+          {
+            "status": "A",
+            "path": "docs/superpowers/plans/2026-10-21-shared-calendar.md"
+          },
+          {
+            "status": "A",
+            "path": "docs/superpowers/specs/2026-10-21-shared-calendar-design.md"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/shared-calendar-contract.d.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/shared-calendar-contract.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/calendar-tool-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/calendar-tool.css"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/financial-widget-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/calendar/calendar-service.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/calendar/shared-calendar-store.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/research-boards-service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/calendar-tool.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/calendar-service.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/calendar-tool-client.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/helpers/financial-widget-client-fixture.js"
+          },
+          {
+            "status": "A",
+            "path": "test/shared-calendar.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/calendar-tool-client.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "13项实际patched组件测试通过，含共享创建/远端更新/规范化保留/失败草稿/viewer和offline只读全文详情；/Users/heyafeng/Documents/ChatGPT/sherlock-desktop/.worktrees/shared-calendar-20261021/.superpowers/sdd/2026-10-21-shared-calendar/task1-p2-green.log",
+            "verifiedCommit": "9653363fea3c957e57e95f378621af191fa379a5",
+            "completedAt": "2026-10-21T15:55:15.077620+00:00",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/shared-calendar.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "最终6项实际双ResearchBoardsService/Yjs副本通过，首次并发、断线重启、删后不复活和权限隔离；/Users/heyafeng/Documents/ChatGPT/sherlock-desktop/.worktrees/shared-calendar-20261021/.superpowers/sdd/2026-10-21-shared-calendar/task1-final-core-9653363f.log",
+            "verifiedCommit": "9653363fea3c957e57e95f378621af191fa379a5",
+            "completedAt": "2026-10-21T15:55:15.077620+00:00",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "/Users/heyafeng/Documents/ChatGPT/sherlock-desktop/.worktrees/shared-calendar-20261021/.superpowers/sdd/2026-10-21-shared-calendar/task1-p2-typecheck.log；exit0",
+            "verifiedCommit": "9653363fea3c957e57e95f378621af191fa379a5",
+            "completedAt": "2026-10-21T15:55:15.077620+00:00",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check",
+              "23e02a4ac318d7404d048c7389de4780d2f034f6..9653363fea3c957e57e95f378621af191fa379a5"
+            ],
+            "outcome": "passed",
+            "summary": "完整功能增量diff检查通过",
+            "verifiedCommit": "9653363fea3c957e57e95f378621af191fa379a5",
+            "completedAt": "2026-10-21T15:55:15.077620+00:00",
+            "timeoutMs": 30000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "实际patched renderer与Chromium验证共享创建、完整只读详情、1339字备注换行和滚动到底、无可写控件/无mutation。已查看顶部与末尾截图，原生双客户端仍待本次集成包验收。"
+        },
+        "acceptanceCriteria": [
+          "协作看板编辑成员可创建、编辑、完成、删除共享日程，查看成员可浏览全文详情。",
+          "稳定事项ID直接存于已集成containerSpec Y.Map，首次/后续并行添加不覆盖，删除不被陈旧编辑复活。",
+          "走既有看板持久队列；权限、换号、组件/看板隔离；无个人存储回退或私有记录迁移。",
+          "显示待同步/已共享同步/连接状态，远端事件自动更新，保存失败保留草稿。",
+          "共享提醒显式禁用且说明，个人提醒和收据保持原路径。",
+          "仅集成checkout本地构建，双账号原生验收，不部署/发布/push/accept/promote。"
+        ],
+        "risks": [
+          "全部参与者需升级到支持扩展日历spec的新版客户端；旧严格解析器不能显示带共享事项的日历。",
+          "共享日程当前无系统提醒；离线可看缓存但禁止新增写入，已持久入队的事项等待同步。",
+          "9文件161项原始验证及exit0已由独立审查核验，P2后13项/浏览器和最终核心6项通过；原生双客户端仍待实际验证。",
+          "无云协议变更或部署；金融D生成3完成3失败另行保留，Notes真实宽松回归随最终包继续。"
+        ],
+        "generatedAt": "2026-10-21T15:55:15.077620+00:00"
+      },
+      "merged": {
+        "mergeCommit": "a7d570bcb26b1164e36f3292c6d274eae605957e",
+        "verificationCommit": "a7d570bcb26b1164e36f3292c6d274eae605957e",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/openterminal-dark-controls.test.js",
+              "test/openterminal-layout.test.js",
+              "test/workbench-openterminal.test.js",
+              "test/workbench-style.test.js",
+              "test/workbench-component-presentation.test.js",
+              "test/research-grid-workbench.test.js",
+              "test/financial-widget-layout.test.js",
+              "test/bundled-component-skill.test.js",
+              "test/integration-bundled-skill.test.js",
+              "test/component-data-refresh.test.js",
+              "test/research-canvas-tools.test.js",
+              "test/research-market-native-table.test.js",
+              "test/research-fund-workbench.test.js",
+              "test/research-generation-controls.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/openterminal-dark-controls.test.js test/openterminal-layout.test.js test/workbench-openterminal.test.js test/workbench-style.test.js test/workbench-component-presentation.test.js test/research-grid-workbench.test.js test/financial-widget-layout.test.js test/bundled-component-skill.test.js test/integration-bundled-skill.test.js test/component-data-refresh.test.js test/research-canvas-tools.test.js test/research-market-native-table.test.js test/research-fund-workbench.test.js test/research-generation-controls.test.ts --reporter=dot",
+            "verifiedCommit": "a7d570bcb26b1164e36f3292c6d274eae605957e",
+            "completedAt": "2026-10-21T15:58:30.399Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "a7d570bcb26b1164e36f3292c6d274eae605957e",
+            "completedAt": "2026-10-21T15:58:30.399Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check",
+            "verifiedCommit": "a7d570bcb26b1164e36f3292c6d274eae605957e",
+            "completedAt": "2026-10-21T15:58:30.399Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/memory-view.test.ts",
+              "test/memory-service.test.ts",
+              "test/memory-document.test.ts",
+              "test/memory-runtime.test.js",
+              "--maxWorkers=1",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/memory-view.test.ts test/memory-service.test.ts test/memory-document.test.ts test/memory-runtime.test.js --maxWorkers=1 --reporter=dot",
+            "verifiedCommit": "a7d570bcb26b1164e36f3292c6d274eae605957e",
+            "completedAt": "2026-10-21T15:58:30.399Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "a7d570bcb26b1164e36f3292c6d274eae605957e",
+            "completedAt": "2026-10-21T15:58:30.399Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/notes-challenge-intent.test.ts",
+              "test/notes-challenge-runtime.test.js",
+              "test/notes-challenge-controller-browser.test.js",
+              "--maxWorkers=2"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run test/notes-challenge-intent.test.ts test/notes-challenge-runtime.test.js test/notes-challenge-controller-browser.test.js --maxWorkers=2",
+            "verifiedCommit": "a7d570bcb26b1164e36f3292c6d274eae605957e",
+            "completedAt": "2026-10-21T15:58:30.399Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check",
+            "verifiedCommit": "a7d570bcb26b1164e36f3292c6d274eae605957e",
+            "completedAt": "2026-10-21T15:58:30.399Z",
+            "timeoutMs": 30000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/calendar-tool-client.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run test/calendar-tool-client.test.js",
+            "verifiedCommit": "a7d570bcb26b1164e36f3292c6d274eae605957e",
+            "completedAt": "2026-10-21T15:58:30.399Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/shared-calendar.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run test/shared-calendar.test.ts",
+            "verifiedCommit": "a7d570bcb26b1164e36f3292c6d274eae605957e",
+            "completedAt": "2026-10-21T15:58:30.399Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check",
+              "23e02a4ac318d7404d048c7389de4780d2f034f6..9653363fea3c957e57e95f378621af191fa379a5"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check 23e02a4ac318d7404d048c7389de4780d2f034f6..9653363fea3c957e57e95f378621af191fa379a5",
+            "verifiedCommit": "a7d570bcb26b1164e36f3292c6d274eae605957e",
+            "completedAt": "2026-10-21T15:58:30.399Z",
+            "timeoutMs": 30000
+          }
+        ],
+        "recordedAt": "2026-10-21T15:58:30.399Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/openterminal-dark-controls.test.js",
+        "test/openterminal-layout.test.js",
+        "test/workbench-openterminal.test.js",
+        "test/workbench-style.test.js",
+        "test/workbench-component-presentation.test.js",
+        "test/research-grid-workbench.test.js",
+        "test/financial-widget-layout.test.js",
+        "test/bundled-component-skill.test.js",
+        "test/integration-bundled-skill.test.js",
+        "test/component-data-refresh.test.js",
+        "test/research-canvas-tools.test.js",
+        "test/research-market-native-table.test.js",
+        "test/research-fund-workbench.test.js",
+        "test/research-generation-controls.test.ts",
+        "--reporter=dot"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "test/memory-view.test.ts",
+        "test/memory-service.test.ts",
+        "test/memory-document.test.ts",
+        "test/memory-runtime.test.js",
+        "--maxWorkers=1",
+        "--reporter=dot"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npx",
+        "vitest",
+        "run",
+        "test/notes-challenge-intent.test.ts",
+        "test/notes-challenge-runtime.test.js",
+        "test/notes-challenge-controller-browser.test.js",
+        "--maxWorkers=2"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "timeoutMs": 30000
+    },
+    {
+      "argv": [
+        "npx",
+        "vitest",
+        "run",
+        "test/calendar-tool-client.test.js"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npx",
+        "vitest",
+        "run",
+        "test/shared-calendar.test.ts"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "git",
+        "diff",
+        "--check",
+        "23e02a4ac318d7404d048c7389de4780d2f034f6..9653363fea3c957e57e95f378621af191fa379a5"
+      ],
+      "timeoutMs": 30000
+    }
+  ],
+  "mainSynchronizations": [
+    {
+      "previousMainCommit": "8d3a95a694da3011c7f9b108f71df9d0496ebaeb",
+      "mainCommit": "23e02a4ac318d7404d048c7389de4780d2f034f6",
+      "mergeCommit": "3439c8063246e4c08300ed62561cae81b88ff7c3",
+      "verificationCommit": "3439c8063246e4c08300ed62561cae81b88ff7c3",
+      "checks": [
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "test/openterminal-dark-controls.test.js",
+            "test/openterminal-layout.test.js",
+            "test/workbench-openterminal.test.js",
+            "test/workbench-style.test.js",
+            "test/workbench-component-presentation.test.js",
+            "test/research-grid-workbench.test.js",
+            "test/financial-widget-layout.test.js",
+            "test/bundled-component-skill.test.js",
+            "test/integration-bundled-skill.test.js",
+            "test/component-data-refresh.test.js",
+            "test/research-canvas-tools.test.js",
+            "test/research-market-native-table.test.js",
+            "test/research-fund-workbench.test.js",
+            "test/research-generation-controls.test.ts",
+            "--reporter=dot"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- test/openterminal-dark-controls.test.js test/openterminal-layout.test.js test/workbench-openterminal.test.js test/workbench-style.test.js test/workbench-component-presentation.test.js test/research-grid-workbench.test.js test/financial-widget-layout.test.js test/bundled-component-skill.test.js test/integration-bundled-skill.test.js test/component-data-refresh.test.js test/research-canvas-tools.test.js test/research-market-native-table.test.js test/research-fund-workbench.test.js test/research-generation-controls.test.ts --reporter=dot",
+          "verifiedCommit": "3439c8063246e4c08300ed62561cae81b88ff7c3",
+          "completedAt": "2026-10-19T08:56:17.115Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npm",
+            "run",
+            "typecheck"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run typecheck",
+          "verifiedCommit": "3439c8063246e4c08300ed62561cae81b88ff7c3",
+          "completedAt": "2026-10-19T08:56:17.115Z",
+          "timeoutMs": 180000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check",
+          "verifiedCommit": "3439c8063246e4c08300ed62561cae81b88ff7c3",
+          "completedAt": "2026-10-19T08:56:17.115Z",
+          "timeoutMs": 120000
+        }
+      ],
+      "recordedAt": "2026-10-19T08:56:17.115Z"
+    }
+  ]
+}

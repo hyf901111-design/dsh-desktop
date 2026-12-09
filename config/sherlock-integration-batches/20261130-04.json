@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261130-04",
+  "branch": "codex/integration/20261130-04",
+  "baseMainCommit": "3acafbe2547da2d5cc90685463124df2dc7c3eea",
+  "expectedMainCommit": "3acafbe2547da2d5cc90685463124df2dc7c3eea",
+  "createdAt": "2026-11-30T05:31:58.189Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "部署预览原生滚动条遵循工作区主题",
+        "branch": "codex/feat/factory-preview-scrollbar-20261130",
+        "baseCommit": "3acafbe2547da2d5cc90685463124df2dc7c3eea",
+        "tipCommit": "8b79cc6bb0ffe3900da2dc8ae3cd591ffb136534",
+        "commits": [
+          {
+            "commit": "8b79cc6bb0ffe3900da2dc8ae3cd591ffb136534",
+            "parents": [
+              "3acafbe2547da2d5cc90685463124df2dc7c3eea"
+            ],
+            "subject": "让部署应用的原生滚动条跟随预览主题"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/main/app-factory-bundles.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/app-factory-bundle-electron.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/app-factory-bundles.test.ts",
+              "test/app-factory-bundle-electron.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "Electron 页面系统主题切换和部署回归共 6 项通过",
+            "verifiedCommit": "8b79cc6bb0ffe3900da2dc8ae3cd591ffb136534",
+            "completedAt": "2026-11-30T05:31:56.882Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过",
+            "verifiedCommit": "8b79cc6bb0ffe3900da2dc8ae3cd591ffb136534",
+            "completedAt": "2026-11-30T05:31:56.882Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "本地 OpenStock 实际 Next.js 服务：修复前深色宿主内原生配色为浅色，修复后跟随深浅切换，滚动条轨道仍为 15 CSS 像素。"
+        },
+        "acceptanceCriteria": [
+          "未声明主题的部署网页跟随宿主预览主题",
+          "保留网页自定义配色及滚动能力"
+        ],
+        "risks": [],
+        "generatedAt": "2026-11-30T05:31:56.882Z"
+      },
+      "merged": {
+        "mergeCommit": "0e8130a3c996628479eafb04750987ed179da157",
+        "verificationCommit": "0e8130a3c996628479eafb04750987ed179da157",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/app-factory-bundles.test.ts",
+              "test/app-factory-bundle-electron.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/app-factory-bundles.test.ts test/app-factory-bundle-electron.test.ts",
+            "verifiedCommit": "0e8130a3c996628479eafb04750987ed179da157",
+            "completedAt": "2026-11-30T05:34:23.963Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "0e8130a3c996628479eafb04750987ed179da157",
+            "completedAt": "2026-11-30T05:34:23.963Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-11-30T05:34:23.963Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/app-factory-bundles.test.ts",
+        "test/app-factory-bundle-electron.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

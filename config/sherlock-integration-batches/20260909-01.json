@@ -1,0 +1,214 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20260909-01",
+  "branch": "codex/integration/20260909-01",
+  "baseMainCommit": "0271a7bedde17baa200792b06cbb1ac613f79737",
+  "expectedMainCommit": "0271a7bedde17baa200792b06cbb1ac613f79737",
+  "createdAt": "2026-09-09T11:08:02.997Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "启动品牌和通知布局",
+        "branch": "codex/feat/research-board-collaboration-20260909",
+        "baseCommit": "19be6fb375409990f93686a14b853491c24619b9",
+        "tipCommit": "d80cc40923400a8d3c6c57418c14bf929e636f98",
+        "commits": [
+          {
+            "commit": "7f681ef793e9fcb0408a09ed1fc2f49e64cd51de",
+            "parents": [
+              "19be6fb375409990f93686a14b853491c24619b9"
+            ],
+            "subject": "修正协作设置与成员列表三处浅色文字颜色"
+          },
+          {
+            "commit": "d80cc40923400a8d3c6c57418c14bf929e636f98",
+            "parents": [
+              "7f681ef793e9fcb0408a09ed1fc2f49e64cd51de"
+            ],
+            "subject": "完善启动品牌展示与侧栏通知定位"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/install-brand-assets.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/lib/boot-branding.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/verify-boot-branding.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-board-dialogs.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/sidebar-notice.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/boot-branding.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/sidebar-notice-position.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/boot-branding.test.js",
+              "test/sidebar-notice-position.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "13项聚焦检查通过",
+            "verifiedCommit": "d80cc40923400a8d3c6c57418c14bf929e636f98",
+            "completedAt": "2026-09-14T05:26:54.538150+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "用户要求将当前全部修改纳入本地0.9.6测试；启动后继续检查主界面"
+        },
+        "acceptanceCriteria": [
+          "保留启动品牌与通知布局修复"
+        ],
+        "risks": [
+          "本地包启动后复核"
+        ],
+        "generatedAt": "2026-09-14T05:26:54.538150+00:00"
+      },
+      "merged": {
+        "mergeCommit": "170cd80a8d4570e0e9d0cbc61d382b1fced685e8",
+        "verificationCommit": "170cd80a8d4570e0e9d0cbc61d382b1fced685e8",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/ensure-local-dependencies.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/ensure-local-dependencies.mjs",
+            "verifiedCommit": "170cd80a8d4570e0e9d0cbc61d382b1fced685e8",
+            "completedAt": "2026-09-14T05:27:40.365Z",
+            "timeoutMs": 600000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "170cd80a8d4570e0e9d0cbc61d382b1fced685e8",
+            "completedAt": "2026-09-14T05:27:40.365Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/research-boards-service.test.ts",
+              "test/research-board-client-adapter.test.js",
+              "test/research-boards-ui.test.ts",
+              "test/research-board-tasks.test.ts",
+              "test/slash-menu-locale.test.ts",
+              "test/standard-agent-preset.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node_modules/.bin/vitest run test/research-boards-service.test.ts test/research-board-client-adapter.test.js test/research-boards-ui.test.ts test/research-board-tasks.test.ts test/slash-menu-locale.test.ts test/standard-agent-preset.test.ts",
+            "verifiedCommit": "170cd80a8d4570e0e9d0cbc61d382b1fced685e8",
+            "completedAt": "2026-09-14T05:27:40.365Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-research-collaboration-e2e.mjs",
+              "--stage",
+              "sources"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-research-collaboration-e2e.mjs --stage sources",
+            "verifiedCommit": "170cd80a8d4570e0e9d0cbc61d382b1fced685e8",
+            "completedAt": "2026-09-14T05:27:40.365Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-research-collaboration-e2e.mjs",
+              "--stage",
+              "browser"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-research-collaboration-e2e.mjs --stage browser",
+            "verifiedCommit": "170cd80a8d4570e0e9d0cbc61d382b1fced685e8",
+            "completedAt": "2026-09-14T05:27:40.365Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "recordedAt": "2026-09-14T05:27:40.365Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "node",
+        "scripts/ensure-local-dependencies.mjs"
+      ],
+      "timeoutMs": 600000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node_modules/.bin/vitest",
+        "run",
+        "test/research-boards-service.test.ts",
+        "test/research-board-client-adapter.test.js",
+        "test/research-boards-ui.test.ts",
+        "test/research-board-tasks.test.ts",
+        "test/slash-menu-locale.test.ts",
+        "test/standard-agent-preset.test.ts"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-research-collaboration-e2e.mjs",
+        "--stage",
+        "sources"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-research-collaboration-e2e.mjs",
+        "--stage",
+        "browser"
+      ],
+      "timeoutMs": 300000
+    }
+  ],
+  "mainSynchronizations": []
+}

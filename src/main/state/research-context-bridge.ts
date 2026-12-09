@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { parseResearchHtmlArtifact, researchHtmlText } from '../../../packages/dsh-research-task-runtime/html-artifact.js'
+import { homeWorkbenchStudyText } from '../../../packages/dsh-research-task-runtime/home-workbench-study-contract.js'
 import { stat } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { extname } from 'node:path'
@@ -8,12 +9,28 @@ import type { ResearchCanvasStorage } from './research-canvas-storage'
 
 const CAPTURE_TTL_MS = 10 * 60 * 1000
 const MAX_BODY_BYTES = 8192
+const MAX_PDF_BODY_BYTES = 64 * 1024 * 1024
+const MAX_PDF_HTML_BYTES = 4 * 1024 * 1024
 const SUPPORTED_EXTENSIONS = new Set('.c .cc .cpp .css .csv .go .h .hpp .html .java .js .json .jsx .kt .log .md .mjs .py .rb .rs .sh .sql .swift .toml .ts .tsx .txt .xml .yaml .yml .pdf .pptx'.split(' '))
 type Node = Record<string, unknown>
-type Source = { id: string; title: string; kind: string; text: string; status: string; path?: string; revision?: { size: number; mtimeMs: number }; truncated?: boolean; sourceNodeIds?: string[]; sourceUrl?: string }
+export type ResearchContextSource = { id: string; title: string; kind: string; text: string; status: string; path?: string; revision?: { size: number; mtimeMs: number }; truncated?: boolean; sourceNodeIds?: string[]; sourceUrl?: string }
+type Source = ResearchContextSource
 type Canvas = { files: unknown[]; artifacts: unknown[] }
-type Capture = { sessionId: string; createdAt: number; sources: Source[]; bytes: number }
+type Capture = { sessionId: string; documentSessionId: string; createdAt: number; sources: Source[]; bytes: number }
 type Options = {
+  sessionCompleted?(value: { sessionId: string; seq: number; title: string; preview: string }): void
+  appFactoryGoal?(sessionId:string,signal:AbortSignal):Promise<{projectId:string|null;turnId?:string}>
+  canvasAction?(value: unknown,signal?:AbortSignal): Promise<unknown>
+  athenaAction?(value: unknown, signal: AbortSignal): Promise<unknown>
+  clientCapability?(value:unknown,signal?:AbortSignal):Promise<unknown>
+  researchPdf?(html: string, signal?: AbortSignal): Promise<unknown>
+  scheduledTask?(value: unknown): Promise<unknown>
+  imageTitleEvidence?(sessionId: string): Promise<{owned:boolean;tabTitle?:string;canvasTitle?:string}>
+  workbenchDocumentFor?(sessionId: string): string | undefined
+  visibleDocumentFor?(sessionId: string): string | undefined
+  canReadSession?(sessionId: string): boolean
+  isSharedSession?(sessionId:string):boolean
+  additionalSources?(sessionId:string):Source[]|Promise<Source[]>
   readCanvas(sessionId: string): Canvas | Promise<Canvas>
   resolveFile(value: { sessionId: string; nodeId: string; authorizationId: string }): Promise<{ path: string; name: string } | null>
   now?: () => number
@@ -32,6 +49,12 @@ function exact(value: unknown, keys: string[]): Node {
   if (Object.keys(input).length !== keys.length || keys.some((key) => !id(input[key]))) throw new Error('资料参数无效。')
   return input
 }
+function publicCanvasAction(value: unknown): Node {
+  const input = record(value)
+  if (Object.keys(input).length !== 3 || !Object.hasOwn(input, 'args') || !id(input.sessionId) || !id(input.method)) throw new Error('画布参数无效。')
+  record(input.args)
+  return { sessionId: input.sessionId, method: input.method, args: input.args }
+}
 function publicUrl(value: unknown): string | undefined {
   if (typeof value !== 'string' || value.length > 8192) return undefined
   try {
@@ -43,7 +66,7 @@ function publicUrl(value: unknown): string | undefined {
 }
 // Only user-visible native fields enter evidence. Prompts, refresh errors,
 // arbitrary object keys and web container URLs are never treated as page text.
-function containerText(value: unknown): { text: string; truncated: boolean } {
+export function researchContainerText(value: unknown): { text: string; truncated: boolean } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return { text: '', truncated: false }
   let truncated = false
   const boundedText = (value: unknown, limit = 120_000): string => {
@@ -59,6 +82,7 @@ function containerText(value: unknown): { text: string; truncated: boolean } {
   const spec = value as Node
   const heading = boundedText(spec.title, 512)
   let body = ''
+  if (spec.type === 'research-study') body = boundedText(homeWorkbenchStudyText(spec))
   if (spec.type === 'html' && parseResearchHtmlArtifact(spec) !== null) body = boundedText(researchHtmlText(spec.html))
   if (spec.type === 'markdown' || spec.type === 'mind-map') body = boundedText(spec.content ?? spec.markdown)
   if (spec.type === 'table' && Array.isArray(spec.columns) && Array.isArray(spec.rows) && spec.rows.length) {
@@ -78,13 +102,25 @@ function containerText(value: unknown): { text: string; truncated: boolean } {
   return { text: content, truncated }
 }
 
-export function readStoredResearchCanvas(storage: ResearchCanvasStorage, sessionId: string): Canvas {
+export function readStoredResearchCanvas(storage: Pick<ResearchCanvasStorage, 'getItem'>, sessionId: string): Canvas {
   const read = (kind: string): unknown[] => {
     const value = storage.getItem(`sherlock.research.canvas.${kind}.v1:${sessionId}`)
     if (!value) return []
     try { const parsed = JSON.parse(value); return Array.isArray(parsed) ? parsed : [] } catch { return [] }
   }
   return { files: read('files'), artifacts: read('artifacts') }
+}
+
+// Context follows the local user's active page. Schedulers and the component
+// library continue to read the complete durable board via readStoredResearchCanvas.
+export function readActiveResearchCanvas(storage: ResearchCanvasStorage, sessionId: string, canvas: Canvas): Canvas {
+  const nav = canvas.artifacts.find((value: any) => value?.containerSpec?.type === 'board-tabs') as any
+  if (!nav || !Array.isArray(nav.containerSpec?.tabs) || !nav.containerSpec.tabs.length) return canvas
+  let activeId: string | undefined
+  try { const view = JSON.parse(storage.getItem('ework.research.tabs.view.v1:' + sessionId) || 'null'); if (view?.navId === nav.id) activeId = view.activeId } catch {}
+  const tab = nav.containerSpec.tabs.find((value: any) => value.id === activeId) ?? nav.containerSpec.tabs[0]
+  const ids = new Set(Array.isArray(tab?.nodeIds) ? tab.nodeIds : [])
+  return { files: canvas.files.filter((value: any) => ids.has(value?.id)), artifacts: canvas.artifacts.filter((value: any) => value?.id !== nav.id && ids.has(value?.id)) }
 }
 
 export class ResearchContextBridge {
@@ -96,6 +132,7 @@ export class ResearchContextBridge {
   private readonly maxStoredBytes: number
   private readonly token = randomBytes(32).toString('hex')
   private endpoint?: { url: string; token: string }
+  private pdfRequestActive = false
 
   constructor(private readonly options: Options) {
     this.now = options.now ?? Date.now
@@ -114,22 +151,106 @@ export class ResearchContextBridge {
         res.end(serialized)
       }
       if (!this.authorized(req)) return send(403, { error: '资料请求被拒绝。' })
-      if (req.url !== '/snapshot' || req.method !== 'POST') return send(404, { error: '资料请求无效。' })
+      if (!['/snapshot','/image-task-title','/board-authority','/app-factory-goal','/canvas-actions','/client-capabilities','/athena-action','/session-completed','/scheduled-tasks','/research-pdf'].includes(req.url??'') || req.method !== 'POST') return send(404, { error: '资料请求无效。' })
+      const isPdf = req.url === '/research-pdf'
+      // Reject concurrent uploads before collecting their potentially large HTML bodies.
+      if (isPdf && this.pdfRequestActive) return send(429, { error: 'PDF 生成忙碌，请稍后重试。' })
+      if (isPdf) this.pdfRequestActive = true
       try {
         const chunks: Buffer[] = []
         let size = 0
-        if (Number(req.headers['content-length']) > MAX_BODY_BYTES) throw new Error()
+        const maxBody = isPdf ? MAX_PDF_BODY_BYTES : ["/canvas-actions","/client-capabilities","/athena-action"].includes(req.url??'') ? 1600000 : req.url === "/scheduled-tasks" ? 32768 : MAX_BODY_BYTES
+        if (Number(req.headers['content-length']) > maxBody) throw new Error()
         for await (const part of req) {
           const chunk = Buffer.from(part); size += chunk.length
-          if (size > MAX_BODY_BYTES) throw new Error()
+          if (size > maxBody) throw new Error()
           chunks.push(chunk)
         }
-        const input = exact(JSON.parse(Buffer.concat(chunks).toString('utf8')), ['sessionId', 'captureId'])
+        const raw=JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        if (req.url === '/athena-action') {
+          if (!this.options.athenaAction) return send(503, { error: 'Athena 服务未就绪。' })
+          const controller = new AbortController()
+          res.once('close', () => controller.abort())
+          try {
+            const result = await this.options.athenaAction(raw, controller.signal)
+            if (!res.destroyed) return send(200, result)
+          } catch (error) {
+            if (!res.destroyed) return send(409, { error: error instanceof Error ? error.message.slice(0, 400) : '客户端操作失败。' })
+          }
+          return
+        }
+        if (isPdf) {
+          if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).length !== 1 || typeof raw.html !== 'string' || !raw.html.trim() || Buffer.byteLength(raw.html, 'utf8') > MAX_PDF_HTML_BYTES) return send(400, { error: 'PDF 仅接受不超过 4 MiB 的 HTML 内容。' })
+          if (!this.options.researchPdf) return send(503, { error: 'PDF 生成服务未就绪。' })
+          const controller = new AbortController(), abort = () => controller.abort()
+          const close = () => { if (!res.writableEnded) abort() }
+          req.on('aborted', abort); res.on('close', close)
+          if (req.aborted || res.destroyed) abort()
+          try {
+            const result = await this.options.researchPdf(raw.html, controller.signal)
+            if (!res.destroyed) return send(200, result)
+          } catch (error) {
+            const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
+            const status = code === 'busy' ? 429 : code === 'timeout' ? 408 : code === 'unavailable' ? 503 : 400
+            const message = code === 'busy' ? 'PDF 生成忙碌，请稍后重试。' : code === 'timeout' ? 'PDF 生成超时。' : code === 'aborted' ? 'PDF 生成已取消。' : code === 'unavailable' ? 'PDF 生成服务未就绪。' : 'PDF 生成失败。'
+            if (!res.destroyed) return send(status, { error: message })
+          } finally { req.off('aborted', abort); res.off('close', close) }
+          return
+        }
+        if (req.url === '/scheduled-tasks') {
+          if (!id(raw?.sessionId)) return send(400, { error: '定时任务会话无效。' })
+          if (this.options.canReadSession?.(raw.sessionId) === false) return send(403, { error: '定时任务请求被拒绝。' })
+          try {
+            if (!this.options.scheduledTask) throw Error('定时任务服务未就绪。')
+            return send(200, await this.options.scheduledTask(raw))
+          } catch (error) { return send(400, { error: error instanceof Error ? error.message : '定时任务操作失败。' }) }
+        }
+        if (req.url === '/session-completed') {
+          if (!id(raw?.sessionId) || !Number.isSafeInteger(raw?.seq) || raw.seq < 0 || typeof raw?.title !== 'string' || raw.title.length > 160 || (raw.preview !== undefined && (typeof raw.preview !== 'string' || raw.preview.length > 242))) return send(400, { error: 'Invalid completion' })
+          this.options.sessionCompleted?.({ sessionId: raw.sessionId, seq: raw.seq, title: raw.title, preview: raw.preview ?? '' })
+          return send(200, { ok: true })
+        }
+        if(req.url==='/canvas-actions'||req.url==='/client-capabilities') {
+          const controller=new AbortController(),abort=()=>controller.abort()
+          const close=()=>{if(!res.writableEnded)abort()}
+          req.on('aborted',abort);res.on('close',close)
+          if(req.aborted||res.destroyed)abort()
+          try { const action=req.url==='/client-capabilities'?this.options.clientCapability:this.options.canvasAction;if(!action)throw Error('客户端操作服务不可用。');const input=req.url==='/canvas-actions'?publicCanvasAction(raw):raw;return send(200,await action(input,controller.signal)) }
+          catch(error){if(!res.destroyed)return send(400,{error:error instanceof Error?error.message:'画布操作失败。'})}
+          finally{req.off('aborted',abort);res.off('close',close)}
+          return
+        }
+        if(req.url==='/app-factory-goal') {
+          const {sessionId}=exact(raw,['sessionId'])
+          if(typeof sessionId!=='string' || !/^session-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(sessionId) ||
+              this.options.isSharedSession?.(sessionId) || !this.options.appFactoryGoal)return send(403,{error:'应用目标会话不可用。'})
+          const controller=new AbortController()
+          res.once('close',()=>controller.abort())
+          return send(200,await this.options.appFactoryGoal(sessionId,controller.signal))
+        }
+        if (req.url === '/image-task-title') {
+          const {sessionId} = exact(raw,['sessionId'])
+          const id = String(sessionId)
+          if (!this.options.imageTitleEvidence || this.options.isSharedSession?.(id)) return send(403,{error:'图像会话不可用。'})
+          return send(200,await this.options.imageTitleEvidence(id))
+        }
+        if(req.url==='/board-authority'){
+          const sessionId=String(exact(raw,['sessionId']).sessionId)
+          const shared=this.options.isSharedSession?.(sessionId)===true
+          if(shared || req.headers['x-sherlock-workbench-target']!=='1')return send(200,{shared})
+          const canvasSessionId=this.options.workbenchDocumentFor?.(sessionId)
+          if(this.options.canReadSession?.(sessionId)===false || canvasSessionId &&
+              (this.options.canReadSession?.(canvasSessionId)===false || this.options.isSharedSession?.(canvasSessionId)))
+            return send(403,{error:'研究工作台目标不可用。'})
+          return send(200,{shared,...(canvasSessionId && {canvasSessionId})})
+        }
+        const input = exact(raw, ['sessionId', 'captureId'])
         this.purge()
         const capture = this.captures.get(input.captureId as string)
-        if (!capture || capture.sessionId !== input.sessionId || this.stopped) return send(404, { error: '资料捕获已失效。' })
+        if (!capture || capture.sessionId !== input.sessionId || this.stopped || this.options.canReadSession?.(capture.sessionId) === false || this.options.canReadSession?.(capture.documentSessionId) === false) return send(404, { error: '资料捕获已失效。' })
         send(200, { sources: capture.sources })
-      } catch { send(400, { error: '资料请求无效。' }) }
+      } catch { if (!res.destroyed) send(400, { error: '资料请求无效。' }) }
+      finally { if (isPdf) this.pdfRequestActive = false }
     })
     server.requestTimeout = 10_000
     server.headersTimeout = 10_000
@@ -147,13 +268,15 @@ export class ResearchContextBridge {
 
   private async captureStored(value: unknown): Promise<{ captureId: string; totalSources: number }> {
     const { sessionId } = exact(value, ['sessionId']) as { sessionId: string }
+    const documentSessionId = this.options.visibleDocumentFor?.(sessionId) ?? sessionId
+    if (this.options.canReadSession?.(sessionId) === false || this.options.canReadSession?.(documentSessionId) === false) throw new Error('资料捕获已失效。')
     if (this.stopped) throw new Error('资料服务已停止。')
     const createdAt = this.now()
-    const raw = await this.options.readCanvas(sessionId)
+    const raw = await this.options.readCanvas(documentSessionId)
     // Freeze the entire stored canvas before the first asynchronous file check.
     const canvas: Canvas = JSON.parse(JSON.stringify(raw))
     if (!Array.isArray(canvas.files) || !Array.isArray(canvas.artifacts) || canvas.files.length + canvas.artifacts.length > 1000) throw new Error('画板资料过多。')
-    const sources: Source[] = []
+    const sources: Source[] = await this.options.additionalSources?.(documentSessionId)??[]
     const seen = new Set<string>()
     for (const rawNode of [...canvas.files, ...canvas.artifacts]) {
       if (!rawNode || typeof rawNode !== 'object' || Array.isArray(rawNode)) continue
@@ -164,7 +287,7 @@ export class ResearchContextBridge {
       const source: Source = { id: node.id, title: text(isFile ? node.displayName ?? node.name : node.title, 512) || '未命名资料', kind: isFile ? 'file' : text(node.kind, 128) || 'artifact', text: '', status: 'unavailable' }
       if (isFile && id(node.authorizationId)) {
         try {
-          const authorized = await this.options.resolveFile({ sessionId, nodeId: node.id, authorizationId: node.authorizationId })
+          const authorized = await this.options.resolveFile({ sessionId:documentSessionId, nodeId: node.id, authorizationId: node.authorizationId })
           if (authorized) {
             const file = await stat(authorized.path)
             if (file.isFile() && file.size <= 64 * 1024 * 1024) {
@@ -182,7 +305,7 @@ export class ResearchContextBridge {
         }
         if (source.kind === 'generated-container') {
           source.status = text(node.generationStatus, 128) || 'unavailable'
-          const container = containerText(node.containerSpec)
+          const container = researchContainerText(node.containerSpec)
           source.text = container.text
           if (container.truncated) source.truncated = true
           if (source.text && (node.refreshError || source.status !== 'completed')) {
@@ -195,13 +318,20 @@ export class ResearchContextBridge {
       }
       sources.push(source)
     }
-    if (this.stopped || this.now() - createdAt > CAPTURE_TTL_MS) throw new Error('资料捕获已失效。')
+    return this.captureSources(sessionId,sources,createdAt,documentSessionId)
+  }
+
+  /** Trusted main-process callers can freeze note-owned files without reading the research canvas. */
+  captureSources(sessionId:string,input:Source[],createdAt=this.now(),documentSessionId=sessionId):{captureId:string;totalSources:number}{
+    if(!id(sessionId)||!Array.isArray(input)||input.length>1000)throw Error('资料参数无效。')
+    const sources:Source[]=JSON.parse(JSON.stringify(input))
+    if (this.stopped || this.options.canReadSession?.(sessionId) === false || this.now() - createdAt > CAPTURE_TTL_MS) throw new Error('资料捕获已失效。')
     this.purge()
     const bytes = Buffer.byteLength(JSON.stringify(sources))
     if (bytes > this.maxStoredBytes) throw new Error('画板资料超过存储上限。')
     while (this.captures.size >= this.maxCaptures || [...this.captures.values()].reduce((sum, item) => sum + item.bytes, 0) + bytes > this.maxStoredBytes) this.captures.delete(this.captures.keys().next().value!)
     const captureId = randomUUID()
-    this.captures.set(captureId, { sessionId, createdAt, sources, bytes })
+    this.captures.set(captureId, { sessionId, documentSessionId, createdAt, sources, bytes })
     return { captureId, totalSources: sources.length }
   }
 
@@ -214,6 +344,9 @@ export class ResearchContextBridge {
   }
   private purge(): void {
     for (const [key, capture] of this.captures) if (this.now() - capture.createdAt > CAPTURE_TTL_MS) this.captures.delete(key)
+  }
+  invalidateSession(sessionId: string): void {
+    for (const [captureId, capture] of this.captures) if (capture.sessionId === sessionId) this.captures.delete(captureId)
   }
   async stop(): Promise<void> {
     this.stopped = true

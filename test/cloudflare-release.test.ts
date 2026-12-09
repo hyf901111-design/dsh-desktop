@@ -64,6 +64,34 @@ async function fixture(): Promise<{ assets: string; prepared: string }> {
 }
 
 describe('Cloudflare release plan', () => {
+  it('publishes the Linux AppImage and its metadata without replacing desktop feeds', async () => {
+    const { assets, prepared } = await fixture()
+    const name = 'sherlock-linux-x64.AppImage'
+    await writeFile(path.join(assets, name), 'linux image')
+    await writeFile(path.join(assets, 'latest-linux.yml'), stringify({
+      version: '0.6.0', files: [{ url: name, sha512: 'linux-sha' }], path: name, sha512: 'linux-sha'
+    }))
+    const armImage = 'sherlock-linux-arm64.AppImage'
+    await writeFile(path.join(assets, armImage), 'arm Linux image')
+    await writeFile(path.join(assets, 'latest-linux-arm64.yml'), stringify({
+      version: '0.6.0', files: [{ url: armImage, sha512: 'linux-arm-sha' }]
+    }))
+    const plan = await buildCloudflareReleasePlan({ version: '0.6.0', assetDirectory: assets, outputDirectory: prepared })
+    expect(plan).toEqual(expect.arrayContaining([
+      expect.objectContaining({ phase: 'immutable', key: 'releases/v0.6.0/' + name }),
+      expect.objectContaining({ phase: 'metadata', key: 'latest/latest-linux.yml' }),
+      expect.objectContaining({ phase: 'immutable', key: 'releases/v0.6.0/' + armImage }),
+      expect.objectContaining({ phase: 'metadata', key: 'latest/latest-linux-arm64.yml' }),
+      expect.objectContaining({ phase: 'metadata', key: 'latest/latest-mac.yml' })
+    ]))
+    expect(parse(await readFile(path.join(prepared, 'latest-linux.yml'), 'utf8')).files[0].url)
+      .toBe('../releases/v0.6.0/' + name)
+    expect(parse(await readFile(path.join(prepared, 'latest-linux-arm64.yml'), 'utf8')).files[0].url)
+      .toBe('../releases/v0.6.0/' + armImage)
+    expect(() => assertMultipartReleaseKey('releases/v0.6.0/' + name, '0.6.0')).not.toThrow()
+    expect(() => assertMultipartReleaseKey('releases/v0.6.0/' + armImage, '0.6.0')).not.toThrow()
+  })
+
   it('routes only files above Wranglers 300 MiB limit through multipart upload', () => {
     expect(selectUploadTransport(WRANGLER_MAX_UPLOAD_BYTES)).toBe('wrangler')
     expect(selectUploadTransport(WRANGLER_MAX_UPLOAD_BYTES + 1)).toBe('multipart')
@@ -86,6 +114,63 @@ describe('Cloudflare release plan', () => {
       'release payload'
     )
   })
+
+  it.each([
+    'sherlock-windows-x64-setup.exe',
+    'sherlock-linux-x64.AppImage',
+    'sherlock-linux-arm64.deb'
+  ])('accepts %s for the current multipart upload session', async name => {
+    const key = 'releases/v1.8.5/' + name
+    expect(() => assertMultipartReleaseKey(key, '1.8.5')).not.toThrow()
+    const createMultipartUpload = async () => ({ uploadId: 'session' })
+    const response = await multipartWorker.fetch(new Request('https://example.com/multipart/create', {
+      method: 'POST',
+      headers: { authorization: 'Bearer token' },
+      body: JSON.stringify({ key, version: '1.8.5' })
+    }), { RELEASE_VERSION: '1.8.5', RELEASE_UPLOAD_TOKEN: 'token', SHERLOCK_RELEASES: { createMultipartUpload } })
+    expect(response.status).toBe(200)
+  })
+
+  it('restricts a Windows preview upload session to its own immutable installer', async () => {
+    const version = '1.8.6'
+    const previewKey = 'preview/windows/releases/v1.8.6/sherlock-dev-windows-x64-setup.exe'
+    const createMultipartUpload = async () => ({ uploadId: 'session' })
+    const request = (key: string) => multipartWorker.fetch(new Request('https://example.com/multipart/create', {
+      method: 'POST',
+      headers: { authorization: 'Bearer token' },
+      body: JSON.stringify({ key, version })
+    }), { RELEASE_VERSION: version, RELEASE_UPLOAD_TOKEN: 'token', RELEASE_NAMESPACE: 'windows-preview', SHERLOCK_RELEASES: { createMultipartUpload } })
+    expect(() => assertMultipartReleaseKey(previewKey, version)).not.toThrow()
+    expect((await request(previewKey)).status).toBe(200)
+    expect((await request(previewKey.replace('v1.8.6', 'v1.8.5'))).status).toBe(400)
+    expect((await request(previewKey.replace('preview/windows/', ''))).status).toBe(400)
+  })
+
+  it.each([['latest-linux.yml', 'x64'], ['latest-linux-arm64.yml', 'arm64']])(
+    'publishes %s with the AppImage and the matching Debian installer', async (metadataName, arch) => {
+      const { assets, prepared } = await fixture()
+      const appImage = 'sherlock-linux-' + arch + '.AppImage'
+      const deb = 'sherlock-linux-' + arch + '.deb'
+      await Promise.all([
+        writeFile(path.join(assets, appImage), 'AppImage'),
+        writeFile(path.join(assets, deb), 'Debian update'),
+        writeFile(path.join(assets, metadataName), stringify({
+          version: '0.6.0',
+          files: [{ url: appImage, sha512: 'appimage-hash', blockMapSize: 5 }],
+          path: appImage,
+          sha512: 'appimage-hash'
+        }))
+      ])
+      const plan = await buildCloudflareReleasePlan({ version: '0.6.0', assetDirectory: assets, outputDirectory: prepared })
+      expect(plan.find(entry => entry.key === 'latest/' + metadataName)?.phase).toBe('metadata')
+      expect(plan.some(entry => entry.key === 'releases/v0.6.0/' + metadataName)).toBe(false)
+      const output = parse(await readFile(path.join(prepared, metadataName), 'utf8'))
+      expect(output.files).toEqual([
+        { url: '../releases/v0.6.0/' + appImage, sha512: 'appimage-hash', blockMapSize: 5 },
+        { url: '../releases/v0.6.0/' + deb, size: 13, sha512: createHash('sha512').update('Debian update').digest('base64') }
+      ])
+    }
+  )
 
   it('resumes only byte-identical immutable objects with immutable caching', () => {
     const matching = new Response(null, {

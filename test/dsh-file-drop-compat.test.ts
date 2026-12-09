@@ -174,7 +174,7 @@ function dispatchFileDrag(
 }
 
 describe('dsh-file-drop Research canvas compatibility', () => {
-  it('lets all file-drag events reach Research while preserving the ordinary window capture drop', async () => {
+  it.each(['data-research-canvas','data-note-file-drop-owner','data-knowledge-file-drop-owner'])('lets all file-drag events reach %s while preserving the ordinary window capture drop', async (attribute) => {
     const { dshHome, clientPath } = await makeDshHome()
 
     expect(await ensureDshFileDropResearchCanvasCompatibility(dshHome)).toEqual({
@@ -203,7 +203,7 @@ describe('dsh-file-drop Research canvas compatibility', () => {
       (active) => { dragStates.push(active) }
     )
     const canvas = browserWindow.document.createElement('div')
-    canvas.setAttribute('data-research-canvas', '')
+    canvas.setAttribute(attribute, '')
     const canvasChild = browserWindow.document.createElement('span')
     canvas.appendChild(canvasChild)
     browserWindow.document.body.appendChild(canvas)
@@ -285,12 +285,37 @@ describe('dsh-file-drop Research canvas compatibility', () => {
     expect(runtime.snapshot().phase).toBe('failed')
   })
 
-  it('upgrades the previous Research-only compatibility patch in place', async () => {
+  it.each(['drop only', 'previous desktop', 'Research-only'])('upgrades the %s compatibility patch in place', async (version) => {
     const { dshHome, clientPath } = await makeDshHome()
     expect((await ensureDshFileDropResearchCanvasCompatibility(dshHome)).status)
       .toBe('patched')
     const current = await readFile(clientPath, 'utf8')
-    const legacy = current.replace(
+    const dropOnly = current
+      .replace(/\n        const onPaste = \(event\) => \{[\s\S]*?\n        \}/, '')
+      .replace("\n        card.addEventListener('paste', onPaste, true)", '')
+      .replace("\n          card.removeEventListener('paste', onPaste, true)", '')
+      .replace(/    const visionImageTypes = new Set\([^\n]*\)\n\n/, '')
+      .replaceAll('visionImageTypes.has(file.type)', "file.type?.startsWith('image/')")
+    const previous = dropOnly
+      .replace(/\n      React\.useEffect\(\(\) => \{\n        const picker = pickRef\.current[\s\S]*?\n      \}, \[\]\)/, '')
+      .replace(
+        `          depthRef.current = 0
+          setDrag(false)
+          const card = e.target?.closest?.('[data-composer-card]')
+          if (e.dataTransfer.files.length && card?.querySelector('[data-odyssey-composer-file-drop]')) return
+          e.preventDefault()
+          e.stopPropagation()
+          void handleDrop(e)`,
+        `          e.preventDefault()
+          e.stopPropagation()
+          depthRef.current = 0
+          setDrag(false)
+          void handleDrop(e)`
+      )
+    const legacy = version === 'drop only' ? dropOnly : version === 'previous desktop' ? previous : previous
+      .replace(/\n *\/\/ odyssey:image-file-(?:intake|drop):start[\s\S]*?\/\/ odyssey:image-file-(?:intake|drop):end/g, '')
+      .replace("(node.hasAttribute('data-research-canvas') || node.hasAttribute('data-note-file-drop-owner') || node.hasAttribute('data-knowledge-file-drop-owner'))", "node.hasAttribute('data-research-canvas')")
+      .replace(
       `      if (!inputActions || !Array.isArray(paths) || paths.length === 0) return
       // ${DSH_FILE_DROP_INLINE_REFERENCE_MARKER}
       if (typeof inputActions.insertFilePaths === 'function') {

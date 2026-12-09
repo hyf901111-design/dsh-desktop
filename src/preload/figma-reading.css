@@ -1,0 +1,275 @@
+/* Figma 748:27747 — long replies, fixed footer, tables and compact windows. */
+body { --odyssey-composer-solid:#f9f9f9; --odyssey-reading-border:rgba(0,0,0,.1); --odyssey-reading-glass:rgba(242,242,242,.65); }
+body[data-ds-dark-theme] { --odyssey-composer-solid:#292929; --odyssey-reading-border:rgba(255,255,255,.12); --odyssey-reading-glass:rgba(31,31,31,.65); }
+body .uV2eYG_card, body[data-ds-dark-theme] .uV2eYG_card {
+  background:var(--odyssey-composer-fill,var(--odyssey-composer-solid))!important;
+  backdrop-filter:var(--odyssey-composer-backdrop,none)!important; -webkit-backdrop-filter:var(--odyssey-composer-backdrop,none)!important;
+  box-shadow:var(--odyssey-composer-shadow,none)!important; border:0; border-radius:10.5px;
+}
+body .sRp_composer .uV2eYG_card { --odyssey-composer-fill:#fff; }
+body[data-ds-dark-theme] .sRp_composer .uV2eYG_card { --odyssey-composer-fill:#363636; }
+body .sRp_composer .uV2eYG_input::placeholder {
+  color:color-mix(in srgb,var(--odyssey-muted) 85%,var(--odyssey-text));
+}
+body :is(.wSkVaW_root[data-odyssey-page=conversation],.sRp_composer) .uV2eYG_card {
+  min-height:126px; max-height:min(368px,50vh); padding:0; gap:0;
+}
+/* Keep part of the first-line inset outside the scrolling draft. */
+body .sRp_composer [data-composer-card]:has(> :is([data-research-context-anchor],[data-note-context-anchor],[data-sheet-context-anchor]) > button):not(:has(.ew-sheet-pending-reference)) {
+  --odyssey-reference-gap:8px;
+}
+body :is(.wSkVaW_root[data-odyssey-page=conversation],.sRp_composer) .uV2eYG_scroll {
+  margin-block-start:var(--odyssey-reference-gap,0px);
+  min-height:78px; max-height:min(320px,calc(50vh - 48px)); flex:0 1 auto; overflow-y:auto; overscroll-behavior:contain;
+}
+body :is(.wSkVaW_root[data-odyssey-page=conversation],.sRp_composer) :is(.uV2eYG_input,.uV2eYG_mirror,.uV2eYG_backdrop) { padding:calc(15px - var(--odyssey-reference-gap,0px)) 17px 0; font-size:16px; line-height:24px; }
+body :is(.wSkVaW_root[data-odyssey-page=conversation],.sRp_composer) .uV2eYG_row { min-height:48px; flex:0 0 48px; box-sizing:border-box; padding:8px 11px 8px 8px; }
+body .wSkVaW_root[data-odyssey-page=conversation] > [data-center-composer-host] {
+  position:relative; inset:auto; flex:0 0 auto; background:transparent; pointer-events:auto; padding:4px 0 12px;
+}
+body .wSkVaW_root[data-odyssey-page=conversation] .wSkVaW_composerSeat { position:relative; bottom:auto; background:transparent!important; --dsh-composer-text-max-height:min(320px,calc(50vh - 48px)); }
+body .wSkVaW_root[data-odyssey-page=conversation] > .wSkVaW_scrollBody { flex:1 1 0; min-height:0; overflow-x:hidden; overflow-y:auto; scroll-padding-bottom:0; }
+body .wSkVaW_root[data-odyssey-page=conversation] > .wSkVaW_scrollBody::after { display:none!important; }
+/* Figma 749:27899/28129, 750:27915/28185: main reading and input share a column.
+   Reserve both scrollbar edges so the reading center matches the full-width
+   footer, and include the theme's gutter in its existing 16px side clearance. */
+body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page=conversation]:not([data-odyssey-subagent-panel] *):not(:has([data-odyssey-trajectory])) > .wSkVaW_scrollBody:not([data-research-center]) {
+  --dsh-chat-content-width:780px;
+  scrollbar-gutter:stable both-edges;
+}
+body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page=conversation]:not([data-odyssey-subagent-panel] *):not(:has([data-odyssey-trajectory])) > .wSkVaW_scrollBody:not([data-research-center]) .Md3f7G_scroll:not([data-odyssey-subagent-panel] *, .sRp_messages *) {
+  padding-inline:max(0px,calc(var(--dsh-composer-side-clearance) - var(--dsh-scrollbar-width)));
+}
+/* Leave room to scroll the latest reply away from the fixed input. Padding is
+   part of the message column, so the native follower and reading anchor still
+   own scrolling; it does not count as unread content for Back to latest. */
+body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page=conversation]:not([data-odyssey-subagent-panel] *):not(:has([data-odyssey-trajectory])) > .wSkVaW_scrollBody:not([data-research-center]) .Md3f7G_scroll:not([data-odyssey-subagent-panel] *, .sRp_messages *) > [data-chat-flow]:has(> [data-chat-flow-kind]) {
+  padding-bottom:clamp(120px,32vh,360px);
+}
+body .wSkVaW_root[data-odyssey-page=conversation] .wSkVaW_composerStack { gap:8px; }
+/* The center input owns 16px side clearance; its footer owns all bottom spacing. */
+body .wSkVaW_root[data-odyssey-page=conversation] > [data-center-composer-host] .uV2eYG_root:not(:has([data-odyssey-continuable-composer])) { padding-bottom:0; }
+body .wSkVaW_root[data-odyssey-page=conversation] > [data-center-composer-host] .uV2eYG_root:not(:has([data-odyssey-continuable-composer])) :is(.uV2eYG_input,.uV2eYG_mirror,.uV2eYG_backdrop) { padding:16px 17px 0; font-size:15px; line-height:24px; }
+body .sRp_messages { overflow-x:hidden; overscroll-behavior-y:contain; }
+/* Only the input card paints a surface; no full-width cover above it. */
+body .sRp_composer, body .sRp_composer .wSkVaW_composerSeat { background:transparent!important; }
+body .sRp_composer .wSkVaW_composerSeat { --dsh-composer-text-max-height:min(320px,calc(50vh - 48px)); }
+body [data-odyssey-reading-status] { position:relative; z-index:2; flex:0 0 0; height:0; min-height:0; box-sizing:border-box; display:flex; align-items:flex-start; justify-content:center; padding:0; transform:translateY(-44px); background:transparent; pointer-events:none; }
+body [data-odyssey-reading-status]:empty { display:none; }
+/* The zero-height overlay leaves the reader visible and scrollable beneath it. */
+body [data-odyssey-reading-status] button { display:flex; align-items:center; justify-content:center; flex:0 0 32px; width:32px; height:32px; box-sizing:border-box; padding:0; border:1px solid var(--odyssey-reading-border); border-radius:50%; background:var(--odyssey-reading-glass); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); color:var(--odyssey-text); cursor:pointer; pointer-events:auto; }
+body [data-odyssey-reading-status] button svg { display:block; width:20px; height:20px; flex:none; pointer-events:none; }
+body [data-odyssey-reading-status] button:hover { background:color-mix(in srgb,var(--odyssey-reading-glass),var(--odyssey-composer-solid) 20%); }
+body [data-odyssey-reading-status] button:focus-visible { outline:2px solid var(--odyssey-text); outline-offset:3px; }
+body .wSkVaW_root[data-odyssey-page=research] > [data-odyssey-reading-status],body .wSkVaW_root[data-odyssey-page=home] > [data-odyssey-reading-status] { display:none; }
+/* Task card: inset border does not consume the 40 + 168 + 8 px layout. */
+body :is(.lXshSW_root,.odyssey-task-sheet) { --odyssey-task-text:#333; --odyssey-task-muted:#757575; --odyssey-task-active:rgba(0,0,0,.04); }
+body[data-ds-dark-theme] :is(.lXshSW_root,.odyssey-task-sheet) { --odyssey-task-text:#dbdbdb; --odyssey-task-muted:#8f8f8f; --odyssey-task-active:rgba(255,255,255,.04); }
+body .lXshSW_root { background:var(--odyssey-composer-solid); border:0; border-radius:12px; box-shadow:inset 0 0 0 1px rgba(0,0,0,.08); max-height:216px; width:calc(100% - 64px); max-width:780px; overflow:hidden; }
+body[data-ds-dark-theme] .lXshSW_root { background:var(--odyssey-composer-solid); box-shadow:inset 0 0 0 1px rgba(255,255,255,.09); }
+body .sRp_composer .lXshSW_root { width:100%; }
+body .wSkVaW_root[data-odyssey-page=conversation] > [data-center-composer-host] .lXshSW_root { width:calc(100% - 32px); }
+body .odyssey-hosted-quota-notice {
+  box-sizing:border-box; display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px;
+  width:calc(100% - 2 * var(--dsh-composer-side-clearance, 0px));
+  max-width:var(--dsh-composer-card-max-width, 100%); margin-inline:auto;
+  padding:10px 12px; border:1px solid var(--odyssey-reading-border); border-radius:12px;
+  background:var(--odyssey-composer-solid); color:var(--odyssey-text); font:400 13px/20px var(--odyssey-font-ui);
+}
+body .odyssey-hosted-quota-notice > div { flex:1 1 220px; }
+body .odyssey-hosted-quota-notice strong { font-weight:600; }
+body .odyssey-hosted-quota-notice p { margin:2px 0 0; color:var(--odyssey-muted); }
+body .odyssey-hosted-quota-notice button {
+  border:0; border-radius:6px; padding:4px 6px; background:none; color:inherit; font:inherit; cursor:pointer;
+}
+body .odyssey-hosted-quota-notice button:hover { background:var(--odyssey-menu-row); }
+body .odyssey-interrupted-turn-actions { display:flex; justify-content:center; flex-wrap:wrap; gap:6px; }
+body .odyssey-interrupted-turn-action {
+  align-self:center; margin:0 0 4px; padding:5px 12px; border:0; border-radius:7px;
+  background:var(--dsw-alias-interactive-bg-hover); color:var(--dsw-alias-label-primary);
+  font:inherit; font-size:13px; cursor:pointer;
+}
+body .odyssey-interrupted-turn-action:disabled { opacity:.5; cursor:default; }
+body .odyssey-conversation-interruption > summary {
+  width:fit-content; max-width:100%; cursor:pointer; color:var(--dsw-alias-label-danger,light-dark(#a63439,#f17c82));
+  font:500 13px/22px var(--odyssey-font-ui);
+}
+body .odyssey-image-task-delivery > p {
+  margin:0; color:var(--odyssey-text); font:400 15px/26px var(--odyssey-font-ui);
+}
+body .odyssey-image-task-delivery details, body .odyssey-image-recovery-options {
+  color:var(--odyssey-muted); font:400 13px/22px var(--odyssey-font-ui);
+}
+body .odyssey-image-task-delivery summary, body .odyssey-image-recovery-options summary { width:fit-content; cursor:pointer; }
+body .odyssey-image-task-delivery details p { margin:4px 0 0 14px; overflow-wrap:anywhere; }
+body .odyssey-conversation-failure { margin:6px 0 0 14px; color:var(--odyssey-text); font:400 15px/26px var(--odyssey-font-ui); }
+body .odyssey-conversation-failure-body { margin:0; }
+body [data-conversation-maintenance="reconnect"] { display:flex; align-items:center; gap:8px; padding:0; font-variant-numeric:tabular-nums; }
+body [data-conversation-compaction] .gdEzaW_compactionButton { padding-inline:0; }
+body [data-conversation-compaction] :is(.gdEzaW_compactionSep,.gdEzaW_compactionSummary) { display:none; }
+body .lXshSW_body { padding:0; gap:0; }
+body [data-odyssey-task-header-row] { position:relative; min-width:0; }
+body [data-odyssey-task-header-row] > .lXshSW_header { width:100%; }
+body .odyssey-task-continue-space { flex:0 0 24px; margin-inline-start:auto; }
+body .odyssey-task-continue-space + .lXshSW_chevron { margin-inline-start:0; }
+body [data-task-continue] {
+  position:absolute; z-index:1; inset-inline-end:32px; top:50%; transform:translateY(-50%);
+  display:grid; place-items:center; width:24px; height:24px; padding:0; border:0; border-radius:6px;
+  background:transparent; color:var(--odyssey-task-muted); cursor:pointer;
+}
+body [data-task-continue] svg { width:14px; height:14px; pointer-events:none; }
+body [data-task-continue]:not(:disabled):hover { background:var(--odyssey-task-active); color:var(--odyssey-task-text); }
+body [data-task-continue]:focus-visible { outline:2px solid currentColor; outline-offset:-2px; }
+body [data-task-continue]:disabled { opacity:.45; cursor:default; }
+body .lXshSW_header { box-sizing:border-box; height:40px; min-height:40px; flex:0 0 40px; padding:0 12px; gap:8px; }
+body .lXshSW_title { color:var(--odyssey-task-text); font:400 14px/22px var(--odyssey-font-ui); }
+body .lXshSW_progress { flex:0 1 auto; color:var(--odyssey-task-muted); font:400 12px/22px var(--odyssey-font-ui); }
+body .odyssey-task-objective { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--odyssey-task-muted); font:400 13px/22px var(--odyssey-font-ui); text-align:left; }
+body .lXshSW_list { max-height:168px; overflow-y:auto; overscroll-behavior:contain; gap:0; padding:0; margin:0; }
+body .lXshSW_item { box-sizing:border-box; height:28px; min-height:28px; flex:none; padding:0 24px 0 12px; gap:8px; font:400 13px/22px var(--odyssey-font-ui); }
+body .lXshSW_item .lXshSW_content { color:var(--odyssey-task-muted); font:400 13px/22px var(--odyssey-font-ui); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+body .lXshSW_item[data-status=in_progress] { background:var(--odyssey-task-active); }
+body .lXshSW_item[data-status=in_progress] .lXshSW_content { color:var(--odyssey-task-text); }
+body .lXshSW_chevron { width:12px; height:12px; flex:none; margin-left:auto; transform:rotate(0deg); transition:transform 180ms ease-in-out; }
+body .lXshSW_chevron svg { width:12px; height:12px; }
+body .lXshSW_root[data-odyssey-task-collapsed=true] .lXshSW_chevron { transform:rotate(180deg); transition-duration:160ms; }
+body .odyssey-task-reveal { display:grid; grid-template-rows:1fr; transition:grid-template-rows 180ms ease-in-out; }
+body .odyssey-task-reveal>div { min-height:0; overflow:hidden; }
+body .odyssey-task-list-seat { padding-bottom:8px; }
+body .lXshSW_root[data-odyssey-task-collapsed=true] .odyssey-task-reveal { grid-template-rows:0fr; transition-duration:160ms; }
+body [data-odyssey-task-status] { display:block; width:16px; height:16px; flex:none; }
+body [data-odyssey-task-status] img { display:block; width:16px; height:16px; }
+body [data-odyssey-task-status] .odyssey-task-glyph-dark,body[data-ds-dark-theme] [data-odyssey-task-status] .odyssey-task-glyph-light { display:none; }
+body[data-ds-dark-theme] [data-odyssey-task-status] .odyssey-task-glyph-dark { display:block; }
+body [data-odyssey-task-status=in_progress] { animation:odyssey-task-ring 900ms linear infinite; }
+@keyframes odyssey-task-ring { to { transform:rotate(360deg); } }
+@media(prefers-reduced-motion:reduce) { body .odyssey-task-reveal,body .lXshSW_chevron { transition:none!important; } body [data-odyssey-task-status=in_progress] { animation:none; } }
+body .odyssey-run-info { box-sizing:border-box; width:calc(100% - 64px); max-width:780px; height:24px; margin:8px auto 0; padding:0; display:flex; align-items:center; gap:8px; color:var(--odyssey-muted); font:400 12px/17px var(--odyssey-font-ui); }
+/* The Research sidebar composer ends at the input card. */
+body .sRp_composer .odyssey-run-info { display:none; }
+body .wSkVaW_root[data-odyssey-page=conversation] > [data-center-composer-host] .odyssey-run-info { width:100%; }
+body .odyssey-run-summary { flex:1; text-align:center; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+body .odyssey-run-info button { flex:none; padding:2px 4px; border:0; border-radius:5px; background:none; color:inherit; font:inherit; cursor:pointer; }
+body .odyssey-run-info button:hover { background:var(--odyssey-menu-row); color:var(--odyssey-text); }
+body .odyssey-run-details { position:fixed; inset:auto; bottom:48px; right:24px; margin:0; width:min(360px,calc(100vw - 48px)); max-height:calc(100vh - 112px); box-sizing:border-box; overflow:auto; padding:16px; border:1px solid var(--odyssey-menu-border); border-radius:12px; background:var(--odyssey-composer-solid); color:var(--odyssey-text); font:400 12px/24px var(--odyssey-font-ui); box-shadow:0 8px 24px #0002; }
+body .odyssey-run-details::backdrop { background:transparent; }
+body .odyssey-task-sheet,body .odyssey-table-dialog { padding:16px; border:1px solid var(--odyssey-menu-border); border-radius:12px; background:var(--odyssey-composer-solid); color:var(--odyssey-text); box-shadow:0 8px 32px #0004; font:400 14px/22px var(--odyssey-font-ui); }
+body .odyssey-task-sheet { position:fixed; inset:76px 18px auto auto; margin:0; box-sizing:border-box; width:min(340px,calc(100vw - 36px)); max-height:calc(100vh - 100px); }
+body .odyssey-task-sheet::backdrop,body .odyssey-table-dialog::backdrop { background:#0002; }
+body .odyssey-task-sheet header { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; }
+body .odyssey-task-sheet .lXshSW_list { max-height:calc(100vh - 190px); }
+body .odyssey-task-sheet button,body .odyssey-table-dialog>button { border:0; padding:4px 8px; border-radius:6px; background:var(--odyssey-menu-row); color:inherit; font:inherit; cursor:pointer; }
+body .odyssey-table-block { min-width:0; max-width:100%; margin:12px 0; }
+body .odyssey-table-block > :first-child { max-width:100%; overflow-x:auto; overscroll-behavior-x:contain; margin:0; padding-bottom:8px; }
+body .odyssey-table-block table { min-width:100%; }
+body .odyssey-table-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; color:var(--odyssey-muted); font:400 12px/20px var(--odyssey-font-ui); margin-top:8px; }
+body .odyssey-table-actions button { border:0; background:none; padding:2px 4px; border-radius:5px; color:inherit; font:inherit; cursor:pointer; }
+body .odyssey-table-actions button:hover { background:var(--odyssey-menu-row); color:var(--odyssey-text); }
+/* Keep message actions legible when the research pane shares a narrow row
+   with run metadata. Icon buttons and SVGs must not absorb flex compression. */
+body .p-xYUq_actions :is(.p-xYUq_action,._8_XoUG_action),
+body .p-xYUq_actions button[aria-label="添加到画布"] {
+  box-sizing:border-box; flex:0 0 28px; width:28px; min-width:28px; height:28px; padding:6px;
+}
+body .p-xYUq_actions :is(.p-xYUq_action,._8_XoUG_action)>svg {
+  display:block; flex:none; width:16px; min-width:16px; height:16px;
+}
+body .p-xYUq_actions button[aria-label="Add to canvas"] { box-sizing:border-box;flex:0 0 28px;width:28px;min-width:28px;height:28px;padding:6px; }
+body .p-xYUq_actions button:is([aria-label="添加到画布"],[aria-label="Add to canvas"])>svg { stroke-linecap:round;stroke-linejoin:round; }
+body .sRp_root .p-xYUq_actions { flex-wrap:wrap; }
+/* Figma 752:27866 / 753:27866: the main wide-table helper occupies one 24px line. */
+body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page=conversation]:not(:has([data-odyssey-trajectory])) > .wSkVaW_scrollBody .odyssey-table-actions:not([data-odyssey-subagent-panel] *, .sRp_messages *) { color:#2b2b2b; font:400 12px/24px var(--odyssey-font-ui); }
+body[data-ds-dark-theme] .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page=conversation]:not(:has([data-odyssey-trajectory])) > .wSkVaW_scrollBody .odyssey-table-actions:not([data-odyssey-subagent-panel] *, .sRp_messages *) { color:#e5e5e5; }
+body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page=conversation]:not(:has([data-odyssey-trajectory])) > .wSkVaW_scrollBody .odyssey-table-actions:not([data-odyssey-subagent-panel] *, .sRp_messages *) button { padding-block:0; }
+body .odyssey-table-dialog { box-sizing:border-box; max-width:calc(100vw - 48px); width:max-content; max-height:calc(100vh - 80px); overflow:auto; }
+body .odyssey-table-dialog>button { display:block; margin:0 0 12px auto; }
+body .odyssey-table-dialog table { width:max-content; }
+body .wSkVaW_root[data-odyssey-page=conversation] > [data-center-composer-host] > [data-composer-portal-host] { pointer-events:auto; }
+
+/* Research conversation: one chronological flow with comfortable reading space. */
+/* The zero-height reading-status host must not create two flex gaps above the
+   dock. Keep one small clearance between the reader and the first dock card. */
+body .sRp_conversation { padding:18px 12px 14px; gap:0; }
+body .t8lSSG_panel .sRp_conversation { padding-top:8px; }
+body .sRp_conversation > .sRp_composer { margin-top:6px; }
+body .sRp_messages { padding-inline:8px; box-sizing:border-box; }
+body .sRp_messages .Md3f7G_column { gap:14px; padding-block:8px 24px; }
+body .sRp_messages [class*="_markdown_"] { line-height:1.8 !important; overflow-wrap:anywhere; }
+body .sRp_messages [class*="_markdown_"] > :is(p,ul,ol,blockquote) { margin-top:0; margin-bottom:14px; }
+body .sRp_messages [class*="_markdown_"] > :last-child { margin-bottom:0; }
+body .sRp_messages [class*="_markdown_"] li + li { margin-top:6px; }
+body .sRp_messages .gdEzaW_bubble { padding:14px 16px; }
+body .sRp_messages .srb-discussion { gap:24px; padding-inline:6px; }
+body .sRp_messages [data-shared-native-task] { display:flex; flex-direction:column; gap:18px; }
+body .odyssey-canvas-task-message { display:flex; flex-direction:column; gap:8px; margin-block:0; min-width:0; }
+body .odyssey-canvas-task-message .Md3f7G_executionDetails { display:flex; flex-direction:column; gap:12px; }
+
+/* Shared by ordinary chat, research panels and collaboration message flows. */
+body .Md3f7G_executionGroup[data-expanded=true] > .Md3f7G_executionTrigger { margin-bottom:14px; }
+body .Md3f7G_executionGroup > .Md3f7G_executionProgress { gap:12px; margin-bottom:4px; }
+body .Md3f7G_executionGroup > .Md3f7G_executionDetails { gap:10px; padding-block:2px; }
+
+body [data-conversation-anchoring] { overflow-anchor:none; }
+body .odyssey-canvas-live-status { margin:8px 0 2px 23px; font:400 14px/24px var(--odyssey-font-ui); color:transparent; background:linear-gradient(90deg,var(--dsw-alias-label-tertiary) 0%,var(--dsw-alias-label-tertiary) 38%,var(--dsw-alias-label-primary) 50%,var(--dsw-alias-label-tertiary) 62%,var(--dsw-alias-label-tertiary) 100%); background-size:250% 100%; background-clip:text; -webkit-background-clip:text; animation:odyssey-canvas-status-shimmer 1.8s linear infinite; }
+body .Md3f7G_executionGroup[data-expanded=true] > .odyssey-canvas-live-status { margin-top:0; margin-bottom:12px; }
+@keyframes odyssey-canvas-status-shimmer { from { background-position:100% 0; } to { background-position:0 0; } }
+@media(prefers-reduced-motion:reduce) { body .odyssey-canvas-live-status { animation:none; background:none; color:var(--dsw-alias-label-secondary); } }
+
+/* Keep status and prose distinct, and reveal process records directly below. */
+body .Md3f7G_executionGroup > .Md3f7G_executionTrigger { margin-bottom:0; }
+body .Md3f7G_executionGroup[data-expanded=true] > .Md3f7G_executionTrigger { margin-bottom:0; }
+body .Md3f7G_executionGroup > .Md3f7G_executionDetails { margin-top:6px; gap:10px; max-height:none; overflow:visible; }
+
+body .Md3f7G_executionGroup:has(> .Md3f7G_executionProgress) > .Md3f7G_executionTrigger { margin-bottom:6px; }
+body .Md3f7G_executionGroup[data-expanded=true] > .Md3f7G_executionTrigger { margin-bottom:6px; }
+
+/* Keep adjacent execution reports compact on both conversation surfaces. */
+body .Md3f7G_flowItem:has(> .Md3f7G_executionGroup) + .odyssey-canvas-task-message { margin-top:-6px; }
+body .odyssey-canvas-task-message + .Md3f7G_flowItem:has(.gdEzaW_userRow) { margin-top:-4px; }
+
+/* Give expanded details and image previews a clear boundary above the report. */
+body .Md3f7G_executionGroup > :is(.Md3f7G_executionDetails,[data-tool-image-outputs]) + .Md3f7G_executionProgress { margin-top:16px; }
+body .Md3f7G_executionGroup > [data-tool-image-outputs] { max-width:100%; overflow-x:auto; flex-wrap:nowrap!important; }
+
+/* Keep process disclosures flush with prose. Only older rows have an inset chevron. */
+body .Md3f7G_executionGroup > .Md3f7G_executionTrigger {
+  padding-inline:0;
+  border-radius:0;
+}
+body .Md3f7G_executionGroup:not([data-conversation-actions]) > .Md3f7G_executionTrigger {
+  margin-inline-start:-4px;
+}
+body .Md3f7G_executionGroup > .Md3f7G_executionTrigger:not(:disabled):hover {
+  background:transparent;
+}
+body .Md3f7G_executionTrigger > .Md3f7G_executionLeading {
+  width:14px;
+  justify-items:start;
+}
+body [data-chat-flow-kind=execution][data-response-progress=total][data-state].Md3f7G_executionGroup > .Md3f7G_executionTrigger {
+  box-sizing:border-box;
+  min-height:32px;
+  padding-block-end:6px;
+}
+
+/* Reserve the same compact space for message actions before and during hover. */
+body [data-chat-flow] > [data-chat-flow-kind=user] .gdEzaW_userRow { gap:2px; }
+body [data-chat-flow] > [data-chat-flow-kind=user] .gdEzaW_userRow > .p-xYUq_actions { height:24px; }
+body [data-chat-flow] > [data-chat-flow-kind=user] + :is([data-chat-flow-kind=execution], [data-chat-flow-kind=assistant-step], [data-chat-flow-kind=conversation-component]) {
+  margin-block-start:-8px;
+}
+
+/* Short messages hug their text on the right; long messages can use the full
+   readable column, up to the shared 560px cap. */
+body .sRp_messages .gdEzaW_userStack {
+  width:fit-content !important;
+  max-width:min(100%,560px);
+}
+body .sRp_messages .gdEzaW_userStack > .gdEzaW_bubble {
+  width:fit-content !important;
+}
+body .sRp_messages .srb-message[data-role=user]:not([data-execution-kind=component]) {
+  width:fit-content;
+  max-width:min(100%,560px);
+  box-sizing:border-box;
+}

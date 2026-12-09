@@ -1,0 +1,315 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261203-04",
+  "branch": "codex/integration/20261203-04",
+  "baseMainCommit": "3ad3d3d4faced3919cac3750bd0c99f7f8a0437c",
+  "expectedMainCommit": "3ad3d3d4faced3919cac3750bd0c99f7f8a0437c",
+  "createdAt": "2026-12-03T07:17:53.853Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "ASCII 主体轮廓、柔和流光和自定义浅色卡片",
+        "branch": "codex/feat/custom-theme-wallpaper-20261203",
+        "baseCommit": "7c912fdda4004fcbae614f31caedb4137a8fdf09",
+        "tipCommit": "29699119b99dc5b99b7c3ee57f9d27b183971081",
+        "commits": [
+          {
+            "commit": "29699119b99dc5b99b7c3ee57f9d27b183971081",
+            "parents": [
+              "7c912fdda4004fcbae614f31caedb4137a8fdf09"
+            ],
+            "subject": "强化 ASCII 主体轮廓并统一壁纸浅色卡片"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/main/custom-home-wallpapers.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/ascii-wallpaper-artwork.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/custom-wallpaper-renderer.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-home.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-theme-gallery.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-themes.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/styled-wallpaper-effects.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/wallpaper-canvas.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/custom-home-wallpaper.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/custom-home-wallpapers.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/explore-custom-wallpapers-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 检查通过",
+            "verifiedCommit": "29699119b99dc5b99b7c3ee57f9d27b183971081",
+            "completedAt": "2026-12-03T12:32:30.775Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/explore-custom-wallpapers-browser.test.ts",
+              "test/custom-home-wallpapers.test.ts",
+              "test/home-theme-preferences.test.ts",
+              "test/home-theme-controller.test.ts",
+              "test/home-theme-controls.test.ts",
+              "test/explore-random-wallpapers-browser.test.ts",
+              "--maxWorkers",
+              "2"
+            ],
+            "outcome": "passed",
+            "summary": "70 项聚焦测试通过，覆盖同亮度轮廓、连续流光和六种浅色卡片",
+            "verifiedCommit": "29699119b99dc5b99b7c3ee57f9d27b183971081",
+            "completedAt": "2026-12-03T12:32:30.775Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "对比山景与夜景主体轮廓，实测同亮度色差形状、14 秒流光循环和六种卡片的浅色截图。"
+        },
+        "acceptanceCriteria": [
+          "字符采样保留亮度和色差边界，限制字数和留白，适配非宽屏视图。",
+          "流光沿字符笔画连续明暗变化，深浅色均保留循环。",
+          "六种自定义壁纸的静态卡片、悬停预览和首页共享浅色方案。"
+        ],
+        "risks": [
+          "旧 ASCII 从已存成品重新取样，不能恢复已丢失的原图细节。"
+        ],
+        "generatedAt": "2026-12-03T12:32:30.775Z"
+      },
+      "merged": {
+        "mergeCommit": "484c35482ed7e68fbaa5039e99791071a5b27a56",
+        "verificationCommit": "484c35482ed7e68fbaa5039e99791071a5b27a56",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "484c35482ed7e68fbaa5039e99791071a5b27a56",
+            "completedAt": "2026-12-03T12:32:42.502Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/account-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node_modules/.bin/vitest run test/account-service.test.ts",
+            "verifiedCommit": "484c35482ed7e68fbaa5039e99791071a5b27a56",
+            "completedAt": "2026-12-03T12:32:42.502Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-fund-data-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-fund-data-worker.mjs",
+            "verifiedCommit": "484c35482ed7e68fbaa5039e99791071a5b27a56",
+            "completedAt": "2026-12-03T12:32:42.502Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "recordedAt": "2026-12-03T12:32:42.502Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "账号上报客户端版本",
+        "branch": "codex/feat/account-client-version-20261203",
+        "baseCommit": "3ad3d3d4faced3919cac3750bd0c99f7f8a0437c",
+        "tipCommit": "1e9c10487e234f9478b8fb35591af36c96ee1736",
+        "commits": [
+          {
+            "commit": "1e9c10487e234f9478b8fb35591af36c96ee1736",
+            "parents": [
+              "3ad3d3d4faced3919cac3750bd0c99f7f8a0437c"
+            ],
+            "subject": "功能：记录账号最近上报的客户端版本"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/start-native-acceptance-services.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/test-fund-data-worker.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/accounts/auth.js"
+          },
+          {
+            "status": "A",
+            "path": "services/accounts/migrations/0009_account_client_versions.sql"
+          },
+          {
+            "status": "M",
+            "path": "src/main/account-service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/account-service.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/account-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "账号客户端 38 项聚焦测试通过。",
+            "verifiedCommit": "1e9c10487e234f9478b8fb35591af36c96ee1736",
+            "completedAt": "2026-12-03T08:07:42.201Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-fund-data-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "真实 Worker 与本地 D1 覆盖版本登记、更新、鉴权和兼容行为。",
+            "verifiedCommit": "1e9c10487e234f9478b8fb35591af36c96ee1736",
+            "completedAt": "2026-12-03T08:07:42.201Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "客户端上报由账号服务聚焦测试覆盖，管理后台使用隔离 D1 完成浏览器验证。"
+        },
+        "acceptanceCriteria": [
+          "登录、注册和恢复会话时上报实际运行版本。",
+          "未鉴权、无版本或无效版本的请求不改写版本记录。"
+        ],
+        "risks": [
+          "上线需先应用共享 D1 迁移，并配合管理后台部署。"
+        ],
+        "generatedAt": "2026-12-03T08:07:42.201Z"
+      },
+      "merged": {
+        "mergeCommit": "9661bb4cb4d965a35dfa9b5b0e619575176457ce",
+        "verificationCommit": "9661bb4cb4d965a35dfa9b5b0e619575176457ce",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "9661bb4cb4d965a35dfa9b5b0e619575176457ce",
+            "completedAt": "2026-12-03T08:23:26.469Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/account-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node_modules/.bin/vitest run test/account-service.test.ts",
+            "verifiedCommit": "9661bb4cb4d965a35dfa9b5b0e619575176457ce",
+            "completedAt": "2026-12-03T08:23:26.469Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-fund-data-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-fund-data-worker.mjs",
+            "verifiedCommit": "9661bb4cb4d965a35dfa9b5b0e619575176457ce",
+            "completedAt": "2026-12-03T08:23:26.469Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "recordedAt": "2026-12-03T08:23:26.469Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node_modules/.bin/vitest",
+        "run",
+        "test/account-service.test.ts"
+      ],
+      "timeoutMs": 60000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-fund-data-worker.mjs"
+      ],
+      "timeoutMs": 60000
+    }
+  ],
+  "mainSynchronizations": []
+}

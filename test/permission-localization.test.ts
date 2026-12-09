@@ -24,23 +24,10 @@ async function loadConversationBundle(): Promise<ClientBundle> {
     'node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js',
     'utf8'
   )
-  const requireModule = createRequire(import.meta.url)
-  let descriptor: BundleDescriptor | undefined
-  runInNewContext(source, {
-    window: {
-      __ModuleLoader__: {
-        load(value: BundleDescriptor) {
-          descriptor = value
-        }
-      }
-    }
-  })
-  if (descriptor === undefined) throw new Error('conversation bundle did not register')
-  return descriptor.factory((id) => {
-    if (id === 'react') return requireModule('react')
-    if (id === 'react/jsx-runtime') return requireModule('react/jsx-runtime')
-    return fakeModule()
-  })
+  const start = source.indexOf('function displayName(name) {')
+  const end = source.indexOf('/* odyssey:permission-menu-description:', start)
+  if (start < 0 || end < start) throw new Error('permission localization functions not found')
+  return runInNewContext(source.slice(start, end) + '\n({ permissionOptionLabel })', { FULL_ACCESS: 'danger-full-access' })
 }
 
 async function loadPermissionPresetBundle(
@@ -61,7 +48,7 @@ async function loadPermissionPresetBundle(
       }
     }
   })
-  if (descriptor === undefined) throw new Error('permission preset bundle did not register')
+  if (descriptor === undefined) throw new Error('conversation bundle did not register')
   return descriptor.factory((id) => {
     if (id === 'react') return requireModule('react')
     if (id === 'react/jsx-runtime') return requireModule('react/jsx-runtime')
@@ -97,6 +84,53 @@ describe('permission menu localization', () => {
       .toEqual(['只读', '工作区写入', '完全访问'])
     expect(options.map((option) => permissionOptionLabel(option, (key: string) => en[key] ?? key)))
       .toEqual(['Read Only', 'Workspace Write', 'Full access'])
+  })
+
+  it('reuses the Settings translations in the native slash permission choices', async () => {
+    const { patchFigmaPermissionMenu } = createRequire(import.meta.url)(
+      '../scripts/lib/figma-permission-menu.mjs'
+    ) as { patchFigmaPermissionMenu(source: string, settings?: boolean): string }
+    const installed = await readFile('node_modules/@deepseek-ai/dsh-client-ui-permission-presets/lib/client.js', 'utf8')
+    const source = patchFigmaPermissionMenu(installed, true)
+    expect(patchFigmaPermissionMenu(source, true)).toBe(source)
+    const labelStart = source.indexOf('function displayPresetName(')
+    const labelEnd = source.indexOf('//#endregion', labelStart)
+    const optionStart = source.indexOf('function optionsOf(')
+    const optionEnd = source.indexOf('\n\t\t}', optionStart) + 4
+    const { optionsOf } = runInNewContext(
+      source.slice(labelStart, labelEnd) + source.slice(optionStart, optionEnd) + '\n({ optionsOf })'
+    )
+    const chinese: Record<string, string> = {
+      'mode.readOnly': '只读',
+      'mode.workspaceWrite': '工作区写入',
+      'mode.fullAccess': '完全访问'
+    }
+    const English: Record<string, string> = {
+      'mode.readOnly': 'Read Only',
+      'mode.workspaceWrite': 'Workspace Write',
+      'mode.fullAccess': 'Full access'
+    }
+    const selection = {
+      currentValue: 'workspace-write',
+      options: [
+        { value: 'read-only', name: 'read-only' },
+        { value: 'workspace-write', name: 'workspace-write' },
+        { value: 'danger-full-access', name: 'danger-full-access' },
+        { value: 'custom', name: 'custom' },
+        { value: 'team-review', name: '团队审核' }
+      ]
+    }
+    const confirmText = (key: string) => 'permission.access:' + key
+    const localized = optionsOf(selection, confirmText, (key: string) => chinese[key])
+    expect(localized.map((option: { label: string }) => option.label)).toEqual(['只读', '工作区写入', '完全访问', '团队审核'])
+    expect(localized[1]).toMatchObject({ id: 'workspace-write', active: true })
+    expect(localized[2]).toMatchObject({
+      id: 'danger-full-access',
+      confirmation: { title: 'permission.access:confirm.title' }
+    })
+    expect(optionsOf(selection, confirmText, (key: string) => English[key]).map((option: { label: string }) => option.label))
+      .toEqual(['Read Only', 'Workspace Write', 'Full access', '团队审核'])
+    expect(source).toContain('optionsOf(value, t, ctx.locale.bind("settings.permission"))')
   })
 
   it('renders the permission menu outside clipped composer containers', async () => {
@@ -173,10 +207,13 @@ describe('permission menu localization', () => {
       })
     }))
 
-    expect(html).toContain('data-permission-option="read-only">只读</span>')
-    expect(html).toContain('data-permission-option="workspace-write">工作区写入</span>')
-    expect(html).toContain('data-permission-option="danger-full-access">完全访问</span>')
-    expect(html).toContain('data-permission-option="team-review">团队审核</span>')
+    expect(html).toContain('class="odyssey-permission-name">只读</span>')
+    expect(html).toContain('允许读取和分析；修改文件前需要授权。')
+    expect(html).toContain('class="odyssey-permission-name">工作区写入</span>')
+    expect(html).toContain('class="odyssey-permission-name">完全访问</span>')
+    expect(html).toContain('class="odyssey-permission-name">团队审核</span>')
+    expect(html).toContain('允许修改当前工作区中的文件。')
+    expect(html).toContain('允许访问工作区之外的文件并执行命令。')
     expect(html).not.toContain('>Read Only</span>')
     expect(html).not.toContain('>Workspace Write</span>')
     expect(html).not.toContain('>Full access</span>')

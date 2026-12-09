@@ -1,0 +1,237 @@
+import { mkdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { build } from 'esbuild'
+import { expect, it } from 'vitest'
+
+it('pages the app tray in fixed-width groups and preserves first-party launch and shortcut interactions on later pages', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const bundle = await build({stdin:{resolveDir:process.cwd(),contents:`
+    import {mountHomeAppShortcuts} from './src/preload/home-app-shortcuts'
+    import {mountFloatingSurfaces} from './src/preload/floating-surfaces'
+    import {mountNavigationShortcuts} from './src/preload/navigation-shortcuts'
+    import {setFactoryProfile, writeFactoryApp, unpublishFactoryApp} from './src/preload/app-factory/catalog'
+    import {factoryIconLibrary} from './src/preload/app-factory/icon-library'
+    import {normalizeNavigationShortcuts} from './src/shared/navigation-shortcuts'
+    const id=n=>'factory-app-44444444-1111-4444-8888-'+String(n).padStart(12,'0')
+    window.populate=()=>{for(let n=1;n<=18;n++)writeFactoryApp({id:id(n),name:n===18?'Bruno Simon 3D 作品集':'工具 '+n,description:'本地应用',icon:factoryIconLibrary[n-1].icon})}
+    window.removeApp=n=>unpublishFactoryApp(id(n))
+    window.profile=key=>setFactoryProfile(key)
+    setFactoryProfile('tray')
+    window.opened=[]
+    mountFloatingSurfaces(document)
+    mountHomeAppShortcuts(document,app=>window.opened.push(app))
+    let state=normalizeNavigationShortcuts({})
+    mountNavigationShortcuts(document,{read:()=>state,save:value=>{state=value;return true},open:app=>window.opened.push(app)})
+  `},bundle:true,format:'iife',write:false,loader:{'.css':'text','.svg':'dataurl'}})
+  const browser=await pw.chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH})
+  try {
+    const page=await browser.newPage({viewport:{width:1080,height:700},hasTouch:true,reducedMotion:'reduce'})
+    page.setDefaultTimeout(4000)
+    const errors:string[]=[]
+    page.on('pageerror',(e:Error)=>errors.push(e.message))
+    page.on('console',(message:{type():string;text():string})=>{if(message.type()==='error')errors.push(message.text())})
+    await page.route(/^https:\/\/tray\.test\/odyssey-home-[a-z]+-28\.svg$/,async(route:any)=>{
+      const file=new URL(route.request().url()).pathname.slice(1)
+      await route.fulfill({contentType:'image/svg+xml',body:await readFile(join('build','brand',file))})
+    })
+    await page.route('https://tray.test/',(route:any)=>route.fulfill({contentType:'text/html; charset=utf-8',body:`
+      <!doctype html><title>首页</title><link rel="icon" href="data:,"><style>body{margin:0;background:#202020;color:#eee}.wSkVaW_composerHero{margin:155px 0 0 95px;width:780px}
+      .uV2eYG_card{height:100px;width:100%;border-radius:14px;background:#303030}aside{position:absolute;left:7px;top:50px}</style>
+      <body data-ds-dark-theme><main class="pI_x6G_centerCol"><article class="wSkVaW_root" data-odyssey-page="home">
+      <div class="wSkVaW_composerHero"><div class="uV2eYG_card"></div></div></article></main>
+      <aside data-dsh-sidebar-root data-dsh-sidebar-wide="false"><div class="hHd-Xa_newSessionGroup"><button data-sidebar-home>首页</button></div></aside></body>`}))
+    await page.goto('https://tray.test/')
+    await page.addScriptTag({content:bundle.outputFiles[0]!.text})
+    const nav=page.getByRole('navigation',{name:'应用快捷入口'})
+    const viewport=nav.locator('.home-app-viewport')
+    const visible=nav.locator('.home-app-page:not([inert]) button')
+    const plus=nav.getByRole('button',{name:'创建新应用',exact:true})
+    const manage=nav.getByRole('button',{name:'管理我的应用',exact:true})
+    const previous=nav.getByRole('button',{name:'上一页应用',includeHidden:true})
+    const next=nav.getByRole('button',{name:'下一页应用',includeHidden:true})
+    const groupIndex=()=>nav.locator('.home-app-page').evaluateAll((groups:HTMLElement[])=>groups.findIndex(g=>!g.inert))
+    const left=(node:HTMLElement)=>node.getBoundingClientRect().left
+    const iconPaint=(button:HTMLElement)=>{
+      const icon=button.querySelector<HTMLElement>('.home-app-shortcut-icon')!
+      const style=getComputedStyle(icon)
+      return [button.clientWidth,button.clientHeight,icon.clientWidth,icon.clientHeight,style.opacity,style.transform,
+        getComputedStyle(button).backgroundColor,style.backgroundColor]
+    }
+    const leftOfPlus=await plus.evaluate(left)
+    expect(await previous.isVisible()).toBe(false)
+    expect(await next.isVisible()).toBe(false)
+    expect(await visible.count()).toBe(10)
+    const messaging = nav.getByRole('button', { name: '聊天', exact: true })
+    expect(await visible.first().getAttribute('data-home-app')).toBe('messaging')
+    const mask = await messaging.evaluate((node: HTMLElement) => node.style.getPropertyValue('--home-app-icon'))
+    expect(mask).toBe(await page.locator('[data-messaging-entry]').evaluate((node: HTMLElement) => node.style.getPropertyValue('--navigation-glyph')))
+    await messaging.press('Enter')
+    expect(await page.evaluate(() => (window as any).opened.splice(0))).toEqual(['messaging'])
+    await messaging.blur()
+    for (const name of ['浏览器', '插件', '定时任务']) {
+      const icon = nav.getByRole('button', { name, exact: true }).locator('.home-app-shortcut-icon')
+      expect(await icon.evaluate((node: HTMLElement) => getComputedStyle(node).maskImage)).toContain('data:image/svg+xml')
+    }
+    expect(await visible.nth(1).evaluate(left)-await visible.first().evaluate(left)).toBe(60)
+    expect(await visible.first().locator('.home-app-shortcut-icon').evaluate((n:HTMLElement)=>n.clientWidth)).toBe(28)
+    const firstLeft=await visible.first().evaluate(left)
+    await page.evaluate(()=>(window as any).populate())
+    expect(await previous.isVisible()).toBe(false)
+    expect(await next.isEnabled()).toBe(true)
+    expect(await visible.first().evaluate(left)).toBe(firstLeft)
+    expect(await manage.evaluate(left)-await next.evaluate(left)).toBe(60)
+    expect(await plus.evaluate(left)-await manage.evaluate(left)).toBe(60)
+    expect(await next.evaluate(iconPaint)).toEqual(await visible.first().evaluate(iconPaint))
+    expect(await next.locator('.home-app-shortcut-icon').evaluate((icon:HTMLElement)=>getComputedStyle(icon).maskImage)).toContain('data:image/svg+xml')
+    const slots=await visible.count()
+    const evidence=process.env.SHERLOCK_TEST_EVIDENCE_DIR
+    if(evidence)await mkdir(evidence,{recursive:true})
+    if(evidence)await nav.screenshot({path:join(evidence,'home-app-first-page.png')})
+    await visible.first().hover()
+    const appHover=await visible.first().evaluate(iconPaint)
+    await next.hover()
+    expect(await next.evaluate(iconPaint)).toEqual(appHover)
+    const tip=page.locator('[data-home-app-tooltip]:popover-open')
+    expect(await tip.count()).toBe(0)
+    expect(appHover[6]).toBe('rgba(0, 0, 0, 0)')
+    expect(appHover[5]).not.toBe('none')
+    if(evidence)await nav.screenshot({path:join(evidence,'home-app-next-hover.png')})
+    expect(await plus.evaluate(left)).toBe(leftOfPlus)
+    await page.emulateMedia({reducedMotion:'no-preference'})
+    await viewport.evaluate((v:HTMLElement)=>{
+      ;(window as any).samples=[]
+      v.addEventListener('scroll',()=>(window as any).samples.push(v.scrollLeft))
+    })
+    await next.click()
+    await expect.poll(()=>viewport.evaluate((n:HTMLElement)=>Math.abs(n.scrollLeft-n.clientWidth))).toBeLessThan(1)
+    expect(await page.evaluate(()=>(window as any).samples.some((x:number)=>x>0&&x<document.querySelector('.home-app-viewport')!.clientWidth))).toBe(true)
+    expect(await previous.isVisible()).toBe(true)
+    expect(await previous.evaluate(left)).toBe(firstLeft)
+    expect(await visible.first().evaluate(left)).toBe(firstLeft+60)
+    expect(await visible.count()).toBe(slots-1)
+    // Reversing a transition before its first frame still lands on the requested group.
+    await nav.evaluate((el:HTMLElement)=>{
+      el.querySelector<HTMLButtonElement>('[data-home-app-page=previous]')!.click()
+      el.querySelector<HTMLButtonElement>('[data-home-app-page=next]')!.click()
+    })
+    await expect.poll(()=>viewport.evaluate((n:HTMLElement)=>Math.abs(n.scrollLeft-n.clientWidth))).toBeLessThan(1)
+    expect(await groupIndex()).toBe(1)
+    await page.mouse.move(0,0)
+    if(evidence)await nav.screenshot({path:join(evidence,'home-app-next-page.png')})
+    await next.press('Shift+F10')
+    await page.getByRole('menuitem',{name:'快捷管理'}).press('Escape')
+    expect(await next.evaluate((button:HTMLElement)=>document.activeElement===button)).toBe(true)
+    await next.press('Shift+F10')
+    await page.keyboard.press('Enter')
+    expect(await next.evaluate((button:HTMLElement)=>document.activeElement===button)).toBe(true)
+    await page.keyboard.press('Escape')
+    expect(await page.evaluate(()=>(window as any).opened)).toEqual([])
+    await page.emulateMedia({reducedMotion:'reduce'})
+    await visible.first().press('End')
+    const last=nav.getByRole('button',{name:'Bruno Simon 3D 作品集',exact:true})
+    expect(await last.evaluate((n:HTMLElement)=>n===document.activeElement)).toBe(true)
+    expect(await next.isVisible()).toBe(false)
+    expect(await visible.first().evaluate(left)).toBe(firstLeft+60)
+    expect(await visible.count()).toBeLessThanOrEqual(slots)
+    expect(await plus.evaluate(left)).toBe(leftOfPlus)
+    await last.hover()
+    expect(await tip.textContent()).toBe('Bruno Simon 3D 作品集')
+    await last.press('Enter')
+    expect(await page.evaluate(()=>(window as any).opened.length)).toBe(1)
+    if(evidence)await nav.screenshot({path:join(evidence,'home-app-last-page.png')})
+
+    // Opening shortcut management on this page keeps both navigation arrows and drag targets usable.
+    await last.press('Shift+F10')
+    await page.getByRole('menuitem',{name:'快捷管理'}).click()
+    await previous.click()
+    await next.press('Enter')
+    expect(await visible.first().evaluate((node:HTMLElement)=>node===document.activeElement)).toBe(true)
+    expect(await page.locator('body').getAttribute('data-navigation-editing')).not.toBeNull()
+    const id=await last.getAttribute('data-home-app'), slot=page.locator('[data-navigation-slot="0"]')
+    const from=await last.boundingBox(),to=await slot.boundingBox()
+    await page.mouse.move(from.x+from.width/2,from.y+from.height/2)
+    await page.mouse.down()
+    await page.mouse.move(to.x+to.width/2,to.y+to.height/2,{steps:8})
+    await page.mouse.up()
+    expect(await slot.getAttribute('data-navigation-app')).toBe(id)
+    await page.keyboard.press('Escape')
+    await last.focus()
+    await page.locator('.uV2eYG_card').evaluate((n:HTMLElement)=>{n.style.width='342px'})
+    await expect.poll(()=>nav.evaluate((n:HTMLElement)=>n.clientWidth)).toBe(342)
+    await last.hover()
+    await last.press('Escape')
+    expect(await tip.count()).toBe(0)
+    await page.mouse.move(0,0)
+    await visible.first().focus()
+    await last.focus()
+    await tip.waitFor()
+    const painted=await tip.evaluate((el:HTMLElement)=>{
+      const r=el.getBoundingClientRect()
+      el.style.pointerEvents='auto'
+      const left=document.elementFromPoint(r.left+4,r.top+r.height/2)
+      const right=document.elementFromPoint(r.right-4,r.top+r.height/2)
+      el.style.removeProperty('pointer-events')
+      return {bothEdges:left===el&&right===el,fullyVisible:r.left>=0&&r.right<=innerWidth&&el.scrollWidth<=el.clientWidth,
+        inScroller:!!el.closest('.home-app-viewport')}
+    })
+    expect(painted).toEqual({bothEdges:true,fullyVisible:true,inScroller:false})
+    if(evidence)await nav.screenshot({path:join(evidence,'home-app-narrow-page.png')})
+    expect(await visible.count()).toBeLessThan(slots)
+    expect(await last.evaluate((n:HTMLElement)=>n===document.activeElement && !n.closest('[inert]'))).toBe(true)
+    await page.evaluate(()=>(window as any).removeApp(18))
+    expect(await nav.locator(`[data-home-app="${id}"]`).count()).toBe(0)
+    await visible.first().press('Home')
+    const box=await viewport.boundingBox()
+    const cdp=await page.context().newCDPSession(page)
+    const y=box.y+box.height/2
+    const touch=async(type:string,x:number)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y}]})
+    const swipeStart=(await next.boundingBox()).x-8
+    await touch('touchStart',swipeStart)
+    for(let step=1;step<=6;step++)await touch('touchMove',swipeStart-(swipeStart-box.x-12)*step/6)
+    await touch('touchEnd',0)
+    await expect.poll(groupIndex).toBeGreaterThan(0)
+    expect(await page.evaluate(()=>(window as any).opened.length)).toBe(1)
+    await page.evaluate(()=>(window as any).profile('other'))
+    expect(await groupIndex()).toBe(0)
+    expect(await nav.locator('[data-home-app^="factory-app-"]').count()).toBe(0)
+    await page.locator('html').evaluate((el:HTMLElement)=>{el.dir='rtl'})
+    await next.click()
+    await expect.poll(()=>viewport.evaluate((el:HTMLElement)=>Math.abs(el.scrollLeft+el.clientWidth))).toBeLessThan(1)
+    await visible.first().press('ArrowLeft')
+    expect(await visible.nth(1).evaluate((el:HTMLElement)=>document.activeElement===el)).toBe(true)
+    await page.locator('html').evaluate((el:HTMLElement)=>{el.dir='ltr'})
+    await page.evaluate(()=>{
+      document.body.removeAttribute('data-ds-dark-theme')
+      document.body.style.background='#fff'
+      const input=document.querySelector<HTMLElement>('.uV2eYG_card')!
+      input.style.background='#f3f3f3'
+      input.style.width='206px'
+    })
+    await expect.poll(()=>nav.evaluate((n:HTMLElement)=>n.clientWidth)).toBe(206)
+    await visible.first().press('Home')
+    await next.click()
+    expect(await visible.count()).toBe(1)
+    const buttonBoxes=await Promise.all([previous.boundingBox(),visible.first().boundingBox(),next.boundingBox(),manage.boundingBox(),plus.boundingBox()])
+    for(let i=1;i<buttonBoxes.length;i++)expect(buttonBoxes[i-1].x+buttonBoxes[i-1].width).toBeLessThanOrEqual(buttonBoxes[i].x+0.1)
+    await page.mouse.move(0,0)
+    if(evidence)await nav.screenshot({path:join(evidence,'home-app-compact-light.png')})
+    await page.locator('.uV2eYG_card').evaluate((n:HTMLElement)=>{n.style.width='780px'})
+    await expect.poll(()=>next.isVisible()).toBe(false)
+    await plus.hover()
+    expect(await tip.textContent()).toBe('创建新应用')
+    await page.mouse.move(0,0)
+    await page.evaluate(()=>{document.documentElement.dataset.odysseyLocale='en'})
+    const englishManage=page.getByRole('button',{name:'Manage my apps',exact:true})
+    await englishManage.hover()
+    expect(await tip.textContent()).toBe('Manage my apps')
+    await englishManage.press('Enter')
+    expect(await page.evaluate(()=>(window as any).opened.at(-1))).toBe('manage-apps')
+    const englishPlus=page.getByRole('button',{name:'Create new app',exact:true})
+    await englishPlus.hover()
+    expect(await tip.textContent()).toBe('Create new app')
+    await englishPlus.click()
+    expect(await page.evaluate(()=>(window as any).opened.at(-1))).toBe('app-factory')
+    expect(errors).toEqual([])
+  } finally {await browser.close()}
+},20000)

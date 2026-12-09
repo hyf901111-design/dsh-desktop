@@ -1,0 +1,164 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261202-04",
+  "branch": "codex/integration/20261202-04",
+  "baseMainCommit": "b7a1993562f2f92ac2baeed923d9d5abadf960b6",
+  "expectedMainCommit": "b7a1993562f2f92ac2baeed923d9d5abadf960b6",
+  "createdAt": "2026-12-02T01:38:56.985Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "原型画板画笔绘制时隐藏蓝色选框",
+        "branch": "codex/feat/mode-loading-skeletons-20261202",
+        "baseCommit": "4a9b3e475ab86a6c96aac65353763ff127885679",
+        "tipCommit": "dd7484f4676521ba7d958199995e128235a12444",
+        "commits": [
+          {
+            "commit": "dd7484f4676521ba7d958199995e128235a12444",
+            "parents": [
+              "4a9b3e475ab86a6c96aac65353763ff127885679"
+            ],
+            "subject": "原型画板绘制笔迹时隐藏选框"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/board.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-board-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=1",
+              "test/app-factory-board-browser.test.ts",
+              "test/app-factory-preview-mark-composer-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "原型画板落笔、移动、松手、重选与预览对话回归 16 项通过",
+            "verifiedCommit": "dd7484f4676521ba7d958199995e128235a12444",
+            "completedAt": "2026-12-02T05:38:34.119Z",
+            "timeoutMs": 140000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 真实画板渲染检查，笔迹拖动各阶段无选区，切换选择工具且点选后恢复蓝色轮廓。"
+        },
+        "acceptanceCriteria": [
+          "画笔落笔、移动、松手都不显示蓝框",
+          "切换选择工具后点击笔迹显示蓝框",
+          "撤销和重做保留笔迹功能"
+        ],
+        "risks": [
+          "全仓类型检查存在发布测试既有 TS7016 模块声明诊断"
+        ],
+        "generatedAt": "2026-12-02T05:38:34.119Z"
+      },
+      "merged": {
+        "mergeCommit": "9bde59f6f69ba0339fd842d9faa92c399f80c042",
+        "verificationCommit": "9bde59f6f69ba0339fd842d9faa92c399f80c042",
+        "checks": [
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "node_modules/.bin/vitest",
+              "run",
+              "test/app-factory-resident-status-browser.test.js",
+              "test/conversation-history-install.test.js",
+              "test/conversation-history-page-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell node_modules/.bin/vitest run test/app-factory-resident-status-browser.test.js test/conversation-history-install.test.js test/conversation-history-page-browser.test.js",
+            "verifiedCommit": "9bde59f6f69ba0339fd842d9faa92c399f80c042",
+            "completedAt": "2026-12-02T06:01:45.897Z",
+            "timeoutMs": 90000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "node_modules/.bin/vitest",
+              "run",
+              "test/presentation-knowledge-drop-browser.test.js",
+              "test/history-opening-preview-browser.test.js",
+              "test/notes-preload-runtime.test.ts",
+              "test/spreadsheet-knowledge-drop-browser.test.js",
+              "test/image-brand-colors-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell node_modules/.bin/vitest run test/presentation-knowledge-drop-browser.test.js test/history-opening-preview-browser.test.js test/notes-preload-runtime.test.ts test/spreadsheet-knowledge-drop-browser.test.js test/image-brand-colors-browser.test.js",
+            "verifiedCommit": "9bde59f6f69ba0339fd842d9faa92c399f80c042",
+            "completedAt": "2026-12-02T06:01:45.897Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "--check",
+              "node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node --check node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js",
+            "verifiedCommit": "9bde59f6f69ba0339fd842d9faa92c399f80c042",
+            "completedAt": "2026-12-02T06:01:45.897Z",
+            "timeoutMs": 10000
+          }
+        ],
+        "recordedAt": "2026-12-02T06:01:45.897Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+        "node_modules/.bin/vitest",
+        "run",
+        "test/app-factory-resident-status-browser.test.js",
+        "test/conversation-history-install.test.js",
+        "test/conversation-history-page-browser.test.js"
+      ],
+      "timeoutMs": 90000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+        "node_modules/.bin/vitest",
+        "run",
+        "test/presentation-knowledge-drop-browser.test.js",
+        "test/history-opening-preview-browser.test.js",
+        "test/notes-preload-runtime.test.ts",
+        "test/spreadsheet-knowledge-drop-browser.test.js",
+        "test/image-brand-colors-browser.test.js"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "--check",
+        "node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js"
+      ],
+      "timeoutMs": 10000
+    }
+  ],
+  "mainSynchronizations": []
+}

@@ -1,0 +1,277 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261203-02",
+  "branch": "codex/integration/20261203-02",
+  "baseMainCommit": "8d7ec151c2ddd486f272d1b203defc475917bde0",
+  "expectedMainCommit": "8d7ec151c2ddd486f272d1b203defc475917bde0",
+  "createdAt": "2026-12-03T00:38:47.177Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "消息中心会话日志入口对齐",
+        "branch": "codex/feat/session-log-feedback-20261203",
+        "baseCommit": "bb2d52f3f051760013883f76f30ee5e5779c3f5a",
+        "tipCommit": "37cfc5a2bea71187c5c379ea4c9af3950273fa68",
+        "commits": [
+          {
+            "commit": "37cfc5a2bea71187c5c379ea4c9af3950273fa68",
+            "parents": [
+              "bb2d52f3f051760013883f76f30ee5e5779c3f5a"
+            ],
+            "subject": "将消息中心会话日志入口左对齐"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/notification-center.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-board-notifications-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-board-notifications-center.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/research-board-notifications-center.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "消息中心与反馈记录 30 项检查通过",
+            "verifiedCommit": "37cfc5a2bea71187c5c379ea4c9af3950273fa68",
+            "completedAt": "2026-12-03T02:52:57.961Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过",
+            "verifiedCommit": "37cfc5a2bea71187c5c379ea4c9af3950273fa68",
+            "completedAt": "2026-12-03T02:52:57.961Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "以实际消息中心模块和样式渲染带日志、未读带图、无日志三条反馈。两条日志按钮均与正文左对齐，点击能打开日志。"
+        },
+        "acceptanceCriteria": [
+          "有日志时在反馈正文下方左对齐显示查看会话日志",
+          "未读右侧标记和图片入口可同时显示",
+          "点选仍打开原会话日志预览"
+        ],
+        "risks": [],
+        "generatedAt": "2026-12-03T02:52:57.961Z"
+      },
+      "merged": {
+        "mergeCommit": "e465f2caa3c039b93d87a41e333242831b2d96f9",
+        "verificationCommit": "e465f2caa3c039b93d87a41e333242831b2d96f9",
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/session-feedback-log.test.ts",
+              "test/problem-feedback-worker.test.js",
+              "test/research-board-notifications-center.test.ts",
+              "test/session-export-dialog-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/session-feedback-log.test.ts test/problem-feedback-worker.test.js test/research-board-notifications-center.test.ts test/session-export-dialog-browser.test.js",
+            "verifiedCommit": "e465f2caa3c039b93d87a41e333242831b2d96f9",
+            "completedAt": "2026-12-03T02:53:02.668Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "e465f2caa3c039b93d87a41e333242831b2d96f9",
+            "completedAt": "2026-12-03T02:53:02.668Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "--testTimeout=20000",
+              "test/app-factory-project-directory-browser.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/knowledge-composer.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --testTimeout=20000 test/app-factory-project-directory-browser.test.ts test/workspace-surface-host.test.ts test/knowledge-composer.test.js",
+            "verifiedCommit": "e465f2caa3c039b93d87a41e333242831b2d96f9",
+            "completedAt": "2026-12-03T02:53:02.668Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "recordedAt": "2026-12-03T02:53:02.668Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "从管理我的应用返回时恢复首页右栏",
+        "branch": "codex/feat/home-manage-apps-right-sidebar-20261203",
+        "baseCommit": "4851c3a1792becb32f6ddddf47a25b82d61a4a73",
+        "tipCommit": "a545e9249df07db676071789f1efcaa61ad4a8ac",
+        "commits": [
+          {
+            "commit": "a545e9249df07db676071789f1efcaa61ad4a8ac",
+            "parents": [
+              "4851c3a1792becb32f6ddddf47a25b82d61a4a73"
+            ],
+            "subject": "按进入来源返回对话首页并恢复右栏"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/workspace-surface-host.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-project-directory-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "--testTimeout=20000",
+              "test/app-factory-project-directory-browser.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/knowledge-composer.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "应用目录、侧栏和工作区导航的 32 项聚焦检查通过",
+            "verifiedCommit": "a545e9249df07db676071789f1efcaa61ad4a8ac",
+            "completedAt": "2026-12-03T01:12:44.557Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过",
+            "verifiedCommit": "a545e9249df07db676071789f1efcaa61ad4a8ac",
+            "completedAt": "2026-12-03T01:12:44.557Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 模拟 native 在管理页改写底层对话展示状态，验证返回后恢复原始收起和展开。"
+        },
+        "acceptanceCriteria": [
+          "对话首页的管理我的应用入口进入后自动展开右侧栏",
+          "点击管理页返回按钮时恢复首页进入之前的右栏开合状态"
+        ],
+        "risks": [],
+        "generatedAt": "2026-12-03T01:12:44.557Z"
+      },
+      "merged": {
+        "mergeCommit": "19fd41aa6c1008939547aadc4573bd3b216a24b9",
+        "verificationCommit": "19fd41aa6c1008939547aadc4573bd3b216a24b9",
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/session-feedback-log.test.ts",
+              "test/problem-feedback-worker.test.js",
+              "test/research-board-notifications-center.test.ts",
+              "test/session-export-dialog-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/session-feedback-log.test.ts test/problem-feedback-worker.test.js test/research-board-notifications-center.test.ts test/session-export-dialog-browser.test.js",
+            "verifiedCommit": "19fd41aa6c1008939547aadc4573bd3b216a24b9",
+            "completedAt": "2026-12-03T01:12:48.863Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "19fd41aa6c1008939547aadc4573bd3b216a24b9",
+            "completedAt": "2026-12-03T01:12:48.863Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "--testTimeout=20000",
+              "test/app-factory-project-directory-browser.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/knowledge-composer.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --testTimeout=20000 test/app-factory-project-directory-browser.test.ts test/workspace-surface-host.test.ts test/knowledge-composer.test.js",
+            "verifiedCommit": "19fd41aa6c1008939547aadc4573bd3b216a24b9",
+            "completedAt": "2026-12-03T01:12:48.863Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "recordedAt": "2026-12-03T01:12:48.863Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "test/session-feedback-log.test.ts",
+        "test/problem-feedback-worker.test.js",
+        "test/research-board-notifications-center.test.ts",
+        "test/session-export-dialog-browser.test.js"
+      ],
+      "timeoutMs": 60000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 60000
+    },
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "--testTimeout=20000",
+        "test/app-factory-project-directory-browser.test.ts",
+        "test/workspace-surface-host.test.ts",
+        "test/knowledge-composer.test.js"
+      ],
+      "timeoutMs": 60000
+    }
+  ],
+  "mainSynchronizations": []
+}

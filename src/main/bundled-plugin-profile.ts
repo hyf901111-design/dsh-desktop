@@ -13,7 +13,9 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs'
+import { rm, symlink } from 'node:fs/promises'
 import path from 'node:path'
+import { copyWindowsProfile, createPrivateWindowsProfileRoot } from './windows-profile-copy'
 
 const RECEIPT_FILENAME = 'bundled-plugin-profile.json'
 const CONTENT_FINGERPRINT_FILENAME = 'sherlock-profile-content.sha256'
@@ -23,6 +25,12 @@ export interface BundledPluginProfileInstallOptions {
   bundledProfilePath: string
   appVersion: string
   now?: Date
+}
+
+export interface WindowsProfilePreparation {
+  signal: AbortSignal
+  showStartupWindow(): Promise<void>
+  installationDirectory?: string
 }
 
 export interface BundledPluginProfileInstallResult {
@@ -121,14 +129,23 @@ function currentReceipt(receiptPath: string): InstallReceipt | undefined {
   }
 }
 
+function writeProfileReceipt(destination: string, receipt: InstallReceipt): void {
+  writeFileSync(destination, `${JSON.stringify(receipt, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
+}
+
+export function bundledPluginProfileVersion(userDataPath: string): string | undefined {
+  const appVersion = currentReceipt(path.join(userDataPath, 'harness', RECEIPT_FILENAME))?.appVersion
+  return typeof appVersion === 'string' ? appVersion : undefined
+}
+
 function retiredPluginPath(customPluginsPath: string, packageName: string): string {
   if (!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/iu.test(packageName)) {
-    throw new Error(`Invalid retired Sherlock plugin name: ${packageName}`)
+    throw new Error(`Invalid retired EWork Odyssey plugin name: ${packageName}`)
   }
   const candidate = path.resolve(customPluginsPath, ...packageName.split('/'))
   const relative = path.relative(customPluginsPath, candidate)
   if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
-    throw new Error(`Retired Sherlock plugin escapes the custom plugin directory: ${packageName}`)
+    throw new Error(`Retired EWork Odyssey plugin escapes the custom plugin directory: ${packageName}`)
   }
   return candidate
 }
@@ -148,6 +165,45 @@ function removeRetiredCustomPlugins(harnessPath: string, retiredPlugins: string[
   }
 }
 
+async function stageWindowsProfile(
+  source: string,
+  stageRoot: string,
+  stagedProfile: string,
+  profilesPath: string,
+  { signal, installationDirectory, showStartupWindow }: WindowsProfilePreparation
+): Promise<string | undefined> {
+  await showStartupWindow()
+  try {
+    await copyWindowsProfile(source, stagedProfile, signal)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOSPC') throw error
+    await rm(stagedProfile, { recursive: true, force: true, maxRetries: 3 })
+    let alternateRoot: string | undefined
+    try {
+      if (installationDirectory) {
+        alternateRoot = await createPrivateWindowsProfileRoot(installationDirectory, stageRoot, signal)
+      }
+      if (alternateRoot) {
+        const alternateProfile = path.join(alternateRoot, 'web')
+        await copyWindowsProfile(source, alternateProfile, signal)
+        signal.throwIfAborted()
+        // Node searches from a module's real path. Keep the same parent-level
+        // dependency fallback that Harness maintains beside profiles/web.
+        const sharedModules = path.join(profilesPath, 'node_modules')
+        mkdirSync(sharedModules, { recursive: true })
+        await symlink(sharedModules, path.join(alternateRoot, 'node_modules'), 'junction')
+        await symlink(alternateProfile, stagedProfile, 'junction')
+        return alternateRoot
+      }
+    } catch (fallbackError) {
+      if (alternateRoot) await rm(alternateRoot, { recursive: true, force: true, maxRetries: 3 })
+      signal.throwIfAborted()
+      console.warn('[desktop] Unable to prepare the Windows plugin profile on the installation volume.', fallbackError)
+    }
+    throw new Error('用户数据盘空间不足，安装盘也无法准备内置插件。请释放磁盘空间后重新打开 EWork Odyssey。', { cause: error })
+  }
+}
+
 /**
  * Install the product-owned plugin profile before Harness starts.
  *
@@ -156,9 +212,10 @@ function removeRetiredCustomPlugins(harnessPath: string, retiredPlugins: string[
  * An older profile is renamed into a timestamped backup before the packaged
  * profile is made live so a failed copy can always be rolled back.
  */
-export function installBundledPluginProfile(
-  options: BundledPluginProfileInstallOptions
-): BundledPluginProfileInstallResult {
+export async function installBundledPluginProfile(
+  options: BundledPluginProfileInstallOptions,
+  windowsPreparation?: WindowsProfilePreparation
+): Promise<BundledPluginProfileInstallResult> {
   const bundledManifestPath = path.join(options.bundledProfilePath, 'package.json')
   if (!existsSync(bundledManifestPath)) return { installed: false, plugins: [] }
 
@@ -167,10 +224,10 @@ export function installBundledPluginProfile(
   const retiredPlugins = manifest.dsh?.sherlock?.retiredPlugins ?? []
   const bundles = manifest.dsh?.profile?.bundles
   if (!Array.isArray(bundles) || !bundles.includes('dsh-file-drop')) {
-    throw new Error('The packaged Sherlock plugin profile is missing its attachment bundle.')
+    throw new Error('The packaged EWork Odyssey plugin profile is missing its attachment bundle.')
   }
   if (plugins.some((packageName) => retiredPlugins.includes(packageName))) {
-    throw new Error('The packaged Sherlock plugin profile includes a retired plugin.')
+    throw new Error('The packaged EWork Odyssey plugin profile includes a retired plugin.')
   }
 
   const harnessPath = path.join(options.userDataPath, 'harness')
@@ -181,11 +238,29 @@ export function installBundledPluginProfile(
   const fingerprint = profileFingerprint(options.bundledProfilePath, options.appVersion)
   const receipt = currentReceipt(receiptPath)
   if (
-    receipt?.fingerprint === fingerprint &&
-    receipt.appVersion === options.appVersion &&
-    existsSync(path.join(targetProfilePath, 'package.json'))
+    receipt &&
+    existsSync(path.join(targetProfilePath, 'package.json')) &&
+    (!windowsPreparation || existsSync(path.join(targetProfilePath, 'node_modules', 'dsh-file-drop')))
   ) {
-    return { installed: false, plugins }
+    if (receipt.appVersion === options.appVersion && receipt.fingerprint === fingerprint) {
+      return { installed: false, plugins }
+    }
+    if (windowsPreparation && typeof receipt.appVersion === 'string' &&
+        receipt.appVersion !== options.appVersion &&
+        profileFingerprint(options.bundledProfilePath, receipt.appVersion) === receipt.fingerprint) {
+      // Older receipts salt the bundled content hash with their application
+      // version. Recompute that hash to recognize plugin-identical upgrades.
+      windowsPreparation.signal.throwIfAborted()
+      const directory = mkdtempSync(path.join(harnessPath, '.bundled-plugin-profile-receipt-'))
+      const draft = path.join(directory, RECEIPT_FILENAME)
+      try {
+        writeProfileReceipt(draft, { ...receipt, appVersion: options.appVersion, fingerprint })
+        renameSync(draft, receiptPath)
+      } finally {
+        await rm(directory, { recursive: true, force: true, maxRetries: 3 })
+      }
+      return { installed: false, plugins }
+    }
   }
 
   mkdirSync(harnessPath, { recursive: true })
@@ -194,15 +269,24 @@ export function installBundledPluginProfile(
   const stagedProfilePath = path.join(stageRoot, 'web')
   const backupRoot = path.join(harnessPath, 'profile-sync-backups')
   let backupDirectory: string | undefined
+  let alternateRoot: string | undefined
   let oldProfileMoved = false
   let newProfileInstalled = false
 
   try {
-    copyProfile(options.bundledProfilePath, stagedProfilePath)
+    if (windowsPreparation) {
+      const { signal } = windowsPreparation
+      alternateRoot = await stageWindowsProfile(options.bundledProfilePath, stageRoot, stagedProfilePath, profilesPath, windowsPreparation)
+      // Cancellation may arrive while the final file is being copied. The
+      // live profile and its receipt are committed together on the main thread.
+      signal.throwIfAborted()
+    } else {
+      copyProfile(options.bundledProfilePath, stagedProfilePath)
+    }
     const packagedModulesPath = path.join(stagedProfilePath, 'modules')
     const installedModulesPath = path.join(stagedProfilePath, 'node_modules')
     if (!existsSync(packagedModulesPath) || existsSync(installedModulesPath)) {
-      throw new Error('The packaged Sherlock plugin profile is missing its offline modules.')
+      throw new Error('The packaged EWork Odyssey plugin profile is missing its offline modules.')
     }
     renameSync(packagedModulesPath, installedModulesPath)
 
@@ -227,18 +311,22 @@ export function installBundledPluginProfile(
       plugins,
       ...(backupDirectory ? { backupDirectory } : {})
     }
-    writeFileSync(receiptPath, `${JSON.stringify(nextReceipt, null, 2)}\n`, {
-      encoding: 'utf8',
-      mode: 0o600
-    })
+    const receiptDestination = windowsPreparation ? path.join(stageRoot, RECEIPT_FILENAME) : receiptPath
+    writeProfileReceipt(receiptDestination, nextReceipt)
+    if (windowsPreparation) renameSync(receiptDestination, receiptPath)
     return { installed: true, plugins, ...(backupDirectory ? { backupDirectory } : {}) }
   } catch (error) {
-    if (newProfileInstalled) rmSync(targetProfilePath, { recursive: true, force: true })
+    if (newProfileInstalled) {
+      if (windowsPreparation) renameSync(targetProfilePath, stagedProfilePath)
+      else rmSync(targetProfilePath, { recursive: true, force: true })
+    }
     if (oldProfileMoved && backupDirectory && existsSync(backupDirectory)) {
       renameSync(backupDirectory, targetProfilePath)
     }
+    if (alternateRoot) await rm(alternateRoot, { recursive: true, force: true, maxRetries: 3 })
     throw error
   } finally {
-    rmSync(stageRoot, { recursive: true, force: true })
+    if (windowsPreparation) await rm(stageRoot, { recursive: true, force: true, maxRetries: 3 })
+    else rmSync(stageRoot, { recursive: true, force: true })
   }
 }

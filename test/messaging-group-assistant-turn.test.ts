@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest'
+import {
+  assignedGroupTask, explicitlyMentionsGroupAssistant, groupActionIsPrivate, groupActionRequest, groupAssistantReply, groupParticipants, normalizeGroupMentions, requestedGroupCollaboration
+} from '../src/main/messaging/group-assistant-turn'
+import type { MessagingDirectory, MessagingRoom } from '../src/shared/messaging'
+
+const directory: MessagingDirectory = {
+  self: { id: 'owner', name: '群主' }, organization: { id: 'org', name: '验收组织' },
+  contacts: [{ id: 'partner', name: '同事' }], rooms: []
+}
+const room: MessagingRoom = {
+  id: 'room', name: '验收群', memberIds: ['owner', 'partner'], assistants: [
+    { id: 'one', ownerId: 'owner', profileId: 'athena:personal', name: '群主的Apollo', character: 'apollo' },
+    { id: 'two', ownerId: 'owner', profileId: 'athena:personal', name: '群主的Artemis', character: 'artemis' },
+    { id: 'three', ownerId: 'partner', profileId: 'athena:personal', name: '同事的Artemis', character: 'artemis' }
+  ]
+}
+const participants = groupParticipants(room, directory)
+const lead = participants.find(participant => participant.id === 'one')!
+const eligible = new Set(['two', 'three'])
+
+describe('group assistant assignments', () => {
+  it('accepts authored mentions and excludes examples and quoted messages', () => {
+    const ownsMention = (text: string) => explicitlyMentionsGroupAssistant(text, participants, lead.id)
+    expect(ownsMention('请 @群主的Apollo 参考我的偏好。')).toBe(true)
+    expect(ownsMention('@群主的Artemis 和 @群主的Apollo 一起看一下。')).toBe(true)
+    expect(ownsMention('引用示例：`@群主的Apollo`')).toBe(false)
+    expect(ownsMention('> @群主的Apollo\n请参考上面。')).toBe(false)
+    expect(ownsMention('先看这个例子\n```text\n@群主的Apollo\n```')).toBe(false)
+  })
+
+  it('grants public research for a presentation while keeping local inputs and Work results private', () => {
+    const request = (task: string) => groupActionRequest('@群主的Apollo ' + task, participants)
+    expect(request('帮我做个 PPT，汇报一下主题')).toMatchObject({
+      assistantId: lead.id, tools: ['athena_group_presentation', 'web_search', 'web_fetch']
+    })
+    const local = request('根据本机文件做个 PPT')!
+    expect(local.tools).toEqual(['athena_local_files', 'athena_group_presentation'])
+    expect(groupActionIsPrivate(local.tools)).toBe(true)
+    expect(request('我电脑上有什么文件？')?.tools).toEqual(['athena_local_files'])
+    expect(request('用工作模式完成这项任务')?.tools).toEqual(['athena_work'])
+    expect(request('帮我在本机运行统计脚本')?.tools).toEqual(['athena_work'])
+    expect(request('请打开 EWork 的表格应用')?.tools).toEqual(['athena_client'])
+    expect(request('别做 PPT')).toBeUndefined()
+  })
+
+  it('uses a dedicated group tool only for an explicitly requested original file', () => {
+    const request = (task: string) => groupActionRequest('@群主的Apollo ' + task, participants)
+    expect(request('查找本机「~/Desktop/总结.txt」，作为附件发送到本群')?.tools).toEqual(['athena_share_local_file'])
+    expect(request('把「总结.txt」发到本群')?.tools).toEqual(['athena_share_local_file'])
+    expect(request('查找本机「~/Desktop/总结.txt」，不要发到群里')?.tools).toEqual(['athena_local_files'])
+    expect(request('把「~/Desktop/总结.txt」发给我')?.tools).toEqual(['athena_local_files'])
+    expect(request('这份本机文件「~/Desktop/总结.txt」不发群里，只给我')?.tools).toEqual(['athena_local_files'])
+    expect(request('确认一下「~/Desktop/总结.txt」有没有被发送到本群')?.tools).toEqual(['athena_local_files'])
+    expect(request('帮我做一份 PPT，把生成的文件直接发送到本群')?.tools)
+      .toEqual(['athena_group_presentation', 'web_search', 'web_fetch'])
+  })
+
+  it('matches a full name or a unique short name and leaves ambiguous mentions and email addresses alone', () => {
+    expect(normalizeGroupMentions('@Artemis 请核对；邮箱是 user@Apollo；＠Apollo 请复核', participants)).toEqual({
+      text: '@Artemis 请核对；邮箱是 user@Apollo；@群主的Apollo 请复核', mentions: ['one']
+    })
+    expect(normalizeGroupMentions('@同事的Artemis 请提供依据', participants).mentions).toEqual(['three'])
+  })
+
+  it('assigns remaining participants different work when the lead only reports missing information', () => {
+    for (const instruction of ['你让大家分工讨论下', '帮我把这件事分给其他几个智能体一起复核', '请大家在群里分工讨论']) {
+      const request = requestedGroupCollaboration(`@群主的Apollo ${instruction}`, lead, participants)
+      const result = groupAssistantReply(JSON.stringify({ status: 'needs_input', reply: '缺原始文件，先讨论可以推进的部分。' }), participants, eligible, request)
+      expect(result.mentions).toEqual(expect.arrayContaining(['two', 'three']))
+      expect(assignedGroupTask(result.text, '群主的Artemis')).not.toBe(assignedGroupTask(result.text, '同事的Artemis'))
+    }
+  })
+
+  it('keeps status-only answers and requests for advice from starting another group discussion', () => {
+    for (const instruction of ['@群主的Apollo 不要让大家分工讨论', '@群主的Apollo 分工方案应该怎么写']) {
+      expect(requestedGroupCollaboration(instruction, lead, participants)).toBeUndefined()
+    }
+    const reply = JSON.stringify({ status: 'resolved', reply: '感谢 @群主的Artemis 提供数据。' })
+    expect(groupAssistantReply(reply, participants, eligible).mentions).toEqual([])
+  })
+
+  it('hands a specifically named task to that participant when the model uses prose', () => {
+    const request = requestedGroupCollaboration('@群主的Apollo 你让同事的Artemis 检查资料中的数字', lead, participants)
+    const result = groupAssistantReply('数字有待核实。', participants, eligible, request)
+    expect(result.mentions).toEqual(['three'])
+    expect(assignedGroupTask(result.text, '同事的Artemis')).toBe('检查资料中的数字')
+  })
+
+  it('preserves distinct assignments for participants who have the same display name', () => {
+    const duplicateNames = participants.map(item => eligible.has(item.id) ? { ...item, name: '群里的Artemis' } : item)
+    const [first, second] = duplicateNames.filter(item => eligible.has(item.id))
+    const result = groupAssistantReply(JSON.stringify({ status: 'handoff', reply: '先分别核对两项。',
+      handoffs: [{ to: first!.key, task: '检查数字。' }, { to: second!.key, task: '核对来源。' }]
+    }), duplicateNames, eligible)
+    expect(result.groupAssignments).toEqual([
+      { assistantId: first!.id, task: '检查数字。' }, { assistantId: second!.id, task: '核对来源。' }
+    ])
+  })
+})

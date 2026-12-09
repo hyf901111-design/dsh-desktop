@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261003-01",
+  "branch": "codex/integration/20261003-01",
+  "baseMainCommit": "be820f4b0b9a2358cb6084f941ddca2067843d54",
+  "expectedMainCommit": "be820f4b0b9a2358cb6084f941ddca2067843d54",
+  "createdAt": "2026-10-03T03:54:53.370Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "整理工具图标与其他图标等大，展开箭头缩小变细",
+        "branch": "codex/feat/generation-mapping-actions-20261003",
+        "baseCommit": "f2a66dc1a201dc6c6d0dce3584e4f9dfd42e1595",
+        "tipCommit": "dfcaee5ebcf674de89f57aed71c7c486f860369b",
+        "commits": [
+          {
+            "commit": "dfcaee5ebcf674de89f57aed71c7c486f860369b",
+            "parents": [
+              "f2a66dc1a201dc6c6d0dce3584e4f9dfd42e1595"
+            ],
+            "subject": "统一整理图标实际尺寸并缩小展开箭头"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/research-grid-ui.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/research-grid-workbench.css"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/research-grid-client.test.js",
+              "-t",
+              "整理展开菜单|整理菜单支持|宽度不足只在点击"
+            ],
+            "outcome": "passed",
+            "summary": "4项整理菜单交互检查通过；同时加载通用SVG规则后整理20px、箭头10px、相邻图标20px",
+            "verifiedCommit": "dfcaee5ebcf674de89f57aed71c7c486f860369b",
+            "completedAt": "2026-10-03T13:24:01.544446+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "当前原生客户端整理图标偏小、箭头偏大；已针对通用16px SVG规则修复，集成打包后比较参考图。"
+        },
+        "acceptanceCriteria": [
+          "整理图标在通用SVG样式下仍为20px，与邻近工具图标一致",
+          "展开箭头采用较小较细的圆角线条",
+          "真实客户端菜单展开和关闭正常，已选项透明、悬停蓝色仍生效"
+        ],
+        "risks": [
+          "集成客户端留待用户验收后晋升main"
+        ],
+        "generatedAt": "2026-10-03T13:24:01.544446+00:00"
+      },
+      "merged": {
+        "mergeCommit": "87cc1be467159c2c79bf6660e3778affba7483bf",
+        "verificationCommit": "87cc1be467159c2c79bf6660e3778affba7483bf",
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/component-data-refresh.test.js",
+              "test/component-source-binding.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/component-data-refresh.test.js test/component-source-binding.test.js",
+            "verifiedCommit": "87cc1be467159c2c79bf6660e3778affba7483bf",
+            "completedAt": "2026-10-03T13:26:22.463Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "87cc1be467159c2c79bf6660e3778affba7483bf",
+            "completedAt": "2026-10-03T13:26:22.463Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-10-03T13:26:22.463Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "test/component-data-refresh.test.js",
+        "test/component-source-binding.test.js"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

@@ -1,185 +1,229 @@
-<h1 align="center">
-  <img src="docs/images/readme-logo-black-v020.png" width="64" alt="DSH Desktop logo" valign="middle" />
-  Sherlock
-</h1>
+# EWork Odyssey
 
-<p align="center">
-  A local-first, cross-platform desktop shell for
-  <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a>.
-</p>
+[English](README.md) · 简体中文 · [工作首页](#工作首页) · [应用模式](#应用模式) · [探索与个性化](#探索与个性化) · [安装与更新](#安装与更新)
 
-<p align="center">
-  <a href="README.md">English</a> · <a href="README.zh.md">简体中文</a>
-</p>
+## 产品设计与架构
 
-<p align="center">
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-171513.svg" /></a>
-  <img alt="macOS" src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-171513.svg" />
-  <img alt="Windows" src="https://img.shields.io/badge/Windows-x64-171513.svg" />
-</p>
+EWork Odyssey 是面向金融机构的 AI 工作操作系统。研究、浏览、表格、笔记、演示、图像和沟通都在同一个桌面工作区里进行。人可以直接操作资料和交付物，智能体也可以在用户授权的范围内读取、分析或修改同一个工作对象。用户在原应用里核对来源、审阅变更并决定如何交付。
 
-![Sherlock 的 Preset、模型提供方与手机控制能力](docs/images/dsh-desktop-hero-v020.png)
+### 上下文 is all you need
 
-<p align="center"><strong>除了 DeepSeek 官方模型，DSH Desktop 也支持主流第三方模型提供方。更多基于 DSH 的有趣桌面体验即将推出。</strong></p>
+工作中的上下文包括任务目标、原始资料、分析口径、沟通记录和已交付的结果，也包括眼下打开了什么、选中了什么、允许执行哪些操作。Odyssey 通过工作区、会话和知识库保留能再次使用的材料。切换应用时，同一会话里的资料和已确认的口径可以接着使用。
 
-Sherlock 把 DeepSeek Harness 的本地 Web 体验封装为桌面应用：应用会自动启动本地 Harness、管理随机回环端口、持久化 Profile/插件/会话，并在 Harness 就绪后直接进入完整界面。项目工作区在 Harness 界面中统一添加和管理。
+各应用把当前对象和可执行操作提供给智能体。网页可作为来源，表格选区可作为分析输入，笔记段落或幻灯片对象可限定修改范围。生成的工作簿、笔记、演示和图像保留为可编辑内容。
 
-> [!IMPORTANT]
-> Sherlock 当前依赖仍在快速迭代的 `@deepseek-ai/dsh@0.1.0-rc.7`。macOS 正式包使用同一个长期稳定的 Sherlock 自签名升级身份，不依赖 Apple 公证，也不通过 Mac App Store 分发。
+### 系统如何组成
 
-## 下载安装
+| 组成 | 在工作中承担的职责 |
+| --- | --- |
+| 桌面工作区 | 通过项目、会话、右侧工作面板和知识库组织资料、引用、任务进度与交付物。 |
+| 智能体执行 | 客户端集成 DeepSeek Harness。用户选择模型和工具权限，智能体在会话中执行任务，并按应用提供的操作访问当前内容。 |
+| 应用模式 | 浏览器和办公编辑器承载常规工作。研究看板围绕标的、行情、公告和分析组件提供金融投研工作台。 |
+| 协作与扩展 | 聊天连接同事、个人智能体和交付物。插件、MCP 与技能提供可复用的能力，应用工厂可以把特定需求做成可运行的应用。 |
 
-请前往 [Sherlock 官网](https://www.dshdesktop.com/#download)下载 macOS 和 Windows 安装包。
+## 工作首页
 
-macOS 首次安装时，请打开 DMG、把 Sherlock 拖入“应用程序”，然后在“应用程序”里右键或按住 Control 点击 **Sherlock.app**，选择 **打开**。由于本版本不使用 Apple 公证，这一步只需在首次启动时完成一次。
+从工作首页开始一项任务，也可以从左侧找回已有项目、会话或看板。
 
-已安装版本会在启动后及每六小时检查更新。有新版本时，左侧边栏右下角才会出现蓝色圆形下载按钮；点击后开始下载，下载完成后再次点击并确认重启即可安装。没有更新时按钮保持隐藏。也可以从应用菜单选择 **检查更新…** 手动检查。
+1. 选择本机或项目工作区，添加文件，或引用知识库中的资料。
+2. 选择模型和工具权限，用文字或语音交代任务，或直接进入应用开始编辑。
+3. 在右侧查看进度和交付物。可以下载文件、在对应应用继续编辑，或按需要回到来源资料。重新打开会话时可恢复上次使用的应用模式和右侧页签。
 
-## 加入社区
+具备 Seedance 服务权限时，也可引用图片生成视频并导出 MP4。
 
-<p align="center">
-  使用微信扫描下方二维码，加入 DSH Desktop 微信交流群。<br />
-  <img src="docs/images/wechat-group-20260815.png" width="220" alt="DSH Desktop 微信群二维码" /><br />
-  也可以加入 <a href="https://discord.gg/he2gAKCpj">DSH Desktop Discord 社区</a>。
-</p>
+![深色工作首页与左侧项目会话](https://github.com/user-attachments/assets/93042017-84e9-4386-9261-433283960293)
 
-## 为什么做这个项目
+EWork 内置托管模型套餐。开通后可在工作首页选择豆包、Kimi、DeepSeek 和 GLM 等国产模型，订阅和剩余用量可在「探索 → 管理用量」查看。
 
-DeepSeek Harness 本身提供完整的 Agent Runtime 与 Web UI。DSH Desktop 不重新实现 Harness，而是补上桌面产品所需的宿主能力：
+![工作首页输入框展开的模型菜单，已选 DeepSeek V4 Pro，并列出其他托管模型](https://github.com/user-attachments/assets/5109004b-286b-4d82-b798-803f59bdd202)
 
-- 无需手动运行 CLI 或管理本地端口
-- 启动时自动创建应用专属的 Harness 启动目录
-- 通过 Harness 内置目录选择器统一添加和管理项目工作区
-- 统一管理 Harness 子进程、启动检测、日志与退出
-- 把 Profile、插件和会话保存在应用安装目录之外，升级应用不丢数据
-- 提供 macOS 与 Windows 安装包构建入口
+![工作会话中引用 PDF 和演示技能，查看任务进度并在右侧预览交付的可编辑 PPTX](https://github.com/user-attachments/assets/b141937b-f303-4af1-9aa2-5df965737b08)
 
-## 功能
+*从参考 PDF 生成的演示文稿可以在原会话预览，再打开 PPTX 修改。*
 
-- 启动后直接进入 Harness，不设置额外首页
-- 启动时无需先选择目录，自动创建并复用应用内部启动目录
-- Harness 启动失败时支持重试、查看日志或退出
-- Harness 菜单支持重启子进程与查看日志
-- 退出桌面应用时优雅终止 Harness 子进程
-- 每次启动仅监听随机的 `127.0.0.1` 端口
-- Renderer 关闭 Node.js 权限，启用 `contextIsolation`、sandbox 与导航限制
-- 在桌面窗口与 Harness 侧栏统一使用 Sherlock 品牌 Logo
-- 可把完整的自定义 Agent 预设导入/导出为便携的 [`.dshpreset` 压缩包](docs/preset-packages.md)，安装前会检查命名冲突并提示信任风险
-- 正式 Sherlock 应用图标，支持 macOS ICNS 与 Windows ICO
+## 应用模式
 
-## 友情链接
+| 工作 | 应用入口 |
+| --- | --- |
+| 收集和核对资料 | [浏览器](#浏览器应用模式)、[知识库](#知识库应用模式) |
+| 搭建看板和分析数据 | [研究看板](#研究看板应用模式)、[表格](#表格应用模式) |
+| 写作、汇报和制作素材 | [笔记](#笔记应用模式)、[演示](#演示应用模式)、[图像](#图像应用模式) |
+| 协作与定时处理 | [聊天](#聊天应用模式)、[定时任务](#定时任务应用模式) |
+| 接入工具和扩展工作流程 | [插件、MCP 与技能](#插件mcp-与技能应用模式)、[创建新应用](#创建新应用应用模式) |
 
-[dsh-market](https://github.com/dsh-market/dsh-market) — DeepSeek Harness 插件市场：浏览、搜索社区 900+ 插件，截图预览、一键安装 / 更新 / 启停 / 换主题，多数插件免重启即时生效。
+### 聊天应用模式
 
-## 快速开始
+从组织通讯录发起单聊或群聊，也可按用户 ID 添加跨组织联系人。消息支持引用、转发、表情、附件、截屏和录屏。右侧助手可以总结讨论、提取待办和起草回复。个人智能体可配置头像、名称、角色、模型和知识库，并拥有独立记忆。受邀进群后，可以接收交办、交付文件或代发带有智能体标识的提醒。
 
-### 环境要求
+![联系人、子智能体和群内协作对话](https://github.com/user-attachments/assets/34c34fed-7eb1-420d-94c3-a8f5ac6bb429)
 
-- Node.js 22 或更新版本
-- npm
-- macOS Apple Silicon/Intel，或 Windows x64
+*投研群把资料核对与文件交付留在原讨论里，成员可以直接查看智能体的回复。*
 
-### 本地开发
+![创建智能体设置页中的头像、名称、模型、知识库和角色设定](https://github.com/user-attachments/assets/9d64b16c-938a-4fad-9826-517db2b75b45)
 
-```bash
-git clone https://github.com/dataelement/dsh-desktop.git
-cd dsh-desktop
-npm install
-npm run dev
+*公告核验智能体设定了两条规则。结论附原文出处，待核实事项单列。*
+
+### 研究看板应用模式
+
+在同一张画布上查看指数、自选、行情、资讯和公告。选中标的时，关联组件联动更新，可直接核对来源和披露时间。可以从组件库搭建看板，也可以描述研究需求，由智能体先规划范围、页签和数据口径，再生成组件。看板可共享，支持深色、浅色、彭博风格和易方达主题，也可在生成时直接指定易方达主题。
+
+![研究看板欢迎页，右侧知识库展示样例资料](https://github.com/user-attachments/assets/af7ff2fc-cc61-44eb-b5d3-d614febced6d)
+
+![市场指数、自选组合和联动行情](https://github.com/user-attachments/assets/d3471c36-b051-4f20-963d-34f8c25724f7)
+
+*从自选列表选择五粮液，行情卡片随标的切换。*
+
+![左侧栏收起后，研究工作台展示规划卡片与右侧研究需求](https://github.com/user-attachments/assets/f6e99c35-5f0d-4af8-969b-ed9efd8e3adc)
+
+*白酒行业工作台先规划行情与业绩、估值与回报、公告与关注三个页签。*
+
+![左侧栏收起后，研究画布刚铺出各组件的生成卡片](https://github.com/user-attachments/assets/d21bf89f-934b-4809-a916-9718a816c42f)
+
+*首个页签的五张组件卡片进入生成阶段，右侧显示 15 个计划组件的完成进度。*
+
+![多页签研究工作台中的公司披露、指标和资讯](https://github.com/user-attachments/assets/9219b5a2-1176-4c90-89a6-a3265a3729c3)
+
+*生成后的工作台按研究页签组织同一组标的，便于在业绩、估值和公告之间核对信息。*
+
+![研究看板切换到易方达主题时的界面](https://github.com/user-attachments/assets/c98f28d8-24f4-4032-8952-8a606f7bf1ff)
+
+### 浏览器应用模式
+
+内置浏览器支持多标签、收藏、历史和下载。浏览网页时，右侧仍保留当前项目的会话和文件。用户可以定位原文和披露日期，再让智能体在授权范围内协助阅读或操作网页，把出处与材料带回工作区，供后续分析和复核。
+
+![浏览器起始页，包含搜索、收藏和常用工具入口](https://github.com/user-attachments/assets/fba3327d-244c-463a-a420-a609e831cb8c)
+
+![内置浏览器打开公司邮箱登录页，右侧是工作面板](https://github.com/user-attachments/assets/010e7ffd-843b-4840-8f5d-99f57e089286)
+
+*企业邮箱登录页与当前项目的工作会话同屏。*
+
+### 表格应用模式
+
+可新建工作簿，也可导入或从知识库拖入 Excel、CSV。工作表、单元格和公式都可以直接编辑。选中一段区域后，可以请智能体清洗数据、写公式、绘图或创建可交互组件。参数与试算过程可保留在工作簿里。用户可以逐项检查改动，对照原表复核计算口径，再将结果用于笔记或演示。
+
+![表格欢迎页，右侧知识库列出 Excel 和其他项目文件](https://github.com/user-attachments/assets/1058429d-a011-454f-b6dd-610fe8c8ee91)
+
+![工作表、趋势图和可交互的现金流拆解组件](https://github.com/user-attachments/assets/f2688d49-3e2c-4ba3-b020-63f35bf27863)
+
+*用现金流拆解组件调整试算参数，保留原始工作表和趋势图供复核。*
+
+### 笔记应用模式
+
+可新建笔记，或导入 PDF、Word、TXT 和 Markdown。正文可组织文字、图片和表格，用来保留证据、假设与分析过程。右侧助手可以引用当前笔记，针对选中的段落核查或建议修改，也可提出待验证的问题。作者可先预览和审阅，再把确认的总结或分析写回正文。
+
+![笔记欢迎页，右侧知识库列出示例文档和研究资料](https://github.com/user-attachments/assets/67ae7ab6-5a84-41b9-a97e-012897cf0f48)
+
+![收起外层会话栏后的研究笔记、正文图表和右侧修订记录](https://github.com/user-attachments/assets/69fd10cc-1426-4607-86c8-fcf487dce050)
+
+*中际旭创研究复盘在正文内保留走势图，侧栏记录修改要求和结果。*
+
+### 演示应用模式
+
+可导入 PowerPoint，也可从知识库拖入已有演示文稿，或依据项目资料生成可编辑的新文稿。支持编辑文字、表格、图表和演讲者备注。可以让右侧助手参考整份文稿、当前页或选中对象来补写内容，也可按批注修改。排练时支持全屏放映、朗读讲稿和自动翻页。审阅后的 PPTX 或 PDF 可以保存到知识库。
+
+![演示欢迎页，旁边的知识库列出简报、汇报提纲和研究资料](https://github.com/user-attachments/assets/656b54d8-d4ab-4ca5-9a04-211d07473336)
+
+![易方达模板中的幻灯片缩略图、编辑画布和讲稿](https://github.com/user-attachments/assets/6998b13f-9ca1-470b-9350-88e1bf65b4fa)
+
+*易方达模板的研究简报，包含可编辑的幻灯片与逐页讲稿。*
+
+### 图像应用模式
+
+可以从模板、提示词或已有图片开始制作海报、会议背景和长图。画布中的文字、图片和品牌元素可逐层编辑。可以让右侧助手基于整张画布或框选区域修改文案、主图和版式。确认后可导出成品，已保存作品可在知识库的「我的图像」中继续使用。
+
+![图像应用入口，可从模板、提示词或已有图片开始](https://github.com/user-attachments/assets/8e94478b-6c35-427d-a185-f4c050793f33)
+
+![图像画布中的品牌海报、可编辑图层与右侧修改记录](https://github.com/user-attachments/assets/3903bf44-5dd4-4b02-a49a-e223124a848f)
+
+*从基金海报模板替换主图和文案，保留品牌元素及可编辑图层。*
+
+### 知识库应用模式
+
+知识库保存项目资料与历史交付物，可按文件类型、来源和收藏状态查找。打开文件可预览内容，并在有记录时回到来源会话。可以把资料拖入工作对话，或交给支持该格式的应用继续编辑。右侧也可打开知识库，用来查找或引用当前任务所需的材料。
+
+![知识库所有文件列表，左侧栏收起，右侧工作区展开](https://github.com/user-attachments/assets/d68b8a33-0b92-4e2a-b0f1-0d3433319274)
+
+### 插件、MCP 与技能应用模式
+
+在插件页管理已安装的扩展，或从市场与团队目录查找可安装的能力。MCP 连接负责按权限访问外部数据和工具。技能记录工作步骤、校验口径和交付要求，供后续任务复用。
+
+![插件入口与右侧知识库示例文件](https://github.com/user-attachments/assets/149d684f-79df-4a9c-bcc0-140213d9fb63)
+
+![技能市场的示例技能目录与分类筛选](https://github.com/user-attachments/assets/1b7ee5cb-24db-4864-b11c-52f7a4f73b0c)
+
+*技能市场示例目录，包含公告核对、周报和会议纪要等工作方法。*
+
+### 定时任务应用模式
+
+将重复工作保存为定时任务，指定执行工作区、专属会话、时间、时区、工具权限和通知条件。每次运行的状态和产出可在对应会话中查看。本机任务需要客户端运行。聊天智能体创建的群提醒由消息服务按计划发送，客户端关闭后也可以送达。
+
+![七项定时任务及盘前简报的重复与通知设置](https://github.com/user-attachments/assets/bbf2f648-2ae3-41ab-b6fd-edb8a4d83d17)
+
+*盘前简报在工作日 08:45 运行，通知条件设为「重要变化」。*
+
+### 创建新应用（应用模式）
+
+可通过对话描述所需的工具，也可先在原型画板上安排页面和交互。智能体可以读写原型、生成代码并提供可操作的预览。用户可框选需要修改的区域，核对结果后发布到应用入口。也可以部署兼容的 GitHub Vite 项目，或从公开仓库构建并预览 Next.js 应用。
+
+![创建新应用欢迎页，提供灵感、原型和最近项目入口](https://github.com/user-attachments/assets/5596e1f5-85bb-4f5c-b727-b9c94602d0d9)
+
+![放大后的文档比对原型画板，清楚显示旧稿、新稿和差异列表三栏](https://github.com/user-attachments/assets/63f7284b-5699-4dad-84f6-34f6704f6edb)
+
+*文件比对原型先确定原稿、修订稿和差异列表的布局。*
+
+![蓝色呼吸边框内正在生成应用代码，右侧保留从原型生成应用的指令](https://github.com/user-attachments/assets/a18df148-7b97-4fd2-8500-321cbf326693)
+
+![修改应用时的进度蒙版与右侧修改指令](https://github.com/user-attachments/assets/f81a6264-ee78-400f-8031-38ae8596f646)
+
+![生成后的文档比对应用并排显示两版 PDF，并高亮差异和提供智能解读](https://github.com/user-attachments/assets/c04f5b10-a7a7-42fd-ab98-ac8455886ad7)
+
+*生成后的文档比对应用支持 PDF、Word 和文本。可以联动滚动、筛选差异、用模型解读并导出 CSV。*
+
+![极品卡车在白天的三维场景中行驶，左侧栏收起，右侧工作区展开](https://github.com/user-attachments/assets/5b35d463-3d2f-4002-a00f-521a48f7ded8)
+
+*已部署的三维驾驶项目，可在 Odyssey 内直接游玩。 [Bruno Simon 原作](https://bruno-simon.com/)*
+
+## 研报交付
+
+在工作会话中明确研究标的、截至时间和分析口径，再请智能体整理公司披露与相关资料。报告可覆盖财务表现、估值、风险和待核实事项。收到结果后，可以对照原文和计算口径审阅，并保留会话与报告供后续更新。支持交付 HTML 和 PDF。
+
+![关闭外层会话栏后的研报结论、HTML 与 PDF 交付文件和报告预览](https://github.com/user-attachments/assets/6d4bd7e4-3699-4c4a-8d5c-20aa56018451)
+
+*腾讯控股研究示例包含 DCF 估值，并从同一会话交付 HTML 与 PDF。*
+
+## 探索与个性化
+
+在探索中可按会话、看板或笔记搜索已有工作。
+
+**快速开始**提供内置演示，可从原会话继续回放。
+
+![探索的快速开始页，显示已登录账号和可回放的演示](https://github.com/user-attachments/assets/d2187a51-49c9-4c4e-ac5e-3dacac4cd3fc)
+
+从**应用程序**打开内置应用或已发布的自建应用。
+
+![登录后的探索应用目录与管理用量页签](https://github.com/user-attachments/assets/ff18dd2c-572c-47e4-8ead-334b3cae8c89)
+
+在 macOS 和 Linux 上，**主题壁纸**支持预览和应用动态背景，也可用参考图或提示词生成壁纸。
+
+![探索中的主题壁纸选择页](https://github.com/user-attachments/assets/0df53655-c286-4b1a-8b1c-98be7e41e900)
+
+登录后，在**管理用量**查看订阅，以及 5 小时与周用量的剩余比例和重置时间。
+
+![登录后探索中的管理用量，展示订阅和剩余额度](https://github.com/user-attachments/assets/9554ea10-ed03-4131-acf3-7eb9c20086a9)
+
+## 安装与更新
+
+- **macOS Apple Silicon** 支持 macOS 12 Monterey 或更高版本，可手动安装或使用 Homebrew Cask。[下载 DMG](https://updates.evanarts.com/download/EWork-Odyssey-mac-arm64.dmg)
+- **Linux x64** 提供 AppImage 和 Debian 安装包。[下载与安装](https://updates.evanarts.com/download/ework-odyssey) · [Linux 客户端手册](docs/sherlock-linux.md)
+- **Windows x64** 提供 EWork Odyssey Dev 开发预览，在「设置 → 关于」检查后续版本。[下载预览版](https://updates.evanarts.com/download/ework-odyssey)
+
+```sh
+brew tap awake-ai-lab/tap
+brew install --cask ework-odyssey
 ```
 
-`npm install` 会运行 `patch-package`，重放 DSH Desktop 对 Harness 首次模型配置、Preset 压缩包导入导出和侧栏品牌的定制，安装品牌静态资源，然后安装 Electron Runtime。
+客户端支持应用内更新。Homebrew 安装的用户也可退出应用后运行 `brew update` 和 `brew upgrade --cask ework-odyssey`。[安装与迁移说明](docs/sherlock-homebrew.md) · [更新日志](docs/releases/)
 
-### 质量检查
+## 本地开发
 
-```bash
-npm test
-npm run typecheck
-npm run build
-```
-
-### 打包
-
-```bash
-# 在当前 Mac 架构上生成未签名 DMG 与 ZIP
-npm run package:mac
-
-# 分别在对应架构的 Mac/CI Runner 上执行
-npm run package:mac:arm64
-npm run package:mac:x64
-
-# 在 Windows x64 机器/Runner 上生成 NSIS 与 Portable
-npm run package:win
-```
-
-Harness 包含架构相关原生模块。macOS ARM64、macOS Intel 与 Windows x64 应在对应平台上重新安装依赖并构建。架构专用脚本会在打包前检查当前 `platform/arch`，避免生成看似成功、实际缺少原生依赖的安装包。
-
-## 运行架构
-
-```text
-DSH Desktop (Electron Main)
-├── 应用专属启动目录
-├── Harness 子进程生命周期
-├── 随机回环端口与启动检测
-├── 原生日志/错误恢复入口
-└── 安全 BrowserWindow
-     └── http://127.0.0.1:<random>  DeepSeek Harness Web UI
-
-Electron userData
-├── launch-root/
-├── logs/harness.log
-└── harness/
-    ├── profiles/
-    ├── sessions/
-    └── 插件与用户数据
-```
-
-Harness 运行在独立的 Electron Node 子进程中。Cordis HMR 所需的 `--expose-internals` 只授予该子进程，不会授予 Web Renderer。
-
-## 项目结构
-
-```text
-src/main/             Electron 主进程、窗口与 Harness 生命周期
-src/shared/           共享运行时类型
-patches/              对固定 DSH 版本的可复现界面定制
-scripts/              品牌资源安装与目标平台打包检查
-test/                 设置、运行时、安全和 Provider 覆盖测试
-build/                应用图标资源
-```
-
-## 当前验证状态
-
-- macOS Apple Silicon：已提供开发运行、真实 Harness 启动、DMG 打包与稳定自签名代码签名链路
-- macOS Intel：打包配置与平台检查已提供，需要在 Intel Mac/Runner 上完成运行验证
-- Windows x64：NSIS/Portable 配置与平台检查已提供，需要在 Windows/Runner 上完成运行验证
-- Windows ARM64：当前不支持
-- 自动更新：已接入 Cloudflare 更新源与侧边栏显式下载/安装流程
-
-## 上游版本与补丁
-
-项目当前固定依赖 `@deepseek-ai/dsh@0.1.0-rc.7`。首启 Provider 列表与桌面端 Preset 导入导出界面由 [`patch-package`](https://github.com/ds300/patch-package) 固化在 [`patches/`](patches/) 中，而不是依赖未跟踪的 `node_modules` 修改。
-
-升级 DSH 时必须：
-
-1. 核对上游 Settings/Credentials 与 Provider Directory 契约；
-2. 重新应用或重写首启界面定制；
-3. 重新生成补丁；
-4. 完成真实 Harness 启动与 Provider 配置回归。
-
-## 贡献
-
-欢迎提交 Issue 与 Pull Request。提交前请至少运行：
-
-```bash
-npm test
-npm run typecheck
-npm run build
-```
-
-请勿在 Issue、日志、截图或测试数据中提交真实 API Key。
-
-## 许可证
-
-本项目采用 [MIT License](LICENSE) 开源。
-
-DeepSeek Harness 及其依赖仍遵循各自的上游许可证与商标规则。DSH Desktop 是独立的社区桌面封装项目。
+运行 `npm ci` 后，按手册构建并启动本地 macOS 客户端。客户端集成 DeepSeek Harness，源码使用 MIT 许可证。[本地测试手册](docs/sherlock-local-test-runbook.md) · [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) · [MIT 许可证](LICENSE)

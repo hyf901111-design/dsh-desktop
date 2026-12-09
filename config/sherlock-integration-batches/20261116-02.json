@@ -1,0 +1,403 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261116-02",
+  "branch": "codex/integration/20261116-02",
+  "baseMainCommit": "6cb33af84ccff5485760a1086fcaf5eb0cfaff53",
+  "expectedMainCommit": "6cb33af84ccff5485760a1086fcaf5eb0cfaff53",
+  "createdAt": "2026-11-16T10:46:06.921Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "图像页签性能、画廊与图层交互、知识库和对话首页调整",
+        "branch": "codex/feat/image-factory-20261116",
+        "baseCommit": "348070537c29ea2dc5983e730c36954c9ab48905",
+        "tipCommit": "0756d93608a0383bb82eea7af6fc77df6f2eb57c",
+        "commits": [
+          {
+            "commit": "9a08116a0aff3ba3ebfe2d2ba54043b7e71ca7c7",
+            "parents": [
+              "348070537c29ea2dc5983e730c36954c9ab48905"
+            ],
+            "subject": "优化：收紧知识库分类栏并弱化计数和新建按钮"
+          },
+          {
+            "commit": "ebb46fc85d1d3e382cc772887554a40da7e77b8d",
+            "parents": [
+              "9a08116a0aff3ba3ebfe2d2ba54043b7e71ca7c7"
+            ],
+            "subject": "优化：图像新页签即时显示并复用灵感画廊"
+          },
+          {
+            "commit": "647bcde833317661549e2f19c527f51452aecae3",
+            "parents": [
+              "ebb46fc85d1d3e382cc772887554a40da7e77b8d"
+            ],
+            "subject": "修复：图像画廊悬停遮罩贴合底部圆角"
+          },
+          {
+            "commit": "3a9a1deb5b767b53563d30f09c4806745370cac1",
+            "parents": [
+              "647bcde833317661549e2f19c527f51452aecae3"
+            ],
+            "subject": "修复：统一图层浮窗悬停状态并移除关闭按钮"
+          },
+          {
+            "commit": "ba5c4d6fc7174045d65e1376a0960168e79ea944",
+            "parents": [
+              "3a9a1deb5b767b53563d30f09c4806745370cac1"
+            ],
+            "subject": "优化：为图像对话欢迎页的快捷用例添加图标"
+          },
+          {
+            "commit": "0756d93608a0383bb82eea7af6fc77df6f2eb57c",
+            "parents": [
+              "ba5c4d6fc7174045d65e1376a0960168e79ea944"
+            ],
+            "subject": "修复：对话首页展开右侧屏时隐藏对话页签"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/browser-app-native.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/image-factory-native.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/image-factory-tasks.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/pending-conversation-panel.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/gallery.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/style.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/task-tabs.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/view.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/knowledge/icons.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/knowledge/workspace.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/knowledge/workspace.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/pending-conversation-browser.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/image-factory-layer-gesture.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/image-factory-native.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/knowledge-workspace-rendered.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/pending-conversation-panel.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/pending-conversation-rendered.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/image-factory-native.test.js",
+              "test/browser-app-native.test.js",
+              "test/image-factory-layer-gesture.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/pending-conversation-panel.test.js",
+              "test/pending-conversation-rendered.test.js",
+              "test/figma-panel-tab-overflow.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "验证图像会话绑定、图层、右侧面板与首页展开",
+            "verifiedCommit": "0756d93608a0383bb82eea7af6fc77df6f2eb57c",
+            "completedAt": "2026-11-17T06:43:16.588Z",
+            "timeoutMs": 150000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/knowledge-workspace-rendered.test.js",
+              "-t",
+              "aligns folder counts|lists real session modes|moves existing files|gallery cards reach"
+            ],
+            "outcome": "passed",
+            "summary": "Chromium 知识库分类样式与图像画廊布局验证",
+            "verifiedCommit": "0756d93608a0383bb82eea7af6fc77df6f2eb57c",
+            "completedAt": "2026-11-17T06:43:16.588Z",
+            "timeoutMs": 150000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型校验",
+            "verifiedCommit": "0756d93608a0383bb82eea7af6fc77df6f2eb57c",
+            "completedAt": "2026-11-17T06:43:16.588Z",
+            "timeoutMs": 150000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "使用 Chromium 验证新页签先于会话创建显示，画廊在双倍像素密度下圆角无露色，图层整行悬停及工具栏开关，欢迎页的四个图标及原有动作。"
+        },
+        "acceptanceCriteria": [
+          "点击图像顶部新建后立即显示新页签，后台绑定会话。",
+          "画廊悬停时圆角贴合；图层选中底色完整保留，由工具栏关闭浮窗。",
+          "图像欢迎页中编辑、新建、导入和替换用例各有可辨识图标。",
+          "知识库分类栏收紧左边距，计数弱化，新建按钮无方块底色。",
+          "对话首页展开右侧时只显示可用的文件页签，进入应用恢复对话页签。"
+        ],
+        "risks": [
+          "本次渲染验证使用 Chromium，当前桌面测试版还未重打包。"
+        ],
+        "generatedAt": "2026-11-17T06:43:16.588Z"
+      },
+      "merged": {
+        "mergeCommit": "bd45cbcfa1e0f57a9c5e3397b24f93132d3a4cb4",
+        "verificationCommit": "bd45cbcfa1e0f57a9c5e3397b24f93132d3a4cb4",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npm run typecheck",
+            "verifiedCommit": "bd45cbcfa1e0f57a9c5e3397b24f93132d3a4cb4",
+            "completedAt": "2026-11-17T06:57:32.028Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/image-factory.test.js",
+              "test/image-actions.test.ts",
+              "test/browser-sidebar-entry.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/image-generation-tool.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node node_modules/vitest/vitest.mjs run test/image-factory.test.js test/image-actions.test.ts test/browser-sidebar-entry.test.ts test/workspace-surface-host.test.ts test/image-generation-tool.test.js",
+            "verifiedCommit": "bd45cbcfa1e0f57a9c5e3397b24f93132d3a4cb4",
+            "completedAt": "2026-11-17T06:57:32.028Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workspace-surface-host.test.ts",
+              "test/browser-sidebar-entry.test.ts",
+              "test/knowledge-session-content.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node node_modules/vitest/vitest.mjs run test/workspace-surface-host.test.ts test/browser-sidebar-entry.test.ts test/knowledge-session-content.test.ts",
+            "verifiedCommit": "bd45cbcfa1e0f57a9c5e3397b24f93132d3a4cb4",
+            "completedAt": "2026-11-17T06:57:32.028Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-11-17T06:57:32.028Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "知识库笔记返回主页",
+        "branch": "codex/feat/knowledge-home-navigation-20261116",
+        "baseCommit": "6cb33af84ccff5485760a1086fcaf5eb0cfaff53",
+        "tipCommit": "bee21f17581e88cdf3134fc1bf01c1aa56b32fbf",
+        "commits": [
+          {
+            "commit": "bee21f17581e88cdf3134fc1bf01c1aa56b32fbf",
+            "parents": [
+              "6cb33af84ccff5485760a1086fcaf5eb0cfaff53"
+            ],
+            "subject": "修复：知识库打开笔记后主页进入新建对话"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/workspace-surface-host.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/workspace-surface-host.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "bee21f17581e88cdf3134fc1bf01c1aa56b32fbf",
+            "completedAt": "2026-11-16T13:11:18.543Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workspace-surface-host.test.ts",
+              "test/browser-sidebar-entry.test.ts",
+              "test/knowledge-session-content.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "22 项聚焦用例通过，新增知识库打开笔记后点击主页的回归。",
+            "verifiedCommit": "bee21f17581e88cdf3134fc1bf01c1aa56b32fbf",
+            "completedAt": "2026-11-16T13:11:18.544Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "旧版原生界面已按报告路径复现，修正版等待集成测试包验证。"
+        },
+        "acceptanceCriteria": [
+          "知识库中打开我的笔记，点击折叠左栏主页，进入新建对话。",
+          "普通退出笔记仍能回到其来源工作区。"
+        ],
+        "risks": [],
+        "generatedAt": "2026-11-16T13:11:18.544Z"
+      },
+      "merged": {
+        "mergeCommit": "5470bd412a3349056cac024eecf1f17e06635a11",
+        "verificationCommit": "bd45cbcfa1e0f57a9c5e3397b24f93132d3a4cb4",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npm run typecheck",
+            "verifiedCommit": "bd45cbcfa1e0f57a9c5e3397b24f93132d3a4cb4",
+            "completedAt": "2026-11-17T06:57:32.028Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/image-factory.test.js",
+              "test/image-actions.test.ts",
+              "test/browser-sidebar-entry.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/image-generation-tool.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node node_modules/vitest/vitest.mjs run test/image-factory.test.js test/image-actions.test.ts test/browser-sidebar-entry.test.ts test/workspace-surface-host.test.ts test/image-generation-tool.test.js",
+            "verifiedCommit": "bd45cbcfa1e0f57a9c5e3397b24f93132d3a4cb4",
+            "completedAt": "2026-11-17T06:57:32.028Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workspace-surface-host.test.ts",
+              "test/browser-sidebar-entry.test.ts",
+              "test/knowledge-session-content.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node node_modules/vitest/vitest.mjs run test/workspace-surface-host.test.ts test/browser-sidebar-entry.test.ts test/knowledge-session-content.test.ts",
+            "verifiedCommit": "bd45cbcfa1e0f57a9c5e3397b24f93132d3a4cb4",
+            "completedAt": "2026-11-17T06:57:32.028Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-11-17T06:57:32.028Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/image-factory.test.js",
+        "test/image-actions.test.ts",
+        "test/browser-sidebar-entry.test.ts",
+        "test/workspace-surface-host.test.ts",
+        "test/image-generation-tool.test.js"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/workspace-surface-host.test.ts",
+        "test/browser-sidebar-entry.test.ts",
+        "test/knowledge-session-content.test.ts"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

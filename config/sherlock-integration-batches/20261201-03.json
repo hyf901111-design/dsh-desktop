@@ -1,0 +1,146 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261201-03",
+  "branch": "codex/integration/20261201-03",
+  "baseMainCommit": "7c01811f310feaadc910e31ee48e8997683fc589",
+  "expectedMainCommit": "7c01811f310feaadc910e31ee48e8997683fc589",
+  "createdAt": "2026-12-01T00:57:12.352Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "修复斜杠命令菜单定位",
+        "branch": "codex/feat/notification-home-composer-20261201",
+        "baseCommit": "6705ddf45b9d68ab081e34752c8a2231a9858dcd",
+        "tipCommit": "93fce09dad2cf5e3a2f19f613756b8c3f84d33b9",
+        "commits": [
+          {
+            "commit": "93fce09dad2cf5e3a2f19f613756b8c3f84d33b9",
+            "parents": [
+              "6705ddf45b9d68ab081e34752c8a2231a9858dcd"
+            ],
+            "subject": "修复：让斜杠命令菜单跟随当前输入框的入口"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/expanded-command-menu.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/command-popup-position-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/command-popup-position-browser.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/slash-menu-expanded.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/command-popup-position-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "17 项原生组件浏览器测试通过，覆盖对话首页、普通会话、研究看板右侧栏、输入框增高和子菜单。",
+            "verifiedCommit": "93fce09dad2cf5e3a2f19f613756b8c3f84d33b9",
+            "completedAt": "2026-12-01T01:38:44.905Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/slash-menu-expanded.test.js",
+              "-t",
+              "fixed-width|single slash-command highlight"
+            ],
+            "outcome": "passed",
+            "summary": "10 项命令和技能菜单滚动、宽度及键盘选择检查通过。",
+            "verifiedCommit": "93fce09dad2cf5e3a2f19f613756b8c3f84d33b9",
+            "completedAt": "2026-12-01T01:38:44.905Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "三种输入区在真实原生 Slot 渲染中都按 SVG 斜杠图标定位，菜单贴近入口并随输入区增高移动。"
+        },
+        "acceptanceCriteria": [
+          "普通对话和研究看板右侧对话中的一级斜杠菜单在对应按钮上方出现。",
+          "窄窗口内菜单保持可滚动，二级菜单可正常展开和选择。"
+        ],
+        "risks": [
+          "通知浮层材质及禁用发送按钮的四项旧外观检查在本轮前的集成基线也失败。"
+        ],
+        "generatedAt": "2026-12-01T01:38:44.905Z"
+      },
+      "merged": {
+        "mergeCommit": "aa87a1f5e5ad0eaa90a81c0c525cec3898ffa75e",
+        "verificationCommit": "aa87a1f5e5ad0eaa90a81c0c525cec3898ffa75e",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/research-board-notifications-center.test.ts",
+              "test/update-notification-store.test.ts",
+              "test/figma-home-materials.test.js",
+              "test/command-popup-position-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/research-board-notifications-center.test.ts test/update-notification-store.test.ts test/figma-home-materials.test.js test/command-popup-position-browser.test.js",
+            "verifiedCommit": "aa87a1f5e5ad0eaa90a81c0c525cec3898ffa75e",
+            "completedAt": "2026-12-01T01:38:49.068Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "aa87a1f5e5ad0eaa90a81c0c525cec3898ffa75e",
+            "completedAt": "2026-12-01T01:38:49.068Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-01T01:38:49.068Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/research-board-notifications-center.test.ts",
+        "test/update-notification-store.test.ts",
+        "test/figma-home-materials.test.js",
+        "test/command-popup-position-browser.test.js"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

@@ -8,7 +8,7 @@
 - 从指定源页复制幻灯片，并保持对象 ID 或建立稳定的新旧对象映射。
 - 从指定母版的命名布局新建幻灯片，并保留源母版画布尺寸、品牌构件和占位符语义；不得套用编辑引擎的默认页面尺寸。
 - 修改继承文本、图片、图表数据和基本图形，不破坏未修改对象。
-- 支持为新建文本对象写入稳定对象名、`textRole`、四侧 `textInsets`、逐 run 字号/字重/Latin 与 East Asian 字体，以及逐段百分比行距；标准证据双区页必须能保留 `standard-narrative-title`、`standard-narrative-body`、`standard-visual-title` 三个对象名，并在布局数据中导出真实行数、字号、字重和段落对齐，以检查 150% 行距、10pt 常规图表标题、正文左对齐和图形内文字安全距离。
+- 支持为新建文本对象写入稳定对象名、`textRole`、四侧 `textInsets`、逐 run 字号/字重/Latin 与 East Asian 字体，以及逐段百分比行距；标准证据双区页必须能保留 `standard-narrative-title`、`standard-narrative-body`、`standard-visual-title` 三个对象名，并在布局数据中导出真实行数、文字边界、字号、字重和段落对齐，以检查 150% 行距、10pt 常规图表标题、正文顶部/左对齐和图形内文字安全距离。
 - 对封面源页与成品页执行对象级精确比对，包括画布、布局关系、Shape ID、坐标、尺寸、段落数、有效字号、字体、字重、文本框设置，以及布局层右侧品牌图的对象类型、媒体、裁切和其他品牌家具。
 - 能检查可见幻灯片对象的 DrawingML 效果列表；发现 `outerShdw`、`innerShdw` 或 `prstShdw` 时以 `shape-shadow-forbidden` 硬错误终止。
 - 按逻辑页序读取可见文本对象，并执行模板化句式与口号化表达检查；支持按页码和 Shape ID 记录有来源的例外。
@@ -25,6 +25,7 @@
 - 模板、预览和品牌资产始终通过 `SKILL_DIR/assets/...` 访问。
 - 不在成品、记录或脚本参数中写入开发机器的用户名、主目录或绝对路径。
 - 临时文件写入独立 scratch 目录；正式输出只包含 PPTX 和用户要求的交付附件。
+- 内置技能目录及签名应用 Resources 保持只读。每次 Python 调用使用 `PYTHONDONTWRITEBYTECODE=1 python -B`，包括 `python3`、venv/绝对路径解释器和导入技能 helper 的临时脚本；Bash 调用之间不保留 `export`，不得只在第一次设置。`-B` 不替代对显式编译的限制：禁止在 Resources 内运行 `py_compile` / `compileall`，需要编译或修改时先把技能复制到 scratch。
 - 对外发布前运行 `scripts/sanitize_pptx_metadata.py` 清理编辑者、修改者、时间戳、应用名称和自定义属性；清理后的 PPTX 必须重新通过结构 QA 与逐页渲染检查。
 
 ## 3. 布局 JSON 接口
@@ -61,6 +62,12 @@
 `bbox` 单位使用归一化 960×540 画布像素，顺序为 `[x, y, width, height]`。若运行环境使用其他坐标系，导出时按比例转换。组合子元素可保留，但最终可见的母版/布局家具也必须展开到对象清单，`scope` 统一写 `slide`，否则无法检查完整页脚。`fillColor`、`lineColor` 和 `lineWidth` 对形状必须输出；无填充可写 `transparent` 或 `none`，无边线时 `lineWidth` 写 0。
 
 正文、解释、模块说明、表格正文、来源、注释、建议和结论使用 `textRole`：`body`、`explanation`、`module-description`、`table-body`、`source`、`note`、`recommendation` 或 `conclusion`；这些角色必须导出实际段落对齐并左对齐。短节点标签、表头、指标数字和页码可分别使用 `node-label`、`table-header`、`metric-value`、`page-number`。含正文的图形导出 `textInsets: {"left": 12, "top": 10, "right": 12, "bottom": 10}`，四侧不得小于 10px。
+
+普通数据表的 `table-header` 与同列 `table-body` 均左对齐并使用相同左右内边距；表头 cell properties 显式 `anchor="ctr"` 且上下内边距相等。只有 table-layout-contract.md 中逐表逐列声明的数字/短标签例外可改变水平对齐，目录沿用源模板。
+
+标准说明区标题/正文必须在最终 PPTX 中显式 `a:bodyPr anchor="t"`。两者另导出 `textLayout: {"source": "rendered", "lineCount": 1, "lines": ["实际文字"], "bbox": [50, 123, 291, 20]}`；其中 bbox 为本次最终渲染的文字包围盒，单位与元素 bbox 相同，不能复制 Shape 框或按字符数估算。正文实际首行距小标题文字底边一行正文行高（标准 12pt／150% 行距为 24px，按 960×540 画布归一化），检查器仅允许 2px 渲染取整容差；缺少真实文字边界时返回待复核错误。
+
+文字 bbox 须完整装入各自文本框；标准正文与同栏下方结论框另按字形底边检查间距。图表类别使用 `chart-label-*` 名称或 `textRole: "chart-category-label"`，数值使用 `chart-value-*` 或 `textRole: "chart-value-label"`，两类均导出同样的实际文字 bbox，以便发现负值标签进入类别槽。原生图表内部对象无法逐项导出时，必须保留逐图视觉复核记录，不能把图表外框复制成每个标签的 bbox。具体成品包和图表计数要求见 [package-and-render-checks.md](package-and-render-checks.md)。
 
 连接线示例：
 
@@ -171,7 +178,7 @@
 - `standard-narrative-body` 的真实行数 × 实际字号 × 150% 行距加内边距若超过文本框，触发 `standard-narrative-text-overflow`；其真实文字底边与下方总结块间距不足 16px，触发 `narrative-callout-clearance`。
 - `standard-visual-title` 必须在结构 QA 中通过 10pt、常规、不加粗和显式 `华文黑体_易方达` 检查；任何偏差均为硬错误。
 - 名称含 `takeaway`、`recommendation`、`suggestion` 或 `advice` 的建议/结论框只要出现居中或右对齐段落，就触发 `advisory-callout-not-left-aligned`。
-- 普通内容页达到 6 页时，包含 `standard-narrative-title`、`standard-narrative-body`、`standard-visual-title` 三个具名对象的基础证据双区页必须不少于三分之一，否则触发 `insufficient-standard-evidence-layouts`。
+- v1.0.7 取消基础证据双区页数量配额；仅在使用该布局时检查具名对象的排版质量，不能为过检重复模板。
 - 名称含 `label` 的图表类别标签与名称含 `bar`、`column`、`mark`、`point` 或 `area` 的数据标记相交时，触发 `chart-label-mark-overlap`。数值标签必须使用 `value` 或 `data-label` 命名以区别类别标签。
 - 模式 B 分组表对象使用 `grouped-table-*` 命名；其正文区存在 `rule` 或 `separator` 线条时，触发 `grouped-table-separator-line`。
 - `source`、`note`、`来源`、`注释`、`脚注` 等对象始终按正文内容检查，不得因为接近底部而被误判为页脚家具。
@@ -185,3 +192,6 @@
 ## 5. 渲染判定
 
 优先使用最终观看环境的渲染器；条件允许时再使用第二种独立渲染器交叉检查。两种渲染结果若在字体换行、图片裁切、透明度、阴影或图表上不一致，以风险更高的结果为准并修复。备用母版页还必须逐页检查布局名称、重复品牌构件、占位提示语和垂直重心。
+
+
+1.0.9 补充以 [delivery-109.md](delivery-109.md) 为准：适用页默认选择左文右图，逐页填写 `layoutChoice` 并复核适用页采用率；封面副标题常规不加粗；目录首行无顶线，其余行下分隔保留。普通正文表格无描边规则不得误用于目录。

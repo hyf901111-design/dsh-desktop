@@ -1,0 +1,642 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261106-01",
+  "branch": "codex/integration/20261106-01",
+  "baseMainCommit": "9035f11cfedbf60e580e9272bef8603e4fd34fab",
+  "expectedMainCommit": "c86e8f88353fd1ffde7390e15229c832deccfc87",
+  "createdAt": "2026-11-06T13:10:22.586Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "统一画布整理与主题菜单选中样式",
+        "branch": "codex/feat/computer-use-bakeoff-20261106",
+        "baseCommit": "7a92996eac869fb3b3ab42a659baf62806773d92",
+        "tipCommit": "a77e58b5667b90ce3212485e578d28145d8e6635",
+        "commits": [
+          {
+            "commit": "a77e58b5667b90ce3212485e578d28145d8e6635",
+            "parents": [
+              "7a92996eac869fb3b3ab42a659baf62806773d92"
+            ],
+            "subject": "统一画布整理与主题菜单的灰色选中态及右侧对勾"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/research-grid-ui.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/research-grid-workbench.css"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/workbench-style-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/workbench-theme-menu-browser.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/workbench-theme-menu-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "整理与主题菜单深浅主题、窄窗口和键盘切换检查",
+            "verifiedCommit": "a77e58b5667b90ce3212485e578d28145d8e6635",
+            "completedAt": "2026-11-07T12:42:26.976Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "Node类型检查",
+            "verifiedCommit": "a77e58b5667b90ce3212485e578d28145d8e6635",
+            "completedAt": "2026-11-07T12:42:26.976Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "浏览器验证通过；打包客户端仍待复验，仅 previewOnly。"
+        },
+        "acceptanceCriteria": [
+          "整理与主题菜单统一灰色选中态",
+          "菜单功能图标居左，对勾居右",
+          "深浅主题及键盘操作保持正常"
+        ],
+        "risks": [
+          "实际客户端待构建后核验"
+        ],
+        "generatedAt": "2026-11-07T12:42:26.976Z"
+      },
+      "merged": {
+        "mergeCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+        "verificationCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/ensure-local-dependencies.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/ensure-local-dependencies.mjs",
+            "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+            "completedAt": "2026-11-07T12:56:05.865Z",
+            "timeoutMs": 900000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/computer-candidates-host.test.ts",
+              "test/computer-use-plugin-integration.test.js",
+              "test/computer-vision.test.js",
+              "test/macos-package-runtime.test.ts",
+              "test/runtime.test.ts",
+              "test/integration-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npx vitest run test/computer-candidates-host.test.ts test/computer-use-plugin-integration.test.js test/computer-vision.test.js test/macos-package-runtime.test.ts test/runtime.test.ts test/integration-service.test.ts",
+            "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+            "completedAt": "2026-11-07T12:56:05.865Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npx",
+              "tsc",
+              "--noEmit",
+              "-p",
+              "tsconfig.node.json"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npx tsc --noEmit -p tsconfig.node.json",
+            "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+            "completedAt": "2026-11-07T12:56:05.865Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：git diff --check",
+            "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+            "completedAt": "2026-11-07T12:56:05.865Z",
+            "timeoutMs": 30000
+          },
+          {
+            "argv": [
+              "npm",
+              "ci",
+              "--prefer-offline",
+              "--no-audit",
+              "--no-fund"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npm ci --prefer-offline --no-audit --no-fund",
+            "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+            "completedAt": "2026-11-07T12:56:05.865Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/prepare-memory-model.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/prepare-memory-model.mjs",
+            "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+            "completedAt": "2026-11-07T12:56:05.865Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/memory-view.test.ts",
+              "test/memory-service.test.ts",
+              "test/memory-runtime.test.js",
+              "test/memory-evidence.test.js",
+              "test/memory-local-index.test.js",
+              "test/memory-semantic.test.ts",
+              "test/memory-search.test.ts",
+              "test/memory-bridge.test.ts",
+              "test/memory-source.test.ts",
+              "test/memory-document.test.ts",
+              "test/memory-import.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/memory-view.test.ts test/memory-service.test.ts test/memory-runtime.test.js test/memory-evidence.test.js test/memory-local-index.test.js test/memory-semantic.test.ts test/memory-search.test.ts test/memory-bridge.test.ts test/memory-source.test.ts test/memory-document.test.ts test/memory-import.test.ts",
+            "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+            "completedAt": "2026-11-07T12:56:05.865Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npm run typecheck",
+            "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+            "completedAt": "2026-11-07T12:56:05.865Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-11-07T12:56:05.865Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "仅保存有未来价值的记忆并清理待确认队列",
+        "branch": "codex/feat/hindsight-local-validation-20261107",
+        "baseCommit": "0e319e1bf3e3f3cd32a18c2f870ff986c09a0030",
+        "tipCommit": "c86e8f88353fd1ffde7390e15229c832deccfc87",
+        "commits": [
+          {
+            "commit": "c86e8f88353fd1ffde7390e15229c832deccfc87",
+            "parents": [
+              "0e319e1bf3e3f3cd32a18c2f870ff986c09a0030"
+            ],
+            "subject": "收紧记忆提取规则并整理可读的长期记忆文档"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-memory-runtime/README.md"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-memory-runtime/capture.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-memory-runtime/context.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-memory-runtime/index.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/memory/capture-policy.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/memory/document.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/memory/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/memory/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/memory-service.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node_modules/node/bin/node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/memory-service.test.ts",
+              "test/memory-runtime.test.js",
+              "test/memory-evidence.test.js",
+              "test/memory-bridge.test.ts",
+              "test/memory-document.test.ts",
+              "test/memory-editable-document.test.ts",
+              "test/memory-view.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "130项聚焦检查通过；收紧提取、备份迁移、失败保留、自动更新与可读Markdown均有覆盖。真实模型6场景通过。",
+            "verifiedCommit": "c86e8f88353fd1ffde7390e15229c832deccfc87",
+            "completedAt": "2026-11-07T05:46:33.256403+00:00",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript检查通过",
+            "verifiedCommit": "c86e8f88353fd1ffde7390e15229c832deccfc87",
+            "completedAt": "2026-11-07T05:46:33.256403+00:00",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "本轮主要修改后台提取与迁移，设置仅调整说明文字。最终包须完成已冻结12个真实场景、升级清理与预览编辑验证。"
+        },
+        "acceptanceCriteria": [
+          "只自动记录明确且对以后有用的偏好、约定及用户明确要求记住的上下文",
+          "不生成待确认队列；旧候选先备份再清理，保留有效记忆及总开关状态",
+          "记忆MD使用简短明确的标题和正文；自动偏好更新只显示当前版本",
+          "无答案不误用记忆，不自行查文件；用户指定资料仍能查询",
+          "本地构建并完成真实客户端聚焦验证，保持主应用打开"
+        ],
+        "risks": [
+          "真实模型验证属于固定配置的小样本，不构成任意模型保证",
+          "本地预览，不接受晋升、不发布、不推送；模型行为约束不替代操作系统文件权限隔离"
+        ],
+        "generatedAt": "2026-11-07T05:46:33.256403+00:00"
+      },
+      "merged": {
+        "mergeCommit": "45f8007388d184630088da9c7e72ba17d0d5cc41",
+        "verificationCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/ensure-local-dependencies.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/ensure-local-dependencies.mjs",
+            "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+            "completedAt": "2026-11-07T12:56:05.865Z",
+            "timeoutMs": 900000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/computer-candidates-host.test.ts",
+              "test/computer-use-plugin-integration.test.js",
+              "test/computer-vision.test.js",
+              "test/macos-package-runtime.test.ts",
+              "test/runtime.test.ts",
+              "test/integration-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npx vitest run test/computer-candidates-host.test.ts test/computer-use-plugin-integration.test.js test/computer-vision.test.js test/macos-package-runtime.test.ts test/runtime.test.ts test/integration-service.test.ts",
+            "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+            "completedAt": "2026-11-07T12:56:05.865Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npx",
+              "tsc",
+              "--noEmit",
+              "-p",
+              "tsconfig.node.json"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npx tsc --noEmit -p tsconfig.node.json",
+            "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+            "completedAt": "2026-11-07T12:56:05.865Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：git diff --check",
+            "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+            "completedAt": "2026-11-07T12:56:05.865Z",
+            "timeoutMs": 30000
+          },
+          {
+            "argv": [
+              "npm",
+              "ci",
+              "--prefer-offline",
+              "--no-audit",
+              "--no-fund"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npm ci --prefer-offline --no-audit --no-fund",
+            "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+            "completedAt": "2026-11-07T12:56:05.865Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/prepare-memory-model.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/prepare-memory-model.mjs",
+            "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+            "completedAt": "2026-11-07T12:56:05.865Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/memory-view.test.ts",
+              "test/memory-service.test.ts",
+              "test/memory-runtime.test.js",
+              "test/memory-evidence.test.js",
+              "test/memory-local-index.test.js",
+              "test/memory-semantic.test.ts",
+              "test/memory-search.test.ts",
+              "test/memory-bridge.test.ts",
+              "test/memory-source.test.ts",
+              "test/memory-document.test.ts",
+              "test/memory-import.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/memory-view.test.ts test/memory-service.test.ts test/memory-runtime.test.js test/memory-evidence.test.js test/memory-local-index.test.js test/memory-semantic.test.ts test/memory-search.test.ts test/memory-bridge.test.ts test/memory-source.test.ts test/memory-document.test.ts test/memory-import.test.ts",
+            "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+            "completedAt": "2026-11-07T12:56:05.865Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npm run typecheck",
+            "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+            "completedAt": "2026-11-07T12:56:05.865Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-11-07T12:56:05.865Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "node",
+        "scripts/ensure-local-dependencies.mjs"
+      ],
+      "timeoutMs": 900000
+    },
+    {
+      "argv": [
+        "npx",
+        "vitest",
+        "run",
+        "test/computer-candidates-host.test.ts",
+        "test/computer-use-plugin-integration.test.js",
+        "test/computer-vision.test.js",
+        "test/macos-package-runtime.test.ts",
+        "test/runtime.test.ts",
+        "test/integration-service.test.ts"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npx",
+        "tsc",
+        "--noEmit",
+        "-p",
+        "tsconfig.node.json"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "timeoutMs": 30000
+    },
+    {
+      "argv": [
+        "npm",
+        "ci",
+        "--prefer-offline",
+        "--no-audit",
+        "--no-fund"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/prepare-memory-model.mjs"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "node_modules/.bin/vitest",
+        "run",
+        "test/memory-view.test.ts",
+        "test/memory-service.test.ts",
+        "test/memory-runtime.test.js",
+        "test/memory-evidence.test.js",
+        "test/memory-local-index.test.js",
+        "test/memory-semantic.test.ts",
+        "test/memory-search.test.ts",
+        "test/memory-bridge.test.ts",
+        "test/memory-source.test.ts",
+        "test/memory-document.test.ts",
+        "test/memory-import.test.ts"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    }
+  ],
+  "mainSynchronizations": [
+    {
+      "previousMainCommit": "9035f11cfedbf60e580e9272bef8603e4fd34fab",
+      "mainCommit": "c86e8f88353fd1ffde7390e15229c832deccfc87",
+      "mergeCommit": "45f8007388d184630088da9c7e72ba17d0d5cc41",
+      "verificationCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+      "checks": [
+        {
+          "argv": [
+            "node",
+            "scripts/ensure-local-dependencies.mjs"
+          ],
+          "outcome": "passed",
+          "summary": "已在当前集成提交执行：node scripts/ensure-local-dependencies.mjs",
+          "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+          "completedAt": "2026-11-07T12:56:05.865Z",
+          "timeoutMs": 900000
+        },
+        {
+          "argv": [
+            "npx",
+            "vitest",
+            "run",
+            "test/computer-candidates-host.test.ts",
+            "test/computer-use-plugin-integration.test.js",
+            "test/computer-vision.test.js",
+            "test/macos-package-runtime.test.ts",
+            "test/runtime.test.ts",
+            "test/integration-service.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在当前集成提交执行：npx vitest run test/computer-candidates-host.test.ts test/computer-use-plugin-integration.test.js test/computer-vision.test.js test/macos-package-runtime.test.ts test/runtime.test.ts test/integration-service.test.ts",
+          "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+          "completedAt": "2026-11-07T12:56:05.865Z",
+          "timeoutMs": 300000
+        },
+        {
+          "argv": [
+            "npx",
+            "tsc",
+            "--noEmit",
+            "-p",
+            "tsconfig.node.json"
+          ],
+          "outcome": "passed",
+          "summary": "已在当前集成提交执行：npx tsc --noEmit -p tsconfig.node.json",
+          "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+          "completedAt": "2026-11-07T12:56:05.865Z",
+          "timeoutMs": 180000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check"
+          ],
+          "outcome": "passed",
+          "summary": "已在当前集成提交执行：git diff --check",
+          "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+          "completedAt": "2026-11-07T12:56:05.865Z",
+          "timeoutMs": 30000
+        },
+        {
+          "argv": [
+            "npm",
+            "ci",
+            "--prefer-offline",
+            "--no-audit",
+            "--no-fund"
+          ],
+          "outcome": "passed",
+          "summary": "已在当前集成提交执行：npm ci --prefer-offline --no-audit --no-fund",
+          "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+          "completedAt": "2026-11-07T12:56:05.865Z",
+          "timeoutMs": 300000
+        },
+        {
+          "argv": [
+            "node",
+            "scripts/prepare-memory-model.mjs"
+          ],
+          "outcome": "passed",
+          "summary": "已在当前集成提交执行：node scripts/prepare-memory-model.mjs",
+          "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+          "completedAt": "2026-11-07T12:56:05.865Z",
+          "timeoutMs": 300000
+        },
+        {
+          "argv": [
+            "node_modules/.bin/vitest",
+            "run",
+            "test/memory-view.test.ts",
+            "test/memory-service.test.ts",
+            "test/memory-runtime.test.js",
+            "test/memory-evidence.test.js",
+            "test/memory-local-index.test.js",
+            "test/memory-semantic.test.ts",
+            "test/memory-search.test.ts",
+            "test/memory-bridge.test.ts",
+            "test/memory-source.test.ts",
+            "test/memory-document.test.ts",
+            "test/memory-import.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/memory-view.test.ts test/memory-service.test.ts test/memory-runtime.test.js test/memory-evidence.test.js test/memory-local-index.test.js test/memory-semantic.test.ts test/memory-search.test.ts test/memory-bridge.test.ts test/memory-source.test.ts test/memory-document.test.ts test/memory-import.test.ts",
+          "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+          "completedAt": "2026-11-07T12:56:05.865Z",
+          "timeoutMs": 180000
+        },
+        {
+          "argv": [
+            "npm",
+            "run",
+            "typecheck"
+          ],
+          "outcome": "passed",
+          "summary": "已在当前集成提交执行：npm run typecheck",
+          "verifiedCommit": "3ae46ec522d0db87a33e127b05346049a40fd2f8",
+          "completedAt": "2026-11-07T12:56:05.865Z",
+          "timeoutMs": 180000
+        }
+      ],
+      "recordedAt": "2026-11-07T12:56:05.865Z"
+    }
+  ]
+}

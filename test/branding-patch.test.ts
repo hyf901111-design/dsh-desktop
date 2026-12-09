@@ -4,11 +4,11 @@ import { describe, expect, it } from 'vitest'
 
 const projectRoot = path.resolve(import.meta.dirname, '..')
 
-describe('Sherlock sidebar branding', () => {
+describe('EWork Odyssey sidebar branding', () => {
   it('matches the native window surface to the initial Harness theme', async () => {
     const main = await readFile(path.join(projectRoot, 'src', 'main', 'index.ts'), 'utf8')
 
-    expect(main).toContain("frame: process.platform !== 'darwin'")
+    expect(main).toContain('frame: !isMacOS && !isLinux')
     expect(main).toContain("document.body.hasAttribute('data-ds-dark-theme')")
     expect(main).toContain("window.setBackgroundColor(isDark ? '#141416' : '#ffffff')")
     expect(main).toContain('window.setWindowButtonVisibility(true)')
@@ -23,7 +23,7 @@ describe('Sherlock sidebar branding', () => {
     expect(main).toContain("height: '24px'")
   })
 
-  it('uses the supplied Sherlock vector wordmark in the expanded sidebar', async () => {
+  it('uses the supplied EWork Odyssey vector wordmark in the expanded sidebar', async () => {
     const patch = await readFile(
       path.join(projectRoot, 'patches', '@deepseek-ai+dsh-client-ui-sidebar+0.1.0-rc.7.patch'),
       'utf8'
@@ -32,13 +32,13 @@ describe('Sherlock sidebar branding', () => {
     expect(patch).toContain('SherlockLogo')
     expect(patch).toContain('/sherlock-logo.svg')
     expect(patch).toContain('-webkit-mask:')
-    expect(patch).toContain('width:120px;height:17px')
-    expect(patch).toContain('"aria-label": "Sherlock"')
+    expect(patch).toContain('width:88px;height:29px')
+    expect(patch).toContain('"aria-label": "EWork Odyssey"')
     expect(patch).not.toContain('DshDesktopLogo')
     expect(patch).not.toContain('/dsh-desktop-logo-light.png')
     expect(patch).not.toContain('/dsh-desktop-logo-dark.png')
     expect(patch).not.toContain('children: "DSH Desktop"')
-    expect(patch).toContain('.hHd-Xa_brand:hover')
+    expect(patch).toContain('.hHd-Xa_brand:hover{background:transparent}')
     expect(patch).toContain('padding-top:32px')
     expect(patch).toContain('navigator.userAgent.includes("Macintosh")')
     expect(patch).toContain('.hHd-Xa_root.hHd-Xa_collapsed{padding:46px 22px 6px}')
@@ -50,8 +50,8 @@ describe('Sherlock sidebar branding', () => {
       .trim({ background: { r: 0, g: 0, b: 0, alpha: 0 } })
       .toBuffer({ resolveWithObject: true })
 
-    expect(info.width).toBe(824)
-    expect(info.height).toBe(824)
+    expect(info.width).toBe(912)
+    expect(info.height).toBe(912)
   })
 
   it('shows the new truth-seeking headline without the whale mark', async () => {
@@ -70,19 +70,19 @@ describe('Sherlock sidebar branding', () => {
     const heroEnd = client.indexOf('//#endregion', heroStart)
     const hero = client.slice(heroStart, heroEnd)
 
-    expect(client).toContain('"hero.headline": "迷雾之中，洞见真相"')
-    expect(client).toContain('"hero.headline": "Through the Mist, See the Truth"')
+    expect(client).toContain('"hero.headline": "探索更远，洞见更深。"')
+    expect(client).toContain('"hero.headline": "Explore Further. See Deeper."')
     expect(hero).not.toContain('FishLogo')
     expect(hero).toContain('children: t("hero.preview")')
   })
 
-  it('uses an 80px macOS rail that clears the traffic lights', async () => {
+  it('uses an 80px desktop rail on macOS and Linux to clear the traffic lights', async () => {
     const patch = await readFile(
       path.join(projectRoot, 'patches', '@deepseek-ai+dsh-client-ui-layout+0.1.0-rc.7.patch'),
       'utf8'
     )
 
-    expect(patch).toContain('navigator.userAgent.includes("Macintosh") ? 80 : 56')
+    expect(patch).toContain('navigator.userAgent.includes("Macintosh") || /Linux.*Electron\\//.test(navigator.userAgent) ? 80 : 56')
     expect(patch).toContain('sidebar === 0 ? COLLAPSED_SIDEBAR_WIDTH')
   })
 
@@ -120,11 +120,11 @@ describe('Sherlock sidebar branding', () => {
     expect(installer).toContain("'sherlock-logo.svg'")
     expect(installer).toContain('<link rel="icon" type="image/png" href="/sherlock-icon.png" />')
     expect(installer).toContain('"src": "/sherlock-icon.png"')
-    expect(installer).toContain('<title>Sherlock</title>')
-    expect(installer).toContain('"name": "Sherlock"')
+    expect(installer).toContain('<title>EWork Odyssey</title>')
+    expect(installer).toContain('"name": "EWork Odyssey"')
 
     const logo = await readFile(path.join(projectRoot, 'build', 'sherlock-logo.svg'), 'utf8')
-    expect(logo).toContain('viewBox="275 334 1317 180"')
+    expect(logo).toContain('viewBox="0 0 104 34"')
     expect(logo).not.toContain('transform="matrix(')
   })
 

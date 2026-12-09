@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261117-02",
+  "branch": "codex/integration/20261117-02",
+  "baseMainCommit": "12b2a2f85a51546e65a758a6231fbb34472a8a51",
+  "expectedMainCommit": "12b2a2f85a51546e65a758a6231fbb34472a8a51",
+  "createdAt": "2026-11-17T08:59:04.782Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "对话首页默认收起右侧栏",
+        "branch": "codex/feat/image-brand-assets-20261117",
+        "baseCommit": "3a1868c26c3b2a415250856efda3bcc6cb502b38",
+        "tipCommit": "df45f5ecfbe31716018996f5ab7756e1049452a0",
+        "commits": [
+          {
+            "commit": "df45f5ecfbe31716018996f5ab7756e1049452a0",
+            "parents": [
+              "3a1868c26c3b2a415250856efda3bcc6cb502b38"
+            ],
+            "subject": "进入主页和新对话时默认收起右侧栏"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/pending-conversation-panel.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/sidebar-new-note.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/pending-conversation-panel.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/sidebar-new-session-actions.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "df45f5ecfbe31716018996f5ab7756e1049452a0",
+            "completedAt": "2026-11-17T19:49:59.612Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/pending-conversation-panel.test.js",
+              "test/workspace-surface-host.test.ts",
+              "test/home-guide-session.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "48 项侧栏、工作区与演示入口聚焦测试通过。",
+            "verifiedCommit": "df45f5ecfbe31716018996f5ab7756e1049452a0",
+            "completedAt": "2026-11-17T19:49:59.612Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/sidebar-new-session-actions.test.ts",
+              "-t",
+              "opens Home directly|requests Chat view|renders distinct New Chat"
+            ],
+            "outcome": "passed",
+            "summary": "3 项主页与新对话入口回归通过。",
+            "verifiedCommit": "df45f5ecfbe31716018996f5ab7756e1049452a0",
+            "completedAt": "2026-11-17T19:49:59.612Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "聚焦测试完成，等待签名客户端复核。"
+        },
+        "acceptanceCriteria": [
+          "点击主页或新建对话进入对话首页时默认收起右侧栏，支持再次手动展开。"
+        ],
+        "risks": [],
+        "generatedAt": "2026-11-17T19:49:59.612Z"
+      },
+      "merged": {
+        "mergeCommit": "49f873493f928e207348c9e0f76ae6b5b302a0ba",
+        "verificationCommit": "49f873493f928e207348c9e0f76ae6b5b302a0ba",
+        "checks": [],
+        "recordedAt": "2026-11-17T19:50:06.591Z"
+      }
+    }
+  ],
+  "integrationChecks": [],
+  "mainSynchronizations": []
+}

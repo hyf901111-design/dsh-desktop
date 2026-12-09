@@ -1,0 +1,113 @@
+.ew-app-welcome {
+  --app-welcome-background: #fff;
+  --app-welcome-text: #242424;
+  --app-welcome-muted: #656565;
+  --app-welcome-border: #e2e2e2;
+  --app-welcome-hover: #f2f2f2;
+  --app-welcome-create-fill: #111;
+  --app-welcome-create-ink: #fff;
+  --app-welcome-create-hover: #333;
+  position: fixed;
+  z-index: 15;
+  box-sizing: border-box;
+  background: var(--app-welcome-background);
+  color: var(--app-welcome-text);
+  border-radius: 12px 12px 0 0;
+  padding-block: 10px;
+}
+.ew-app-welcome[data-dark=true] {
+  --app-welcome-background: #191919;
+  --app-welcome-text: #f3f3f3;
+  --app-welcome-muted: #a2a2a2;
+  --app-welcome-border: #3c3c3c;
+  --app-welcome-hover: #303030;
+  --app-welcome-create-fill: #fff;
+  --app-welcome-create-ink: #111;
+  --app-welcome-create-hover: #e7e7e7;
+}
+.ew-app-welcome-icon {
+  background-color: currentColor;
+  mask: var(--ew-app-welcome-glyph) center / contain no-repeat;
+}
+.ew-app-welcome [data-workspace-session-title] {
+  display: flex;
+  align-items: center;
+  gap: var(--odyssey-app-title-gap);
+}
+.ew-app-welcome [data-workspace-session-title] > i {
+  flex: 0 0 var(--odyssey-app-title-icon-size);
+  height: var(--odyssey-app-title-icon-size);
+  background-color: currentColor;
+  mask: var(--ew-app-welcome-glyph) center / contain no-repeat;
+}
+.ew-app-welcome [data-workspace-session-title] > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ew-app-welcome .ew-workspace-empty-hero button {
+  appearance: none;
+  cursor: pointer;
+  border: 1px solid var(--app-welcome-border);
+  border-radius: 8px;
+  background: var(--app-welcome-background);
+  color: var(--app-welcome-text);
+}
+.ew-app-welcome .ew-workspace-empty-hero button:is(:hover, [aria-expanded=true]) {
+  background: var(--app-welcome-hover);
+}
+.ew-app-welcome .ew-workspace-empty-hero button:focus-visible {
+  outline: 2px solid #0d99ff;
+  outline-offset: 2px;
+}
+.ew-app-welcome button:disabled { opacity: .55; cursor: default; }
+.ew-app-welcome .ew-workspace-empty-actions > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.ew-app-welcome .ew-workspace-empty-actions > [hidden] { display: none; }
+.ew-app-welcome .ew-workspace-empty-hero [data-workspace-app-create] {
+  background: var(--app-welcome-create-fill);
+  color: var(--app-welcome-create-ink);
+  border-color: transparent;
+}
+.ew-app-welcome .ew-workspace-empty-hero [data-workspace-app-create]:hover {
+  background: var(--app-welcome-create-hover);
+}
+.ew-app-welcome .ew-workspace-empty-hero [data-workspace-app-create] svg {
+  flex: none;
+}
+.ew-app-welcome-copy { color: var(--app-welcome-muted); }
+.ew-app-welcome [hidden] { display: none; }
+.ew-app-welcome[data-project-list] {
+  color-scheme: light;
+  --af-canvas: light-dark(#fff, #1e1e1e);
+  --af-header: light-dark(#fff, #262626);
+  --af-text: var(--dsw-alias-label-primary, light-dark(#26282c, #e6e6e6));
+  --af-muted: var(--dsw-alias-label-secondary, light-dark(#686a70, #a5a5a5));
+  --af-line: var(--dsw-alias-border-l2, light-dark(#dedee2, #404040));
+  --af-control: light-dark(#f1f1f2, #343434);
+  --af-hover: light-dark(#e7e7e9, #414141);
+  --af-focus: light-dark(#366cc1, #99bfff);
+  display: block;
+  padding: 0;
+  text-align: start;
+  overflow: hidden;
+  border-radius: 15px;
+  background: var(--af-canvas);
+  color: var(--af-text);
+  font: 14px var(--odyssey-font-family, -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif);
+}
+.ew-app-welcome[data-project-list][data-dark=true] { color-scheme: dark; }
+.ew-app-welcome[data-project-list] .ew-welcome-dots { display: none; }
+.ew-app-projects { display: flex; flex-direction: column; width: 100%; height: 100%; }
+.ew-app-projects .af-directory { flex: 1; min-height: 0; }
+.ew-app-projects .af-directory-avatar i { mask: var(--ew-app-welcome-glyph) center / contain no-repeat; }
+.ew-app-projects .af-directory-create { display: inline-flex; align-items: center; gap: 5px; }
+.ew-app-welcome-status {
+  margin: 0;
+  padding: 16px 12px;
+  color: var(--app-welcome-muted);
+  font-size: 13px;
+}
+.ew-app-welcome-status:empty { display: none; }

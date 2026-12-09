@@ -25,7 +25,7 @@
 
 两条路径均须继续遵守中文 run 显式 `a:ea typeface="华文黑体_易方达"`、英文和数字 Arial、普通正文不小于 10pt 的规则。
 
-字号角色同时决定对齐，不得拆开处理：页面标题、解释、普通正文、模块说明、表格正文、来源、注释、建议和结论使用左对齐；数字列右对齐；只有短节点标签、表头、指标数字、页码和源模板明确居中的短标签使用居中。每个新增文本对象在布局数据和映射中使用一致的 `textRole`。
+字号角色同时决定对齐，不得拆开处理：页面标题、解释、普通正文、模块说明、普通数据表的表头与正文、来源、注释、建议和结论使用左对齐；同列 header/body 显式使用相同的左右内边距。数据表头垂直居中，水平对齐仅能按 table-layout-contract.md 的逐表逐列例外切换为数字列右对齐或短标签列居中；目录保留源模板。只有短节点标签、指标数字、页码和源模板明确居中的短标签直接使用居中。每个新增文本对象在布局数据和映射中使用一致的 `textRole`。
 
 ## 2. 原创字号阶梯
 
@@ -90,6 +90,7 @@ PowerPoint OOXML 使用 pt。若编辑环境使用 96dpi 像素，换算为：
 - `standard-narrative-title`：15pt、加粗。
 - `standard-visual-title`：10pt、常规、不加粗，中文 run 显式使用 `华文黑体_易方达`。
 - `standard-narrative-body`：12pt、正文段落显式 150% 行距；完整长段不得全部加粗，局部关键词强调可保留。
+- `standard-narrative-title` 和 `standard-narrative-body` 均显式顶部锚定 `a:bodyPr anchor="t"`；正文实际首行位于小标题实际文字底边下方一行正文行高（标准 12pt／150% 行距为 24px，按 960×540 画布归一化）。标题框高度跟随真实行数，不在大框中统一 middle；少量正文也从顶部开始。逐页导出两者的 `textLayout: {source: "rendered", bbox: [x, y, width, height], ...}`，bbox 是最终渲染文字边界，不是 Shape 边界。
 
 `qa_efund_pptx.py` 会按对象名执行这组检查。该页型只在内容确实形成“解释 + 主视觉/证据”时使用，不是整稿配额。
 
@@ -98,7 +99,7 @@ PowerPoint OOXML 使用 pt。若编辑环境使用 96dpi 像素，换算为：
 运行：
 
 ```bash
-python "$SKILL_DIR/scripts/check_efund_typography.py" \
+PYTHONDONTWRITEBYTECODE=1 python -B "$SKILL_DIR/scripts/check_efund_typography.py" \
   --source-pptx "$SOURCE_PPTX" \
   --final-pptx "$FINAL_PPTX" \
   --map "$QA_DIR/template-frame-map.json" \
@@ -115,3 +116,6 @@ python "$SKILL_DIR/scripts/check_efund_typography.py" \
 - 没有“找不到 Shape”“没有字号声明”或“字号无法解析”的未处理警告。
 - 具名标准证据页文本满足对象名对应的字号、字重、150% 行距和显式中英文字体合同；其中 `standard-visual-title` 必须为 10pt 常规、不加粗。
 - 例外必须逐 Shape 说明原因并使用 `--allow 输出页码:ShapeID` 放行；不得全局忽略。
+
+
+1.0.9 补充以 [delivery-109.md](delivery-109.md) 为准：适用页默认选择左文右图，逐页填写 `layoutChoice` 并复核适用页采用率；封面副标题常规不加粗；目录首行无顶线，其余行下分隔保留。普通正文表格无描边规则不得误用于目录。

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
+import { homeWorkbenchStudySpec } from '../packages/dsh-research-task-runtime/home-workbench-study-contract.js'
 import { FileResearchPreviewAuthorizationStorage, ResearchFilePreviewRegistry } from '../src/main/state/research-file-preview'
 import { ResearchCanvasClipboard, RESEARCH_CLIPBOARD_FORMAT, registerResearchClipboardHandlers } from '../src/main/state/research-canvas-clipboard'
 
@@ -43,6 +44,67 @@ async function source(f: Awaited<ReturnType<typeof fixture>>, name = 'report.pdf
 afterEach(async () => { await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))) })
 
 describe('durable research clipboard', () => {
+  it('copies study snapshots with effective selections but no link to the original board', async () => {
+    const f = await fixture()
+    const spec = homeWorkbenchStudySpec('matrix', '000568', { linkedSourceId: 'old-valuation' })!
+    spec.scenarios['000568'] = { pe: 25, epsChange: -5 }
+    const node = { id: 'study', kind: 'generated-container', title: spec.title, x: 0, y: 0, containerSpec: spec, generationStatus: 'completed', sourceNodeIds: ['old-valuation'], creationMode: 'selection', messageId: 'old-message' }
+    expect(await f.service.copy({ sessionId: 'source', nodes: [node] })).toEqual({ ok: true })
+    const result = await new ResearchCanvasClipboard(f.options).read()
+    expect(result).toMatchObject({ kind: 'components', nodes: [{ containerSpec: { type: 'research-study', security: '000568', scenarios: { '000568': { pe: 25, epsChange: -5 } } } }] })
+    if (result.kind !== 'components') throw Error('Expected component snapshot')
+    expect(result.nodes[0]!.containerSpec).not.toHaveProperty('linkedSourceId')
+    expect(result.nodes[0]).not.toHaveProperty('sourceNodeIds')
+    expect(result.nodes[0]).not.toHaveProperty('messageId')
+    expect(node.containerSpec.linkedSourceId).toBe('old-valuation')
+    expect((await f.service.copy({ sessionId: 'source', nodes: [{ ...node, containerSpec: { ...spec, script: 'secret' } }] })).ok).toBe(false)
+    const unavailable = homeWorkbenchStudySpec('reader', null)!
+    expect(await f.service.copy({ sessionId: 'source', nodes: [{ ...node, containerSpec: unavailable }] })).toEqual({ ok: true })
+    expect(await f.service.read()).toMatchObject({ kind: 'components', nodes: [{ containerSpec: { security: null } }] })
+  })
+  it('copies derived presets with full original and result independently, preserving zero and missing reasons',async()=>{
+    const f=await fixture()
+    for(const type of ['summary','mind-map']){
+      const content=type==='summary'?'# 原结果\n\n收入0，变化-120；原因未提供。':'# 原结果\n- 收入0\n- 变化-120\n- 原因未提供'
+      const spec={version:1,type,title:'本人材料结果',content,source:{title:'本人原材料',text:'收入0；变化-120；原因未提供。',nodeId:'original-source'}}
+      const node={id:'derived',kind:'generated-container',title:spec.title,x:0,y:0,containerSpec:spec,generationStatus:'completed',containerPrompt:'仅根据原文',refreshMinutes:0}
+      expect(await f.service.copy({sessionId:'own',nodes:[node]})).toEqual({ok:true})
+      expect(await f.service.read()).toMatchObject({kind:'components',nodes:[{containerSpec:spec}]})
+      expect((await f.service.copy({sessionId:'own',nodes:[{...node,containerSpec:{...spec,source:{...spec.source,url:'https://unverified.invalid'}}}]})).ok).toBe(false)
+    }
+  })
+  it('copies native audio with exact URL, zero duration and full transcript without executable HTML', async()=>{
+    const f=await fixture()
+    for(const url of [null,'http://127.0.0.1:58183/tone.wav#original']){
+      const spec={version:1,type:'audio',title:'本人合成音频',url,durationSeconds:0,transcript:'完整转写\n收入0，变化-120，原因未提供。',waveform:[0,.5,1],chapters:[{title:'开始',startSeconds:0}]}
+      const node={id:'audio',kind:'generated-container',title:spec.title,x:0,y:0,containerSpec:spec,generationStatus:'completed',containerPrompt:'音频',refreshMinutes:0}
+      expect(await f.service.copy({sessionId:'own',nodes:[node]})).toEqual({ok:true})
+      expect(await f.service.read()).toMatchObject({kind:'components',nodes:[{containerSpec:spec}]})
+      expect(f.clipboard.html).not.toContain('<audio')
+      expect((await f.service.copy({sessionId:'own',nodes:[{...node,containerSpec:{...spec,url:'https://user:secret@example.com/test.wav'}}]})).ok).toBe(false)
+    }
+  })
+  it('copies native YouTube original URL and supplied metadata without executable clipboard HTML', async()=>{
+    const f=await fixture()
+    for(const url of [null,'https://www.youtube.com/watch?v=M7lc1UVf-VE&t=1m30s#original']){
+      const spec={version:1,type:'youtube',title:'原视频',url,description:'原说明',durationSeconds:0,subtitles:'第一行\n第二行'}
+      const node={id:'youtube',kind:'generated-container',title:spec.title,x:0,y:0,containerSpec:spec,generationStatus:'completed',containerPrompt:'视频',refreshMinutes:0}
+      expect(await f.service.copy({sessionId:'s',nodes:[node]})).toEqual({ok:true})
+      expect(await f.service.read()).toMatchObject({kind:'components',nodes:[{containerSpec:spec}]})
+      expect((await f.service.copy({sessionId:'s',nodes:[{...node,containerSpec:{...spec,url:'https://youtube.com.attacker.invalid/watch?v=M7lc1UVf-VE'}}]})).ok).toBe(false)
+    }
+  })
+  it('copies native iframe empty and supplied URLs exactly without executable HTML', async()=>{
+    const f=await fixture()
+    for(const url of [null,'https://EXAMPLE.org/path?q=0#original']){
+      const spec={version:1,type:'iframe',title:'嵌入网页',url,description:'原说明'}
+      const node={id:'iframe',kind:'generated-container',title:spec.title,x:0,y:0,containerSpec:spec,generationStatus:'completed',containerPrompt:'网页',refreshMinutes:0}
+      expect(await f.service.copy({sessionId:'s',nodes:[node]})).toEqual({ok:true})
+      expect(await f.service.read()).toMatchObject({kind:'components',nodes:[{containerSpec:spec}]})
+      expect((await f.service.copy({sessionId:'s',nodes:[{...node,containerSpec:{...spec,url:'https://user:secret@example.org/'}}]})).ok).toBe(false)
+    }
+  })
+
   it('copies exact bounded HTML artifact source without publishing executable clipboard HTML', async () => {
     const f = await fixture()
     const spec = { version: 1, type: 'html', title: '活动页', html: '<main>活动正文</main><script>window.localInteraction=true</script>' }
@@ -272,9 +334,26 @@ describe('durable research clipboard', () => {
     registerResearchClipboardHandlers({ ipcMain: { removeHandler: () => {}, handle: (channel, handler) => { handlers.set(channel, handler) } }, getMainWindow: () => window, service: f.service })
     expect(handlers.size).toBe(5)
     for (const handler of handlers.values()) {
-      expect(() => handler({ sender: window.webContents, senderFrame: { processId: 1, routingId: 3 } })).toThrow(/main Sherlock window/)
-      expect(() => handler({ sender: {}, senderFrame: window.webContents.mainFrame })).toThrow(/main Sherlock window/)
+      expect(() => handler({ sender: window.webContents, senderFrame: { processId: 1, routingId: 3 } })).toThrow(/main EWork Odyssey window/)
+      expect(() => handler({ sender: {}, senderFrame: window.webContents.mainFrame })).toThrow(/main EWork Odyssey window/)
     }
     expect(await handlers.get('research:clipboard:read')!({ sender: window.webContents, senderFrame: window.webContents.mainFrame })).toEqual({ kind: 'empty' })
   })
+})
+
+it('copies and restores strict native financial configuration through the opaque envelope, detached from the source',async()=>{
+ const {financialWidgetDefaults}=await import('../packages/dsh-research-task-runtime/financial-widget-contract.js'),f=await fixture(),spec={...financialWidgetDefaults('quote')!,symbols:[{code:'AAPL',market:'US',name:'模拟标的'}],period:'1w',adjustment:'forward',indicators:['MA','VOL'],dataSource:'backup',refreshMinutes:5,refreshEnabled:true,linkedWatchlistId:'old-board'}
+ const node={id:'source-id',kind:'generated-container',x:11,y:22,width:716,height:600,title:'模拟行情',generationStatus:'completed',containerSpec:spec,messageId:'private-message',sourceNodeIds:['old'],generationSources:[{id:'old',type:'text',title:'old'}],generationTaskId:'old-task',ownerAccountId:'private-account'}
+ expect(await f.service.copy({sessionId:'s',nodes:[node]})).toEqual({ok:true});expect(f.clipboard.html).toContain('sherlock-research-clipboard');expect(f.clipboard.html).not.toContain('private-account');expect(f.clipboard.html).not.toContain('AAPL')
+ const reopened=new ResearchCanvasClipboard(f.options),read=await reopened.read();expect(read.kind).toBe('components');if(read.kind!=='components')throw Error('expected components')
+ const restored=read.nodes[0]!;expect(restored).toMatchObject({id:'source-id',kind:'generated-container',x:11,y:22,containerSpec:{symbols:spec.symbols,period:'1w',adjustment:'forward',indicators:['MA','VOL'],dataSource:'backup',refreshMinutes:5,refreshEnabled:true}})
+ for(const key of ['messageId','sourceNodeIds','generationSources','generationTaskId','ownerAccountId'])expect(restored).not.toHaveProperty(key)
+ expect(restored.containerSpec).not.toHaveProperty('linkedWatchlistId');expect(node.containerSpec.linkedWatchlistId).toBe('old-board')
+ for(const key of ['price','script','unknown'])expect((await f.service.copy({sessionId:'s',nodes:[{...node,containerSpec:{...spec,[key]:17}}]})).ok).toBe(false)
+})
+it('freezes a linked security news query when copying and refuses unresolved links instead of changing the content target',async()=>{
+ const {financialWidgetDefaults}=await import('../packages/dsh-research-task-runtime/financial-widget-contract.js'),f=await fixture(),spec={...financialWidgetDefaults('news')!,symbols:[{code:'AAPL',market:'US',name:'苹果'}],query:'',linkedSourceId:'source-security'},node={id:'news',kind:'generated-container',x:0,y:0,title:'证券新闻',generationStatus:'completed',containerSpec:spec}
+ expect(await f.service.copy({sessionId:'s',nodes:[node]})).toEqual({ok:true});const result=await f.service.read();if(result.kind!=='components')throw Error('expected components');const independent=structuredClone(result.nodes[0]!.containerSpec) as any;expect(independent.query).toBe('苹果');expect(independent).not.toHaveProperty('linkedSourceId');independent.query='副本查询';expect(spec.query).toBe('');expect(spec.linkedSourceId).toBe('source-security')
+ expect((await f.service.copy({sessionId:'s',nodes:[{...node,containerSpec:{...spec,symbols:[]}}]})).ok).toBe(false)
+ expect(await f.service.copy({sessionId:'s',nodes:[{...node,containerSpec:{...financialWidgetDefaults('news')!,query:''}}]})).toEqual({ok:true});const generic=await f.service.read();if(generic.kind!=='components')throw Error('expected generic news');expect((generic.nodes[0]!.containerSpec as any).query).toBe('')
 })

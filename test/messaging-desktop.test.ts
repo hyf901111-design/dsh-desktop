@@ -1,0 +1,2090 @@
+import { randomUUID } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type {
+  MessagingConversation, MessagingDraft, MessagingGroupChange, MessagingMessage, MessagingRoom, MessagingSnapshot,
+  MessagingThread, MessagingWireMessage
+} from '../src/shared/messaging'
+import { packageAttachment, canOpen, canPreview, readAttachment } from '../src/main/messaging/attachments'
+import { MessagingCloud, type MessagingHistoryEntry, type MessagingTransport } from '../src/main/messaging/cloud'
+import { AthenaService, AthenaSessionRenewal } from '../src/main/messaging/athena'
+import { MESSAGING_ATHENA } from '../src/shared/messaging'
+import { MessagingService } from '../src/main/messaging/service'
+import { MessagingStore, type StoredAttachment } from '../src/main/messaging/store'
+import { screenshotCrop } from '../src/main/messaging/capture-geometry'
+
+function account() {
+  const listeners = new Set<() => void>()
+  return {
+    accountId: 'account-a',
+    generation: 0,
+    authenticated: true,
+    switchTo(id: string) {
+      this.accountId = id
+      this.generation++
+      for (const callback of listeners) callback()
+    },
+    subscribeSessionChanged(callback: () => void) {
+      listeners.add(callback)
+      return () => { listeners.delete(callback) }
+    }
+  }
+}
+
+const directory = (self: string) => ({
+  self: { id: self, name: self },
+  organization: { id: 'org', name: '组织' },
+  contacts: [{ id: 'contact-b', name: '同事乙' }, { id: 'contact-c', name: '同事丙' }],
+  rooms: []
+})
+const png = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10, 12, 20)
+const webm = Uint8Array.of(0x1a, 0x45, 0xdf, 0xa3, 0x77, 0x65, 0x62, 0x6d, 0x01)
+const cleanups: Array<() => void> = []
+afterEach(() => {
+  for (const dispose of cleanups.splice(0).reverse()) dispose()
+  vi.useRealTimers()
+})
+
+function makeRoot() {
+  const root = mkdtempSync(join(tmpdir(), 'ework-test-messaging-'))
+  cleanups.push(() => rmSync(root, { recursive: true, force: true }))
+  return root
+}
+
+function setup(
+  root: string,
+  identity: ReturnType<typeof account>,
+  fetch: MessagingTransport,
+  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'readKnowledgeAttachment' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received' | 'foreground' | 'unreadChanged' | 'athena' | 'assistantMemories'>> = {}
+) {
+  const service = new MessagingService({
+    root,
+    account: identity,
+    cloud: new MessagingCloud(fetch),
+    changed() {},
+    foreground: () => true,
+    chooseFiles: async () => [],
+    saveFile: async () => null,
+    openFile: async () => {},
+    revealFile: async () => {},
+    capture: async () => null,
+    ...options
+  })
+  cleanups.push(() => service.stop())
+  return service
+}
+
+function jsonRequest(init: RequestInit) {
+  return JSON.parse(String(init.body))
+}
+
+function personalTurn(turn: Parameters<AthenaService['run']>[0]) {
+  if (turn.group) throw Error('Expected a personal assistant turn')
+  return turn
+}
+
+describe('desktop messaging', () => {
+  it('restores one account on another device without treating that history as new delivery', async () => {
+    const origin = makeRoot(), device = makeRoot()
+    const identity = account()
+    const owner = identity.accountId
+    const id = randomUUID()
+    const conversationId = 'direct:' + owner
+    const file = packageAttachment('附件.png', png)
+    const local = new MessagingStore(origin, owner)
+    local.openConversation({ id: conversationId, kind: 'direct', title: owner, memberIds: [owner] }, 0)
+    local.enqueue({ id, conversationId, senderId: owner, senderName: owner, recipientId: owner,
+      text: '原设备聊天', attachments: [file.attachment], mentions: [], createdAt: Date.now(), status: 'sent' }, false, [file])
+    local.close()
+
+    const data = new Map<string, MessagingHistoryEntry>()
+    let sequence = 0
+    let bytes: ArrayBuffer | undefined
+    const transport = (current: ReturnType<typeof account>): MessagingTransport => async (route, init) => {
+      if (route === '/directory') return Response.json({ ...directory(current.accountId), organization: null, historySync: true })
+      if (route.startsWith('/history?after=')) {
+        const after = Number(route.split('=').at(-1))
+        return Response.json({ items: current.accountId === owner ? [...data.values()].filter(item => item.seq > after).sort((a, b) => a.seq - b.seq) : [] })
+      }
+      if (current.accountId !== owner) throw Error('账号错误')
+      if (route === '/history/import') {
+        const { message } = jsonRequest(init) as { message: MessagingMessage }
+        if (!data.has(message.id)) data.set(message.id, { id: message.id, seq: ++sequence, message })
+        return Response.json({ attachments: bytes ? [] : [file.attachment.id] })
+      }
+      if (route === '/history/delete') {
+        for (const id of jsonRequest(init).ids) data.set(id, { id, seq: ++sequence, deleted: true })
+        return Response.json({ ok: true })
+      }
+      if (route === '/history/conversation/delete') {
+        const { conversationId, before } = jsonRequest(init)
+        for (const [key, entry] of data) {
+          if ('message' in entry && entry.message.conversationId === conversationId && entry.message.createdAt <= before) data.delete(key)
+        }
+        data.set(conversationId, { seq: ++sequence, conversationId, before })
+        return Response.json({ ok: true })
+      }
+      if (route.startsWith('/history/attachments/')) {
+        if (init.method === 'PUT') {
+          bytes = await new Response(init.body).arrayBuffer()
+          return Response.json({ ok: true })
+        }
+        return new Response(bytes)
+      }
+      throw Error('Unexpected route: ' + route)
+    }
+
+    const sender = setup(origin, identity, transport(identity))
+    await sender.request({ action: 'refresh' })
+    await vi.waitFor(() => expect(bytes).toBeDefined())
+    const secondIdentity = account()
+    const received = vi.fn()
+    const receiver = setup(device, secondIdentity, transport(secondIdentity), { received })
+    const messages = async (service: MessagingService) =>
+      (await service.request({ action: 'thread', conversationId }) as MessagingThread).messages
+    await receiver.request({ action: 'refresh' })
+    await vi.waitFor(async () => expect(await messages(receiver)).toMatchObject([{ id, text: '原设备聊天' }]))
+    expect((await receiver.request({ action: 'snapshot' }) as MessagingSnapshot).unread).toBe(0)
+    expect(received).not.toHaveBeenCalled()
+    await expect(receiver.request({ action: 'preview-attachment', attachmentId: file.attachment.id }))
+      .resolves.toMatchObject({ bytes: Buffer.from(png) })
+
+    secondIdentity.switchTo('account-b')
+    await receiver.request({ action: 'refresh' })
+    await expect(messages(receiver)).rejects.toThrow('有效会话')
+    await sender.request({ action: 'remove-messages', conversationId, accountId: owner, messageIds: [id] })
+    await sender.request({ action: 'refresh' })
+    await vi.waitFor(() => expect(data.get(id)).toMatchObject({ deleted: true }))
+    secondIdentity.switchTo(owner)
+    await receiver.request({ action: 'refresh' })
+    await vi.waitFor(async () => expect(await messages(receiver)).toEqual([]))
+
+    const cloudOnly = randomUUID()
+    const newer = randomUUID()
+    const historyMessage = (id: string, createdAt: number) => ({
+      id, conversationId, senderId: owner, senderName: owner, recipientId: owner,
+      createdAt, text: id === cloudOnly ? '只在另一台设备恢复的旧消息' : '删除之后的新消息', mentions: [], attachments: []
+    })
+    data.set(cloudOnly, { id: cloudOnly, seq: ++sequence, message: historyMessage(cloudOnly, Date.now() - 500) })
+    await receiver.request({ action: 'refresh' })
+    await vi.waitFor(async () => expect(await messages(receiver)).toMatchObject([{ id: cloudOnly }]))
+    expect(await messages(sender)).toEqual([])
+    await sender.request({ action: 'remove-conversation', conversationId, accountId: owner })
+    await sender.request({ action: 'refresh' })
+    await vi.waitFor(() => expect(data.get(conversationId)).toMatchObject({ conversationId }))
+    expect(data.has(cloudOnly)).toBe(false)
+    await receiver.request({ action: 'refresh' })
+    await vi.waitFor(() => expect(messages(receiver)).rejects.toThrow('有效会话'))
+    data.set(newer, { id: newer, seq: ++sequence, message: historyMessage(newer, Date.now() + 100) })
+    await receiver.request({ action: 'refresh' })
+    await vi.waitFor(async () => expect(await messages(receiver)).toMatchObject([{ id: newer }]))
+  })
+
+  it('keeps reusable stickers per account and sends a copy without consuming the current draft', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const service = setup(root, identity, vi.fn<MessagingTransport>(async () => Response.json(directory(identity.accountId))))
+    const accountId = identity.accountId
+    const conversationId = `direct:${accountId}`
+    const image = { name: '吃瓜', bytes: new Uint8Array(readFileSync('build/brand/messaging-stickers/lion-02.webp')) }
+    await service.request({ action: 'create-direct', userId: accountId })
+    await service.request({ action: 'save-draft', conversationId, text: '保留原来的草稿' })
+    await expect(service.request({ action: 'save-sticker', accountId, image: { ...image, bytes: png } })).rejects.toThrow('格式无效')
+    const sticker = await service.request({ action: 'save-sticker', accountId, image }) as import('../src/shared/messaging').MessagingSticker
+    await expect(service.request({ action: 'list-stickers', accountId })).resolves.toEqual([sticker])
+    const message = await service.request({ action: 'send-sticker', accountId, conversationId, image: sticker }) as MessagingMessage
+    expect(message).toMatchObject({ status: 'sent', attachments: [{ name: '吃瓜.webp', mime: 'image/webp', size: image.bytes.length }] })
+    await expect(service.request({ action: 'thread', conversationId })).resolves.toMatchObject({ draft: { text: '保留原来的草稿' } })
+    service.stop()
+    const reopened = setup(root, identity, vi.fn<MessagingTransport>(async () => Response.json(directory(identity.accountId))))
+    await expect(reopened.request({ action: 'list-stickers', accountId })).resolves.toEqual([sticker])
+    await reopened.request({ action: 'remove-sticker', accountId, stickerId: sticker.id })
+    await expect(reopened.request({ action: 'list-stickers', accountId })).resolves.toEqual([])
+    await expect(reopened.request({ action: 'preview-attachment', attachmentId: message.attachments[0]!.id })).resolves.toMatchObject({ bytes: image.bytes })
+    identity.switchTo('account-b')
+    await expect(reopened.request({ action: 'save-sticker', accountId, image })).rejects.toThrow('账号已切换')
+  })
+
+  it('keeps messages and attachments sent to yourself in that account on this device', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const transport = vi.fn<MessagingTransport>(async route => {
+      if (route !== '/directory') throw Error(`Unexpected route ${route}`)
+      return Response.json({ ...directory(identity.accountId), self: { id: identity.accountId, name: '验收用户' }, organization: null })
+    })
+    const service = setup(root, identity, transport)
+    await service.request({ action: 'refresh' })
+    const { id: conversationId, title, memberIds } = await service.request({ action: 'create-direct', userId: identity.accountId }) as MessagingConversation
+    expect({ title, memberIds }).toEqual({ title: '验收用户', memberIds: [identity.accountId] })
+    const draft = await service.request({ action: 'attach-data', conversationId, files: [{ name: '验收图.png', bytes: png }] }) as MessagingDraft
+    const attachment = draft.attachments[0]!
+    const message = await service.request({ action: 'send', conversationId, text: '发给自己的验收消息' }) as MessagingMessage
+    expect(message).toMatchObject({ status: 'sent', senderId: identity.accountId, attachments: [attachment] })
+    const setOwnReaction = { action: 'set-reaction', accountId: identity.accountId, conversationId, messageId: message.id, emoji: '👍' }
+    await expect(service.request({ ...setOwnReaction, active: true })).resolves.toMatchObject({
+      reactions: [{ userId: identity.accountId, emoji: '👍', name: '验收用户' }], recent: ['👍']
+    })
+    const checkSelfChat = async (session: MessagingService) => {
+      const thread = await session.request({ action: 'thread', conversationId }) as MessagingThread
+      expect(thread.messages).toEqual([expect.objectContaining({ text: '发给自己的验收消息', status: 'sent', attachments: [attachment] })])
+      expect(thread.draft).toMatchObject({ text: '', attachments: [] })
+      await expect(session.request({ action: 'preview-attachment', attachmentId: attachment.id })).resolves.toMatchObject({ bytes: png })
+      await expect(session.request({ action: 'snapshot' })).resolves.toMatchObject({ unread: 0,
+        conversations: expect.arrayContaining([expect.objectContaining({ id: conversationId, unread: 0 })]) })
+    }
+    await checkSelfChat(service)
+    service.stop()
+    const reopened = setup(root, identity, transport)
+    await checkSelfChat(reopened)
+    await expect(reopened.request({ action: 'list-reactions', accountId: identity.accountId, conversationId, messageIds: [message.id] }))
+      .resolves.toMatchObject({ messages: [{ id: message.id, reactions: [{ emoji: '👍' }] }], recent: ['👍'] })
+    await expect(reopened.request({ ...setOwnReaction, active: false })).resolves.toEqual({ reactions: [], recent: ['👍'] })
+    identity.switchTo('account-b')
+    await expect(reopened.request({ action: 'thread', conversationId })).rejects.toThrow('请先打开一个有效会话。')
+    expect(transport.mock.calls.map(([route]) => route)).toEqual(['/directory'])
+  })
+
+  it('renews Athena before dispatch and keeps the same message and earlier history', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test',
+      retrieve: async () => ({}), navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false,
+      workspace: async () => ({}), insertImage: async () => ({}) })
+    const model = { provider: 'custom/provider', model: 'text/assistant-v2' }
+    const groups = [{ id: model.provider, name: '测试供应商', models: [{ id: model.model, name: '备用聊天模型' }] }]
+    vi.spyOn(athena, 'models').mockResolvedValue(groups)
+    const run = vi.spyOn(athena, 'run')
+      .mockResolvedValueOnce({ text: '已经保存验收演示与表格', files: [] })
+      .mockRejectedValueOnce(new AthenaSessionRenewal())
+      .mockResolvedValueOnce({ text: '记得上一轮的演示与表格', files: [] })
+      .mockRejectedValueOnce(new Error('执行后的回执丢失'))
+    const transport = vi.fn<MessagingTransport>(async () => Response.json(directory(identity.accountId)))
+    const service = setup(root, identity, transport, { athena })
+    const send = (text: string) => service.request({ action: 'send', conversationId: MESSAGING_ATHENA, text })
+    const messages = async () => (await service.request({ action: 'thread', conversationId: MESSAGING_ATHENA }) as MessagingThread).messages.map(item => item.text)
+    await send('创建演示并写入表格')
+    await vi.waitFor(async () => expect(await messages()).toContain('已经保存验收演示与表格'))
+    const beforeRename = (await service.request({ action: 'snapshot' }) as MessagingSnapshot).conversations[0]!
+    const profile = { name: '', character: 'achilles', persona: '先给结论，再列证据。', model }
+    const saveProfile = { action: 'save-athena-profile', accountId: identity.accountId, profile }
+    await expect(service.request({ action: 'athena-models', accountId: identity.accountId })).resolves.toEqual(groups)
+    await expect(service.request({ ...saveProfile, profile: { ...profile, model: { ...model, provider: 'unlisted' } } })).rejects.toThrow('所选模型已不在模型列表')
+    await expect(service.request({ ...saveProfile, profile: { ...profile, character: 'custom-url' } })).rejects.toThrow('助手设置无效')
+    await expect(service.request(saveProfile)).resolves.toEqual({ ...profile, name: 'Achilles' })
+    await expect(service.request({ action: 'snapshot' })).resolves.toMatchObject({
+      assistant: { name: 'Achilles', character: 'achilles' },
+      conversations: [{ id: beforeRename.id, updatedAt: beforeRename.updatedAt, title: 'Achilles' }]
+    })
+    await send('刚才保存了什么？')
+    await vi.waitFor(async () => expect(await messages()).toEqual(['创建演示并写入表格', '已经保存验收演示与表格', '刚才保存了什么？', '记得上一轮的演示与表格']))
+    const [original, before, renewed] = run.mock.calls.map(([turn]) => turn)
+    expect(before!.sessionId).toBe(original!.sessionId)
+    expect(renewed!.sessionId).not.toBe(before!.sessionId)
+    expect(renewed!.id).toBe(before!.id)
+    expect(renewed!.history?.map(item => item.text)).toEqual(['创建演示并写入表格', '已经保存验收演示与表格'])
+    expect(original!.profile).toEqual({ name: 'Athena', persona: '' })
+    expect(original!.model).toBeUndefined()
+    expect(before!.profile).toEqual({ name: 'Achilles', persona: profile.persona })
+    expect(before!.model).toEqual(model)
+    expect(renewed!.model).toEqual(model)
+    expect(renewed!.profile).toEqual(before!.profile)
+    await send('写入验收笔记')
+    await vi.waitFor(async () => expect(await messages()).toContain('这次没能完成回复。请稍后重新发送。'))
+    expect(run).toHaveBeenCalledTimes(4)
+    identity.switchTo('account-b')
+    await expect(service.request({ action: 'athena-models', accountId: 'account-a' })).rejects.toThrow('登录账号已切换')
+    await expect(service.request(saveProfile)).rejects.toThrow('登录账号已切换')
+    await expect(service.request({ action: 'athena-profile', accountId: identity.accountId })).resolves.toEqual({ character: 'athena', name: 'Athena', persona: '' })
+    identity.switchTo('account-a')
+    await expect(service.request({ action: 'athena-profile', accountId: identity.accountId })).resolves.toEqual({ ...profile, name: 'Achilles' })
+    await expect(messages()).resolves.toContain('已经保存验收演示与表格')
+    await expect(service.request({ ...saveProfile, profile: { ...profile, model: undefined } })).resolves.not.toHaveProperty('model')
+  })
+
+  it('keeps Athena local, sends without an organization, and drops a reply from a signed-out account', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test',
+      retrieve: async () => ({}), navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false,
+      workspace: async () => ({}), insertImage: async () => ({}) })
+    const run = vi.spyOn(athena, 'run').mockResolvedValueOnce({ text: '合成测试回复', files: [], rotate: true })
+    let release: (value: Awaited<ReturnType<typeof athena.run>>) => void = () => {}
+    run.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    const transport = vi.fn<MessagingTransport>(async () => Response.json({ ...directory(identity.accountId), organization: null }))
+    const service = setup(root, identity, transport, { athena })
+    const send = (text: string) => service.request({ action: 'send', conversationId: MESSAGING_ATHENA, text })
+    const thread = () => service.request({ action: 'thread', conversationId: MESSAGING_ATHENA }) as Promise<MessagingThread>
+    const snapshot = await service.request({ action: 'refresh' }) as MessagingSnapshot
+    expect(snapshot.conversations).toEqual([expect.objectContaining({ id: MESSAGING_ATHENA, title: 'Athena' })])
+    expect(await send('查找合成资料')).toMatchObject({ status: 'sent', senderId: identity.accountId })
+    await vi.waitFor(async () => {
+      const result = await thread()
+      expect(result.messages.map(item => item.text)).toEqual(['查找合成资料', '合成测试回复'])
+      expect(result.athenaPending).toBeUndefined()
+    })
+    expect(personalTurn(run.mock.calls[0]![0]).messages('合成资料')).toMatchObject([{ text: '查找合成资料' }])
+    expect(transport.mock.calls.every(([route]) => route === '/directory')).toBe(true)
+    await send('这条属于原账户')
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
+    const old = personalTurn(run.mock.calls[1]![0])
+    expect(old.sessionId).not.toBe(run.mock.calls[0]![0].sessionId)
+    expect(old.history?.map(item => item.text)).toEqual(['查找合成资料', '合成测试回复'])
+    expect(old.searchHistory('合成测试')).toMatchObject([{ text: '合成测试回复' }])
+    expect(old.searchHistory('资料')).toMatchObject([{ text: '查找合成资料' }])
+    expect(await thread()).toMatchObject({ athenaPending: true })
+    identity.switchTo('account-b')
+    expect(old.signal.aborted).toBe(true)
+    release({ text: '旧账户迟到的回复', files: [] })
+    const newThread = await thread()
+    expect(newThread.messages).toEqual([])
+    expect(newThread.athenaPending).toBeUndefined()
+    await send('这条属于新账户')
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(3))
+    expect(run.mock.calls[2]![0].sessionId).not.toBe(old.sessionId)
+    expect(personalTurn(run.mock.calls[2]![0]).searchHistory('合成测试')).toEqual([])
+  })
+
+  it('clears a personal assistant conversation and stops its current turn without deleting its profile', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const accountId = identity.accountId
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test',
+      retrieve: async () => ({}), navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false,
+      workspace: async () => ({}), insertImage: async () => ({}) })
+    const run = vi.spyOn(athena, 'run').mockResolvedValue({ text: '测试回复', files: [] })
+    const service = setup(root, identity, vi.fn<MessagingTransport>(async () => Response.json(directory(accountId))), { athena })
+    const profile = { character: 'apollo', name: '资料助手', persona: '先给出处' }
+    const child = await service.request({ action: 'create-assistant', accountId, profile }) as MessagingConversation
+    await service.request({ action: 'save-athena-profile', accountId, profile: { ...profile, name: '主助手' } })
+    const thread = (conversationId: string) => service.request({ action: 'thread', conversationId }) as Promise<MessagingThread>
+    await service.request({ action: 'send', conversationId: MESSAGING_ATHENA, text: '保留主助手记录' })
+    await vi.waitFor(async () => expect((await thread(MESSAGING_ATHENA)).messages).toHaveLength(2))
+
+    let complete!: (reply: Awaited<ReturnType<typeof athena.run>>) => void
+    run.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
+    await service.request({ action: 'send', conversationId: child.id, text: '正在处理的旧消息' })
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
+    const oldTurn = personalTurn(run.mock.calls[1]![0])
+    await service.request({ action: 'save-draft', conversationId: child.id, text: '旧草稿' })
+    const snapshot = await service.request({ action: 'remove-conversation', accountId, conversationId: child.id }) as MessagingSnapshot
+    expect(snapshot.conversations.find(item => item.id === child.id)?.lastMessage).toBeUndefined()
+    expect(snapshot.subAssistants).toEqual([{ id: child.id, name: profile.name, character: profile.character }])
+    expect(oldTurn.signal.aborted).toBe(true)
+    expect(service.pendingAssistants()).toEqual([])
+    complete({ text: '旧回复不能重新出现', files: [] })
+    await expect(thread(child.id)).resolves.toMatchObject({ messages: [], draft: { text: '' } })
+    await expect(service.request({ action: 'athena-profile', accountId, assistantId: child.id })).resolves.toEqual(profile)
+    expect((await thread(MESSAGING_ATHENA)).messages).toHaveLength(2)
+
+    await service.request({ action: 'send', conversationId: child.id, text: '重新打开会话' })
+    await vi.waitFor(async () => expect((await thread(child.id)).messages.map(message => message.text))
+      .toEqual(['重新打开会话', '测试回复']))
+    const nextTurn = personalTurn(run.mock.calls[2]![0])
+    expect(nextTurn.sessionId).not.toBe(oldTurn.sessionId)
+    expect(nextTurn.history).toBeUndefined()
+    await service.request({ action: 'remove-conversation', accountId, conversationId: MESSAGING_ATHENA })
+    await expect(thread(MESSAGING_ATHENA)).resolves.toMatchObject({ messages: [] })
+    await expect(service.request({ action: 'athena-profile', accountId })).resolves.toEqual({ ...profile, name: '主助手' })
+    expect((await thread(child.id)).messages).toHaveLength(2)
+  })
+
+  it('creates, edits, and deletes a sub-assistant with its own model, context, and history', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const accountId = identity.accountId
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test',
+      retrieve: async () => ({}), navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false,
+      workspace: async () => ({}), insertImage: async () => ({}) })
+    const model = { provider: 'custom/provider', model: 'assistant-text' }
+    vi.spyOn(athena, 'models').mockResolvedValue([{ id: model.provider, name: '验收供应商', models: [{ id: model.model, name: '验收模型' }] }])
+    const run = vi.spyOn(athena, 'run').mockResolvedValue({ text: '已收到测试消息', files: [] })
+    const service = setup(root, identity, vi.fn<MessagingTransport>(async () => Response.json(directory(identity.accountId))), { athena })
+    const profile = { character: 'apollo', name: '资料助手', persona: '先给出处', model }
+    const create = (name: string) => service.request({ action: 'create-assistant', accountId, profile: { ...profile, name } }) as Promise<MessagingConversation>
+    const child = await create(profile.name)
+    const other = await create('另一助手')
+    expect(child.id).not.toBe(other.id)
+    await expect(service.request({ action: 'athena-profile', accountId, assistantId: child.id })).resolves.toEqual(profile)
+    await expect(service.request({ action: 'snapshot' })).resolves.toMatchObject({ assistant: { name: 'Athena' },
+      subAssistants: [{ id: child.id, name: profile.name }, { id: other.id, name: '另一助手' }] })
+    const send = (conversationId: string, text: string) => service.request({ action: 'send', conversationId, text })
+    const thread = (conversationId: string) => service.request({ action: 'thread', conversationId }) as Promise<MessagingThread>
+    await send(MESSAGING_ATHENA, 'shared keyword from main')
+    await send(other.id, 'shared keyword from sibling')
+    await send(child.id, 'shared keyword from child')
+    await vi.waitFor(async () => expect((await thread(child.id)).messages.at(-1)).toMatchObject({ senderId: child.id, senderName: profile.name }))
+    const [mainTurn, siblingTurn, childTurn] = run.mock.calls.map(([turn]) => personalTurn(turn))
+    expect(new Set([mainTurn!.sessionId, siblingTurn!.sessionId, childTurn!.sessionId]).size).toBe(3)
+    expect(childTurn).toMatchObject({ model, profile: { name: profile.name, persona: profile.persona } })
+    expect((await childTurn!.searchHistory('shared keyword', 0)).map(item => item.text)).toEqual(['shared keyword from child'])
+    expect((await childTurn!.messages('shared keyword')).map(item => item.text)).toEqual(['shared keyword from child'])
+    expect((await mainTurn!.searchHistory('sh', 0)).map(item => item.text)).toEqual(['shared keyword from main'])
+    identity.switchTo('account-b')
+    await expect(service.request({ action: 'snapshot' })).resolves.toMatchObject({ subAssistants: [] })
+    await expect(service.request({ action: 'athena-profile', accountId: 'account-b', assistantId: child.id })).rejects.toThrow('找不到该智能体')
+    identity.switchTo(accountId)
+    await expect(service.request({ action: 'athena-profile', accountId, assistantId: child.id })).resolves.toEqual(profile)
+    await service.request({ action: 'save-athena-profile', accountId, assistantId: child.id, profile: { ...profile, name: '资料检索' } })
+    await expect(service.request({ action: 'snapshot' })).resolves.toMatchObject({ subAssistants: [{ id: child.id, name: '资料检索' }, { id: other.id }] })
+    await expect(service.request({ action: 'remove-assistant', accountId, assistantId: MESSAGING_ATHENA })).rejects.toThrow('只能删除')
+    let complete: (value: Awaited<ReturnType<typeof athena.run>>) => void = () => {}
+    run.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
+    await send(child.id, '挂起的请求')
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(4))
+    const pending = run.mock.calls.at(-1)![0]
+    expect(pending.sessionId).toBe(childTurn!.sessionId)
+    expect(service.pendingAssistants()).toEqual([{ id: child.id, title: '资料检索' }])
+    await expect(thread(other.id)).resolves.not.toHaveProperty('athenaPending')
+    await service.request({ action: 'remove-assistant', accountId, assistantId: child.id })
+    expect(pending.signal.aborted).toBe(true)
+    expect(pending.isCurrent()).toBe(false)
+    complete({ text: '已删除后的回复不应写回', files: [] })
+    await expect(thread(child.id)).rejects.toThrow('请先打开一个有效会话')
+    await expect(service.request({ action: 'snapshot' })).resolves.toMatchObject({ subAssistants: [{ id: other.id }] })
+    const store = new MessagingStore(root, accountId)
+    try {
+      expect(store.athenaHistory('shared keyword', 0, child.id)).toEqual([])
+      expect(store.thread(child.id).messages).toEqual([])
+      expect(store.athenaHistory('shared keyword', 0, other.id)).toHaveLength(1)
+    } finally { store.close() }
+  })
+
+  it.each([true, false])('replies to group mentions using only group context (Worker assignment metadata: %s)', async workerAssignments => {
+    const root = makeRoot()
+    const identity = account()
+    const knowledgeFolderId = '33333333-3333-4333-8333-333333333333'
+    const folders = [{ id: knowledgeFolderId, name: '群用资料' }]
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test', retrieve: vi.fn(),
+      knowledgeFolders: async () => folders, navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false, workspace: vi.fn(), insertImage: vi.fn() })
+    const run = vi.spyOn(athena, 'run').mockResolvedValue({ text: '收到群内提问', files: [] })
+    const accountId = identity.accountId
+    let room: MessagingRoom | undefined
+    let inbox: MessagingWireMessage[] = []
+    const sent: Record<string, unknown>[] = []
+    const typing: Record<string, unknown>[] = []
+    const generated = { attachment: { id: 'b17b274d-ff96-4610-948c-c4f1d5e0f7a8', name: '验收交付.pptx',
+      mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', size: 3 }, bytes: Buffer.from([1, 2, 3]) }
+    const transport = vi.fn<MessagingTransport>(async (route, init) => {
+      if (route === '/directory') return Response.json({ ...directory(accountId), self: { id: accountId, name: '群主' }, rooms: room ? [room] : [] })
+      if (route === '/rooms/with-assistants') {
+        const { id, name, memberIds, assistants } = jsonRequest(init)
+        room = { id, name, memberIds: [accountId, ...memberIds], ownerId: accountId,
+          assistants: assistants.map((assistant: NonNullable<MessagingRoom['assistants']>[number]) => ({ ...assistant, ownerId: accountId, name: '群主的' + assistant.name })) }
+        return Response.json({ room })
+      }
+      if (route === '/rooms/invite-with-assistants') {
+        const { assistants } = jsonRequest(init)
+        const added = assistants.map((assistant: NonNullable<MessagingRoom['assistants']>[number]) => ({
+          ...assistant, ownerId: accountId, name: '群主的' + assistant.name
+        }))
+        room = { ...room!, assistants: [...room!.assistants!, ...added], joinNotices: [{
+          id: 'assistant-invitation', createdAt: 4, people: added.map(({ id, name, character }: typeof added[number]) => ({
+            id, name, assistantCharacter: character
+          }))
+        }] }
+        return Response.json({ room })
+      }
+      if (route === '/inbox') return Response.json({ messages: inbox })
+      if (route === '/ack') { inbox = []; return Response.json({ ok: true }) }
+      if (route === '/rooms/assistant-typing') {
+        typing.push(jsonRequest(init))
+        return Response.json({ ok: true })
+      }
+      if (route.startsWith('/attachments/')) {
+        expect(init.method).toBe('PUT')
+        expect(Buffer.from(init.body as Uint8Array)).toEqual(generated.bytes)
+        return Response.json({ attachment: generated.attachment })
+      }
+      if (route === '/messages') {
+        const payload = jsonRequest(init)
+        sent.push(payload)
+        const seat = room?.assistants?.find(item => item.id === payload.assistantId)
+        const { groupAssignments, ...wire } = payload
+        return Response.json({ message: { ...wire, ...(workerAssignments && { groupAssignments }), senderId: payload.assistantId ?? accountId,
+          senderName: seat?.name ?? '群主', createdAt: Date.now() } })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    const bindMemory = vi.fn()
+    const assistantMemories = { bind: bindMemory, clear: async () => {}, forget: vi.fn() } as unknown as
+      NonNullable<ConstructorParameters<typeof MessagingService>[0]['assistantMemories']>
+    const service = setup(root, identity, transport, { athena, assistantMemories })
+    await service.request({ action: 'refresh' })
+    await expect(service.request({ action: 'athena-knowledge-folders', accountId })).resolves.toEqual(folders)
+    await expect(service.request({ action: 'create-assistant', accountId,
+      profile: { name: 'Apollo', character: 'apollo', persona: '', knowledgeFolderId: '44444444-4444-4444-8444-444444444444' }
+    })).rejects.toThrow('所选知识库文件夹已不可用')
+    const child = await service.request({ action: 'create-assistant', accountId,
+      profile: { name: 'Apollo', character: 'apollo', persona: '仅限私聊的提示词', knowledgeFolderId } }) as MessagingConversation
+    const specialist = await service.request({ action: 'create-assistant', accountId,
+      profile: { name: 'Artemis', character: 'artemis', persona: '' } }) as MessagingConversation
+    const fourth = await service.request({ action: 'create-assistant', accountId,
+      profile: { name: 'Persephone', character: 'persephone', persona: '' } }) as MessagingConversation
+    await service.request({ action: 'send', conversationId: child.id, text: '仅限私聊的记录' })
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1))
+    await expect(service.request({ action: 'create-group', title: '错误验证', userIds: ['contact-b'],
+      assistantIds: ['athena:11111111-1111-4111-8111-111111111111'] })).rejects.toThrow('只能添加自己账号中的智能体')
+    const group = await service.request({ action: 'create-group', title: '本地验收群', userIds: ['contact-b'],
+      assistantIds: [MESSAGING_ATHENA, specialist.id, fourth.id] }) as MessagingConversation
+    const earlier = { id: 'history-before-invite', roomId: room!.id, senderId: 'contact-b', senderName: '同事乙',
+      text: '入群前确定的汇报主题是青松项目', mentions: [], attachments: [], createdAt: 1 }
+    const historyBeforeInvite = [earlier, ...Array.from({ length: 105 }, (_, i) => ({
+      ...earlier, id: 'older-' + i, text: '历史讨论第 ' + i + ' 条', createdAt: 2
+    })), { ...earlier, id: 'another-chat-secret', roomId: undefined, recipientId: accountId, text: '其他会话不得引用' }]
+    inbox = historyBeforeInvite.slice(0, 60)
+    await service.request({ action: 'refresh' })
+    inbox = historyBeforeInvite.slice(60)
+    await service.request({ action: 'refresh' })
+    await service.request({ action: 'manage-group', conversationId: group.id,
+      change: { operation: 'invite', memberIds: [], assistantIds: [child.id] } })
+    const agent = room!.assistants!.find(item => item.profileId === child.id)!
+    const peer = room!.assistants!.find(item => item.profileId === MESSAGING_ATHENA)!
+    const third = room!.assistants!.find(item => item.profileId === specialist.id)!
+    const other = room!.assistants!.find(item => item.profileId === fourth.id)!
+    const thread = async () => await service.request({ action: 'thread', conversationId: group.id }) as MessagingThread
+    expect(agent).toMatchObject({ name: '群主的Apollo', profileId: child.id, character: 'apollo' })
+    expect((await thread()).joinNotices?.flatMap(notice => notice.people))
+      .toContainEqual({ id: agent.id, name: agent.name, assistantCharacter: 'apollo' })
+    const groupLine = { id: 'group-context', roomId: room!.id, senderId: 'contact-b', senderName: '同事乙', text: '群里可见的上下文',
+      mentions: [], attachments: [], createdAt: 5 }
+    const mention = { ...groupLine, id: 'group-question', text: '@群主的Apollo 总结下这个群的消息', mentions: [agent.id], createdAt: 6 }
+    let finish!: (reply: Awaited<ReturnType<typeof athena.run>>) => void
+    run.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    inbox = [groupLine, mention]
+    await service.request({ action: 'refresh' })
+    await vi.waitFor(async () => expect((await thread()).groupAssistantTyping).toEqual([agent.id]))
+    expect(typing).toContainEqual({ roomId: room!.id, assistantId: agent.id, messageId: mention.id, active: true })
+    finish({ text: '收到群内提问', files: [] })
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sent.filter(item => item.assistantId === agent.id)).toHaveLength(1)
+    })
+    expect((await thread()).groupAssistantTyping).toBeUndefined()
+    await vi.waitFor(() => expect(typing).toContainEqual({ roomId: room!.id, assistantId: agent.id, messageId: mention.id, active: false }))
+    const groupTurn = run.mock.calls.at(-1)![0]
+    expect(groupTurn).toMatchObject({ group: true, profile: { name: 'Apollo', persona: '' }, text: mention.text, files: [],
+      knowledgeFolderId, knowledgeQuery: '总结下这个群的消息' })
+    expect(groupTurn.sessionId).not.toBe(run.mock.calls[0]![0].sessionId)
+    expect(groupTurn).not.toHaveProperty('groupMemory', true)
+    expect(bindMemory).toHaveBeenCalledTimes(1)
+    expect(groupTurn.source).toContain(groupLine.text)
+    expect(groupTurn.source).toContain(earlier.text)
+    expect(groupTurn.source).not.toContain('其他会话不得引用')
+    expect(groupTurn.source).not.toContain('仅限私聊')
+    expect(groupTurn).not.toHaveProperty('messages')
+    inbox = [mention]
+    await service.request({ action: 'refresh' })
+    await service.request({ action: 'send', conversationId: group.id, text: '没有提及的群聊消息' })
+    await service.request({ action: 'refresh' })
+    expect(run).toHaveBeenCalledTimes(2)
+    await service.request({ action: 'send', conversationId: group.id, text: '@群主的Apollo 群主的消息', mentions: [agent.id] })
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sent.filter(item => item.assistantId === agent.id)).toHaveLength(2)
+    })
+    expect(run).toHaveBeenCalledTimes(3)
+    const ownedTurn = run.mock.calls[2]![0]
+    expect(ownedTurn).toMatchObject({ group: true, groupMemory: true })
+    expect(ownedTurn.sessionId).not.toBe(groupTurn.sessionId)
+    expect(ownedTurn.sessionId).not.toBe(run.mock.calls[0]![0].sessionId)
+    expect(bindMemory).toHaveBeenLastCalledWith(accountId, child.id, ownedTurn.sessionId, expect.any(Function), true)
+    const originalReply = (await thread()).messages.find(message => message.senderId === agent.id && message.replyTo === mention.id)!
+    const followUp = await service.request({ action: 'send', conversationId: group.id, replyTo: originalReply.id,
+      text: '展开刚才引用的方案' }) as MessagingMessage
+    expect(followUp.mentions).toEqual([agent.id])
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sent.filter(item => item.assistantId === agent.id && item.replyTo === followUp.id)).toHaveLength(1)
+    })
+    expect(run).toHaveBeenCalledTimes(4)
+    expect(run.mock.calls[3]![0]).toMatchObject({ sessionId: groupTurn.sessionId })
+    expect(run.mock.calls[3]![0]).not.toHaveProperty('groupMemory', true)
+    expect(bindMemory).toHaveBeenCalledTimes(2)
+    expect(run.mock.calls[3]![0].source).toContain('"quotedMessage":{"sender":"群主的Apollo","text":"收到群内提问"}')
+    run.mockImplementationOnce(async turn => {
+      const roster = JSON.parse(turn.source!.split('\n')[1]!.split('：')[1]!) as Array<{ key: string; name: string }>
+      return { text: JSON.stringify({ status: 'handoff', reply: '第一项已完成。第二项还要核对。',
+        handoffs: [{ to: roster.find(seat => seat.name === peer.name)?.key, task: '请检查第二项。' },
+          { id: agent.id, task: '重复检查第一项。' }] }), files: [] }
+    })
+    run.mockResolvedValueOnce({ text: JSON.stringify({ status: 'handoff', reply: '第二项还缺数据口径确认。',
+      handoffs: [{ id: agent.id, task: '交回已答复的智能体' }, { id: third.id, task: '请确认数据口径。' }] }), files: [] })
+    run.mockResolvedValueOnce({ text: JSON.stringify({ status: 'resolved', reply: '数据口径已经确认，可以使用这两项结论。', handoffs: [] }), files: [] })
+    const collaboration = await service.request({ action: 'send', conversationId: group.id,
+      text: `@${agent.name} 请安排分工`, mentions: [agent.id] }) as MessagingMessage
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      const request = sent.find(item => item.assistantId === agent.id && item.replyTo === collaboration.id)
+      expect(request?.mentions).toEqual([peer.id])
+      const continuation = sent.find(item => item.assistantId === peer.id && item.replyTo === request?.id)
+      expect(continuation?.mentions).toEqual([third.id])
+      expect(sent.find(item => item.assistantId === third.id && item.replyTo === continuation?.id)).toMatchObject({
+        text: '数据口径已经确认，可以使用这两项结论。', mentions: []
+      })
+    })
+    expect(run).toHaveBeenCalledTimes(7)
+    expect(run.mock.calls[5]![0].text).toBe('请检查第二项。')
+    expect(run.mock.calls[5]![0].source).toContain('请安排分工')
+    expect(run.mock.calls[6]![0].source).toContain('请安排分工')
+
+    for (const [status, text] of [
+      ['resolved', `已完成核对。感谢 @${peer.name}。`],
+      ['needs_input', '还缺正式预算，请补充预算明细。']
+    ]) {
+      run.mockResolvedValueOnce({ text: JSON.stringify({ status, reply: text, handoffs: [{ id: peer.id, task: '不应继续交办' }] }), files: [] })
+      const request = await service.request({ action: 'send', conversationId: group.id,
+        text: `@${agent.name} 请核对预算`, mentions: [agent.id] }) as MessagingMessage
+      await vi.waitFor(async () => {
+        await service.request({ action: 'refresh' })
+        expect(sent.find(item => item.assistantId === agent.id && item.replyTo === request.id)).toMatchObject({ text, mentions: [] })
+      })
+    }
+    expect(run).toHaveBeenCalledTimes(9)
+
+    // Force the designated summarizer to sort before the contributing agents.
+    const [summarizer, firstContributor, secondContributor] = [peer, third, other]
+      .sort((left, right) => left.id.localeCompare(right.id)) as [typeof peer, typeof peer, typeof peer]
+    const shortName = (seat: typeof peer) => seat.name.slice('群主的'.length)
+    run.mockResolvedValueOnce({ text: JSON.stringify({ status: 'needs_input', handoffs: [],
+      reply: `1. 附件：请 ${shortName(firstContributor)} 和 ${shortName(secondContributor)} 补附件清单，写出文件名和口径。\n2. ${shortName(summarizer)} 负责汇总排版和一致性检查。\n\n还缺汇报的时间范围。` }), files: [] })
+    const roleResult = ({ profile }: Parameters<typeof athena.run>[0]) => Promise.resolve({ text: `已完成${profile!.name}的子任务。`, files: [] })
+    run.mockImplementationOnce(roleResult).mockImplementationOnce(roleResult).mockImplementationOnce(async () => ({
+      text: JSON.stringify({ status: 'resolved', reply: '汇总结论：附件和排版任务已完成，需用户补充时间范围。', handoffs: [] }), files: []
+    }))
+    const screenshotRequest = await service.request({ action: 'send', conversationId: group.id,
+      text: `@${agent.name} 你让大家分工讨论下`, mentions: [agent.id] }) as MessagingMessage
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      const assignment = sent.find(item => item.assistantId === agent.id && item.replyTo === screenshotRequest.id)
+      expect(new Set(assignment?.mentions as string[] | undefined)).toEqual(new Set([peer.id, third.id, other.id]))
+      expect(assignment?.text).toContain(`@${firstContributor.name} 补附件清单，写出文件名和口径`)
+      expect(assignment?.text).toContain(`@${secondContributor.name} 补附件清单，写出文件名和口径`)
+      expect(assignment?.text).toContain(`@${summarizer.name} 负责汇总排版和一致性检查`)
+      expect(assignment?.groupAssignments).toEqual(expect.arrayContaining([
+        { assistantId: firstContributor.id, task: '补附件清单，写出文件名和口径' },
+        { assistantId: secondContributor.id, task: '补附件清单，写出文件名和口径' },
+        { assistantId: summarizer.id, task: '负责汇总排版和一致性检查' }
+      ]))
+      expect(sent.filter(item => item.assistantId && item.replyTo === assignment?.id)).toHaveLength(3)
+      expect((await thread()).messages.find(message => message.id === assignment?.id)?.groupAssignments).toEqual(assignment?.groupAssignments)
+      expect(sent.at(-1)?.text).toContain('汇总结论')
+      expect(sent.at(-1)?.assistantId).toBe(summarizer.id)
+    })
+    expect(run.mock.calls[9]![0]).toMatchObject({ collaborationRequested: true })
+    const delegated = run.mock.calls.slice(10).map(([turn]) => turn)
+    expect(delegated.map(turn => turn.text).sort()).toEqual(['补附件清单，写出文件名和口径', '补附件清单，写出文件名和口径', '负责汇总排版和一致性检查'].sort())
+    expect(delegated.every(turn => turn.source?.includes('你让大家分工讨论下'))).toBe(true)
+    expect(delegated.map(turn => turn.group && turn.roundPhase)).toEqual(['working', 'working', 'closing'])
+    expect(delegated.at(-1)?.source).toContain(`已完成${delegated[0]!.profile!.name}的子任务。`)
+    expect(delegated.at(-1)?.source).toContain(`已完成${delegated[1]!.profile!.name}的子任务。`)
+
+    run.mockResolvedValueOnce({ text: '收到指定的第二轮核对任务。', files: [] })
+    const secondRound = await service.request({ action: 'send', conversationId: group.id, text: '请 @Artemis 补查第二轮口径' }) as MessagingMessage
+    expect(secondRound).toMatchObject({ mentions: [third.id], text: `请 @${third.name} 补查第二轮口径` })
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sent.find(item => item.assistantId === third.id && item.replyTo === secondRound.id)?.text).toBe('收到指定的第二轮核对任务。')
+    })
+    const lastTurn = run.mock.calls.at(-1)![0]
+    expect(lastTurn.group && lastTurn.roundPhase).toBeUndefined()
+    expect(lastTurn.source).not.toContain('本轮协作结果')
+
+    await service.request({ action: 'set-visible-thread', conversationId: group.id })
+    const checkTurn = async (text: string, replyTo?: string) => {
+      const sentMessage = await service.request({ action: 'send', conversationId: group.id, text, replyTo }) as MessagingMessage
+      await vi.waitFor(async () => {
+        await service.request({ action: 'refresh' })
+        expect(sent.some(item => item.assistantId === agent.id && item.replyTo === sentMessage.id)).toBe(true)
+      })
+      return { turn: run.mock.lastCall![0], sentMessage }
+    }
+    for (const [task, tool] of [
+      ['每天九点提醒我喝水', 'athena_group_schedule'],
+      ['每天在群里晚上8点提醒大家看新闻', 'athena_group_schedule'],
+      ['帮我在浏览器打开 https://example.com', 'browser_use'],
+      ['请在我的电脑上打开访达', 'computer_use']
+    ]) {
+      const { turn, sentMessage } = await checkTurn(`@${agent.name} ${task}`)
+      expect(turn).toMatchObject({
+        group: true, groupTools: [tool], groupRequestId: sentMessage.id, text: task,
+        groupRoom: { roomId: room!.id, assistantId: agent.id },
+        source: undefined, knowledgeFolderId: undefined
+      })
+      expect(turn.isCurrent()).toBe(true)
+    }
+    let finishFileTask!: (reply: Awaited<ReturnType<typeof athena.run>>) => void
+    run.mockImplementationOnce(turn => new Promise(resolve => {
+      turn.progress?.('正在读取本机文件')
+      finishFileTask = resolve
+    }))
+    const fileTask = await service.request({ action: 'send', conversationId: group.id, text: `@${agent.name} 我电脑上有什么文件？` }) as MessagingMessage
+    await vi.waitFor(async () => expect((await thread()).groupAssistantProgress).toEqual({ assistantId: agent.id, label: '正在读取本机文件' }))
+    finishFileTask({ text: '{"status":"resolved","reply":"验收私有文件.txt","handoffs":[]}', files: [] })
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sent.some(item => item.replyTo === fileTask.id && item.text === '本轮操作结果已放到请求者与我的私聊。')).toBe(true)
+    })
+    expect((await thread()).groupAssistantProgress).toBeUndefined()
+    expect(sent.some(item => String(item.text).includes('验收私有文件'))).toBe(false)
+    const privateThread = await service.request({ action: 'thread', conversationId: child.id }) as MessagingThread
+    expect(privateThread.messages.at(-1)?.text).toBe('验收私有文件.txt')
+
+    run.mockResolvedValueOnce({ text: '已生成附件', files: [generated] })
+    const presentation = await checkTurn(`@${agent.name} 请用群里给的数据做一份 PPT`)
+    expect(sent.find(item => item.assistantId === agent.id && item.replyTo === presentation.sentMessage.id))
+      .toMatchObject({ attachments: [generated.attachment], text: '演示文稿已生成。' })
+    expect((await thread()).messages.find(item => item.replyTo === presentation.sentMessage.id))
+      .toMatchObject({ attachments: [generated.attachment], senderId: agent.id, status: 'sent' })
+    expect(((await service.request({ action: 'thread', conversationId: child.id })) as MessagingThread)
+      .messages.flatMap(item => item.attachments)).not.toContainEqual(generated.attachment)
+
+    run.mockResolvedValueOnce({ text: '已生成附件', files: [generated] })
+    const quotedPresentation = await checkTurn('那你做个ppt给我', originalReply.id)
+    expect(quotedPresentation.turn.groupTools).toContain('athena_group_presentation')
+    expect(quotedPresentation.turn.source).toContain('收到群内提问')
+    expect(sent.find(item => item.assistantId === agent.id && item.replyTo === quotedPresentation.sentMessage.id))
+      .toMatchObject({ roomId: room!.id, attachments: [generated.attachment], text: '演示文稿已生成。' })
+
+    run.mockResolvedValueOnce({ text: '已找到指定文件', files: [generated] })
+    const original = await checkTurn('把「~/Desktop/验收交付.pptx」发到本群', originalReply.id)
+    expect(original.turn.groupTools).toEqual(['athena_share_local_file'])
+    expect(sent.find(item => item.assistantId === agent.id && item.replyTo === original.sentMessage.id))
+      .toMatchObject({ attachments: [generated.attachment], text: '已找到指定的本机文件。' })
+
+    run.mockResolvedValueOnce({ text: '已生成工作交付物', files: [generated] })
+    const work = await checkTurn('用工作模式生成青松项目报告', originalReply.id)
+    expect(work.turn.groupTools).toEqual(['athena_work'])
+    expect(sent.find(item => item.assistantId === agent.id && item.replyTo === work.sentMessage.id))
+      .toMatchObject({ roomId: room!.id, attachments: [generated.attachment] })
+
+    const quoteOnly = await checkTurn('在我的浏览器打开 https://example.com', originalReply.id)
+    expect(quoteOnly.turn.group && quoteOnly.turn.groupTools).toEqual(['browser_use'])
+    for (const senderId of ['contact-b', accountId, peer.id]) {
+      const mirrored = { ...mention, id: `from-${senderId}`, senderId, createdAt: Date.now(),
+        text: '请在我的电脑上打开访达', replyTo: originalReply.id }
+      inbox = [mirrored]
+      await service.request({ action: 'refresh' })
+      await vi.waitFor(async () => {
+        await service.request({ action: 'refresh' })
+        expect(sent.some(item => item.assistantId === agent.id && item.replyTo === mirrored.id)).toBe(true)
+      })
+      const turn = run.mock.lastCall![0]
+      expect(turn.group && turn.groupTools).toBeUndefined()
+    }
+
+  })
+
+  it('reads group assistant typing for the visible room and clears it when the remote turn ends', async () => {
+    const identity = account()
+    const assistant = { id: 'assistant-22222222-2222-4222-8222-222222222222', name: '同事乙的Apollo',
+      profileId: MESSAGING_ATHENA, character: 'apollo', ownerId: 'contact-b' }
+    const room = { id: '12345678-1234-4321-8321-123456789012', name: '智能体群聊', memberIds: [identity.accountId, 'contact-b'],
+      assistants: [assistant] }
+    const conversationId = 'group:' + room.id
+    let typing = [assistant.id]
+    const watchedRooms: Array<string | null> = []
+    const transport = vi.fn<MessagingTransport>(async (route, init) => {
+      if (route === '/directory') return Response.json({ ...directory(identity.accountId), rooms: [room] })
+      if (route === '/inbox') {
+        const watched = new Headers(init.headers).get('x-ework-im-visible-room')
+        watchedRooms.push(watched)
+        return Response.json({ messages: [], ...(watched === room.id && { assistantTyping: typing }) })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    const service = setup(makeRoot(), identity, transport)
+    await service.request({ action: 'refresh' })
+    expect(watchedRooms.at(-1)).toBeNull()
+    await service.request({ action: 'set-visible-thread', conversationId })
+    await service.request({ action: 'refresh' })
+    expect(watchedRooms.at(-1)).toBe(room.id)
+    await expect(service.request({ action: 'thread', conversationId })).resolves.toMatchObject({ groupAssistantTyping: [assistant.id] })
+    typing = []
+    await service.request({ action: 'refresh' })
+    await expect(service.request({ action: 'thread', conversationId })).resolves.not.toHaveProperty('groupAssistantTyping')
+  })
+
+  it.each([true, false])('receives without reloading the directory on each poll (foreground: %s)', async foreground => {
+    vi.useFakeTimers()
+    const identity = account()
+    const received = vi.fn()
+    let messages: MessagingWireMessage[] = []
+    const transport = vi.fn<MessagingTransport>(async route => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages })
+      if (route === '/ack') { messages = []; return Response.json({ ok: true }) }
+      throw Error('Unexpected route ' + route)
+    })
+    const service = setup(makeRoot(), identity, transport, { foreground: () => foreground, received })
+    await service.request({ action: 'refresh' })
+    const deliver = (id: string) => {
+      messages.push({ id, senderId: 'contact-b', senderName: '同事乙', recipientId: identity.accountId,
+        text: id, createdAt: Date.now(), mentions: [], attachments: [] })
+    }
+    const directoryReads = () => transport.mock.calls.filter(([route]) => route === '/directory').length
+
+    deliver('timed-message')
+    await vi.advanceTimersByTimeAsync(foreground ? 1500 : 5000)
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ unread: 1 })
+    expect(directoryReads()).toBe(1)
+
+    deliver('focus-message')
+    service.checkNow()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ unread: 2 })
+    expect(received.mock.calls.map(([notice]) => notice.message.id)).toEqual(['timed-message', 'focus-message'])
+    expect(directoryReads()).toBe(1)
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(directoryReads()).toBe(2)
+    await service.request({ action: 'refresh' })
+    expect(directoryReads()).toBe(3)
+  })
+
+  it('publishes the durable unread total through receipt, read, history removal, recall and sign-out', async () => {
+    const identity = account()
+    const unreadChanged = vi.fn()
+    const second = { id: 'new-direct-c', senderId: 'contact-c', senderName: '同事丙', recipientId: 'account-a',
+      text: '消息丙', createdAt: 2, mentions: [], attachments: [] }
+    let messages: MessagingWireMessage[] = [
+      { ...second, id: 'new-direct-b', senderId: 'contact-b', senderName: '同事乙', createdAt: 1 }, second
+    ]
+    let recalls: string[] = []
+    const transport: MessagingTransport = async route => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages, recalls })
+      if (route === '/ack') { messages = []; recalls = []; return Response.json({ ok: true }) }
+      throw Error('Unexpected route ' + route)
+    }
+    const root = makeRoot()
+    const service = setup(root, identity, transport, { unreadChanged })
+    await service.request({ action: 'refresh' })
+    await service.request({ action: 'mark-read', conversationId: 'direct:contact-b' })
+    await service.request({ action: 'remove-conversation', accountId: 'account-a', conversationId: 'direct:contact-c' })
+    messages = [{ ...second, id: 'reopened-message', createdAt: Date.now() + 1 }]
+    await service.request({ action: 'refresh' })
+    recalls = ['reopened-message']
+    await service.request({ action: 'refresh' })
+    messages = [{ ...second, id: 'persisted-message', createdAt: Date.now() + 1 }]
+    await service.request({ action: 'refresh' })
+    expect(unreadChanged.mock.calls.flat()).toEqual([0, 2, 1, 0, 1, 0, 1])
+
+    service.stop()
+    expect(unreadChanged).toHaveBeenLastCalledWith(0)
+    const persistedUnread = vi.fn()
+    const reopened = setup(root, identity, transport, { unreadChanged: persistedUnread })
+    await reopened.request({ action: 'snapshot' })
+    expect(persistedUnread.mock.calls.flat()).toEqual([0, 1])
+    identity.authenticated = false
+    identity.switchTo('')
+    expect(persistedUnread.mock.calls.flat()).toEqual([0, 1, 0])
+  })
+
+  it('only suppresses a native alert for the same visible thread while the main window is focused', async () => {
+    const identity = account()
+    const received = vi.fn()
+    let focused = true
+    const base = { senderId: 'contact-b', senderName: '同事乙', recipientId: 'account-a',
+      text: '新的消息', createdAt: 1, mentions: [], attachments: [] }
+    let messages: MessagingWireMessage[] = []
+    const service = setup(makeRoot(), identity, async route => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages })
+      if (route === '/ack') { messages = []; return Response.json({ ok: true }) }
+      throw Error('Unexpected route ' + route)
+    }, { foreground: () => focused, received })
+    await service.request({ action: 'refresh' })
+    await service.request({ action: 'create-direct', userId: 'contact-b' })
+    await service.request({ action: 'set-visible-thread', conversationId: 'direct:contact-b' })
+    messages = [
+      { ...base, id: 'while-reading' },
+      { ...base, id: 'other-thread', senderId: 'contact-c', senderName: '同事丙' },
+      { ...base, id: 'own-message', senderId: 'account-a', recipientId: 'contact-c' }
+    ]
+    await expect(service.request({ action: 'refresh' })).resolves.toMatchObject({ unread: 2 })
+    expect(received.mock.calls.map(([notice]) => notice.message.id)).toEqual(['other-thread'])
+    focused = false
+    messages = [{ ...base, id: 'after-blur' }]
+    await service.request({ action: 'refresh' })
+    focused = true
+    await service.request({ action: 'set-visible-thread', conversationId: null })
+    messages = [{ ...base, id: 'after-leaving' }]
+    await service.request({ action: 'refresh' })
+    expect(received.mock.calls.map(([notice]) => notice.message.id)).toEqual(['other-thread', 'after-blur', 'after-leaving'])
+  })
+
+  it('loads a newly joined group on its first delivery before the routine directory refresh', async () => {
+    vi.useFakeTimers()
+    const identity = account()
+    const received = vi.fn()
+    const room = { id: 'new-team', name: '新项目群', memberIds: [identity.accountId, 'contact-b'], ownerId: 'contact-b' }
+    let rooms: MessagingRoom[] = []
+    let messages: MessagingWireMessage[] = []
+    const transport = vi.fn<MessagingTransport>(async route => {
+      if (route === '/directory') return Response.json({ ...directory(identity.accountId), rooms })
+      if (route === '/inbox') return Response.json({ messages })
+      if (route === '/ack') { messages = []; return Response.json({ ok: true }) }
+      throw Error('Unexpected route ' + route)
+    })
+    const service = setup(makeRoot(), identity, transport, { received })
+    await service.request({ action: 'refresh' })
+    rooms = [room]
+    messages = [{ id: 'first-in-group', roomId: room.id, senderId: 'contact-b', senderName: '同事乙',
+      text: '第一条群消息', createdAt: Date.now(), mentions: [], attachments: [] }]
+
+    await vi.advanceTimersByTimeAsync(1500)
+
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({
+      conversations: [{ id: 'group:new-team', title: room.name, unread: 1 }],
+    })
+    expect(received).toHaveBeenCalledWith(expect.objectContaining({ title: room.name }))
+    expect(transport.mock.calls.map(([route]) => route)).toEqual(['/directory', '/inbox', '/inbox', '/directory', '/ack'])
+  })
+
+  it('deletes selected messages locally and keeps a removed group hidden until a new delivery', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const room = { id: 'review', name: '设计走查', ownerId: 'contact-b', memberIds: [identity.accountId, 'contact-b'] }
+    const now = Date.now()
+    const messages: MessagingWireMessage[] = Array.from({ length: 103 }, (_, index) => ({
+      id: `review-${index}`, roomId: room.id, senderId: 'contact-b', senderName: '同事乙', text: `消息 ${index}`,
+      createdAt: now + index, mentions: [], attachments: []
+    }))
+    const direct = { ...messages[0]!, id: 'direct-message', roomId: undefined, recipientId: identity.accountId }
+    let inbox = [...messages, direct]
+    let roomName = room.name
+    const transport: MessagingTransport = async (route, init) => {
+      if (route === '/directory') return Response.json({ ...directory(identity.accountId), rooms: [{ ...room, name: roomName }] })
+      if (route === '/inbox') return Response.json({ messages: inbox.slice(0, 100) })
+      if (route === '/ack') {
+        const acknowledged = new Set(jsonRequest(init).ids)
+        inbox = inbox.filter(message => !acknowledged.has(message.id))
+        return Response.json({ ok: true })
+      }
+      throw Error('Unexpected route ' + route)
+    }
+    const conversationId = 'group:review'
+    const service = setup(root, identity, transport)
+    await service.request({ action: 'refresh' })
+    await service.request({ action: 'save-draft', conversationId, text: '保留草稿', replyTo: 'review-0' })
+    const peerDevice = setup(makeRoot(), identity, transport)
+    inbox = [...messages, direct]
+    await peerDevice.request({ action: 'refresh' })
+    await expect(service.request({ action: 'remove-conversation', accountId: 'different-account', conversationId }))
+      .rejects.toThrow('登录账号已切换')
+    const remaining = await service.request({ action: 'remove-messages', accountId: identity.accountId, conversationId,
+      messageIds: ['review-0', 'review-102', 'review-102', direct.id] }) as MessagingSnapshot
+    expect(remaining.unread).toBe(102)
+    expect(remaining.conversations.find(item => item.id === conversationId)?.lastMessage?.id).toBe('review-101')
+    const selected = await service.request({ action: 'thread', conversationId, reconcileIds: ['review-0', 'review-102', direct.id] }) as MessagingThread
+    expect(selected.removedIds).toEqual(['review-0', 'review-102'])
+    expect(selected.draft.text).toBe('保留草稿')
+    expect(selected.draft.replyTo).toBeUndefined()
+    await expect(service.request({ action: 'thread', conversationId: 'direct:contact-b' })).resolves.toMatchObject({ messages: [{ id: direct.id }] })
+
+    await service.request({ action: 'remove-conversation', accountId: identity.accountId, conversationId })
+    service.stop()
+    roomName = '设计走查 · 更新群名'
+    inbox = [...messages, direct]
+    const restarted = setup(root, identity, transport)
+    const afterReplay = await restarted.request({ action: 'refresh' }) as MessagingSnapshot
+    expect(afterReplay.directory?.rooms[0]?.name).toBe(roomName)
+    expect(afterReplay.conversations.map(item => item.id)).toEqual(['direct:contact-b'])
+    await expect(restarted.request({ action: 'thread', conversationId })).rejects.toThrow('有效会话')
+    const peerSnapshot = await peerDevice.request({ action: 'snapshot' }) as MessagingSnapshot
+    expect(peerSnapshot.conversations.find(item => item.id === conversationId)?.lastMessage?.id).toBe('review-102')
+
+    inbox = [messages[0]!, { ...messages[0]!, id: 'review-new', createdAt: Math.max(now + 200, Date.now() + 1) }]
+    const reopened = await restarted.request({ action: 'refresh' }) as MessagingSnapshot
+    expect(reopened.conversations[0]).toMatchObject({ id: conversationId, title: roomName, ownerId: room.ownerId, unread: 1 })
+    await expect(restarted.request({ action: 'thread', conversationId })).resolves.toMatchObject({
+      draft: { text: '', attachments: [] }, messages: [{ id: 'review-new' }]
+    })
+  })
+
+  it('notifies once for newly stored messages in a conversation, even when acknowledgement is retried', async () => {
+    const identity = account()
+    const first: MessagingWireMessage = { id: 'first', senderId: 'contact-b', senderName: '同事乙',
+      recipientId: identity.accountId, createdAt: Date.now(), text: '第一条消息', mentions: [], attachments: [] }
+    const latest = { ...first, id: 'latest', text: '最新消息', createdAt: first.createdAt + 1 }
+    const self = { ...first, id: 'self-echo', senderId: identity.accountId, recipientId: first.senderId }
+    const received = vi.fn()
+    let ackFails = true
+    const service = setup(makeRoot(), identity, async route => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: [first, latest, self], recalls: [] })
+      if (route === '/ack') return Response.json({ ok: !ackFails }, { status: ackFails ? 503 : 200 })
+      throw Error('Unexpected route ' + route)
+    }, { received })
+    const result = await service.request({ action: 'refresh' }) as MessagingSnapshot
+    expect(result.unread).toBe(2)
+    expect(received).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      accountId: identity.accountId, title: '同事乙', count: 2, message: expect.objectContaining({ id: latest.id })
+    }))
+    ackFails = false
+    await service.request({ action: 'refresh' })
+    expect(received).toHaveBeenCalledTimes(1)
+  })
+
+  it('applies and acknowledges remote recalls, including recalls received before the original', async () => {
+    const identity = account()
+    const now = Date.now()
+    const first = { id: 'first', senderId: 'contact-b', senderName: '同事乙', recipientId: identity.accountId,
+      createdAt: now, text: '已收到的消息', mentions: [], attachments: [] }
+    const late = { ...first, id: 'late', text: '迟到的消息' }
+    let inbox: { messages: MessagingWireMessage[]; recalls: string[] } = { messages: [first], recalls: [] }
+    const acknowledgements: unknown[] = []
+    const service = setup(makeRoot(), identity, async (route, init) => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json(inbox)
+      if (route === '/ack') { acknowledgements.push(jsonRequest(init)); return Response.json({ ok: true }) }
+      throw Error('Unexpected route ' + route)
+    })
+    const conversationId = 'direct:contact-b'
+    await service.request({ action: 'refresh' })
+    await expect(service.request({ action: 'recall-message', messageId: first.id })).rejects.toThrow('无法撤回')
+    await service.request({ action: 'save-draft', conversationId, text: '保留的草稿', replyTo: first.id })
+    inbox = { messages: [late], recalls: [first.id, late.id] }
+    await service.request({ action: 'refresh' })
+    const thread = await service.request({ action: 'thread', conversationId }) as MessagingThread
+    expect(thread.messages).toHaveLength(1)
+    expect(thread.messages[0]).toMatchObject({ id: first.id, text: '', recalled: true, attachments: [] })
+    expect(thread.draft).toMatchObject({ text: '保留的草稿' })
+    expect(thread.draft.replyTo).toBeUndefined()
+    expect(acknowledgements).toEqual([{ ids: [first.id] }, { ids: [late.id], recalls: [first.id, late.id] }])
+    await service.request({ action: 'remove-message', messageId: first.id })
+    await expect(service.request({ action: 'thread', conversationId })).resolves.toMatchObject({ messages: [] })
+  })
+
+  it('keeps outgoing content when recall fails and clears it after successful confirmation', async () => {
+    const identity = account()
+    const root = makeRoot()
+    let online = false
+    const attempts: string[] = []
+    const service = setup(root, identity, async (route, init) => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/messages') return Response.json({ message: { ...jsonRequest(init), senderId: identity.accountId,
+        senderName: '我', createdAt: Date.now(), recallUntil: Date.now() + 60000 } })
+      if (route === '/messages/recall') {
+        attempts.push(jsonRequest(init).id)
+        return online ? Response.json({ ok: true }) : Response.json({}, { status: 503 })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    await service.request({ action: 'refresh' })
+    const conversationId = 'direct:contact-b'
+    await service.request({ action: 'create-direct', userId: 'contact-b' })
+    const sent = await service.request({ action: 'send', conversationId, text: '发送后可撤回' }) as MessagingMessage
+    await service.request({ action: 'refresh' })
+    const recall = { action: 'recall-message', messageId: sent.id }
+    await expect(service.request(recall)).rejects.toThrow()
+    await expect(service.request({ action: 'thread', conversationId })).resolves.toMatchObject({
+      messages: [{ text: '发送后可撤回', status: 'sent' }]
+    })
+    online = true
+    await service.request(recall)
+    expect(attempts).toEqual([sent.id, sent.id])
+    await expect(service.request({ action: 'thread', conversationId })).resolves.toMatchObject({
+      messages: [{ text: '', recalled: true }]
+    })
+  })
+
+  it('adds a current organization contact by public ID and persists it once for the current account', async () => {
+    const root = makeRoot()
+    const identity = account()
+    let memberPresent = true
+    const requests: string[] = []
+    const service = setup(root, identity, async (route, init) => {
+      if (route === '/directory') {
+        const value = directory(identity.accountId)
+        return Response.json({ ...value, contacts: memberPresent ? value.contacts : [] })
+      }
+      if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/contacts/lookup' || route === '/contacts/add') {
+        requests.push(jsonRequest(init).publicId)
+        if (!memberPresent) return Response.json({ error: { code: 'MESSAGING_CONTACT_UNAVAILABLE' } }, { status: 404 })
+        if (route === '/contacts/add' && jsonRequest(init).contactId !== 'contact-b')
+          return Response.json({ error: { code: 'MESSAGING_CONTACT_UNAVAILABLE' } }, { status: 404 })
+        return Response.json({ contact: { id: 'contact-b', name: '同事乙' }, organizationId: 'org', external: false, added: false })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    const publicId = '0123456789'
+    await service.request({ action: 'refresh' })
+    await expect(service.request({ action: 'lookup-contact', publicId })).resolves.toEqual({ contact: { id: 'contact-b', name: '同事乙' }, external: false, added: false })
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ addedContactIds: [] })
+    await expect(service.request({ action: 'add-contact', publicId: '123', contactId: 'contact-b' })).rejects.toThrow('10 位')
+    expect(requests).toEqual([publicId])
+    await expect(service.request({ action: 'add-contact', publicId, contactId: 'contact-c' })).rejects.toThrow('找不到')
+    const addContact = () => service.request({ action: 'add-contact', publicId, contactId: 'contact-b' })
+    await expect(Promise.all([addContact(), addContact()])).resolves.toMatchObject([{ added: true }, { added: true }])
+    const persisted = new MessagingStore(root, identity.accountId)
+    try { expect(persisted.addedContactIds(persisted.directory())).toEqual(['contact-b']) } finally { persisted.close() }
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ addedContactIds: ['contact-b'] })
+    memberPresent = false
+    await service.request({ action: 'refresh' })
+    await expect(addContact()).rejects.toThrow('找不到')
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ addedContactIds: [] })
+    memberPresent = true
+    identity.switchTo('account-d')
+    expect(await service.request({ action: 'refresh' })).toMatchObject({ accountId: 'account-d', addedContactIds: [] })
+  })
+
+  it('uses an added external contact for private communication and group creation', async () => {
+    const identity = account()
+    const contact = { id: 'external', name: '周宁' }
+    const ids = { publicId: '0123456789', contactId: contact.id }
+    let added = false
+    let allowed = true
+    let deliveries = 0
+    const passive = { id: 'passive-external', name: '对方添加的联系人', added: false }
+    const service = setup(makeRoot(), identity, async (route, init) => {
+      if (route === '/directory') return Response.json({
+        ...directory(identity.accountId), externalContacts: allowed && added ? [passive, { ...contact, added: true }] : [passive]
+      })
+      if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/contacts/lookup' || route === '/contacts/add') {
+        expect(jsonRequest(init)).toEqual(route === '/contacts/add' ? ids : { publicId: ids.publicId })
+        if (route === '/contacts/add') added = true
+        return Response.json({ contact, organizationId: 'org', external: true, added })
+      }
+      if (route === '/rooms') {
+        const { id, name, memberIds } = jsonRequest(init)
+        expect(memberIds).toEqual([contact.id])
+        return Response.json({ room: { id, name, ownerId: identity.accountId,
+          memberIds: [identity.accountId, contact.id], externalMembers: [contact] } })
+      }
+      if (route === '/messages') {
+        deliveries++
+        expect(jsonRequest(init)).toMatchObject({ recipientId: contact.id, text: '跨组织沟通' })
+        return Response.json({ message: { ...jsonRequest(init), senderId: identity.accountId, senderName: '我', createdAt: Date.now() } })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    const open = () => service.request({ action: 'create-direct', userId: contact.id })
+    await service.request({ action: 'refresh' })
+    await expect(service.request({ action: 'lookup-contact', publicId: ids.publicId })).resolves.toEqual({ contact, external: true, added: false })
+    await expect(open()).rejects.toThrow()
+    await expect(service.request({ action: 'create-group', title: '群聊', userIds: [passive.id] })).rejects.toThrow('选择联系人')
+    await expect(service.request({ action: 'add-contact', ...ids })).resolves.toEqual({ contact, external: true, added: true })
+    await expect(service.request({ action: 'directory', query: '周' })).resolves.toMatchObject({
+      contacts: [], externalContacts: [{ ...contact, added: true }]
+    })
+    await expect(open()).resolves.toMatchObject({ id: 'direct:external', title: contact.name })
+    await expect(service.request({ action: 'create-group', title: '群聊', userIds: [contact.id] }))
+      .resolves.toMatchObject({ kind: 'group', title: '群聊', memberIds: [identity.accountId, contact.id] })
+    await service.request({ action: 'send', conversationId: 'direct:external', text: '跨组织沟通' })
+    await service.request({ action: 'refresh' })
+    expect(deliveries).toBe(1)
+    allowed = false
+    await service.request({ action: 'refresh' })
+    await expect(open()).rejects.toThrow()
+  })
+
+  it('persists received files and message before ACK and avoids downloading them again if ACK failed', async () => {
+    const root = makeRoot()
+    const file = packageAttachment('图.png', png)
+    const identity = account()
+    const payload = {
+      id: 'mail-a', senderId: 'contact-b', senderName: '同事乙', recipientId: identity.accountId,
+      text: '附件', mentions: [], attachments: [file.attachment], createdAt: 123
+    }
+    let ackCount = 0
+    let downloadCount = 0
+    const service = setup(root, identity, async (route, init) => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: ackCount < 2 ? [payload] : [] })
+      if (route === '/ack') {
+        const persisted = new MessagingStore(root, identity.accountId)
+        try {
+          expect(jsonRequest(init)).toEqual({ ids: [payload.id] })
+          expect(persisted.message(payload.id)?.status).toBe('sent')
+          expect(persisted.attachment(file.attachment.id)?.bytes).toEqual(png)
+        } finally {
+          persisted.close()
+        }
+        if (++ackCount === 1) throw Error('ACK connection interruption')
+        return Response.json({ ok: true })
+      }
+      if (route === '/attachments/' + file.attachment.id) {
+        downloadCount++
+        return new Response(png)
+      }
+      throw Error('Unexpected route ' + route)
+    })
+
+    expect(await service.request({ action: 'refresh' })).toMatchObject({ status: 'offline', unread: 1 })
+    expect(await service.request({ action: 'refresh' })).toMatchObject({ status: 'online', unread: 1 })
+    expect(ackCount).toBe(2)
+    expect(downloadCount).toBe(1)
+    expect(await service.request({ action: 'mark-read', conversationId: 'direct:contact-b' })).toMatchObject({ unread: 0 })
+    expect(await service.request({ action: 'preview-attachment', attachmentId: file.attachment.id })).toEqual({
+      attachment: file.attachment, bytes: png
+    })
+    await service.request({ action: 'remove-message', messageId: payload.id })
+    const thread = await service.request({ action: 'thread', conversationId: 'direct:contact-b' }) as MessagingThread
+    expect(thread.messages).toEqual([])
+    await expect(service.request({ action: 'preview-attachment', attachmentId: file.attachment.id })).rejects.toThrow()
+  })
+
+  it('stages a knowledge file in its conversation and uploads it only when sent', async () => {
+    const identity = account()
+    const root = makeRoot()
+    const fileId = 'a'.repeat(32)
+    const source = join(root, 'storage-name.bin')
+    const bytes = Buffer.from([0x50, 0x4b, 3, 4, 0])
+    writeFileSync(source, bytes)
+    const readKnowledgeAttachment = vi.fn((id: string) => {
+      if (id !== fileId) throw Error('知识库文件不可用。')
+      return readAttachment(source, '项目计划.pptx')
+    })
+    const uploaded = vi.fn()
+    const service = setup(root, identity, async (route, init) => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/messages') return Response.json({ message: {
+        ...jsonRequest(init), senderId: identity.accountId, senderName: '本人', createdAt: 123
+      } })
+      if (route.startsWith('/attachments/')) {
+        const url = new URL('https://example.test' + route)
+        const body = init.body as Uint8Array
+        const attachment = { id: url.pathname.split('/').at(-1), name: url.searchParams.get('name'),
+          mime: new Headers(init.headers).get('content-type'), size: body.byteLength }
+        uploaded(Buffer.from(body), attachment.name)
+        return Response.json({ attachment })
+      }
+      throw Error('Unexpected route ' + route)
+    }, { readKnowledgeAttachment })
+    await service.request({ action: 'refresh' })
+    for (const userId of ['contact-b', 'contact-c']) await service.request({ action: 'create-direct', userId })
+    const conversationId = 'direct:contact-b'
+    await service.request({ action: 'save-draft', conversationId, text: '请查收' })
+    await expect(service.request({ action: 'attach-knowledge-file', conversationId, fileId: source })).rejects.toThrow('知识库文件')
+    const draft = await service.request({ action: 'attach-knowledge-file', conversationId, fileId }) as MessagingDraft
+    expect(readKnowledgeAttachment).toHaveBeenCalledTimes(1)
+    expect(draft).toMatchObject({ conversationId, text: '请查收', attachments: [
+      { name: '项目计划.pptx', size: 5, mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }
+    ] })
+    expect(await service.request({ action: 'thread', conversationId: 'direct:contact-c' })).toMatchObject({
+      draft: { attachments: [] }
+    })
+    expect(uploaded).not.toHaveBeenCalled()
+    await service.request({ action: 'send', conversationId, text: draft.text })
+    await service.request({ action: 'refresh' })
+    expect(uploaded).toHaveBeenCalledExactlyOnceWith(bytes, '项目计划.pptx')
+    expect(await service.request({ action: 'thread', conversationId })).toMatchObject({
+      messages: [{ status: 'sent', attachments: [{ name: '项目计划.pptx' }] }], draft: { attachments: [] }
+    })
+  })
+
+  it('durably restores the outbox, reuses the send ID and skips confirmed uploads after a lost response', async () => {
+    const identity = account()
+    const root = makeRoot()
+    const submitted: unknown[] = []
+    const uploads = vi.fn()
+    const fetch: MessagingTransport = async (route, init) => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/messages') {
+        const body = jsonRequest(init)
+        submitted.push(body)
+        if (submitted.length === 1) throw Error('Response lost after server commit')
+        return Response.json({ message: { ...body, senderId: identity.accountId, senderName: '本人', createdAt: 123 } })
+      }
+      if (route.startsWith('/attachments/')) {
+        const url = new URL('https://example.test' + route)
+        const attachment = {
+          id: url.pathname.split('/').at(-1), name: url.searchParams.get('name'),
+          mime: new Headers(init.headers).get('content-type'), size: (init.body as Uint8Array).byteLength
+        }
+        uploads()
+        return Response.json({ attachment })
+      }
+      throw Error('Unexpected route ' + route)
+    }
+    const service = setup(root, identity, fetch)
+    await service.request({ action: 'refresh' })
+    const conversationId = 'direct:contact-b'
+    await service.request({ action: 'create-direct', userId: 'contact-b' })
+    await service.request({ action: 'save-draft', conversationId, text: '你好' })
+    await service.request({ action: 'attach-data', conversationId, files: [{ name: '图.png', bytes: png }] })
+    const queued = await service.request({ action: 'send', conversationId, text: '你好' }) as MessagingMessage
+    expect(queued.status).toBe('queued')
+    await service.request({ action: 'refresh' })
+    service.stop()
+
+    const restarted = setup(root, identity, fetch)
+    const thread = await restarted.request({ action: 'thread', conversationId }) as MessagingThread
+    expect(thread.messages).toMatchObject([{ id: queued.id, status: 'queued' }])
+    expect(thread.draft).toMatchObject({ text: '', attachments: [] })
+    await restarted.request({ action: 'retry', messageId: queued.id })
+    await restarted.request({ action: 'refresh' })
+    const sent = await restarted.request({ action: 'thread', conversationId }) as MessagingThread
+    expect(sent.messages).toMatchObject([{ id: queued.id, status: 'sent', createdAt: 123 }])
+    expect(uploads).toHaveBeenCalledTimes(1)
+    expect(submitted).toHaveLength(2)
+    expect(submitted[1]).toEqual(submitted[0])
+  })
+
+  it('attaches screenshot results to the original draft and never crosses an account boundary', async () => {
+    const identity = account()
+    const root = makeRoot()
+    let complete!: (file: StoredAttachment) => void
+    const service = setup(root, identity, async route => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: [] })
+      throw Error('Unexpected route ' + route)
+    }, { capture: () => new Promise<StoredAttachment>(resolve => { complete = resolve }) })
+    await service.request({ action: 'refresh' })
+    await service.request({ action: 'create-direct', userId: 'contact-b' })
+    await service.request({ action: 'create-direct', userId: 'contact-c' })
+    const first = 'direct:contact-b'
+    const second = 'direct:contact-c'
+    const capturing = service.request({ action: 'capture-screenshot', conversationId: first })
+    await service.request({ action: 'save-draft', conversationId: second, text: '另一封草稿' })
+    const file = packageAttachment('截图.png', png)
+    complete(file)
+    expect(await capturing).toMatchObject({ conversationId: first, attachments: [file.attachment] })
+    expect((await service.request({ action: 'thread', conversationId: second }) as MessagingThread).draft)
+      .toMatchObject({ conversationId: second, text: '另一封草稿', attachments: [] })
+
+    const pending = service.request({ action: 'capture-screenshot', conversationId: first })
+    identity.switchTo('account-d')
+    complete(packageAttachment('晚返回.png', png))
+    await expect(pending).rejects.toThrow('账号已切换')
+    const snapshot = await service.request({ action: 'snapshot' }) as MessagingSnapshot
+    expect(snapshot).toMatchObject({ accountId: 'account-d', conversations: [], directory: null })
+    await expect(service.request({ action: 'preview-attachment', attachmentId: file.attachment.id })).rejects.toThrow()
+    identity.switchTo('account-a')
+    expect((await service.request({ action: 'thread', conversationId: first }) as { draft: MessagingDraft }).draft.attachments)
+      .toEqual([file.attachment])
+  })
+
+  it('preserves the draft image when a replacement cannot be written and replaces it atomically when valid', async () => {
+    const identity = account()
+    const service = setup(makeRoot(), identity, async route => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: [] })
+      throw Error('Unexpected route ' + route)
+    })
+    const draft = await service.request({ action: 'attach-data', files: [{ name: '截图.png', bytes: png }] }) as MessagingDraft
+    const original = draft.attachments[0]!
+    const action = { action: 'replace-draft-attachment', attachmentId: original.id, name: '已标注.png' }
+    await expect(service.request({ ...action, bytes: new Uint8Array() })).rejects.toThrow()
+    expect((await service.request({ action: 'thread' }) as MessagingThread).draft.attachments).toEqual([original])
+    const edited = await service.request({ ...action, bytes: png }) as MessagingDraft
+    expect(edited.attachments).toMatchObject([{ name: '已标注.png' }])
+    expect(edited.attachments[0]?.id).not.toBe(original.id)
+    await expect(service.request({ action: 'preview-attachment', attachmentId: original.id })).rejects.toThrow()
+  })
+
+  it('searches contacts, creates a group, replies in context and forwards independent image/video copies', async () => {
+    const identity = account()
+    const files = [packageAttachment('现场图.png', png), packageAttachment('录屏.webm', webm)]
+    const incoming: MessagingWireMessage = {
+      id: 'original', senderId: 'contact-b', senderName: '同事乙', recipientId: identity.accountId,
+      createdAt: 100, text: '请查看现场图和录屏。', mentions: [], attachments: files.map(file => file.attachment)
+    }
+    let inbox = [incoming]
+    let room: MessagingRoom | undefined
+    const sends: Omit<MessagingWireMessage, 'senderId' | 'senderName' | 'createdAt'>[] = []
+    const uploads = new Map<string, Uint8Array>()
+    const acks: string[][] = []
+    const transport = vi.fn<MessagingTransport>(async (route, init) => {
+      switch (route) {
+        case '/directory': return Response.json({ ...directory(identity.accountId), rooms: room ? [room] : [] })
+        case '/inbox': return Response.json({ messages: inbox })
+        case '/ack': {
+          const { ids } = jsonRequest(init) as { ids: string[] }
+          acks.push(ids)
+          inbox = inbox.filter(message => !ids.includes(message.id))
+          return Response.json({ ok: true })
+        }
+        case '/rooms': {
+          const input = jsonRequest(init) as MessagingRoom
+          room = { ...input, memberIds: [identity.accountId, ...input.memberIds] }
+          return Response.json({ room }, { status: 201 })
+        }
+        case '/messages': {
+          const message = jsonRequest(init)
+          sends.push(message)
+          return Response.json({ message: { ...message, createdAt: 200 + sends.length, senderId: identity.accountId, senderName: '自己' } })
+        }
+        default: {
+          const url = new URL('https://example.test' + route)
+          const id = url.pathname.split('/').at(-1)!
+          if (init.method === 'PUT') {
+            const bytes = init.body as Uint8Array
+            uploads.set(id, bytes)
+            return Response.json({ attachment: {
+              id, name: url.searchParams.get('name'), mime: new Headers(init.headers).get('content-type'), size: bytes.byteLength
+            } })
+          }
+          const existing = files.find(file => file.attachment.id === id)
+          if (!existing) throw Error('Unexpected attachment ' + id)
+          return new Response(Uint8Array.from(existing.bytes))
+        }
+      }
+    })
+    const service = setup(makeRoot(), identity, transport)
+    expect(await service.request({ action: 'refresh' })).toMatchObject({ status: 'online', unread: 1 })
+    for (const file of files) {
+      expect(await service.request({ action: 'preview-attachment', attachmentId: file.attachment.id })).toEqual(file)
+    }
+    expect(await service.request({ action: 'directory', query: '  同事丙  ' })).toMatchObject({
+      contacts: [{ id: 'contact-c', name: '同事丙' }]
+    })
+    await expect(service.request({ action: 'create-direct', userId: 'unknown' })).rejects.toThrow('添加联系人')
+    await expect(service.request({ action: 'create-group', title: '工作小组', userIds: ['unknown'] })).rejects.toThrow('选择联系人')
+    const group = await service.request({ action: 'create-group', title: ' 工作小组 ', userIds: ['contact-b', 'contact-c', 'contact-b'] }) as MessagingConversation
+    expect(group).toMatchObject({ kind: 'group', title: '工作小组', memberIds: [identity.accountId, 'contact-b', 'contact-c'] })
+    const joinNotice = [{ id: 'contact-b', name: '同事乙' }, { id: 'contact-c', name: '同事丙' }]
+    await expect(service.request({ action: 'thread', conversationId: group.id })).resolves.toMatchObject({ joinNotice })
+    expect(await service.request({ action: 'directory', query: '小组' })).toMatchObject({ rooms: [room], contacts: [] })
+    const direct = 'direct:contact-b'
+    await expect(service.request({ action: 'has-message', conversationId: direct, messageId: incoming.id })).resolves.toEqual({ exists: true })
+    await expect(service.request({ action: 'has-message', conversationId: group.id, messageId: incoming.id })).resolves.toEqual({ exists: false })
+    await service.request({ action: 'save-draft', conversationId: direct, text: '收到。', replyTo: incoming.id, mentions: ['contact-b'] })
+    await expect(service.request({ action: 'send', conversationId: group.id, text: '跨群回复', replyTo: incoming.id })).rejects.toThrow('当前会话')
+    const reply = await service.request({ action: 'send', conversationId: direct, text: '收到。' }) as MessagingMessage
+    await service.request({ action: 'refresh' })
+    expect(sends[0]).toMatchObject({ id: reply.id, recipientId: 'contact-b', replyTo: incoming.id, mentions: ['contact-b'] })
+    expect(await service.request({ action: 'thread', conversationId: direct })).toMatchObject({ draft: { text: '', mentions: [] } })
+
+    await service.request({ action: 'save-draft', conversationId: group.id, text: '已有的群聊草稿。' })
+    const forwarded = await service.request({ action: 'forward', conversationId: group.id, messageId: incoming.id }) as MessagingMessage
+    await service.request({ action: 'refresh' })
+    expect(sends[1]).toMatchObject({ roomId: room?.id, text: incoming.text, mentions: [], attachments: forwarded.attachments })
+    expect(sends[1]).not.toHaveProperty('replyTo')
+    const groupThread = await service.request({ action: 'thread', conversationId: group.id }) as MessagingThread
+    expect(groupThread.messages).toMatchObject([{ id: forwarded.id, status: 'sent' }])
+    expect(groupThread.joinNotice).toEqual(joinNotice)
+    expect(groupThread.draft.text).toBe('已有的群聊草稿。')
+    const beforeLocalDelete = transport.mock.calls.length
+    await service.request({ action: 'remove-message', messageId: incoming.id })
+    await expect(service.request({ action: 'has-message', conversationId: direct, messageId: incoming.id })).resolves.toEqual({ exists: false })
+    expect(transport.mock.calls).toHaveLength(beforeLocalDelete)
+    inbox = [incoming]
+    await service.request({ action: 'refresh' })
+    expect(acks).toEqual([[incoming.id], [incoming.id]])
+    const directThread = await service.request({ action: 'thread', conversationId: direct }) as MessagingThread
+    expect(directThread.messages.map(message => message.id)).toEqual([reply.id])
+    for (const [index, original] of files.entries()) {
+      const copied = forwarded.attachments[index]!
+      expect(copied).toEqual({ ...original.attachment, id: expect.any(String) })
+      expect(copied.id).not.toBe(original.attachment.id)
+      expect(uploads.get(copied.id)).toEqual(original.bytes)
+      await expect(service.request({ action: 'preview-attachment', attachmentId: original.attachment.id })).rejects.toThrow()
+      expect(await service.request({ action: 'preview-attachment', attachmentId: copied.id })).toEqual({
+        attachment: copied, bytes: original.bytes
+      })
+    }
+  })
+
+  it('preserves the original cards inside a merged forward and retries with the same attachments and send ID', async () => {
+    const identity = account()
+    const root = makeRoot()
+    const originalFile = packageAttachment('原始附件.png', png)
+    const nested: MessagingWireMessage = {
+      id: 'nested-card', senderId: 'contact-b', senderName: '同事乙', recipientId: identity.accountId,
+      text: '聊天记录 · 2 条消息', createdAt: 300, mentions: [], attachments: [originalFile.attachment],
+      forwarded: { title: '旧会话', messages: [
+        { senderName: '最早的发送者', text: '原始附件', createdAt: 100, attachmentIds: [originalFile.attachment.id] },
+        { senderName: '第三位发送者', text: '第三条', createdAt: 250, attachmentIds: [] }
+      ] }
+    }
+    const plain: MessagingWireMessage = {
+      id: 'between', senderId: 'contact-b', senderName: '同事乙', recipientId: identity.accountId,
+      text: '中间一条', createdAt: 200, mentions: [], attachments: []
+    }
+    let inbox = [nested, plain]
+    let recalls: string[] = []
+    const uploaded: [string, Uint8Array][] = []
+    const sentBodies: Array<Omit<MessagingWireMessage, 'senderId' | 'senderName' | 'createdAt'>> = []
+    const transport: MessagingTransport = async (route, init) => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: inbox, recalls })
+      if (route === '/ack') { inbox = []; recalls = []; return Response.json({ ok: true }) }
+      if (route === '/messages/merged/nested') {
+        const body = jsonRequest(init)
+        sentBodies.push(body)
+        if (sentBodies.length === 1) throw Error('Lost the receipt after the Worker committed')
+        return Response.json({ message: { ...body, senderId: identity.accountId, senderName: '自己', createdAt: 400 } })
+      }
+      if (route.startsWith('/attachments/')) {
+        const url = new URL('https://example.test' + route)
+        const id = url.pathname.split('/').at(-1)!
+        if (init.method !== 'PUT' && id === originalFile.attachment.id) return new Response(Uint8Array.from(png))
+        const bytes = init.body as Uint8Array
+        uploaded.push([id, bytes])
+        return Response.json({ attachment: { id, name: url.searchParams.get('name'), mime: new Headers(init.headers).get('content-type'), size: bytes.byteLength } })
+      }
+      throw Error('Unexpected route ' + route)
+    }
+    const service = setup(root, identity, transport)
+    await service.request({ action: 'refresh' })
+    await service.request({ action: 'create-direct', userId: 'contact-c' })
+    const conversationId = 'direct:contact-c'
+    await service.request({ action: 'save-draft', conversationId, text: '现有草稿' })
+    const pending = await service.request({
+      action: 'forward-many', accountId: identity.accountId, sourceConversationId: 'direct:contact-b',
+      conversationId, messageIds: [nested.id, plain.id]
+    }) as MessagingMessage
+    const copied = pending.attachments[0]!
+    expect(copied.id).not.toBe(originalFile.attachment.id)
+    expect(pending).toMatchObject({ status: 'queued', text: '聊天记录 · 2 条消息', forwarded: {
+      title: '同事乙', messages: [
+        { senderName: '同事乙', text: '中间一条', createdAt: 200, attachmentIds: [] },
+        { senderName: '同事乙', text: '[聊天记录] 旧会话', createdAt: 300, attachmentIds: [copied.id] }
+      ]
+    }, forwardedChildren: [{ index: 1, forwarded: {
+      title: '旧会话', messages: [
+        { senderName: '最早的发送者', text: '原始附件', createdAt: 100, attachmentIds: [copied.id] },
+        { senderName: '第三位发送者', text: '第三条', createdAt: 250, attachmentIds: [] }
+      ]
+    } }] })
+    await service.request({ action: 'refresh' })
+    service.stop()
+
+    const restarted = setup(root, identity, transport)
+    expect(await restarted.request({ action: 'thread', conversationId })).toMatchObject({
+      messages: [{ id: pending.id, forwarded: pending.forwarded, status: 'queued' }], draft: { text: '现有草稿' }
+    })
+    await restarted.request({ action: 'retry', messageId: pending.id })
+    await restarted.request({ action: 'refresh' })
+    expect(sentBodies).toHaveLength(2)
+    expect(sentBodies[1]).toEqual(sentBodies[0])
+    expect(sentBodies[0]!.forwardedChildren).toEqual(pending.forwardedChildren)
+    expect(uploaded).toEqual([[copied.id, png]])
+    expect(await restarted.request({ action: 'thread', conversationId })).toMatchObject({
+      messages: [{ id: pending.id, forwarded: pending.forwarded, status: 'sent' }]
+    })
+
+    const singleCopy = await restarted.request({ action: 'forward', messageId: pending.id, conversationId: 'direct:contact-b' }) as MessagingMessage
+    const newId = singleCopy.attachments[0]!.id
+    expect(newId).not.toBe(copied.id)
+    expect(singleCopy.forwarded).toMatchObject({ title: '同事乙', messages: [{ text: '中间一条' }, { attachmentIds: [newId] }] })
+    expect(singleCopy.forwardedChildren).toMatchObject([{ index: 1, forwarded: {
+      title: '旧会话', messages: [{ attachmentIds: [newId] }, { text: '第三条' }]
+    } }])
+    await restarted.request({ action: 'refresh' })
+    recalls = [nested.id]
+    await restarted.request({ action: 'refresh' })
+    const source = await restarted.request({ action: 'thread', conversationId: 'direct:contact-b' }) as MessagingThread
+    const recalled = source.messages.find(message => message.id === nested.id)
+    expect(recalled).toMatchObject({ recalled: true, attachments: [], text: '' })
+    expect(recalled?.forwarded).toBeUndefined()
+    expect(source.messages.find(message => message.id === singleCopy.id)?.forwarded).toEqual(singleCopy.forwarded)
+  })
+
+  it('forwards a text and an existing nested card individually in order through a retry', async () => {
+    vi.useFakeTimers()
+    const identity = account()
+    const entry = { senderName: '同事甲', text: '旧记录', createdAt: 20, attachmentIds: [] }
+    const inside = { title: '里面的会话', messages: [entry, { ...entry, text: '旧记录二' }] }
+    const card = { title: '转发人的会话', messages: [entry, { ...entry, text: '[聊天记录] 里面的会话' }] }
+    const children = [{ index: 1, forwarded: inside }]
+    const originals: MessagingWireMessage[] = [
+      { id: 'source-first', senderId: 'contact-b', senderName: '同事乙', recipientId: identity.accountId,
+        text: '第一条', createdAt: 100, mentions: [], attachments: [] },
+      { id: 'source-later', senderId: 'contact-b', senderName: '同事乙', recipientId: identity.accountId,
+        text: '聊天记录 · 2 条消息', createdAt: 200, mentions: [], attachments: [], forwarded: card, forwardedChildren: children }
+    ]
+    let inbox = originals
+    const requests: Array<{ id: string; text: string }> = []
+    const service = setup(makeRoot(), identity, async (route, init) => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: inbox })
+      if (route === '/ack') { inbox = []; return Response.json({ ok: true }) }
+      if (route !== '/messages' && route !== '/messages/merged/nested') throw Error('Unexpected route ' + route)
+      const outgoing = jsonRequest(init)
+      expect(route).toBe(outgoing.forwardedChildren ? '/messages/merged/nested' : '/messages')
+      requests.push(outgoing)
+      if (requests.length === 1) throw Error('Temporary connection failure')
+      return Response.json({ message: { ...outgoing, senderId: identity.accountId, senderName: '自己', createdAt: 1000 + requests.length } })
+    })
+    await service.request({ action: 'refresh' })
+    const target = 'direct:contact-c'
+    await service.request({ action: 'create-direct', userId: 'contact-c' })
+    await service.request({ action: 'save-draft', conversationId: target, text: '保留草稿' })
+    const queued = await service.request({ action: 'forward-each',
+      accountId: identity.accountId, sourceConversationId: 'direct:contact-b', conversationId: target,
+      messageIds: ['source-later', 'source-first']
+    }) as MessagingMessage[]
+    expect(queued.map(message => message.text)).toEqual(['第一条', '聊天记录 · 2 条消息'])
+    expect(queued[0]!.forwarded).toBeUndefined()
+    expect(queued[1]).toMatchObject({ forwarded: card, forwardedChildren: children })
+    await service.request({ action: 'refresh' })
+    await vi.advanceTimersByTimeAsync(1000)
+    await service.request({ action: 'refresh' })
+    expect(requests.map(message => message.text)).toEqual(['第一条'])
+    await vi.advanceTimersByTimeAsync(2000)
+    await service.request({ action: 'refresh' })
+    expect(requests.map(message => message.text)).toEqual(['第一条', '第一条', '聊天记录 · 2 条消息'])
+    expect(requests.map(message => message.id)).toEqual([queued[0]!.id, queued[0]!.id, queued[1]!.id])
+    expect(await service.request({ action: 'thread', conversationId: target })).toMatchObject({
+      messages: [{ text: '第一条', status: 'sent' }, { forwarded: card, forwardedChildren: children, status: 'sent' }], draft: { text: '保留草稿' }
+    })
+  })
+
+  it('rejects cross-conversation, oversized, and recalled selections before queuing a merged forward', async () => {
+    const identity = account()
+    const base: MessagingWireMessage = {
+      id: 'a-large', senderId: 'contact-b', senderName: '同事乙', recipientId: identity.accountId,
+      text: '大'.repeat(8000), createdAt: 100, mentions: [], attachments: []
+    }
+    const messages = [base, { ...base, id: 'b-large' }, { ...base, id: 'c-large' }, { ...base, id: 'other', senderId: 'contact-c' }]
+    const storeRoot = makeRoot()
+    let mail = messages
+    let recalls: string[] = []
+    const outbound = vi.fn()
+    const service = setup(storeRoot, identity, async route => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: mail, recalls })
+      if (route === '/ack') { mail = []; recalls = []; return Response.json({ ok: true }) }
+      outbound(route)
+      throw Error('Unexpected route ' + route)
+    })
+    await service.request({ action: 'refresh' })
+    const request = { action: 'forward-many', accountId: identity.accountId,
+      sourceConversationId: 'direct:contact-b', conversationId: 'direct:contact-c' }
+    await expect(service.request({ ...request, accountId: 'previous-account', messageIds: ['a-large', 'b-large'] })).rejects.toThrow('账号已切换')
+    await expect(service.request({ ...request, messageIds: ['a-large', 'other'] })).rejects.toThrow('源会话')
+    await expect(service.request({ ...request, messageIds: ['a-large', 'b-large', 'c-large'] })).rejects.toThrow('64 KiB')
+    recalls = ['b-large']
+    await service.request({ action: 'refresh' })
+    await expect(service.request({ ...request, messageIds: ['a-large', 'b-large'] })).rejects.toThrow('已发送且未撤回')
+    expect(outbound).not.toHaveBeenCalled()
+  })
+
+  it('rejects mismatched merged attachment IDs in inbox and never downgrades a merged send to the ordinary route', async () => {
+    const file = packageAttachment('文件.png', png)
+    const wire: MessagingWireMessage = {
+      id: 'forwarded-message', senderId: 'contact-b', senderName: '同事乙', recipientId: 'account-a',
+      text: '聊天记录 · 2 条消息', createdAt: 200, mentions: [], attachments: [file.attachment],
+      forwarded: { title: '测试', messages: [
+        { senderName: '同事乙', text: '第一条', createdAt: 100, attachmentIds: [file.attachment.id] },
+        { senderName: '同事乙', text: '第二条', createdAt: 101, attachmentIds: [] }
+      ] }
+    }
+    const broken = { ...wire, forwarded: { ...wire.forwarded!, messages: [
+      { ...wire.forwarded!.messages[0], attachmentIds: ['different-file'] }, wire.forwarded!.messages[1]
+    ] } }
+    const fetch = vi.fn<MessagingTransport>(async route => {
+      if (route === '/inbox') return Response.json({ messages: [broken] })
+      return Response.json({ error: { code: 'NOT_FOUND' } }, { status: 404 })
+    })
+    const cloud = new MessagingCloud(fetch)
+    const signal = new AbortController().signal
+    await expect(cloud.inbox(signal)).rejects.toThrow('收件箱返回了无效数据')
+    await expect(cloud.send(wire, signal)).rejects.toThrow('尚不支持合并转发')
+    const { forwarded: _forwarded, ...plainReceipt } = wire
+    fetch.mockResolvedValueOnce(Response.json({ message: plainReceipt }))
+    await expect(cloud.send(wire, signal)).rejects.toThrow('消息发送返回了无效数据')
+    expect(fetch.mock.calls.map(([route]) => route)).toEqual(['/inbox', '/messages/merged', '/messages/merged'])
+  })
+
+  it('applies group management immediately and keeps a departed room and its queued history read-only', async () => {
+    const identity = account()
+    const initial: MessagingRoom = { id: 'team-room', name: '项目群', ownerId: identity.accountId, memberIds: [identity.accountId, 'contact-b'] }
+    let room: MessagingRoom | null = initial
+    const conversationId = 'group:team-room'
+    let holdDirectory = false
+    let releaseDirectory: (() => void) | undefined
+    let inbox: MessagingWireMessage[] = [{
+      id: 'room-received', roomId: initial.id, senderId: 'contact-b', senderName: '同事乙', text: '已接收的群聊消息',
+      createdAt: 1, mentions: [], attachments: []
+    }]
+    const possibleSend = vi.fn()
+    const mutations: MessagingGroupChange[] = []
+    const service = setup(makeRoot(), identity, async (route, init) => {
+      if (route === '/directory') {
+        const response = Response.json({ ...directory(identity.accountId), rooms: room ? [room] : [],
+          externalContacts: [{ id: 'external', name: '外部联系人', added: true }] })
+        if (holdDirectory) {
+          holdDirectory = false
+          await new Promise<void>(resolve => { releaseDirectory = resolve })
+        }
+        return response
+      }
+      if (route === '/inbox') return Response.json({ messages: inbox })
+      if (route === '/ack') {
+        inbox = []
+        return Response.json({ ok: true })
+      }
+      if (route === '/messages') {
+        possibleSend()
+        throw Error('Left room should not contact the message endpoint')
+      }
+      if (route !== '/rooms/manage' || !room) throw Error('Unexpected route ' + route)
+      const { id, ...change } = jsonRequest(init) as { id: string } & MessagingGroupChange
+      expect(id).toBe(initial.id)
+      mutations.push(change)
+      if (change.operation === 'rename') room = { ...room, name: change.name }
+      if (change.operation === 'invite') room = { ...room, memberIds: [...room.memberIds, ...change.memberIds] }
+      if (change.operation === 'remove') room = { ...room, memberIds: room.memberIds.filter(id => id !== change.memberId) }
+      if (change.operation === 'leave') room = null
+      return Response.json({ room })
+    })
+    const manage = (change: MessagingGroupChange) => service.request({ action: 'manage-group', conversationId, change })
+    await service.request({ action: 'refresh' })
+    expect(await manage({ operation: 'rename', name: '  已改名称  ' })).toMatchObject({ name: '已改名称' })
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ conversations: [{ title: '已改名称', ownerId: identity.accountId }] })
+    await expect(manage({ operation: 'invite', memberIds: ['unlisted'] })).rejects.toThrow('群聊成员已不可用')
+    expect(await manage({ operation: 'invite', memberIds: ['contact-c', 'external', 'contact-c'] }))
+      .toMatchObject({ memberIds: [identity.accountId, 'contact-b', 'contact-c', 'external'] })
+    await expect(manage({ operation: 'remove', memberId: identity.accountId })).rejects.toThrow('退出群聊')
+    expect(await manage({ operation: 'remove', memberId: 'contact-b' })).toMatchObject({ memberIds: [identity.accountId, 'contact-c', 'external'] })
+    await service.request({ action: 'refresh' })
+
+    holdDirectory = true
+    const queued = await service.request({ action: 'send', conversationId, text: '等待期间的发送' }) as MessagingMessage
+    expect(queued.status).toBe('queued')
+    expect(releaseDirectory).toBeDefined()
+    await service.request({ action: 'save-draft', conversationId, text: '保留这一份草稿' })
+    expect(await manage({ operation: 'leave' })).toBeNull()
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ directory: { rooms: [] }, conversations: [{ id: conversationId, readOnly: true }] })
+    expect(await manage({ operation: 'leave' })).toBeNull()
+    releaseDirectory?.()
+    expect(await service.request({ action: 'refresh' })).toMatchObject({ directory: { rooms: [] }, conversations: [{ id: conversationId, readOnly: true }] })
+    const thread = await service.request({ action: 'thread', conversationId }) as MessagingThread
+    expect(thread.messages).toMatchObject([{ id: 'room-received', status: 'sent' }, { id: queued.id, status: 'failed' }])
+    expect(thread.draft.text).toBe('保留这一份草稿')
+    await expect(service.request({ action: 'send', conversationId, text: '无法发送的新消息' })).rejects.toThrow('只能查看本机历史')
+    await expect(service.request({ action: 'retry', messageId: queued.id })).rejects.toThrow('只能查看本机历史')
+    await expect(service.request({ action: 'forward', conversationId, messageId: 'room-received' })).rejects.toThrow('只能查看本机历史')
+    expect(possibleSend).not.toHaveBeenCalled()
+    expect(mutations).toEqual([
+      { operation: 'rename', name: '已改名称' }, { operation: 'invite', memberIds: ['contact-c', 'external'] },
+      { operation: 'remove', memberId: 'contact-b' }, { operation: 'leave' }
+    ])
+  })
+
+  it('invites a contact and the signed-in member’s own assistant and keeps synced join notices in local history', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test', retrieve: vi.fn(),
+      navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false, workspace: vi.fn(), insertImage: vi.fn() })
+    const accountId = identity.accountId
+    let room: MessagingRoom = { id: 'existing', name: '已有群', memberIds: [accountId, 'contact-b'], ownerId: 'contact-b' }
+    const conversationId = 'group:existing'
+    const transport = vi.fn<MessagingTransport>(async (route, init) => {
+      if (route === '/directory') return Response.json({ ...directory(accountId), rooms: [room] })
+      if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/rooms/invite-with-assistants') {
+        const { assistants, memberIds } = jsonRequest(init)
+        expect(memberIds).toEqual(['contact-c'])
+        const [input] = assistants
+        expect(input).toMatchObject({ profileId: MESSAGING_ATHENA })
+        const seat = { ...input, name: '我的' + input.name, ownerId: accountId }
+        room = { ...room, memberIds: [...room.memberIds, ...memberIds], assistants: [seat], joinNotices: [{ id: 'later-invite', createdAt: 12,
+          people: [{ id: 'contact-c', name: '同事丙' }, { id: seat.id, name: seat.name, assistantCharacter: seat.character }] }] }
+        return Response.json({ room })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    const service = setup(root, identity, transport, { athena })
+    await service.request({ action: 'refresh' })
+    const manage = (change: MessagingGroupChange) => service.request({ action: 'manage-group', conversationId, change })
+    await expect(manage({ operation: 'invite', memberIds: [], assistantIds: ['athena:11111111-1111-4111-8111-111111111111'] }))
+      .rejects.toThrow('只能添加自己账号中的智能体')
+    await expect(manage({ operation: 'invite', memberIds: ['contact-c'], assistantIds: [MESSAGING_ATHENA] }))
+      .resolves.toMatchObject({ memberIds: [accountId, 'contact-b', 'contact-c'], assistants: [{ profileId: MESSAGING_ATHENA, ownerId: accountId }] })
+    await service.request({ action: 'refresh' })
+    expect(await service.request({ action: 'thread', conversationId })).toMatchObject({
+      joinNotice: [{ id: 'contact-b', name: '同事乙' }], joinNotices: room.joinNotices
+    })
+    await manage({ operation: 'invite', memberIds: [], assistantIds: [MESSAGING_ATHENA] })
+    expect(transport.mock.calls.filter(([route]) => route === '/rooms/invite-with-assistants')).toHaveLength(1)
+    const notices = room.joinNotices
+    room = { ...room, joinNotices: undefined, assistants: [] }
+    await service.request({ action: 'refresh' })
+    expect(await service.request({ action: 'thread', conversationId })).toMatchObject({ joinNotices: notices })
+  })
+
+  it('accepts older room metadata and picks up removal or ownership changes from the next directory refresh', async () => {
+    const identity = account()
+    const legacy: MessagingRoom = { id: 'legacy-group', name: '群聊', memberIds: [identity.accountId, 'contact-b'] }
+    let rooms = [legacy]
+    let mutations = 0
+    const service = setup(makeRoot(), identity, async route => {
+      if (route === '/directory') return Response.json({ ...directory(identity.accountId), rooms })
+      if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/rooms/manage') {
+        mutations++
+        return Response.json({ error: { code: 'NOT_FOUND' } }, { status: 404 })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    const conversationId = 'group:legacy-group'
+    const rename = { action: 'manage-group', conversationId, change: { operation: 'rename', name: '新名称' } }
+    const snapshot = await service.request({ action: 'refresh' }) as MessagingSnapshot
+    expect(snapshot.conversations[0]).toMatchObject({ id: conversationId, title: legacy.name })
+    expect(snapshot.conversations[0]?.ownerId).toBeUndefined()
+    expect(snapshot.conversations[0]?.readOnly).toBeUndefined()
+    await expect(service.request(rename)).rejects.toThrow('当前服务暂未开通群聊管理')
+    await service.request({ action: 'save-draft', conversationId, text: '老版本草稿' })
+
+    rooms = []
+    expect(await service.request({ action: 'refresh' })).toMatchObject({ conversations: [{ id: conversationId, readOnly: true }] })
+    await expect(service.request(rename)).rejects.toThrow('只能查看本机历史')
+    rooms = [{ ...legacy, ownerId: 'contact-b', name: '重新加入的群' }]
+    const rejoined = await service.request({ action: 'refresh' }) as MessagingSnapshot
+    expect(rejoined.conversations[0]).toMatchObject({ id: conversationId, ownerId: 'contact-b', title: '重新加入的群' })
+    expect(rejoined.conversations[0]?.readOnly).toBeUndefined()
+    await expect(service.request(rename)).rejects.toThrow('只有群主可以管理群聊')
+    expect(await service.request({ action: 'thread', conversationId })).toMatchObject({ draft: { text: '老版本草稿' } })
+    expect(mutations).toBe(1)
+  })
+
+  it('discards group mutation replies after the account has changed', async () => {
+    const identity = account()
+    const original: MessagingRoom = { id: 'signed-in-room', name: '原群名', ownerId: identity.accountId, memberIds: [identity.accountId, 'contact-b'] }
+    let release!: (response: Response) => void
+    let start!: () => void
+    const requested = new Promise<void>(resolve => { start = resolve })
+    const service = setup(makeRoot(), identity, async route => {
+      if (route === '/directory') return Response.json({ ...directory(identity.accountId), rooms: [original] })
+      if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/rooms/manage') {
+        start()
+        return new Promise<Response>(resolve => { release = resolve })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    await service.request({ action: 'refresh' })
+    const change = service.request({ action: 'manage-group', conversationId: 'group:signed-in-room', change: { operation: 'rename', name: '来自旧操作' } })
+    await requested
+    identity.switchTo('other-account')
+    release(Response.json({ room: { ...original, name: '来自旧操作' } }))
+    await expect(change).rejects.toThrow('账号已切换')
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ accountId: 'other-account', conversations: [] })
+    identity.switchTo('account-a')
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ accountId: 'account-a', conversations: [{ title: '原群名' }] })
+  })
+
+  it('acknowledges multiple incoming pages and paginates tied timestamps without gaps', async () => {
+    const identity = account()
+    const messages = Array.from({ length: 105 }, (_, index): MessagingWireMessage => ({
+      id: 'message-' + String(index).padStart(3, '0'), text: '消息 ' + index, senderId: 'contact-b', senderName: '乙',
+      recipientId: identity.accountId, createdAt: 1000 + Math.floor(index / 50), mentions: [], attachments: []
+    }))
+    let inbox = messages
+    const pageSizes: number[] = []
+    const service = setup(makeRoot(), identity, async (route, init) => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: inbox.slice(0, 100) })
+      if (route === '/ack') {
+        const { ids } = jsonRequest(init) as { ids: string[] }
+        pageSizes.push(ids.length)
+        inbox = inbox.filter(message => !ids.includes(message.id))
+        return Response.json({ ok: true })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    expect(await service.request({ action: 'refresh' })).toMatchObject({ unread: 105 })
+    expect(pageSizes).toEqual([100, 5])
+    const request = { action: 'thread', conversationId: 'direct:contact-b' }
+    const latest = await service.request(request) as MessagingThread
+    const { createdAt, id } = latest.messages[0]!
+    expect(latest.messages).toHaveLength(100)
+    const earlier = await service.request({ ...request, before: { createdAt, id } }) as MessagingThread
+    expect(earlier.messages).toHaveLength(5)
+    expect([...earlier.messages, ...latest.messages].map(message => message.id)).toEqual(messages.map(message => message.id))
+    expect(await service.request({ ...request, before: { createdAt: 1000, id: 'message-000' } })).toMatchObject({ messages: [] })
+    await expect(service.request({ ...request, before: { createdAt: -1, id } })).rejects.toThrow('分页位置无效')
+    expect(await service.request({ action: 'mark-read', conversationId: request.conversationId })).toMatchObject({ unread: 0 })
+  })
+
+  it('does not acknowledge a truncated attachment and still acknowledges other complete deliveries', async () => {
+    const identity = account()
+    const file = packageAttachment('未下载完整的录屏.webm', webm)
+    const base = { senderId: 'contact-b', senderName: '乙', recipientId: identity.accountId, createdAt: 1000, mentions: [] }
+    let inbox: MessagingWireMessage[] = [
+      { ...base, id: 'message-asset', text: '请查看录屏', attachments: [file.attachment] },
+      { ...base, id: 'message-text', text: '正文先到', attachments: [] }
+    ]
+    const checks: string[][] = []
+    let downloads = 0
+    const service = setup(makeRoot(), identity, async (route, init) => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: inbox })
+      if (route === '/ack') {
+        const { ids } = jsonRequest(init) as { ids: string[] }
+        checks.push(ids)
+        inbox = inbox.filter(message => !ids.includes(message.id))
+        return Response.json({ ok: true })
+      }
+      if (route === '/attachments/' + file.attachment.id) return new Response(++downloads === 1 ? webm.slice(0, 2) : webm)
+      throw Error('Unexpected route ' + route)
+    })
+    expect(await service.request({ action: 'refresh' })).toMatchObject({ status: 'offline', unread: 1 })
+    expect(checks).toEqual([['message-text']])
+    const thread = { action: 'thread', conversationId: 'direct:contact-b' }
+    expect(await service.request(thread)).toMatchObject({ messages: [{ id: 'message-text' }] })
+    await expect(service.request({ action: 'preview-attachment', attachmentId: file.attachment.id })).rejects.toThrow()
+    expect(await service.request({ action: 'refresh' })).toMatchObject({ status: 'online', unread: 2 })
+    expect(checks).toEqual([['message-text'], ['message-asset']])
+    expect(await service.request({ action: 'preview-attachment', attachmentId: file.attachment.id })).toEqual(file)
+  })
+
+  it('distinguishes a signed-out user from a valid account without an organization', async () => {
+    const identity = account()
+    const contact = { id: 'contact-b', name: '联系人乙' }
+    let added = false
+    const transport = vi.fn<MessagingTransport>(async route => {
+      if (route === '/directory') return Response.json({ self: { id: identity.accountId, name: '个人账号' },
+        organization: null, contacts: [], ...(added && { personalContacts: [contact] }), rooms: [] })
+      if (route === '/contacts/add') added = true
+      if (route === '/contacts/lookup' || route === '/contacts/add')
+        return Response.json({ contact, organizationId: null, external: false, added })
+      throw Error('Unexpected route ' + route)
+    })
+    const service = setup(makeRoot(), identity, transport)
+    expect(await service.request({ action: 'refresh' })).toMatchObject({ status: 'organization-required', directory: { organization: null }, unread: 0 })
+    expect(transport.mock.calls.map(([route]) => route)).toEqual(['/directory'])
+    await expect(service.request({ action: 'create-direct', userId: 'contact-b' })).rejects.toThrow('添加联系人')
+    const publicId = '0000000002'
+    await expect(service.request({ action: 'lookup-contact', publicId })).resolves.toEqual({ contact, external: false, added: false })
+    await expect(service.request({ action: 'add-contact', publicId, contactId: contact.id })).resolves.toEqual({ contact, external: false, added: true })
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ directory: { personalContacts: [contact] } })
+    expect(await service.request({ action: 'refresh' })).toMatchObject({ status: 'organization-required', directory: { personalContacts: [contact] } })
+    identity.authenticated = false
+    identity.switchTo('')
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ status: 'signed-out', accountId: null, directory: null, conversations: [] })
+    expect(await service.request({ action: 'directory' })).toBeNull()
+    await expect(service.request({ action: 'thread' })).rejects.toThrow('先登录')
+  })
+
+  it('handles native chooser cancellation, reads dropped files and routes safe open and save actions', async () => {
+    const identity = account()
+    const root = makeRoot()
+    const picture = join(root, '原图.png')
+    const document = join(root, '详情.txt')
+    const executable = join(root, 'example.command')
+    const text = new TextEncoder().encode('验收附件')
+    const opaque = new TextEncoder().encode('本地文件测试')
+    writeFileSync(picture, png)
+    writeFileSync(document, text)
+    writeFileSync(executable, opaque)
+    const chooseFiles = vi.fn<() => Promise<string[]>>().mockResolvedValueOnce([]).mockResolvedValueOnce([picture, document])
+    const saveFile = vi.fn<(name: string, bytes: Uint8Array, assertCurrent: () => void) => Promise<string | null>>()
+      .mockImplementationOnce(async (_name, _data, assertCurrent) => { assertCurrent(); return null })
+      .mockImplementationOnce(async (_name, _data, assertCurrent) => { assertCurrent(); return join(root, 'saved.command') })
+    const openFile = vi.fn(async (_name: string, _data: Uint8Array, assertCurrent: () => void) => { assertCurrent() })
+    const transport = vi.fn<MessagingTransport>(async route => { throw Error('Unexpected route ' + route) })
+    const revealFile = vi.fn(async (_file: StoredAttachment, _path: string | undefined, assertCurrent: () => void) => { assertCurrent() })
+    const service = setup(root, identity, transport, { chooseFiles, saveFile, openFile, revealFile })
+    await service.request({ action: 'save-draft', text: '原草稿' })
+    expect(await service.request({ action: 'choose-files' })).toMatchObject({ text: '原草稿', attachments: [] })
+    const picked = await service.request({ action: 'choose-files' }) as MessagingDraft
+    const [image, plain] = picked.attachments
+    expect(picked.attachments).toMatchObject([{ name: '原图.png', mime: 'image/png' }, { name: '详情.txt', mime: 'text/plain' }])
+    const dropped = await service.request({ action: 'attach-files', paths: [executable] }) as MessagingDraft
+    const unsafe = dropped.attachments.at(-1)!
+    await expect(service.request({ action: 'attach-files', paths: [picture, document] })).rejects.toThrow('最多添加 4 个')
+    await expect(service.request({ action: 'attach-files', paths: [root] })).rejects.toThrow('普通文件')
+    expect(await service.request({ action: 'preview-attachment', attachmentId: image!.id })).toEqual({ attachment: image, bytes: png })
+    expect(await service.request({ action: 'preview-attachment', attachmentId: plain!.id })).toEqual({ attachment: plain, bytes: null })
+    expect(await service.request({ action: 'open-attachment', attachmentId: plain!.id })).toEqual({ ok: true })
+    expect(openFile).toHaveBeenCalledExactlyOnceWith('详情.txt', text, expect.any(Function))
+    await expect(service.request({ action: 'open-attachment', attachmentId: unsafe.id })).rejects.toThrow('请先保存')
+    expect(await service.request({ action: 'save-attachment', attachmentId: unsafe.id })).toEqual({ ok: false })
+    expect(await service.request({ action: 'save-attachment', attachmentId: unsafe.id })).toEqual({ ok: true })
+    expect(saveFile).toHaveBeenLastCalledWith('example.command', opaque, expect.any(Function))
+    await expect(service.request({ action: 'reveal-attachment', attachmentId: unsafe.id })).resolves.toEqual({ ok: true })
+    expect(revealFile).toHaveBeenLastCalledWith({ attachment: unsafe, bytes: opaque }, join(root, 'saved.command'), expect.any(Function))
+    await service.request({ action: 'reveal-attachment', attachmentId: plain!.id })
+    expect(revealFile).toHaveBeenLastCalledWith({ attachment: plain, bytes: text }, document, expect.any(Function))
+    const pasted = await service.request({ action: 'attach-data', files: [{ name: '粘贴.png', bytes: png }] }) as MessagingDraft
+    await service.request({ action: 'reveal-attachment', attachmentId: pasted.attachments.at(-1)!.id })
+    expect(revealFile).toHaveBeenLastCalledWith({ attachment: pasted.attachments.at(-1), bytes: png }, undefined, expect.any(Function))
+    await service.request({ action: 'remove-attachment', attachmentId: pasted.attachments.at(-1)!.id })
+    expect(await service.request({ action: 'remove-attachment', attachmentId: unsafe.id })).toMatchObject({
+      attachments: [image, plain], text: '原草稿'
+    })
+    await expect(service.request({ action: 'preview-attachment', attachmentId: unsafe.id })).rejects.toThrow('尚未下载')
+  })
+
+  it('keeps the draft unchanged on capture cancellation and accepts a recorded WebM', async () => {
+    const identity = account()
+    const capture = vi.fn<() => Promise<StoredAttachment | null>>()
+      .mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce(packageAttachment('录屏.webm', webm))
+    const service = setup(makeRoot(), identity, async route => { throw Error('Unexpected route ' + route) }, { capture })
+    await service.request({ action: 'save-draft', text: '录制说明。' })
+    expect(await service.request({ action: 'capture-screenshot' })).toMatchObject({ text: '录制说明。', attachments: [] })
+    expect(await service.request({ action: 'capture-recording' })).toMatchObject({ text: '录制说明。', attachments: [] })
+    const recording = await service.request({ action: 'capture-recording' }) as MessagingDraft
+    expect(recording.attachments[0]).toMatchObject({ name: '录屏.webm', mime: 'video/webm', size: webm.byteLength })
+    expect(capture.mock.calls).toEqual([
+      ['screenshot', expect.any(AbortSignal)], ['recording', expect.any(AbortSignal)], ['recording', expect.any(AbortSignal)]
+    ])
+    expect(await service.request({ action: 'preview-attachment', attachmentId: recording.attachments[0]!.id })).toMatchObject({ bytes: webm })
+  })
+
+  it('exposes a failed send, retries its stable ID and preserves attachments not selected for this message', async () => {
+    const identity = account()
+    let postCount = 0
+    const uploaded: string[] = []
+    const service = setup(makeRoot(), identity, async (route, init) => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/messages') {
+        if (++postCount === 1) return Response.json({ error: { code: 'MESSAGE_TARGET_UNAVAILABLE' } }, { status: 403 })
+        return Response.json({ message: { ...jsonRequest(init), senderId: identity.accountId, senderName: '自己', createdAt: 1 } })
+      }
+      if (route.startsWith('/attachments/')) {
+        const url = new URL('https://example.test' + route)
+        const id = url.pathname.split('/').at(-1)!
+        uploaded.push(id)
+        return Response.json({ attachment: {
+          id, name: url.searchParams.get('name'), mime: new Headers(init.headers).get('content-type'), size: (init.body as Uint8Array).byteLength
+        } })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    await service.request({ action: 'refresh' })
+    await service.request({ action: 'create-direct', userId: 'contact-b' })
+    const conversationId = 'direct:contact-b'
+    const draft = await service.request({ action: 'attach-data', conversationId,
+      files: [{ name: '一.png', bytes: png }, { name: '二.webm', bytes: webm }] }) as MessagingDraft
+    const [sent, unsent] = draft.attachments
+    const queued = await service.request({ action: 'send', conversationId, text: '', attachmentIds: [sent!.id] }) as MessagingMessage
+    await service.request({ action: 'refresh' })
+    expect(await service.request({ action: 'thread', conversationId })).toMatchObject({
+      messages: [{ id: queued.id, status: 'failed', error: expect.stringContaining('不可用') }], draft: { attachments: [unsent] }
+    })
+    expect(await service.request({ action: 'retry', messageId: queued.id })).toMatchObject({ id: queued.id, status: 'queued' })
+    await service.request({ action: 'refresh' })
+    expect(await service.request({ action: 'thread', conversationId })).toMatchObject({
+      messages: [{ id: queued.id, status: 'sent', attachments: [sent] }], draft: { attachments: [unsent] }
+    })
+    expect(uploaded).toEqual([sent!.id])
+    expect(postCount).toBe(2)
+    await expect(service.request({ action: 'retry', messageId: queued.id })).rejects.toThrow('找不到待发送的消息')
+  })
+})
+
+describe('messaging media', () => {
+  it('maps CSS selection bounds to native screenshot pixels and guards out-of-display input', () => {
+    expect(screenshotCrop({ x: 15, y: 20, width: 40, height: 80, viewportWidth: 1440, viewportHeight: 900 },
+      { width: 2880, height: 1800 })).toEqual({ x: 30, y: 40, width: 80, height: 160 })
+    expect(screenshotCrop({ x: 995.7, y: 495.1, width: 4.3, height: 4.9, viewportWidth: 1000, viewportHeight: 500 },
+      { width: 1500, height: 750 })).toEqual({ x: 1493, y: 742, width: 7, height: 8 })
+    expect(() => screenshotCrop({ x: 100, y: 5, width: 20, height: 20, viewportWidth: 100, viewportHeight: 100 },
+      { width: 200, height: 200 })).toThrow()
+  })
+
+  it('previews only recognized media bytes and never opens an executable filename', () => {
+    const safe = packageAttachment('图片.png', png)
+    expect(canPreview(safe)).toBe(true)
+    expect(canOpen(safe)).toBe(true)
+    expect(canOpen({ ...safe, attachment: { ...safe.attachment, name: '恶意图.command' } })).toBe(false)
+    const script = new TextEncoder().encode('<svg onload="alert(1)"></svg>')
+    expect(canPreview({ ...safe, bytes: script })).toBe(false)
+    expect(canPreview(packageAttachment('图片.svg', script))).toBe(false)
+  })
+})

@@ -1,12 +1,19 @@
+import { execFile } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { promisify } from 'node:util'
+import { pathToFileURL } from 'node:url'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { installBundledPluginProfile } from '../src/main/bundled-plugin-profile'
+import * as windowsProfile from '../src/main/windows-profile-copy'
 import { patchBetterSidebarClient } from '../scripts/lib/patch-sherlock-better-sidebar.mjs'
 import { patchSherlockOfficePreviewClient } from '../scripts/lib/patch-sherlock-office-preview.mjs'
+import { stripPptxResizePatch } from '../scripts/lib/pptx-resize-settle.mjs'
+import { stripPptxEditorPatch } from '../scripts/lib/pptx-editor-ui.mjs'
 
 const temporaryDirectories: string[] = []
 
@@ -54,6 +61,7 @@ async function makeBundledProfile(root: string): Promise<string> {
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   for (const directory of temporaryDirectories.splice(0)) {
     if (existsSync(directory)) {
       // Test cleanup is intentionally limited to directories created under os.tmpdir().
@@ -64,7 +72,7 @@ afterEach(() => {
 
 describe('bundled Sherlock plugin profile', () => {
   it('prepares the bundled Office adapter reproducibly and fails closed on a drifted bundle', async () => {
-    const source = await readFile(
+    const source = stripPptxResizePatch(await readFile(
       path.resolve(
         import.meta.dirname,
         '..',
@@ -77,7 +85,9 @@ describe('bundled Sherlock plugin profile', () => {
         'client.js'
       ),
       'utf8'
-    )
+    ))
+    // The packaged fixture has a final PPT resize layer; Office's pinned hash
+    // deliberately validates its input before that independently reapplied layer.
     const patched = patchSherlockOfficePreviewClient(source)
 
     expect(patchSherlockOfficePreviewClient(patched)).toBe(patched)
@@ -124,6 +134,33 @@ describe('bundled Sherlock plugin profile', () => {
         'const inject = ["unexpected-office-api"];'
       ))).toThrow(/Office preview .*expected 1, found 0/u)
     }
+  })
+
+  it('upgrades versioned PPT layers, then reprepares byte-for-byte and rejects unrelated Office changes', async () => {
+    const packaged = path.resolve(import.meta.dirname, '../build/sherlock-plugin-profile/vendor/@huanlin/dsh-plugin-better-sidebar-plugin-office')
+    const fixture = await temporaryDirectory('sherlock-office-package')
+    await mkdir(path.join(fixture, 'lib'))
+    await writeFile(path.join(fixture, 'package.json'), await readFile(path.join(packaged, 'package.json')))
+    const original = await readFile(path.join(packaged, 'lib/client.js'), 'utf8')
+    const clientPath = path.join(fixture, 'lib/client.js')
+    await writeFile(clientPath, original)
+    // Run the real prepare helper under Node: Vitest transforms function.toString()
+    // in the resize generator and inserts harmless semicolons into its payload.
+    const moduleUrl = pathToFileURL(path.resolve(import.meta.dirname, '../scripts/lib/patch-sherlock-office-preview.mjs')).href
+    const prepare = () => promisify(execFile)(process.execPath, ['--input-type=module', '-e',
+      `import {patchSherlockOfficePreviewPackage} from ${JSON.stringify(moduleUrl)}; await patchSherlockOfficePreviewPackage(process.argv[1]);`, fixture])
+    await prepare()
+    const once = await readFile(clientPath, 'utf8')
+    const withoutPptLayers = (source: string) => stripPptxResizePatch(stripPptxEditorPatch(source))
+    expect(withoutPptLayers(once)).toBe(withoutPptLayers(original))
+    expect(once).toContain('/* sherlock:pptx-content-editor:v11 */')
+    expect(once).toContain('/* sherlock:pptx-resize-settle:v8 */')
+    await prepare()
+    expect(await readFile(clientPath, 'utf8')).toBe(once)
+    const drifted = `${once}\n/* unexpected vendor drift */\n`
+    await writeFile(clientPath, drifted)
+    await expect(prepare()).rejects.toThrow(/fixed client fingerprint/u)
+    expect(await readFile(clientPath, 'utf8')).toBe(drifted)
   })
 
   it('keeps Sherlock pinned sidebar tabs first, fixed, and session-targetable', async () => {
@@ -293,7 +330,10 @@ describe('bundled Sherlock plugin profile', () => {
     expect(policy.bundles).not.toContain('dsh-memory-evolve')
     expect(policy.bundles).not.toContain('@vectorize-io/hindsight-coding-agents')
     expect(policy.runtimePackages).toEqual([
+      'dsh-integration-runtime',
+      'dsh-memory-runtime',
       'dsh-desktop-market-installer',
+      'dsh-fund-research-runtime',
       'dsh-research-task-runtime',
       'dsh-web-search-session-model'
     ])
@@ -347,7 +387,7 @@ describe('bundled Sherlock plugin profile', () => {
     await mkdir(harness, { recursive: true })
     await writeFile(path.join(harness, '.credentials.yaml'), 'OPENAI_API_KEY: user-owned\n')
 
-    const result = installBundledPluginProfile({
+    const result = await installBundledPluginProfile({
       userDataPath,
       bundledProfilePath,
       appVersion: '0.6.7',
@@ -426,7 +466,7 @@ describe('bundled Sherlock plugin profile', () => {
     await writeFile(path.join(oldProfile, 'cordis.patch.yml'), '- id: old-profile\n', 'utf8')
     await writeFile(path.join(harness, 'settings.yaml'), 'models: user-owned\n', 'utf8')
 
-    const result = installBundledPluginProfile({
+    const result = await installBundledPluginProfile({
       userDataPath,
       bundledProfilePath,
       appVersion: '0.7.3',
@@ -485,13 +525,13 @@ describe('bundled Sherlock plugin profile', () => {
       now: new Date('2026-08-25T09:02:00.000Z')
     }
 
-    expect(installBundledPluginProfile(options).installed).toBe(true)
+    expect((await installBundledPluginProfile(options)).installed).toBe(true)
     writeFileSync(
       path.join(userDataPath, 'harness', 'profiles', 'web', 'runtime-marker'),
       'keep me\n',
       'utf8'
     )
-    const second = installBundledPluginProfile(options)
+    const second = await installBundledPluginProfile(options)
 
     expect(second.installed).toBe(false)
     expect(
@@ -508,7 +548,7 @@ describe('bundled Sherlock plugin profile', () => {
     const userDataPath = path.join(root, 'user-data')
     const options = { userDataPath, bundledProfilePath, appVersion: '0.7.3' }
 
-    expect(installBundledPluginProfile(options).installed).toBe(true)
+    expect((await installBundledPluginProfile(options)).installed).toBe(true)
     const retiredPath = path.join(
       userDataPath,
       'harness',
@@ -522,13 +562,147 @@ describe('bundled Sherlock plugin profile', () => {
       'utf8'
     )
 
-    expect(installBundledPluginProfile(options).installed).toBe(false)
+    expect((await installBundledPluginProfile(options)).installed).toBe(false)
     expect(existsSync(retiredPath)).toBe(false)
+  })
+
+  it('shows the Windows preparing window only when the bundled profile needs to change', async () => {
+    const root = await temporaryDirectory('sherlock-windows-profile')
+    const options = { bundledProfilePath: await makeBundledProfile(root), userDataPath: path.join(root, 'data'), appVersion: '1.8.5' }
+    const preparation = { signal: new AbortController().signal, showStartupWindow: vi.fn(async () => {}) }
+    expect((await installBundledPluginProfile(options, preparation)).installed).toBe(true)
+    expect((await installBundledPluginProfile(options, preparation)).installed).toBe(false)
+    expect(preparation.showStartupWindow).toHaveBeenCalledTimes(1)
+  })
+
+  it('reuses a complete Windows profile across an application-only update', async () => {
+    vi.stubEnv('SystemRoot', undefined)
+    const root = await temporaryDirectory('sherlock-windows-profile-reuse')
+    const options = { bundledProfilePath: await makeBundledProfile(root), userDataPath: path.join(root, 'data'), appVersion: '1.8.7' }
+    await installBundledPluginProfile(options)
+    const harness = path.join(options.userDataPath, 'harness')
+    await writeFile(path.join(harness, 'profiles/web/user-marker'), 'keep the installed profile')
+    const preparation = { signal: new AbortController().signal, showStartupWindow: vi.fn(async () => {}) }
+    expect((await installBundledPluginProfile({ ...options, appVersion: '1.8.8' }, preparation)).installed).toBe(false)
+    expect(preparation.showStartupWindow).not.toHaveBeenCalled()
+    expect(await readFile(path.join(harness, 'profiles/web/user-marker'), 'utf8')).toBe('keep the installed profile')
+    expect(JSON.parse(await readFile(path.join(harness, 'bundled-plugin-profile.json'), 'utf8')).appVersion).toBe('1.8.8')
+    expect(existsSync(path.join(harness, 'profile-sync-backups'))).toBe(false)
+  })
+
+  it('cancels a Windows staged copy and leaves the last installed profile and receipt ready for retry', async () => {
+    // Exercise the cancellable Node fallback independently of the host OS.
+    vi.stubEnv('SystemRoot', undefined)
+    const root = await temporaryDirectory('sherlock-windows-profile-cancel')
+    const options = { bundledProfilePath: await makeBundledProfile(root), userDataPath: path.join(root, 'data'), appVersion: '1.8.4' }
+    await installBundledPluginProfile(options)
+    const harness = path.join(options.userDataPath, 'harness')
+    const receiptPath = path.join(harness, 'bundled-plugin-profile.json')
+    const receipt = await readFile(receiptPath, 'utf8')
+    const oldCode = path.join(harness,'profiles/web/node_modules/dsh-file-drop/index.js')
+    await writeFile(oldCode, 'original user profile')
+    await writeFile(path.join(options.bundledProfilePath, 'modules/dsh-file-drop/index.js'), 'new bundled plugin')
+    const next = { ...options, appVersion: '1.8.5' }
+    let entries = 0
+    const controller = new AbortController()
+    const check = controller.signal.throwIfAborted.bind(controller.signal)
+    vi.spyOn(controller.signal, 'throwIfAborted').mockImplementation(() => {
+      if (++entries === 5) controller.abort()
+      check()
+    })
+    await expect(installBundledPluginProfile(next, { signal: controller.signal, showStartupWindow: async () => {} })).rejects.toMatchObject({ name: 'AbortError' })
+    expect(entries).toBe(5)
+    expect(await readFile(oldCode, 'utf8')).toBe('original user profile')
+    expect(await readFile(receiptPath, 'utf8')).toBe(receipt)
+    expect((await readdir(harness)).some(name => name.startsWith('.bundled-plugin-profile-stage-'))).toBe(false)
+    const repaired = await installBundledPluginProfile(next, { signal: new AbortController().signal, showStartupWindow: async () => {} })
+    expect(repaired.installed).toBe(true)
+    expect(await readFile(path.join(repaired.backupDirectory!, 'node_modules/dsh-file-drop/index.js'), 'utf8')).toBe('original user profile')
+  })
+
+  it('switches a disk-full Windows upgrade to private staging while preserving the old web profile and settings', async () => {
+    vi.stubEnv('SystemRoot', undefined)
+    const root = await temporaryDirectory('sherlock-windows-profile-on-install-volume')
+    const userDataPath = path.join(root, 'data')
+    const options = { bundledProfilePath: await makeBundledProfile(root), userDataPath, appVersion: '1.8.7' }
+    const harness = path.join(userDataPath, 'harness')
+    const profile = path.join(harness, 'profiles', 'web')
+    const alternateRoot = path.join(root, 'install-volume', '.ework-profile-test')
+    await installBundledPluginProfile(options)
+    await writeFile(path.join(options.bundledProfilePath, 'modules/dsh-file-drop/index.js'), 'new bundled plugin')
+    await mkdir(alternateRoot, { recursive: true })
+    const sharedDependency = path.join(harness, 'profiles', 'node_modules', 'shared-harness-package')
+    await mkdir(sharedDependency, { recursive: true })
+    await writeFile(path.join(sharedDependency, 'index.js'), 'module.exports = true')
+    await writeFile(path.join(harness, 'settings.yaml'), 'existing settings')
+    await writeFile(path.join(profile, 'previous-profile'), 'keep the old profile')
+    const originalCopy = windowsProfile.copyWindowsProfile
+    const copy = vi.spyOn(windowsProfile, 'copyWindowsProfile').mockImplementationOnce(async (_source, target) => {
+      await mkdir(target, { recursive: true })
+      await writeFile(path.join(target, 'partial-file'), 'incomplete copy')
+      throw Object.assign(Error('full'), { code: 'ENOSPC' })
+    }).mockImplementation(originalCopy)
+    const createRoot = vi.spyOn(windowsProfile, 'createPrivateWindowsProfileRoot').mockResolvedValue(alternateRoot)
+    try {
+      const updated = { ...options, appVersion: '1.8.8' }
+      const preparation = {
+        installationDirectory: path.join(root, 'install-volume', 'EWork Odyssey Dev'),
+        signal: new AbortController().signal,
+        showStartupWindow: vi.fn(async () => {})
+      }
+      const installed = await installBundledPluginProfile(updated, preparation)
+      expect(await readFile(path.join(installed.backupDirectory!, 'previous-profile'), 'utf8')).toBe('keep the old profile')
+      expect(await readFile(path.join(harness, 'settings.yaml'), 'utf8')).toBe('existing settings')
+      expect(await readFile(path.join(profile, 'node_modules', 'dsh-file-drop', 'index.js'), 'utf8')).toBe('new bundled plugin')
+      expect(existsSync(path.join(profile, 'partial-file'))).toBe(false)
+      expect(existsSync(path.join(alternateRoot, 'web', 'node_modules'))).toBe(true)
+      const requireFromRealProfile = createRequire(path.join(alternateRoot, 'web', 'package.json'))
+      expect(requireFromRealProfile('shared-harness-package')).toBe(true)
+      expect((await installBundledPluginProfile(updated, preparation)).installed).toBe(false)
+      expect(copy).toHaveBeenCalledTimes(2)
+      expect(createRoot).toHaveBeenCalledOnce()
+    } finally {
+      copy.mockRestore()
+      createRoot.mockRestore()
+    }
+  })
+
+  it('restores the existing Windows profile and receipt if the new receipt cannot be written', async () => {
+    const root = await temporaryDirectory('sherlock-windows-profile-rollback')
+    const options = { bundledProfilePath: await makeBundledProfile(root), userDataPath: path.join(root, 'data'), appVersion: '1.8.4' }
+    await installBundledPluginProfile(options)
+    await writeFile(path.join(options.bundledProfilePath, 'modules/dsh-file-drop/index.js'), 'new bundled plugin')
+    const harness = path.join(options.userDataPath, 'harness')
+    const receiptName = 'bundled-plugin-profile.json'
+    const oldReceipt = await readFile(path.join(harness, receiptName), 'utf8')
+    const userFile = path.join(harness, 'profiles/web/user-marker')
+    await writeFile(userFile, 'keep')
+    const install = installBundledPluginProfile({ ...options, appVersion: '1.8.5' }, {
+      signal: new AbortController().signal,
+      async showStartupWindow() {
+        const stage = (await readdir(harness)).find(name => name.startsWith('.bundled-plugin-profile-stage-'))!
+        await mkdir(path.join(harness, stage, receiptName))
+      }
+    })
+    await expect(install).rejects.toThrow()
+    expect(await readFile(userFile, 'utf8')).toBe('keep')
+    expect(await readFile(path.join(harness, receiptName), 'utf8')).toBe(oldReceipt)
+  })
+
+  it('removes only staging and writes no receipt after a damaged Windows first install', async () => {
+    const root = await temporaryDirectory('sherlock-windows-profile-failed')
+    const options = { bundledProfilePath: await makeBundledProfile(root), userDataPath: path.join(root,'data'), appVersion:'1.8.5' }
+    rmSync(path.join(options.bundledProfilePath, 'modules'), {recursive:true})
+    const installer = installBundledPluginProfile(options, { signal: new AbortController().signal, showStartupWindow: async () => {} })
+    await expect(installer).rejects.toThrow('missing its offline modules')
+    const harness = path.join(options.userDataPath, 'harness')
+    expect(await readdir(harness)).toEqual(['profiles'])
+    expect(await readdir(path.join(harness, 'profiles'))).toEqual([])
   })
 
   it('does nothing in unpackaged development when no bundled profile exists', async () => {
     const root = await temporaryDirectory('sherlock-bundled-profile-absent')
-    const result = installBundledPluginProfile({
+    const result = await installBundledPluginProfile({
       userDataPath: path.join(root, 'user-data'),
       bundledProfilePath: path.join(root, 'missing-profile'),
       appVersion: 'dev'
@@ -543,14 +717,14 @@ describe('bundled Sherlock plugin profile', () => {
     const userDataPath = path.join(root, 'user-data')
     const options = { userDataPath, bundledProfilePath, appVersion: '0.6.6' }
 
-    expect(installBundledPluginProfile(options).installed).toBe(true)
+    expect((await installBundledPluginProfile(options)).installed).toBe(true)
     await writeFile(
       path.join(bundledProfilePath, 'modules', 'dsh-file-drop', 'index.js'),
       'export default "patched"\n',
       'utf8'
     )
 
-    expect(installBundledPluginProfile(options).installed).toBe(true)
+    expect((await installBundledPluginProfile(options)).installed).toBe(true)
     expect(
       await readFile(
         path.join(userDataPath, 'harness', 'profiles', 'web', 'node_modules', 'dsh-file-drop', 'index.js'),

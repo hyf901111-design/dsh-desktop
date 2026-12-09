@@ -10,6 +10,8 @@ export interface SearchSource {
   url: string
   title?: string
   snippet?: string
+  siteName?: string
+  publishedAt?: string
 }
 
 const SEARCH_HOSTS: Record<SearchEngineId, ReadonlySet<string>> = {
@@ -35,6 +37,14 @@ export function buildSearchUrl(engine: SearchEngineId, query: string): string {
   )
   url.searchParams.set('q', query)
   return url.href
+}
+
+export function buildSearchUrls(engine: SearchEngineId, query: string): string[] {
+  const primary = buildSearchUrl(engine, query)
+  if (engine !== 'bing') return [primary]
+  const regional = new URL(primary)
+  regional.hostname = 'cn.bing.com'
+  return [primary, regional.href]
 }
 
 export function isAllowedSearchLocation(engine: SearchEngineId, url: string): boolean {
@@ -64,6 +74,28 @@ export function normalizeSearchResults(
     if (sources.length >= limit) break
   }
   return sources
+}
+
+/** Reject only obvious lexical mismatches; overlap does not prove relevance. */
+export function hasSearchQueryOverlap(query: string, sources: SearchSource[]): boolean {
+  const normalize = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim()
+  // Inspect source rows, never the page title or echoed query metadata.
+  const observed = sources.map(source => normalize([source.title, source.snippet, source.url].filter(Boolean).join(' ')))
+  const quoted = [...query.matchAll(/"([^"\r\n]{2,128})"|“([^”\r\n]{2,128})”/gu)].map(match => normalize(match[1] ?? match[2] ?? '')).filter(Boolean)
+  if (quoted.some(phrase => !observed.some(text => text.includes(phrase)))) return false
+  if (!/[\p{Script=Han}]/u.test(query)) return true
+  const context = new Set(['最新','近期','实时','政策','新闻','资讯','消息','资料','信息','公告','通知','官网','官方','news','latest','recent','official'])
+  const words = [...new Set((normalize(query).match(/[\p{L}\p{N}]+/gu) ?? []).filter(word =>
+    word.length >= 2 && !context.has(word) && !/^20\d{2}(?:年(?:\d{1,2}月(?:\d{1,2}日)?)?)?$/u.test(word) && (!/^\d+$/u.test(word) || word.length === 6)))]
+  // A single unsegmented Chinese expression has no reliable word boundary.
+  // Keep it compatible; do not guess dictionary segmentation or translations.
+  if (words.length < 2) return true
+  const fragments = words.flatMap(word => {
+    if (!/^[\p{Script=Han}]+$/u.test(word)) return [word]
+    const characters = [...word]
+    return characters.slice(1).map((character, i) => characters[i] + character)
+  })
+  return fragments.some(fragment => observed.some(text => text.includes(fragment)))
 }
 
 export function isSearchChallenge(page: {
@@ -134,5 +166,26 @@ export function searchExtractionScript(engine: SearchEngineId): string {
         ...(snippet ? { snippet } : {})
       }]
     })
+  })()`
+}
+
+
+/** Read the result rows and their real document query in one DOM evaluation. */
+export function searchSnapshotScript(engine: SearchEngineId): string {
+  const selector = engine === 'bing' ? '#sb_form_q' : 'input[name="q"]:not([type="hidden"]),textarea[name="q"]'
+  return `(() => {
+    const candidates = ${searchExtractionScript(engine)}
+    const queries = [...new Set(Array.from(document.querySelectorAll(${JSON.stringify(selector)}))
+      .filter(input => !input.closest('[hidden],[aria-hidden="true"]') && getComputedStyle(input).display !== 'none' && getComputedStyle(input).visibility !== 'hidden')
+      .map(input => input.value).filter(value => typeof value === 'string' && value.trim()))]
+    return {
+      url: location.href,
+      title: document.title,
+      documentQuery: queries.length === 1 ? queries[0] : null,
+      noResults: Array.from(document.querySelectorAll('#b_results .b_no, .no-results, .result--no-result')).some(node =>
+        !node.closest('[hidden]') && getComputedStyle(node).display !== 'none' &&
+        /no results|did not match|没有(?:找到|与)|未找到|找不到|无结果/iu.test(node.textContent ?? '')),
+      candidates
+    }
   })()`
 }

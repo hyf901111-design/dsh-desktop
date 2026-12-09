@@ -2,9 +2,11 @@
 
 ## 触发与默认行为
 
-只有用户明确说“更新上传发布正式版”“发布 Sherlock 正式版”“发布大版本”，或明确要求对外发布、让现有用户升级时，才授权执行本手册全部步骤。用户只要求“本地启动看看”“构建给我测试”“测试一下最新版本”时，必须改走 `docs/sherlock-local-test-runbook.md`，不得触发 Apple 公证、Cloudflare 上传或公开更新源变更。
+用户说“发布正式版”“更新上传发布正式版”“发布 Sherlock 正式版”“发布大版本”，或明确要求对外发布、让现有用户升级时，按本手册从同一个本地 `main` 提交构建同版本的 macOS Apple Silicon、Windows x64、Linux x64。若 Linux ARM64 已开放更新，后续版本也必须包含 ARM64。三端安装包验收通过后一起开放更新；任何一端未就绪都保留现有版本。用户只要求本地测试时，走 `docs/sherlock-local-test-runbook.md`。
 
-正式发布若未指定版本，比较 `package.json` 与公开 `latest-mac.yml` 后，将较高正式版本的补丁号加一。Cloudflare 是正式更新主通道；GitHub Fork 是源码备份通道，不以当前上游 PR 是否可合并作为发布阻塞条件。
+正式发布若未指定版本，比较 `package.json` 与所有已启用的公开更新源，将最高正式版本的补丁号加一。Cloudflare 是正式更新主通道，GitHub Fork 是源码备份通道。首发待启用的平台更新清单返回 404。
+
+每次正式发布也包含 `awake-ai-lab/homebrew-tap` 的版本同步、中文提交、推送和公开核验。此步骤在 Cloudflare 公开验证成功后执行，软件源尚未同步成功时不得宣称整次正式发布完成。用户只要求源码合并或本地测试时不触发此发布步骤。
 
 ## 不可破坏的发布约束
 
@@ -13,15 +15,24 @@
 3. 兼容桥外层签名必须使用 `Sherlock Desktop Update Signing`，指纹 `8B8FCCFB659D94D5C9A9CE2B735EB0FAE457CC7B`；其外层 Info.plist 与指定要求都必须为 `io.dsh.desktop`，内嵌的已公证正式 App 才是 `com.evanarts.sherlock`。
 4. 公证通道必须使用 `Developer ID Application: yafeng he (FAV8TLDK73)`，指纹 `DDFBC7F4DA5EC49721E454BB06329C6D1E8A7B9F`，并通过 Apple notarization、stapling 和 Gatekeeper 检查。
 5. 旧自签名身份备份位于 `/Users/heyafeng/Documents/Sherlock Release Backup/Sherlock-Desktop-Update-Signing-8B8FCCFB.p12`；密码存于 macOS 钥匙串，service 为 `Sherlock Update Signing P12 Backup Password`，account 为 `Sherlock Release Backup`。
-6. 先上传不可变版本资源，再更新公证 DMG 稳定下载别名，最后分别提升 `latest/latest-mac.yml` 与 `notarized/latest/latest-mac.yml`。发布脚本已按此顺序执行。
+6. 先上传并验证不可变版本资源。再写入一份 R2 生效记录 `channels/desktop-stable.json`，同时切换所有正式更新源和 macOS 稳定下载。
 7. 不丢弃、覆盖或顺手提交用户的无关改动；禁止 `git add -A`、强推和直接推送上游 `origin/main`。正式构建必须从干净的本地 `main` 提交执行，且不得遗漏其他本地分支中准备发布的提交。
-8. 当前正式渠道是 macOS Apple Silicon。没有同时构建 Intel/Windows 时，不宣称这两个平台已发布。
-9. 已安装 0.6.3 的用户长期走旧证书兼容 feed；新下载用户走 Developer ID 公证 feed。每次发布都必须维护两套签名 ZIP，除非未来另行实现并真实验证签名迁移安装器。
-10. R2 采用滚动版本保留：新版本全部公开验证成功后，只删除 `releases/v*` 中版本号最早的一个目录。禁止删除 `latest/`、`notarized/latest/`、`download/`、当前版本或一次删除多个旧版本；发布或公开验证失败时禁止清理旧版本。
+8. 三端验收绑定同一版本与提交。Windows 必须通过真实可信的 Authenticode 验签。Linux 归档包含对应架构的 AppImage、Debian 包和更新清单。
+9. 两个 generic 更新通道及手工嵌入的 `app-update.yml` 必须设置 `useMultipleRangeRequest: false`，以单段 Range 传输差分数据，避免 CDN 多段响应格式差异导致全量回退。保留 updater 的旧包缓存和 SHA-512 校验；没有缓存、旧 blockmap 不可用或差分校验失败时，仍由更新器安全回退全量下载。此客户端配置只对安装了该配置的新客户端生效，不能追溯修改已发布客户端。
+10. 已安装 0.6.3 的用户长期走旧证书兼容 feed；新下载用户走 Developer ID 公证 feed。每次发布都必须维护两套签名 ZIP，除非未来另行实现并真实验证签名迁移安装器。
+11. R2 采用滚动版本保留：新版本全部公开验证成功后，只删除 `releases/v*` 中版本号最早的一个目录。禁止删除 `latest/`、`notarized/latest/`、`download/`、当前版本或一次删除多个旧版本；发布或公开验证失败时禁止清理旧版本。
+
+macOS 稳定下载地址为 `https://updates.evanarts.com/download/EWork-Odyssey-mac-arm64.dmg`，旧下载地址继续可用。下载 Worker 从同一生效记录找到不可变的正式 DMG。首发之前读取原有 DMG 和更新清单。每次发布检查 HEAD、Range/206、文件名和 no-store 缓存策略。 验证更新清单时，同时请求原地址及 electron-updater 实际使用的带 `?noCache=…` 地址，两者应返回相同状态、版本和 Worker 路由标记。两个稳定 DMG 地址的带参数请求也应返回同一安装包。
+
+Windows 和 Linux 的统一下载页为 [EWork Odyssey 下载](https://updates.evanarts.com/download/ework-odyssey)。Linux x64 的 AppImage 与 Debian 固定入口跟随桌面版本生效记录。Windows x64 固定入口跟随已启用的稳定通道，开发预览期间跟随已发布的 Windows 预览清单。固定入口沿用 `no-store` 和单段 Range，呈现 `ework-odyssey-` 文件名。历史版本文档里的下载地址仍指向相应版本归档。发布后核对统一页、固定入口的文件名和版本，并比较新旧入口的安装包校验值。
+
+## 升级验证范围（用户要求，2026-09-07）
+
+使用本地最终安装包完成新版本功能验收。公开更新阶段只做差分、签名、包完整性、更新源、Range、缓存和合成文件 SHA-512 检查。差分不可用时记录真实结果。
 
 ## 1. 发布前检查
 
-在 `/Users/heyafeng/Documents/ChatGPT/dsh` 中：
+在 `/Users/heyafeng/Documents/ChatGPT/sherlock-desktop` 的干净本地 `main` 中：
 
 ```bash
 git status --short --branch
@@ -34,9 +45,13 @@ xcrun notarytool history \
   --issuer 840d0b5c-4924-4f62-8a86-6201e832a4d6
 curl -fsS https://updates.evanarts.com/latest/latest-mac.yml
 curl -fsS https://updates.evanarts.com/notarized/latest/latest-mac.yml
+for feed in latest.yml latest-linux.yml latest-linux-arm64.yml; do
+  curl -sS -A 'EWork Release Check' -w '\nHTTP %{http_code}\n' "https://updates.evanarts.com/latest/$feed"
+done
 ```
 
 - 记录工作区已有改动并区分当前开发成果与无关文件；打包使用用户确认的当前开发成果，但只提交发布相关文件。
+- 确认 Linux 客户端及打包源码已通过项目集成流程进入 `main`，正式提交应包含 `package:linux:x64`。三端发版脚本会在缺少平台打包入口时停止。
 - 确认两张钥匙串身份名称和指纹均匹配，并验证 App Store Connect API key 可访问公证历史。旧兼容身份缺失时先从加密 P12 恢复，不能生成新证书代替。恢复密码必须捕获到进程变量，禁止输出到日志：
 
 ```bash
@@ -56,31 +71,28 @@ unset sherlock_p12_password
 
 若导入后身份仍未被识别为有效代码签名身份，停止发布并修复证书信任；不能切换到另一张证书。
 
-- 保存线上旧元数据、稳定 DMG 别名和本地旧版 App，以便真实升级测试及异常回滚。必须在正式打包覆盖 `dist` 前执行：
+- 保存当前生效记录和已验证的旧版安装包、blockmap 供差分及回滚。在正式打包覆盖 `dist` 前执行：
 
 ```bash
 sherlock_release_tmp="$(mktemp -d /tmp/sherlock-formal-release.XXXXXX)"
 ./node_modules/.bin/wrangler r2 object get \
-  sherlock-releases/latest/latest-mac.yml \
+  sherlock-releases/channels/desktop-stable.json \
   --remote \
-  --file "$sherlock_release_tmp/previous-legacy-latest-mac.yml"
-./node_modules/.bin/wrangler r2 object get \
-  sherlock-releases/notarized/latest/latest-mac.yml \
-  --remote \
-  --file "$sherlock_release_tmp/previous-notarized-latest-mac.yml" || true
-./node_modules/.bin/wrangler r2 object get \
-  sherlock-releases/download/sherlock-mac-arm64.dmg \
-  --remote \
-  --file "$sherlock_release_tmp/previous-sherlock-mac-arm64.dmg"
-ditto /path/to/verified/Sherlock-0.6.3.app "$sherlock_release_tmp/Sherlock-previous.app"
+  --file "$sherlock_release_tmp/previous-desktop-stable.json"
 ```
 
+首发时 Wrangler 会返回 `The specified key does not exist`。记录该状态以便回滚。若因鉴权或连接失败而无法读取，先恢复访问并重新备份。
+
 ## 2. 版本与聚焦验证
+
+准备版本时，同时更新 `src/preload/about-info.ts` 中当前版本的中英文「关于」日志，两种语言均须包含与本次发布说明对应的条目和发布日期。换版本号后运行下面的日志检查，并用最终安装包打开「设置 → 关于」，核对当前版本及中英文条目实际显示。
 
 以下以 `0.6.4` 为例，实际使用计算出的版本：
 
 ```bash
 npm version 0.6.4 --no-git-tag-version
+
+npm test -- test/update-release-notes.test.ts -t "ships the current package version"
 
 npm test -- \
   test/app-identity.test.ts \
@@ -148,26 +160,97 @@ hdiutil verify dist-notarized/sherlock-mac-arm64.dmg
 
 必须确认：兼容桥外层 Info.plist 是 `io.dsh.desktop` 并满足 0.6.3 的旧指定要求，内嵌 App 与公证 App 的 Info.plist 是 `com.evanarts.sherlock`；兼容桥含可执行 ShipIt 及 Squirrel/Mantle/ReactiveObjC；公证 App/DMG 均通过 Apple 验证；`dist-release` 同时包含旧桥 ZIP、公证 ZIP/DMG、两个 `latest-mac.yml`。`--formal` 只能用临时 `--sherlock-user-data-dir` 打开公证版，不能提前迁移用户真实数据。
 
-## 4. Cloudflare 预演与正式提升
+## 4. 三平台归档与 Cloudflare 提升
 
-先预演，不写远端：
+在每台原生构建机检出第 2 节确认的同一个 Git 提交，安装锁定依赖并确认工作区干净。由包装脚本记录源码提交、版本和刚产出文件的 SHA-512。macOS 用下面的包装命令代替第 3 节开头的 `./script/build_and_run.sh --formal`，完成构建后继续执行该节的签名检查。
+
+在 Linux 和 Windows 构建机将 `SHERLOCK_PLUGIN_PROFILE_SOURCE` 指向同一份已校验的便携插件源码，并设定 `SHERLOCK_PLUGIN_PROFILE_SOURCE_KIND=portable`。Linux x64 正式构建使用 `EWORK_LINUX_VOICE_UOS_SYSROOT` 构建适配 glibc 2.28 的语音助手和 Bubblewrap。用 `EWORK_LINUX_CUA_UOS_ARCHIVE` 指定在 UOS x64 上从 `cua-driver-rs-v0.67.0` 源码构建的 `.tar.gz`，将可执行文件以 `cua-driver` 文件名归档，并通过 `EWORK_LINUX_CUA_UOS_SHA256` 传入归档哈希。升级 Cua Driver 时应同时重新构建并在 glibc 2.28 的 UOS 上复测电脑控制。
+
+Cua Driver 对应源码提交 `7ee02b7b435102e2d7f9088ac2e5208885a57b7e`。在 UOS 20 x64 上使用 GCC 8.3、Rust 1.97.1 以及 `pkg-config libx11-dev libxi-dev libxtst-dev libxext-dev libwayland-dev libxkbcommon-dev`，在上游源码的 `libs/cua-driver/rust` 目录执行：
+
+```bash
+CUA_DRIVER_GIT_SHA=7ee02b7b435102e2d7f9088ac2e5208885a57b7e \
+  CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=8 \
+  cargo build --locked --release --target x86_64-unknown-linux-gnu -p cua-driver --features cua-driver/portal-input
+```
+
+### Windows 签名与三端构建
+
+在 Windows x64 构建机设置 `SHERLOCK_WINDOWS_UPDATE_PUBLISHER`，首发使用可信代码签名证书的完整 Subject。优先使用可访问硬件私钥的证书存储，设置 `SHERLOCK_WINDOWS_SIGN_CERT_SHA1` 为证书指纹。适用的文件签名身份可通过 `WIN_CSC_LINK` 和 `WIN_CSC_KEY_PASSWORD` 注入。证书私钥、PIN 和服务凭据由签名方在构建机或密钥设施内配置。GitHub 标签构建只保存验证产物，云签名服务按组织已有签名商的集成方式接入。
+
+```powershell
+Get-ChildItem Cert:\CurrentUser\My, Cert:\LocalMachine\My -CodeSigningCert |
+  Select-Object Subject, Thumbprint, HasPrivateKey, NotAfter
+node scripts/desktop-release-cohort.mjs --target windows-x64 --output C:\Release\windows-x64
+node scripts/desktop-release-cohort.mjs --verify-windows dist
+```
+
+正式配置强制签名，并验证 NSIS 安装器和内置主程序的 Authenticode、时间戳及签名者。Windows 验收机使用系统默认信任配置，确认证书链公开可信、发布者与内嵌更新配置一致。预览包走独立打包配置，保留手动安装通知标记。在首次签名配置完成之前，正式发布在此处停止。
+
+```bash
+node scripts/desktop-release-cohort.mjs --target macos-arm64 --output /absolute/path/macos-arm64
+node scripts/desktop-release-cohort.mjs --target linux-x64 --output /absolute/path/linux-x64
+# Linux ARM64 已启用或在本版首发时，用 ARM64 Linux 运行：
+node scripts/desktop-release-cohort.mjs --target linux-arm64 --output /absolute/path/linux-arm64
+```
+
+### Windows 开发预览与同步开放
+
+如发行人明确选择未签名 Windows 开发预览，Windows 构建机使用 `--target windows-x64-preview`。安装并验证独立的 EWork Odyssey Dev，记录安装器和主程序的实际签名状态。将预览收据纳入同一版本和提交的验收，发布命令额外指定 `--windows-preview`。此模式仅适用于 Windows 正式更新源尚未启用时，用户从更新日志中的固定版本链接手动下载安装。macOS 与 Linux 正式更新仍在同一生效记录下开放。发行人明确要求跳过 Apple 公证时，可在 macOS 构建命令前设置 `SHERLOCK_SKIP_MACOS_NOTARIZATION=1`，两种签名、安装包验证和收据照常执行。
+
+### 实际安装包验收
+
+用最终归档在各自系统上安装并打开客户端。记录安装包、系统、应用版本、实际操作和结果。逐项核对本版改动，至少包括：
+
+- 普通新对话分别选 Kimi 和另一个模型。确认两次请求都走 Harness，并以 EWork Odyssey Agent 自我介绍。
+- 检查涉及磨砂效果的实际菜单和本版变更的功能板块。Linux 和 Windows 检查侧栏收起、三色按钮、系统全屏和应用图标。
+- 涉及离线研究语音、电脑控制和 Next.js 本地构建预览时，按安装后的真实入口执行。在 UOS x64 上检查兼容运行时，在 Windows 上检查实际 NSIS 安装后的组件。Linux 如同时发 AppImage 和 Debian 包，两个入口都要验证。
+
+将各构建目录的文件与 `desktop-build-*.json` 汇总到同一发布目录。把验收记录放在该目录之外。每个 `buildReceiptSha512` 是对应收据文件的十六进制 SHA-512，例如 `shasum -a 512 desktop-build-windows-x64.json`，或 Windows 的 `(Get-FileHash desktop-build-windows-x64.json -Algorithm SHA512).Hash.ToLowerInvariant()`。验收 JSON 使用以下字段，替换示例值并填写真实证据路径或链接：
+
+```json
+{
+  "schemaVersion": 1,
+  "version": "1.8.5",
+  "commit": "<完整 Git SHA>",
+  "targets": {
+    "macos-arm64": { "outcome": "passed", "buildReceiptSha512": "<SHA-512>", "evidence": "<验收报告>" },
+    "windows-x64": { "outcome": "passed", "buildReceiptSha512": "<SHA-512>", "evidence": "<验收报告>" },
+    "linux-x64": { "outcome": "passed", "buildReceiptSha512": "<SHA-512>", "evidence": "<验收报告>" }
+  }
+}
+```
+
+启用 Linux ARM64 时增加 `linux-arm64` 验收项。重新打包后更新该平台验收证据和收据哈希。
+
+### 首发更新通道和统一生效
+
+按 `config/sherlock-stable-download-worker.toml` 提前部署下载 Worker，可与正式发版分开执行。部署前备份当前 Worker 版本，确认两份 macOS 更新清单和现有 R2 对象字节一致。部署后确认现有 macOS 版本、更新清单和 DMG/ZIP 单段 Range 保持一致；Windows、Linux 能路由到 Worker 并返回带 `x-sherlock-release-route: r2` 的 404，直到首批正式更新生效。首发准备阶段保持生效记录和版本资源未写入。
+
+Windows 更新源为 `/latest/latest.yml`。Linux x64 更新源为 `/latest/latest-linux.yml`，ARM64 为 `/latest/latest-linux-arm64.yml`。Windows 校验 Authenticode；Linux AppImage 通过客户端内更新，使用 HTTPS、单段 Range 和 SHA-512。Debian 从同架构更新源打开版本化 `.deb`，用系统包管理器覆盖安装。带手动安装通知标记的早期 Windows 预览用户首发时换装正式签名包。
+
+预演发布计划：
 
 ```bash
 node scripts/publish-cloudflare-release.mjs \
   --bucket sherlock-releases \
-  --version 0.6.4 \
-  --tag v0.6.4 \
-  --assets dist-release \
+  --version 1.8.5 \
+  --tag v1.8.5 \
+  --source-commit "$(git rev-parse HEAD)" \
+  --assets "$sherlock_release_tmp/desktop-assets" \
   --prepared "$sherlock_release_tmp/prepared" \
+  --acceptance "$sherlock_release_tmp/acceptance.json" \
   --dry-run > "$sherlock_release_tmp/cloudflare-upload-plan.json"
 cat "$sherlock_release_tmp/cloudflare-upload-plan.json"
 ```
 
-确认计划中 `immutable` 在前、`stable` 居中、`metadata` 最后，再去掉 `--dry-run` 正式发布。不要手工提前上传 `latest-mac.yml`。
+确认计划先执行 `immutable`，最后只写一个 `activation`，再去掉 `--dry-run` 正式发布。单一发布者上传并验证全部不可变资源的公开大小、校验值和单段 Range，随后一次写入生效记录，所有更新源和 macOS 稳定下载统一切换。客户端在各自下一次检查更新时看到同一正式版本。
 
-正式上传前，对预演列出的每个 `releases/v<version>/...` 不可变 key 执行一次远端存在性检查。目标 key 不存在才允许继续；若已存在，禁止覆盖，也禁止复用该版本号。
+传输中断时，用原归档加 `--resume` 验证并复用已上传的不可变资源。生效之后如需恢复，先按第 5 节回滚一个生效记录，再核实公开通道版本和原始归档。已被用户取得的版本号禁止复用。
 
 ## 5. 公开更新源验证
+
+分别获取两个 macOS、Windows 和本次发布所覆盖的每个 Linux 架构更新源，确认版本完全相同、无缓存或需要重新验证，以及每项安装包大小和 SHA-512 与发布归档一致。针对 Windows NSIS、每个 Linux 架构的 AppImage 和 Debian 安装包验证 HEAD、单段 `Range: bytes=0-0` 返回 206 和不可变缓存。Debian 下载地址必须来自相应架构 feed 中的版本化 `.deb` 条目。已有前版 Windows/AppImage 基线时执行对应差分校验；首发时记录基线缺失。
 
 ```bash
 curl -fsS https://updates.evanarts.com/latest/latest-mac.yml \
@@ -200,15 +283,17 @@ open -na dist-legacy/mac-arm64/Sherlock.app --args \
 # 启动完成后确认 legacy-sentinel 已复制、new-settings 未被覆盖、迁移 marker 已生成。
 ```
 
-再使用打包前保存的旧正式版做真实自动升级验证，并使用隔离用户数据目录，不能拿用户的正式数据做试验：
+使用上一版已验证 ZIP 与本次构建的新 ZIP 进行真实公开差分校验（示例为 0.8.4 → 0.8.5）：
 
 ```bash
-mkdir -p "$sherlock_release_tmp/update-user-data"
-open -na "$sherlock_release_tmp/Sherlock-previous.app" --args \
-  --sherlock-user-data-dir="$sherlock_release_tmp/update-user-data"
+node scripts/verify-release-differential.mjs \
+  --from 0.8.4 --to 0.8.5 \
+  --old-file /path/to/verified-0.8.4.zip \
+  --new-file dist-release/sherlock-mac-arm64.zip \
+  --output "$sherlock_release_tmp/differential-0.8.5.zip"
 ```
 
-写入并记录一个数据哨兵，然后完成发现更新、点击下载、下载完成、确认重启、重新打开为新版本，并确认：版本已更新、Info.plist 已切到 `com.evanarts.sherlock`、同一路径数据哨兵未变化、更新按钮恢复隐藏。该步骤验证真实 updater；上一段单独验证默认 `dsh-desktop → sherlock-desktop` 迁移，禁止把两者混为同一证据。
+脚本从公开版本目录获取新旧 blockmap，调用实际 electron-updater 差分下载器，只允许单段 Range/206；复用旧包数据后验证合成 ZIP 与签名构建产物的 SHA-512 完全一致。报告实际传输量、复用量及请求数。若无可复用数据或校验失败，停止并报告，不发起全量回退。兼容通道可额外指定 `--channel legacy`，使用对应旧桥 ZIP 和新桥 ZIP；不再运行旧客户端全量升级。
 
 DSH 共存必须使用两个不同哨兵：DSH Desktop 保持 `dsh-desktop`，Sherlock 保持 `sherlock-desktop`，两个进程同时存在且互不改写对方哨兵。
 
@@ -216,7 +301,7 @@ DSH 共存必须使用两个不同哨兵：DSH Desktop 保持 `dsh-desktop`，Sh
 
 ```bash
 public_dmg="$sherlock_release_tmp/public-sherlock-0.6.4.dmg"
-curl -fL https://updates.evanarts.com/download/sherlock-mac-arm64.dmg \
+curl -fL https://updates.evanarts.com/download/EWork-Odyssey-mac-arm64.dmg \
   -o "$public_dmg"
 xattr -w com.apple.quarantine '0081;00000000;Safari;' "$public_dmg"
 xcrun stapler validate "$public_dmg"
@@ -235,41 +320,25 @@ open -na "$mount_point/Sherlock.app" --args \
 hdiutil detach "$mount_point"
 ```
 
-首次创建公证 feed 时，没有上一版公证 App，`notarized → new` 真实自动升级标记为不适用。从下一个版本开始必须同时保存上一版公证 App，并对 `/notarized/latest/` 再完成一次真实下载、重启安装和版本确认。
+每次发布均不执行全量升级验证，也不把差分合成成功表述为已经完成真实客户端安装重启。差分或公开资源校验失败应调查原因；本版本资源损坏或元数据错误时回滚公开入口。
 
-若没有旧版测试夹具，必须明确报告未完成，不能把网络检查冒充真实升级验证。真实升级或 Gatekeeper 验证失败属于发布失败，必须分别回滚两个公开元数据入口和稳定 DMG。
-
-若发布命令在写入稳定 DMG 后的任何阶段报错、提升后的公开元数据异常，或真实升级失败，立即恢复旧元数据和稳定 DMG 下载别名，再验证公开入口已回到旧版本；不可变版本资源可以保留：
+发布生效后如发现公开元数据或资源有误，恢复上一份生效记录。若这是首次启用，删除本次新建的生效记录，Worker 自动回到原 macOS 更新源。核对所有已启用通道和稳定下载都恢复到旧版本，原先未启用的 Windows、Linux 通道恢复 404。保留版本化资源。
 
 ```bash
+# 已有上一份生效记录时恢复原始字节
 ./node_modules/.bin/wrangler r2 object put \
-  sherlock-releases/latest/latest-mac.yml \
+  sherlock-releases/channels/desktop-stable.json \
   --remote \
-  --file "$sherlock_release_tmp/previous-legacy-latest-mac.yml" \
-  --content-type application/yaml \
-  --cache-control 'no-cache, max-age=0, must-revalidate'
-./node_modules/.bin/wrangler r2 object put \
-  sherlock-releases/notarized/latest/latest-mac.yml \
-  --remote \
-  --file "$sherlock_release_tmp/previous-notarized-latest-mac.yml" \
-  --content-type application/yaml \
-  --cache-control 'no-cache, max-age=0, must-revalidate'
-./node_modules/.bin/wrangler r2 object put \
-  sherlock-releases/download/sherlock-mac-arm64.dmg \
-  --remote \
-  --file "$sherlock_release_tmp/previous-sherlock-mac-arm64.dmg" \
-  --content-type application/x-apple-diskimage \
-  --cache-control 'no-cache, max-age=0, must-revalidate'
-```
+  --file "$sherlock_release_tmp/previous-desktop-stable.json" \
+  --content-type application/json \
+  --cache-control 'no-store, no-cache, max-age=0, must-revalidate'
 
-若发布前 `notarized/latest/latest-mac.yml` 为 404，则不要执行上面的 notarized 元数据恢复命令；应精确删除本次新建的 key：
-
-```bash
+# 上一个步骤明确记录该 key 原先不存在时，改执行
 ./node_modules/.bin/wrangler r2 object delete \
-  sherlock-releases/notarized/latest/latest-mac.yml --remote
+  sherlock-releases/channels/desktop-stable.json --remote
 ```
 
-全部公开元数据、不可变资源、真实旧版升级、迁移/共存和 Gatekeeper 检查均成功后，才执行滚动清理。先预演并确认 `deletedVersion` 是服务器中最早的版本，`deleteKeys` 全部严格位于同一个 `releases/v<deletedVersion>/` 下；再执行正式清理：
+全部适用的公开元数据、不可变资源、差分更新、签名及包完整性检查均成功后，先完成下节 5.1 的 Homebrew 软件源同步，再执行滚动清理。先预演，确认 `deletedVersion` 是服务器中仍有可清理对象的最早版本，并核对 `deleteKeys` 只包含同一个 `releases/v<deletedVersion>/` 下的可清理对象。核对后执行正式清理。
 
 ```bash
 npm run release:cloudflare:prune-oldest -- \
@@ -286,7 +355,22 @@ npm run release:cloudflare:prune-oldest -- \
   --inventory config/sherlock-r2-release-inventory.json
 ```
 
-清理脚本只接受上传预演中标记为 `immutable` 且严格属于当前版本的 key；它逐个精确删除清单中最早版本的对象，并且仅在全部删除成功后更新仓库内的版本清单。若预演版本不符合预期、清单缺失或删除失败，停止清理并保留现场，不能改用模糊前缀或批量删除补救。
+清理脚本只接受上传预演中标记为 `immutable` 且严格属于当前版本的 key；它逐个精确删除该版本的可清理对象，并且仅在全部删除成功后更新仓库内的版本清单。标准与兼容通道的 `.zip.blockmap` 保留在原来的公开地址和清单中，供跳过中间版本的 macOS 客户端使用。后续清理会跳过只剩这些索引的版本。清理后核对删除对象返回 404，保留索引返回 200。若预演版本不符合预期、清单缺失或删除失败，停止清理并保留现场，不能改用模糊前缀或批量删除补救。
+
+## 5.1. Homebrew 软件源同步
+
+只有本次 Cloudflare 正式发布的全部适用公开验证通过后，才按 `docs/sherlock-homebrew.md` 同步 `awake-ai-lab/homebrew-tap`。使用最终签名、公证并 staple 后的 DMG：
+
+```bash
+node scripts/update-homebrew-cask.mjs \
+  --version 0.6.4 \
+  --dmg dist-release/sherlock-mac-arm64.dmg \
+  --tap "$(brew --repository awake-ai-lab/tap)"
+```
+
+将示例版本替换为真实发布版本。工具核对正式 feed 的版本、固定 DMG URL、SHA-512、大小以及远端 HEAD，拒绝降级和同版本换包。通过后审查 Cask，运行 Homebrew 的解析/风格检查，创建中文提交并推送独立 Tap；再从公开仓库及 `brew info` 核验版本。Cask 维护 `auto_updates true`，保留客户端内更新；显式使用 `brew upgrade --cask ework-odyssey` 升级。不得使用可变下载别名和 `sha256 :no_check`。
+
+Tap 更新失败时保留已经验证的 Cloudflare 发布，修复软件源步骤后重试；不得重新覆盖同版本 R2 对象。Cloudflare 回滚后禁止继续推进 Tap；若已推进则回退 Cask 提交并核验。滚动清理不得删除 Tap 当前版本所指向的安装包。
 
 ## 6. 源码同步
 
@@ -310,4 +394,4 @@ git push https://github.com/hyf901111-design/dsh-desktop.git \
 
 ## 完成标准
 
-最终汇报分别列出：版本与提交、聚焦测试和类型检查、应用/DMG 签名、Cloudflare 元数据与 Range/缓存验证、真实旧版升级验证、R2 最早版本精确清理、GitHub Fork 推送。所有发布步骤成功且无待处理故障后才称为“正式版发布完成”。
+最终汇报包含版本与统一提交、三端实际安装验收、聚焦检查、macOS 签名公证和 Windows Authenticode、Cloudflare 元数据与 Range/缓存验证、差分更新校验（不做全量升级测试）、Homebrew Cask 版本/SHA-256、Tap 中文提交与推送及公开核验、R2 最早版本精确清理、GitHub Fork 推送。所有发布步骤成功且无待处理故障后才称为“正式版发布完成”。

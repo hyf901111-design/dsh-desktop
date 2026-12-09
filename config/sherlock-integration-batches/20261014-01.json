@@ -1,0 +1,2356 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261014-01",
+  "branch": "codex/integration/20261014-01",
+  "baseMainCommit": "e5d6d278e1002051eeffeaf5e022fbabd36c3a03",
+  "expectedMainCommit": "bd0404ef05fd146f1d84302ab04b759e60e70020",
+  "createdAt": "2026-10-14T03:20:20.565Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "优化PPT连续快速滚动并保留直接编辑与浮动工具栏",
+        "branch": "codex/feat/pptx-large-scroll-20261014",
+        "baseCommit": "b5f38df0b6671782a0e26fea864296719110770b",
+        "tipCommit": "3f8bd0dbf3df0c3f84624cf4b606690a7507a10b",
+        "commits": [
+          {
+            "commit": "3f8bd0dbf3df0c3f84624cf4b606690a7507a10b",
+            "parents": [
+              "b5f38df0b6671782a0e26fea864296719110770b"
+            ],
+            "subject": "优化PPT快速滚动预热与文字标注并保留日期轴标签间隔"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/pptx-direct-editor.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/pptx-editor-ui.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/pptx-resize-settle.d.mts"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/pptx-resize-settle.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/bundled-plugin-profile.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/pptx-direct-editor.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/pptx-resize-settle.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/pptx-scroll-viewport.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/sherlock-office-preview-adapter.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/pptx-resize-settle.test.js",
+              "test/pptx-scroll-viewport.test.js",
+              "test/pptx-selection-viewport.test.js",
+              "test/pptx-stable-refresh.test.ts",
+              "test/sherlock-office-preview-adapter.test.ts",
+              "test/bundled-plugin-profile.test.ts",
+              "test/pptx-direct-editor.test.ts",
+              "test/pptx-editor-ui.test.ts",
+              "test/pptx-chart-composition.test.ts",
+              "--maxWorkers=1"
+            ],
+            "outcome": "passed",
+            "summary": "9文件90检查全部通过，55.17秒；owner观察输出摘要见/tmp/ework-pptx-rapid-20261014/final-verification.log；独立review exact tip三文件25通过，无Important",
+            "verifiedCommit": "3f8bd0dbf3df0c3f84624cf4b606690a7507a10b",
+            "completedAt": "2026-10-14T12:08:35.387Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/tsc",
+              "--noEmit",
+              "-p",
+              "tsconfig.node.json"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查exit0",
+            "verifiedCommit": "3f8bd0dbf3df0c3f84624cf4b606690a7507a10b",
+            "completedAt": "2026-10-14T12:08:35.387Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check",
+              "b5f38df0b6671782a0e26fea864296719110770b..HEAD"
+            ],
+            "outcome": "passed",
+            "summary": "9文件后继差异exit0，feature worktree干净",
+            "verifiedCommit": "3f8bd0dbf3df0c3f84624cf4b606690a7507a10b",
+            "completedAt": "2026-10-14T12:08:35.387Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "隔离真实Office renderer连续144次8ms反向wheel对比35/46页、选中/未选，全部0blank；46页选中p95 279→165ms，未选272→211ms；35页两态135/114→64/59ms。新增360/820px真实compositor diagonal burst72次8ms，末尾实际wheel/scroll quiet后严格toolbar返回通过；v3窗口外浮布局未改，实际b5旧层v5/v3→v6/v4还原/二次幂等通过。新包原生两入口仍待root构建后检查。"
+        },
+        "acceptanceCriteria": [
+          "连续滚动期间可见页立即挂载，邻页预热仅在实际滚动停下后恢复",
+          "斜向触控板、滚动条与程序滚动均基于实际scrollTop暂停邻页预热",
+          "显式标签间隔和日期major时间单位优先，隐藏轴保持隐藏，所有原数据点和曲线保留",
+          "文字重复refresh不重复写同值标注，字体/加粗/撤销/自动保存和组件外浮工具栏保留",
+          "新包包含editor v4和resize v6，两个PPT入口原生核验后供用户测试"
+        ],
+        "risks": [
+          "46页密集图表仍有测得p95 165/211ms，不能承诺所有PPT绝对无延迟",
+          "日期轴仍沿用既有category坐标；本次仅优化标签绘制，不重构连续日期坐标",
+          "XML每系列实际1155pt但两系列ptCount1156含稀疏idx；原renderer输出[1156,1156,1155]与新版本一致",
+          "source headless量化和原生真实交互证据分别记录，不将逐次截图当连续滚动性能证明"
+        ],
+        "generatedAt": "2026-10-14T12:08:35.387Z"
+      },
+      "merged": {
+        "mergeCommit": "e553189d9bc3a4c1a119c6ef32da3b320b216efe",
+        "verificationCommit": "e553189d9bc3a4c1a119c6ef32da3b320b216efe",
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/pptx-content.test.ts",
+              "test/pptx-service.test.ts",
+              "test/pptx-scene.test.ts",
+              "test/pptx-direct-editor.test.ts",
+              "test/pptx-editor-ui.test.ts",
+              "test/pptx-chart-composition.test.ts",
+              "test/pptx-stable-refresh.test.ts",
+              "test/sherlock-office-preview-adapter.test.ts",
+              "test/pptx-resize-settle.test.js",
+              "test/research-file-preview.test.ts",
+              "test/pptx-scroll-viewport.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/pptx-chart-composition.test.ts test/pptx-stable-refresh.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts test/pptx-scroll-viewport.test.js",
+            "verifiedCommit": "e553189d9bc3a4c1a119c6ef32da3b320b216efe",
+            "completedAt": "2026-10-14T12:09:03.738Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/tsc",
+              "--noEmit",
+              "-p",
+              "tsconfig.node.json"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+            "verifiedCommit": "e553189d9bc3a4c1a119c6ef32da3b320b216efe",
+            "completedAt": "2026-10-14T12:09:03.738Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check",
+            "verifiedCommit": "e553189d9bc3a4c1a119c6ef32da3b320b216efe",
+            "completedAt": "2026-10-14T12:09:03.738Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/figma-final-shell-patch.test.ts",
+              "test/figma-sidebar-overlay.test.ts",
+              "test/research-sidebar-policy.test.ts",
+              "test/figma-scrollbars.test.ts",
+              "test/figma-resize-feedback.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/figma-final-shell-patch.test.ts test/figma-sidebar-overlay.test.ts test/research-sidebar-policy.test.ts test/figma-scrollbars.test.ts test/figma-resize-feedback.test.ts",
+            "verifiedCommit": "e553189d9bc3a4c1a119c6ef32da3b320b216efe",
+            "completedAt": "2026-10-14T12:09:03.738Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/verify-left-sidebar-resize.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/verify-left-sidebar-resize.mjs",
+            "verifiedCommit": "e553189d9bc3a4c1a119c6ef32da3b320b216efe",
+            "completedAt": "2026-10-14T12:09:03.738Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check",
+              "47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check 47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD",
+            "verifiedCommit": "e553189d9bc3a4c1a119c6ef32da3b320b216efe",
+            "completedAt": "2026-10-14T12:09:03.738Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/memory-service.test.ts",
+              "test/memory-bridge.test.ts",
+              "test/memory-runtime.test.js",
+              "test/memory-view.test.ts",
+              "test/memory-import.test.ts",
+              "test/memory-search.test.ts",
+              "test/memory-source.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run test/memory-service.test.ts test/memory-bridge.test.ts test/memory-runtime.test.js test/memory-view.test.ts test/memory-import.test.ts test/memory-search.test.ts test/memory-source.test.ts",
+            "verifiedCommit": "e553189d9bc3a4c1a119c6ef32da3b320b216efe",
+            "completedAt": "2026-10-14T12:09:03.738Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "e553189d9bc3a4c1a119c6ef32da3b320b216efe",
+            "completedAt": "2026-10-14T12:09:03.738Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/memory-service.test.ts",
+              "test/memory-document.test.ts",
+              "test/memory-bridge.test.ts",
+              "test/memory-runtime.test.js",
+              "test/memory-view.test.ts",
+              "test/memory-import.test.ts",
+              "test/memory-search.test.ts",
+              "test/memory-source.test.ts",
+              "test/figma-settings-layout.test.ts",
+              "test/figma-settings-dismiss.test.ts",
+              "test/figma-settings-scrollbar.test.js",
+              "test/settings-background.test.ts",
+              "test/bundled-plugin-profile.test.ts",
+              "test/harness-bundled-package-resolution.test.ts",
+              "test/integration-bundled-runtime.test.js",
+              "test/research-context-bridge.test.ts",
+              "test/research-context-index.test.js",
+              "test/research-preview-console-check.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run test/memory-service.test.ts test/memory-document.test.ts test/memory-bridge.test.ts test/memory-runtime.test.js test/memory-view.test.ts test/memory-import.test.ts test/memory-search.test.ts test/memory-source.test.ts test/figma-settings-layout.test.ts test/figma-settings-dismiss.test.ts test/figma-settings-scrollbar.test.js test/settings-background.test.ts test/bundled-plugin-profile.test.ts test/harness-bundled-package-resolution.test.ts test/integration-bundled-runtime.test.js test/research-context-bridge.test.ts test/research-context-index.test.js test/research-preview-console-check.test.ts",
+            "verifiedCommit": "e553189d9bc3a4c1a119c6ef32da3b320b216efe",
+            "completedAt": "2026-10-14T12:09:03.738Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-10-14T12:09:03.738Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "修复左侧栏宽度拖拽命中并保留折叠前宽度",
+        "branch": "codex/feat/left-sidebar-resize-20261014",
+        "baseCommit": "47e5268541c3cfd3d43da7ddccf88502b0d4d697",
+        "tipCommit": "88d998f2ca90bb0d541f8987d7915236557359c1",
+        "commits": [
+          {
+            "commit": "88d998f2ca90bb0d541f8987d7915236557359c1",
+            "parents": [
+              "47e5268541c3cfd3d43da7ddccf88502b0d4d697"
+            ],
+            "subject": "修复左侧栏宽度拖拽命中并保留折叠前宽度"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/patch-figma-final-shell.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/verify-left-sidebar-resize.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-final-shell.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-scrollbars.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/figma-final-shell-patch.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/figma-scrollbars.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/figma-sidebar-overlay.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-sidebar-policy.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/figma-final-shell-patch.test.ts",
+              "test/figma-sidebar-overlay.test.ts",
+              "test/research-sidebar-policy.test.ts",
+              "test/figma-scrollbars.test.ts",
+              "test/figma-resize-feedback.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "5个直接相关文件32项通过",
+            "verifiedCommit": "88d998f2ca90bb0d541f8987d7915236557359c1",
+            "completedAt": "2026-10-14T06:45:19.246235+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/tsc",
+              "--noEmit",
+              "-p",
+              "tsconfig.node.json"
+            ],
+            "outcome": "passed",
+            "summary": "Node项目TypeScript检查通过",
+            "verifiedCommit": "88d998f2ca90bb0d541f8987d7915236557359c1",
+            "completedAt": "2026-10-14T06:45:19.246235+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/verify-left-sidebar-resize.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "隔离真实AppFrame浏览器pointer回归10/10通过",
+            "verifiedCommit": "88d998f2ca90bb0d541f8987d7915236557359c1",
+            "completedAt": "2026-10-14T06:45:19.246235+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check",
+              "47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD"
+            ],
+            "outcome": "passed",
+            "summary": "完整feature差异检查通过",
+            "verifiedCommit": "88d998f2ca90bb0d541f8987d7915236557359c1",
+            "completedAt": "2026-10-14T06:45:19.246235+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "合成浏览器调用真实AppFrame/layout store/Notes surface/overlay scrollbars，两主题header、nav、footer、Notes外缘与offset窗口，真实pointer命中与+40宽度、main/Notes跟随、相邻滚轮与滚动条、折叠320→0→320、重挂载单一portal全部通过；真实Electron窗口app-region仍需统一测试包验收。"
+        },
+        "acceptanceCriteria": [
+          "左侧栏边缘顶部、中部、底部均可拖拽调整宽度",
+          "笔记主屏随侧栏宽度即时更新",
+          "导航滚动条和相邻鼠标滚动仍可用",
+          "折叠展开保留当前store最近宽度，首次默认280px",
+          "右侧栏和PPT组件不受左侧命中带修改影响",
+          "用户验收统一测试包后才晋升本地main"
+        ],
+        "risks": [
+          "真实Electron窗口拖动与no-drag路径尚待统一签名客户端验证",
+          "layout store为transient，本修改未新增跨应用重启持久化"
+        ],
+        "generatedAt": "2026-10-14T06:45:19.246235+00:00"
+      },
+      "merged": {
+        "mergeCommit": "16612be2b64d0210729ce23b24fbf4c12622e985",
+        "verificationCommit": "16612be2b64d0210729ce23b24fbf4c12622e985",
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/pptx-content.test.ts",
+              "test/pptx-service.test.ts",
+              "test/pptx-scene.test.ts",
+              "test/pptx-direct-editor.test.ts",
+              "test/pptx-editor-ui.test.ts",
+              "test/pptx-chart-composition.test.ts",
+              "test/pptx-stable-refresh.test.ts",
+              "test/sherlock-office-preview-adapter.test.ts",
+              "test/pptx-resize-settle.test.js",
+              "test/research-file-preview.test.ts",
+              "test/pptx-scroll-viewport.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/pptx-chart-composition.test.ts test/pptx-stable-refresh.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts test/pptx-scroll-viewport.test.js",
+            "verifiedCommit": "16612be2b64d0210729ce23b24fbf4c12622e985",
+            "completedAt": "2026-10-14T06:46:22.777Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/tsc",
+              "--noEmit",
+              "-p",
+              "tsconfig.node.json"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+            "verifiedCommit": "16612be2b64d0210729ce23b24fbf4c12622e985",
+            "completedAt": "2026-10-14T06:46:22.777Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check",
+            "verifiedCommit": "16612be2b64d0210729ce23b24fbf4c12622e985",
+            "completedAt": "2026-10-14T06:46:22.777Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/figma-final-shell-patch.test.ts",
+              "test/figma-sidebar-overlay.test.ts",
+              "test/research-sidebar-policy.test.ts",
+              "test/figma-scrollbars.test.ts",
+              "test/figma-resize-feedback.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/figma-final-shell-patch.test.ts test/figma-sidebar-overlay.test.ts test/research-sidebar-policy.test.ts test/figma-scrollbars.test.ts test/figma-resize-feedback.test.ts",
+            "verifiedCommit": "16612be2b64d0210729ce23b24fbf4c12622e985",
+            "completedAt": "2026-10-14T06:46:22.777Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/verify-left-sidebar-resize.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/verify-left-sidebar-resize.mjs",
+            "verifiedCommit": "16612be2b64d0210729ce23b24fbf4c12622e985",
+            "completedAt": "2026-10-14T06:46:22.777Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check",
+              "47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check 47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD",
+            "verifiedCommit": "16612be2b64d0210729ce23b24fbf4c12622e985",
+            "completedAt": "2026-10-14T06:46:22.777Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-10-14T06:46:22.777Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "长期记忆与设置管理",
+        "branch": "codex/feat/long-term-memory-20261014",
+        "baseCommit": "47e5268541c3cfd3d43da7ddccf88502b0d4d697",
+        "tipCommit": "cf80707180202ceb9576cc42d65ace1bcabf03e5",
+        "commits": [
+          {
+            "commit": "0bcc6164291851f2dbe7d48c24e63496fa7072f0",
+            "parents": [
+              "47e5268541c3cfd3d43da7ddccf88502b0d4d697"
+            ],
+            "subject": "规划长期记忆服务、设置管理与本地测试交付"
+          },
+          {
+            "commit": "d84621a3da3942d031cdc981d213c921e4464b3b",
+            "parents": [
+              "0bcc6164291851f2dbe7d48c24e63496fa7072f0"
+            ],
+            "subject": "实现加密长期记忆存储、隔离召回与可撤销管理服务"
+          },
+          {
+            "commit": "cb2002b3fc50ef1a1c678757e23f2104e4e82ce7",
+            "parents": [
+              "d84621a3da3942d031cdc981d213c921e4464b3b"
+            ],
+            "subject": "接入长期记忆运行时与设置管理，支持跨对话召回和用户开关"
+          },
+          {
+            "commit": "cf80707180202ceb9576cc42d65ace1bcabf03e5",
+            "parents": [
+              "cb2002b3fc50ef1a1c678757e23f2104e4e82ce7"
+            ],
+            "subject": "修复记忆队列隔离、删除一致性与并发草稿，精确核验来源定位"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "build/dsh-desktop.patch.yml"
+          },
+          {
+            "status": "M",
+            "path": "build/harness-node-entry.mjs"
+          },
+          {
+            "status": "M",
+            "path": "build/sherlock-bundled-plugins.json"
+          },
+          {
+            "status": "A",
+            "path": "docs/superpowers/plans/2026-10-14-ework-long-term-memory.md"
+          },
+          {
+            "status": "M",
+            "path": "package-lock.json"
+          },
+          {
+            "status": "M",
+            "path": "package.json"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-memory-runtime/README.md"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-memory-runtime/index.js"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-memory-runtime/package.json"
+          },
+          {
+            "status": "M",
+            "path": "patches/@deepseek-ai+dsh-agent-loop+0.1.0-rc.7.patch"
+          },
+          {
+            "status": "A",
+            "path": "scripts/lib/memory-request-context.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/lib/memory-source-anchors.d.mts"
+          },
+          {
+            "status": "A",
+            "path": "scripts/lib/memory-source-anchors.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/profile-runtime-patches.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/patch-web-frontend-loading.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/context-menu.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/memory/bridge.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/memory/import.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/memory/ipc.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/memory/retriever.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/memory/service.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/memory/store.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/runtime/harness-runtime.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/memory/source.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/memory/style.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/memory/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/editor.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-boards-ui.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/memory.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/bundled-plugin-profile.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/memory-bridge.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/memory-import.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/memory-runtime.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/memory-search.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/memory-service.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/memory-source.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/memory-view.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/memory-service.test.ts",
+              "test/memory-bridge.test.ts",
+              "test/memory-runtime.test.js",
+              "test/memory-view.test.ts",
+              "test/memory-import.test.ts",
+              "test/memory-search.test.ts",
+              "test/memory-source.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "59项记忆服务、运行时、UI、精确来源、导入和索引测试通过",
+            "verifiedCommit": "cf80707180202ceb9576cc42d65ace1bcabf03e5",
+            "completedAt": "2026-10-14T07:15:21.928Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript节点/预加载/测试源码检查通过",
+            "verifiedCommit": "cf80707180202ceb9576cc42d65ace1bcabf03e5",
+            "completedAt": "2026-10-14T07:15:21.928Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "隔离Chromium验证真实管理UI浅/深色与900px窄窗口，新增编辑和删除流程通过；原生客户端验收将在集成构建后执行。"
+        },
+        "acceptanceCriteria": [
+          "真实EWork主界面与原有会话仍可见",
+          "设置记忆入口展示真实内容，使用与自动保存开关可操作",
+          "跨对话召回、项目/账户隔离，删除阻止旧任务恢复",
+          "可查看编辑停用删除记忆并追踪来源"
+        ],
+        "risks": [
+          "旧协作通知聚合测试在未改main同样失败，不属本次回归。",
+          "现有本机Office插件漂移；构建使用经固定指纹校验的任务私有插件来源，不削弱校验。",
+          "本地测试不公证、不上传、不推送，不代表云同步或正式发布验收。",
+          "独立复核7项已全部RED/GREEN修复；精确来源不匹配或笔记已更新时明确不可定位；UI保存期间输入保持草稿。"
+        ],
+        "generatedAt": "2026-10-14T07:15:21.928Z"
+      },
+      "merged": {
+        "mergeCommit": "9dcea0998c6e7d371145df428175ada7d0320aab",
+        "verificationCommit": "9dcea0998c6e7d371145df428175ada7d0320aab",
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/pptx-content.test.ts",
+              "test/pptx-service.test.ts",
+              "test/pptx-scene.test.ts",
+              "test/pptx-direct-editor.test.ts",
+              "test/pptx-editor-ui.test.ts",
+              "test/pptx-chart-composition.test.ts",
+              "test/pptx-stable-refresh.test.ts",
+              "test/sherlock-office-preview-adapter.test.ts",
+              "test/pptx-resize-settle.test.js",
+              "test/research-file-preview.test.ts",
+              "test/pptx-scroll-viewport.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/pptx-chart-composition.test.ts test/pptx-stable-refresh.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts test/pptx-scroll-viewport.test.js",
+            "verifiedCommit": "9dcea0998c6e7d371145df428175ada7d0320aab",
+            "completedAt": "2026-10-14T07:18:23.161Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/tsc",
+              "--noEmit",
+              "-p",
+              "tsconfig.node.json"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+            "verifiedCommit": "9dcea0998c6e7d371145df428175ada7d0320aab",
+            "completedAt": "2026-10-14T07:18:23.161Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check",
+            "verifiedCommit": "9dcea0998c6e7d371145df428175ada7d0320aab",
+            "completedAt": "2026-10-14T07:18:23.161Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/figma-final-shell-patch.test.ts",
+              "test/figma-sidebar-overlay.test.ts",
+              "test/research-sidebar-policy.test.ts",
+              "test/figma-scrollbars.test.ts",
+              "test/figma-resize-feedback.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/figma-final-shell-patch.test.ts test/figma-sidebar-overlay.test.ts test/research-sidebar-policy.test.ts test/figma-scrollbars.test.ts test/figma-resize-feedback.test.ts",
+            "verifiedCommit": "9dcea0998c6e7d371145df428175ada7d0320aab",
+            "completedAt": "2026-10-14T07:18:23.161Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/verify-left-sidebar-resize.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/verify-left-sidebar-resize.mjs",
+            "verifiedCommit": "9dcea0998c6e7d371145df428175ada7d0320aab",
+            "completedAt": "2026-10-14T07:18:23.161Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check",
+              "47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check 47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD",
+            "verifiedCommit": "9dcea0998c6e7d371145df428175ada7d0320aab",
+            "completedAt": "2026-10-14T07:18:23.161Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/memory-service.test.ts",
+              "test/memory-bridge.test.ts",
+              "test/memory-runtime.test.js",
+              "test/memory-view.test.ts",
+              "test/memory-import.test.ts",
+              "test/memory-search.test.ts",
+              "test/memory-source.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run test/memory-service.test.ts test/memory-bridge.test.ts test/memory-runtime.test.js test/memory-view.test.ts test/memory-import.test.ts test/memory-search.test.ts test/memory-source.test.ts",
+            "verifiedCommit": "9dcea0998c6e7d371145df428175ada7d0320aab",
+            "completedAt": "2026-10-14T07:18:23.161Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "9dcea0998c6e7d371145df428175ada7d0320aab",
+            "completedAt": "2026-10-14T07:18:23.161Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-10-14T07:18:23.161Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "简化记忆设置与可编辑记忆文档",
+        "branch": "codex/feat/memory-simple-20261014",
+        "baseCommit": "cf80707180202ceb9576cc42d65ace1bcabf03e5",
+        "tipCommit": "bbc3bd5e14e9af3368efac65340e69eaede1079f",
+        "commits": [
+          {
+            "commit": "3949435e618e8c7fa8cc4068efb8893760951122",
+            "parents": [
+              "cf80707180202ceb9576cc42d65ace1bcabf03e5"
+            ],
+            "subject": "简化记忆设置，接入可编辑记忆文档与真实AI概括预览"
+          },
+          {
+            "commit": "bbc3bd5e14e9af3368efac65340e69eaede1079f",
+            "parents": [
+              "3949435e618e8c7fa8cc4068efb8893760951122"
+            ],
+            "subject": "统一记忆总开关，修复概括预留与可编辑文档的故障恢复"
+          }
+        ],
+        "files": [
+          {
+            "status": "A",
+            "path": "docs/superpowers/plans/2026-10-14-ework-simple-memory.md"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-memory-runtime/README.md"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-memory-runtime/index.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/memory/bridge.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/memory/document.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/memory/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/memory/style.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/memory/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/memory.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/memory-document.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/memory-runtime.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/memory-service.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/memory-view.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/memory-service.test.ts",
+              "test/memory-document.test.ts",
+              "test/memory-bridge.test.ts",
+              "test/memory-runtime.test.js",
+              "test/memory-view.test.ts",
+              "test/memory-import.test.ts",
+              "test/memory-search.test.ts",
+              "test/memory-source.test.ts",
+              "test/figma-settings-layout.test.ts",
+              "test/figma-settings-dismiss.test.ts",
+              "test/figma-settings-scrollbar.test.js",
+              "test/settings-background.test.ts",
+              "test/bundled-plugin-profile.test.ts",
+              "test/harness-bundled-package-resolution.test.ts",
+              "test/integration-bundled-runtime.test.js",
+              "test/research-context-bridge.test.ts",
+              "test/research-context-index.test.js",
+              "test/research-preview-console-check.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "165项直接相关聚焦检查全部通过；包括真实文件编辑删除、总开关迁移、概括和故障恢复",
+            "verifiedCommit": "bbc3bd5e14e9af3368efac65340e69eaede1079f",
+            "completedAt": "2026-10-14T08:17:37.871659Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript及git diff --check通过",
+            "verifiedCommit": "bbc3bd5e14e9af3368efac65340e69eaede1079f",
+            "completedAt": "2026-10-14T08:17:37.871659Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实UI模块隔离渲染浅色、深色、900px窗口；无溢出，单开关/目录/实际AI概括。原生简化版本尚待统一构建验收。"
+        },
+        "acceptanceCriteria": [
+          "完整真实EWork主界面和原有会话可见",
+          "设置仅一个总开关、实际记忆.md目录、模型生成的概括",
+          "总开关关闭同时停止召回和自动整理",
+          "目录可打开、Markdown真实可编辑和删除同步",
+          "真实跨对话记忆及AI预览验证"
+        ],
+        "risks": [
+          "独立审查5项Important与1项Minor均已RED/GREEN修复，无延期；不对修复重复审查。",
+          "旧基线research-context-runtime composition fixture缺少systemPrompt，未改cf807071同样失败；不混入本功能修复。",
+          "原生自动记忆/AI概括验收待集成测试版；不声称已通过。",
+          "只做本地测试，不公证、不升级版本、不上传、不推送，不accept/promote。",
+          "可编辑记忆.md按用户要求存放明文，内部SQLite仍加密，目录/文件按账户隔离且权限0700/0600；旧编辑器冲突副本同目录保留。"
+        ],
+        "generatedAt": "2026-10-14T08:17:37.871659Z"
+      },
+      "merged": {
+        "mergeCommit": "5f599b0c5c4a0c404c42042d3e9b65a9e9a4784c",
+        "verificationCommit": "5f599b0c5c4a0c404c42042d3e9b65a9e9a4784c",
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/pptx-content.test.ts",
+              "test/pptx-service.test.ts",
+              "test/pptx-scene.test.ts",
+              "test/pptx-direct-editor.test.ts",
+              "test/pptx-editor-ui.test.ts",
+              "test/pptx-chart-composition.test.ts",
+              "test/pptx-stable-refresh.test.ts",
+              "test/sherlock-office-preview-adapter.test.ts",
+              "test/pptx-resize-settle.test.js",
+              "test/research-file-preview.test.ts",
+              "test/pptx-scroll-viewport.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/pptx-chart-composition.test.ts test/pptx-stable-refresh.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts test/pptx-scroll-viewport.test.js",
+            "verifiedCommit": "5f599b0c5c4a0c404c42042d3e9b65a9e9a4784c",
+            "completedAt": "2026-10-14T08:27:30.377Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/tsc",
+              "--noEmit",
+              "-p",
+              "tsconfig.node.json"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+            "verifiedCommit": "5f599b0c5c4a0c404c42042d3e9b65a9e9a4784c",
+            "completedAt": "2026-10-14T08:27:30.377Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check",
+            "verifiedCommit": "5f599b0c5c4a0c404c42042d3e9b65a9e9a4784c",
+            "completedAt": "2026-10-14T08:27:30.377Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/figma-final-shell-patch.test.ts",
+              "test/figma-sidebar-overlay.test.ts",
+              "test/research-sidebar-policy.test.ts",
+              "test/figma-scrollbars.test.ts",
+              "test/figma-resize-feedback.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/figma-final-shell-patch.test.ts test/figma-sidebar-overlay.test.ts test/research-sidebar-policy.test.ts test/figma-scrollbars.test.ts test/figma-resize-feedback.test.ts",
+            "verifiedCommit": "5f599b0c5c4a0c404c42042d3e9b65a9e9a4784c",
+            "completedAt": "2026-10-14T08:27:30.377Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/verify-left-sidebar-resize.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/verify-left-sidebar-resize.mjs",
+            "verifiedCommit": "5f599b0c5c4a0c404c42042d3e9b65a9e9a4784c",
+            "completedAt": "2026-10-14T08:27:30.377Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check",
+              "47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check 47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD",
+            "verifiedCommit": "5f599b0c5c4a0c404c42042d3e9b65a9e9a4784c",
+            "completedAt": "2026-10-14T08:27:30.377Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/memory-service.test.ts",
+              "test/memory-bridge.test.ts",
+              "test/memory-runtime.test.js",
+              "test/memory-view.test.ts",
+              "test/memory-import.test.ts",
+              "test/memory-search.test.ts",
+              "test/memory-source.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run test/memory-service.test.ts test/memory-bridge.test.ts test/memory-runtime.test.js test/memory-view.test.ts test/memory-import.test.ts test/memory-search.test.ts test/memory-source.test.ts",
+            "verifiedCommit": "5f599b0c5c4a0c404c42042d3e9b65a9e9a4784c",
+            "completedAt": "2026-10-14T08:27:30.377Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "5f599b0c5c4a0c404c42042d3e9b65a9e9a4784c",
+            "completedAt": "2026-10-14T08:27:30.377Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/memory-service.test.ts",
+              "test/memory-document.test.ts",
+              "test/memory-bridge.test.ts",
+              "test/memory-runtime.test.js",
+              "test/memory-view.test.ts",
+              "test/memory-import.test.ts",
+              "test/memory-search.test.ts",
+              "test/memory-source.test.ts",
+              "test/figma-settings-layout.test.ts",
+              "test/figma-settings-dismiss.test.ts",
+              "test/figma-settings-scrollbar.test.js",
+              "test/settings-background.test.ts",
+              "test/bundled-plugin-profile.test.ts",
+              "test/harness-bundled-package-resolution.test.ts",
+              "test/integration-bundled-runtime.test.js",
+              "test/research-context-bridge.test.ts",
+              "test/research-context-index.test.js",
+              "test/research-preview-console-check.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run test/memory-service.test.ts test/memory-document.test.ts test/memory-bridge.test.ts test/memory-runtime.test.js test/memory-view.test.ts test/memory-import.test.ts test/memory-search.test.ts test/memory-source.test.ts test/figma-settings-layout.test.ts test/figma-settings-dismiss.test.ts test/figma-settings-scrollbar.test.js test/settings-background.test.ts test/bundled-plugin-profile.test.ts test/harness-bundled-package-resolution.test.ts test/integration-bundled-runtime.test.js test/research-context-bridge.test.ts test/research-context-index.test.js test/research-preview-console-check.test.ts",
+            "verifiedCommit": "5f599b0c5c4a0c404c42042d3e9b65a9e9a4784c",
+            "completedAt": "2026-10-14T08:27:30.377Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-10-14T08:27:30.377Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "test/pptx-content.test.ts",
+        "test/pptx-service.test.ts",
+        "test/pptx-scene.test.ts",
+        "test/pptx-direct-editor.test.ts",
+        "test/pptx-editor-ui.test.ts",
+        "test/pptx-chart-composition.test.ts",
+        "test/pptx-stable-refresh.test.ts",
+        "test/sherlock-office-preview-adapter.test.ts",
+        "test/pptx-resize-settle.test.js",
+        "test/research-file-preview.test.ts",
+        "test/pptx-scroll-viewport.test.js"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "./node_modules/.bin/tsc",
+        "--noEmit",
+        "-p",
+        "tsconfig.node.json"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/figma-final-shell-patch.test.ts",
+        "test/figma-sidebar-overlay.test.ts",
+        "test/research-sidebar-policy.test.ts",
+        "test/figma-scrollbars.test.ts",
+        "test/figma-resize-feedback.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/verify-left-sidebar-resize.mjs"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "git",
+        "diff",
+        "--check",
+        "47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npx",
+        "vitest",
+        "run",
+        "test/memory-service.test.ts",
+        "test/memory-bridge.test.ts",
+        "test/memory-runtime.test.js",
+        "test/memory-view.test.ts",
+        "test/memory-import.test.ts",
+        "test/memory-search.test.ts",
+        "test/memory-source.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npx",
+        "vitest",
+        "run",
+        "test/memory-service.test.ts",
+        "test/memory-document.test.ts",
+        "test/memory-bridge.test.ts",
+        "test/memory-runtime.test.js",
+        "test/memory-view.test.ts",
+        "test/memory-import.test.ts",
+        "test/memory-search.test.ts",
+        "test/memory-source.test.ts",
+        "test/figma-settings-layout.test.ts",
+        "test/figma-settings-dismiss.test.ts",
+        "test/figma-settings-scrollbar.test.js",
+        "test/settings-background.test.ts",
+        "test/bundled-plugin-profile.test.ts",
+        "test/harness-bundled-package-resolution.test.ts",
+        "test/integration-bundled-runtime.test.js",
+        "test/research-context-bridge.test.ts",
+        "test/research-context-index.test.js",
+        "test/research-preview-console-check.test.ts"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": [
+    {
+      "previousMainCommit": "e5d6d278e1002051eeffeaf5e022fbabd36c3a03",
+      "mainCommit": "60f9058e5ae51108d419ca5ac13dcb22e9b8f7d8",
+      "mergeCommit": "5ace5527dae8e29c61575c98c6546f1ae7f5ac54",
+      "verificationCommit": "5ace5527dae8e29c61575c98c6546f1ae7f5ac54",
+      "checks": [
+        {
+          "argv": [
+            "./node_modules/.bin/vitest",
+            "run",
+            "test/pptx-content.test.ts",
+            "test/pptx-service.test.ts",
+            "test/pptx-scene.test.ts",
+            "test/pptx-direct-editor.test.ts",
+            "test/pptx-editor-ui.test.ts",
+            "test/pptx-chart-composition.test.ts",
+            "test/pptx-stable-refresh.test.ts",
+            "test/sherlock-office-preview-adapter.test.ts",
+            "test/pptx-resize-settle.test.js",
+            "test/research-file-preview.test.ts",
+            "test/pptx-scroll-viewport.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/pptx-chart-composition.test.ts test/pptx-stable-refresh.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts test/pptx-scroll-viewport.test.js",
+          "verifiedCommit": "5ace5527dae8e29c61575c98c6546f1ae7f5ac54",
+          "completedAt": "2026-10-14T03:54:07.825Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "./node_modules/.bin/tsc",
+            "--noEmit",
+            "-p",
+            "tsconfig.node.json"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+          "verifiedCommit": "5ace5527dae8e29c61575c98c6546f1ae7f5ac54",
+          "completedAt": "2026-10-14T03:54:07.825Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check",
+          "verifiedCommit": "5ace5527dae8e29c61575c98c6546f1ae7f5ac54",
+          "completedAt": "2026-10-14T03:54:07.825Z",
+          "timeoutMs": 120000
+        }
+      ],
+      "recordedAt": "2026-10-14T03:54:07.825Z"
+    },
+    {
+      "previousMainCommit": "60f9058e5ae51108d419ca5ac13dcb22e9b8f7d8",
+      "mainCommit": "d48357f6e955cf97d0b70860a691c72450af5483",
+      "mergeCommit": "3da86f7718f4acd1962aa17702fee366beb905fc",
+      "verificationCommit": "3da86f7718f4acd1962aa17702fee366beb905fc",
+      "checks": [
+        {
+          "argv": [
+            "./node_modules/.bin/vitest",
+            "run",
+            "test/pptx-content.test.ts",
+            "test/pptx-service.test.ts",
+            "test/pptx-scene.test.ts",
+            "test/pptx-direct-editor.test.ts",
+            "test/pptx-editor-ui.test.ts",
+            "test/pptx-chart-composition.test.ts",
+            "test/pptx-stable-refresh.test.ts",
+            "test/sherlock-office-preview-adapter.test.ts",
+            "test/pptx-resize-settle.test.js",
+            "test/research-file-preview.test.ts",
+            "test/pptx-scroll-viewport.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/pptx-chart-composition.test.ts test/pptx-stable-refresh.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts test/pptx-scroll-viewport.test.js",
+          "verifiedCommit": "3da86f7718f4acd1962aa17702fee366beb905fc",
+          "completedAt": "2026-10-14T04:54:33.946Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "./node_modules/.bin/tsc",
+            "--noEmit",
+            "-p",
+            "tsconfig.node.json"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+          "verifiedCommit": "3da86f7718f4acd1962aa17702fee366beb905fc",
+          "completedAt": "2026-10-14T04:54:33.946Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check",
+          "verifiedCommit": "3da86f7718f4acd1962aa17702fee366beb905fc",
+          "completedAt": "2026-10-14T04:54:33.946Z",
+          "timeoutMs": 120000
+        }
+      ],
+      "recordedAt": "2026-10-14T04:54:33.946Z"
+    },
+    {
+      "previousMainCommit": "d48357f6e955cf97d0b70860a691c72450af5483",
+      "mainCommit": "a617e84dcf90151539381d9b43516e5f2ff80487",
+      "mergeCommit": "521290d4123c36b72ed7c4268d2a98ca33f73f58",
+      "verificationCommit": "521290d4123c36b72ed7c4268d2a98ca33f73f58",
+      "checks": [
+        {
+          "argv": [
+            "./node_modules/.bin/vitest",
+            "run",
+            "test/pptx-content.test.ts",
+            "test/pptx-service.test.ts",
+            "test/pptx-scene.test.ts",
+            "test/pptx-direct-editor.test.ts",
+            "test/pptx-editor-ui.test.ts",
+            "test/pptx-chart-composition.test.ts",
+            "test/pptx-stable-refresh.test.ts",
+            "test/sherlock-office-preview-adapter.test.ts",
+            "test/pptx-resize-settle.test.js",
+            "test/research-file-preview.test.ts",
+            "test/pptx-scroll-viewport.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/pptx-chart-composition.test.ts test/pptx-stable-refresh.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts test/pptx-scroll-viewport.test.js",
+          "verifiedCommit": "521290d4123c36b72ed7c4268d2a98ca33f73f58",
+          "completedAt": "2026-10-14T05:40:30.790Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "./node_modules/.bin/tsc",
+            "--noEmit",
+            "-p",
+            "tsconfig.node.json"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+          "verifiedCommit": "521290d4123c36b72ed7c4268d2a98ca33f73f58",
+          "completedAt": "2026-10-14T05:40:30.790Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check",
+          "verifiedCommit": "521290d4123c36b72ed7c4268d2a98ca33f73f58",
+          "completedAt": "2026-10-14T05:40:30.790Z",
+          "timeoutMs": 120000
+        }
+      ],
+      "recordedAt": "2026-10-14T05:40:30.790Z"
+    },
+    {
+      "previousMainCommit": "a617e84dcf90151539381d9b43516e5f2ff80487",
+      "mainCommit": "47e5268541c3cfd3d43da7ddccf88502b0d4d697",
+      "mergeCommit": "f95d7a94ffa9e38260d69c417f8855b7f4ab7d03",
+      "verificationCommit": "f95d7a94ffa9e38260d69c417f8855b7f4ab7d03",
+      "checks": [
+        {
+          "argv": [
+            "./node_modules/.bin/vitest",
+            "run",
+            "test/pptx-content.test.ts",
+            "test/pptx-service.test.ts",
+            "test/pptx-scene.test.ts",
+            "test/pptx-direct-editor.test.ts",
+            "test/pptx-editor-ui.test.ts",
+            "test/pptx-chart-composition.test.ts",
+            "test/pptx-stable-refresh.test.ts",
+            "test/sherlock-office-preview-adapter.test.ts",
+            "test/pptx-resize-settle.test.js",
+            "test/research-file-preview.test.ts",
+            "test/pptx-scroll-viewport.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/pptx-chart-composition.test.ts test/pptx-stable-refresh.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts test/pptx-scroll-viewport.test.js",
+          "verifiedCommit": "f95d7a94ffa9e38260d69c417f8855b7f4ab7d03",
+          "completedAt": "2026-10-14T05:59:36.726Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "./node_modules/.bin/tsc",
+            "--noEmit",
+            "-p",
+            "tsconfig.node.json"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+          "verifiedCommit": "f95d7a94ffa9e38260d69c417f8855b7f4ab7d03",
+          "completedAt": "2026-10-14T05:59:36.726Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check",
+          "verifiedCommit": "f95d7a94ffa9e38260d69c417f8855b7f4ab7d03",
+          "completedAt": "2026-10-14T05:59:36.726Z",
+          "timeoutMs": 120000
+        }
+      ],
+      "recordedAt": "2026-10-14T05:59:36.726Z"
+    },
+    {
+      "previousMainCommit": "47e5268541c3cfd3d43da7ddccf88502b0d4d697",
+      "mainCommit": "a8f22f0de90b9ff23c737a8a7255ffa6dbf85b04",
+      "mergeCommit": "8235683252976f843a6345ab0421998ba9e87e0e",
+      "verificationCommit": "8235683252976f843a6345ab0421998ba9e87e0e",
+      "checks": [
+        {
+          "argv": [
+            "./node_modules/.bin/vitest",
+            "run",
+            "test/pptx-content.test.ts",
+            "test/pptx-service.test.ts",
+            "test/pptx-scene.test.ts",
+            "test/pptx-direct-editor.test.ts",
+            "test/pptx-editor-ui.test.ts",
+            "test/pptx-chart-composition.test.ts",
+            "test/pptx-stable-refresh.test.ts",
+            "test/sherlock-office-preview-adapter.test.ts",
+            "test/pptx-resize-settle.test.js",
+            "test/research-file-preview.test.ts",
+            "test/pptx-scroll-viewport.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/pptx-chart-composition.test.ts test/pptx-stable-refresh.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts test/pptx-scroll-viewport.test.js",
+          "verifiedCommit": "8235683252976f843a6345ab0421998ba9e87e0e",
+          "completedAt": "2026-10-14T06:56:26.761Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "./node_modules/.bin/tsc",
+            "--noEmit",
+            "-p",
+            "tsconfig.node.json"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+          "verifiedCommit": "8235683252976f843a6345ab0421998ba9e87e0e",
+          "completedAt": "2026-10-14T06:56:26.761Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check",
+          "verifiedCommit": "8235683252976f843a6345ab0421998ba9e87e0e",
+          "completedAt": "2026-10-14T06:56:26.761Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "test/figma-final-shell-patch.test.ts",
+            "test/figma-sidebar-overlay.test.ts",
+            "test/research-sidebar-policy.test.ts",
+            "test/figma-scrollbars.test.ts",
+            "test/figma-resize-feedback.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- test/figma-final-shell-patch.test.ts test/figma-sidebar-overlay.test.ts test/research-sidebar-policy.test.ts test/figma-scrollbars.test.ts test/figma-resize-feedback.test.ts",
+          "verifiedCommit": "8235683252976f843a6345ab0421998ba9e87e0e",
+          "completedAt": "2026-10-14T06:56:26.761Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "node",
+            "scripts/verify-left-sidebar-resize.mjs"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：node scripts/verify-left-sidebar-resize.mjs",
+          "verifiedCommit": "8235683252976f843a6345ab0421998ba9e87e0e",
+          "completedAt": "2026-10-14T06:56:26.761Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check",
+            "47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check 47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD",
+          "verifiedCommit": "8235683252976f843a6345ab0421998ba9e87e0e",
+          "completedAt": "2026-10-14T06:56:26.761Z",
+          "timeoutMs": 120000
+        }
+      ],
+      "recordedAt": "2026-10-14T06:56:26.761Z"
+    },
+    {
+      "previousMainCommit": "a8f22f0de90b9ff23c737a8a7255ffa6dbf85b04",
+      "mainCommit": "f322be187f23e861f40074ad87fb887495027060",
+      "mergeCommit": "e3d52bed8f523d482d413798e6f16fb583af1e1d",
+      "verificationCommit": "e3d52bed8f523d482d413798e6f16fb583af1e1d",
+      "checks": [
+        {
+          "argv": [
+            "./node_modules/.bin/vitest",
+            "run",
+            "test/pptx-content.test.ts",
+            "test/pptx-service.test.ts",
+            "test/pptx-scene.test.ts",
+            "test/pptx-direct-editor.test.ts",
+            "test/pptx-editor-ui.test.ts",
+            "test/pptx-chart-composition.test.ts",
+            "test/pptx-stable-refresh.test.ts",
+            "test/sherlock-office-preview-adapter.test.ts",
+            "test/pptx-resize-settle.test.js",
+            "test/research-file-preview.test.ts",
+            "test/pptx-scroll-viewport.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/pptx-chart-composition.test.ts test/pptx-stable-refresh.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts test/pptx-scroll-viewport.test.js",
+          "verifiedCommit": "e3d52bed8f523d482d413798e6f16fb583af1e1d",
+          "completedAt": "2026-10-14T08:14:10.730Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "./node_modules/.bin/tsc",
+            "--noEmit",
+            "-p",
+            "tsconfig.node.json"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+          "verifiedCommit": "e3d52bed8f523d482d413798e6f16fb583af1e1d",
+          "completedAt": "2026-10-14T08:14:10.730Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check",
+          "verifiedCommit": "e3d52bed8f523d482d413798e6f16fb583af1e1d",
+          "completedAt": "2026-10-14T08:14:10.730Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "test/figma-final-shell-patch.test.ts",
+            "test/figma-sidebar-overlay.test.ts",
+            "test/research-sidebar-policy.test.ts",
+            "test/figma-scrollbars.test.ts",
+            "test/figma-resize-feedback.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- test/figma-final-shell-patch.test.ts test/figma-sidebar-overlay.test.ts test/research-sidebar-policy.test.ts test/figma-scrollbars.test.ts test/figma-resize-feedback.test.ts",
+          "verifiedCommit": "e3d52bed8f523d482d413798e6f16fb583af1e1d",
+          "completedAt": "2026-10-14T08:14:10.730Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "node",
+            "scripts/verify-left-sidebar-resize.mjs"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：node scripts/verify-left-sidebar-resize.mjs",
+          "verifiedCommit": "e3d52bed8f523d482d413798e6f16fb583af1e1d",
+          "completedAt": "2026-10-14T08:14:10.730Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check",
+            "47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check 47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD",
+          "verifiedCommit": "e3d52bed8f523d482d413798e6f16fb583af1e1d",
+          "completedAt": "2026-10-14T08:14:10.730Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npx",
+            "vitest",
+            "run",
+            "test/memory-service.test.ts",
+            "test/memory-bridge.test.ts",
+            "test/memory-runtime.test.js",
+            "test/memory-view.test.ts",
+            "test/memory-import.test.ts",
+            "test/memory-search.test.ts",
+            "test/memory-source.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npx vitest run test/memory-service.test.ts test/memory-bridge.test.ts test/memory-runtime.test.js test/memory-view.test.ts test/memory-import.test.ts test/memory-search.test.ts test/memory-source.test.ts",
+          "verifiedCommit": "e3d52bed8f523d482d413798e6f16fb583af1e1d",
+          "completedAt": "2026-10-14T08:14:10.730Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npm",
+            "run",
+            "typecheck"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run typecheck",
+          "verifiedCommit": "e3d52bed8f523d482d413798e6f16fb583af1e1d",
+          "completedAt": "2026-10-14T08:14:10.730Z",
+          "timeoutMs": 120000
+        }
+      ],
+      "recordedAt": "2026-10-14T08:14:10.730Z"
+    },
+    {
+      "previousMainCommit": "f322be187f23e861f40074ad87fb887495027060",
+      "mainCommit": "dede7074332ad07332b989872b67172ad765f03a",
+      "mergeCommit": "427176d26eac14eb1d3ae3ae062ddce505f870ba",
+      "verificationCommit": "427176d26eac14eb1d3ae3ae062ddce505f870ba",
+      "checks": [
+        {
+          "argv": [
+            "./node_modules/.bin/vitest",
+            "run",
+            "test/pptx-content.test.ts",
+            "test/pptx-service.test.ts",
+            "test/pptx-scene.test.ts",
+            "test/pptx-direct-editor.test.ts",
+            "test/pptx-editor-ui.test.ts",
+            "test/pptx-chart-composition.test.ts",
+            "test/pptx-stable-refresh.test.ts",
+            "test/sherlock-office-preview-adapter.test.ts",
+            "test/pptx-resize-settle.test.js",
+            "test/research-file-preview.test.ts",
+            "test/pptx-scroll-viewport.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/pptx-chart-composition.test.ts test/pptx-stable-refresh.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts test/pptx-scroll-viewport.test.js",
+          "verifiedCommit": "427176d26eac14eb1d3ae3ae062ddce505f870ba",
+          "completedAt": "2026-10-14T08:15:38.613Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "./node_modules/.bin/tsc",
+            "--noEmit",
+            "-p",
+            "tsconfig.node.json"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+          "verifiedCommit": "427176d26eac14eb1d3ae3ae062ddce505f870ba",
+          "completedAt": "2026-10-14T08:15:38.613Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check",
+          "verifiedCommit": "427176d26eac14eb1d3ae3ae062ddce505f870ba",
+          "completedAt": "2026-10-14T08:15:38.613Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "test/figma-final-shell-patch.test.ts",
+            "test/figma-sidebar-overlay.test.ts",
+            "test/research-sidebar-policy.test.ts",
+            "test/figma-scrollbars.test.ts",
+            "test/figma-resize-feedback.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- test/figma-final-shell-patch.test.ts test/figma-sidebar-overlay.test.ts test/research-sidebar-policy.test.ts test/figma-scrollbars.test.ts test/figma-resize-feedback.test.ts",
+          "verifiedCommit": "427176d26eac14eb1d3ae3ae062ddce505f870ba",
+          "completedAt": "2026-10-14T08:15:38.613Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "node",
+            "scripts/verify-left-sidebar-resize.mjs"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：node scripts/verify-left-sidebar-resize.mjs",
+          "verifiedCommit": "427176d26eac14eb1d3ae3ae062ddce505f870ba",
+          "completedAt": "2026-10-14T08:15:38.613Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check",
+            "47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check 47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD",
+          "verifiedCommit": "427176d26eac14eb1d3ae3ae062ddce505f870ba",
+          "completedAt": "2026-10-14T08:15:38.613Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npx",
+            "vitest",
+            "run",
+            "test/memory-service.test.ts",
+            "test/memory-bridge.test.ts",
+            "test/memory-runtime.test.js",
+            "test/memory-view.test.ts",
+            "test/memory-import.test.ts",
+            "test/memory-search.test.ts",
+            "test/memory-source.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npx vitest run test/memory-service.test.ts test/memory-bridge.test.ts test/memory-runtime.test.js test/memory-view.test.ts test/memory-import.test.ts test/memory-search.test.ts test/memory-source.test.ts",
+          "verifiedCommit": "427176d26eac14eb1d3ae3ae062ddce505f870ba",
+          "completedAt": "2026-10-14T08:15:38.613Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npm",
+            "run",
+            "typecheck"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run typecheck",
+          "verifiedCommit": "427176d26eac14eb1d3ae3ae062ddce505f870ba",
+          "completedAt": "2026-10-14T08:15:38.613Z",
+          "timeoutMs": 120000
+        }
+      ],
+      "recordedAt": "2026-10-14T08:15:38.613Z"
+    },
+    {
+      "previousMainCommit": "dede7074332ad07332b989872b67172ad765f03a",
+      "mainCommit": "5c1fa80b352e39aae32cfc62aaba677720bfa351",
+      "mergeCommit": "1efed407a781078deafdb6898ddce3de83e601db",
+      "verificationCommit": "1efed407a781078deafdb6898ddce3de83e601db",
+      "checks": [
+        {
+          "argv": [
+            "./node_modules/.bin/vitest",
+            "run",
+            "test/pptx-content.test.ts",
+            "test/pptx-service.test.ts",
+            "test/pptx-scene.test.ts",
+            "test/pptx-direct-editor.test.ts",
+            "test/pptx-editor-ui.test.ts",
+            "test/pptx-chart-composition.test.ts",
+            "test/pptx-stable-refresh.test.ts",
+            "test/sherlock-office-preview-adapter.test.ts",
+            "test/pptx-resize-settle.test.js",
+            "test/research-file-preview.test.ts",
+            "test/pptx-scroll-viewport.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/pptx-chart-composition.test.ts test/pptx-stable-refresh.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts test/pptx-scroll-viewport.test.js",
+          "verifiedCommit": "1efed407a781078deafdb6898ddce3de83e601db",
+          "completedAt": "2026-10-14T09:08:19.024Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "./node_modules/.bin/tsc",
+            "--noEmit",
+            "-p",
+            "tsconfig.node.json"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+          "verifiedCommit": "1efed407a781078deafdb6898ddce3de83e601db",
+          "completedAt": "2026-10-14T09:08:19.024Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check",
+          "verifiedCommit": "1efed407a781078deafdb6898ddce3de83e601db",
+          "completedAt": "2026-10-14T09:08:19.024Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "test/figma-final-shell-patch.test.ts",
+            "test/figma-sidebar-overlay.test.ts",
+            "test/research-sidebar-policy.test.ts",
+            "test/figma-scrollbars.test.ts",
+            "test/figma-resize-feedback.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- test/figma-final-shell-patch.test.ts test/figma-sidebar-overlay.test.ts test/research-sidebar-policy.test.ts test/figma-scrollbars.test.ts test/figma-resize-feedback.test.ts",
+          "verifiedCommit": "1efed407a781078deafdb6898ddce3de83e601db",
+          "completedAt": "2026-10-14T09:08:19.024Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "node",
+            "scripts/verify-left-sidebar-resize.mjs"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：node scripts/verify-left-sidebar-resize.mjs",
+          "verifiedCommit": "1efed407a781078deafdb6898ddce3de83e601db",
+          "completedAt": "2026-10-14T09:08:19.024Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check",
+            "47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check 47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD",
+          "verifiedCommit": "1efed407a781078deafdb6898ddce3de83e601db",
+          "completedAt": "2026-10-14T09:08:19.024Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npx",
+            "vitest",
+            "run",
+            "test/memory-service.test.ts",
+            "test/memory-bridge.test.ts",
+            "test/memory-runtime.test.js",
+            "test/memory-view.test.ts",
+            "test/memory-import.test.ts",
+            "test/memory-search.test.ts",
+            "test/memory-source.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npx vitest run test/memory-service.test.ts test/memory-bridge.test.ts test/memory-runtime.test.js test/memory-view.test.ts test/memory-import.test.ts test/memory-search.test.ts test/memory-source.test.ts",
+          "verifiedCommit": "1efed407a781078deafdb6898ddce3de83e601db",
+          "completedAt": "2026-10-14T09:08:19.024Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npm",
+            "run",
+            "typecheck"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run typecheck",
+          "verifiedCommit": "1efed407a781078deafdb6898ddce3de83e601db",
+          "completedAt": "2026-10-14T09:08:19.024Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npx",
+            "vitest",
+            "run",
+            "test/memory-service.test.ts",
+            "test/memory-document.test.ts",
+            "test/memory-bridge.test.ts",
+            "test/memory-runtime.test.js",
+            "test/memory-view.test.ts",
+            "test/memory-import.test.ts",
+            "test/memory-search.test.ts",
+            "test/memory-source.test.ts",
+            "test/figma-settings-layout.test.ts",
+            "test/figma-settings-dismiss.test.ts",
+            "test/figma-settings-scrollbar.test.js",
+            "test/settings-background.test.ts",
+            "test/bundled-plugin-profile.test.ts",
+            "test/harness-bundled-package-resolution.test.ts",
+            "test/integration-bundled-runtime.test.js",
+            "test/research-context-bridge.test.ts",
+            "test/research-context-index.test.js",
+            "test/research-preview-console-check.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npx vitest run test/memory-service.test.ts test/memory-document.test.ts test/memory-bridge.test.ts test/memory-runtime.test.js test/memory-view.test.ts test/memory-import.test.ts test/memory-search.test.ts test/memory-source.test.ts test/figma-settings-layout.test.ts test/figma-settings-dismiss.test.ts test/figma-settings-scrollbar.test.js test/settings-background.test.ts test/bundled-plugin-profile.test.ts test/harness-bundled-package-resolution.test.ts test/integration-bundled-runtime.test.js test/research-context-bridge.test.ts test/research-context-index.test.js test/research-preview-console-check.test.ts",
+          "verifiedCommit": "1efed407a781078deafdb6898ddce3de83e601db",
+          "completedAt": "2026-10-14T09:08:19.024Z",
+          "timeoutMs": 120000
+        }
+      ],
+      "recordedAt": "2026-10-14T09:08:19.024Z"
+    },
+    {
+      "previousMainCommit": "5c1fa80b352e39aae32cfc62aaba677720bfa351",
+      "mainCommit": "86e4c91e5b716d711e8ad9e0091d5c84ee836f99",
+      "mergeCommit": "60d34fc2091662987bfe532ebc17596e08088c24",
+      "verificationCommit": "60d34fc2091662987bfe532ebc17596e08088c24",
+      "checks": [
+        {
+          "argv": [
+            "./node_modules/.bin/vitest",
+            "run",
+            "test/pptx-content.test.ts",
+            "test/pptx-service.test.ts",
+            "test/pptx-scene.test.ts",
+            "test/pptx-direct-editor.test.ts",
+            "test/pptx-editor-ui.test.ts",
+            "test/pptx-chart-composition.test.ts",
+            "test/pptx-stable-refresh.test.ts",
+            "test/sherlock-office-preview-adapter.test.ts",
+            "test/pptx-resize-settle.test.js",
+            "test/research-file-preview.test.ts",
+            "test/pptx-scroll-viewport.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/pptx-chart-composition.test.ts test/pptx-stable-refresh.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts test/pptx-scroll-viewport.test.js",
+          "verifiedCommit": "60d34fc2091662987bfe532ebc17596e08088c24",
+          "completedAt": "2026-10-14T09:34:45.999Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "./node_modules/.bin/tsc",
+            "--noEmit",
+            "-p",
+            "tsconfig.node.json"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+          "verifiedCommit": "60d34fc2091662987bfe532ebc17596e08088c24",
+          "completedAt": "2026-10-14T09:34:45.999Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check",
+          "verifiedCommit": "60d34fc2091662987bfe532ebc17596e08088c24",
+          "completedAt": "2026-10-14T09:34:45.999Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "test/figma-final-shell-patch.test.ts",
+            "test/figma-sidebar-overlay.test.ts",
+            "test/research-sidebar-policy.test.ts",
+            "test/figma-scrollbars.test.ts",
+            "test/figma-resize-feedback.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- test/figma-final-shell-patch.test.ts test/figma-sidebar-overlay.test.ts test/research-sidebar-policy.test.ts test/figma-scrollbars.test.ts test/figma-resize-feedback.test.ts",
+          "verifiedCommit": "60d34fc2091662987bfe532ebc17596e08088c24",
+          "completedAt": "2026-10-14T09:34:45.999Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "node",
+            "scripts/verify-left-sidebar-resize.mjs"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：node scripts/verify-left-sidebar-resize.mjs",
+          "verifiedCommit": "60d34fc2091662987bfe532ebc17596e08088c24",
+          "completedAt": "2026-10-14T09:34:45.999Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check",
+            "47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check 47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD",
+          "verifiedCommit": "60d34fc2091662987bfe532ebc17596e08088c24",
+          "completedAt": "2026-10-14T09:34:45.999Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npx",
+            "vitest",
+            "run",
+            "test/memory-service.test.ts",
+            "test/memory-bridge.test.ts",
+            "test/memory-runtime.test.js",
+            "test/memory-view.test.ts",
+            "test/memory-import.test.ts",
+            "test/memory-search.test.ts",
+            "test/memory-source.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npx vitest run test/memory-service.test.ts test/memory-bridge.test.ts test/memory-runtime.test.js test/memory-view.test.ts test/memory-import.test.ts test/memory-search.test.ts test/memory-source.test.ts",
+          "verifiedCommit": "60d34fc2091662987bfe532ebc17596e08088c24",
+          "completedAt": "2026-10-14T09:34:45.999Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npm",
+            "run",
+            "typecheck"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run typecheck",
+          "verifiedCommit": "60d34fc2091662987bfe532ebc17596e08088c24",
+          "completedAt": "2026-10-14T09:34:45.999Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npx",
+            "vitest",
+            "run",
+            "test/memory-service.test.ts",
+            "test/memory-document.test.ts",
+            "test/memory-bridge.test.ts",
+            "test/memory-runtime.test.js",
+            "test/memory-view.test.ts",
+            "test/memory-import.test.ts",
+            "test/memory-search.test.ts",
+            "test/memory-source.test.ts",
+            "test/figma-settings-layout.test.ts",
+            "test/figma-settings-dismiss.test.ts",
+            "test/figma-settings-scrollbar.test.js",
+            "test/settings-background.test.ts",
+            "test/bundled-plugin-profile.test.ts",
+            "test/harness-bundled-package-resolution.test.ts",
+            "test/integration-bundled-runtime.test.js",
+            "test/research-context-bridge.test.ts",
+            "test/research-context-index.test.js",
+            "test/research-preview-console-check.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npx vitest run test/memory-service.test.ts test/memory-document.test.ts test/memory-bridge.test.ts test/memory-runtime.test.js test/memory-view.test.ts test/memory-import.test.ts test/memory-search.test.ts test/memory-source.test.ts test/figma-settings-layout.test.ts test/figma-settings-dismiss.test.ts test/figma-settings-scrollbar.test.js test/settings-background.test.ts test/bundled-plugin-profile.test.ts test/harness-bundled-package-resolution.test.ts test/integration-bundled-runtime.test.js test/research-context-bridge.test.ts test/research-context-index.test.js test/research-preview-console-check.test.ts",
+          "verifiedCommit": "60d34fc2091662987bfe532ebc17596e08088c24",
+          "completedAt": "2026-10-14T09:34:45.999Z",
+          "timeoutMs": 120000
+        }
+      ],
+      "recordedAt": "2026-10-14T09:34:45.999Z"
+    },
+    {
+      "previousMainCommit": "86e4c91e5b716d711e8ad9e0091d5c84ee836f99",
+      "mainCommit": "bd0404ef05fd146f1d84302ab04b759e60e70020",
+      "mergeCommit": "9359439836d8af39bbfeb7a5fb9437c6bfbf5fb8",
+      "verificationCommit": "9359439836d8af39bbfeb7a5fb9437c6bfbf5fb8",
+      "checks": [
+        {
+          "argv": [
+            "./node_modules/.bin/vitest",
+            "run",
+            "test/pptx-content.test.ts",
+            "test/pptx-service.test.ts",
+            "test/pptx-scene.test.ts",
+            "test/pptx-direct-editor.test.ts",
+            "test/pptx-editor-ui.test.ts",
+            "test/pptx-chart-composition.test.ts",
+            "test/pptx-stable-refresh.test.ts",
+            "test/sherlock-office-preview-adapter.test.ts",
+            "test/pptx-resize-settle.test.js",
+            "test/research-file-preview.test.ts",
+            "test/pptx-scroll-viewport.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/pptx-chart-composition.test.ts test/pptx-stable-refresh.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts test/pptx-scroll-viewport.test.js",
+          "verifiedCommit": "9359439836d8af39bbfeb7a5fb9437c6bfbf5fb8",
+          "completedAt": "2026-10-14T10:27:29.453Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "./node_modules/.bin/tsc",
+            "--noEmit",
+            "-p",
+            "tsconfig.node.json"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+          "verifiedCommit": "9359439836d8af39bbfeb7a5fb9437c6bfbf5fb8",
+          "completedAt": "2026-10-14T10:27:29.453Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check",
+          "verifiedCommit": "9359439836d8af39bbfeb7a5fb9437c6bfbf5fb8",
+          "completedAt": "2026-10-14T10:27:29.453Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "test/figma-final-shell-patch.test.ts",
+            "test/figma-sidebar-overlay.test.ts",
+            "test/research-sidebar-policy.test.ts",
+            "test/figma-scrollbars.test.ts",
+            "test/figma-resize-feedback.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- test/figma-final-shell-patch.test.ts test/figma-sidebar-overlay.test.ts test/research-sidebar-policy.test.ts test/figma-scrollbars.test.ts test/figma-resize-feedback.test.ts",
+          "verifiedCommit": "9359439836d8af39bbfeb7a5fb9437c6bfbf5fb8",
+          "completedAt": "2026-10-14T10:27:29.453Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "node",
+            "scripts/verify-left-sidebar-resize.mjs"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：node scripts/verify-left-sidebar-resize.mjs",
+          "verifiedCommit": "9359439836d8af39bbfeb7a5fb9437c6bfbf5fb8",
+          "completedAt": "2026-10-14T10:27:29.453Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check",
+            "47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check 47e5268541c3cfd3d43da7ddccf88502b0d4d697..HEAD",
+          "verifiedCommit": "9359439836d8af39bbfeb7a5fb9437c6bfbf5fb8",
+          "completedAt": "2026-10-14T10:27:29.453Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npx",
+            "vitest",
+            "run",
+            "test/memory-service.test.ts",
+            "test/memory-bridge.test.ts",
+            "test/memory-runtime.test.js",
+            "test/memory-view.test.ts",
+            "test/memory-import.test.ts",
+            "test/memory-search.test.ts",
+            "test/memory-source.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npx vitest run test/memory-service.test.ts test/memory-bridge.test.ts test/memory-runtime.test.js test/memory-view.test.ts test/memory-import.test.ts test/memory-search.test.ts test/memory-source.test.ts",
+          "verifiedCommit": "9359439836d8af39bbfeb7a5fb9437c6bfbf5fb8",
+          "completedAt": "2026-10-14T10:27:29.453Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npm",
+            "run",
+            "typecheck"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run typecheck",
+          "verifiedCommit": "9359439836d8af39bbfeb7a5fb9437c6bfbf5fb8",
+          "completedAt": "2026-10-14T10:27:29.453Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "npx",
+            "vitest",
+            "run",
+            "test/memory-service.test.ts",
+            "test/memory-document.test.ts",
+            "test/memory-bridge.test.ts",
+            "test/memory-runtime.test.js",
+            "test/memory-view.test.ts",
+            "test/memory-import.test.ts",
+            "test/memory-search.test.ts",
+            "test/memory-source.test.ts",
+            "test/figma-settings-layout.test.ts",
+            "test/figma-settings-dismiss.test.ts",
+            "test/figma-settings-scrollbar.test.js",
+            "test/settings-background.test.ts",
+            "test/bundled-plugin-profile.test.ts",
+            "test/harness-bundled-package-resolution.test.ts",
+            "test/integration-bundled-runtime.test.js",
+            "test/research-context-bridge.test.ts",
+            "test/research-context-index.test.js",
+            "test/research-preview-console-check.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npx vitest run test/memory-service.test.ts test/memory-document.test.ts test/memory-bridge.test.ts test/memory-runtime.test.js test/memory-view.test.ts test/memory-import.test.ts test/memory-search.test.ts test/memory-source.test.ts test/figma-settings-layout.test.ts test/figma-settings-dismiss.test.ts test/figma-settings-scrollbar.test.js test/settings-background.test.ts test/bundled-plugin-profile.test.ts test/harness-bundled-package-resolution.test.ts test/integration-bundled-runtime.test.js test/research-context-bridge.test.ts test/research-context-index.test.js test/research-preview-console-check.test.ts",
+          "verifiedCommit": "9359439836d8af39bbfeb7a5fb9437c6bfbf5fb8",
+          "completedAt": "2026-10-14T10:27:29.453Z",
+          "timeoutMs": 120000
+        }
+      ],
+      "recordedAt": "2026-10-14T10:27:29.453Z"
+    }
+  ]
+}

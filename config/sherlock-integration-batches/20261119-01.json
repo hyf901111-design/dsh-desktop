@@ -1,0 +1,1319 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261119-01",
+  "branch": "codex/integration/20261119-01",
+  "baseMainCommit": "f0c8724d85faf1b7260725fc145aefab019873de",
+  "expectedMainCommit": "fd2964c1482fede5dae0fcb91c8a60a3ae71e34a",
+  "createdAt": "2026-11-19T00:16:22.806Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "补齐拖入的普通 HTML 文件的滚动交接并保留独立脚本策略",
+        "branch": "codex/feat/research-board-wheel-20261119",
+        "baseCommit": "c41710f3386b72589e1ad960dd4f56bd6f902337",
+        "tipCommit": "261dfdb3f5b1b526a87e2578e3cfe073bca3c342",
+        "commits": [
+          {
+            "commit": "261dfdb3f5b1b526a87e2578e3cfe073bca3c342",
+            "parents": [
+              "c41710f3386b72589e1ad960dd4f56bd6f902337"
+            ],
+            "subject": "让拖入的普通网页在滚动边缘接回研究看板"
+          }
+        ],
+        "files": [
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/workbench-frame-wheel.d.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-frame-wheel.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-webpage-preview.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/attachment-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/research-grid-ui.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/research-file-preview.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-file-preview.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/workbench-auto-arrange-browser.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "生产渲染器补丁编译",
+            "verifiedCommit": "261dfdb3f5b1b526a87e2578e3cfe073bca3c342",
+            "completedAt": "2026-11-19T00:25:26.099334+00:00",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "客户端类型检查",
+            "verifiedCommit": "261dfdb3f5b1b526a87e2578e3cfe073bca3c342",
+            "completedAt": "2026-11-19T00:25:40.195872+00:00",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/workbench-execution-policy.test.js",
+              "test/attachment-template.test.js",
+              "test/bundled-component-skill.test.js",
+              "test/bundled-skill-parity.test.ts",
+              "test/research-file-preview.test.ts",
+              "test/component-wheel-zoom.test.js",
+              "test/research-canvas-wheel-pass-through.test.js",
+              "test/workbench-webpage-file.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "验证生成策略、工作台网页、组件滚动和权限绑定",
+            "verifiedCommit": "261dfdb3f5b1b526a87e2578e3cfe073bca3c342",
+            "completedAt": "2026-11-19T00:25:36.182549+00:00",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/research-html-theme.test.js",
+              "-t",
+              "wheel|工作台选择状态"
+            ],
+            "outcome": "passed",
+            "summary": "组件框架的滚轮传递和选择状态",
+            "verifiedCommit": "261dfdb3f5b1b526a87e2578e3cfe073bca3c342",
+            "completedAt": "2026-11-19T00:25:28.323986+00:00",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/workbench-auto-arrange-browser.test.js",
+              "-t",
+              "ordinary HTML file|fits a portable webpage|preserves compact webpage layout|flattens older"
+            ],
+            "outcome": "passed",
+            "summary": "在 Chromium 中检验嵌套滚动、看板滚动、主题像素和键盘交互",
+            "verifiedCommit": "261dfdb3f5b1b526a87e2578e3cfe073bca3c342",
+            "completedAt": "2026-11-19T00:25:46.530187+00:00",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 分别验证普通 HTML 与生成网页在无滚动空间和有内部明细时的滚轮归属，校验授权脚本及真实轨道像素。"
+        },
+        "acceptanceCriteria": [
+          "当前方向还有可滚内容时组件先滚，短内容和内部边缘能上下滚动看板且保留选中。",
+          "易方达滑轨浅灰，已选段和滑块跟随系列蓝或青，信息块采用无描边直角。",
+          "已保存的工作台网页打开即应用，生成指令与新建文件符合相同约定。"
+        ],
+        "risks": [],
+        "generatedAt": "2026-11-19T00:25:46.530437+00:00"
+      },
+      "merged": {
+        "mergeCommit": "c0ddf6dc0e0e4ea0e2792470e3cc34a20ff5cc46",
+        "verificationCommit": "c0ddf6dc0e0e4ea0e2792470e3cc34a20ff5cc46",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/patch-web-frontend-loading.mjs",
+            "verifiedCommit": "c0ddf6dc0e0e4ea0e2792470e3cc34a20ff5cc46",
+            "completedAt": "2026-11-19T00:26:01.957Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "c0ddf6dc0e0e4ea0e2792470e3cc34a20ff5cc46",
+            "completedAt": "2026-11-19T00:26:01.957Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/workbench-execution-policy.test.js",
+              "test/attachment-template.test.js",
+              "test/bundled-component-skill.test.js",
+              "test/bundled-skill-parity.test.ts",
+              "test/research-file-preview.test.ts",
+              "test/component-wheel-zoom.test.js",
+              "test/research-canvas-wheel-pass-through.test.js",
+              "test/workbench-webpage-file.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --maxWorkers=3 test/workbench-execution-policy.test.js test/attachment-template.test.js test/bundled-component-skill.test.js test/bundled-skill-parity.test.ts test/research-file-preview.test.ts test/component-wheel-zoom.test.js test/research-canvas-wheel-pass-through.test.js test/workbench-webpage-file.test.js",
+            "verifiedCommit": "c0ddf6dc0e0e4ea0e2792470e3cc34a20ff5cc46",
+            "completedAt": "2026-11-19T00:26:01.957Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/research-html-theme.test.js",
+              "-t",
+              "wheel|工作台选择状态"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/research-html-theme.test.js -t wheel|工作台选择状态",
+            "verifiedCommit": "c0ddf6dc0e0e4ea0e2792470e3cc34a20ff5cc46",
+            "completedAt": "2026-11-19T00:26:01.957Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/workbench-auto-arrange-browser.test.js",
+              "-t",
+              "fits a portable webpage|preserves compact webpage layout|flattens older"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/workbench-auto-arrange-browser.test.js -t fits a portable webpage|preserves compact webpage layout|flattens older",
+            "verifiedCommit": "c0ddf6dc0e0e4ea0e2792470e3cc34a20ff5cc46",
+            "completedAt": "2026-11-19T00:26:01.957Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-11-19T00:26:01.957Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "研究网页回到原看板、规划状态同步与浏览器下载操作",
+        "branch": "codex/feat/browser-overlay-downloads-20261119",
+        "baseCommit": "fd2964c1482fede5dae0fcb91c8a60a3ae71e34a",
+        "tipCommit": "9f8976ada8400809fd230dff799ecdfbb6f9e7ec",
+        "commits": [
+          {
+            "commit": "0d48bdc5ee1ccc4c19aae4e2dda02fea378f79a6",
+            "parents": [
+              "fd2964c1482fede5dae0fcb91c8a60a3ae71e34a"
+            ],
+            "subject": "修复浏览器浮层遮挡和下载文件操作"
+          },
+          {
+            "commit": "cb7fdd903ce3f720f5a66f77fe4361676ca21a0d",
+            "parents": [
+              "0d48bdc5ee1ccc4c19aae4e2dda02fea378f79a6"
+            ],
+            "subject": "将研究轮次已生成的网页交付到原看板并清理滞留规划卡"
+          },
+          {
+            "commit": "da37e760e31abf8930d423d78c7d2f2e330025a9",
+            "parents": [
+              "cb7fdd903ce3f720f5a66f77fe4361676ca21a0d"
+            ],
+            "subject": "按研究任务的更新频率和交互需求规划组件"
+          },
+          {
+            "commit": "9f8976ada8400809fd230dff799ecdfbb6f9e7ec",
+            "parents": [
+              "da37e760e31abf8930d423d78c7d2f2e330025a9"
+            ],
+            "subject": "精简组件生成提示并保留研究交互与主题规则"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/component-source-binding.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/conversation-components-policy.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-execution-policy.js"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/workbench-webpage-delivery.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/research-creation-progress.mjs"
+          },
+          {
+            "status": "M",
+            "path": "skills/ework-workbench-components/references/generation-core.md"
+          },
+          {
+            "status": "M",
+            "path": "src/main/browser/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/browser/activity-page.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/browser/download-details.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/browser/native-menus.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/browser/style.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/browser/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/browser-app.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/browser-page-actions-service.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/browser-page-context-rendered.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/component-source-binding.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/fixtures/research-creation-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/research-creation-progress.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/research-send-admission.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/workbench-webpage-file.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workbench-webpage-file.test.js",
+              "test/workbench-execution-policy.test.js",
+              "test/conversation-components-policy.test.js",
+              "test/component-source-binding.test.js",
+              "test/research-creation-progress.test.js",
+              "test/research-send-admission.test.js",
+              "test/browser-page-actions-service.test.ts",
+              "test/bundled-component-skill.test.js",
+              "test/bundled-skill-parity.test.ts",
+              "--testTimeout",
+              "30000",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "运行时、画布、浏览器下载、组件策略的 420 项聚焦回归通过。",
+            "verifiedCommit": "9f8976ada8400809fd230dff799ecdfbb6f9e7ec",
+            "completedAt": "2026-11-19T02:35:21.343Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面端类型检查通过。",
+            "verifiedCommit": "9f8976ada8400809fd230dff799ecdfbb6f9e7ec",
+            "completedAt": "2026-11-19T02:35:21.343Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "两次真实日历会话均恢复，重新打开每次各有一张组件，失败提示已清除。Chromium 验证菜单与提示共存，Electron 独立窗口验证原生浮层。"
+        },
+        "acceptanceCriteria": [
+          "研究轮次实际写入的最终网页回到发起看板，切换会话和重复确认时只生成一张。",
+          "规划暂留到组件交付或明确失败，已完成的本轮原生组件清理过期提示。",
+          "下载目录和加入工作材料给出实际状态，菜单与客户端提示同时可见。"
+        ],
+        "risks": [
+          "原始 CPI/PPI 场景生成的五张静态卡仍按静态交付记录。"
+        ],
+        "generatedAt": "2026-11-19T02:35:21.343Z"
+      },
+      "merged": {
+        "mergeCommit": "0222ded69e544619538b8d8ebb01b628f00819b9",
+        "verificationCommit": "0222ded69e544619538b8d8ebb01b628f00819b9",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/patch-web-frontend-loading.mjs",
+            "verifiedCommit": "0222ded69e544619538b8d8ebb01b628f00819b9",
+            "completedAt": "2026-11-19T02:44:12.509Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "0222ded69e544619538b8d8ebb01b628f00819b9",
+            "completedAt": "2026-11-19T02:44:12.509Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/workbench-execution-policy.test.js",
+              "test/attachment-template.test.js",
+              "test/bundled-component-skill.test.js",
+              "test/bundled-skill-parity.test.ts",
+              "test/research-file-preview.test.ts",
+              "test/component-wheel-zoom.test.js",
+              "test/research-canvas-wheel-pass-through.test.js",
+              "test/workbench-webpage-file.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --maxWorkers=3 test/workbench-execution-policy.test.js test/attachment-template.test.js test/bundled-component-skill.test.js test/bundled-skill-parity.test.ts test/research-file-preview.test.ts test/component-wheel-zoom.test.js test/research-canvas-wheel-pass-through.test.js test/workbench-webpage-file.test.js",
+            "verifiedCommit": "0222ded69e544619538b8d8ebb01b628f00819b9",
+            "completedAt": "2026-11-19T02:44:12.509Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/research-html-theme.test.js",
+              "-t",
+              "wheel|工作台选择状态"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/research-html-theme.test.js -t wheel|工作台选择状态",
+            "verifiedCommit": "0222ded69e544619538b8d8ebb01b628f00819b9",
+            "completedAt": "2026-11-19T02:44:12.509Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/workbench-auto-arrange-browser.test.js",
+              "-t",
+              "fits a portable webpage|preserves compact webpage layout|flattens older"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/workbench-auto-arrange-browser.test.js -t fits a portable webpage|preserves compact webpage layout|flattens older",
+            "verifiedCommit": "0222ded69e544619538b8d8ebb01b628f00819b9",
+            "completedAt": "2026-11-19T02:44:12.509Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workbench-webpage-file.test.js",
+              "test/workbench-execution-policy.test.js",
+              "test/conversation-components-policy.test.js",
+              "test/component-source-binding.test.js",
+              "test/research-creation-progress.test.js",
+              "test/research-send-admission.test.js",
+              "test/browser-page-actions-service.test.ts",
+              "--testTimeout",
+              "30000",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/workbench-webpage-file.test.js test/workbench-execution-policy.test.js test/conversation-components-policy.test.js test/component-source-binding.test.js test/research-creation-progress.test.js test/research-send-admission.test.js test/browser-page-actions-service.test.ts --testTimeout 30000 --reporter=dot",
+            "verifiedCommit": "0222ded69e544619538b8d8ebb01b628f00819b9",
+            "completedAt": "2026-11-19T02:44:12.509Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-11-19T02:44:12.509Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "研究组件外点关闭与各编辑器顶栏锁定状态",
+        "branch": "codex/feat/workbench-menu-outside-20261119",
+        "baseCommit": "fd2964c1482fede5dae0fcb91c8a60a3ae71e34a",
+        "tipCommit": "5abb812e7fa82d7aacbd6227ebf1e0ae9968575b",
+        "commits": [
+          {
+            "commit": "54a868790a36919a7e702df2b40c560381807cce",
+            "parents": [
+              "fd2964c1482fede5dae0fcb91c8a60a3ae71e34a"
+            ],
+            "subject": "修复研究组件菜单在网页、标题栏和原生视图外点击时的关闭行为"
+          },
+          {
+            "commit": "5abb812e7fa82d7aacbd6227ebf1e0ae9968575b",
+            "parents": [
+              "54a868790a36919a7e702df2b40c560381807cce"
+            ],
+            "subject": "将研究、笔记、表格和文件编辑器顶栏统一为实心开锁与闭锁状态"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-webpage-preview.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/patch-sherlock-better-sidebar.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/research-grid-ui.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/sidebar-pptx-toolbar.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/component-popup-menu.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/notes/native-menu.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-panels.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/financial-ui-copy.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/header-view-mode-icon.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/knowledge/shared-session.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/editor.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/view-mode.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-boards-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/spreadsheet/icons.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/spreadsheet/view.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/header-edit-lock.json"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/sidebar-pptx-tooltip-browser.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/header-mode-pill-theme-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/notes-native-menu.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-preview-header.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-preview-mode-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/sidebar-pptx-toolbar.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/sidebar-pptx-tooltip-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/spreadsheet-keyboard-reference.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/workbench-reading-sections-browser.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workbench-webpage-file.test.js",
+              "test/workbench-native-menu.test.js",
+              "test/notes-native-menu.test.ts",
+              "test/component-popup-menu.test.ts",
+              "test/workbench-reading-sections-browser.test.js",
+              "test/research-preview-header.test.ts",
+              "test/header-mode-pill-theme-browser.test.ts",
+              "test/sidebar-pptx-toolbar.test.ts",
+              "test/sidebar-pptx-tooltip-install.test.js",
+              "test/sidebar-pptx-tooltip-browser.test.js",
+              "test/spreadsheet-keyboard-reference.test.js",
+              "--maxWorkers",
+              "3",
+              "--testTimeout",
+              "30000",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "106 项聚焦测试通过，覆盖原生菜单、网页正文、子菜单、研究笔记表格和文件顶栏。",
+            "verifiedCommit": "5abb812e7fa82d7aacbd6227ebf1e0ae9968575b",
+            "completedAt": "2026-11-19T03:01:53.000Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/research-preview-mode-browser.test.js",
+              "-t",
+              "shows two matching icon tiles|defaults to edit and persists",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "四种看板主题与切换会话的 3 项真实界面回归通过。",
+            "verifiedCommit": "5abb812e7fa82d7aacbd6227ebf1e0ae9968575b",
+            "completedAt": "2026-11-19T03:01:53.000Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面类型检查通过。",
+            "verifiedCommit": "5abb812e7fa82d7aacbd6227ebf1e0ae9968575b",
+            "completedAt": "2026-11-19T03:01:53.000Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "在原客户端复现网页正文点击后菜单滞留。Chromium 已验证修复后的首击关闭且按钮生效、重复打开和键盘切换，另有 Electron 原生菜单事件覆盖。"
+        },
+        "acceptanceCriteria": [
+          "点击网页正文、源资料或画布空白能关闭组件根菜单和子菜单，保留被点控件的操作。",
+          "各应用已有的编辑模式开关以实心开锁或闭锁显示当前状态，中英文、只读权限和保存流程正确。"
+        ],
+        "risks": [
+          "正式公共 1.6.7 已发布，本功能面向后续本地集成验收。"
+        ],
+        "generatedAt": "2026-11-19T03:01:53.000Z"
+      },
+      "merged": {
+        "mergeCommit": "e5a24cc276564b894ba67f66be2787e09012fc5c",
+        "verificationCommit": "e5a24cc276564b894ba67f66be2787e09012fc5c",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/patch-web-frontend-loading.mjs",
+            "verifiedCommit": "e5a24cc276564b894ba67f66be2787e09012fc5c",
+            "completedAt": "2026-11-19T03:34:02.690Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "e5a24cc276564b894ba67f66be2787e09012fc5c",
+            "completedAt": "2026-11-19T03:34:02.690Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/workbench-execution-policy.test.js",
+              "test/attachment-template.test.js",
+              "test/bundled-component-skill.test.js",
+              "test/bundled-skill-parity.test.ts",
+              "test/research-file-preview.test.ts",
+              "test/component-wheel-zoom.test.js",
+              "test/research-canvas-wheel-pass-through.test.js",
+              "test/workbench-webpage-file.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --maxWorkers=3 test/workbench-execution-policy.test.js test/attachment-template.test.js test/bundled-component-skill.test.js test/bundled-skill-parity.test.ts test/research-file-preview.test.ts test/component-wheel-zoom.test.js test/research-canvas-wheel-pass-through.test.js test/workbench-webpage-file.test.js",
+            "verifiedCommit": "e5a24cc276564b894ba67f66be2787e09012fc5c",
+            "completedAt": "2026-11-19T03:34:02.690Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/research-html-theme.test.js",
+              "-t",
+              "wheel|工作台选择状态"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/research-html-theme.test.js -t wheel|工作台选择状态",
+            "verifiedCommit": "e5a24cc276564b894ba67f66be2787e09012fc5c",
+            "completedAt": "2026-11-19T03:34:02.690Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/workbench-auto-arrange-browser.test.js",
+              "-t",
+              "fits a portable webpage|preserves compact webpage layout|flattens older"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/workbench-auto-arrange-browser.test.js -t fits a portable webpage|preserves compact webpage layout|flattens older",
+            "verifiedCommit": "e5a24cc276564b894ba67f66be2787e09012fc5c",
+            "completedAt": "2026-11-19T03:34:02.690Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workbench-webpage-file.test.js",
+              "test/workbench-execution-policy.test.js",
+              "test/conversation-components-policy.test.js",
+              "test/component-source-binding.test.js",
+              "test/research-creation-progress.test.js",
+              "test/research-send-admission.test.js",
+              "test/browser-page-actions-service.test.ts",
+              "--testTimeout",
+              "30000",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/workbench-webpage-file.test.js test/workbench-execution-policy.test.js test/conversation-components-policy.test.js test/component-source-binding.test.js test/research-creation-progress.test.js test/research-send-admission.test.js test/browser-page-actions-service.test.ts --testTimeout 30000 --reporter=dot",
+            "verifiedCommit": "e5a24cc276564b894ba67f66be2787e09012fc5c",
+            "completedAt": "2026-11-19T03:34:02.690Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workbench-webpage-file.test.js",
+              "test/workbench-native-menu.test.js",
+              "test/notes-native-menu.test.ts",
+              "test/component-popup-menu.test.ts",
+              "test/workbench-reading-sections-browser.test.js",
+              "test/research-preview-header.test.ts",
+              "test/header-mode-pill-theme-browser.test.ts",
+              "test/sidebar-pptx-toolbar.test.ts",
+              "test/sidebar-pptx-tooltip-install.test.js",
+              "test/sidebar-pptx-tooltip-browser.test.js",
+              "test/spreadsheet-keyboard-reference.test.js",
+              "--maxWorkers",
+              "3",
+              "--testTimeout",
+              "30000",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/workbench-webpage-file.test.js test/workbench-native-menu.test.js test/notes-native-menu.test.ts test/component-popup-menu.test.ts test/workbench-reading-sections-browser.test.js test/research-preview-header.test.ts test/header-mode-pill-theme-browser.test.ts test/sidebar-pptx-toolbar.test.ts test/sidebar-pptx-tooltip-install.test.js test/sidebar-pptx-tooltip-browser.test.js test/spreadsheet-keyboard-reference.test.js --maxWorkers 3 --testTimeout 30000 --reporter=dot",
+            "verifiedCommit": "e5a24cc276564b894ba67f66be2787e09012fc5c",
+            "completedAt": "2026-11-19T03:34:02.690Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/research-preview-mode-browser.test.js",
+              "-t",
+              "shows two matching icon tiles|defaults to edit and persists",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/research-preview-mode-browser.test.js -t shows two matching icon tiles|defaults to edit and persists --reporter=dot",
+            "verifiedCommit": "e5a24cc276564b894ba67f66be2787e09012fc5c",
+            "completedAt": "2026-11-19T03:34:02.690Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-11-19T03:34:02.690Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "首页等待本地服务就绪并隔离预设列表的读取错误",
+        "branch": "codex/feat/home-preset-startup-20261119",
+        "baseCommit": "fd2964c1482fede5dae0fcb91c8a60a3ae71e34a",
+        "tipCommit": "19647b7d5965c05e1cb4cf938ad5316968df6f5d",
+        "commits": [
+          {
+            "commit": "19647b7d5965c05e1cb4cf938ad5316968df6f5d",
+            "parents": [
+              "fd2964c1482fede5dae0fcb91c8a60a3ae71e34a"
+            ],
+            "subject": "修复首页过早连接及预设读取失败阻塞首条消息"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/pending-composer-preferences.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/runtime/harness-runtime.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/pending-composer-preferences.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/runtime.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/standard-agent-preset.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/runtime.test.ts",
+              "test/pending-composer-preferences.test.js",
+              "test/standard-agent-preset.test.ts",
+              "test/pending-conversation.test.js",
+              "--maxWorkers",
+              "3",
+              "--testTimeout",
+              "30000",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "67 项聚焦测试通过，覆盖首页和接口就绪、列表读取 404、显式选择被拒绝、重连重读及首次发送。",
+            "verifiedCommit": "19647b7d5965c05e1cb4cf938ad5316968df6f5d",
+            "completedAt": "2026-11-19T04:00:29.816Z",
+            "timeoutMs": 600000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面项目与回归用例的类型检查通过。",
+            "verifiedCommit": "19647b7d5965c05e1cb4cf938ad5316968df6f5d",
+            "completedAt": "2026-11-19T04:00:29.817Z",
+            "timeoutMs": 600000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "在当前签名客户端切到工作台实测项目复现红条，打开斜杠菜单成功。同一运行实例以带请求编号的只读调用验证 host.describe 与 agentPreset.list 成功。修复后的错误及切换路径另经回归验证。"
+        },
+        "acceptanceCriteria": [
+          "首页及本地只读 API 均可用时才打开真实主界面。",
+          "普通首条消息和斜杠操作可以在预设列表读取失败后继续，用户明确要求切换模式失败时保留反馈，重连重新读取列表。"
+        ],
+        "risks": [
+          "当前公开 1.6.7 已发布，本次修复供后续集成版验收。"
+        ],
+        "generatedAt": "2026-11-19T04:00:29.816Z"
+      },
+      "merged": {
+        "mergeCommit": "af4955909851ed50ea8c58443e5b2baabee7d6a7",
+        "verificationCommit": "af4955909851ed50ea8c58443e5b2baabee7d6a7",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/patch-web-frontend-loading.mjs",
+            "verifiedCommit": "af4955909851ed50ea8c58443e5b2baabee7d6a7",
+            "completedAt": "2026-11-19T04:00:58.159Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "af4955909851ed50ea8c58443e5b2baabee7d6a7",
+            "completedAt": "2026-11-19T04:00:58.159Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/workbench-execution-policy.test.js",
+              "test/attachment-template.test.js",
+              "test/bundled-component-skill.test.js",
+              "test/bundled-skill-parity.test.ts",
+              "test/research-file-preview.test.ts",
+              "test/component-wheel-zoom.test.js",
+              "test/research-canvas-wheel-pass-through.test.js",
+              "test/workbench-webpage-file.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --maxWorkers=3 test/workbench-execution-policy.test.js test/attachment-template.test.js test/bundled-component-skill.test.js test/bundled-skill-parity.test.ts test/research-file-preview.test.ts test/component-wheel-zoom.test.js test/research-canvas-wheel-pass-through.test.js test/workbench-webpage-file.test.js",
+            "verifiedCommit": "af4955909851ed50ea8c58443e5b2baabee7d6a7",
+            "completedAt": "2026-11-19T04:00:58.159Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/research-html-theme.test.js",
+              "-t",
+              "wheel|工作台选择状态"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/research-html-theme.test.js -t wheel|工作台选择状态",
+            "verifiedCommit": "af4955909851ed50ea8c58443e5b2baabee7d6a7",
+            "completedAt": "2026-11-19T04:00:58.159Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/workbench-auto-arrange-browser.test.js",
+              "-t",
+              "fits a portable webpage|preserves compact webpage layout|flattens older"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/workbench-auto-arrange-browser.test.js -t fits a portable webpage|preserves compact webpage layout|flattens older",
+            "verifiedCommit": "af4955909851ed50ea8c58443e5b2baabee7d6a7",
+            "completedAt": "2026-11-19T04:00:58.159Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workbench-webpage-file.test.js",
+              "test/workbench-execution-policy.test.js",
+              "test/conversation-components-policy.test.js",
+              "test/component-source-binding.test.js",
+              "test/research-creation-progress.test.js",
+              "test/research-send-admission.test.js",
+              "test/browser-page-actions-service.test.ts",
+              "--testTimeout",
+              "30000",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/workbench-webpage-file.test.js test/workbench-execution-policy.test.js test/conversation-components-policy.test.js test/component-source-binding.test.js test/research-creation-progress.test.js test/research-send-admission.test.js test/browser-page-actions-service.test.ts --testTimeout 30000 --reporter=dot",
+            "verifiedCommit": "af4955909851ed50ea8c58443e5b2baabee7d6a7",
+            "completedAt": "2026-11-19T04:00:58.159Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/workbench-webpage-file.test.js",
+              "test/workbench-native-menu.test.js",
+              "test/notes-native-menu.test.ts",
+              "test/component-popup-menu.test.ts",
+              "test/workbench-reading-sections-browser.test.js",
+              "test/research-preview-header.test.ts",
+              "test/header-mode-pill-theme-browser.test.ts",
+              "test/sidebar-pptx-toolbar.test.ts",
+              "test/sidebar-pptx-tooltip-install.test.js",
+              "test/sidebar-pptx-tooltip-browser.test.js",
+              "test/spreadsheet-keyboard-reference.test.js",
+              "--maxWorkers",
+              "3",
+              "--testTimeout",
+              "30000",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/workbench-webpage-file.test.js test/workbench-native-menu.test.js test/notes-native-menu.test.ts test/component-popup-menu.test.ts test/workbench-reading-sections-browser.test.js test/research-preview-header.test.ts test/header-mode-pill-theme-browser.test.ts test/sidebar-pptx-toolbar.test.ts test/sidebar-pptx-tooltip-install.test.js test/sidebar-pptx-tooltip-browser.test.js test/spreadsheet-keyboard-reference.test.js --maxWorkers 3 --testTimeout 30000 --reporter=dot",
+            "verifiedCommit": "af4955909851ed50ea8c58443e5b2baabee7d6a7",
+            "completedAt": "2026-11-19T04:00:58.159Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/research-preview-mode-browser.test.js",
+              "-t",
+              "shows two matching icon tiles|defaults to edit and persists",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/research-preview-mode-browser.test.js -t shows two matching icon tiles|defaults to edit and persists --reporter=dot",
+            "verifiedCommit": "af4955909851ed50ea8c58443e5b2baabee7d6a7",
+            "completedAt": "2026-11-19T04:00:58.159Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/runtime.test.ts",
+              "test/pending-composer-preferences.test.js",
+              "test/standard-agent-preset.test.ts",
+              "test/pending-conversation.test.js",
+              "--maxWorkers",
+              "3",
+              "--testTimeout",
+              "30000",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/runtime.test.ts test/pending-composer-preferences.test.js test/standard-agent-preset.test.ts test/pending-conversation.test.js --maxWorkers 3 --testTimeout 30000 --reporter=dot",
+            "verifiedCommit": "af4955909851ed50ea8c58443e5b2baabee7d6a7",
+            "completedAt": "2026-11-19T04:00:58.159Z",
+            "timeoutMs": 600000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "af4955909851ed50ea8c58443e5b2baabee7d6a7",
+            "completedAt": "2026-11-19T04:00:58.159Z",
+            "timeoutMs": 600000
+          }
+        ],
+        "recordedAt": "2026-11-19T04:00:58.159Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "node",
+        "scripts/patch-web-frontend-loading.mjs"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "--maxWorkers=3",
+        "test/workbench-execution-policy.test.js",
+        "test/attachment-template.test.js",
+        "test/bundled-component-skill.test.js",
+        "test/bundled-skill-parity.test.ts",
+        "test/research-file-preview.test.ts",
+        "test/component-wheel-zoom.test.js",
+        "test/research-canvas-wheel-pass-through.test.js",
+        "test/workbench-webpage-file.test.js"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "test/research-html-theme.test.js",
+        "-t",
+        "wheel|工作台选择状态"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "test/workbench-auto-arrange-browser.test.js",
+        "-t",
+        "fits a portable webpage|preserves compact webpage layout|flattens older"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/workbench-webpage-file.test.js",
+        "test/workbench-execution-policy.test.js",
+        "test/conversation-components-policy.test.js",
+        "test/component-source-binding.test.js",
+        "test/research-creation-progress.test.js",
+        "test/research-send-admission.test.js",
+        "test/browser-page-actions-service.test.ts",
+        "--testTimeout",
+        "30000",
+        "--reporter=dot"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/workbench-webpage-file.test.js",
+        "test/workbench-native-menu.test.js",
+        "test/notes-native-menu.test.ts",
+        "test/component-popup-menu.test.ts",
+        "test/workbench-reading-sections-browser.test.js",
+        "test/research-preview-header.test.ts",
+        "test/header-mode-pill-theme-browser.test.ts",
+        "test/sidebar-pptx-toolbar.test.ts",
+        "test/sidebar-pptx-tooltip-install.test.js",
+        "test/sidebar-pptx-tooltip-browser.test.js",
+        "test/spreadsheet-keyboard-reference.test.js",
+        "--maxWorkers",
+        "3",
+        "--testTimeout",
+        "30000",
+        "--reporter=dot"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/research-preview-mode-browser.test.js",
+        "-t",
+        "shows two matching icon tiles|defaults to edit and persists",
+        "--reporter=dot"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/runtime.test.ts",
+        "test/pending-composer-preferences.test.js",
+        "test/standard-agent-preset.test.ts",
+        "test/pending-conversation.test.js",
+        "--maxWorkers",
+        "3",
+        "--testTimeout",
+        "30000",
+        "--reporter=dot"
+      ],
+      "timeoutMs": 600000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 600000
+    }
+  ],
+  "mainSynchronizations": [
+    {
+      "previousMainCommit": "f0c8724d85faf1b7260725fc145aefab019873de",
+      "mainCommit": "fd2964c1482fede5dae0fcb91c8a60a3ae71e34a",
+      "mergeCommit": "37954fb3bb097a3099f3b76534dd03e13e4617a6",
+      "verificationCommit": "37954fb3bb097a3099f3b76534dd03e13e4617a6",
+      "checks": [
+        {
+          "argv": [
+            "node",
+            "scripts/patch-web-frontend-loading.mjs"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：node scripts/patch-web-frontend-loading.mjs",
+          "verifiedCommit": "37954fb3bb097a3099f3b76534dd03e13e4617a6",
+          "completedAt": "2026-11-19T02:30:28.060Z",
+          "timeoutMs": 240000
+        },
+        {
+          "argv": [
+            "npm",
+            "run",
+            "typecheck"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run typecheck",
+          "verifiedCommit": "37954fb3bb097a3099f3b76534dd03e13e4617a6",
+          "completedAt": "2026-11-19T02:30:28.060Z",
+          "timeoutMs": 240000
+        },
+        {
+          "argv": [
+            "./node_modules/.bin/vitest",
+            "run",
+            "--maxWorkers=3",
+            "test/workbench-execution-policy.test.js",
+            "test/attachment-template.test.js",
+            "test/bundled-component-skill.test.js",
+            "test/bundled-skill-parity.test.ts",
+            "test/research-file-preview.test.ts",
+            "test/component-wheel-zoom.test.js",
+            "test/research-canvas-wheel-pass-through.test.js",
+            "test/workbench-webpage-file.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --maxWorkers=3 test/workbench-execution-policy.test.js test/attachment-template.test.js test/bundled-component-skill.test.js test/bundled-skill-parity.test.ts test/research-file-preview.test.ts test/component-wheel-zoom.test.js test/research-canvas-wheel-pass-through.test.js test/workbench-webpage-file.test.js",
+          "verifiedCommit": "37954fb3bb097a3099f3b76534dd03e13e4617a6",
+          "completedAt": "2026-11-19T02:30:28.060Z",
+          "timeoutMs": 240000
+        },
+        {
+          "argv": [
+            "./node_modules/.bin/vitest",
+            "run",
+            "test/research-html-theme.test.js",
+            "-t",
+            "wheel|工作台选择状态"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/research-html-theme.test.js -t wheel|工作台选择状态",
+          "verifiedCommit": "37954fb3bb097a3099f3b76534dd03e13e4617a6",
+          "completedAt": "2026-11-19T02:30:28.060Z",
+          "timeoutMs": 240000
+        },
+        {
+          "argv": [
+            "./node_modules/.bin/vitest",
+            "run",
+            "test/workbench-auto-arrange-browser.test.js",
+            "-t",
+            "fits a portable webpage|preserves compact webpage layout|flattens older"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/workbench-auto-arrange-browser.test.js -t fits a portable webpage|preserves compact webpage layout|flattens older",
+          "verifiedCommit": "37954fb3bb097a3099f3b76534dd03e13e4617a6",
+          "completedAt": "2026-11-19T02:30:28.060Z",
+          "timeoutMs": 240000
+        }
+      ],
+      "recordedAt": "2026-11-19T02:30:28.060Z"
+    }
+  ]
+}

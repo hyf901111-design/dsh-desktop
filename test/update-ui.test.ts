@@ -56,8 +56,16 @@ describe('secure sidebar update wiring', () => {
     expect(preload).toContain("ipcRenderer.invoke('updates:install')")
     expect(preload).toContain('new SidebarUpdateControl(document, locale')
     expect(sidebarControl).toContain("'[data-dsh-sidebar-footer]'")
-    expect(sidebarControl).toContain('width: 28px')
-    expect(sidebarControl).toContain('width: 88px')
-    expect(sidebarControl).toContain('background: #1677ff')
+    expect(sidebarControl).toContain('width:28px')
+    expect(sidebarControl).toContain('installSidebarNoticeStyles')
+    expect(sidebarControl).not.toContain('data-update-confirm')
   })
+})
+
+it('explains preparation without promising an automatic restart', () => {
+  const status: UpdateStatus = { currentVersion: '0.8.7', availableVersion: '0.8.8', phase: 'preparing', manual: true }
+  expect(shouldShowUpdate(status)).toBe(true)
+  expect(updateMessage(status, 'zh')).toContain('正在校验并解压')
+  expect(updateMessage(status, 'zh')).not.toContain('自动重启')
+  expect(updateMessage({ ...status, phase: 'error', message: '安装器准备超时' }, 'zh')).toBe('安装器准备超时')
 })

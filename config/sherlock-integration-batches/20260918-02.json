@@ -1,0 +1,165 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20260918-02",
+  "branch": "codex/integration/20260918-02",
+  "baseMainCommit": "1d49421894972f252e4bce7f984008067bcefdbb",
+  "expectedMainCommit": "1d49421894972f252e4bce7f984008067bcefdbb",
+  "createdAt": "2026-09-18T13:15:32.019Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "修正智能助理标签垂直对齐",
+        "branch": "codex/feat/web-content-composer-20260918",
+        "baseCommit": "af7755e73915d887eb10282f10c127e976b6db58",
+        "tipCommit": "e48ae277f9d400a51060d7e181f739383a03ba45",
+        "commits": [
+          {
+            "commit": "e48ae277f9d400a51060d7e181f739383a03ba45",
+            "parents": [
+              "af7755e73915d887eb10282f10c127e976b6db58"
+            ],
+            "subject": "修复：智能助理光标标签文字垂直居中"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/agent-cursor.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/canvas-use-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/search/conversation-browser.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/conversation-browser.test.ts",
+              "test/canvas-use.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "25 项光标与画布检查通过",
+            "verifiedCommit": "e48ae277f9d400a51060d7e181f739383a03ba45",
+            "completedAt": "2026-09-18T14:38:08.182011+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实 Electron 渲染核验标签上下留白及光标生命周期，25项聚焦检查通过。"
+        },
+        "acceptanceCriteria": [
+          "画板及浏览器使用光标同色灰底、白字、水平垂直居中标签"
+        ],
+        "risks": [],
+        "generatedAt": "2026-09-18T14:38:08.182011+00:00"
+      },
+      "merged": {
+        "mergeCommit": "b9d0f41b9eec0043c0f8a0c2600f1d0929a2d973",
+        "verificationCommit": "b9d0f41b9eec0043c0f8a0c2600f1d0929a2d973",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "ci",
+              "--no-audit",
+              "--no-fund"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm ci --no-audit --no-fund",
+            "verifiedCommit": "b9d0f41b9eec0043c0f8a0c2600f1d0929a2d973",
+            "completedAt": "2026-09-18T14:38:37.919Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/conversation-browser.test.ts",
+              "test/canvas-use.test.js",
+              "test/canvas-use-tool-observation.test.js",
+              "test/workspace-drag-feedback.test.js",
+              "test/browser-page-reader.test.ts",
+              "test/rendered-page-content.test.ts",
+              "test/sidebar-scroll-fade.test.ts",
+              "test/local-search-bridge.test.ts",
+              "test/figma-reading-layout.test.ts",
+              "test/figma-reading-column.test.js",
+              "test/research-board-navigation-final.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run test/conversation-browser.test.ts test/canvas-use.test.js test/canvas-use-tool-observation.test.js test/workspace-drag-feedback.test.js test/browser-page-reader.test.ts test/rendered-page-content.test.ts test/sidebar-scroll-fade.test.ts test/local-search-bridge.test.ts test/figma-reading-layout.test.ts test/figma-reading-column.test.js test/research-board-navigation-final.test.ts",
+            "verifiedCommit": "b9d0f41b9eec0043c0f8a0c2600f1d0929a2d973",
+            "completedAt": "2026-09-18T14:38:37.919Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npx",
+              "tsc",
+              "-p",
+              "tsconfig.node.json",
+              "--noEmit"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx tsc -p tsconfig.node.json --noEmit",
+            "verifiedCommit": "b9d0f41b9eec0043c0f8a0c2600f1d0929a2d973",
+            "completedAt": "2026-09-18T14:38:37.919Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-09-18T14:38:37.919Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "ci",
+        "--no-audit",
+        "--no-fund"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npx",
+        "vitest",
+        "run",
+        "test/conversation-browser.test.ts",
+        "test/canvas-use.test.js",
+        "test/canvas-use-tool-observation.test.js",
+        "test/workspace-drag-feedback.test.js",
+        "test/browser-page-reader.test.ts",
+        "test/rendered-page-content.test.ts",
+        "test/sidebar-scroll-fade.test.ts",
+        "test/local-search-bridge.test.ts",
+        "test/figma-reading-layout.test.ts",
+        "test/figma-reading-column.test.js",
+        "test/research-board-navigation-final.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npx",
+        "tsc",
+        "-p",
+        "tsconfig.node.json",
+        "--noEmit"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

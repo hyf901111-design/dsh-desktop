@@ -1,0 +1,615 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261206-01",
+  "branch": "codex/integration/20261206-01",
+  "baseMainCommit": "8f941a0f910c4b9161294648c819a458f535a526",
+  "expectedMainCommit": "8f941a0f910c4b9161294648c819a458f535a526",
+  "createdAt": "2026-12-05T23:33:00.901Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "探索页与易沟通登录体验调整",
+        "branch": "codex/feat/signed-out-login-polish-20261206",
+        "baseCommit": "ce1a76ca333e46f1d5ca74c227147909cce47af9",
+        "tipCommit": "8bb1b8b4c24ff4ba66db97fd187e2f80825f8a15",
+        "commits": [
+          {
+            "commit": "8bb1b8b4c24ff4ba66db97fd187e2f80825f8a15",
+            "parents": [
+              "ce1a76ca333e46f1d5ca74c227147909cce47af9"
+            ],
+            "subject": "补齐探索应用程序中的易沟通入口"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/explore-apps.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/explore-menu-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过",
+            "verifiedCommit": "8bb1b8b4c24ff4ba66db97fd187e2f80825f8a15",
+            "completedAt": "2026-12-05T23:44:42.499Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/explore-menu-browser.test.ts",
+              "-t",
+              "pages the live application grid|centers each application page|fades application tile backgrounds"
+            ],
+            "outcome": "passed",
+            "summary": "4 项应用程序网格、图标和打开路径聚焦检查通过",
+            "verifiedCommit": "8bb1b8b4c24ff4ba66db97fd187e2f80825f8a15",
+            "completedAt": "2026-12-05T23:44:42.499Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "浏览器装载真实组件，验证浅深主题、未登录跳转、两个关闭按钮和易沟通悬停。 已验证易沟通中英标签、图标与应用路由。"
+        },
+        "acceptanceCriteria": [
+          "未登录在探索页点一次登录即可打开登录页",
+          "探索页与登录页关闭按钮同样式",
+          "易沟通登录按钮悬停采用中性色",
+          "探索应用程序首屏显示易沟通图标，点击进入已有易沟通工作区"
+        ],
+        "risks": [],
+        "generatedAt": "2026-12-05T23:44:42.499Z"
+      },
+      "merged": {
+        "mergeCommit": "17ce1a720c258eee9c383a2c0519588e4d507a22",
+        "verificationCommit": "17ce1a720c258eee9c383a2c0519588e4d507a22",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "17ce1a720c258eee9c383a2c0519588e4d507a22",
+            "completedAt": "2026-12-05T23:44:54.740Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/messaging-workspace-browser.test.ts",
+              "test/explore-account-theme-browser.test.ts",
+              "test/explore-menu-browser.test.ts",
+              "-t",
+              "opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/explore-account-theme-browser.test.ts test/explore-menu-browser.test.ts -t opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login",
+            "verifiedCommit": "17ce1a720c258eee9c383a2c0519588e4d507a22",
+            "completedAt": "2026-12-05T23:44:54.740Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-05T23:44:54.740Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "在文档比对演示发布前展示预置 AI 解读",
+        "branch": "codex/feat/document-compare-app-20261206",
+        "baseCommit": "5851ddc363bb0cf5a73b05839463398f152d4ecc",
+        "tipCommit": "8a1ac79e43760de4fe9d82ae332e32a693657be3",
+        "commits": [
+          {
+            "commit": "8a1ac79e43760de4fe9d82ae332e32a693657be3",
+            "parents": [
+              "5851ddc363bb0cf5a73b05839463398f152d4ecc"
+            ],
+            "subject": "在文档比对演示发布前展示预置 AI 解读"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/document-compare-demo.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/preview-frame.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/runtime.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-document-compare-demo-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查",
+            "verifiedCommit": "8a1ac79e43760de4fe9d82ae332e32a693657be3",
+            "completedAt": "2026-12-06T15:20:08.257Z",
+            "timeoutMs": 160000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers",
+              "1",
+              "test/app-factory-ai.test.ts",
+              "test/app-factory-publish-dialog.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "模型授权和发布窗口检查",
+            "verifiedCommit": "8a1ac79e43760de4fe9d82ae332e32a693657be3",
+            "completedAt": "2026-12-06T15:20:08.257Z",
+            "timeoutMs": 100000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers",
+              "1",
+              "--hookTimeout",
+              "45000",
+              "test/app-factory-document-compare-demo-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "第九个用例完整回放、预置解读和发布后正常模型调用",
+            "verifiedCommit": "8a1ac79e43760de4fe9d82ae332e32a693657be3",
+            "completedAt": "2026-12-06T15:20:08.257Z",
+            "timeoutMs": 290000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "完整回放核验两份演示 PDF 后切换 AI 分析，先显示分析状态和预置结果，再沿用默认名称发布。正式运行的应用继续调用当前账号模型。已登录 Mac 客户端另行生成阅读计时器，顶栏和发布窗口均看到自动生成的秒表图标。"
+        },
+        "acceptanceCriteria": [
+          "点击 AI 分析页签和总结全部差异后显示两份 PDF 的预置解读",
+          "先展示解读再点发布，沿用默认名称文档比对，保留原图标",
+          "预置解读仅供演示，普通应用的 AI 操作继续走原来的模型链路",
+          "从真实客户端创建新应用并核验自动图标"
+        ],
+        "risks": [],
+        "generatedAt": "2026-12-06T15:20:08.257Z"
+      },
+      "merged": {
+        "mergeCommit": "462e7e928f834cf7154efa54332ad533da093740",
+        "verificationCommit": "462e7e928f834cf7154efa54332ad533da093740",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npm run typecheck",
+            "verifiedCommit": "462e7e928f834cf7154efa54332ad533da093740",
+            "completedAt": "2026-12-06T15:40:38.151Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/messaging-workspace-browser.test.ts",
+              "test/explore-account-theme-browser.test.ts",
+              "test/explore-menu-browser.test.ts",
+              "-t",
+              "opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npm test -- test/messaging-workspace-browser.test.ts test/explore-account-theme-browser.test.ts test/explore-menu-browser.test.ts -t opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login",
+            "verifiedCommit": "462e7e928f834cf7154efa54332ad533da093740",
+            "completedAt": "2026-12-06T15:40:38.151Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/app-factory-ai.test.ts",
+              "test/document-compare.test.ts",
+              "test/app-factory-bundles.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npm test -- test/app-factory-ai.test.ts test/document-compare.test.ts test/app-factory-bundles.test.ts",
+            "verifiedCommit": "462e7e928f834cf7154efa54332ad533da093740",
+            "completedAt": "2026-12-06T15:40:38.151Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/build-document-compare.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/build-document-compare.mjs",
+            "verifiedCommit": "462e7e928f834cf7154efa54332ad533da093740",
+            "completedAt": "2026-12-06T15:40:38.151Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/messaging-workspace-browser.test.ts",
+              "test/sidebar-session-switcher-browser.test.ts",
+              "test/messaging-contact-organizations-browser.test.ts",
+              "test/messaging-desktop.test.ts",
+              "test/messaging-desktop-notifications.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npm test -- test/messaging-workspace-browser.test.ts test/sidebar-session-switcher-browser.test.ts test/messaging-contact-organizations-browser.test.ts test/messaging-desktop.test.ts test/messaging-desktop-notifications.test.ts",
+            "verifiedCommit": "462e7e928f834cf7154efa54332ad533da093740",
+            "completedAt": "2026-12-06T15:40:38.151Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/test-messaging-worker.mjs",
+            "verifiedCommit": "462e7e928f834cf7154efa54332ad533da093740",
+            "completedAt": "2026-12-06T15:40:38.151Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-06T15:40:38.151Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "易沟通个人联系人、菜单模糊和文件拖动反馈",
+        "branch": "codex/feat/messaging-sidebar-polish-20261206",
+        "baseCommit": "25d817d5eb74aee7dc1479b9cb6514ef36c29930",
+        "tipCommit": "1f43b83eb27e72dfae1641e43d164d5780a6ed92",
+        "commits": [
+          {
+            "commit": "c3dea88b63a857d2b25d6ef95e37f50eddd41152",
+            "parents": [
+              "25d817d5eb74aee7dc1479b9cb6514ef36c29930"
+            ],
+            "subject": "支持未入组织账号添加联系人并模糊加号菜单"
+          },
+          {
+            "commit": "1f43b83eb27e72dfae1641e43d164d5780a6ed92",
+            "parents": [
+              "c3dea88b63a857d2b25d6ef95e37f50eddd41152"
+            ],
+            "subject": "显示知识库拖动卡片并移除易沟通重复拖入提示"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/notes-composer.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/start-native-acceptance-services.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/test-messaging-worker.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/accounts/migrations/0017_yigoutong_personal_contacts.sql"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/README.md"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/repository.js"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/worker.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/cloud.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-guide-pointer.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/knowledge/panel.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/knowledge/pointer-drag.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/contacts.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/messaging.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-attachment-drop-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-desktop.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-workspace-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/notes-native-drop.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查",
+            "verifiedCommit": "1f43b83eb27e72dfae1641e43d164d5780a6ed92",
+            "completedAt": "2026-12-06T10:21:46.301Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "通讯录服务的账号隔离和权限回归",
+            "verifiedCommit": "1f43b83eb27e72dfae1641e43d164d5780a6ed92",
+            "completedAt": "2026-12-06T10:21:46.301Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/messaging-attachment-drop-browser.test.ts",
+              "test/messaging-workspace-browser.test.ts",
+              "test/messaging-desktop.test.ts",
+              "test/notes-native-drop.test.js",
+              "test/home-guide-pointer.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "界面和原生拖动处理 79 项",
+            "verifiedCommit": "1f43b83eb27e72dfae1641e43d164d5780a6ed92",
+            "completedAt": "2026-12-06T10:21:46.301Z",
+            "timeoutMs": 150000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "验证了无组织账号的加号菜单和添加路径、窗口级菜单模糊、知识库卡片跟随与 Finder 单层拖动提示。"
+        },
+        "acceptanceCriteria": [
+          "未加入组织的已登录账号可按用户 ID 保存个人联系人",
+          "加号菜单使用与客户端一致的半透明背景模糊",
+          "知识库文件卡片跟随鼠标，Finder 文件进入易沟通时只显示会话虚线蒙版"
+        ],
+        "risks": [
+          "无组织账号添加联系人需服务端应用 0017 迁移并部署新 Worker"
+        ],
+        "generatedAt": "2026-12-06T10:21:46.301Z"
+      },
+      "merged": {
+        "mergeCommit": "a5d882a4fd42b4e56f75faf054ebab63bcfb3e29",
+        "verificationCommit": "a5d882a4fd42b4e56f75faf054ebab63bcfb3e29",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "a5d882a4fd42b4e56f75faf054ebab63bcfb3e29",
+            "completedAt": "2026-12-06T10:23:43.434Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/messaging-workspace-browser.test.ts",
+              "test/explore-account-theme-browser.test.ts",
+              "test/explore-menu-browser.test.ts",
+              "-t",
+              "opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/explore-account-theme-browser.test.ts test/explore-menu-browser.test.ts -t opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login",
+            "verifiedCommit": "a5d882a4fd42b4e56f75faf054ebab63bcfb3e29",
+            "completedAt": "2026-12-06T10:23:43.434Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/app-factory-ai.test.ts",
+              "test/document-compare.test.ts",
+              "test/app-factory-bundles.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/app-factory-ai.test.ts test/document-compare.test.ts test/app-factory-bundles.test.ts",
+            "verifiedCommit": "a5d882a4fd42b4e56f75faf054ebab63bcfb3e29",
+            "completedAt": "2026-12-06T10:23:43.434Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/build-document-compare.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/build-document-compare.mjs",
+            "verifiedCommit": "a5d882a4fd42b4e56f75faf054ebab63bcfb3e29",
+            "completedAt": "2026-12-06T10:23:43.434Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/messaging-workspace-browser.test.ts",
+              "test/sidebar-session-switcher-browser.test.ts",
+              "test/messaging-contact-organizations-browser.test.ts",
+              "test/messaging-desktop.test.ts",
+              "test/messaging-desktop-notifications.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/sidebar-session-switcher-browser.test.ts test/messaging-contact-organizations-browser.test.ts test/messaging-desktop.test.ts test/messaging-desktop-notifications.test.ts",
+            "verifiedCommit": "a5d882a4fd42b4e56f75faf054ebab63bcfb3e29",
+            "completedAt": "2026-12-06T10:23:43.434Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
+            "verifiedCommit": "a5d882a4fd42b4e56f75faf054ebab63bcfb3e29",
+            "completedAt": "2026-12-06T10:23:43.434Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-06T10:23:43.434Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/messaging-workspace-browser.test.ts",
+        "test/explore-account-theme-browser.test.ts",
+        "test/explore-menu-browser.test.ts",
+        "-t",
+        "opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/app-factory-ai.test.ts",
+        "test/document-compare.test.ts",
+        "test/app-factory-bundles.test.ts"
+      ],
+      "timeoutMs": 60000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/build-document-compare.mjs"
+      ],
+      "timeoutMs": 60000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/messaging-workspace-browser.test.ts",
+        "test/sidebar-session-switcher-browser.test.ts",
+        "test/messaging-contact-organizations-browser.test.ts",
+        "test/messaging-desktop.test.ts",
+        "test/messaging-desktop-notifications.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-messaging-worker.mjs"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

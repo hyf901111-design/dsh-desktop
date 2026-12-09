@@ -1,0 +1,308 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20260928-01",
+  "branch": "codex/integration/20260928-01",
+  "baseMainCommit": "7a8ca47e78b047dc308388f2f18624347ef8923a",
+  "expectedMainCommit": "7a8ca47e78b047dc308388f2f18624347ef8923a",
+  "createdAt": "2026-09-28T07:00:43.494Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "链接组件登录地址与会话Cookie加密恢复",
+        "branch": "codex/feat/openbb-grid-workbench-20260928",
+        "baseCommit": "dbf56d890bff661cbb9fbca02d598fed57866c08",
+        "tipCommit": "adbd481007800d32652f68d1df9dc198e917d7d0",
+        "commits": [
+          {
+            "commit": "adbd481007800d32652f68d1df9dc198e917d7d0",
+            "parents": [
+              "dbf56d890bff661cbb9fbca02d598fed57866c08"
+            ],
+            "subject": "修复研究网页会话Cookie重启丢失并同步加密保存与登出清理"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/verify-research-web-login.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/research-native-web.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/state/research-web-session.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-native-web.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/research-web-session.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/research-native-web.test.ts",
+              "test/research-web-navigation.test.ts",
+              "test/research-web-session.test.ts",
+              "test/research-link-frame.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "25项相关检查通过，覆盖加密会话Cookie、原安全属性、登出删除、延迟读取和撤销授权",
+            "verifiedCommit": "adbd481007800d32652f68d1df9dc198e917d7d0",
+            "completedAt": "2026-10-02T23:01:47.913379+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过",
+            "verifiedCommit": "adbd481007800d32652f68d1df9dc198e917d7d0",
+            "completedAt": "2026-10-02T23:01:47.913379+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/verify-research-web-login.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "真实Electron四次独立启动验证session Cookie不改变过期规则的恢复、登录导航与登出；旧代码会话Cookie版本重启失败",
+            "verifiedCommit": "adbd481007800d32652f68d1df9dc198e917d7d0",
+            "completedAt": "2026-10-02T23:01:47.913379+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实客户端重启发现Cookie not matched；仅持久Cookie的地址修复不足，新增session Cookie加密保存；新包真实登录验收待重新登录后执行。"
+        },
+        "acceptanceCriteria": [
+          "返回组件及客户端重启恢复当前邮件导航",
+          "敏感会话地址仅存系统加密的本地浏览状态",
+          "删除组件清理恢复地址，登出后的页面不恢复到旧已登录页面",
+          "不修改服务器Cookie有效期，不把外部浏览器Cookie复制进客户端"
+        ],
+        "risks": [
+          "第一次真实重启已丢失旧版仅存在内存的认证Cookie，不能从空密码页还原；新包需要一次登录后完成真实重启验收",
+          "服务器自行过期的会话仍需要网站重新登录"
+        ],
+        "generatedAt": "2026-10-02T23:01:47.913379+00:00"
+      },
+      "merged": {
+        "mergeCommit": "3696057d2adc9c2045417604d6b779e8e3565894",
+        "verificationCommit": "3696057d2adc9c2045417604d6b779e8e3565894",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/patch-web-frontend-loading.mjs",
+            "verifiedCommit": "3696057d2adc9c2045417604d6b779e8e3565894",
+            "completedAt": "2026-10-02T23:05:14.904Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/research-grid-client.test.js",
+              "test/research-grid-workbench.test.js",
+              "test/research-canvas-clipboard.test.ts",
+              "test/component-data-status.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/research-grid-client.test.js test/research-grid-workbench.test.js test/research-canvas-clipboard.test.ts test/component-data-status.test.js",
+            "verifiedCommit": "3696057d2adc9c2045417604d6b779e8e3565894",
+            "completedAt": "2026-10-02T23:05:14.904Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "3696057d2adc9c2045417604d6b779e8e3565894",
+            "completedAt": "2026-10-02T23:05:14.904Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "/tmp/ework-template-acceptance-20260930/sidebar-avatar-geometry.mjs",
+              "."
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node /tmp/ework-template-acceptance-20260930/sidebar-avatar-geometry.mjs .",
+            "verifiedCommit": "3696057d2adc9c2045417604d6b779e8e3565894",
+            "completedAt": "2026-10-02T23:05:14.904Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "recordedAt": "2026-10-02T23:05:14.904Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "收起侧栏底部头像对齐",
+        "branch": "codex/feat/sidebar-avatar-alignment-20261001",
+        "baseCommit": "7e26eb0b0834454b15b145f0cde742883052ebdc",
+        "tipCommit": "3ec4ebe5832f0555ff4aa4defcc179158b5162b9",
+        "commits": [
+          {
+            "commit": "3ec4ebe5832f0555ff4aa4defcc179158b5162b9",
+            "parents": [
+              "7e26eb0b0834454b15b145f0cde742883052ebdc"
+            ],
+            "subject": "文档：补记侧栏头像对齐的真实客户端验收"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "docs/design/sidebar-avatar-alignment-20261001.md"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "/tmp/ework-template-acceptance-20260930/sidebar-avatar-geometry.mjs",
+              "."
+            ],
+            "outcome": "passed",
+            "summary": "两种主题及侧栏和更新按钮状态共8组生产样式几何检查通过",
+            "verifiedCommit": "3ec4ebe5832f0555ff4aa4defcc179158b5162b9",
+            "completedAt": "2026-10-01T10:33:02.421116+00:00",
+            "timeoutMs": 60000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "集成ff8c669b真实58194深色客户端头像和消息按钮均对齐；账户菜单、消息中心、展开收起通过，生产样式8组几何检查通过"
+        },
+        "acceptanceCriteria": [
+          "收起侧栏头像和消息图标与上方图标同中线",
+          "展开侧栏用户名与消息入口可用"
+        ],
+        "risks": [],
+        "generatedAt": "2026-10-01T10:33:02.421274+00:00"
+      },
+      "merged": {
+        "mergeCommit": "86ca964b6590e2b6d375c58e4dc2cf7c0e77ca09",
+        "verificationCommit": "86ca964b6590e2b6d375c58e4dc2cf7c0e77ca09",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/patch-web-frontend-loading.mjs",
+            "verifiedCommit": "86ca964b6590e2b6d375c58e4dc2cf7c0e77ca09",
+            "completedAt": "2026-10-01T10:35:10.204Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/research-grid-client.test.js",
+              "test/research-grid-workbench.test.js",
+              "test/research-canvas-clipboard.test.ts",
+              "test/component-data-status.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/research-grid-client.test.js test/research-grid-workbench.test.js test/research-canvas-clipboard.test.ts test/component-data-status.test.js",
+            "verifiedCommit": "86ca964b6590e2b6d375c58e4dc2cf7c0e77ca09",
+            "completedAt": "2026-10-01T10:35:10.204Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "86ca964b6590e2b6d375c58e4dc2cf7c0e77ca09",
+            "completedAt": "2026-10-01T10:35:10.204Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "/tmp/ework-template-acceptance-20260930/sidebar-avatar-geometry.mjs",
+              "."
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node /tmp/ework-template-acceptance-20260930/sidebar-avatar-geometry.mjs .",
+            "verifiedCommit": "86ca964b6590e2b6d375c58e4dc2cf7c0e77ca09",
+            "completedAt": "2026-10-01T10:35:10.204Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "recordedAt": "2026-10-01T10:35:10.204Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "node",
+        "scripts/patch-web-frontend-loading.mjs"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "test/research-grid-client.test.js",
+        "test/research-grid-workbench.test.js",
+        "test/research-canvas-clipboard.test.ts",
+        "test/component-data-status.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "node",
+        "/tmp/ework-template-acceptance-20260930/sidebar-avatar-geometry.mjs",
+        "."
+      ],
+      "timeoutMs": 60000
+    }
+  ],
+  "mainSynchronizations": []
+}

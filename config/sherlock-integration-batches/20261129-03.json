@@ -1,0 +1,439 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261129-03",
+  "branch": "codex/integration/20261129-03",
+  "baseMainCommit": "eb99a78aacc81b8b2eb407548223dffd63fbda35",
+  "expectedMainCommit": "eb99a78aacc81b8b2eb407548223dffd63fbda35",
+  "createdAt": "2026-11-29T13:34:01.185Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "按实际 SDK 事件保留自动压缩重试的原任务进度",
+        "branch": "codex/feat/interrupted-task-recovery-20261129",
+        "baseCommit": "23e070c2f10119087c216d4ded2ab08feafbda23",
+        "tipCommit": "4921b3f750f4ac5efd79f8b710f6dc8b08fd9e1d",
+        "commits": [
+          {
+            "commit": "4921b3f750f4ac5efd79f8b710f6dc8b08fd9e1d",
+            "parents": [
+              "23e070c2f10119087c216d4ded2ab08feafbda23"
+            ],
+            "subject": "修复自动压缩重试遗漏工单及已保存进度"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/interrupted-task-recovery.js"
+          },
+          {
+            "status": "M",
+            "path": "test/task-opening-sdk-recovery.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/hosted-ark-runtime.test.js",
+              "test/task-opening-sdk-recovery.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "35 项聚焦测试通过，包含原生压缩摘要、工单和已有成果恢复。",
+            "verifiedCommit": "4921b3f750f4ac5efd79f8b710f6dc8b08fd9e1d",
+            "completedAt": "2026-11-29T14:28:24.443Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过。",
+            "verifiedCommit": "4921b3f750f4ac5efd79f8b710f6dc8b08fd9e1d",
+            "completedAt": "2026-11-29T14:28:24.443Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "改动位于 SDK 持久事件读取，集成包会使用相同桌面入口复测。"
+        },
+        "acceptanceCriteria": [
+          "摘要验收按 compaction/start 内的轮次识别原任务。",
+          "在本轮压缩遮盖原始任务时，首次自动重试能够获得工单、保存路径和待办状态。"
+        ],
+        "risks": [
+          "最终原生包仍须完成长会话和关于页验收。"
+        ],
+        "generatedAt": "2026-11-29T14:28:24.443Z"
+      },
+      "merged": {
+        "mergeCommit": "2f523ed4b6e2722cfec05a69738f2a650bbc8884",
+        "verificationCommit": "2f523ed4b6e2722cfec05a69738f2a650bbc8884",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-quota-notice.test.js",
+              "test/chat-output-budget.test.js",
+              "test/conversation-compaction-lifecycle.test.js",
+              "test/workbench-resume-request.test.js",
+              "test/task-progress-client.test.js",
+              "test/task-continuation-upgrade.test.js",
+              "test/workbench-execution-policy.test.js",
+              "test/mac-update-download.test.ts",
+              "test/mac-update-resume.test.ts",
+              "test/mac-update-recovery.test.ts",
+              "test/cloudflare-release-retention.test.ts",
+              "test/cloudflare-release.test.ts",
+              "test/release-download-range.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/task-opening-sdk-recovery.test.js test/hosted-quota-notice.test.js test/chat-output-budget.test.js test/conversation-compaction-lifecycle.test.js test/workbench-resume-request.test.js test/task-progress-client.test.js test/task-continuation-upgrade.test.js test/workbench-execution-policy.test.js test/mac-update-download.test.ts test/mac-update-resume.test.ts test/mac-update-recovery.test.ts test/cloudflare-release-retention.test.ts test/cloudflare-release.test.ts test/release-download-range.test.js",
+            "verifiedCommit": "2f523ed4b6e2722cfec05a69738f2a650bbc8884",
+            "completedAt": "2026-11-29T14:28:30.735Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "2f523ed4b6e2722cfec05a69738f2a650bbc8884",
+            "completedAt": "2026-11-29T14:28:30.735Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/update-release-notes.test.ts",
+              "test/settings-about.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/update-release-notes.test.ts test/settings-about.test.ts",
+            "verifiedCommit": "2f523ed4b6e2722cfec05a69738f2a650bbc8884",
+            "completedAt": "2026-11-29T14:28:30.735Z",
+            "timeoutMs": 30000
+          }
+        ],
+        "recordedAt": "2026-11-29T14:28:30.735Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "macOS 差分更新索引保留与缺失回退",
+        "branch": "codex/feat/updater-blockmap-retention-20261129",
+        "baseCommit": "eb99a78aacc81b8b2eb407548223dffd63fbda35",
+        "tipCommit": "b4ad89b1bf245dbaf856765b6a7e5d6c8ca6f251",
+        "commits": [
+          {
+            "commit": "b4ad89b1bf245dbaf856765b6a7e5d6c8ca6f251",
+            "parents": [
+              "eb99a78aacc81b8b2eb407548223dffd63fbda35"
+            ],
+            "subject": "修复：保留旧版差分索引并处理索引缺失"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "config/sherlock-r2-release-inventory.json"
+          },
+          {
+            "status": "M",
+            "path": "docs/sherlock-formal-release-runbook.md"
+          },
+          {
+            "status": "M",
+            "path": "scripts/cloudflare-release-retention.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/update/mac-download.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/cloudflare-release-retention.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/mac-update-download.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/mac-update-download.test.ts",
+              "test/mac-update-resume.test.ts",
+              "test/mac-update-recovery.test.ts",
+              "test/cloudflare-release-retention.test.ts",
+              "test/cloudflare-release.test.ts",
+              "test/release-download-range.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "80 项更新传输、恢复、发布和清理聚焦检查通过。",
+            "verifiedCommit": "b4ad89b1bf245dbaf856765b6a7e5d6c8ca6f251",
+            "completedAt": "2026-11-29T13:29:09.832Z",
+            "timeoutMs": 30000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "b4ad89b1bf245dbaf856765b6a7e5d6c8ca6f251",
+            "completedAt": "2026-11-29T13:29:09.832Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "改动涉及发布资源保留与更新下载协议。"
+        },
+        "acceptanceCriteria": [
+          "滚动清理保留所有既有 macOS ZIP 差分索引，并跳过只剩索引的版本。",
+          "标准和兼容通道下，1.7.5 与 1.8.0 的历史索引可从原公开地址按原始字节读取。",
+          "下载库报告缺失索引 404 或 410 时使用原有校验下载回退。403 或网络错误继续经原有失败路径处理。"
+        ],
+        "risks": [
+          "已经发布的客户端受益于恢复的公开索引。客户端回退修复随后续客户端版本生效。"
+        ],
+        "generatedAt": "2026-11-29T13:29:09.832Z"
+      },
+      "merged": {
+        "mergeCommit": "8e492d18daca010f1e560bd9f874141b7414d96e",
+        "verificationCommit": "8e492d18daca010f1e560bd9f874141b7414d96e",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-quota-notice.test.js",
+              "test/chat-output-budget.test.js",
+              "test/conversation-compaction-lifecycle.test.js",
+              "test/workbench-resume-request.test.js",
+              "test/task-progress-client.test.js",
+              "test/task-continuation-upgrade.test.js",
+              "test/workbench-execution-policy.test.js",
+              "test/mac-update-download.test.ts",
+              "test/mac-update-resume.test.ts",
+              "test/mac-update-recovery.test.ts",
+              "test/cloudflare-release-retention.test.ts",
+              "test/cloudflare-release.test.ts",
+              "test/release-download-range.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/task-opening-sdk-recovery.test.js test/hosted-quota-notice.test.js test/chat-output-budget.test.js test/conversation-compaction-lifecycle.test.js test/workbench-resume-request.test.js test/task-progress-client.test.js test/task-continuation-upgrade.test.js test/workbench-execution-policy.test.js test/mac-update-download.test.ts test/mac-update-resume.test.ts test/mac-update-recovery.test.ts test/cloudflare-release-retention.test.ts test/cloudflare-release.test.ts test/release-download-range.test.js",
+            "verifiedCommit": "8e492d18daca010f1e560bd9f874141b7414d96e",
+            "completedAt": "2026-11-29T13:34:56.659Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "8e492d18daca010f1e560bd9f874141b7414d96e",
+            "completedAt": "2026-11-29T13:34:56.659Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-11-29T13:34:56.659Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "关于页补齐 1.8.1 与 1.8.2 更新日志",
+        "branch": "codex/feat/about-release-history-181-20261129",
+        "baseCommit": "eb99a78aacc81b8b2eb407548223dffd63fbda35",
+        "tipCommit": "f5ec221cf74e0b17ce38eabe64a39afd9f3d741a",
+        "commits": [
+          {
+            "commit": "f5ec221cf74e0b17ce38eabe64a39afd9f3d741a",
+            "parents": [
+              "eb99a78aacc81b8b2eb407548223dffd63fbda35"
+            ],
+            "subject": "修复：补齐关于页 1.8.1 和 1.8.2 更新日志"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/about-info.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/update-release-notes.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/update-release-notes.test.ts",
+              "test/settings-about.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "15 项关于页及版本日志聚焦检查通过，包含完整中英文内容及版本顺序。",
+            "verifiedCommit": "f5ec221cf74e0b17ce38eabe64a39afd9f3d741a",
+            "completedAt": "2026-11-29T13:49:34.750Z",
+            "timeoutMs": 30000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "f5ec221cf74e0b17ce38eabe64a39afd9f3d741a",
+            "completedAt": "2026-11-29T13:49:34.750Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "仅补齐关于页历史数据，沿用现有展示流程。"
+        },
+        "acceptanceCriteria": [
+          "关于页从 1.8.2、1.8.1 到 1.8.0 顺序展示历史。",
+          "1.8.1 两种语言均为正式发布的 19 条，1.8.2 两种语言各 5 条。"
+        ],
+        "risks": [],
+        "generatedAt": "2026-11-29T13:49:34.750Z"
+      },
+      "merged": {
+        "mergeCommit": "c747acf32c19ad0530abfc174a1caea4a46b577e",
+        "verificationCommit": "c747acf32c19ad0530abfc174a1caea4a46b577e",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-quota-notice.test.js",
+              "test/chat-output-budget.test.js",
+              "test/conversation-compaction-lifecycle.test.js",
+              "test/workbench-resume-request.test.js",
+              "test/task-progress-client.test.js",
+              "test/task-continuation-upgrade.test.js",
+              "test/workbench-execution-policy.test.js",
+              "test/mac-update-download.test.ts",
+              "test/mac-update-resume.test.ts",
+              "test/mac-update-recovery.test.ts",
+              "test/cloudflare-release-retention.test.ts",
+              "test/cloudflare-release.test.ts",
+              "test/release-download-range.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/task-opening-sdk-recovery.test.js test/hosted-quota-notice.test.js test/chat-output-budget.test.js test/conversation-compaction-lifecycle.test.js test/workbench-resume-request.test.js test/task-progress-client.test.js test/task-continuation-upgrade.test.js test/workbench-execution-policy.test.js test/mac-update-download.test.ts test/mac-update-resume.test.ts test/mac-update-recovery.test.ts test/cloudflare-release-retention.test.ts test/cloudflare-release.test.ts test/release-download-range.test.js",
+            "verifiedCommit": "c747acf32c19ad0530abfc174a1caea4a46b577e",
+            "completedAt": "2026-11-29T13:50:25.015Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "c747acf32c19ad0530abfc174a1caea4a46b577e",
+            "completedAt": "2026-11-29T13:50:25.015Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/update-release-notes.test.ts",
+              "test/settings-about.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/update-release-notes.test.ts test/settings-about.test.ts",
+            "verifiedCommit": "c747acf32c19ad0530abfc174a1caea4a46b577e",
+            "completedAt": "2026-11-29T13:50:25.015Z",
+            "timeoutMs": 30000
+          }
+        ],
+        "recordedAt": "2026-11-29T13:50:25.015Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/task-opening-sdk-recovery.test.js",
+        "test/hosted-quota-notice.test.js",
+        "test/chat-output-budget.test.js",
+        "test/conversation-compaction-lifecycle.test.js",
+        "test/workbench-resume-request.test.js",
+        "test/task-progress-client.test.js",
+        "test/task-continuation-upgrade.test.js",
+        "test/workbench-execution-policy.test.js",
+        "test/mac-update-download.test.ts",
+        "test/mac-update-resume.test.ts",
+        "test/mac-update-recovery.test.ts",
+        "test/cloudflare-release-retention.test.ts",
+        "test/cloudflare-release.test.ts",
+        "test/release-download-range.test.js"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/update-release-notes.test.ts",
+        "test/settings-about.test.ts"
+      ],
+      "timeoutMs": 30000
+    }
+  ],
+  "mainSynchronizations": []
+}

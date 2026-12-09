@@ -1,3 +1,5 @@
+import { windowsPreviewInstallerKey } from './desktop-release-channels.mjs'
+
 const json = (value, status = 200) =>
   Response.json(value, {
     status,
@@ -17,9 +19,15 @@ function assertReleaseTarget(key, version, env) {
   if (version !== env.RELEASE_VERSION) {
     throw new HttpError(400, 'Release version does not match the active upload session.')
   }
+  if (env.RELEASE_NAMESPACE === 'windows-preview') {
+    if (key !== windowsPreviewInstallerKey(version)) {
+      throw new HttpError(400, 'Key is outside the Windows preview upload session.')
+    }
+    return
+  }
   const escapedVersion = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const immutable = new RegExp(
-    `^releases/v${escapedVersion}/sherlock-mac-arm64(?:-legacy)?\\.(?:zip|dmg)$`
+    `^releases/v${escapedVersion}/(?:sherlock-mac-arm64(?:-legacy)?\\.(?:zip|dmg)|sherlock-linux-(?:x64|arm64)\\.(?:AppImage|deb)|sherlock-(?:dev-)?windows-x64-setup\\.exe)$`
   )
   if (!immutable.test(key) && key !== 'download/sherlock-mac-arm64.dmg') {
     throw new HttpError(400, 'Key is not an allowed Sherlock release payload.')
@@ -51,10 +59,14 @@ export default {
       }
 
       if (request.method === 'POST' && url.pathname === '/multipart/create') {
-        const { key, version, contentType, cacheControl } = await parseJson(request)
+        const { key, version, contentType, cacheControl, sha512 } = await parseJson(request)
         assertReleaseTarget(key, version, env)
+        if (sha512 !== undefined && (typeof sha512 !== 'string' || !/^[A-Za-z0-9+/]{86}==$/.test(sha512))) {
+          throw new HttpError(400, 'Invalid SHA-512 digest.')
+        }
         const upload = await env.SHERLOCK_RELEASES.createMultipartUpload(key, {
-          httpMetadata: { contentType, cacheControl }
+          httpMetadata: { contentType, cacheControl },
+          ...(sha512 ? { customMetadata: { sha512 } } : {})
         })
         return json({ uploadId: upload.uploadId })
       }

@@ -1,6 +1,7 @@
 import { open, stat } from 'node:fs/promises'
 import { resolve4 } from 'node:dns/promises'
 import https from 'node:https'
+import { windowsPreviewInstallerKey } from './desktop-release-channels.mjs'
 
 export const WRANGLER_MAX_UPLOAD_BYTES = 300 * 1024 * 1024
 export const DEFAULT_MULTIPART_PART_SIZE = 16 * 1024 * 1024
@@ -14,9 +15,9 @@ export function selectUploadTransport(size) {
 export function assertMultipartReleaseKey(key, version) {
   const escapedVersion = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const immutable = new RegExp(
-    `^releases/v${escapedVersion}/sherlock-mac-arm64(?:-legacy)?\\.(?:zip|dmg)$`
+    `^releases/v${escapedVersion}/(?:sherlock-mac-arm64(?:-legacy)?\\.(?:zip|dmg)|sherlock-linux-(?:x64|arm64)\\.(?:AppImage|deb)|sherlock-(?:dev-)?windows-x64-setup\\.exe)$`
   )
-  if (immutable.test(key) || key === 'download/sherlock-mac-arm64.dmg') return
+  if (immutable.test(key) || key === windowsPreviewInstallerKey(version) || key === 'download/sherlock-mac-arm64.dmg') return
   if (/^releases\/v[^/]+\//.test(key)) {
     throw new Error(`Multipart uploads may only target the current release v${version}: ${key}`)
   }
@@ -74,6 +75,7 @@ function requestCloudflareEdge({ url, address, init }) {
         servername: url.hostname,
         path: `${url.pathname}${url.search}`,
         method: init.method ?? 'GET',
+        agent: false,
         headers: Object.fromEntries(headers.entries())
       },
       (response) => {
@@ -100,7 +102,8 @@ function requestCloudflareEdge({ url, address, init }) {
       }
     )
     request.setTimeout(360_000, () => request.destroy(new Error('Cloudflare request timed out.')))
-    request.once('error', reject)
+    request.on('error', reject)
+    request.on('socket', (socket) => socket.on('error', reject))
     if (init.body !== undefined && init.body !== null) request.write(init.body)
     request.end()
   })
@@ -115,6 +118,7 @@ export async function uploadFileMultipart(options) {
     source,
     contentType,
     cacheControl,
+    sha512,
     partSize = DEFAULT_MULTIPART_PART_SIZE,
     concurrency = DEFAULT_MULTIPART_CONCURRENCY,
     maxPartAttempts = 4,
@@ -160,7 +164,7 @@ export async function uploadFileMultipart(options) {
   const created = await request('/multipart/create', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ key, version, contentType, cacheControl })
+    body: JSON.stringify({ key, version, contentType, cacheControl, sha512 })
   })
   const { uploadId } = await created.json()
   if (typeof uploadId !== 'string' || !uploadId) {

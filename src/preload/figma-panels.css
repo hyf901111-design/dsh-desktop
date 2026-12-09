@@ -1,0 +1,573 @@
+/*
+ * Figma 66 (589:686 / 590:686): independent adjacent panes.
+ * Supersedes the overlay geometry in groups 13–17. This sheet must load after figma-final-shell.css.
+ */
+
+body {
+  --odyssey-workspace-header-height:44px;
+  --odyssey-right-occupancy: 0px;
+  --odyssey-panel-edge:10px;
+  --odyssey-panel-gap:10px;
+  --odyssey-right-surface:#eee;
+}
+
+body[data-ds-dark-theme] { --odyssey-right-surface:#242424; }
+
+body:has([data-dsh-panel-host][data-odyssey-panel-right="open"]) {
+  --odyssey-right-occupancy: calc(var(--dsh-sidebar-width, 340px) + var(--odyssey-panel-gap));
+}
+
+body[data-workspace-surface="shared-session"] {
+  --odyssey-right-occupancy: 0px !important;
+}
+body[data-workspace-surface="shared-session"] [data-dsh-panel-host] {
+  display:none !important;
+}
+
+/* Keep the native window full width; the main pane alone yields to the
+   adjacent panel, including its header, atmosphere and canvas. */
+#root:has([data-odyssey-page]) {
+  width:100% !important;
+  margin-right:0 !important;
+}
+#root [data-dsh-frame]>[data-pane="conversation"] {
+  margin:10px calc(var(--odyssey-panel-edge) + var(--odyssey-right-occupancy)) 10px 0;
+  border-radius:var(--odyssey-workspace-radius,16px);
+}
+/* The native narrow sidebar paints beyond its 80 px rail. Reserve that
+   extension in the shared pane so its header, notes and portaled toolbar all
+   follow the same visible bounds when the user explicitly reopens the sidebar. */
+#root [data-dsh-frame][data-odyssey-sidebar-overlay="true"]>[data-pane="conversation"] {
+  margin-left:var(--odyssey-left-overlay-inset,0px);
+}
+.wSkVaW_root[data-odyssey-page] {
+  height:calc(100% - var(--dsh-sidebar-height, 0px));
+}
+/* The pane already reserves the panel width. Never reserve it again inside. */
+.wSkVaW_root[data-odyssey-page="conversation"] > :is(.wSkVaW_scrollBody,[data-center-composer-host]) {
+  width:100%;
+}
+.wSkVaW_root[data-odyssey-page="research"] { height:100%; }
+.wSkVaW_root[data-odyssey-page="research"] [data-research-global-toolbar] {
+  bottom:calc(24px + var(--dsh-sidebar-height,0px));
+  backdrop-filter:blur(24px);
+  transition:bottom 220ms var(--odyssey-motion-panel-ease);
+}
+.wSkVaW_root[data-odyssey-page="research"] [data-research-empty-viewport] { bottom:calc(84px + var(--dsh-sidebar-height,0px)); }
+@media(prefers-reduced-motion:reduce){.wSkVaW_root[data-odyssey-page="research"] [data-research-global-toolbar]{transition:none}}
+body:has([data-odyssey-page]) .t8lSSG_panel {
+  box-sizing:border-box;
+  top:10px;
+  right:var(--odyssey-panel-edge);
+  bottom:10px;
+  border-radius:16px;
+  outline:0;
+  box-shadow:none;
+  overflow:visible;
+}
+/* This opaque panel covers the former glass surface across the full chat height. */
+body:has([data-odyssey-page]) .t8lSSG_panel:after {
+  background:var(--odyssey-right-surface);
+  border-radius:16px;
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+}
+body:has([data-odyssey-page]) .t8lSSG_panel .t8lSSG_tabBar { border-radius:16px 16px 0 0; }
+body:has([data-odyssey-page]) .t8lSSG_panelBody { border-radius:0 0 16px 16px; }
+body:has([data-odyssey-page]) .wSkVaW_header { padding-right:20px; }
+body:has([data-odyssey-panel-right="closed"]) .wSkVaW_header { padding-right:56px; }
+/* Figma 66: welcome baseline at 325px inside the 880px pane. */
+.sRp_emptyState { padding-bottom:0; }
+.t8lSSG_panel .t8lSSG_tab { box-sizing:border-box; padding-inline:8px; }
+.t8lSSG_panel .t8lSSG_tabTitle { flex:0 1 auto; width:auto; }
+.t8lSSG_panel .t8lSSG_tab[title="Files"]>svg { display:none; }
+.t8lSSG_panel .t8lSSG_tabClose,.t8lSSG_panel .t8lSSG_tabClose>svg { width:12px; height:12px; }
+.sRp_conversation { padding-inline:16px; }
+/* Only a standalone loading or error message takes the centre of the reading pane. */
+[data-research-conversation-host]:has([data-resident-conversation-status].Md3f7G_openError:only-child,
+  .Md3f7G_root:only-child [data-chat-flow] > :is(.Md3f7G_hint,.Md3f7G_openError):only-child) {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  align-content:safe center;
+  text-align:center;
+  overflow-wrap:anywhere;
+}
+body [data-research-conversation-host] [data-chat-flow]:has(> :is(.Md3f7G_hint,.Md3f7G_openError):only-child) {
+  padding-block:0;
+}
+.sRp_composer .uV2eYG_card { background:rgb(255 255 255 / .7); box-shadow:none; }
+[data-ds-dark-theme] .sRp_composer .uV2eYG_card { background:rgb(0 0 0 / .49); }
+body:has([data-odyssey-page]) .t8lSSG_bottomPanel {
+  box-sizing:border-box;
+  bottom:22px;
+  right:calc(var(--odyssey-right-occupancy) + 22px) !important;
+  margin-left:12px;
+  border:0 !important;
+  border-radius:12px;
+  background:rgb(250 250 250 / .92);
+  backdrop-filter:blur(24px);
+  box-shadow:none;
+}
+[data-dsh-panel-host][data-odyssey-panel-bottom="open"] .t8lSSG_bottomPanel {
+  /* The stored 220 is the reserved strip: 4 top + 204 content + 12 bottom. */
+  height:max(104px, calc(var(--dsh-sidebar-height, 220px) - 16px)) !important;
+}
+
+[data-dsh-panel-host][data-odyssey-panel-right="closed"] .t8lSSG_toggleCluster {
+  top: 18px !important;
+  right: 18px !important;
+}
+
+[data-dsh-panel-host][data-odyssey-panel-right="open"] .t8lSSG_toggleCluster {
+  top: 18px !important;
+  right: calc(var(--odyssey-panel-edge) + 8px) !important;
+}
+
+/* Compact the right conversation header while keeping tabs and window
+   controls on one axis. */
+.t8lSSG_panel:not(.t8lSSG_panelHidden) .t8lSSG_tabBar {
+  box-sizing:border-box; height:var(--odyssey-workspace-header-height,44px); min-height:var(--odyssey-workspace-header-height,44px); flex:0 0 var(--odyssey-workspace-header-height,44px);
+  align-items:center; padding:6px 72px 6px 8px;
+}
+.t8lSSG_panel .t8lSSG_tabList { align-items:center; }
+.t8lSSG_panel .t8lSSG_tabBar>:has(>.t8lSSG_tabBarPlus) {
+  display:flex;
+  align-items:center;
+  align-self:center;
+  height:28px;
+  margin-top:0;
+  line-height:0;
+}
+.t8lSSG_panel .t8lSSG_tabBarPlus {
+  position:static;
+  display:flex;
+  padding:6px;
+  color:#777;
+}
+.t8lSSG_panel .t8lSSG_tabBarPlus>svg { display:block; flex:none; }
+.t8lSSG_panel .t8lSSG_tabBarPlus>svg path { stroke-width:1.25; }
+[data-ds-dark-theme] .t8lSSG_panel .t8lSSG_tabBarPlus { color:#a0a0a0; }
+.t8lSSG_panel .t8lSSG_tabBarPlus:hover { background:rgb(0 0 0 / .045); color:var(--odyssey-text); }
+[data-ds-dark-theme] .t8lSSG_panel .t8lSSG_tabBarPlus:hover { background:rgb(255 255 255 / .08); }
+
+/* Groups 14–15: native drag handlers own width and persistence. This layer
+   only follows their rendered boundary, without taking pointer capture. */
+.t8lSSG_panel .t8lSSG_panelResize { z-index:5; left:-10px; width:10px; }
+.t8lSSG_panelResizeActive { background:transparent !important; }
+[data-odyssey-resize-feedback] { position:fixed; z-index:90; pointer-events:none; width:4px; overflow:hidden; transform:translateX(-2px); }
+[data-odyssey-resize-grip] {
+  position:absolute; left:0; width:4px; border-radius:1.5px;
+  background:linear-gradient(transparent, rgb(76 134 237 / .6) 20%, #4c86ed 50%, rgb(76 134 237 / .6) 80%, transparent);
+}
+/* The native hit targets must not paint a second full-height divider. */
+.pI_x6G_handle[data-side="sidebar"] { background:transparent!important; }
+.pI_x6G_handle[data-side="sidebar"]::after { background:transparent!important; }
+.pI_x6G_handle[data-side="sidebar"], .t8lSSG_panelResize,
+body[data-odyssey-resizing] * { cursor:ew-resize !important; }
+
+[data-dsh-panel-host] [data-odyssey-panel-entry] {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 6px;
+  border: 0;
+  border-radius: 7px;
+}
+
+[data-dsh-panel-host][data-odyssey-panel-right="closed"]
+  [data-odyssey-panel-entry="right"]:not(:hover):not(:focus-visible) {
+  background: rgba(0, 0, 0, 0.025);
+}
+
+[data-dsh-panel-host]
+  [data-odyssey-panel-entry="right"][aria-expanded="true"]:not(:hover):not(:focus-visible) {
+  background: rgba(0, 0, 0, 0.045);
+}
+
+[data-dsh-panel-host]
+  [data-odyssey-panel-entry="bottom"][aria-expanded="true"]:not(:hover):not(:focus-visible) {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+[data-dsh-panel-host] .t8lSSG_bottomClose {
+  top: 6px;
+  right: 12px;
+  border-radius: 7px;
+}
+
+[data-dsh-panel-host] .t8lSSG_bottomClose > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.t8lSSG_panel .t8lSSG_tabList {
+  position: relative;
+}
+
+[data-odyssey-tab-overflow-trigger] {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 28px;
+  align-self: center;
+  width: 28px;
+  height: 28px;
+  padding: 6px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  cursor: pointer;
+}
+
+[data-odyssey-tab-overflow-trigger][aria-expanded="true"] {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+[data-ds-dark-theme] [data-odyssey-tab-overflow-trigger][aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+[data-odyssey-tab-overflow-menu] {
+  position: absolute;
+  top: 48px;
+  left: auto;
+  right: 8px;
+  width: 324px;
+  max-width: calc(100% - 16px);
+  z-index: 8;
+  box-sizing: border-box;
+  max-height: 329px;
+  padding: 8px 6px;
+  overflow: hidden;
+  border: 1px solid rgba(0, 0, 0, 0.07);
+  border-radius: 12px;
+  background: rgba(250, 250, 250, 0.96);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  backdrop-filter: blur(16px);
+}
+
+[data-ds-dark-theme] [data-odyssey-tab-overflow-menu] {
+  border-color: rgba(255, 255, 255, 0.10);
+  background: rgba(40, 40, 40, 0.96);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+}
+
+[data-odyssey-tab-overflow-heading] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  padding: 0 10px;
+  color: var(--dsw-alias-label-tertiary);
+  font: 400 12px/19px var(--odyssey-font-ui);
+}
+
+[data-odyssey-tab-overflow-divider] {
+  height: 1px;
+  margin: 4px 0;
+  background: rgba(0, 0, 0, 0.07);
+}
+
+[data-ds-dark-theme] [data-odyssey-tab-overflow-divider] {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+[data-odyssey-tab-overflow-list] {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 276px;
+  overflow: auto;
+  scrollbar-width: none;
+}
+
+[data-odyssey-tab-overflow-list]::-webkit-scrollbar {
+  display: none;
+}
+
+[data-odyssey-tab-overflow-option] {
+  display: flex;
+  flex: 0 0 36px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  cursor: pointer;
+  font: 400 13px/21px var(--odyssey-font-ui);
+  text-align: left;
+}
+
+[data-odyssey-tab-overflow-option]:hover,
+[data-odyssey-tab-overflow-option][aria-checked="true"] {
+  background: rgba(0, 0, 0, 0.07);
+}
+
+[data-ds-dark-theme] [data-odyssey-tab-overflow-option]:hover,
+[data-ds-dark-theme] [data-odyssey-tab-overflow-option][aria-checked="true"] {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+[data-odyssey-tab-overflow-icon],
+[data-odyssey-tab-overflow-check] {
+  display: inline-flex;
+  flex: 0 0 16px;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+[data-odyssey-tab-overflow-title] {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-ds-dark-theme]
+  [data-dsh-panel-host][data-odyssey-panel-right="closed"]
+  [data-odyssey-panel-entry="right"]:not(:hover):not(:focus-visible) {
+  background: rgba(255, 255, 255, 0.035);
+}
+
+[data-ds-dark-theme]
+  [data-dsh-panel-host]
+  [data-odyssey-panel-entry][aria-expanded="true"]:not(:hover):not(:focus-visible) {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+[data-ds-dark-theme]
+  [data-dsh-panel-host]
+  [data-odyssey-panel-entry="bottom"][aria-expanded="true"]:not(:hover):not(:focus-visible) {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+body[data-dsh-title-bar-compat]
+  [data-dsh-panel-host]
+  .t8lSSG_toggleCluster {
+  top: calc(var(--dsh-title-bar-strip, 40px) + 3px) !important;
+}
+
+/* Figma 580:824–845 / 581:824–845: 204px terminal inside the 220px overlay. */
+body[data-ds-dark-theme] .t8lSSG_bottomPanel { background:rgb(21 21 21 / .92); }
+.t8lSSG_bottomPanel .t8lSSG_tabBar { box-sizing:border-box; align-items:center; height:40px; min-height:40px; padding:6px 52px 6px 16px; gap:8px; border:0; border-radius:12px 12px 0 0; background:#e4e6e9; }
+[data-ds-dark-theme] .t8lSSG_bottomPanel .t8lSSG_tabBar { background:#303134; }
+.t8lSSG_bottomPanel .t8lSSG_tab { height:28px; min-height:28px; border-radius:7px; }
+.t8lSSG_bottomPanel .t8lSSG_tabActive { background:#fff; }
+[data-ds-dark-theme] .t8lSSG_bottomPanel .t8lSSG_tabActive { background:#484a4e; }
+.t8lSSG_bottomPanel .t8lSSG_terminalWrap { background:transparent; border-radius:0 0 12px 12px; overflow:hidden; }
+.t8lSSG_bottomPanel .t8lSSG_terminal { padding:20px 20px 12px; }
+body:has([data-odyssey-page="research"]) [data-dsh-panel-host][data-odyssey-panel-right="open"] .t8lSSG_bottomPanel { right:calc(var(--odyssey-right-occupancy) + 22px) !important; }
+
+/* Clip the pane backing, while leaving the sibling resize hit area accessible. */
+.t8lSSG_bottomPanel>.t8lSSG_panelBody { border-radius:inherit; overflow:hidden; }
+.t8lSSG_bottomPanel .t8lSSG_pane { background:transparent; }
+.t8lSSG_bottomPanel .t8lSSG_tabList { flex:0 1 auto; max-width:calc(100% - 36px); min-width:0; }
+.t8lSSG_bottomPanel .t8lSSG_tabBar>:has(>.t8lSSG_tabBarPlus) { display:flex; flex:0 0 28px; align-self:center; height:28px; line-height:0; }
+.t8lSSG_bottomPanel .t8lSSG_tabBarPlus { box-sizing:border-box; display:flex; align-items:center; justify-content:center; width:28px; height:28px; min-width:28px; margin:0; padding:6px; border:0; border-radius:7px; background:transparent; color:var(--odyssey-muted); }
+.t8lSSG_bottomPanel .t8lSSG_tabBarPlus>svg { display:block; width:16px; height:16px; }
+.t8lSSG_bottomPanel .t8lSSG_tabBarPlus:hover { background:rgb(0 0 0 / .045); color:var(--odyssey-text); }
+[data-ds-dark-theme] .t8lSSG_bottomPanel .t8lSSG_tabBarPlus:hover { background:rgb(255 255 255 / .08); }
+
+/* Overflow is a sibling of the scroller, never painted over a tab close button. */
+.t8lSSG_panel .t8lSSG_tabList { flex:1 1 0; min-width:0; gap:4px; }
+.t8lSSG_panel [data-odyssey-panel-tab] { flex:0 0 auto; min-width:46px; max-width:160px; box-sizing:border-box; overflow:hidden; }
+.t8lSSG_panel [data-odyssey-panel-tab] > svg { flex:0 0 16px; width:16px; height:16px; }
+.t8lSSG_panel [data-odyssey-panel-tab] .t8lSSG_tabTitle { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.t8lSSG_panel [data-odyssey-panel-tab] .t8lSSG_tabClose { flex:0 0 12px; width:12px; }
+.t8lSSG_panel .t8lSSG_tabList { overflow-x:auto; overflow-y:hidden; scrollbar-width:none; }
+.t8lSSG_panel .t8lSSG_tabList::-webkit-scrollbar { display:none; }
+
+
+body :is(.wSkVaW_header,.wSkVaW_titleRow) { -webkit-app-region:drag; user-select:none; }
+body :is(.wSkVaW_header,.wSkVaW_titleRow) :is(input,textarea,[contenteditable]:not([contenteditable=false])) { user-select:text; }
+body :is(.t8lSSG_tabBar,.t8lSSG_toggleCluster) { user-select:none; }
+body .wSkVaW_header :is(button,input,select,textarea,a,[role=button],[role=tab],[contenteditable=true]),
+body .wSkVaW_header :is([role=menu],[role=listbox]) { -webkit-app-region:no-drag; }
+
+/* Keep intrinsic label sizing: inline-size containment would collapse auto-sized tabs. */
+.t8lSSG_panel .t8lSSG_tabList { position:relative; overflow:hidden; gap:2px; flex:1 1 0; }
+.t8lSSG_panel [data-odyssey-panel-tab] {
+  container-type:normal;
+  flex:1 1 0; min-width:0; max-width:160px;
+  padding-inline:min(8px, calc(24px / var(--odyssey-tab-count, 1)))!important;
+  gap:4px; position:relative;
+}
+.t8lSSG_panel [data-odyssey-panel-tab] > svg { flex:0 0 16px; min-width:16px; }
+.t8lSSG_panel [data-odyssey-panel-tab] .t8lSSG_tabTitle { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.t8lSSG_panel [data-odyssey-panel-tab] .t8lSSG_tabClose { display:flex!important; flex-shrink:0; visibility:visible; pointer-events:auto; }
+.t8lSSG_panel [data-odyssey-panel-tab][aria-selected=true] { min-width:36px; }
+/* Panel entries are portaled outside the header DOM but overlap its native drag region. */
+body .t8lSSG_toggleCluster, body [data-odyssey-panel-entry] { -webkit-app-region:no-drag; }
+
+[data-odyssey-tab-overflow-trigger]:hover{background:color-mix(in srgb,currentColor 8%,transparent)}
+
+/* While a popup is open, Electron must send titlebar clicks to its outside-pointer handler. */
+body:has(
+  :is([role="menu"],[role="listbox"],.en-toc-popover,.en-challenge-popover):not(
+    [hidden],[hidden] *,[aria-hidden="true"],[aria-hidden="true"] *,[inert],[inert] *,
+    [popover]:not(:popover-open),[popover]:not(:popover-open) *,dialog:not([open]) *
+  ),
+  .cubgiG_seat[aria-expanded="true"],
+  .wSkVaW_header [aria-haspopup="tree"][aria-expanded="true"],
+  .srb-members-popover:popover-open,.srb-avatar-info:popover-open,.srb-session-search[open],
+  .wSkVaW_header .srb-header-more[aria-expanded="true"]
+) {
+  --odyssey-popup-window-drag:no-drag;
+  & :is(
+    #dsh-desktop-drag-region,.dsh-sidebar-drag-region,.wSkVaW_header,.wSkVaW_titleRow,
+    .workspace-app-title,.workspace-app-title *,.if-top,.if-top-title,
+    .eb-root > .eb-tabs,.eb-root > .eb-tabs :is(.eb-app-label,.eb-app-label *),.knowledge-header
+  ) {
+    -webkit-app-region:no-drag!important;
+  }
+}
+
+/* Tabs fit their labels; only inactive tabs yield width when the row is crowded. */
+.t8lSSG_panel [data-odyssey-panel-tab]{flex:0 1 auto;min-width:32px;max-width:160px}
+.t8lSSG_panel [data-odyssey-panel-tab][aria-selected=true]{flex:0 0 auto;max-width:min(160px,70%)}
+/* The resident conversation sits outside the document strip, so its label and hit target never compress. */
+.t8lSSG_panel [data-odyssey-panel-tab][data-odyssey-resident-conversation-tab] {
+  flex:none; width:max-content; min-width:0; max-width:none;
+  justify-content:center; padding-inline:8px!important;
+}
+.t8lSSG_panel [data-odyssey-resident-conversation-tab] .t8lSSG_tabTitle { flex:none; }
+.t8lSSG_panel [data-odyssey-panel-tab][data-odyssey-resident-files-tab] { min-width:max-content; flex-shrink:0; }
+.t8lSSG_panel [data-odyssey-resident-files-tab] .t8lSSG_tabTitle { flex:none; }
+
+
+/* Inactive tabs retain their icon when the available title space runs out. */
+.t8lSSG_panel [data-odyssey-panel-tab]:not([aria-selected=true]) .t8lSSG_tabClose{display:none!important}
+
+body:is([data-workspace-surface=browser],[data-workspace-surface=image-factory]) [data-browser-canvas-action],
+body[data-workspace-surface=knowledge] .t8lSSG_panel [data-browser-canvas-action]{display:none!important}
+
+/* Match the native message column and its right aligned user bubbles. */
+[data-chat-flow] > [data-history-loading="messages"]:only-child {
+  box-sizing:border-box;
+  width:100%;
+  max-width:var(--dsh-chat-content-width,780px);
+  margin-inline:auto;
+}
+.ew-history-placeholder {display:none}
+[data-chat-flow] > [data-history-loading="messages"]:only-child .ew-history-placeholder {
+  display:grid;
+  gap:clamp(22px,5vh,48px);
+  text-align:start;
+  pointer-events:none;
+}
+.ew-history-placeholder-turn {
+  display:grid;
+  gap:clamp(18px,3.6vh,36px);
+}
+.ew-history-placeholder-turn .ew-history-placeholder-user {
+  width:min(68%,22rem);
+  height:54px;
+  justify-self:end;
+  border-radius:18px;
+}
+.ew-history-placeholder-followup .ew-history-placeholder-user {width:min(48%,16rem);height:46px}
+.ew-history-placeholder-reply {
+  display:grid;
+  gap:clamp(8px,1.65vh,16px);
+  width:min(88%,38rem);
+}
+.ew-history-placeholder-reply > i {height:10px;border-radius:4px}
+.ew-history-placeholder-reply > i:first-child {height:13px;margin-bottom:3px}
+.ew-history-placeholder-turn {min-width:0}
+@media (max-height: 560px) {
+  .ew-history-placeholder-followup .ew-history-placeholder-reply > i:nth-child(n+4) {display:none}
+}
+.sRp_messages .ew-history-placeholder-turn .ew-history-placeholder-user {border-radius:14px}
+.sRp_messages .ew-history-placeholder-followup {display:none}
+body .sRp_composer [data-odyssey-composer-project] .uV2eYG_card[data-mode-loading-composer] {
+  --odyssey-composer-fill:transparent;--odyssey-composer-backdrop:none;--odyssey-composer-shadow:none;
+  box-sizing:border-box;display:flex;flex-direction:column;gap:8px;padding:0;
+}
+body .sRp_composer .wSkVaW_composerStack [data-odyssey-composer-workspace][data-mode-loading-workspace] {
+  background:none;backdrop-filter:none;
+}
+[data-mode-loading-composer] span {display:flex;align-items:center;gap:8px;flex:none}
+[data-mode-loading-workspace] i {
+  display:block;width:72px;height:18px;border-radius:6px;
+}
+[data-mode-loading-workspace] i + i {width:48px}
+[data-mode-loading-composer] i {display:block;width:22px;height:22px;border-radius:50%}
+[data-mode-loading-composer] > i {width:100%;min-height:42px;flex:1;border-radius:10px}
+[data-mode-loading-composer] span i:last-child {margin-inline-start:auto;width:28px;height:28px}
+[data-history-loading="trajectory"],
+[data-history-loading="earlier"],
+[data-chat-flow] > [data-history-loading="messages"]:not(:only-child) {
+  display:inline-block;inline-size:5rem;max-inline-size:100%;block-size:8px;border-radius:4px;
+  vertical-align:middle;pointer-events:none;
+}
+[data-earlier-history] > [data-history-loading="earlier"] {
+  inline-size: 10px;
+  block-size: 4px;
+}
+/* Shared paint for solid, rounded loading shapes. Layout stays with each surface. */
+@property --ew-skeleton-light-x {
+  syntax:'<percentage>';
+  inherits:true;
+  initial-value:-48%;
+}
+@property --ew-skeleton-light-y {
+  syntax:'<percentage>';
+  inherits:true;
+  initial-value:16%;
+}
+:root {--ew-skeleton-fill:rgb(30 40 52 / 10%);--ew-skeleton-glint:rgb(255 255 255 / 47%)}
+:is(html[data-odyssey-theme=dark],html[data-theme=dark],body[data-ds-dark-theme],[data-dark=true],[data-workbench-style=dark],[data-workbench-style=openterminal]) {
+  --ew-skeleton-fill:rgb(255 255 255 / 10%);
+  --ew-skeleton-glint:rgb(255 255 255 / 11%);
+}
+.ew-skeleton-block,
+.ew-history-placeholder i,
+[data-mode-loading-composer] i,
+[data-mode-loading-workspace] i,
+[data-history-loading="trajectory"],
+[data-history-loading="earlier"],
+[data-chat-flow] > [data-history-loading="messages"]:not(:only-child),
+:is(.ew-welcome-placeholder-title,.ew-welcome-placeholder-copy) > span::before {
+  background-color:var(--ew-skeleton-fill);
+  background-image:radial-gradient(ellipse var(--ew-skeleton-light-size) at var(--ew-skeleton-light-x) var(--ew-skeleton-light-y),
+    var(--ew-skeleton-glint),
+    color-mix(in srgb,var(--ew-skeleton-glint) 64%,transparent) 36%,
+    color-mix(in srgb,var(--ew-skeleton-glint) 19%,transparent) 70%,
+    transparent 100%);
+  background-attachment:fixed;
+  background-repeat:no-repeat;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* The viewport anchors one moving light. The rounded shapes only clip its paint. */
+  :root:has(.ew-skeleton-block,.ew-history-placeholder,[data-mode-loading-composer],[data-mode-loading-workspace],[data-history-loading],.ew-welcome-placeholder-title,.ew-welcome-placeholder-copy) {
+    animation:ework-history-sheen 3.3s linear infinite;
+    --ew-skeleton-light-size:44vw 52vh;
+  }
+  /* Bring the shared light into view immediately when only the right pane is loading. */
+  :root:has(.t8lSSG_panel:not(.t8lSSG_panelHidden) :is([data-mode-loading-composer],[data-mode-loading-workspace],[data-history-loading],.ew-welcome-placeholder-title)):not(:has(
+    :is(.ew-skeleton-block,.ew-history-placeholder,[data-mode-loading-composer],[data-mode-loading-workspace],[data-history-loading]):not(.t8lSSG_panel *,[hidden] *)
+  )) {
+    animation-name:ework-right-pane-sheen;
+    --ew-skeleton-light-size:44vw 65vh;
+  }
+}
+@keyframes ework-history-sheen {
+  0% {--ew-skeleton-light-x:-48%;--ew-skeleton-light-y:16%}
+  32% {--ew-skeleton-light-x:8%;--ew-skeleton-light-y:38%}
+  64% {--ew-skeleton-light-x:65%;--ew-skeleton-light-y:57%}
+  100% {--ew-skeleton-light-x:148%;--ew-skeleton-light-y:86%}
+}
+@keyframes ework-right-pane-sheen {
+  0%,100% {--ew-skeleton-light-x:77%;--ew-skeleton-light-y:44%}
+  28% {--ew-skeleton-light-x:91%;--ew-skeleton-light-y:63%}
+  53% {--ew-skeleton-light-x:111%;--ew-skeleton-light-y:68%}
+  76% {--ew-skeleton-light-x:99%;--ew-skeleton-light-y:19%}
+}

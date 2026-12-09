@@ -1,0 +1,104 @@
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { expect, it } from 'vitest'
+import worker from '../scripts/sherlock-stable-download-worker.mjs'
+
+const origin = 'https://updates.evanarts.com'
+const page = '/download/ework-odyssey'
+const windows = page + '-windows-x64-setup.exe'
+const linux = page + '-linux-x64.AppImage'
+const debian = page + '-linux-x64.deb'
+const previewKey = version => 'preview/windows/releases/v' + version + '/sherlock-dev-windows-x64-setup.exe'
+const sha = content => createHash('sha512').update(content).digest('base64')
+
+function fixture() {
+  const state = { desktop: '1.9.1', preview: '1.9.1', stableWindows: false, previewError: false }
+  const data = new Map()
+  function addDesktop(version) {
+    for (const [filename, label] of [
+      ['sherlock-linux-x64.AppImage', 'linux'],
+      ['sherlock-linux-x64.deb', 'debian'],
+      ['sherlock-windows-x64-setup.exe', 'windows stable']
+    ]) data.set('releases/v' + version + '/' + filename, label + ' ' + version)
+    data.set(previewKey(version), 'windows preview ' + version)
+  }
+  for (const version of ['1.9.1', '1.9.2', '1.9.3']) addDesktop(version)
+  const bucket = {
+    async head(key) {
+      const body = data.get(key)
+      if (!body) return null
+      return { size: body.length, etag: sha(body), httpEtag: '"' + sha(body) + '"',
+        customMetadata: { sha512: sha(body) }, uploaded: new Date(),
+        writeHttpMetadata(headers) { headers.set('content-disposition', 'attachment; filename="old"') } }
+    },
+    async get(key, options) {
+      if (key === 'channels/desktop-stable.json') {
+        const feeds = ['latest/latest-linux.yml', 'latest/latest-mac.yml', 'notarized/latest/latest-mac.yml']
+        if (state.stableWindows) feeds.push('latest/latest.yml')
+        return { json: async () => ({ schemaVersion: 1, version: state.desktop,
+          ...(state.stableWindows ? {} : { windowsPreview: 'sherlock-dev-windows-x64-setup.exe' }),
+          feeds: Object.fromEntries(feeds.map(feed => [feed, 'version: ' + state.desktop])) }) }
+      }
+      if (key === 'preview/windows/manifest.json') {
+        const body = data.get(previewKey(state.preview))
+        const input = { channel: 'windows-x64-preview', version: state.preview, size: body.length,
+          sha512: state.previewError ? sha('different') : sha(body) }
+        const payload = Buffer.from(JSON.stringify(input)).toString('base64')
+        return { size: 400, json: async () => ({ payload, signature: Buffer.alloc(64).toString('base64') }) }
+      }
+      const body = data.get(key)
+      if (!body) return null
+      const slice = options?.range
+      return { body: slice ? body.slice(slice.offset, slice.offset + slice.length) : body }
+    }
+  }
+  return { state, get: (url, init) => worker.fetch(new Request(origin + url, init), { SHERLOCK_RELEASES: bucket }) }
+}
+
+it('serves one shared download page with fixed EWork-branded links', async () => {
+  const { get } = fixture()
+  for (const url of [page, page + '/?from=readme']) {
+    const response = await get(url)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8')
+    const html = await response.text()
+    for (const path of [windows, linux, debian]) expect(html).toContain('href="' + path + '"')
+    expect(html).not.toMatch(/1\.9\.1|\/releases\/v|sherlock-/)
+  }
+  expect((await get(page, { method: 'HEAD' })).body).toBeNull()
+  expect((await get(windows, { method: 'POST' })).status).toBe(405)
+  expect((await get(page + '-other.exe')).status).toBe(404)
+  const config = await readFile('config/sherlock-stable-download-worker.toml', 'utf8')
+  expect(config).toContain('pattern = "updates.evanarts.com/download/ework-odyssey*"')
+})
+
+it('serves existing 1.9.1 bytes with branded download names, then follows the activated versions', async () => {
+  const { state, get } = fixture()
+  for (const [url, archive, label] of [
+    [windows, '/' + previewKey('1.9.1'), 'windows preview'],
+    [linux, '/releases/v1.9.1/sherlock-linux-x64.AppImage', 'linux'],
+    [debian, '/releases/v1.9.1/sherlock-linux-x64.deb', 'debian']
+  ]) {
+    const old = await get(archive, { method: 'HEAD' })
+    const head = await get(url + '?from=copy', { method: 'HEAD' })
+    expect(head.status).toBe(200)
+    expect(head.headers.get('etag')).toBe(old.headers.get('etag'))
+    expect(head.headers.get('content-disposition')).toBe('attachment; filename="' + url.split('/').pop() + '"')
+    expect(head.headers.get('cache-control')).toContain('no-store')
+    const range = await get(url, { headers: { Range: 'bytes=0-2' } })
+    expect(range.status).toBe(206)
+    expect(await range.text()).toBe(label.slice(0, 3))
+  }
+  state.desktop = '1.9.2'
+  state.preview = '1.9.3'
+  expect(await (await get(linux)).text()).toBe('linux 1.9.2')
+  expect(await (await get(debian)).text()).toBe('debian 1.9.2')
+  expect(await (await get(windows)).text()).toBe('windows preview 1.9.3')
+  expect(await (await get('/' + previewKey('1.9.1'))).text()).toBe('windows preview 1.9.1')
+  expect(await (await get('/releases/v1.9.1/sherlock-linux-x64.AppImage')).text()).toBe('linux 1.9.1')
+  expect((await get('/latest/latest.yml')).status).toBe(404)
+  state.previewError = true
+  expect((await get(windows)).status).toBe(503)
+  state.stableWindows = true
+  expect(await (await get(windows)).text()).toBe('windows stable 1.9.2')
+})

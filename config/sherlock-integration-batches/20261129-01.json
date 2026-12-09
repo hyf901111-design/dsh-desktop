@@ -1,0 +1,275 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261129-01",
+  "branch": "codex/integration/20261129-01",
+  "baseMainCommit": "33a867a9a39482f56bc0c2791716588e00c1a18b",
+  "expectedMainCommit": "33a867a9a39482f56bc0c2791716588e00c1a18b",
+  "createdAt": "2026-11-29T02:32:50.583Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "新增等离子流光、弦波流光与白色幽丝浮光",
+        "branch": "codex/feat/contour-tide-theme-20261129",
+        "baseCommit": "bd670ff9ec932c19e58dd7a64f34492f830d0b55",
+        "tipCommit": "e4388ef899a21835ea87c9cc3abba51e3f1f0a9d",
+        "commits": [
+          {
+            "commit": "ce6e9a06c18ddd1cd3300421bbc802d42d040029",
+            "parents": [
+              "bd670ff9ec932c19e58dd7a64f34492f830d0b55"
+            ],
+            "subject": "新增等离子流光预设和弦波流光壁纸"
+          },
+          {
+            "commit": "e4388ef899a21835ea87c9cc3abba51e3f1f0a9d",
+            "parents": [
+              "ce6e9a06c18ddd1cd3300421bbc802d42d040029"
+            ],
+            "subject": "加入白色幽丝浮光壁纸并适配紧凑图库"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "package.json"
+          },
+          {
+            "status": "M",
+            "path": "scripts/capture-home-theme-previews.mjs"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/home-ghost-fibers-renderer.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/home-line-waves-renderer.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-operations.css"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/home-plasma-renderer.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-reactbits-previews.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-reactbits-renderer.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/home-theme-assets/react-bits/ghost-fibers-dark.png"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/home-theme-assets/react-bits/ghost-fibers-light.png"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/home-theme-assets/react-bits/line-waves-dark.png"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/home-theme-assets/react-bits/line-waves-light.png"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/home-theme-assets/react-bits/plasma-dark.png"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/home-theme-assets/react-bits/plasma-light.png"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-theme-gallery.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-themes.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/home-wallpaper-gl.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/home-themes.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/explore-random-wallpapers-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/home-operations-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/home-theme-controller.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/home-theme-motion-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/home-theme-preferences.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/home-theme-preview-browser.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "e4388ef899a21835ea87c9cc3abba51e3f1f0a9d",
+            "completedAt": "2026-11-29T03:52:49.670+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/home-theme-motion-browser.test.js",
+              "test/home-theme-preview-browser.test.js",
+              "test/home-theme-controller.test.ts",
+              "test/home-theme-preferences.test.ts",
+              "test/home-theme-controls.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "68 项首页主题渲染、预览一致性、动画切换和偏好持久化通过。",
+            "verifiedCommit": "e4388ef899a21835ea87c9cc3abba51e3f1f0a9d",
+            "completedAt": "2026-11-29T03:52:49.670+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/explore-random-wallpapers-browser.test.ts",
+              "test/home-operations-browser.test.js",
+              "-t",
+              "wallpaper previews only|keeps the gallery tab|gallery by keyboard|all wallpaper previews and full names|wallpaper pages with wheel|previews and persists"
+            ],
+            "outcome": "passed",
+            "summary": "27 项图库布局、分页、悬停播放、点击应用和重启恢复测试通过。",
+            "verifiedCommit": "e4388ef899a21835ea87c9cc3abba51e3f1f0a9d",
+            "completedAt": "2026-11-29T03:52:49.670+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "核对三个公开预设与客户端实际深浅色渲染。验证主页光标交互；弦波流光和幽丝浮光响应点击。探索页支持悬停和点击应用，重启恢复选择。"
+        },
+        "acceptanceCriteria": [
+          "等离子流光保持链接中 scale、twist、grain、quality、opacity、fade、brightness、speed 与 wave 的预设。",
+          "弦波流光采用原版默认的银白细线和漂移光带。幽丝浮光的三项颜色均为白色。",
+          "新壁纸支持系统深浅色、静态回退、悬停播放和原生持久化。窄窗英文图库保留两行内完整标签。"
+        ],
+        "risks": [
+          "小尺寸预览按实际像素减少弦波与幽丝的粒线采样，主页使用原版密度。"
+        ],
+        "generatedAt": "2026-11-29T03:52:49.670+00:00"
+      },
+      "merged": {
+        "mergeCommit": "13ad1b5d0edf50a7c5cb14a2c48e8c82cfb68a87",
+        "verificationCommit": "13ad1b5d0edf50a7c5cb14a2c48e8c82cfb68a87",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "13ad1b5d0edf50a7c5cb14a2c48e8c82cfb68a87",
+            "completedAt": "2026-11-29T03:52:54.601Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/home-theme-motion-browser.test.js",
+              "test/home-theme-preview-browser.test.js",
+              "test/home-theme-controller.test.ts",
+              "test/home-theme-preferences.test.ts",
+              "test/home-theme-controls.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/home-theme-motion-browser.test.js test/home-theme-preview-browser.test.js test/home-theme-controller.test.ts test/home-theme-preferences.test.ts test/home-theme-controls.test.ts",
+            "verifiedCommit": "13ad1b5d0edf50a7c5cb14a2c48e8c82cfb68a87",
+            "completedAt": "2026-11-29T03:52:54.601Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/explore-random-wallpapers-browser.test.ts",
+              "test/home-operations-browser.test.js",
+              "-t",
+              "wallpaper previews only|keeps the gallery tab|gallery by keyboard|all wallpaper previews and full names|wallpaper pages with wheel|Contour Tide through"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/explore-random-wallpapers-browser.test.ts test/home-operations-browser.test.js -t wallpaper previews only|keeps the gallery tab|gallery by keyboard|all wallpaper previews and full names|wallpaper pages with wheel|Contour Tide through",
+            "verifiedCommit": "13ad1b5d0edf50a7c5cb14a2c48e8c82cfb68a87",
+            "completedAt": "2026-11-29T03:52:54.601Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-11-29T03:52:54.601Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "test/home-theme-motion-browser.test.js",
+        "test/home-theme-preview-browser.test.js",
+        "test/home-theme-controller.test.ts",
+        "test/home-theme-preferences.test.ts",
+        "test/home-theme-controls.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "test/explore-random-wallpapers-browser.test.ts",
+        "test/home-operations-browser.test.js",
+        "-t",
+        "wallpaper previews only|keeps the gallery tab|gallery by keyboard|all wallpaper previews and full names|wallpaper pages with wheel|Contour Tide through"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

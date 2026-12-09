@@ -1,0 +1,160 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20260921-03",
+  "branch": "codex/integration/20260921-03",
+  "baseMainCommit": "6f098197b8ad4693703a2d68e0ccd182330c6f62",
+  "expectedMainCommit": "6f098197b8ad4693703a2d68e0ccd182330c6f62",
+  "createdAt": "2026-09-21T07:19:13.392Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "定时任务非阻塞创建与搜索页面保留",
+        "branch": "codex/feat/board-performance-20260921",
+        "baseCommit": "50a7c4c64157d195d08233143cd35b890d16fee7",
+        "tipCommit": "d54cd2a37c9cf68237e4a8b0835848b5b2a063a2",
+        "commits": [
+          {
+            "commit": "d54cd2a37c9cf68237e4a8b0835848b5b2a063a2",
+            "parents": [
+              "50a7c4c64157d195d08233143cd35b890d16fee7"
+            ],
+            "subject": "修复：定时任务立即保存并保留搜索时的管理页面"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/main/scheduled/task-store.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-boards-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/scheduled/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/sidebar-session-search.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/scheduled-task-view.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/scheduled-tasks.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "29项定时任务和搜索聚焦检查及类型检查通过",
+            "verifiedCommit": "d54cd2a37c9cf68237e4a8b0835848b5b2a063a2",
+            "completedAt": "2026-09-21T08:26:00.161193+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/scheduled-tasks.test.ts",
+              "test/scheduled-task-view.test.ts",
+              "test/scheduled-title.test.js",
+              "test/sidebar-session-search.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "29项定时任务和搜索聚焦检查及类型检查通过",
+            "verifiedCommit": "d54cd2a37c9cf68237e4a8b0835848b5b2a063a2",
+            "completedAt": "2026-09-21T08:26:00.161867+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实ScheduledTaskView的DOM交互验证搜索时保留页面和草稿，成功打开结果后退出；打包客户端待复验。"
+        },
+        "acceptanceCriteria": [
+          "创建不等待模型标题",
+          "搜索保留任务页面和草稿，成功打开结果后退出"
+        ],
+        "risks": [
+          "标题服务暂不可用时使用本地短标题，完整执行指令不变"
+        ],
+        "generatedAt": "2026-09-21T08:11:39.614852+00:00"
+      },
+      "merged": {
+        "mergeCommit": "8282640df0eab0043a376ef1f70fc84151422e17",
+        "verificationCommit": "8282640df0eab0043a376ef1f70fc84151422e17",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "8282640df0eab0043a376ef1f70fc84151422e17",
+            "completedAt": "2026-09-21T08:27:59.974Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/research-canvas-render-performance.test.ts",
+              "test/research-board-activity.test.ts",
+              "test/research-task-runtime.test.js",
+              "test/research-marquee-stroke.test.js",
+              "test/figma-scrollbars.test.ts",
+              "test/figma-task-scrollbar.test.ts",
+              "test/research-canvas-deferred-html-patch.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/research-canvas-render-performance.test.ts test/research-board-activity.test.ts test/research-task-runtime.test.js test/research-marquee-stroke.test.js test/figma-scrollbars.test.ts test/figma-task-scrollbar.test.ts test/research-canvas-deferred-html-patch.test.ts",
+            "verifiedCommit": "8282640df0eab0043a376ef1f70fc84151422e17",
+            "completedAt": "2026-09-21T08:27:59.974Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-09-21T08:27:59.974Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/research-canvas-render-performance.test.ts",
+        "test/research-board-activity.test.ts",
+        "test/research-task-runtime.test.js",
+        "test/research-marquee-stroke.test.js",
+        "test/figma-scrollbars.test.ts",
+        "test/figma-task-scrollbar.test.ts",
+        "test/research-canvas-deferred-html-patch.test.ts"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

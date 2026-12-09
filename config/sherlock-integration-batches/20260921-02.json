@@ -1,0 +1,175 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20260921-02",
+  "branch": "codex/integration/20260921-02",
+  "baseMainCommit": "fcf8d3fc31c80b1fa800c9d829778e9eab91a895",
+  "expectedMainCommit": "fcf8d3fc31c80b1fa800c9d829778e9eab91a895",
+  "createdAt": "2026-09-21T04:34:17.751Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "桌面控制后台输入与独立画笔",
+        "branch": "codex/feat/background-computer-input-20260921",
+        "baseCommit": "90f77547ee39e57f4865c7ae305d306381cbf557",
+        "tipCommit": "2fe1e0d50a63a853b251ad7f19e3cf9eec978e66",
+        "commits": [
+          {
+            "commit": "2fe1e0d50a63a853b251ad7f19e3cf9eec978e66",
+            "parents": [
+              "90f77547ee39e57f4865c7ae305d306381cbf557"
+            ],
+            "subject": "修复：统一桌面会话生命周期并补齐后台窗口输入准备"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "docs/research/computer-use-integration.md"
+          },
+          {
+            "status": "M",
+            "path": "scripts/macos/computer-stroke.mm"
+          },
+          {
+            "status": "M",
+            "path": "src/main/computer/controller.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/computer/desktop-computer.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/computer-controller.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过",
+            "verifiedCommit": "2fe1e0d50a63a853b251ad7f19e3cf9eec978e66",
+            "completedAt": "2026-09-21T05:31:26.948797+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/computer-controller.test.ts",
+              "test/computer-vision.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "43项桌面会话、后台路由、取消、观察与视觉检查通过",
+            "verifiedCommit": "2fe1e0d50a63a853b251ad7f19e3cf9eec978e66",
+            "completedAt": "2026-09-21T05:31:26.948797+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/build-computer-stroke.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "原生后台手势模块编译通过",
+            "verifiedCommit": "2fe1e0d50a63a853b251ad7f19e3cf9eec978e66",
+            "completedAt": "2026-09-21T05:31:26.948797+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "本交接为坐标输入后端修正；上一集成包已真实画出后台曲线，此修正版本的点击与文字UI验收须在新集成包中执行，不声明通过。"
+        },
+        "acceptanceCriteria": [
+          "后台绘制实际产生画布笔迹",
+          "用户物理光标与前台应用不被抢占",
+          "取消后原目标释放按键且不会向其他应用发送输入"
+        ],
+        "risks": [
+          "后台AppKit准备的真实画虎与并行输入待集成包验证",
+          "未改变系统锁屏和电源策略"
+        ],
+        "generatedAt": "2026-09-21T05:31:26.948797+00:00"
+      },
+      "merged": {
+        "mergeCommit": "efca348691f6bdfd6f6db48397274873b7cb4342",
+        "verificationCommit": "efca348691f6bdfd6f6db48397274873b7cb4342",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "efca348691f6bdfd6f6db48397274873b7cb4342",
+            "completedAt": "2026-09-21T05:32:00.441Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/computer-controller.test.ts",
+              "test/computer-vision.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run test/computer-controller.test.ts test/computer-vision.test.js",
+            "verifiedCommit": "efca348691f6bdfd6f6db48397274873b7cb4342",
+            "completedAt": "2026-09-21T05:32:00.441Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/build-computer-stroke.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/build-computer-stroke.mjs",
+            "verifiedCommit": "efca348691f6bdfd6f6db48397274873b7cb4342",
+            "completedAt": "2026-09-21T05:32:00.441Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-09-21T05:32:00.441Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npx",
+        "vitest",
+        "run",
+        "test/computer-controller.test.ts",
+        "test/computer-vision.test.js"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/build-computer-stroke.mjs"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

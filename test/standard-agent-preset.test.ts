@@ -71,6 +71,118 @@ const roster = {
 }
 
 describe('Sherlock standard agent preset policy', () => {
+  it('keeps a roster 404 out of the first send and preserves errors for explicit choices', async () => {
+    let current = 'first'
+    let reset: () => void = () => {}
+    let dispose: () => void = () => {}
+    const off = vi.fn()
+    const win: Record<symbol, (id: string) => Promise<void>> = {}
+    const key = Symbol.for('sherlock:pending-preset-flush')
+    const scope = {
+      sessions: { list: { getSnapshot: () => ({ current }) } },
+      effect: (fn: () => () => void) => { dispose = fn() },
+      on: (name: string, fn: () => void) => { expect(name).toBe('connection/reset'); reset = fn; return off }
+    }
+    const completeRoster = { presets: [{ id: 'standard', trust: 'system', isDefault: true }, { id: 'build', trust: 'system', isDefault: false }] }
+    const list = vi.fn().mockRejectedValueOnce(Error('transport failure for /api/agentPreset.list: HTTP 404'))
+      .mockResolvedValue({ result: { ok: true, value: completeRoster } })
+    const select = vi.fn().mockResolvedValueOnce({ result: { ok: false, error: { message: '无法切换模式' } } })
+      .mockRejectedValueOnce(Error('连接中断')).mockResolvedValue({ result: { ok: true, value: { agentPreset: 'build' } } })
+    const client = await loadAgentPresetClient()
+    const Seat = client.AgentPresetSeatController as new (...args: unknown[]) => {
+      load(): Promise<void>; select(id: string): Promise<void>; store: SnapshotStore<Record<string, unknown>>
+    }
+    const seat = new Seat({ agentPresets: { list, select } }, () => ({ id: current, agentPreset: 'standard' }))
+    const source = await readFile('node_modules/@deepseek-ai/dsh-client-ui-agent-preset/lib/client.js', 'utf8')
+    const start = source.indexOf('/* native-pending-preset-flush:v2 */')
+    expect(start).toBeGreaterThan(-1)
+    runInNewContext(source.slice(start, source.indexOf('const seatInjected', start)), { seat, scope, window: win })
+    const flush = win[key]
+    if (!flush) throw Error('The preset picker did not register its send bridge')
+    await seat.load()
+    expect(seat.store.getSnapshot().error).toMatch(/HTTP 404/)
+    await flush(current)
+    expect(select).not.toHaveBeenCalled()
+    reset()
+    await vi.waitFor(() => expect(seat.store.getSnapshot().error).toBeNull())
+    await seat.select('build')
+    await expect(flush(current)).rejects.toThrow('无法切换模式')
+    current = 'second'
+    await expect(flush('first')).rejects.toThrow('当前会话已变化')
+    await flush(current)
+    await seat.select('build')
+    await expect(flush(current)).rejects.toThrow('连接中断')
+    await seat.select('build')
+    await flush(current)
+    expect(select).toHaveBeenCalledTimes(3)
+    dispose()
+    expect(off).toHaveBeenCalledOnce()
+    expect(win[key]).toBeUndefined()
+  })
+
+  it('shows the available Standard preset when moving between current and legacy Build sessions', async () => {
+    const client = await loadAgentPresetClient()
+    let session: { id: string; agentPreset: string } | undefined = { id: 'canvas', agentPreset: 'build' }
+    const Seat = client.AgentPresetSeatController as new (...args: unknown[]) => {
+      load(): Promise<void>; apply(): Promise<void>; store: SnapshotStore<Record<string, unknown>>
+    }
+    const seat = new Seat({ agentPresets: { list: async () => ({ result: { ok: true, value: {
+      presets: [{ id: 'standard', trust: 'system', isDefault: true }, { id: 'build', trust: 'system', isDefault: false }]
+    } } }) } }, () => session)
+    await seat.load()
+    expect(seat.store.getSnapshot().current).toBe('standard')
+    expect(session.agentPreset).toBe('build')
+    session = { id: 'chat', agentPreset: 'standard' }
+    await seat.apply()
+    expect(seat.store.getSnapshot().current).toBe('standard')
+    session = { id: 'canvas', agentPreset: 'build' }
+    await seat.apply()
+    expect(seat.store.getSnapshot().current).toBe('standard')
+    expect(session.agentPreset).toBe('build')
+    session = undefined
+    await seat.apply()
+    expect(seat.store.getSnapshot().current).toBe('standard')
+  })
+
+  it('switches an existing conversation and keeps its selected mode', async () => {
+    const client = await loadAgentPresetClient()
+    const select = vi.fn(async () => ({ result: { ok: true, value: { agentPreset: 'build' } } }))
+    const applied = vi.fn()
+    const Seat = client.AgentPresetSeatController as new (...args: unknown[]) => {
+      select(id: string): Promise<void>
+      store: SnapshotStore<Record<string, unknown>>
+    }
+    const seat = new Seat({ agentPresets: { select } }, () => ({
+      id: 'existing-session', blank: false, agentPreset: 'standard'
+    }), applied)
+    await seat.select('build')
+    expect(select).toHaveBeenCalledWith({ sessionId: 'existing-session', agentPreset: 'build' })
+    expect(applied).toHaveBeenCalledWith('existing-session', 'build')
+    expect(seat.store.getSnapshot()).toMatchObject({ current: 'build', busy: false, error: null })
+  })
+
+  it('allows the server to recompose an idle historical session but protects an active turn', async () => {
+    const source = await readFile('node_modules/@deepseek-ai/dsh-host-apiproxy/lib/index.js', 'utf8')
+    const start = source.indexOf('async select(request) {', source.indexOf('async list(request) {', source.indexOf('The imported preset failed validation')))
+    const end = source.indexOf('async read(request)', start)
+    const method = source.slice(start, end).trim().replace(/,$/, '')
+    const append = vi.fn()
+    const agent = { status: 'idle', ctx: {}, session: { events: [{ type: 'user/message' }], append } }
+    const recompose = vi.fn(async () => ({ id: 'build' }))
+    const select = runInNewContext(`({ ${method} }).select`, {
+      ctx: { get: () => ({ recompose }) }, agentFor: async () => ({ agent }),
+      ok: (_r: unknown, value: unknown) => ({ ok: true, value }),
+      err: (_r: unknown, error: unknown) => ({ ok: false, error }),
+      presetSwitches: new Map(), presetFailure: () => undefined
+    })
+    const request = { payload: { sessionId: 'existing-session', agentPreset: 'build' } }
+    expect(await select(request)).toMatchObject({ ok: true, value: { agentPreset: 'build' } })
+    expect(append).toHaveBeenCalledWith('agent-preset/selected', { agentPreset: 'build' })
+    agent.status = 'running'
+    expect(await select(request)).toMatchObject({ ok: false, error: { code: 'agent-preset-locked' } })
+    expect(recompose).toHaveBeenCalledTimes(1)
+  })
+
   it('instructs the agent to provide concise user-facing progress during long work', async () => {
     const source = await readFile(
       'node_modules/@deepseek-ai/dsh/config/sherlock-agent-presets/standard/agent.cordis.yml',
@@ -91,13 +203,32 @@ describe('Sherlock standard agent preset policy', () => {
     expect(persona).toContain('final answer')
   })
 
+  it('preserves Build mode through the actual package branding step', () => {
+    const result = spawnSync(process.execPath, ['scripts/install-brand-assets.mjs'], { encoding: 'utf8' })
+    expect(result.status, result.stderr).toBe(0)
+  })
+
+  it('keeps Build mode capabilities identical to Standard and preserves its selected identity', async () => {
+    const options = { customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: (v: string) => v }] }
+    const readPreset = async (id: string) => parse(await readFile(`node_modules/@deepseek-ai/dsh/config/sherlock-agent-presets/${id}/agent.cordis.yml`, 'utf8'), options) as any[]
+    const standard = await readPreset('standard'), build = await readPreset('build')
+    expect(build.filter(p => p.id !== 'persona')).toEqual(standard.filter(p => p.id !== 'persona'))
+    const persona = build.find(p => p.id === 'persona').config.text
+    expect(persona).toContain('research_workbench_create')
+    expect(persona).toContain('without per-panel model calls')
+    expect(persona).not.toContain('generationMode:"parallel"')
+    expect(persona).toContain('For simple factual questions')
+    const { resolveSessionPreset } = await import('@deepseek-ai/dsh-agent-presets')
+    expect(resolveSessionPreset({ header: { version: 0, id: SessionId('build-test'), createdAt: 1, agentPreset: 'build' }, events: [] })).toBe('build')
+  })
+
   it('gives the single Standard-mode picker enough room and wraps its description', async () => {
     const source = await readFile(
       'node_modules/@deepseek-ai/dsh-client-ui-agent-preset/lib/client.js',
       'utf8'
     )
 
-    expect(source).toContain('.cubgiG_picker{min-width:420px}')
+    expect(source).toContain('.cubgiG_picker{display:inline-flex;min-width:0;flex:none;-webkit-app-region:no-drag}')
     expect(source).toContain('.cubgiG_item{box-sizing:border-box;flex-direction:column;gap:1px;width:376px')
     expect(source).toContain(
       '.cubgiG_itemDesc{color:var(--dsw-alias-label-tertiary);white-space:normal;overflow-wrap:anywhere;font-size:12px;line-height:17px}'
@@ -143,7 +274,7 @@ describe('Sherlock standard agent preset policy', () => {
     ).toBe('standard')
   })
 
-  it('composes only the shipped standard preset and excludes the user preset root', async () => {
+  it('composes the shipped standard and build presets and excludes the user preset root', async () => {
     const dshHome = await mkdtemp(path.join(tmpdir(), 'sherlock-preset-policy-'))
     try {
       const result = spawnSync(
@@ -188,7 +319,7 @@ describe('Sherlock standard agent preset policy', () => {
           trust: root.trust === 'system' ? 'system' : 'user'
         }))
       )
-      expect(discovered.map((preset) => preset.id)).toEqual(['standard'])
+      expect(discovered.map((preset) => preset.id)).toEqual(['standard', 'build'])
     } finally {
       await rm(dshHome, { recursive: true, force: true })
     }
@@ -260,4 +391,14 @@ describe('Sherlock standard agent preset policy', () => {
       patch: { default: 'standard' }
     })
   })
+})
+
+
+it('exposes webpage reading in both packaged desktop conversation modes', async () => {
+  const install = spawnSync(process.execPath, ['scripts/install-brand-assets.mjs'], {encoding:'utf8'})
+  expect(install.status, install.stderr).toBe(0)
+  for (const mode of ['standard','build']) {
+    const preset = parse(await readFile(`node_modules/@deepseek-ai/dsh/config/sherlock-agent-presets/${mode}/agent.cordis.yml`, 'utf8'))
+    expect(preset.find((row: any) => row.id === 'tool-web')?.config?.fetch).toBe(true)
+  }
 })

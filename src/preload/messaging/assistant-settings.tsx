@@ -1,0 +1,302 @@
+import React, { useEffect, useId, useState } from 'react'
+import { defaultAthenaModel, type AthenaModel } from '../../../packages/dsh-research-task-runtime/athena-model.js'
+import { ATHENA_CHARACTERS, ATHENA_NAME_LIMIT, ATHENA_PERSONA_LIMIT, DEFAULT_ATHENA_PROFILE, athenaCharacter, type AthenaProfile } from '../../shared/athena-profile'
+import type { AssistantMemoryCommand, AssistantMemoryDocument, MessagingConversation, MessagingRequest, MessagingResult } from '../../shared/messaging'
+import { Avatar, IconButton, Modal } from './components'
+import { MessagingIcon } from './icons'
+
+type ProfileAction = 'athena-profile' | 'save-athena-profile' | 'athena-models' | 'athena-knowledge-folders' | 'athena-memory' | 'create-assistant'
+type ProfileRequest = <Action extends ProfileAction>(command: MessagingRequest<Action>) => Promise<MessagingResult<Action>>
+
+const avatarsPerPage = 12
+const avatarPages = Array.from({ length: Math.ceil(ATHENA_CHARACTERS.length / avatarsPerPage) }, (_, page) =>
+  ATHENA_CHARACTERS.slice(page * avatarsPerPage, (page + 1) * avatarsPerPage))
+
+function AssistantAvatarPicker({ character, onSelect }: {
+  character: string
+  onSelect: (role: typeof ATHENA_CHARACTERS[number]) => void
+}) {
+  const [page, setPage] = useState(() => Math.max(0, avatarPages.findIndex(roles => roles.some(role => role.key === character))))
+  const viewportId = useId()
+  return <div className="im-assistant-avatar-picker">
+    <div className="im-assistant-avatar-heading">
+      <span>头像</span>
+      <div className="im-assistant-avatar-controls">
+        <IconButton icon="right" className="im-assistant-avatar-previous" label="上一页头像" aria-controls={viewportId}
+          disabled={page === 0} onClick={() => setPage(page - 1)} />
+        <IconButton icon="right" label="下一页头像" aria-controls={viewportId}
+          disabled={page === avatarPages.length - 1} onClick={() => setPage(page + 1)} />
+      </div>
+    </div>
+    <div className="im-assistant-characters" id={viewportId} role="group" aria-label="角色头像">
+      <div className="im-assistant-avatar-track" style={{ transform: `translateX(-${page * 100}%)` }}>
+        {avatarPages.map((roles, index) => <div className="im-assistant-avatar-page" key={index} aria-hidden={index !== page}
+          ref={element => { if (element) element.inert = index !== page }}>
+          {roles.map(role => <button type="button" key={role.key} title={role.name}
+            aria-label={role.englishName} aria-pressed={character === role.key} onClick={() => onSelect(role)}>
+            <Avatar name={role.englishName} athena character={role.key} />
+            <span>{role.englishName}</span>
+          </button>)}
+        </div>)}
+      </div>
+    </div>
+  </div>
+}
+
+function AssistantSelect(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  return <span className="im-assistant-select">
+    <select {...props} />
+    <MessagingIcon name="right" />
+  </span>
+}
+
+function modelValue({ provider, model }: AthenaModel) {
+  return provider === defaultAthenaModel.provider && model === defaultAthenaModel.model ? '' : JSON.stringify([provider, model])
+}
+
+function AssistantModelSelect({ accountId, request, model, onChange }: {
+  accountId: string; request: ProfileRequest; model?: AthenaModel; onChange(model?: AthenaModel): void
+}) {
+  const [catalog, setCatalog] = useState<MessagingResult<'athena-models'>>()
+  const [unavailable, setUnavailable] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let current = true
+    void request({ action: 'athena-models', accountId }).then(groups => {
+      if (current) setCatalog(groups)
+    }, () => { if (current) setUnavailable(true) })
+    return () => { current = false }
+  }, [accountId, attempt, request])
+
+  const groups = (catalog ?? []).map(group => ({ ...group, models: group.models.map(item => ({
+    ...item, route: { provider: group.id, model: item.id }, value: modelValue({ provider: group.id, model: item.id })
+  })) }))
+  const choices = groups.flatMap(group => group.models)
+  const selected = model ? modelValue(model) : ''
+  return <>
+    <label>
+      <span>模型</span>
+      <AssistantSelect value={selected} onChange={event => {
+        const value = event.currentTarget.value
+        onChange(value ? choices.find(choice => choice.value === value)?.route : undefined)
+      }}>
+        <option value="">{choices.find(choice => !choice.value)?.name ?? 'DeepSeek V4.1 Flash'}（默认）</option>
+        {selected && !choices.some(choice => choice.value === selected) &&
+          <option value={selected} disabled>{model?.model}{catalog ? '（暂不可用）' : ''}</option>}
+        {groups.map(group => group.models.some(item => item.value) &&
+          <optgroup key={group.id} label={group.name}>
+            {group.models.filter(item => item.value).map(item =>
+              <option key={item.id} value={item.value}>{item.name}</option>)}
+          </optgroup>)}
+      </AssistantSelect>
+    </label>
+    {!catalog && <div className="im-assistant-model-status" role="status">
+      {unavailable ? <>暂时无法加载模型列表
+        <button type="button" onClick={() => { setUnavailable(false); setAttempt(value => value + 1) }}>重试</button>
+      </> : '正在加载模型列表…'}
+    </div>}
+  </>
+}
+
+function AssistantMemorySettings({ accountId, assistantId, request, back }: {
+  accountId: string
+  assistantId: string
+  request: ProfileRequest
+  back(): void
+}) {
+  const [memory, setMemory] = useState<AssistantMemoryDocument>()
+  const [draft, setDraft] = useState<string>()
+  const [working, setWorking] = useState(false)
+  const [error, setError] = useState('')
+  const [loadAttempt, setLoadAttempt] = useState(0)
+  useEffect(() => {
+    let current = true
+    void request({ action: 'athena-memory', accountId, assistantId, command: { type: 'document-read' } }).then(value => {
+      if (current) setMemory(value)
+    }, failure => {
+      if (current) setError(failure instanceof Error ? failure.message : '暂时无法读取记忆。')
+    })
+    return () => { current = false }
+  }, [accountId, assistantId, loadAttempt, request])
+
+  async function change(command: AssistantMemoryCommand) {
+    setWorking(true)
+    setError('')
+    try {
+      const updated = await request({ action: 'athena-memory', accountId, assistantId, command })
+      setMemory(updated)
+      if (command.type === 'document-save' && !updated.error) setDraft(undefined)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '暂时无法保存记忆。')
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  const close = () => { if (!working) back() }
+  const editing = draft !== undefined
+  const retry = () => {
+    setError('')
+    setMemory(undefined)
+    setDraft(undefined)
+    setLoadAttempt(value => value + 1)
+  }
+  return <Modal name="智能体记忆" className="im-assistant-settings im-assistant-memory" dismiss={close}>
+    {memory ? <form onSubmit={event => {
+      event.preventDefault()
+      if (editing && !working && draft !== memory.content)
+        void change({ type: 'document-save', content: draft, expectedHash: memory.hash })
+    }}>
+      <div className="im-assistant-memory-switch-row">
+        <div><strong>使用记忆</strong><p>在私聊或你在群里 @ 此智能体时，提炼和使用它的长期记忆。</p></div>
+        <button type="button" role="switch" aria-label="使用记忆" aria-checked={memory.enabled}
+          className="im-assistant-memory-switch" disabled={working}
+          onClick={() => void change({ type: 'settings', use: !memory.enabled })} />
+      </div>
+      {editing ? <label className="im-assistant-memory-edit">
+        <span>编辑记忆</span>
+        <textarea aria-label="记忆内容" autoFocus spellCheck={false} value={draft} disabled={working}
+          onChange={event => setDraft(event.currentTarget.value)} aria-describedby="im-assistant-memory-format" />
+        <span id="im-assistant-memory-format">使用 Markdown 编辑，用 --- 分隔不同记忆。</span>
+      </label> : <div className="im-assistant-memory-preview" aria-label="记忆内容">
+        {memory.rows.length ? memory.rows.map(row => <article key={row.id}>
+          <strong>{row.title}</strong>
+          <p>{row.content}</p>
+        </article>) : <p>还没有记忆。</p>}
+      </div>}
+      {(error || memory.error) && <p role="alert" className="im-contact-error">{error || memory.error}</p>}
+      <footer>
+        {editing ? <>
+          {(error || memory.error) && <button type="button" className="im-secondary" disabled={working}
+            onClick={retry}>放弃修改并重读</button>}
+          <button type="button" className="im-secondary" disabled={working} onClick={() => { setDraft(undefined); setError('') }}>取消编辑</button>
+          <button type="submit" className="im-primary" disabled={working || draft === memory.content}>{working ? '正在保存…' : '保存记忆'}</button>
+        </> : <>
+          <button type="button" className="im-secondary" disabled={working} onClick={close}>返回设置</button>
+          <button type="button" className="im-primary" disabled={working} onClick={() => { setError(''); setDraft(memory.content) }}>编辑</button>
+        </>}
+      </footer>
+    </form> : <>
+      <p className={error ? 'im-contact-error' : 'im-dialog-text'} role={error ? 'alert' : 'status'}>{error || '正在读取记忆…'}</p>
+      <footer>
+        <button type="button" className="im-secondary" onClick={close}>返回设置</button>
+        {error && <button type="button" className="im-primary" onClick={retry}>重试</button>}
+      </footer>
+    </>}
+  </Modal>
+}
+
+export function AssistantSettings({ accountId, assistantId, request, dismiss, remove, saved }: {
+  accountId: string
+  assistantId?: string
+  request: ProfileRequest
+  dismiss: () => void
+  remove?: () => void
+  saved: (created?: MessagingConversation) => void
+}) {
+  const creating = assistantId === undefined
+  const [showMemory, setShowMemory] = useState(false)
+  const [profile, setProfile] = useState<AthenaProfile | undefined>(creating ? DEFAULT_ATHENA_PROFILE : undefined)
+  const [loadAttempt, setLoadAttempt] = useState(0)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [folders, setFolders] = useState<MessagingResult<'athena-knowledge-folders'>>()
+  const [folderError, setFolderError] = useState(false)
+  const [folderAttempt, setFolderAttempt] = useState(0)
+  const knowledgeHint = useId()
+  useEffect(() => {
+    let current = true
+    void request({ action: 'athena-knowledge-folders', accountId }).then(value => {
+      if (current) setFolders(value)
+    }, () => { if (current) setFolderError(true) })
+    return () => { current = false }
+  }, [accountId, folderAttempt, request])
+  useEffect(() => {
+    if (creating) return
+    let current = true
+    void request({ action: 'athena-profile', accountId, assistantId }).then(value => {
+      if (current) setProfile(value)
+    }, () => { if (current) setError('暂时无法读取助手设置。') })
+    return () => { current = false }
+  }, [accountId, assistantId, creating, loadAttempt, request])
+
+  if (showMemory && assistantId) return <AssistantMemorySettings
+    accountId={accountId} assistantId={assistantId} request={request} back={() => setShowMemory(false)} />
+
+  const close = () => { if (!saving) dismiss() }
+  return <Modal name={creating ? '创建智能体' : '助手设置'} className="im-assistant-settings" dismiss={close}>
+    {profile ? <form onSubmit={async event => {
+      event.preventDefault()
+      if (saving) return
+      setSaving(true)
+      setError('')
+      try {
+        if (creating) saved(await request({ action: 'create-assistant', accountId, profile }))
+        else {
+          await request({ action: 'save-athena-profile', accountId, assistantId, profile })
+          saved()
+        }
+      } catch (error) {
+        setError(error instanceof Error ? error.message : creating ? '暂时无法添加智能体。' : '暂时无法保存助手设置。')
+        setSaving(false)
+      }
+    }}>
+      <div className="im-assistant-settings-fields">
+        <fieldset disabled={saving}>
+          <AssistantAvatarPicker character={profile.character} onSelect={role => {
+            if (profile.character !== role.key) setProfile({ ...profile, character: role.key, name: role.englishName })
+          }} />
+          <label>
+            <span>助手名称</span>
+            <input value={profile.name} maxLength={ATHENA_NAME_LIMIT} placeholder={athenaCharacter(profile.character)?.englishName}
+              onChange={event => setProfile({ ...profile, name: event.target.value })} />
+          </label>
+          <AssistantModelSelect accountId={accountId} request={request} model={profile.model}
+            onChange={model => setProfile(current => current && { ...current, model })} />
+          <div className="im-assistant-resources">
+            <label>
+              <span id={`${knowledgeHint}-label`}>知识库</span>
+              <AssistantSelect aria-labelledby={`${knowledgeHint}-label`} aria-describedby={knowledgeHint} value={profile.knowledgeFolderId ?? ''} onChange={event => {
+                setProfile({ ...profile, knowledgeFolderId: event.currentTarget.value || undefined })
+              }}>
+                <option value="">全部知识库（群聊不读取）</option>
+                {profile.knowledgeFolderId && !folders?.some(folder => folder.id === profile.knowledgeFolderId) &&
+                  <option value={profile.knowledgeFolderId} disabled>{folders ? '已选文件夹不可用' : '已选文件夹'}</option>}
+                {folders?.map(folder => <option value={folder.id} key={folder.id}>{folder.name}</option>)}
+              </AssistantSelect>
+            </label>
+            {!creating && <div className="im-assistant-memory-field">
+              <span>记忆</span>
+              <button type="button" aria-label="查看与编辑记忆" onClick={() => setShowMemory(true)}>
+                查看与编辑 <MessagingIcon name="right" />
+              </button>
+            </div>}
+          </div>
+          <p id={knowledgeHint}>{folders?.length === 0 ? '可在知识库中新建文件夹。' : ''}群成员可以看到回复中引用的知识库内容。</p>
+          {folderError && <div className="im-assistant-model-status" role="status">暂时无法加载知识库
+            <button type="button" onClick={() => { setFolderError(false); setFolderAttempt(value => value + 1) }}>重试</button>
+          </div>}
+          <label>
+            <span>角色设定</span>
+            <textarea value={profile.persona} rows={3} maxLength={ATHENA_PERSONA_LIMIT}
+              placeholder="例如：作为我的研究助理，先给结论，再列依据。"
+              aria-describedby="im-assistant-persona-hint"
+              onChange={event => setProfile({ ...profile, persona: event.target.value })} />
+          </label>
+          <p id="im-assistant-persona-hint">助手优先按这里的设定组织回复。</p>
+        </fieldset>
+      </div>
+      {error && <p className="im-contact-error" role="alert">{error}</p>}
+      <footer>
+        {remove && <button className="im-secondary im-assistant-remove" type="button" disabled={saving} onClick={remove}>
+          <MessagingIcon name="trash" />删除智能体
+        </button>}
+        <button className="im-secondary" type="button" disabled={saving} onClick={close}>取消</button>
+        <button className="im-primary" type="submit" disabled={saving}>{creating ? saving ? '正在添加…' : '添加' : saving ? '正在保存…' : '保存'}</button>
+      </footer>
+    </form> : error ? <>
+      <p className="im-contact-error" role="alert">{error}</p>
+      <footer><button className="im-secondary" type="button" onClick={() => { setError(''); setLoadAttempt(attempt => attempt + 1) }}>重试</button></footer>
+    </> : <p className="im-dialog-text" role="status">正在读取设置…</p>}
+  </Modal>
+}

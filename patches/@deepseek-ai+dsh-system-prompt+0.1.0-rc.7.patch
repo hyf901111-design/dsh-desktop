@@ -1,13 +1,35 @@
 diff --git a/node_modules/@deepseek-ai/dsh-system-prompt/lib/index.js b/node_modules/@deepseek-ai/dsh-system-prompt/lib/index.js
-index 7c166a8..785f652 100644
+index 7c166a8..aaae335 100644
 --- a/node_modules/@deepseek-ai/dsh-system-prompt/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-system-prompt/lib/index.js
-@@ -166,7 +166,7 @@ var SystemPrompt = class extends Service {
- 		if (config.includeHarnessIdentity ?? true) this.section({
+@@ -160,13 +160,15 @@ var SystemPrompt = class extends Service {
+ 		this.ctx.emit("system-prompt/change");
+ 	});
+ 	toolOrder;
++	desktopIdentity;
+ 	constructor(ctx, config) {
+ 		super(ctx, "systemPrompt");
+ 		this.toolOrder = validateToolOrder(config.toolOrder);
+-		if (config.includeHarnessIdentity ?? true) this.section({
++		if (config.includeHarnessIdentity ?? true) this.desktopIdentity = "You are EWork Odyssey Agent. Introduce yourself as EWork Odyssey Agent, the AI assistant in this app, in greetings or whenever you describe your identity. Identify the underlying model or provider separately when the user explicitly asks for those details. Answer from verified information and state uncertainty when those details are unavailable.";
++		if (this.desktopIdentity) this.section({
  			name: "harness:identity",
  			order: -100,
 -			text: "You are an AI agent powered by DeepSeek Harness."
-+			text: "You are Sherlock Agent."
++			text: this.desktopIdentity
  		});
  		this.section({
  			name: PERSONA_SECTION,
+diff --git a/node_modules/@deepseek-ai/dsh-system-prompt/lib/types/index.d.ts b/node_modules/@deepseek-ai/dsh-system-prompt/lib/types/index.d.ts
+index 0fc6c78..c435440 100644
+--- a/node_modules/@deepseek-ai/dsh-system-prompt/lib/types/index.d.ts
++++ b/node_modules/@deepseek-ai/dsh-system-prompt/lib/types/index.d.ts
+@@ -175,6 +175,8 @@ export declare class SystemPrompt extends Service {
+     static Config: z<Config>;
+     private readonly layers;
+     private readonly toolOrder;
++    /** Shared product identity for requests which compose a compact system prompt. */
++    readonly desktopIdentity?: string;
+     constructor(ctx: Context, config: Config);
+     /**
+      * Register an ordered prompt section in the calling context's scope. A scoped

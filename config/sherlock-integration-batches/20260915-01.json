@@ -1,0 +1,166 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20260915-01",
+  "branch": "codex/integration/20260915-01",
+  "baseMainCommit": "b69c588c066218062ddd69ab3400247c874666f9",
+  "expectedMainCommit": "b69c588c066218062ddd69ab3400247c874666f9",
+  "createdAt": "2026-09-15T01:13:50.521Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "组件交互持久化与协作目录",
+        "branch": "codex/feat/component-state-20260915",
+        "baseCommit": "01b06bb47c309998e89b0eb739656b814b876285",
+        "tipCommit": "d554cb779cf87a811ee3643ea7b9cf5027e07b7e",
+        "commits": [
+          {
+            "commit": "d554cb779cf87a811ee3643ea7b9cf5027e07b7e",
+            "parents": [
+              "01b06bb47c309998e89b0eb739656b814b876285"
+            ],
+            "subject": "优化：增强对话首页渐变背景流动速度与形变幅度"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/home-flow.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/home-flow.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "7项首页动态检查及类型检查通过",
+            "verifiedCommit": "d554cb779cf87a811ee3643ea7b9cf5027e07b7e",
+            "completedAt": "2026-09-15T03:31:42.487816+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/typescript/bin/tsc",
+              "--noEmit",
+              "-p",
+              "tsconfig.node.json"
+            ],
+            "outcome": "passed",
+            "summary": "7项首页动态检查及类型检查通过",
+            "verifiedCommit": "d554cb779cf87a811ee3643ea7b9cf5027e07b7e",
+            "completedAt": "2026-09-15T03:31:42.487816+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "首页动效强度调整，原生客户端连续帧验收将在重建后执行。"
+        },
+        "acceptanceCriteria": [
+          "首页背景流动速度加快",
+          "首页局部形变增强",
+          "保持灰度与输入内容可读"
+        ],
+        "risks": [
+          "交互日志按组件源码版本隔离；自定义异步交互需继续原生验证"
+        ],
+        "generatedAt": "2026-09-15T03:31:42.487816+00:00"
+      },
+      "merged": {
+        "mergeCommit": "c3d3b45027e4107813a38b408ae016615c2b7980",
+        "verificationCommit": "c3d3b45027e4107813a38b408ae016615c2b7980",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/component-interaction-state.test.js",
+              "test/research-html-theme.test.js",
+              "test/research-board-role-picker.test.ts",
+              "test/research-board-directories.test.js",
+              "test/research-board-generation.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/component-interaction-state.test.js test/research-html-theme.test.js test/research-board-role-picker.test.ts test/research-board-directories.test.js test/research-board-generation.test.ts",
+            "verifiedCommit": "c3d3b45027e4107813a38b408ae016615c2b7980",
+            "completedAt": "2026-09-15T03:32:22.357Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/research-boards-service.test.ts",
+              "-t",
+              "restores deleted.*through production materialization"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/research-boards-service.test.ts -t restores deleted.*through production materialization",
+            "verifiedCommit": "c3d3b45027e4107813a38b408ae016615c2b7980",
+            "completedAt": "2026-09-15T03:32:22.357Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/typescript/bin/tsc",
+              "--noEmit",
+              "-p",
+              "tsconfig.node.json"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/typescript/bin/tsc --noEmit -p tsconfig.node.json",
+            "verifiedCommit": "c3d3b45027e4107813a38b408ae016615c2b7980",
+            "completedAt": "2026-09-15T03:32:22.357Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-09-15T03:32:22.357Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/component-interaction-state.test.js",
+        "test/research-html-theme.test.js",
+        "test/research-board-role-picker.test.ts",
+        "test/research-board-directories.test.js",
+        "test/research-board-generation.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/research-boards-service.test.ts",
+        "-t",
+        "restores deleted.*through production materialization"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit",
+        "-p",
+        "tsconfig.node.json"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

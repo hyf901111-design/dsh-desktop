@@ -1,0 +1,253 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261203-01",
+  "branch": "codex/integration/20261203-01",
+  "baseMainCommit": "d6e5a6a3f18e8ef5d3f0691d40548666eb0bc8f8",
+  "expectedMainCommit": "d6e5a6a3f18e8ef5d3f0691d40548666eb0bc8f8",
+  "createdAt": "2026-12-02T22:37:26.943Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "探索页签过渡与研究看板右屏选择记忆",
+        "branch": "codex/feat/explore-research-right-tabs-20261203",
+        "baseCommit": "d6e5a6a3f18e8ef5d3f0691d40548666eb0bc8f8",
+        "tipCommit": "85dab4f82151e5dc14513120cc35b603aa3c1c11",
+        "commits": [
+          {
+            "commit": "85dab4f82151e5dc14513120cc35b603aa3c1c11",
+            "parents": [
+              "d6e5a6a3f18e8ef5d3f0691d40548666eb0bc8f8"
+            ],
+            "subject": "完善探索页签过渡并修正研究看板右屏恢复"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/pending-conversation-panel.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/explore-menu.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/explore-menu-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/figma-panel-motion-runtime.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/pending-conversation-panel.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/pending-conversation-panel.test.js",
+              "test/research-resident-conversation.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "右屏状态持久化与常驻对话聚焦检查 17 项通过",
+            "verifiedCommit": "85dab4f82151e5dc14513120cc35b603aa3c1c11",
+            "completedAt": "2026-12-02T22:37:22.502Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/figma-panel-motion-runtime.test.ts",
+              "-t",
+              "research sessions|saved Chat and Files|collapsed drawer|right-pane session handoff"
+            ],
+            "outcome": "passed",
+            "summary": "原生右屏研究会话默认与恢复聚焦检查 5 项通过",
+            "verifiedCommit": "85dab4f82151e5dc14513120cc35b603aa3c1c11",
+            "completedAt": "2026-12-02T22:37:22.502Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/explore-menu-browser.test.ts",
+              "test/explore-quota-browser.test.ts",
+              "-t",
+              "crossfades|reduced-motion tab|usage panel|Usage|管理用量"
+            ],
+            "outcome": "passed",
+            "summary": "探索页签切换和减少动态效果等浏览器检查 7 项通过",
+            "verifiedCommit": "85dab4f82151e5dc14513120cc35b603aa3c1c11",
+            "completedAt": "2026-12-02T22:37:22.502Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/explore-quota-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "管理用量浏览器检查 3 项通过",
+            "verifiedCommit": "85dab4f82151e5dc14513120cc35b603aa3c1c11",
+            "completedAt": "2026-12-02T22:37:22.502Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "项目类型检查通过",
+            "verifiedCommit": "85dab4f82151e5dc14513120cc35b603aa3c1c11",
+            "completedAt": "2026-12-02T22:37:22.502Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 运行实际探索页渲染器，验证四个页签的 12 种有向切换。原生右屏渲染夹具验证自动文件落点、手动选择、会话隔离及回到对话。"
+        },
+        "acceptanceCriteria": [
+          "探索四个页签之间双向自然过渡并遵循减少动态效果",
+          "研究会话默认对话，按会话恢复手动选择的文件页签"
+        ],
+        "risks": [
+          "旧状态缺少手动选择来源，旧文件落点按默认对话处理。尚无共享客户端验收。",
+          "同一右屏测试文件的三项无关旧断言在基线复现。"
+        ],
+        "generatedAt": "2026-12-02T22:37:22.502Z"
+      },
+      "merged": {
+        "mergeCommit": "d94159716ff4f37ca1b7899c5a52ecd0ddf7bb6f",
+        "verificationCommit": "d94159716ff4f37ca1b7899c5a52ecd0ddf7bb6f",
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/pending-conversation-panel.test.js",
+              "test/research-resident-conversation.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pending-conversation-panel.test.js test/research-resident-conversation.test.ts",
+            "verifiedCommit": "d94159716ff4f37ca1b7899c5a52ecd0ddf7bb6f",
+            "completedAt": "2026-12-02T22:37:57.443Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/figma-panel-motion-runtime.test.ts",
+              "-t",
+              "research sessions|saved Chat and Files|collapsed drawer|right-pane session handoff"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/figma-panel-motion-runtime.test.ts -t research sessions|saved Chat and Files|collapsed drawer|right-pane session handoff",
+            "verifiedCommit": "d94159716ff4f37ca1b7899c5a52ecd0ddf7bb6f",
+            "completedAt": "2026-12-02T22:37:57.443Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/explore-menu-browser.test.ts",
+              "test/explore-quota-browser.test.ts",
+              "-t",
+              "crossfades|reduced-motion tab|usage panel|Usage|管理用量"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/explore-menu-browser.test.ts test/explore-quota-browser.test.ts -t crossfades|reduced-motion tab|usage panel|Usage|管理用量",
+            "verifiedCommit": "d94159716ff4f37ca1b7899c5a52ecd0ddf7bb6f",
+            "completedAt": "2026-12-02T22:37:57.443Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/explore-quota-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/explore-quota-browser.test.ts",
+            "verifiedCommit": "d94159716ff4f37ca1b7899c5a52ecd0ddf7bb6f",
+            "completedAt": "2026-12-02T22:37:57.443Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "d94159716ff4f37ca1b7899c5a52ecd0ddf7bb6f",
+            "completedAt": "2026-12-02T22:37:57.443Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "recordedAt": "2026-12-02T22:37:57.443Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "test/pending-conversation-panel.test.js",
+        "test/research-resident-conversation.test.ts"
+      ],
+      "timeoutMs": 60000
+    },
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "test/figma-panel-motion-runtime.test.ts",
+        "-t",
+        "research sessions|saved Chat and Files|collapsed drawer|right-pane session handoff"
+      ],
+      "timeoutMs": 60000
+    },
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "test/explore-menu-browser.test.ts",
+        "test/explore-quota-browser.test.ts",
+        "-t",
+        "crossfades|reduced-motion tab|usage panel|Usage|管理用量"
+      ],
+      "timeoutMs": 60000
+    },
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "test/explore-quota-browser.test.ts"
+      ],
+      "timeoutMs": 60000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 60000
+    }
+  ],
+  "mainSynchronizations": []
+}

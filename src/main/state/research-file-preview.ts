@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import {
   chmodSync,
   createReadStream,
@@ -18,6 +18,8 @@ import {
   type TrustedWindow
 } from '../ipc-trust'
 import { isTrustedAppUrl } from '../security-policy'
+import { boardFileWheelScript, boardFileWheelSuffix } from '../../../packages/dsh-research-task-runtime/workbench-frame-wheel.js'
+import { workbenchWebpagePreviewSuffix } from '../../../packages/dsh-research-task-runtime/workbench-webpage-preview.js'
 
 export const RESEARCH_PREVIEW_SCHEME = 'sherlock-preview'
 export const RESEARCH_PREVIEW_CSP = [
@@ -47,6 +49,9 @@ const DEFAULT_CAPABILITY_TTL_MS = 15 * 60 * 1000
 const MAX_PATH_LENGTH = 8 * 1024
 const MAX_ID_LENGTH = 512
 const MAGIC_PREFIX_BYTES = 512
+const workbenchPreviewTail = Buffer.from(workbenchWebpagePreviewSuffix)
+const fileWheelTail = Buffer.from(boardFileWheelSuffix)
+const fileWheelDigest = createHash('sha256').update(boardFileWheelScript).digest('base64')
 const MAX_JSON_VALIDATION_BYTES = 4 * 1024 * 1024
 const MAX_NATIVE_TEXT_PREVIEW_BYTES = 2 * 1024 * 1024
 const MAX_OFFICE_PREVIEW_BYTES = 64 * 1024 * 1024
@@ -60,11 +65,17 @@ const CORS_EXPOSE_HEADERS = 'Accept-Ranges, Content-Length, Content-Range, Conte
 export type ResearchPreviewSource = 'finder' | 'sidebar'
 
 export interface ResearchFilePreviewDescriptor {
+  previewEligible?: false
   authorizationId: string
   capabilityToken: string
   url: string
   contentType: string
   name: string
+}
+
+export interface ResearchFileMediaDescriptor extends ResearchFilePreviewDescriptor {
+  kind: 'image' | 'audio' | 'video'
+  expiresAt: number
 }
 
 export interface ResearchPreviewAuthorizationRecord {
@@ -77,6 +88,7 @@ export interface ResearchPreviewAuthorizationRecord {
   contentType: string
   name: string
   allowSubresources: boolean
+  exportOnly?: boolean
   createdAt: number
 }
 
@@ -102,6 +114,8 @@ export interface ResearchPreviewFileSystem {
 }
 
 export interface ResearchFilePreviewRegistryOptions {
+  canReadAuthorization?(record:ResearchPreviewAuthorizationRecord):boolean
+  authorizeManagedFile?(record: ResearchPreviewAuthorizationRecord): Promise<boolean>
   storage: ResearchPreviewAuthorizationStorage
   workspaceResolver?: ResearchPreviewWorkspaceResolver
   fileSystem?: ResearchPreviewFileSystem
@@ -135,6 +149,8 @@ type ReleaseCapabilityRequest = RestoreRequest & {
 type Capability = {
   authorizationId: string
   expiresAt: number
+  mediaContentType?: string
+  canRead?: () => boolean
 }
 
 type PreviewKind = {
@@ -253,9 +269,26 @@ const previewKinds = new Map<string, PreviewKind>([
   ['.ogg', { contentType: 'audio/ogg', rootPreview: false, validateMagic: (value) =>
     Buffer.from(value.subarray(0, 4)).toString('ascii') === 'OggS' }],
   ['.mp4', { contentType: 'video/mp4', rootPreview: false, validateMagic: mp4Magic }],
+  ['.m4a', { contentType: 'audio/mp4', rootPreview: false, validateMagic: mp4Magic }],
+  ['.mov', { contentType: 'video/quicktime', rootPreview: false, validateMagic: mp4Magic }],
+  ['.m4v', { contentType: 'video/mp4', rootPreview: false, validateMagic: mp4Magic }],
   ['.webm', { contentType: 'video/webm', rootPreview: false, validateMagic: (value) =>
     startsWith(value, [0x1a, 0x45, 0xdf, 0xa3]) }]
 ])
+
+// Use the same file signatures for workspace previews and downloaded project media.
+// A name or HTTP type can disambiguate a shared container but cannot turn a failed signature into a match.
+export function detectBinaryMediaType(bytes:Uint8Array,declaredType:string,filename:string):string|undefined {
+  const prefix=bytes.subarray(0,MAGIC_PREFIX_BYTES)
+  const candidates=[...previewKinds.entries()].filter(([,kind])=>
+    /^(?:image|font|audio|video)\//.test(kind.contentType) && kind.validateMagic(prefix))
+  if(!candidates.length)return
+  const first=candidates[0]![1].contentType
+  if(first.startsWith('image/'))return first
+  const extension=path.extname(filename).toLowerCase()
+  return candidates.find(([,kind])=>kind.contentType===declaredType)?.[1].contentType ??
+    candidates.find(([ext])=>ext===extension)?.[1].contentType ?? first
+}
 
 function startsWith(value: Uint8Array, prefix: readonly number[]): boolean {
   return value.length >= prefix.length && prefix.every((byte, index) => value[index] === byte)
@@ -404,6 +437,7 @@ function validRecord(value: unknown): value is ResearchPreviewAuthorizationRecor
     typeof record.contentType === 'string' && record.contentType.length <= 128 &&
     typeof record.name === 'string' && record.name.length > 0 && record.name.length <= MAX_ID_LENGTH &&
     typeof record.allowSubresources === 'boolean' &&
+    (record.exportOnly === undefined || record.exportOnly === true && !record.allowSubresources) &&
     typeof record.createdAt === 'number' && Number.isFinite(record.createdAt)
 }
 
@@ -587,7 +621,7 @@ function findOfficeZipEocd(value: Buffer): number {
   return -1
 }
 
-function validOfficePackage(value: Uint8Array, family: OfficeFamily): boolean {
+export function validOfficePackage(value: Uint8Array, family: OfficeFamily): boolean {
   if (value.byteLength < 22 || value.byteLength > MAX_OFFICE_PREVIEW_BYTES) return false
   const archive = Buffer.from(value.buffer, value.byteOffset, value.byteLength)
   const eocd = findOfficeZipEocd(archive)
@@ -789,13 +823,13 @@ function isRootPreviewKind(kind: PreviewKind | undefined): kind is PreviewKind {
   return kind?.rootPreview === true
 }
 
-export function researchPreviewHtmlCsp(capabilityToken: string, frameAncestor: string): string {
+export function researchPreviewHtmlCsp(capabilityToken: string, frameAncestor: string, boardScroll = false): string {
   const source = `${RESEARCH_PREVIEW_SCHEME}://${capabilityToken}`
   return [
     "default-src 'none'",
     `img-src ${source} data: blob: http: https:`,
     `style-src ${source} 'unsafe-inline' http: https:`,
-    `script-src ${source} http: https:`,
+    `script-src ${source} http: https:${boardScroll ? " 'sha256-" + fileWheelDigest + "'" : ''}`,
     `font-src ${source} data: http: https:`,
     `media-src ${source} blob: http: https:`,
     `connect-src ${source} http: https: ws: wss:`,
@@ -813,12 +847,12 @@ export function researchPreviewHtmlCsp(capabilityToken: string, frameAncestor: s
 function securityHeaders(
   contentType?: string,
   corsOrigin?: string,
-  htmlCapability?: { token: string; frameAncestor: string }
+  htmlCapability?: { token: string; frameAncestor: string; boardScroll?: boolean }
 ): Headers {
   const headers = new Headers({
     'Cache-Control': 'no-store',
     'Content-Security-Policy': htmlCapability
-      ? researchPreviewHtmlCsp(htmlCapability.token, htmlCapability.frameAncestor)
+      ? researchPreviewHtmlCsp(htmlCapability.token, htmlCapability.frameAncestor, htmlCapability.boardScroll)
       : RESEARCH_PREVIEW_CSP,
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff'
@@ -864,17 +898,19 @@ function encodedPathAttack(rawUrl: string): boolean {
   return /%(?:00|2e|2f|5c)/i.test(rawPath) || rawPath.includes('\\') || rawPath.includes('\0')
 }
 
-function requestResource(requestUrl: string): { token: string; relativePath: string } | null {
+function requestResource(requestUrl: string): { token: string; relativePath: string; embedded: 'workbench' | 'board-scroll' | null } | null {
   if (encodedPathAttack(requestUrl)) return null
   try {
     const parsed = new URL(requestUrl)
+    const query = parsed.search.slice(1)
+    const embedded = parsed.pathname === '/' && (query === 'workbench' || query === 'board-scroll') ? query : null
     if (parsed.protocol !== `${RESEARCH_PREVIEW_SCHEME}:` || parsed.username || parsed.password ||
-        parsed.port || parsed.search || parsed.hash || !opaqueId(parsed.hostname)) return null
+        parsed.port || (parsed.search && !embedded) || parsed.hash || !opaqueId(parsed.hostname)) return null
     const decoded = decodeURIComponent(parsed.pathname)
     if (decoded.includes('\0') || decoded.includes('\\')) return null
     const segments = decoded.split('/').filter(Boolean)
     if (segments.some((segment) => segment === '.' || segment === '..')) return null
-    return { token: parsed.hostname, relativePath: segments.join(path.sep) }
+    return { token: parsed.hostname, relativePath: segments.join(path.sep), embedded }
   } catch {
     return null
   }
@@ -883,6 +919,10 @@ function requestResource(requestUrl: string): { token: string; relativePath: str
 function isMissingFileError(error: unknown): boolean {
   return typeof error === 'object' && error !== null &&
     'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+}
+
+function canReadCapability(capability: Capability): boolean {
+  try { return capability.canRead?.() !== false } catch { return false }
 }
 
 export class ResearchFilePreviewRegistry {
@@ -909,12 +949,13 @@ export class ResearchFilePreviewRegistry {
     }
   }
 
-  async admitFinder(value: unknown): Promise<ResearchFilePreviewDescriptor | null> {
+  async admitFinder(value: unknown, exportFallback = false): Promise<ResearchFilePreviewDescriptor | null> {
     if (!this.validFinderAdmission(value)) return null
     const revocation = this.beginAdmissionRevocation(value.sessionId, value.nodeId)
     try {
       return await this.admit({
         source: 'finder',
+        exportFallback,
         targetPath: value.path,
         authorizedRoot: path.dirname(value.path),
         sessionId: value.sessionId,
@@ -923,6 +964,29 @@ export class ResearchFilePreviewRegistry {
     } finally {
       this.inFlightAdmissionRevocations.delete(revocation)
     }
+  }
+
+  // This route is for files already resolved by the owning main-process service.
+  async admitManaged(value: FinderAdmission): Promise<ResearchFilePreviewDescriptor | null> {
+    if (!this.options.authorizeManagedFile || !this.validFinderAdmission(value)) return null
+    const revocation = this.beginAdmissionRevocation(value.sessionId, value.nodeId)
+    try {
+      return await this.admit({
+        source: 'finder',
+        targetPath: value.path,
+        authorizedRoot: path.dirname(value.path),
+        sessionId: value.sessionId,
+        nodeId: value.nodeId,
+        exactFile: true
+      }, revocation)
+    } finally {
+      this.inFlightAdmissionRevocations.delete(revocation)
+    }
+  }
+
+  ownsUrl(url: string): boolean {
+    const resource = requestResource(url)
+    return Boolean(resource && this.capabilities.has(resource.token))
   }
 
   // Main-process consumers may validate app-owned bytes without issuing a grant.
@@ -962,9 +1026,55 @@ export class ResearchFilePreviewRegistry {
     const record = this.authorizations.get(value.authorizationId)
     if (!record || record.sessionId !== value.sessionId || record.nodeId !== value.nodeId) return null
     const verified = await this.verifyRecord(record)
-    return verified ? this.issue(record) : null
+    return verified&&this.options.canReadAuthorization?.(record)!==false ? this.issue(record) : null
   }
 
+  /** Exact-file, passive media access; never promotes HTML or adjacent files. */
+  async restoreMedia(value: unknown, canRead?: () => boolean): Promise<ResearchFileMediaDescriptor | null> {
+    if (!this.validRestoreRequest(value)) return null
+    const record = this.authorizations.get(value.authorizationId)
+    if (!record || record.sessionId !== value.sessionId || record.nodeId !== value.nodeId) return null
+    const current = () => this.authorizations.get(record.authorizationId) === record &&
+      this.options.canReadAuthorization?.(record) !== false && canRead?.() !== false
+    try {
+      if (!current() || !await this.verifyRecord(record)) return null
+      const target = await this.fileSystem.realpath(record.path), file = await this.fileSystem.stat(target)
+      const kind = kindForPath(target), media = kind?.contentType.split('/')[0]
+      if (!file.isFile() || !kind || !['image', 'audio', 'video'].includes(media!) ||
+          !await validatesPreviewKind(this.fileSystem, target, file.size, kind, false) || !current()) return null
+      for (const [token, capability] of this.capabilities) if (capability.expiresAt <= this.now()) this.capabilities.delete(token)
+      if (this.capabilities.size >= MAX_AUTHORIZATIONS) return null
+      const token = this.nextOpaqueId(), expiresAt = this.now() + Math.min(this.capabilityTtlMs, 5 * 60 * 1000)
+      this.capabilities.set(token, {authorizationId:record.authorizationId,expiresAt,mediaContentType:kind.contentType,canRead:current})
+      return {authorizationId:record.authorizationId,capabilityToken:token,url:`${RESEARCH_PREVIEW_SCHEME}://${token}/`,contentType:kind.contentType,name:record.name,kind:media as 'image'|'audio'|'video',expiresAt}
+    } catch { return null }
+  }
+
+  async resolveSessionNodeSource(sessionId:string,nodeId:string):Promise<{path:string;name:string}|null> {
+    const records=[...this.authorizations.values()].filter(r=>r.sessionId===sessionId&&r.nodeId===nodeId)
+    if(records.length!==1)return null
+    return this.resolveExportSource({sessionId,nodeId,authorizationId:records[0]!.authorizationId})
+  }
+  async resolvePptxEditSource(url: string): Promise<{ path: string; root: string; identity: { authorizationId: string; sessionId: string; nodeId: string } } | null> {
+    const resource = requestResource(url)
+    if (!resource || resource.relativePath !== '') return null
+    const capability = this.capabilities.get(resource.token)
+    const record = capability && this.authorizations.get(capability.authorizationId)
+    if (!capability || capability.expiresAt <= this.now() || !record ||
+        path.extname(record.path).toLowerCase() !== '.pptx' || record.exportOnly) return null
+    if (!await this.verifyRecord(record)) return null
+    return this.capabilities.get(resource.token) === capability &&
+      this.authorizations.get(record.authorizationId) === record && capability.expiresAt > this.now()
+      ? { path: record.path, root: record.root, identity: { authorizationId: record.authorizationId, sessionId: record.sessionId, nodeId: record.nodeId } } : null
+  }
+  async resolvePptxEditIdentity(value: unknown): Promise<{ path: string; root: string } | null> {
+    if (!this.validRestoreRequest(value)) return null
+    const record = this.authorizations.get(value.authorizationId)
+    if (!record || path.extname(record.path).toLowerCase() !== '.pptx' || record.exportOnly) return null
+    const source = await this.resolveExportSource(value)
+    return source && this.authorizations.get(record.authorizationId) === record
+      ? { path: source.path, root: record.root } : null
+  }
   async resolveExportSource(value: unknown): Promise<{ path: string; name: string } | null> {
     if (!this.validRestoreRequest(value) || Object.keys(value).length !== 3) return null
     const record = this.authorizations.get(value.authorizationId)
@@ -974,7 +1084,7 @@ export class ResearchFilePreviewRegistry {
       const target = await this.fileSystem.realpath(record.path)
       const root = await this.fileSystem.realpath(record.root)
       const file = await this.fileSystem.stat(target)
-      return file.isFile() && isContained(root, target)
+      return file.isFile() && isContained(root, target) && this.options.canReadAuthorization?.(record)!==false
         ? { path: target, name: record.name }
         : null
     } catch {
@@ -1027,16 +1137,23 @@ export class ResearchFilePreviewRegistry {
     const resource = requestResource(request.url)
     if (!resource) return errorResponse(403, 'Preview capability denied.')
     const capability = this.capabilities.get(resource.token)
-    if (!capability || capability.expiresAt <= this.now()) {
+    if (!capability || capability.expiresAt <= this.now() || !canReadCapability(capability)) {
       this.capabilities.delete(resource.token)
       return errorResponse(403, 'Preview capability denied.')
     }
     const authorization = this.authorizations.get(capability.authorizationId)
-    if (!authorization) {
+    if (!authorization || this.options.canReadAuthorization?.(authorization)===false) {
       this.capabilities.delete(resource.token)
       return errorResponse(403, 'Preview capability denied.')
     }
     const capabilityOrigin = `${RESEARCH_PREVIEW_SCHEME}://${resource.token}`
+    // Workbench pages carry their own code and assets. They also use this
+    // isolated document policy when the project file is dragged onto a board.
+    const standalonePage = authorization.name.toLowerCase().endsWith('.workbench.html')
+    if (resource.embedded && (!authorization.allowSubresources || !allowedOrigin ||
+        (resource.embedded === 'workbench') !== standalonePage)) return errorResponse(403, 'Preview path denied.')
+    if (standalonePage && resource.relativePath !== '') return errorResponse(403, 'Preview path denied.')
+    if (capability.mediaContentType && resource.relativePath !== '') return errorResponse(403, 'Preview path denied.')
     if (
       requestOrigin !== null && requestOrigin !== allowedOrigin &&
       (!authorization.allowSubresources || requestOrigin !== capabilityOrigin)
@@ -1069,6 +1186,10 @@ export class ResearchFilePreviewRegistry {
     }
 
     try {
+      const managed = this.options.authorizeManagedFile
+      if (managed && (!await managed(authorization) || this.capabilities.get(resource.token) !== capability)) {
+        return fail(403, 'Preview capability denied.')
+      }
       const root = await this.fileSystem.realpath(authorization.root)
       const authorizedTarget = await this.fileSystem.realpath(authorization.path)
       if (!isContained(root, authorizedTarget)) return fail(403, 'Preview path denied.')
@@ -1088,8 +1209,9 @@ export class ResearchFilePreviewRegistry {
       const file = await this.fileSystem.stat(candidate)
       if (!file.isFile()) return fail(404, 'Preview file not found.')
       const rootPreview = resource.relativePath === '' && !authorization.allowSubresources
-      const kind = rootPreview ? rootKindForPath(candidate) : kindForPath(candidate)
-      if (!kind || (!authorization.allowSubresources && kind.contentType !== authorization.contentType)) {
+      const kind = rootPreview && !capability.mediaContentType
+        ? this.previewKind(candidate, Boolean(managed)) : kindForPath(candidate)
+      if (!kind || (capability.mediaContentType ? kind.contentType !== capability.mediaContentType : !authorization.allowSubresources && kind.contentType !== authorization.contentType)) {
         return fail(415, 'Unsupported preview type.')
       }
       const officeBytes = rootPreview && kind.officeFamily !== undefined
@@ -1099,30 +1221,51 @@ export class ResearchFilePreviewRegistry {
           !await validatesPreviewKind(this.fileSystem, candidate, file.size, kind, rootPreview))) {
         return fail(415, 'Preview type mismatch.')
       }
+      if ((capability.mediaContentType || managed) && (this.capabilities.get(resource.token) !== capability ||
+          this.authorizations.get(capability.authorizationId) !== authorization || capability.expiresAt <= this.now() || !canReadCapability(capability))) return fail(403, 'Preview capability denied.')
 
       const htmlCapability = authorization.allowSubresources &&
         kind.contentType === 'text/html; charset=utf-8' && allowedOrigin
-        ? { token: resource.token, frameAncestor: allowedOrigin }
+        ? { token: resource.token, frameAncestor: allowedOrigin, boardScroll: resource.embedded === 'board-scroll' }
         : undefined
+      if (resource.embedded && !htmlCapability) return fail(403, 'Preview path denied.')
       const headers = securityHeaders(kind.contentType, corsOrigin, htmlCapability)
+      if (standalonePage && htmlCapability) {
+        headers.set('Content-Security-Policy', [
+          'sandbox allow-scripts', "default-src 'none'", "script-src 'unsafe-inline'",
+          "style-src 'unsafe-inline'", 'img-src data: blob:', 'font-src data:',
+          "connect-src 'none'", "base-uri 'none'", "form-action 'none'",
+          `frame-ancestors ${htmlCapability.frameAncestor}`
+        ].join('; '))
+      }
       headers.set('Accept-Ranges', 'bytes')
+      // Only the embedded representation has a small host-owned suffix. Raw
+      // reads and original-file exports use the exact bytes on disk.
+      const previewTail = resource.embedded === 'workbench' ? workbenchPreviewTail
+        : resource.embedded === 'board-scroll' ? fileWheelTail : undefined
+      const size = file.size + (previewTail?.length ?? 0)
       const rangeHeader = request.headers.get('range')
-      const range = rangeHeader === null ? null : parseRange(rangeHeader, file.size)
+      const range = rangeHeader === null ? null : parseRange(rangeHeader, size)
       if (rangeHeader !== null && range === null) {
-        headers.set('Content-Range', `bytes */${file.size}`)
+        headers.set('Content-Range', `bytes */${size}`)
         headers.set('Content-Length', '0')
         return new Response(null, { status: 416, headers })
       }
       const start = range?.start ?? 0
-      const end = range?.end ?? Math.max(0, file.size - 1)
-      const length = file.size === 0 ? 0 : end - start + 1
+      const end = range?.end ?? Math.max(0, size - 1)
+      const length = size === 0 ? 0 : end - start + 1
       headers.set('Content-Length', String(length))
-      if (range) headers.set('Content-Range', `bytes ${start}-${end}/${file.size}`)
-      const responseBody = request.method === 'HEAD' || length === 0
-        ? null
-        : officeBytes === undefined
-          ? this.fileSystem.stream(candidate, start, end) as BodyInit
-          : Buffer.from(officeBytes.subarray(start, end + 1))
+      if (range) headers.set('Content-Range', `bytes ${start}-${end}/${size}`)
+      let responseBody: BodyInit | null = null
+      if (request.method !== 'HEAD' && length > 0) {
+        if (previewTail && end >= file.size) {
+          const tail = previewTail.subarray(Math.max(0, start-file.size), end-file.size+1)
+          responseBody = start >= file.size ? tail : this.fileSystem.stream(candidate,start,file.size-1)
+            .pipeThrough(new TransformStream<Uint8Array, Uint8Array>({flush(controller) { controller.enqueue(tail) }}))
+        } else {
+          responseBody = officeBytes === undefined ? this.fileSystem.stream(candidate,start,end) : Buffer.from(officeBytes.subarray(start,end+1))
+        }
+      }
       return new Response(responseBody, { status: range ? 206 : 200, headers })
     } catch (error) {
       return isMissingFileError(error)
@@ -1134,9 +1277,11 @@ export class ResearchFilePreviewRegistry {
   private async admit(input: {
     source: ResearchPreviewSource
     targetPath: string
+    exportFallback?: boolean
     authorizedRoot: string
     sessionId: string
     nodeId: string
+    exactFile?: boolean
   }, revocation: { revoked: boolean }): Promise<ResearchFilePreviewDescriptor | null> {
     const result = this.admissionQueue.then(() => this.performAdmission(input, revocation))
     this.admissionQueue = result.then(() => undefined, () => undefined)
@@ -1146,9 +1291,11 @@ export class ResearchFilePreviewRegistry {
   private async performAdmission(input: {
     source: ResearchPreviewSource
     targetPath: string
+    exportFallback?: boolean
     authorizedRoot: string
     sessionId: string
     nodeId: string
+    exactFile?: boolean
   }, revocation: { revoked: boolean }): Promise<ResearchFilePreviewDescriptor | null> {
     try {
       const root = await this.fileSystem.realpath(input.authorizedRoot)
@@ -1156,9 +1303,9 @@ export class ResearchFilePreviewRegistry {
       if (!isContained(root, target)) return null
       const file = await this.fileSystem.stat(target)
       if (!file.isFile()) return null
-      const kind = rootKindForPath(target)
-      if (!isRootPreviewKind(kind)) return null
-      if (!await validatesPreviewKind(this.fileSystem, target, file.size, kind, true)) return null
+      const kind = this.previewKind(target, input.exactFile === true)
+      const previewable = isRootPreviewKind(kind) && await validatesPreviewKind(this.fileSystem, target, file.size, kind, true)
+      if (!previewable && !input.exportFallback) return null
       const replaced = new Set<string>()
       for (const [authorizationId, existing] of this.authorizations) {
         if (existing.sessionId === input.sessionId && existing.nodeId === input.nodeId) {
@@ -1174,9 +1321,10 @@ export class ResearchFilePreviewRegistry {
         root,
         sessionId: input.sessionId,
         nodeId: input.nodeId,
-        contentType: kind.contentType,
+        contentType: previewable ? kind!.contentType : 'application/octet-stream',
+        ...(!previewable ? { exportOnly: true } : {}),
         name: path.basename(target),
-        allowSubresources: kind.contentType === 'text/html; charset=utf-8',
+        allowSubresources: !input.exactFile && previewable && kind!.contentType === 'text/html; charset=utf-8',
         createdAt: this.now()
       }
       const retained = [...this.authorizations.values()].filter(
@@ -1194,13 +1342,16 @@ export class ResearchFilePreviewRegistry {
   }
 
   private async verifyRecord(record: ResearchPreviewAuthorizationRecord): Promise<boolean> {
+    if(this.options.canReadAuthorization?.(record)===false)return false
     try {
+      if (this.options.authorizeManagedFile && !await this.options.authorizeManagedFile(record)) return false
       const root = await this.fileSystem.realpath(record.root)
       const target = await this.fileSystem.realpath(record.path)
       if (!isContained(root, target)) return false
       const file = await this.fileSystem.stat(target)
       if (!file.isFile()) return false
-      const kind = rootKindForPath(target)
+      if (record.exportOnly === true) return true
+      const kind = this.previewKind(target, Boolean(this.options.authorizeManagedFile))
       if (!isRootPreviewKind(kind) || kind.contentType !== record.contentType) return false
       return validatesPreviewKind(this.fileSystem, target, file.size, kind, true)
     } catch {
@@ -1208,16 +1359,27 @@ export class ResearchFilePreviewRegistry {
     }
   }
 
+  private previewKind(target: string, managed: boolean): PreviewKind | undefined {
+    if (!managed) return rootKindForPath(target)
+    const kind = kindForPath(target)
+    if (kind?.contentType.startsWith('audio/') || kind?.contentType.startsWith('video/')) {
+      return { ...kind, rootPreview: true }
+    }
+    if (kind?.contentType === 'text/html; charset=utf-8') return nativeTextKind()
+    return rootKindForPath(target)
+  }
+
   private issue(record: ResearchPreviewAuthorizationRecord): ResearchFilePreviewDescriptor {
     const token = this.nextOpaqueId()
-    this.capabilities.set(token, {
+    if (!record.exportOnly) this.capabilities.set(token, {
       authorizationId: record.authorizationId,
       expiresAt: this.now() + this.capabilityTtlMs
     })
     return {
       authorizationId: record.authorizationId,
       capabilityToken: token,
-      url: `${RESEARCH_PREVIEW_SCHEME}://${token}/`,
+      ...(record.exportOnly ? {previewEligible: false as const} : {}),
+      url: record.exportOnly ? '' : `${RESEARCH_PREVIEW_SCHEME}://${token}/`,
       contentType: record.contentType,
       name: record.name
     }
@@ -1342,12 +1504,13 @@ export function registerResearchFilePreviewHandlers(options: {
   ipcMain: ResearchPreviewIpcMain
   getMainWindow(): TrustedWindow | undefined
   registry: ResearchFilePreviewRegistry
+  importFinder?: (value: unknown) => Promise<unknown>
 }): void {
   const handlers: Array<[
     string,
     (value: unknown) => unknown
   ]> = [
-    ['research:preview:admit-finder', (value) => options.registry.admitFinder(value)],
+    ['research:preview:admit-finder', (value) => options.importFinder ? options.importFinder(value) : options.registry.admitFinder(value, true)],
     ['research:preview:admit-sidebar', (value) => options.registry.admitSidebar(value)],
     ['research:preview:restore', (value) => options.registry.restore(value)],
     ['research:preview:release', (value) => ({ ok: options.registry.releaseCapability(value) })],

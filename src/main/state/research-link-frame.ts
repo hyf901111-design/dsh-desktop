@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { WebFrameMain } from 'electron'
+import { isTrustedAppUrl } from '../security-policy'
 import { registerTrustedMainWindowHandler, type TrustedWindow } from '../ipc-trust'
 
 const MAX_ID_LENGTH = 256
@@ -141,6 +142,32 @@ function sharesTrustedResearchRedirectSite(source: URL, target: URL): boolean {
   ))
 }
 
+export async function inspectResearchWebContent(
+  page: { executeJavaScript(script: string): Promise<unknown> },
+  currentUrl: () => string
+): Promise<ResearchLinkFrameInspection | null> {
+  const url = normalizeResearchLinkUrl(currentUrl())
+  if (url === null || isTrustedAppUrl(url)) return null
+  try {
+    const result = await page.executeJavaScript(RESEARCH_LINK_INSPECTION_SCRIPT)
+    if (normalizeResearchLinkUrl(currentUrl()) !== url) return null
+    if (typeof result !== 'object' || result === null || Array.isArray(result)) return null
+    const record = result as Record<string, unknown>
+    const scrollWidth = boundedInspectionMetric(record.scrollWidth)
+    const clientWidth = boundedInspectionMetric(record.clientWidth)
+    if (scrollWidth === null || clientWidth === null) return null
+    return {
+      url,
+      title: inspectionTitle(record.title),
+      sourceText: inspectionSourceText(record.sourceText),
+      scrollWidth,
+      clientWidth
+    }
+  } catch {
+    return null
+  }
+}
+
 export class ResearchLinkFrameRegistry {
   private readonly nodes = new Map<string, ResearchLinkAuthorization>()
 
@@ -168,38 +195,37 @@ export class ResearchLinkFrameRegistry {
     return this.nodes.get(this.key(identity)) ?? null
   }
 
+  authorizedFrameUrl(frame: WebFrameMain | null | undefined): string | null {
+    let current = frame
+    while (current?.parent) {
+      if (!current.parent.parent) {
+        const owner = [...this.nodes.values()].find(node => node.frameName === current!.name)
+        if (owner) return owner.url
+      }
+      current = current.parent
+    }
+    return null
+  }
+
+  ownsFrame(frame: WebFrameMain | null | undefined): boolean {
+    return this.authorizedFrameUrl(frame) !== null
+  }
+
   async inspect(
     value: unknown,
     frames: readonly WebFrameMain[]
   ): Promise<ResearchLinkFrameInspection | null> {
     const authorization = this.resolve(value)
     if (authorization === null) return null
-    const authorizedOrigin = new URL(authorization.url).origin
     const frame = frames.find((candidate) => {
       if (candidate.name !== authorization.frameName || candidate.isDestroyed()) return false
       const currentUrl = normalizeResearchLinkUrl(candidate.url)
-      return currentUrl !== null && new URL(currentUrl).origin === authorizedOrigin
+      return currentUrl !== null && !isTrustedAppUrl(currentUrl)
     })
     if (frame === undefined) return null
     const url = normalizeResearchLinkUrl(frame.url)
     if (url === null) return null
-    try {
-      const result = await frame.executeJavaScript(RESEARCH_LINK_INSPECTION_SCRIPT)
-      if (typeof result !== 'object' || result === null || Array.isArray(result)) return null
-      const record = result as Record<string, unknown>
-      const scrollWidth = boundedInspectionMetric(record.scrollWidth)
-      const clientWidth = boundedInspectionMetric(record.clientWidth)
-      if (scrollWidth === null || clientWidth === null) return null
-      return {
-        url,
-        title: inspectionTitle(record.title),
-        sourceText: inspectionSourceText(record.sourceText),
-        scrollWidth,
-        clientWidth
-      }
-    } catch {
-      return null
-    }
+    return inspectResearchWebContent(frame, () => frame.url)
   }
 
   release(value: unknown): boolean {
@@ -240,10 +266,14 @@ export function registerResearchLinkFrameHandlers(options: {
   ipcMain: ResearchLinkFrameIpcMain
   getMainWindow(): TrustedWindow | undefined
   registry: ResearchLinkFrameRegistry
+  inspectNative?(value: unknown): Promise<ResearchLinkFrameInspection | null>
+  releaseNative?(value: unknown): void
 }): void {
   const handlers: Array<[string, (value: unknown) => unknown]> = [
     ['research:link-frame:authorize', (value) => options.registry.authorize(value)],
-    ['research:link-frame:inspect', (value) => {
+    ['research:link-frame:inspect', async (value) => {
+      const native = await options.inspectNative?.(value)
+      if (native) return native
       const window = options.getMainWindow() as (TrustedWindow & {
         webContents: {
           mainFrame: TrustedWindow['webContents']['mainFrame'] & {
@@ -253,7 +283,11 @@ export function registerResearchLinkFrameHandlers(options: {
       }) | undefined
       return options.registry.inspect(value, window?.webContents.mainFrame.framesInSubtree ?? [])
     }],
-    ['research:link-frame:release', (value) => ({ ok: options.registry.release(value) })],
+    ['research:link-frame:release', (value) => {
+      const ok=options.registry.release(value)
+      options.releaseNative?.(value)
+      return {ok}
+    }],
     ['research:link-frame:release-session', (value) => ({
       ok: true,
       removed: options.registry.releaseSession(value)

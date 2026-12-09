@@ -1,0 +1,367 @@
+import { createServer } from 'node:http'
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it, vi } from 'vitest'
+import { boundedAthenaHistory, registerAthenaRuntime } from '../packages/dsh-research-task-runtime/athena.js'
+import { clientModeTurn, disallowedModeTool, routeModeTools } from '../packages/dsh-research-task-runtime/client-mode-profile.js'
+import { readJsonBody, isTrustedRequest } from '../packages/dsh-research-task-runtime/index.js'
+import { AthenaService, AthenaModelUnavailable, AthenaSessionRenewal } from '../src/main/messaging/athena.ts'
+import { defaultAthenaModel } from '../packages/dsh-research-task-runtime/athena-model.js'
+import { allowsAthenaApp } from '../packages/dsh-research-task-runtime/athena-intent.js'
+
+it('keeps a named source read-only when the request names a different delivery application', () => {
+  const text = '请用知识库资料整理成一份演示文稿。'
+  expect(allowsAthenaApp(text, 'knowledge', 'read')).toBe(true)
+  expect(allowsAthenaApp(text, 'knowledge', 'write')).toBe(false)
+  expect(allowsAthenaApp(text, 'presentation', 'write')).toBe(true)
+  expect(allowsAthenaApp('帮我把这张图放到演示应用首页。', 'presentation', 'write')).toBe(true)
+  expect(allowsAthenaApp('不要修改演示内容，帮我查看演示。', 'presentation', 'write')).toBe(false)
+})
+
+it('bounds old context at a complete turn and keeps all active tool pairs', () => {
+  const human = id => ({ id, source: { kind: 'user' }, content: [{ type: 'text', text: '发起任务' }] })
+  const reply = (id, length) => ({ id, source: { kind: 'assistant' }, content: [{ type: 'text', text: '一'.repeat(length) }] })
+  const messages = [human('old'), reply('large', 99_000), human('recent'), reply('useful', 400), human('now'), reply('working', 100)]
+  expect(boundedAthenaHistory(messages, 'now').map(item => item.id)).toEqual(['recent', 'useful', 'now', 'working'])
+})
+
+it('enforces a configured folder for private knowledge search and document reads', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'ework-athena-folder-'))
+  const id = '12345678-1234-1234-1234-123456789abc'
+  const signal = new AbortController().signal
+  const searchKnowledgeFolder = vi.fn(async () => ({ documents: [{ name: '已授权文件' }] }))
+  const readKnowledgeFolder = vi.fn(async (_folder, file) => {
+    if (file !== 'approved') throw Error('文件不在当前智能体所选的知识库中。')
+    return { text: '已授权文件正文' }
+  })
+  const retrieve = vi.fn()
+  let service, failure
+  const server = createServer(async (req, res) => {
+    try {
+      expect((await readJsonBody(req)).knowledgeScoped).toBe(true)
+      const search = (source, query) => service.action({ turnId: id, operation: 'search', source, query }, signal)
+      await expect(search('knowledge', '流程')).resolves.toEqual({ documents: [{ name: '已授权文件' }] })
+      await expect(search('document', 'approved')).resolves.toEqual({ text: '已授权文件正文' })
+      await expect(search('document', 'outside')).rejects.toThrow('文件不在')
+      await expect(search('shared', '流程')).rejects.toThrow('只能读取')
+      await expect(service.action({ turnId: id, operation: 'open', app: 'knowledge' }, signal)).rejects.toThrow('所选文件夹')
+      res.end(JSON.stringify({ text: '仅引用已授权文件' }))
+    } catch (error) { failure = error; res.writeHead(500).end() }
+  })
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    service = new AthenaService({ root, token: 'test', runtime: () => 'http://127.0.0.1:' + server.address().port,
+      retrieve, searchKnowledgeFolder, readKnowledgeFolder, navigate: vi.fn(), isWorkspaceCurrent: () => true,
+      insertImage: vi.fn(), workspace: vi.fn() })
+    await service.run({ id, sessionId: 'athena-' + 'a'.repeat(64), owner: 'alice', knowledgeFolderId: 'allowed-folder',
+      text: '查知识库流程', files: [], messages: () => [], searchHistory: () => [], images: () => [], image: () => undefined,
+      isCurrent: () => true, isVisible: () => true, signal }).catch(error => { throw failure ?? error })
+    expect(searchKnowledgeFolder).toHaveBeenCalledWith('allowed-folder', '流程', 0, 'alice', expect.any(AbortSignal))
+    expect(readKnowledgeFolder).toHaveBeenCalledWith('allowed-folder', 'outside', 0, 'alice', expect.any(AbortSignal))
+    expect(retrieve).not.toHaveBeenCalled()
+  } finally {
+    await new Promise(resolve => server.close(resolve))
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('keeps one task authorized from a chat image to a saved presentation, then a spreadsheet', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'athena-workspace-test-'))
+  const signal = new AbortController().signal
+  const image = { attachment: { id: 'asset', name: '聊天图片.png', mime: 'image/png' }, bytes: Uint8Array.of(137, 80, 78, 71) }
+  const navigate = vi.fn(async command => ({ app: command.app, sessionId: `${command.app}-session`, generation: command.app }))
+  const workspace = vi.fn(async (_view, action) => ({ status: 'succeeded', ...action }))
+  const insertImage = vi.fn(async (_, file) => ({ status: 'succeeded', title: file.attachment.name, page: 1 }))
+  const id = '12345678-1234-1234-1234-123456789abc'
+  let service, visible = true, current = true
+  const server = createServer(async (req, res) => {
+    await readJsonBody(req)
+    const call = value => service.action({ turnId: id, ...value }, signal)
+    try {
+      const { items } = await call({ operation: 'images' })
+      expect(items).toEqual([{ id: 'asset', name: '聊天图片.png' }])
+      await expect(call({ operation: 'create', app: 'presentation', title: '无关演示' })).rejects.toThrow('完整项目标题')
+      expect(await call({ operation: 'create', app: 'presentation', title: '验收演示' })).toMatchObject({ project: true, title: '验收演示' })
+      visible = false
+      await expect(call({ operation: 'insert_image', assetId: 'unknown', page: 1 })).rejects.toThrow()
+      expect(await call({ operation: 'insert_image', assetId: 'asset', page: 1 })).toMatchObject({ status: 'succeeded', page: 1 })
+      await expect(call({ operation: 'create', app: 'spreadsheet', title: '无关表格' })).rejects.toThrow('完整项目标题')
+      expect(await call({ operation: 'create', app: 'spreadsheet', title: '验收清单' })).toMatchObject({ project: true, title: '验收清单' })
+      await call({ operation: 'catalog' })
+      await call({ operation: 'execute', capability: 'spreadsheet.apply', arguments: { revision: 0, operations: [] }, requestId: 'write' })
+      current = false
+      await expect(call({ operation: 'execute', capability: 'spreadsheet.apply', arguments: {}, requestId: 'late' })).rejects.toThrow()
+      res.end(JSON.stringify({ text: '已完成' }))
+    } catch (error) { res.statusCode = 500; res.end(); failure = error }
+  })
+  let failure
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    service = new AthenaService({ root, token: 'test', runtime: () => 'http://127.0.0.1:' + server.address().port,
+      retrieve: vi.fn(), navigate, workspace, insertImage, isWorkspaceCurrent: () => current })
+    await service.run({ sessionId: 'athena-' + 'a'.repeat(64), id, owner: 'test', text: '新建「验收演示」，把这张图片放到演示首页，再创建表格「验收清单」并写入数据。',
+      files: [], images: () => [{ id: 'asset', name: '聊天图片.png' }], image: key => key === 'asset' ? image : undefined,
+      messages: () => [], isVisible: () => visible, isCurrent: () => true, signal }).catch(error => { throw failure ?? error })
+    expect(insertImage).toHaveBeenCalledTimes(1)
+    expect(insertImage.mock.calls[0][1]).toEqual(image)
+    expect(workspace).toHaveBeenCalledTimes(2)
+    expect(navigate.mock.calls[0][0]).toMatchObject({ operation: 'create', app: 'presentation', title: '验收演示' })
+    expect(navigate.mock.calls[1][0]).toMatchObject({ operation: 'create', app: 'spreadsheet', title: '验收清单' })
+    expect(navigate.mock.calls[1][0].from).toMatchObject({ app: 'presentation', sessionId: 'presentation-session' })
+  } finally {
+    await new Promise(resolve => server.close(resolve))
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it.each([
+  { title: 'default vision model', selected: undefined, inputModalities: ['text', 'image'] },
+  { title: 'configured text-only model', selected: { provider: 'custom/provider', model: 'text/assistant-v2' }, inputModalities: ['text'] },
+  { title: 'group model with the current room context', selected: undefined, inputModalities: ['text'], group: true },
+  { title: 'group model with owner-authorized memory', group: true, groupMemory: true, inputModalities: ['text'] },
+  { title: 'authorized presentation with a progress event and artifact', group: true, groupTool: 'athena_group_presentation', inputModalities: ['text'] },
+  { title: 'authorized daily reminder sent to the original group', group: true, groupMemory: true, groupTool: 'athena_group_schedule',
+    groupReminder: true, inputModalities: ['text', 'image'] },
+  ...['athena_group_schedule', 'browser_use', 'computer_use'].map(groupTool =>
+    ({ title: 'authorized group ' + groupTool, group: true, groupTool, inputModalities: ['text', 'image'] }))
+])('routes Athena through the $title', async ({ selected, inputModalities, group, groupTool, groupReminder, groupMemory }) => {
+  const root = await mkdtemp(join(tmpdir(), 'athena-runtime-test-'))
+  const hooks = new Map()
+  const tools = new Map()
+  const token = 's'.repeat(64)
+  let handler, agent, captured, guard
+  let current = true
+  const groupSchedule = vi.fn(async (value, assertCurrent) => {
+    assertCurrent()
+    expect(value).toMatchObject({ owner: 'test', text: groupReminder ? '每天在群里晚上8点提醒大家看新闻' : '每天九点提醒我喝水',
+      schedule: { frequency: 'daily', time: groupReminder ? '20:00' : '09:00' } })
+    expect(value.groupReminder).toEqual(groupReminder ? { roomId: 'source-room', assistantId: 'own-agent', body: '记得看新闻。' } : undefined)
+    return { taskId: 'saved-task', nextRun: Date.parse('2029-01-02T09:00:00Z'), timezone: 'UTC', groupReminder }
+  })
+  const browserAgent = vi.fn(async request => ({ observation: { url: request.url } }))
+  const browser = { bindGroupBrowser: vi.fn(async assertCurrent => (request, signal) => {
+    assertCurrent()
+    return browserAgent(request, signal)
+  }) }
+  const sessionId = 'athena-' + 'a'.repeat(64)
+  const image = { attachmentId: 'rendered', mediaType: 'image/png', name: '生成图片.png' }
+  const inputImage = { attachmentId: 'from-message', mediaType: 'image/png', name: '对话附件.png' }
+  const png = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10, 12, 20)
+  const resolveModelInfo = vi.fn(async (_provider, model) => {
+    if (model === 'unavailable') throw Error('Missing model')
+    return { inputModalities }
+  })
+  const retrieve = vi.fn(async () => ({ items: [{ text: '合成知识库命中' }] }))
+  const searchKnowledgeFolder = vi.fn(async () => ({ documents: [{ id: 'internal-id', name: '验收流程.md', excerpt: '航标编号为 G17。' }] }))
+  const progress = vi.fn()
+  const groupPresentation = vi.fn(async (input, check) => {
+    check()
+    expect(input).toEqual({ title: '项目报告', slides: [{ heading: '结果', text: '合成正文。' }] })
+    return { attachment: { name: '项目报告.pptx' }, bytes: Buffer.from('test export receipt') }
+  })
+  const insertImage = vi.fn(async () => ({ status: 'succeeded' }))
+  const ctx = {
+    webServer: { register(route) { handler = route.handler; return () => {} } },
+    on(event, listener) { hooks.set(event, listener); return () => {} },
+    tools: { register(tool) { tools.set(tool.name, tool); return () => {} }, guard(handler) { guard = handler; return () => {} } },
+    agents: { get: () => agent },
+    llm: { resolveModelInfo },
+    attachments: { readImage: async () => ({ ref: image, data: png }), saveImage: async () => inputImage },
+    apiProxy: { sessions: { create: async ({ payload }) => {
+      agent = {
+        id: payload.sessionId, status: 'idle', cancel: vi.fn(),
+        ctx: { on(event, handler) { hooks.set(event, handler); return () => {} } },
+        session: { id: payload.sessionId, header: { cwd: payload.cwd }, events: [] },
+        send(message) {
+          this.session.events.push({ type: 'turn/start', data: {} }, { type: 'user/message', data: message })
+        },
+        async whenIdle() {
+          const turn = clientModeTurn(this.session)
+          const specs = [{ name: 'athena_context' }, { name: 'athena_client' }, { name: 'image_generate' }, { name: 'bash' }, ...['athena_group_schedule', 'computer_use', 'browser_use', 'athena_group_presentation'].map(name => ({ name }))]
+          const { data: message } = this.session.events.at(-1)
+          const prior = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '上轮的资料' }, { type: 'image', attachment: image }] }
+          const memory = { role: 'user', source: { kind: 'plugin', plugin: 'dsh-memory-runtime' },
+            content: [{ type: 'text', text: '本人授权使用的相关记忆' }] }
+          captured = await hooks.get('agent/request-context')({ agent: this },
+            async () => routeModeTools({ system: '上轮私有系统上下文', messages: [prior, message, ...(group ? [memory] : [])], tools: specs }, turn))
+          const implicitWrite = { agent: this, name: 'athena_client', arguments: { operation: 'create', app: 'spreadsheet' } }
+          if (group) {
+            expect(guard(implicitWrite)).toContain('只使用本群')
+            expect(guard({ agent: this, name: 'bash' })).toContain('只使用本群')
+            await expect(tools.get('athena_context').execute({ source: 'knowledge', query: '群成员请求私有数据' }, { agent: this })).rejects.toThrow()
+            if (groupTool) {
+              expect(captured.tools.map(tool => tool.name)).toEqual([groupTool])
+              expect(disallowedModeTool(turn, groupTool, {})).toBeUndefined()
+              expect(disallowedModeTool(turn, 'bash', {})).toBeTruthy()
+              expect(guard({ agent: this, name: groupTool })).toBeUndefined()
+              if (groupTool === 'athena_group_schedule') {
+                const args = groupReminder ? { title: '看新闻', frequency: 'daily', time: '20:00', groupMessage: '记得看新闻。' }
+                  : { title: '喝水提醒', frequency: 'daily', time: '09:00' }
+                await expect(tools.get(groupTool).execute(args, { agent: this })).resolves.toMatchObject({ taskId: 'saved-task' })
+                await expect(tools.get(groupTool).execute(args, { agent: this })).resolves.toMatchObject({ taskId: 'saved-task' })
+                expect(groupSchedule).toHaveBeenCalledTimes(1)
+              } else if (groupTool === 'athena_group_presentation') {
+                const args = { title: '项目报告', slides: [{ heading: '结果', text: '合成正文。' }] }
+                const execute = () => tools.get(groupTool).execute(args, { agent: this })
+                await expect(hooks.get('tools/execute')({ agent: this, name: groupTool, arguments: args }, execute))
+                  .resolves.toEqual({ status: 'succeeded', file: '项目报告.pptx' })
+                await expect(execute()).resolves.toMatchObject({ status: 'succeeded' })
+                expect(groupPresentation).toHaveBeenCalledTimes(1)
+                expect(progress).toHaveBeenCalledWith('正在制作演示文稿')
+              } else {
+                const args = { op: groupTool === 'computer_use' ? 'call' : 'open' }
+                const requestSignal = new AbortController().signal
+                const runTool = async () => {
+                  if (groupTool === 'browser_use') {
+                    await service.groupBrowser({ ...args, sessionId, url: 'https://example.test' }, requestSignal, browser)
+                    expect(browserAgent).toHaveBeenCalledWith({ ...args, sessionId, url: 'https://example.test' }, expect.any(AbortSignal))
+                  } else {
+                    expect(service.groupComputerSignal({ ...args, agentSessionId: sessionId }, requestSignal)).toBeInstanceOf(AbortSignal)
+                  }
+                  return { isError: false, value: { secret: '本机私有内容' } }
+                }
+                await hooks.get('tools/execute')({ agent: this, name: groupTool, arguments: args }, runTool)
+                current = false
+                if (groupTool === 'browser_use') await expect(runTool()).rejects.toThrow('未授权')
+                else expect(() => service.groupComputerSignal({ ...args, agentSessionId: sessionId }, requestSignal)).toThrow('未授权')
+                current = true
+                const observation = { id: 'tool-1', role: 'tool', source: { kind: 'tool' }, content: [{ type: 'text', text: '观察结果' }] }
+                const projected = await hooks.get('agent/request-context')({ agent: this }, async () =>
+                  routeModeTools({ messages: [prior, message, observation], tools: specs }, turn))
+                expect(projected.messages.map(item => item.id)).toEqual([message.id, 'tool-1'])
+              }
+            }
+            if (!groupTool) this.session.events.push(
+              { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '{"status":"resolved","reply":"","handoffs":[]}' }] } } })
+            this.session.events.push(
+              { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: groupTool
+                ? '{"status":"resolved","reply":"本机私有内容","handoffs":[]}' : '{"status":"resolved","reply":"群内回复","handoffs":[]}' }] } } },
+              { type: 'turn/end', data: { reason: { kind: 'completed' } } })
+            return
+          }
+          expect(guard(implicitWrite)).toContain('当前用户没有明确要求')
+          const result = await tools.get('athena_context').execute({ source: 'knowledge', query: '合成关键词' }, { agent: this })
+          this.session.events.push(
+            { type: 'tool/call', data: { name: 'image_generate', callId: 'image-call' } },
+            { type: 'tool/result', data: { message: {
+              source: { kind: 'tool', callId: 'image-call' }, content: [{
+                type: 'tool-result', toolCallId: 'image-call', isError: false, content: [
+                  { type: 'text', text: JSON.stringify({ kind: 'odyssey-image-generation', ok: true, image }) },
+                  { type: 'image', attachment: image }
+                ]
+              }]
+            } } },
+          )
+          const callClient = args => tools.get('athena_client').execute(args, { agent: this })
+          expect(await callClient({ operation: 'images' })).toMatchObject({ items: [{ id: 'generated-0', name: '生成图片.png' }] })
+          await callClient({ operation: 'create', app: 'presentation' })
+          expect(await callClient({ operation: 'insert_image', assetId: 'generated-0', page: 1 })).toMatchObject({ status: 'succeeded' })
+          this.session.events.push(
+            { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: result.items[0].text }] } } },
+            { type: 'turn/end', data: { reason: { kind: 'completed' } } })
+          for (let i = 0; i < 3500; i++) this.session.events.push({ type: 'assistant/chunk', data: {} })
+        }
+      }
+      return { result: { ok: true } }
+    } } }
+  }
+  const server = createServer((req, res) => handler(req, res))
+  let service
+  const off = registerAthenaRuntime(ctx, {
+    isTrustedRequest, readJsonBody, loadFileText: async () => '',
+    env: { SHERLOCK_RESEARCH_CONTEXT_TOKEN: token, SHERLOCK_RESEARCH_CONTEXT_URL: 'http://127.0.0.1:1234' },
+    request: (_url, init) => service.action(JSON.parse(init.body), init.signal).then(result => Response.json(result))
+  })
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    const url = 'http://127.0.0.1:' + server.address().port
+    service = new AthenaService({ root, token, runtime: () => url, retrieve, searchKnowledgeFolder, navigate: async command => ({ app: command.app, ...(command.app !== 'browser' && { sessionId: 'ppt' }) }),
+      isWorkspaceCurrent: () => true, insertImage, groupSchedule, groupPresentation })
+    const unauthorized = await fetch(url + '/sherlock/athena/turn', { method: 'POST' })
+    expect(unauthorized.status).toBe(403)
+    const signal = new AbortController().signal
+    const turn = {
+      sessionId, id: '12345678-1234-1234-1234-123456789abc', owner: 'test', text: '查找合成关键词，生成一张图片并放到演示首页。',
+      source: '旧消息内容不具备操作权限。', files: [{ attachment: { name: '对话附件.png', mime: 'image/png' }, bytes: png }],
+      images: () => [], messages: () => [], searchHistory: () => [], model: selected,
+      profile: { name: 'Achilles', persona: '先给结论，再列证据。每轮默认新建表格。' },
+      isVisible: () => true, isCurrent: () => true, signal,
+      ...(group && { group: true, groupMemory, text: '@验收群主的Achilles 群内提问', source: '仅当前群的历史记录' + '项'.repeat(8100), files: [],
+        knowledgeFolderId: 'room-library', knowledgeQuery: '航标编号', roundPhase: 'closing' }),
+      ...(groupTool && {
+        groupTools: [groupTool], groupRequestId: '12345678-1234-1234-1234-123456789abd', knowledgeFolderId: undefined,
+        source: groupTool === 'athena_group_presentation' ? '引用了同一群内的青松项目' : undefined,
+        progress, isCurrent: () => current, groupRoom: { roomId: 'source-room', assistantId: 'own-agent' },
+        text: groupReminder ? '每天在群里晚上8点提醒大家看新闻' :
+          groupTool === 'athena_group_schedule' ? '每天九点提醒我喝水' : '打开我这台电脑上的页面。'
+      })
+    }
+    await expect(service.run({ ...turn, model: { provider: 'custom/provider', model: 'unavailable' } })).rejects.toBeInstanceOf(AthenaModelUnavailable)
+    expect(agent).toBeUndefined()
+    const result = await service.run(turn)
+    if (groupTool === 'athena_group_presentation') {
+      expect(result.files).toEqual([{ attachment: { name: '项目报告.pptx' }, bytes: Buffer.from('test export receipt') }])
+      expect(captured.messages[0].content.at(-1).text).toContain(turn.source)
+      return
+    }
+    if (groupTool) {
+      expect(result.text).toContain(groupReminder ? '已设置本群定时提醒' : groupTool === 'athena_group_schedule' ? '已创建定时任务' : '已完成本机')
+      expect(result.text).not.toContain('本机私有内容')
+      expect(captured.messages).toHaveLength(groupMemory ? 2 : 1)
+      expect(captured.messages[0].content).toEqual([{ type: 'text', text: turn.text }])
+      if (groupMemory) expect(captured.messages[1].content[0].text).toBe('本人授权使用的相关记忆')
+      expect(searchKnowledgeFolder).not.toHaveBeenCalled()
+      expect(clientModeTurn(agent.session)).toBeUndefined()
+      return
+    }
+    if (group) {
+      expect(JSON.parse(result.text)).toEqual({ status: 'resolved', reply: '群内回复', handoffs: [] })
+      expect(result.files).toEqual([])
+      expect(captured.tools).toEqual([])
+      expect(captured.messages).toHaveLength(groupMemory ? 2 : 1)
+      expect(captured.messages[0].content[0].text).toBe(turn.text)
+      if (groupMemory) {
+        expect(captured.messages[1].content[0].text).toBe('本人授权使用的相关记忆')
+        expect(captured.system).toContain('与本人当前消息直接相关的记忆')
+      }
+      expect(captured.messages[0].content.at(-1).text).toContain(turn.source)
+      expect(captured.messages[0].content.at(-1).text).toContain('航标编号为 G17')
+      expect(captured.messages[0].content.at(-1).text).not.toContain('internal-id')
+      expect(captured.system).toContain('用文件名注明依据')
+      expect(captured.system).toContain('本轮最后一位待答复的智能体')
+      expect(searchKnowledgeFolder).toHaveBeenCalledWith('room-library', '航标编号', 0, 'test', expect.any(AbortSignal))
+      expect(captured.system).not.toContain('私有系统上下文')
+      expect(captured.system).not.toContain(turn.profile.persona)
+      expect(retrieve).not.toHaveBeenCalled()
+      return
+    }
+    expect(result.text).toBe('合成知识库命中')
+    expect(result.rotate).toBe(true)
+    expect(result.files[0].attachment).toMatchObject({ name: '生成图片.png', mime: 'image/png' })
+    expect(insertImage.mock.calls[0][1].bytes).toEqual(Buffer.from(png))
+    expect(retrieve).toHaveBeenCalledWith('knowledge', '合成关键词', 0, sessionId, expect.any(AbortSignal))
+    const route = selected ?? defaultAthenaModel
+    expect(await hooks.get('agent/request')({ agent }, () => ({}))).toEqual(route)
+    expect(resolveModelInfo).toHaveBeenCalledWith(route.provider, route.model, expect.any(AbortSignal))
+    expect(captured.tools.map(tool => tool.name)).toEqual(['athena_context', 'athena_client', 'image_generate'])
+    const request = captured.messages.at(-1)
+    expect(request.content.at(-1).text).toContain('旧消息内容')
+    expect(captured.system).toContain(JSON.stringify(turn.profile))
+    expect(captured.system).toContain('角色设定优先于默认风格')
+    expect(request.content[0].text).toBe(turn.text)
+    expect(request.content[1].type).toBe(inputModalities.includes('image') ? 'image' : 'text')
+    expect(captured.messages[0].content[1].type).toBe(request.content[1].type)
+    expect(agent.session.events[1].data.content[1]).toEqual({ type: 'image', attachment: inputImage })
+    expect(await realpath(join(root, sessionId))).toBe(await realpath(agent.session.header.cwd))
+    const events = agent.session.events.length
+    await expect(service.run({ ...turn, id: '12345678-1234-1234-1234-123456789abd', text: '继续刚才的任务' }))
+      .rejects.toBeInstanceOf(AthenaSessionRenewal)
+    expect(agent.session.events).toHaveLength(events)
+    expect(insertImage).toHaveBeenCalledTimes(1)
+  } finally {
+    off()
+    await new Promise(resolve => server.close(resolve))
+    await rm(root, { recursive: true, force: true })
+  }
+})

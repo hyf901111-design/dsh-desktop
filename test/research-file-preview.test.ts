@@ -12,6 +12,7 @@ import {
   symlink,
   writeFile
 } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -1271,6 +1272,62 @@ describe('sherlock-preview protocol responses', () => {
     expect((await registry.handle(new Request(descriptor.url))).status).toBe(404)
   })
 
+  it('opens a self-contained workbench page from sidebar or Finder with isolated scripts and no project subresources', async () => {
+    const { registry, workspace } = await fixture()
+    const name = '旅行分账.workbench.html'
+    const source = '<!doctype html><html><body><output>0</output><script>document.querySelector("output").value=4</script></body></html>'
+    await writeFile(path.join(workspace, name), source)
+    const origin = 'http://127.0.0.1:43123'
+    const descriptors = [
+      await registry.admitSidebar({sessionId:'session-1',nodeId:'page',relativePath:name}),
+      await registry.admitFinder({sessionId:'session-1',nodeId:'dropped',path:path.join(workspace, name)})
+    ]
+    for (const descriptor of descriptors) {
+      expectDescriptor(descriptor)
+      const response = await registry.handle(new Request(descriptor.url),origin)
+      expect(await response.text()).toBe(source)
+      const policy = response.headers.get('Content-Security-Policy')
+      expect(policy).toContain("sandbox allow-scripts; default-src 'none'")
+      expect(policy).toContain("connect-src 'none'")
+      expect(policy).not.toContain('allow-same-origin')
+      expect((await registry.handle(new Request(new URL('sibling.js',descriptor.url)),origin)).status).toBe(403)
+      const embedded = descriptor.url+'?workbench'
+      const view = await registry.handle(new Request(embedded),origin)
+      const bytes = Buffer.from(await view.arrayBuffer())
+      expect(view.headers.get('Content-Security-Policy')).toBe(policy)
+      expect(bytes.toString()).toContain('data-workbench-page-style')
+      expect(bytes.subarray(0,Buffer.byteLength(source)).toString()).toBe(source)
+      const head = await registry.handle(new Request(embedded,{method:'HEAD'}),origin)
+      expect(head.headers.get('Content-Length')).toBe(String(bytes.length))
+      const start = Buffer.byteLength(source)-3
+      const range = await registry.handle(new Request(embedded,{headers:{Range:`bytes=${start}-${start+12}`}}),origin)
+      expect(range.status).toBe(206)
+      expect(Buffer.from(await range.arrayBuffer())).toEqual(bytes.subarray(start,start+13))
+      expect((await registry.handle(new Request(embedded))).status).toBe(403)
+    }
+    await writeFile(path.join(workspace,'regular.html'),source)
+    const regular = await registry.admitSidebar({sessionId:'session-1',nodeId:'raw',relativePath:'regular.html'})
+    expectDescriptor(regular)
+    expect((await registry.handle(new Request(regular.url+'?workbench'),origin)).status).toBe(403)
+    const raw = await registry.handle(new Request(regular.url),origin)
+    expect(await raw.text()).toBe(source)
+    const fileView = regular.url+'?board-scroll'
+    const embedded = await registry.handle(new Request(fileView),origin)
+    const bytes = Buffer.from(await embedded.arrayBuffer())
+    const suffix = bytes.subarray(Buffer.byteLength(source)).toString()
+    const script = suffix.match(/^\s*<script>([\s\S]+)<\/script>$/)?.[1]
+    expect(script).toContain('sherlock-content-pan')
+    const digest = createHash('sha256').update(script!).digest('base64')
+    expect(embedded.headers.get('Content-Security-Policy')).toBe(raw.headers.get('Content-Security-Policy')!.replace(/(script-src [^;]+)/, "$1 'sha256-"+digest+"'"))
+    expect((await registry.handle(new Request(fileView))).status).toBe(403)
+    const start = Buffer.byteLength(source)-3
+    const partial = await registry.handle(new Request(fileView,{headers:{Range:'bytes='+start+'-'}}),origin)
+    expect(partial.status).toBe(206)
+    expect(Buffer.from(await partial.arrayBuffer())).toEqual(bytes.subarray(start))
+    expect((await registry.handle(new Request(descriptors[0]!.url+'?board-scroll'),origin)).status).toBe(403)
+
+  })
+
   it('serves HTML capability-origin modules and practical local resources inside one realpath-fenced root', async () => {
     const { registry, root } = await fixture()
     const site = path.join(root, 'site')
@@ -1651,7 +1708,7 @@ describe('Research preview privileged IPC registration', () => {
       path: filePath,
       sessionId: 'session-1',
       nodeId: 'node-1'
-    }))).rejects.toThrow('main Sherlock window')
+    }))).rejects.toThrow('main EWork Odyssey window')
     const descriptor = await finder?.(trusted, {
       path: filePath,
       sessionId: 'session-1',
@@ -1667,7 +1724,7 @@ describe('Research preview privileged IPC registration', () => {
       sessionId: 'session-1', nodeId: 'node-1',
       authorizationId: descriptor.authorizationId,
       capabilityToken: descriptor.capabilityToken
-    }))).rejects.toThrow('main Sherlock window')
+    }))).rejects.toThrow('main EWork Odyssey window')
     expect(await release?.(trusted, {
       sessionId: 'session-1', nodeId: 'node-1',
       authorizationId: descriptor.authorizationId,
@@ -1693,4 +1750,22 @@ describe('Research preview privileged IPC registration', () => {
       authorizationId: descriptor.authorizationId
     })).toBeNull()
   })
+})
+
+it('retains an export-only grant for a dropped unsupported file without enabling preview access', async () => {
+  const { registry, workspace, userData } = await fixture()
+  const file = path.join(workspace, 'clip.mp4')
+  await writeFile(file, Buffer.from('unsupported-video-bytes'))
+  const identity = { path:file, sessionId:'session-1', nodeId:'video-node' }
+  expect(await registry.admitFinder(identity)).toBeNull()
+  const grant = await registry.admitFinder(identity, true)
+  expect(grant).toMatchObject({ name:'clip.mp4', contentType:'application/octet-stream', url:'' })
+  const request = { sessionId:identity.sessionId,nodeId:identity.nodeId,authorizationId:grant!.authorizationId }
+  expect(await registry.resolveExportSource(request)).toMatchObject({path:await realpath(file),name:'clip.mp4'})
+  expect(await registry.resolveExportSource({...request,sessionId:'other-session'})).toBeNull()
+  expect((await registry.handle(new Request(`sherlock-preview://${grant!.capabilityToken}/`))).status).toBe(403)
+  const restored = new ResearchFilePreviewRegistry({storage:new FileResearchPreviewAuthorizationStorage(userData)})
+  expect(await restored.resolveExportSource(request)).toMatchObject({path:await realpath(file)})
+  restored.revokeAuthorization(grant!.authorizationId)
+  expect(await restored.resolveExportSource(request)).toBeNull()
 })

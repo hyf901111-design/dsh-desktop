@@ -1,0 +1,294 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261201-04",
+  "branch": "codex/integration/20261201-04",
+  "baseMainCommit": "21cd5d32e879a562380fad981fcb3bc6ffdb6f2e",
+  "expectedMainCommit": "21cd5d32e879a562380fad981fcb3bc6ffdb6f2e",
+  "createdAt": "2026-12-01T02:23:17.358Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "1.8.5 升级后首次启动的新功能引导",
+        "branch": "codex/feat/update-intro-185-20261201",
+        "baseCommit": "3eb0194f52e29795b189de133d9e369d3bfaad94",
+        "tipCommit": "0a4707ccf5c64c3852ba0189b205310a5cb19835",
+        "commits": [
+          {
+            "commit": "0a4707ccf5c64c3852ba0189b205310a5cb19835",
+            "parents": [
+              "3eb0194f52e29795b189de133d9e369d3bfaad94"
+            ],
+            "subject": "修复：提升创建应用引导演示在 Retina 屏的清晰度"
+          }
+        ],
+        "files": [
+          {
+            "status": "D",
+            "path": "src/preload/post-update-intro-assets/dark-still.webp"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/post-update-intro-assets/dark.webp"
+          },
+          {
+            "status": "D",
+            "path": "src/preload/post-update-intro-assets/light-still.webp"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/post-update-intro-assets/light.webp"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/post-update-intro.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/post-update-intro.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/post-update-intro-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/post-update-intro.test.ts",
+              "test/post-update-intro-browser.test.ts",
+              "test/onboarding-patch.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "23 项聚焦检查通过，覆盖升级判定、弹出时机、关闭、主题和减少动态效果。",
+            "verifiedCommit": "0a4707ccf5c64c3852ba0189b205310a5cb19835",
+            "completedAt": "2026-12-01T03:04:50.032Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "0a4707ccf5c64c3852ba0189b205310a5cb19835",
+            "completedAt": "2026-12-01T03:04:50.032Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "在 2× 像素密度的 Chromium 中核对双主题无损实屏、平移与悬停、减少动态效果及关闭行为。"
+        },
+        "acceptanceCriteria": [
+          "已有较早版本安装记录的用户升级到 1.8.5 后，在主界面首次可用时弹出一次。",
+          "1.8.5 全新安装、再次启动及后续版本不展示。",
+          "按已确认 Figma 方案渲染卡片、通栏按钮和创建新应用入口循环动画。"
+        ],
+        "risks": [
+          "尚需在正式 1.8.5 安装包上验证实际升级链路。"
+        ],
+        "generatedAt": "2026-12-01T03:04:50.032Z"
+      },
+      "merged": {
+        "mergeCommit": "5cd520342e0d6994cfe2792af7cd49b1dfefb7f2",
+        "verificationCommit": "5cd520342e0d6994cfe2792af7cd49b1dfefb7f2",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/post-update-intro.test.ts",
+              "test/post-update-intro-browser.test.ts",
+              "test/onboarding-patch.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/post-update-intro.test.ts test/post-update-intro-browser.test.ts test/onboarding-patch.test.ts",
+            "verifiedCommit": "5cd520342e0d6994cfe2792af7cd49b1dfefb7f2",
+            "completedAt": "2026-12-01T03:05:03.611Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "5cd520342e0d6994cfe2792af7cd49b1dfefb7f2",
+            "completedAt": "2026-12-01T03:05:03.611Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/research-board-sidebar-overflow.test.ts",
+              "test/sidebar-session-recency.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/research-board-sidebar-overflow.test.ts test/sidebar-session-recency.test.ts",
+            "verifiedCommit": "5cd520342e0d6994cfe2792af7cd49b1dfefb7f2",
+            "completedAt": "2026-12-01T03:05:03.611Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-01T03:05:03.611Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "修复启动时协作看板会话误高亮",
+        "branch": "codex/feat/collaboration-sidebar-selection-20261201",
+        "baseCommit": "21cd5d32e879a562380fad981fcb3bc6ffdb6f2e",
+        "tipCommit": "b39fe627a1188b3e8c1a9add545e05304950a2e9",
+        "commits": [
+          {
+            "commit": "b39fe627a1188b3e8c1a9add545e05304950a2e9",
+            "parents": [
+              "21cd5d32e879a562380fad981fcb3bc6ffdb6f2e"
+            ],
+            "subject": "修复：启动时协作看板会话误高亮"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/research-boards-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-board-sidebar-overflow.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/research-board-sidebar-overflow.test.ts",
+              "test/sidebar-session-recency.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "17 项聚焦检查通过，包含启动缺少会话 ID 的回归验证。",
+            "verifiedCommit": "b39fe627a1188b3e8c1a9add545e05304950a2e9",
+            "completedAt": "2026-12-01T02:29:56.741Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "b39fe627a1188b3e8c1a9add545e05304950a2e9",
+            "completedAt": "2026-12-01T02:29:56.741Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "使用实际 React 侧栏复现两条未绑定看板同时高亮，修复后核对启动、恢复工作区会话与恢复协作会话的行样式和 aria-current。"
+        },
+        "acceptanceCriteria": [
+          "启动阶段尚无当前会话时，侧栏协作看板保持未选中。",
+          "恢复协作看板会话后仅高亮匹配的那一项。"
+        ],
+        "risks": [],
+        "generatedAt": "2026-12-01T02:29:56.741Z"
+      },
+      "merged": {
+        "mergeCommit": "1fbacf82908ca88f41e9fbce4fe6437ac8b6c5cc",
+        "verificationCommit": "1fbacf82908ca88f41e9fbce4fe6437ac8b6c5cc",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/post-update-intro.test.ts",
+              "test/post-update-intro-browser.test.ts",
+              "test/onboarding-patch.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/post-update-intro.test.ts test/post-update-intro-browser.test.ts test/onboarding-patch.test.ts",
+            "verifiedCommit": "1fbacf82908ca88f41e9fbce4fe6437ac8b6c5cc",
+            "completedAt": "2026-12-01T02:30:18.109Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "1fbacf82908ca88f41e9fbce4fe6437ac8b6c5cc",
+            "completedAt": "2026-12-01T02:30:18.109Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/research-board-sidebar-overflow.test.ts",
+              "test/sidebar-session-recency.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/research-board-sidebar-overflow.test.ts test/sidebar-session-recency.test.ts",
+            "verifiedCommit": "1fbacf82908ca88f41e9fbce4fe6437ac8b6c5cc",
+            "completedAt": "2026-12-01T02:30:18.109Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-01T02:30:18.109Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/post-update-intro.test.ts",
+        "test/post-update-intro-browser.test.ts",
+        "test/onboarding-patch.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/research-board-sidebar-overflow.test.ts",
+        "test/sidebar-session-recency.test.ts"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

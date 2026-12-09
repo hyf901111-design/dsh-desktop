@@ -1,7 +1,10 @@
 import { createRequire } from 'node:module'
 import { readFile } from 'node:fs/promises'
+import { patchFigmaAboutUpdates } from '../scripts/lib/figma-updates-client.mjs'
+import { updateReleaseNoteBlocks } from '../src/preload/update-view'
 import { runInNewContext } from 'node:vm'
-import { Window } from 'happy-dom'
+import { Window, type HTMLButtonElement as HappyButton } from 'happy-dom'
+import type { UpdateStatus } from '../src/shared/contracts'
 import { describe, expect, it, vi } from 'vitest'
 
 type ClientBundle = Record<string, unknown>
@@ -61,10 +64,10 @@ async function loadSettingsBundle(options?: {
   browserWindow?: Window
   aboutBridge?: AboutBridge
 }): Promise<ClientBundle> {
-  const source = await readFile(
+  const source = patchFigmaAboutUpdates(await readFile(
     'node_modules/@deepseek-ai/dsh-client-ui-settings-general/lib/client.js',
     'utf8'
-  )
+  ))
   let descriptor: BundleDescriptor | undefined
   const document = options?.browserWindow?.document ?? {
     querySelector: () => null,
@@ -75,7 +78,7 @@ async function loadSettingsBundle(options?: {
   Object.assign(bundleWindow, {
     sherlockAbout: options?.aboutBridge ?? {
       getInfo: async (): Promise<AboutInfo> => ({
-        productName: 'Sherlock',
+        productName: 'EWork Odyssey',
         version: '0.6.7',
         releaseNotes: []
       }),
@@ -138,7 +141,41 @@ function installBrowserGlobals(browserWindow: Window): () => void {
   }
 }
 
-describe('Sherlock About settings', () => {
+describe('EWork Odyssey About settings', () => {
+  it('merges release notes duplicated during integration without losing distinct changes', async () => {
+    const { transformSync } = requireModule('esbuild') as typeof import('esbuild')
+    const source = await readFile('src/preload/about-info.ts', 'utf8')
+    // Reproduce two branches prepending the same version to the real localized data.
+    const fixture = [
+      { version: '0.9.5', date: '', title: '', items: ['共同修复', '首分支修复'] },
+      { version: '0.9.4', date: '2026-09-08', items: ['历史修复'] },
+      { version: '0.9.5', date: '2026-09-09', title: '模式与交互优化', items: ['共同修复', '另一分支修复'] },
+      { version: '0.9.5', date: '2026-09-10', title: '后续标题', items: ['另一分支修复'] }
+    ]
+    const compiled = transformSync(`${source}\nreleaseNotes.zh = ${JSON.stringify(fixture)};\nreleaseNotes.en = ${JSON.stringify(fixture)};`, { loader: 'ts', format: 'cjs' }).code
+    const context = {
+      module: { exports: {} },
+      exports: {},
+      require(id: string) {
+        if (id === './update-view') return { updateReleaseNoteBlocks }
+        throw new Error(`Unexpected About dependency: ${id}`)
+      }
+    }
+    runInNewContext(compiled, context)
+    const about = context.module.exports as typeof import('../src/preload/about-info')
+    for (const locale of ['zh', 'en'] as const) {
+      const result = about.buildSherlockAboutInfo('0.9.5', locale)
+      expect(result.version).toBe('0.9.5')
+      expect(result.releaseNotes).toEqual([
+        { version: '0.9.5', date: '2026-09-09', title: '模式与交互优化', items: ['共同修复', '首分支修复', '另一分支修复'] },
+        { version: '0.9.4', date: '2026-09-08', items: ['历史修复'] }
+      ])
+      result.releaseNotes[0]!.items.push('仅调用方修改')
+      expect(about.buildSherlockAboutInfo('0.9.5', locale).releaseNotes[0]!.items).not.toContain('仅调用方修改')
+      expect(about.buildSherlockAboutInfo('0.9.4', locale).releaseNotes.map(note => note.version)).toEqual(['0.9.4'])
+    }
+  })
+
   it('builds localized release notes around the real runtime version', async () => {
     const aboutModule = await import('../src/preload/about-info').catch(() => null)
 
@@ -148,17 +185,31 @@ describe('Sherlock About settings', () => {
     const zh = aboutModule.buildSherlockAboutInfo('9.8.7', 'zh')
     const en = aboutModule.buildSherlockAboutInfo('9.8.7', 'en')
 
-    expect(zh.productName).toBe('Sherlock')
+    expect(zh.releaseNotes.find(note => note.version === '0.9.6')).toMatchObject({ version: '0.9.6', date: '2026-09-15' })
+    expect(en.releaseNotes.find(note => note.version === '0.9.6')).toBeDefined()
+    expect(zh.releaseNotes.find(note => note.version === '0.9.6')?.items.some((item) => item.includes('研究'))).toBe(true)
+    expect(zh.releaseNotes.find((note) => note.version === '0.8.4')).toMatchObject({ version: '0.8.4', date: '2026-09-06' })
+    expect(en.releaseNotes.find((note) => note.version === '0.8.4')?.items).toHaveLength(3)
+    expect(zh.releaseNotes.find((note) => note.version === '0.8.3')).toMatchObject({ version: '0.8.3', date: '2026-09-06' })
+    expect(en.releaseNotes.find((note) => note.version === '0.8.3')).toMatchObject({ version: '0.8.3', date: '2026-09-06' })
+    expect(zh.releaseNotes.find((note) => note.version === '0.8.3')?.items).toHaveLength(1)
+    expect(en.releaseNotes.find((note) => note.version === '0.8.3')?.items).toHaveLength(1)
+    expect(zh.releaseNotes.find((note) => note.version === '0.8.2')).toMatchObject({ version: '0.8.2', date: '2026-09-06' })
+    expect(en.releaseNotes.find((note) => note.version === '0.8.2')).toMatchObject({ version: '0.8.2', date: '2026-09-06' })
+    expect(zh.releaseNotes.find((note) => note.version === '0.8.2')?.items).toHaveLength(6)
+    expect(en.releaseNotes.find((note) => note.version === '0.8.2')?.items).toHaveLength(6)
+    expect(zh.releaseNotes.find((note) => note.version === '0.8.2')?.items.some((item) => item.includes('Fn'))).toBe(true)
+    expect(zh.productName).toBe('EWork Odyssey')
     expect(zh.version).toBe('9.8.7')
-    expect(zh.releaseNotes[0]).toMatchObject({ version: '0.8.1', date: '2026-09-04' })
-    expect(en.releaseNotes[0]).toMatchObject({ version: '0.8.1', date: '2026-09-04' })
-    expect(zh.releaseNotes[0]?.items).toHaveLength(2)
-    expect(en.releaseNotes[0]?.items).toHaveLength(2)
-    expect(zh.releaseNotes[0]?.items).toContain(
+    expect(zh.releaseNotes.find((note) => note.version === '0.8.1')).toMatchObject({ version: '0.8.1', date: '2026-09-04' })
+    expect(en.releaseNotes.find((note) => note.version === '0.8.1')).toMatchObject({ version: '0.8.1', date: '2026-09-04' })
+    expect(zh.releaseNotes.find((note) => note.version === '0.8.1')?.items).toHaveLength(2)
+    expect(en.releaseNotes.find((note) => note.version === '0.8.1')?.items).toHaveLength(2)
+    expect(zh.releaseNotes.find((note) => note.version === '0.8.1')?.items).toContain(
       '研究画布支持通过苹果触控板双指捏合与外扩缩放，提升手势灵敏度并以手势中心为锚点；画布空白区及网页、PDF 等组件内部均可使用'
     )
-    expect(zh.releaseNotes[1]?.version).toBe('0.8.0')
-    expect(zh.releaseNotes[2]).toEqual({
+    expect(zh.releaseNotes.find((note) => note.version === '0.8.0')?.version).toBe('0.8.0')
+    expect(zh.releaseNotes.find((note) => note.version === '0.7.9')).toEqual({
       version: '0.7.9',
       date: '2026-09-03',
       items: [
@@ -175,12 +226,12 @@ describe('Sherlock About settings', () => {
         '复制粘贴提示上移并在完成后两秒消失；“基于所选创建”增加图标、精简输入弹层，点击外部或失焦时自动关闭'
       ]
     })
-    expect(zh.releaseNotes[3]?.version).toBe('0.7.8')
+    expect(zh.releaseNotes.find((note) => note.version === '0.7.8')?.version).toBe('0.7.8')
     expect(en.version).toBe('9.8.7')
-    expect(en.releaseNotes[1]?.version).toBe('0.8.0')
-    expect(en.releaseNotes[2]?.version).toBe('0.7.9')
-    expect(en.releaseNotes[2]?.date).toBe('2026-09-03')
-    expect(en.releaseNotes[2]?.items).toEqual([
+    expect(en.releaseNotes.find((note) => note.version === '0.8.0')?.version).toBe('0.8.0')
+    expect(en.releaseNotes.find((note) => note.version === '0.7.9')?.version).toBe('0.7.9')
+    expect(en.releaseNotes.find((note) => note.version === '0.7.9')?.date).toBe('2026-09-03')
+    expect(en.releaseNotes.find((note) => note.version === '0.7.9')?.items).toEqual([
       'Research conversations now reference all material on the current canvas, including offscreen components, when nothing is selected or explicitly referenced',
       'Allocate context by question relevance: start with a compact catalog and key evidence, then search and read additional material on demand within bounded context budgets',
       'Added a current-canvas context indicator and source directory with a per-message opt-out; explicit references take priority and failed sends preserve the draft',
@@ -193,11 +244,11 @@ describe('Sherlock About settings', () => {
       'Fixed canvas clipboard shortcut focus: paste over non-editable canvas areas and keep shortcuts working after context-menu actions without intercepting editors or embedded pages',
       'Moved clipboard feedback above the toolbar with a two-second dismissal; added a Create from Selection icon and a simplified popover that closes on outside click or focus loss'
     ])
-    expect(en.releaseNotes[3]?.version).toBe('0.7.8')
+    expect(en.releaseNotes.find((note) => note.version === '0.7.8')?.version).toBe('0.7.8')
 
     const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
     const lockfile = JSON.parse(await readFile(new URL('../package-lock.json', import.meta.url), 'utf8'))
-    expect(manifest.version).toBe(zh.releaseNotes[0]?.version)
+    expect(aboutModule.buildSherlockAboutInfo(manifest.version, 'zh').releaseNotes[0]?.version).toBe(manifest.version)
     expect(lockfile.version).toBe(manifest.version)
     expect(lockfile.packages[''].version).toBe(manifest.version)
 
@@ -207,9 +258,10 @@ describe('Sherlock About settings', () => {
       manual: true
     }))
     const bridge = aboutModule.createSherlockAboutBridge(
-      async () => ({ currentVersion: '7.6.5' }),
+      async () => ({ currentVersion: '7.6.5', phase: 'idle', manual: false }),
       manualCheck,
-      'zh'
+      'zh',
+      { downloadUpdate: manualCheck, installUpdate: async () => {}, onUpdateStatusChanged: () => () => {} }
     )
     expect((await bridge.getInfo()).version).toBe('7.6.5')
     await expect(bridge.checkForUpdates()).resolves.toMatchObject({ phase: 'up-to-date' })
@@ -228,7 +280,7 @@ describe('Sherlock About settings', () => {
       browserWindow,
       aboutBridge: {
         getInfo: async () => ({
-          productName: 'Sherlock',
+          productName: 'EWork Odyssey',
           version: '0.7.2',
           releaseNotes: []
         }),
@@ -253,7 +305,7 @@ describe('Sherlock About settings', () => {
       'about.error': '暂时无法读取版本信息',
       'about.check': '检查更新',
       'about.checking': '正在检查更新…',
-      'about.upToDate': 'Sherlock 已是最新版本',
+      'about.upToDate': 'EWork Odyssey 已是最新版本',
       'about.updateAvailable': '发现新版本 {version}',
       'about.checkFailed': '检查更新失败'
     }
@@ -276,11 +328,75 @@ describe('Sherlock About settings', () => {
         button?.click()
       })
       expect(checkForUpdates).toHaveBeenCalledOnce()
-      expect(host.textContent).toContain('Sherlock 已是最新版本')
+      expect(host.textContent).toContain('已是最新版本')
+      expect(host.textContent).not.toContain('EWork Odyssey 已是最新版本')
     } finally {
       await act(async () => root.unmount())
       restoreGlobals()
     }
+  })
+
+  it('uses one control for download, preparation and the explicit prepared restart action', async () => {
+    const browserWindow = new Window({ url: 'https://sherlock.local/settings/about' })
+    const restoreGlobals = installBrowserGlobals(browserWindow)
+    let listener: ((status: UpdateStatus) => void) | undefined
+    const available: UpdateStatus = { phase: 'available', currentVersion: '0.8.3', availableVersion: '0.8.4', manual: true }
+    const downloadUpdate = vi.fn(async () => ({ ...available, phase: 'preparing', installStage: 'preparing' }))
+    const installUpdate = vi.fn(async () => {})
+    const unsubscribe = vi.fn()
+    const bundle = await loadSettingsBundle({ browserWindow, aboutBridge: {
+      getInfo: async () => ({ productName: 'EWork Odyssey', version: '0.8.3', releaseNotes: [] }),
+      checkForUpdates: async () => available,
+      getUpdateStatus: async () => ({ ...available, phase: 'idle' }),
+      downloadUpdate,
+      installUpdate,
+      onUpdateStatusChanged: (callback: typeof listener) => { listener = callback; return unsubscribe }
+    } as AboutBridge })
+    const host = browserWindow.document.createElement('div')
+    browserWindow.document.body.append(host)
+    const root = createRoot(host)
+    try {
+      await act(async () => root.render(createElement(bundle.SherlockAboutSection, { t: (key: string) => key })))
+      await act(async () => listener?.({ ...available, phase: 'checking' }))
+      expect(host.querySelector('.sherlock-about-action-icon[data-loading=false]')).not.toBeNull()
+      expect(host.querySelector<HappyButton>('.sherlock-about-check')?.disabled).toBe(true)
+      await act(async () => listener?.({ ...available, phase: 'idle' }))
+      await act(async () => host.querySelector<HappyButton>('[data-about-check-update]')!.click())
+      const download = host.querySelector<HappyButton>('[data-about-download-update]')
+      expect(download).not.toBeNull()
+      expect(host.querySelector('[data-about-check-update]')).toBeNull()
+      await act(async () => listener?.({ ...available, phase: 'downloading', percent: 42, transferredBytes: 42000000, totalBytes: 100000000 }))
+      expect(host.textContent).toContain('about.downloadStatus')
+      expect(host.querySelector('[data-about-update-phase]')?.getAttribute('data-about-update-phase')).toBe('downloading')
+      await act(async () => listener?.({ ...available, phase: 'downloading', percent: 0 }))
+      expect(host.textContent).not.toContain('42.0 MB')
+      expect(host.querySelector('[data-about-download-update]')).toBeNull()
+      await act(async () => listener?.(available))
+      await act(async () => host.querySelector<HappyButton>('[data-about-download-update]')!.click())
+      expect(downloadUpdate).toHaveBeenCalledOnce()
+      expect(installUpdate).not.toHaveBeenCalled()
+      expect(host.textContent).toContain('Verifying and extracting update files')
+      expect(host.querySelector<HappyButton>('.sherlock-about-check')?.disabled).toBe(true)
+      await act(async () => listener?.({ ...available, phase: 'downloaded' }))
+      expect(host.querySelector<HappyButton>('[data-about-install-update]')?.disabled).toBe(false)
+      expect(host.textContent).toContain('Restart and update')
+      await act(async () => host.querySelector<HappyButton>('[data-about-install-update]')!.click())
+      expect(installUpdate).toHaveBeenCalledOnce()
+      for (const [installStage, label] of [['saving', 'Saving research state'], ['restarting', 'Restarting the app']] as const) {
+        await act(async () => listener?.({ ...available, phase: 'installing', installStage }))
+        expect(host.textContent).toContain(label)
+        expect(host.querySelector<HappyButton>('.sherlock-about-check')?.disabled).toBe(true)
+        expect(host.querySelector('[data-about-install-update]')).toBeNull()
+      }
+      expect(host.querySelector('[data-about-install-update]')).toBeNull()
+      expect(host.querySelector<HappyButton>('.sherlock-about-check')?.disabled).toBe(true)
+      expect(host.querySelector('.sherlock-about-action-icon[data-loading=true]')).not.toBeNull()
+      expect(installUpdate).toHaveBeenCalledOnce()
+    } finally {
+      await act(async () => root.unmount())
+      restoreGlobals()
+    }
+    expect(unsubscribe).toHaveBeenCalledOnce()
   })
 
   it('registers About immediately after Models in the settings navigation', async () => {
@@ -332,7 +448,7 @@ describe('Sherlock About settings', () => {
     if (typeof AboutContent !== 'function') return
 
     const info: AboutInfo = {
-      productName: 'Sherlock',
+      productName: 'EWork Odyssey',
       version: '0.7.0',
       releaseNotes: [
         {
@@ -353,10 +469,20 @@ describe('Sherlock About settings', () => {
       })
     )
 
-    expect(html).toContain('Sherlock')
+    expect(html).toContain('EWork Odyssey')
     expect(html).toContain('当前版本 0.7.0')
     expect(html).toContain('更新日志')
     expect(html).toContain('新增研究画布')
     expect(html).toContain('隐藏开发者标签页')
   })
+})
+
+it('reads release notes in the current app language rather than the startup language',async()=>{
+ const {createSherlockAboutBridge}=await import('../src/preload/about-info')
+ let language:'en'|'zh'='zh'
+ const status=async()=>({currentVersion:'1.3.1',phase:'up-to-date'} as any)
+ const bridge=createSherlockAboutBridge(status,status,()=>language,{downloadUpdate:status,installUpdate:async()=>{},onUpdateStatusChanged:()=>()=>{}})
+ expect((await bridge.getInfo()).releaseNotes[0]!.items[0]!).toContain('补齐')
+ language='en';expect((await bridge.getInfo()).releaseNotes[0]!.items[0]!).toContain('Completed English UI')
+ language='zh';expect((await bridge.getInfo()).releaseNotes[0]!.items[0]!).toContain('补齐')
 })

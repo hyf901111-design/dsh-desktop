@@ -4,6 +4,10 @@ import { runInNewContext } from 'node:vm'
 import { Window, type HTMLElement as HappyDOMHTMLElement } from 'happy-dom'
 import { describe, expect, it, vi } from 'vitest'
 
+import { patchPptxEditor, stripPptxEditorPatch } from '../scripts/lib/pptx-editor-ui.mjs'
+
+import { patchPptxResize, stripPptxResizePatch } from '../scripts/lib/pptx-resize-settle.mjs'
+
 import { patchSherlockOfficePreviewClient } from '../scripts/lib/patch-sherlock-office-preview.mjs'
 
 type ClientBundle = Record<string, any>
@@ -25,7 +29,7 @@ const officeClientPath = new URL(
 )
 
 async function officeClientSource(): Promise<string> {
-  return readFile(officeClientPath, 'utf8')
+  return stripPptxResizePatch(await readFile(officeClientPath, 'utf8'))
 }
 
 async function loadPatchedOfficeClient(options: {
@@ -35,7 +39,7 @@ async function loadPatchedOfficeClient(options: {
   sourceTransform?(source: string): string
   testEngine?: Record<string, unknown>
 } = {}): Promise<ClientBundle> {
-  const patched = patchSherlockOfficePreviewClient(await officeClientSource())
+  const patched = patchPptxEditor(patchPptxResize(patchSherlockOfficePreviewClient(stripPptxResizePatch(await officeClientSource()))))
   const source = options.sourceTransform?.(patched) ?? patched
   let descriptor: BundleDescriptor | undefined
   const bundleWindow = options.window ?? {}
@@ -113,6 +117,32 @@ async function waitForCalls(calls: unknown[], count: number): Promise<void> {
 }
 
 describe('Sherlock bundled Office preview adapter', () => {
+  it.each([1, 2, 3, 4, 5])('upgrades the v%i editor layer independently of the prepared cache version', async (version) => {
+    const prepared = await officeClientSource()
+    // Re-preparation may already have upgraded the shared build cache. Exercise
+    // the legacy version-tag path with an explicit, valid generated layer.
+    const legacyPayload = '/* legacy-only generated editor payload */'
+    const installedLegacy = patchPptxEditor(prepared).replace(
+      '/* sherlock:pptx-content-editor:v6 */',
+      `/* sherlock:pptx-content-editor:v${version} */\n${legacyPayload}`
+    )
+    expect(installedLegacy.includes(`/* sherlock:pptx-content-editor:v${version} */`)).toBe(true)
+    expect(stripPptxEditorPatch(installedLegacy)).toBe(stripPptxEditorPatch(prepared))
+    const upgraded = patchPptxEditor(installedLegacy)
+    expect(upgraded.includes(legacyPayload)).toBe(false)
+    const fresh = patchPptxEditor(stripPptxEditorPatch(installedLegacy))
+    expect(upgraded === fresh).toBe(true)
+    expect(patchPptxEditor(upgraded) === upgraded).toBe(true)
+  })
+
+  it('round trips the resize patch without changing the pinned preview fingerprint', async () => {
+    const base = patchSherlockOfficePreviewClient(stripPptxResizePatch(await officeClientSource()))
+    const patched = patchPptxResize(base)
+    expect(stripPptxResizePatch(patched)).toBe(base)
+    expect(patchPptxResize(patched)).toBe(patched)
+    expect(patchSherlockOfficePreviewClient(stripPptxResizePatch(patched))).toBe(base)
+  })
+
   it('patches the pinned Office package exactly once and keeps the sidebar route intact', async () => {
     const source = await officeClientSource()
     const patched = patchSherlockOfficePreviewClient(source)
@@ -173,16 +203,22 @@ describe('Sherlock bundled Office preview adapter', () => {
     }
   })
 
-  it('suppresses the built-in PPT download toolbar in the Research adapter', async () => {
+  it('forwards read-only and mode toolbar callbacks while suppressing the built-in PPT toolbar', async () => {
+    const onToolbarState=vi.fn(),onToolbarControls=vi.fn(),refreshSource={sessionId:'owner',path:'/workspace/research.pptx'}
     const client = await loadPatchedOfficeClient()
     const element = client.officePreviewService.Component({
       sourceUrl: 'sherlock-preview://capability_pptx/',
       kind: 'pptx',
-      title: 'research.pptx'
+      title: 'research.pptx',
+      readOnly: true, refreshSource, onToolbarState, onToolbarControls
     })
 
     expect(element.type.name).toBe('PptxView')
     expect(element.props.toolbar).toBe('host')
+    expect(element.props.readOnly).toBe(true)
+    expect(element.props.refreshSource).toBe(refreshSource)
+    expect(element.props.onToolbarState).toBe(onToolbarState)
+    expect(element.props.onToolbarControls).toBe(onToolbarControls)
   })
 
   it('provides the adapter without Better Sidebar and registers the legacy viewers when it appears', async () => {

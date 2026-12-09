@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KNOWN_SESSION_EVENT_TYPES, Session } from '@deepseek-ai/dsh-session'
 import { PersistenceCoordinator } from '@deepseek-ai/dsh-session-persistence'
 import {
@@ -314,6 +314,40 @@ describe('current-session model web search', () => {
     expect(localCalls).toBe(1)
   })
 
+  it('preserves an explicit local no_results status as readable evidence absence', async () => {
+    const localURL = await listen((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ status: 'no_results', content: '未找到可引用来源，不能推断实时价格。', sources: [], truncated: false }))
+    })
+    await expect(searchLocalBrowser({ query: '不存在的基金', maxResults: 5 }, undefined, {
+      url: localURL, token: 'local-only-token'
+    })).resolves.toEqual({ status: 'no_results', content: '未找到可引用来源，不能推断实时价格。', sources: [], truncated: false })
+  })
+
+  it('preserves existing nonempty local summaries while rejecting an unexplained empty response', async () => {
+    let content = '检索服务返回的有效摘要'
+    const localURL = await listen((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ content, sources: [], truncated: false }))
+    })
+    const endpoint = { url: localURL, token: 'local-only-token' }
+    await expect(searchLocalBrowser({ query: '摘要', maxResults: 5 }, undefined, endpoint)).resolves.toMatchObject({ content })
+    content = ''
+    await expect(searchLocalBrowser({ query: '摘要', maxResults: 5 }, undefined, endpoint)).rejects.toMatchObject({ code: 'WEB_LOCAL_SEARCH_FAILED' })
+  })
+
+  it('does not classify a malformed bridge response as an empty search', async () => {
+    let body = null
+    const localURL = await listen((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify(body))
+    })
+    const endpoint = { url: localURL, token: 'local-only-token' }
+    await expect(searchLocalBrowser({ query: '查询', maxResults: 5 }, undefined, endpoint)).rejects.toMatchObject({ code: 'WEB_LOCAL_SEARCH_FAILED' })
+    body = { status: 'no_results' }
+    await expect(searchLocalBrowser({ query: '查询', maxResults: 5 }, undefined, endpoint)).rejects.toMatchObject({ code: 'WEB_LOCAL_SEARCH_FAILED' })
+  })
+
   it('uses local search for an unknown provider profile instead of demanding an API route', async () => {
     const { ctx, credentialRefs } = fakeContext({
       provider: 'custom-model',
@@ -390,4 +424,63 @@ describe('current-session model web search', () => {
     })
     expect(localCalls).toBe(0)
   })
+})
+
+it('fetches rendered page content through the authenticated desktop route', async () => {
+  const { fetchLocalBrowser } = await import('../packages/dsh-web-search-session-model/index.js')
+  let seen
+  const url = await listen((req,res) => {
+    seen = {path:req.url,token:req.headers.authorization}
+    res.setHeader('content-type','application/json')
+    res.end(JSON.stringify({url:'https://example.com/doc',statusCode:200,body:{kind:'text',content:'文档正文'},truncated:false}))
+  })
+  const result = await fetchLocalBrowser({url:'https://example.com/doc'},undefined,{url,token:'test-token'})
+  expect(seen).toEqual({path:'/fetch',token:'Bearer test-token'})
+  expect(result.body.content).toBe('文档正文')
+})
+
+
+it('preserves a verified local query and engine as readable provenance without losing the actual sources',async()=>{
+ const query='煤电容量电价 国家发改委 2026',provenance={engine:'bing',requestedQuery:query,documentQuery:query,pageTitle:query+' - 搜索'}
+ const localURL=await listen((_request,response)=>{response.writeHead(200,{'content-type':'application/json'});response.end(JSON.stringify({sources:[{url:'https://example.org/policy',title:'容量电价政策'}],truncated:false,provenance}))})
+ const result=await searchLocalBrowser({query,maxResults:5},undefined,{url:localURL,token:'test-token'})
+ expect(result.sources).toEqual([{url:'https://example.org/policy',title:'容量电价政策'}])
+ expect(result.content).toContain('Bing')
+ expect(result.content).toContain(query)
+})
+
+it('does not claim verified query provenance for a local result carrying another document query',async()=>{
+ const query='煤电容量电价',localURL=await listen((_request,response)=>{response.writeHead(200,{'content-type':'application/json'});response.end(JSON.stringify({sources:[{url:'https://example.org/coal'}],truncated:false,provenance:{engine:'bing',requestedQuery:query,documentQuery:'煤',pageTitle:'煤 - 搜索'}}))})
+ await expect(searchLocalBrowser({query,maxResults:5},undefined,{url:localURL,token:'test-token'})).rejects.toMatchObject({code:'WEB_LOCAL_SEARCH_FAILED'})
+})
+
+
+it('does not turn query provenance alone into a successful search with no sources or evidence',async()=>{
+ const query='煤电政策',localURL=await listen((_request,response)=>{response.writeHead(200,{'content-type':'application/json'});response.end(JSON.stringify({sources:[],truncated:false,provenance:{engine:'bing',requestedQuery:query,documentQuery:query,pageTitle:query+' - 搜索'}}))})
+ await expect(searchLocalBrowser({query,maxResults:5},undefined,{url:localURL,token:'test-token'})).rejects.toMatchObject({code:'WEB_LOCAL_SEARCH_FAILED'})
+})
+
+it('routes desktop auto mode directly to Doubao even with a model-native search route', async () => {
+  const resolveRoute = vi.fn(async () => ({ nativeKind: 'openai-responses' }))
+  const searchDefault = vi.fn(async () => ({ sources: [{ url: 'https://example.org' }], truncated: false }))
+  const provider = new SessionModelSearchProvider({ mode: () => 'auto', resolveRoute, searchDefault })
+  const request = { query: 'public query', maxResults: 2 }
+  await expect(provider.search(request)).resolves.toMatchObject({ sources: [{ url: 'https://example.org' }] })
+  expect(searchDefault).toHaveBeenCalledWith(request, undefined)
+  expect(resolveRoute).not.toHaveBeenCalled()
+  searchDefault.mockRejectedValueOnce(new Error('Doubao unavailable'))
+  await expect(provider.search(request)).rejects.toThrow('Doubao unavailable')
+  expect(resolveRoute).not.toHaveBeenCalled()
+})
+
+it('when hosted search is unavailable, tries the user model and then the old browser search',async()=>{
+  const resolveRoute=vi.fn(async()=>({nativeKind:'openai-responses'}))
+  const resolveNativeOptions=vi.fn(async()=>{throw Error('self-configured credentials are missing')})
+  const searchDefault=vi.fn(async()=>undefined)
+  const searchLocal=vi.fn(async()=>({sources:[{url:'https://example.org'}],truncated:false}))
+  const provider=new SessionModelSearchProvider({mode:()=> 'auto',resolveRoute,resolveNativeOptions,searchDefault,searchLocal})
+  await expect(provider.search({query:'testing search',maxResults:2})).resolves.toMatchObject({sources:[{url:'https://example.org'}]})
+  expect(searchDefault).toHaveBeenCalledTimes(1)
+  expect(resolveNativeOptions).toHaveBeenCalledTimes(1)
+  expect(searchLocal).toHaveBeenCalledTimes(1)
 })

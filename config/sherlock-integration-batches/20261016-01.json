@@ -1,0 +1,318 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261016-01",
+  "branch": "codex/integration/20261016-01",
+  "baseMainCommit": "81a60ca631eb3f545ba0abd795b32dc3ed2e8cda",
+  "expectedMainCommit": "81a60ca631eb3f545ba0abd795b32dc3ed2e8cda",
+  "createdAt": "2026-10-16T00:02:07.460Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "斜杠菜单完整展示、内置技能英文化与静默预备更新",
+        "branch": "codex/feat/slash-updater-20261016",
+        "baseCommit": "c62acea4e654436001631dd4d7cc147217ce366b",
+        "tipCommit": "65f9ce038d3a98eccb9dea7173808019475f2730",
+        "commits": [
+          {
+            "commit": "b5a0ddbf47426c2c885cd28feef25bb16c7def96",
+            "parents": [
+              "c62acea4e654436001631dd4d7cc147217ce366b"
+            ],
+            "subject": "调整：首页移除五款主题并迁移旧选择"
+          },
+          {
+            "commit": "65f9ce038d3a98eccb9dea7173808019475f2730",
+            "parents": [
+              "b5a0ddbf47426c2c885cd28feef25bb16c7def96"
+            ],
+            "subject": "修复：笔记自选股市场筛选文字与箭头挤压"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/financial-widget.css"
+          },
+          {
+            "status": "D",
+            "path": "src/preload/home-reactbits-ascii-terminal-shaders.ts"
+          },
+          {
+            "status": "D",
+            "path": "src/preload/home-reactbits-ascii-terminal.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-reactbits-previews.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-reactbits-renderer.ts"
+          },
+          {
+            "status": "D",
+            "path": "src/preload/home-theme-assets/react-bits/faulty-terminal-dark.jpg"
+          },
+          {
+            "status": "D",
+            "path": "src/preload/home-theme-assets/react-bits/faulty-terminal-light.jpg"
+          },
+          {
+            "status": "D",
+            "path": "src/preload/home-theme-assets/react-bits/gradient-ascii-dark.jpg"
+          },
+          {
+            "status": "D",
+            "path": "src/preload/home-theme-assets/react-bits/gradient-ascii-light.jpg"
+          },
+          {
+            "status": "D",
+            "path": "src/preload/home-theme-assets/react-bits/liquid-chrome-dark.jpg"
+          },
+          {
+            "status": "D",
+            "path": "src/preload/home-theme-assets/react-bits/liquid-chrome-light.jpg"
+          },
+          {
+            "status": "D",
+            "path": "src/preload/home-theme-assets/react-bits/pattern-waves-dark.jpg"
+          },
+          {
+            "status": "D",
+            "path": "src/preload/home-theme-assets/react-bits/pattern-waves-light.jpg"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-theme-configs.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-themes.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/home-theme-controller.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/home-theme-motion-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/home-theme-renderer-browser.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/notes-financial-controls-browser.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "主题移除、十四项循环与旧选择迁移24项检查，以及笔记市场控件布局和交互9项检查通过；独立复核无阻塞。",
+            "verifiedCommit": "65f9ce038d3a98eccb9dea7173808019475f2730",
+            "completedAt": "2026-10-16T03:31:29.798123+00:00",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "主题移除、十四项循环与旧选择迁移24项检查，以及笔记市场控件布局和交互9项检查通过；独立复核无阻塞。",
+            "verifiedCommit": "65f9ce038d3a98eccb9dea7173808019475f2730",
+            "completedAt": "2026-10-16T03:31:29.798123+00:00",
+            "timeoutMs": 30000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "--testTimeout=20000",
+              "--hookTimeout=45000",
+              "test/home-theme-controller.test.ts",
+              "test/home-theme-motion-browser.test.js",
+              "-t",
+              "home background theme controller|cycles every theme|centers every glass"
+            ],
+            "outcome": "passed",
+            "summary": "主题移除、十四项循环与旧选择迁移24项检查，以及笔记市场控件布局和交互9项检查通过；独立复核无阻塞。",
+            "verifiedCommit": "65f9ce038d3a98eccb9dea7173808019475f2730",
+            "completedAt": "2026-10-16T03:31:29.798123+00:00",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "--testTimeout=20000",
+              "--hookTimeout=45000",
+              "test/notes-financial-controls-browser.test.js",
+              "test/notes-native-components.test.js",
+              "test/financial-widget-layout.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "主题移除、十四项循环与旧选择迁移24项检查，以及笔记市场控件布局和交互9项检查通过；独立复核无阻塞。",
+            "verifiedCommit": "65f9ce038d3a98eccb9dea7173808019475f2730",
+            "completedAt": "2026-10-16T03:31:29.798123+00:00",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium验证移除五主题后列表循环、回退与卡片对称，实际笔记原生portal覆盖深浅/中英文/856至160px宽度的市场下拉和添加搜索。待集成重建后复核安装版。"
+        },
+        "acceptanceCriteria": [
+          "斜杠命令和技能菜单全部直接展示，无内部滚动条，小窗口自动分列",
+          "英文界面内置技能名称和说明为英文，用户自定义技能名称不变",
+          "自动发现更新静默下载、校验和解压，准备完毕后才提示重启更新",
+          "关于页可手动检查并展示下载与准备进度，离开设置后侧栏承接手动进度或重启提示",
+          "点击重启先保存编辑，安装路径不再请求下载、网络或解压，并处理并发检查与延迟失败",
+          "菜单在浏览器顶层，底边距斜杠按钮4px，背景94%不透明并模糊32px",
+          "收起侧栏时添加工作区位于更多之前，按钮悬停均为圆形",
+          "技能选择可正常结束并回到草稿，用户消息标签与文字基线对齐",
+          "自选股初始高度560，新增组件优先填补可容纳完整高度的行，保留已有显示几何",
+          "移除EmreTuran、AbramovDesign、Pattern Waves、Gradient ASCII、Faulty Terminal、Liquid Chrome，旧选择回默认；最终保留十四主题",
+          "新增保留CRT Warp和Dither动态背景与Figma原始深浅预览图；托底与缩略图居中，当前96×56相邻84×48",
+          "笔记自选股市场文字、箭头和加号分离，深浅/中英文/窄宽度均可用，保留筛选和添加交互"
+        ],
+        "risks": [
+          "不触发真实安装重启或全量升级测试；本次仅本地测试，不修改公开更新源。"
+        ],
+        "generatedAt": "2026-10-16T03:31:29.798123+00:00"
+      },
+      "merged": {
+        "mergeCommit": "e5c9eb5234445387dfcb0f9c8595449d537b8e7a",
+        "verificationCommit": "e5c9eb5234445387dfcb0f9c8595449d537b8e7a",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "e5c9eb5234445387dfcb0f9c8595449d537b8e7a",
+            "completedAt": "2026-10-16T03:35:50.960Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check",
+            "verifiedCommit": "e5c9eb5234445387dfcb0f9c8595449d537b8e7a",
+            "completedAt": "2026-10-16T03:35:50.960Z",
+            "timeoutMs": 30000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=4",
+              "test/update-manager.test.ts",
+              "test/update-freshness.test.ts",
+              "test/update-install-lifecycle.test.ts",
+              "test/sidebar-update-control.test.ts",
+              "test/update-state.test.ts",
+              "test/update-ui.test.ts",
+              "test/update-notification-store.test.ts",
+              "test/update-check-error-routing.test.ts",
+              "test/local-update-manager.test.ts",
+              "test/local-update-download.test.ts",
+              "test/settings-about.test.ts",
+              "test/figma-update-layout.test.ts",
+              "test/update-error-stage.test.ts",
+              "test/update-background-flow.test.ts",
+              "test/update-background-ui.test.ts",
+              "test/update-about-flow.test.js",
+              "test/figma-update-client.test.ts",
+              "test/update-page-preparation.test.ts",
+              "test/update-restart-preparation.test.ts",
+              "test/skill-command-menu.test.ts",
+              "test/skill-command-patch.test.js",
+              "test/slash-menu-expanded.test.js",
+              "test/skill-presentation.test.js",
+              "test/integration-english-ui.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=4 test/update-manager.test.ts test/update-freshness.test.ts test/update-install-lifecycle.test.ts test/sidebar-update-control.test.ts test/update-state.test.ts test/update-ui.test.ts test/update-notification-store.test.ts test/update-check-error-routing.test.ts test/local-update-manager.test.ts test/local-update-download.test.ts test/settings-about.test.ts test/figma-update-layout.test.ts test/update-error-stage.test.ts test/update-background-flow.test.ts test/update-background-ui.test.ts test/update-about-flow.test.js test/figma-update-client.test.ts test/update-page-preparation.test.ts test/update-restart-preparation.test.ts test/skill-command-menu.test.ts test/skill-command-patch.test.js test/slash-menu-expanded.test.js test/skill-presentation.test.js test/integration-english-ui.test.ts",
+            "verifiedCommit": "e5c9eb5234445387dfcb0f9c8595449d537b8e7a",
+            "completedAt": "2026-10-16T03:35:50.960Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-10-16T03:35:50.960Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "timeoutMs": 30000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=4",
+        "test/update-manager.test.ts",
+        "test/update-freshness.test.ts",
+        "test/update-install-lifecycle.test.ts",
+        "test/sidebar-update-control.test.ts",
+        "test/update-state.test.ts",
+        "test/update-ui.test.ts",
+        "test/update-notification-store.test.ts",
+        "test/update-check-error-routing.test.ts",
+        "test/local-update-manager.test.ts",
+        "test/local-update-download.test.ts",
+        "test/settings-about.test.ts",
+        "test/figma-update-layout.test.ts",
+        "test/update-error-stage.test.ts",
+        "test/update-background-flow.test.ts",
+        "test/update-background-ui.test.ts",
+        "test/update-about-flow.test.js",
+        "test/figma-update-client.test.ts",
+        "test/update-page-preparation.test.ts",
+        "test/update-restart-preparation.test.ts",
+        "test/skill-command-menu.test.ts",
+        "test/skill-command-patch.test.js",
+        "test/slash-menu-expanded.test.js",
+        "test/skill-presentation.test.js",
+        "test/integration-english-ui.test.ts"
+      ],
+      "timeoutMs": 180000
+    }
+  ],
+  "mainSynchronizations": []
+}

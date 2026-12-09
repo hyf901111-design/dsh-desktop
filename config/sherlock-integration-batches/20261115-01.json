@@ -1,0 +1,168 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261115-01",
+  "branch": "codex/integration/20261115-01",
+  "baseMainCommit": "0b5f1c8b8fe48b5e28d1c751181cc9780f27b83f",
+  "expectedMainCommit": "0b5f1c8b8fe48b5e28d1c751181cc9780f27b83f",
+  "createdAt": "2026-11-14T16:10:34.118Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "知识库自适应单行分页",
+        "branch": "codex/feat/knowledge-library-20261114",
+        "baseCommit": "5c60d088526fe46fe925ca4bbed21424a521dfc1",
+        "tipCommit": "8f6327030cfdb670a67fae3cf296dd4938f63429",
+        "commits": [
+          {
+            "commit": "3122f6fc38c0171853443a1f9168dc6856aa363c",
+            "parents": [
+              "5c60d088526fe46fe925ca4bbed21424a521dfc1"
+            ],
+            "subject": "知识库分页器按列表宽度保持单行"
+          },
+          {
+            "commit": "8f6327030cfdb670a67fae3cf296dd4938f63429",
+            "parents": [
+              "3122f6fc38c0171853443a1f9168dc6856aa363c"
+            ],
+            "subject": "覆盖他人共享窄栏的分页状态"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/knowledge/pagination.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/knowledge/workspace.css"
+          },
+          {
+            "status": "M",
+            "path": "test/knowledge-workspace-rendered.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过。",
+            "verifiedCommit": "8f6327030cfdb670a67fae3cf296dd4938f63429",
+            "completedAt": "2026-11-15T15:55:22.164Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/knowledge-workspace-rendered.test.js",
+              "-t",
+              "paginat|pager|page field|keeps shared categories"
+            ],
+            "outcome": "passed",
+            "summary": "四个分页聚焦场景通过，含他人共享实际窄栏。",
+            "verifiedCommit": "8f6327030cfdb670a67fae3cf296dd4938f63429",
+            "completedAt": "2026-11-15T15:55:22.164Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "文件与笔记列表在 490、290、230、182、116px 宽度下验证单行和前后翻页。"
+        },
+        "acceptanceCriteria": [
+          "列表窄时逐步隐藏跳页框和页码，上一页和下一页始终处于同一行。",
+          "重新放宽恢复原有快捷页码和数字跳页。"
+        ],
+        "risks": [],
+        "generatedAt": "2026-11-15T15:55:22.164Z"
+      },
+      "merged": {
+        "mergeCommit": "b658e1c91acee3b8998c5fad3a25d3f7dcaf11a1",
+        "verificationCommit": "b658e1c91acee3b8998c5fad3a25d3f7dcaf11a1",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "b658e1c91acee3b8998c5fad3a25d3f7dcaf11a1",
+            "completedAt": "2026-11-15T15:55:41.852Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npx",
+              "vitest",
+              "run",
+              "test/knowledge-composer.test.js",
+              "test/knowledge-workspace-rendered.test.js",
+              "test/knowledge-sharing-worker.test.js",
+              "test/knowledge-library.test.ts",
+              "test/knowledge-content.test.ts",
+              "test/browser-sidebar-entry.test.ts",
+              "test/browser-sidebar-entry-rendered.test.js",
+              "test/sidebar-new-note-browser.test.js",
+              "test/research-tab-icons.test.js",
+              "test/client-capability-header.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell npx vitest run test/knowledge-composer.test.js test/knowledge-workspace-rendered.test.js test/knowledge-sharing-worker.test.js test/knowledge-library.test.ts test/knowledge-content.test.ts test/browser-sidebar-entry.test.ts test/browser-sidebar-entry-rendered.test.js test/sidebar-new-note-browser.test.js test/research-tab-icons.test.js test/client-capability-header.test.ts",
+            "verifiedCommit": "b658e1c91acee3b8998c5fad3a25d3f7dcaf11a1",
+            "completedAt": "2026-11-15T15:55:41.852Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-11-15T15:55:41.852Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+        "npx",
+        "vitest",
+        "run",
+        "test/knowledge-composer.test.js",
+        "test/knowledge-workspace-rendered.test.js",
+        "test/knowledge-sharing-worker.test.js",
+        "test/knowledge-library.test.ts",
+        "test/knowledge-content.test.ts",
+        "test/browser-sidebar-entry.test.ts",
+        "test/browser-sidebar-entry-rendered.test.js",
+        "test/sidebar-new-note-browser.test.js",
+        "test/research-tab-icons.test.js",
+        "test/client-capability-header.test.ts"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

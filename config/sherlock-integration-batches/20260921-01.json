@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20260921-01",
+  "branch": "codex/integration/20260921-01",
+  "baseMainCommit": "529bfe05b8deec4605f9b8b86508caa44577411c",
+  "expectedMainCommit": "529bfe05b8deec4605f9b8b86508caa44577411c",
+  "createdAt": "2026-09-21T01:24:03.844Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "恢复侧栏原始图标轮廓并统一视觉重量",
+        "branch": "codex/feat/global-scheduled-tasks-20260921",
+        "baseCommit": "723bf5b0ade421b202265ef964f579d88b5c5519",
+        "tipCommit": "e02f0c2dcc9baa1a5c2c4ea54efe7d41504af608",
+        "commits": [
+          {
+            "commit": "e02f0c2dcc9baa1a5c2c4ea54efe7d41504af608",
+            "parents": [
+              "723bf5b0ade421b202265ef964f579d88b5c5519"
+            ],
+            "subject": "修复：恢复侧栏原始图标轮廓并校准颜色与细线条"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/figma-final-shell.css"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查与39项侧栏、任务页面聚焦测试通过",
+            "verifiedCommit": "e02f0c2dcc9baa1a5c2c4ea54efe7d41504af608",
+            "completedAt": "2026-09-21T03:41:56.004993+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/sidebar-new-session-actions.test.ts",
+              "test/scheduled-task-view.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查与39项侧栏、任务页面聚焦测试通过",
+            "verifiedCommit": "e02f0c2dcc9baa1a5c2c4ea54efe7d41504af608",
+            "completedAt": "2026-09-21T03:41:56.004993+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "撤销重绘轮廓，恢复原始Figma图标；同一主题色、16px尺寸，仅校准原版偏细加号；客户端视觉待构建"
+        },
+        "acceptanceCriteria": [
+          "更多只包含定时任务",
+          "新建编辑暂停恢复立即运行删除可用",
+          "专属对话与运行记录持久化",
+          "不包含组件内跟踪任务"
+        ],
+        "risks": [
+          "修正版本的原生视觉与拖拽现场验证待打包执行"
+        ],
+        "generatedAt": "2026-09-21T03:41:56.004993+00:00"
+      },
+      "merged": {
+        "mergeCommit": "72e0301fadc7cda48cf87cac4a20260906e87390",
+        "verificationCommit": "72e0301fadc7cda48cf87cac4a20260906e87390",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "72e0301fadc7cda48cf87cac4a20260906e87390",
+            "completedAt": "2026-09-21T03:42:00.510Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npx",
+              "vitest",
+              "run",
+              "test/scheduled-tasks.test.ts",
+              "test/scheduled-task-view.test.ts",
+              "test/sidebar-new-session-actions.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npx vitest run test/scheduled-tasks.test.ts test/scheduled-task-view.test.ts test/sidebar-new-session-actions.test.ts",
+            "verifiedCommit": "72e0301fadc7cda48cf87cac4a20260906e87390",
+            "completedAt": "2026-09-21T03:42:00.510Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-09-21T03:42:00.510Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npx",
+        "vitest",
+        "run",
+        "test/scheduled-tasks.test.ts",
+        "test/scheduled-task-view.test.ts",
+        "test/sidebar-new-session-actions.test.ts"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

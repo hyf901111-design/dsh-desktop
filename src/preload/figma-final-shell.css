@@ -1,0 +1,295 @@
+/* Figma 284:396, final groups 22–46. Values describe the application, not its presentation board. */
+@font-face { font-family: "Noto Sans SC"; src: url('/fonts/NotoSansSC.woff2') format('woff2'); font-weight: 100 900; font-style: normal; font-display: block; }
+:root,body {
+  --odyssey-font-ui: "Noto Sans SC", sans-serif;
+  --odyssey-workspace: rgb(241.715 241.715 241.715);
+  --odyssey-canvas: #eaeaea;
+  --odyssey-shell: rgb(228.79 228.79 228.79 / .60);
+  --odyssey-glass: rgb(255 255 255 / .62);
+  --odyssey-glass-border: rgb(255 255 255 / .6);
+  --odyssey-panel-shadow: -4px 0 20px rgb(0 0 0 / .07);
+  --odyssey-input: rgb(255 255 255 / .94);
+  --odyssey-input-shadow: 0 4px 16px rgb(0 0 0 / .09);
+  --odyssey-text: #252525;
+  --odyssey-muted: #777;
+  --odyssey-header-tab-idle: #595959;
+  --odyssey-active: #477ef3;
+  --odyssey-active-fill: #fff;
+  --odyssey-dot: rgb(82 88 98 / .16);
+  --odyssey-input-chip: #f3f4f5;
+}
+[data-ds-dark-theme] {
+  --odyssey-workspace: rgb(30.503 30.503 30.503);
+  --odyssey-canvas: #1f1f1f;
+  --odyssey-shell: rgb(8.574 8.574 8.574 / .60);
+  --odyssey-glass: rgb(16.575 17.85 19.125 / .62);
+  --odyssey-glass-border: rgb(255 255 255 / .1);
+  --odyssey-panel-shadow: -4px 0 20px rgb(0 0 0 / .16);
+  --odyssey-input: rgb(48 48 48 / .86);
+  --odyssey-input-shadow: 0 4px 16px rgb(0 0 0 / .2);
+  --odyssey-text: #e5e5e5;
+  --odyssey-muted: #a0a0a0;
+  --odyssey-header-tab-idle: #d2d2d2;
+  --odyssey-active: #94b4ff;
+  --odyssey-active-fill: rgb(255 255 255 / .09);
+  --odyssey-dot: rgb(151 157 168 / .16);
+  --odyssey-input-chip: #393a3d;
+}
+.pI_x6G_frame { background: var(--odyssey-shell) !important; backdrop-filter: blur(16px); border-radius:12px; }
+/* The macOS window enters its own Space independently of DOM fullscreen. */
+:root[data-native-fullscreen] .pI_x6G_frame {
+  background: var(--odyssey-fullscreen-shell, #e6e6e6) !important;
+  backdrop-filter: none;
+  border-radius: 0;
+}
+:root[data-native-fullscreen] body[data-ds-dark-theme] { --odyssey-fullscreen-shell: #101010; }
+/* Figma 284:400 / 767 inherits the single window material. The legacy sidebar tint must not compound its opacity. */
+.hHd-Xa_root { background:transparent !important; }
+/* Keep the reserved macOS sidebar titlebar draggable in its own stacking
+   context. The global strip sits below the sidebar and only covers 24px. */
+.dsh-sidebar-drag-region { display:none; }
+body:has(#dsh-desktop-drag-region) .hHd-Xa_root { position:relative; }
+body:has(> #dsh-desktop-window-controls) .hHd-Xa_root.hHd-Xa_collapsed { padding:46px 22px 6px; }
+[data-ework-desktop-control-stop]:not([hidden]) {
+  position:fixed; top:12px; right:72px; z-index:2147483500;
+  padding:4px 10px; border:1px solid #db6968; border-radius:7px;
+  background:var(--odyssey-workspace,#f5f5f5); color:var(--odyssey-text,#222);
+  font:500 12px/18px var(--odyssey-font-ui,system-ui); cursor:pointer; -webkit-app-region:no-drag;
+}
+body:has(#dsh-desktop-drag-region) .hHd-Xa_root:not(.hHd-Xa_collapsed) > .dsh-sidebar-drag-region {
+  display:block; position:absolute; top:10px; left:80px; right:0; height:34px;
+  z-index:19; background:transparent; pointer-events:auto;
+  -webkit-app-region:drag; user-select:none;
+}
+.hHd-Xa_brand, .hHd-Xa_brand * { cursor:default!important; }
+.hHd-Xa_root:not(.hHd-Xa_collapsed) .hHd-Xa_newSession { background:rgb(255 255 255 / .6); border:0; box-shadow:none; }
+body[data-ds-dark-theme] .hHd-Xa_root:not(.hHd-Xa_collapsed) .hHd-Xa_newSession { background:rgb(39.575 39.575 39.575); }
+.pI_x6G_sidebarCol { background: transparent !important; border: 0; }
+/* The native left handle is a body portal above Notes and overlay scrollbars.
+   Reserve a continuous 12px hit strip while keeping window dragging outside it. */
+.pI_x6G_handle[data-side="sidebar"] { width:12px; margin-left:-6px; z-index:89; pointer-events:auto; -webkit-app-region:no-drag; }
+.pI_x6G_centerCol { --odyssey-workspace-radius:16px; margin:10px 10px 10px 0; border-radius:var(--odyssey-workspace-radius); background:var(--odyssey-workspace) !important; isolation:isolate; }
+.wSkVaW_root { background:var(--odyssey-workspace); border-radius:inherit; position:relative; }
+.wSkVaW_header,.wSkVaW_tabs,.wSkVaW_titleRow,.sRp_root,.srb-section,.srb-dialog,.srb-presence,.srb-actions { font-family:var(--odyssey-font-ui); }
+.wSkVaW_header { box-sizing:border-box; padding:8px 20px 0; height:82px; min-height:82px; flex:0 0 82px; background:var(--odyssey-glass); backdrop-filter:blur(32px); border-bottom:0; box-shadow:none; z-index:8; border-radius:16px 16px 0 0; }
+.wSkVaW_titleRow { min-height:30px; }
+/* 286:494 / 1153: the header mode control is 112 × 30 in every view. */
+.wSkVaW_header .cubgiG_seat { box-sizing:border-box; width:112px; height:30px; min-height:30px; padding:0 7px; gap:6px; font:400 13px/20px var(--odyssey-font-ui); transform:none; }
+.wSkVaW_header .cubgiG_seatIcon { width:16px; height:16px; }
+.wSkVaW_header .cubgiG_chevron { width:12px; height:12px; }
+.wSkVaW_titleCluster { gap:6px; }
+.wSkVaW_crumb { padding:0; border-radius:0; font-size:14px; line-height:21px; }
+.wSkVaW_tabs { gap:6px; margin-top:6px; padding-left:0; height:30px; }
+.wSkVaW_tab { box-sizing:border-box; min-width:56px; height:28px; padding:4px 15px; border-radius:7px; font:400 13px/20px var(--odyssey-font-ui); }
+.wSkVaW_tabActive { background:var(--odyssey-active-fill); color:var(--odyssey-active); font-weight:500; }
+.wSkVaW_tab:after { display:none; }
+/* Figma 575:911 / 1162: the same 62% / 32px glass header spans all three modes, without a bottom stroke. */
+.wSkVaW_header:after { content:none; display:none; }
+.rScV5Q_root { background-color:var(--odyssey-canvas) !important; --sherlock-research-dot:var(--odyssey-dot); }
+.sRp_root,.sRp_body { background:transparent !important; }
+.sRp_conversation { display:flex; flex-direction:column; gap:4px; overflow:hidden; padding:16px 18px 12px; box-sizing:border-box; }
+.sRp_messages { flex:1 1 0; min-height:0; overflow:auto; padding-inline:8px; box-sizing:border-box; }
+.sRp_composer { position:relative; flex:0 0 auto; bottom:auto; background:transparent; }
+.sRp_root { --dsh-composer-side-clearance:0px; --dsh-composer-dock-inset:0px; }
+.sRp_composer .wSkVaW_composerStack { --dsh-composer-stack-gap:4px; }
+.sRp_composer .wSkVaW_heroWorkspaceRow { height:24px; gap:8px; margin:0; padding:0; }
+.sRp_composer .uV2eYG_root { padding:0; }
+.sRp_composer .uV2eYG_card { min-height:120px; border:0; border-radius:10.5px; padding-top:12px; gap:8px; background:var(--odyssey-input); backdrop-filter:blur(12px); box-shadow:var(--odyssey-input-shadow); font:400 14px/22px var(--odyssey-font-ui); }
+.sRp_composer .uV2eYG_scroll { flex:1 1 auto; }
+.sRp_composer .uV2eYG_input,.sRp_composer .uV2eYG_mirror,.sRp_composer .uV2eYG_backdrop { padding:4px 17px 0; }
+.sRp_composer .uV2eYG_row { flex-wrap:nowrap; gap:4px; padding:0 8px 8px; }
+.sRp_composer .uV2eYG_tools { flex:1 1 auto; gap:6px; overflow:visible; }
+.sRp_composer .uV2eYG_modes { gap:4px; }
+.sRp_composer .uV2eYG_select { padding-left:2px; padding-right:14px; max-width:100%; font-size:12px; font-weight:400; }
+.sRp_composer .uV2eYG_primary { width:30px; height:30px; transform:none; background:#65686e; }
+.sRp_composer .uV2eYG_chip { background:var(--odyssey-input-chip); border:1px solid var(--odyssey-glass-border); }
+.sRp_composer .uV2eYG_chipLabel { font:400 12px/20px var(--odyssey-font-ui); }
+.sRp_emptyState { min-height:0; box-sizing:border-box; padding-bottom:42px; display:flex; align-items:center; justify-content:center; font:500 19px/1.55 var(--odyssey-font-ui); color:#2a2b2d; text-align:center; }
+[data-ds-dark-theme] .sRp_emptyState { color:#e4e4e5; }
+.sRp_emptyState .pXSMma_root { padding:0; }
+.srb-discussion.srb-discussion-empty { height:100%; min-height:0; box-sizing:border-box; padding:0; gap:0; }
+.srb-discussion-empty>.sRp_emptyState { flex:1; margin:0; }
+.sRp_messages .Md3f7G_scroll { padding-inline:0; }
+.gdEzaW_userRow { justify-content:flex-end; }
+/* Keep long user messages inset from the assistant column in both chat surfaces. */
+body .gdEzaW_userStack { width:fit-content !important; min-width:0; max-width:70%; margin-left:auto; align-items:flex-end; }
+.gdEzaW_bubble { width:fit-content !important; min-width:0; max-width:100%; text-align:left !important; box-sizing:border-box; overflow-wrap:anywhere; }
+.gdEzaW_bubble :is(p,a,code,[data-research-message-files]) { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.gdEzaW_bubble :is(p,[data-research-message-files]) { text-align:left; }
+.srb-message[data-role=user] { width:fit-content; max-width:100%; margin-left:auto; }
+.sherlock-account-avatar[data-authenticated=true] { background-image:url('/figma-self-avatar.png') !important; }
+/* Tooltips are intrinsic-width messages, including canvas arrange feedback. */
+[data-research-arrange-feedback] { width:max-content; max-width:calc(100% - 32px); display:inline-flex; padding:8px 12px; gap:6px; }
+/* Canvas action feedback sits above the floating toolbar, clear of page tabs. */
+body .rScV5Q_root [data-canvas-action-receipt] { position:absolute; left:50%; bottom:86px; transform:translateX(-50%); z-index:70; display:flex; align-items:center; gap:6px; box-sizing:border-box; width:max-content; max-width:calc(100% - 24px); min-height:40px; padding:6px 8px 6px 12px; border:1px solid #00000014; border-radius:10px; background:#fff; color:#27282c; box-shadow:0 6px 20px #0000001c; font:12px/20px var(--odyssey-font-ui); }
+body .rScV5Q_root [data-canvas-action-receipt]>span { min-width:0; overflow-wrap:anywhere; }
+body .rScV5Q_root [data-canvas-action-receipt] button { flex:none; border:0; border-radius:6px; background:transparent; color:inherit; padding:4px 8px; font:inherit; cursor:pointer; white-space:nowrap; }
+body .rScV5Q_root [data-canvas-action-receipt] [data-canvas-action-undo] { color:#2475d8; font-weight:600; }
+body .rScV5Q_root [data-canvas-action-receipt] button:is(:hover,:focus-visible) { background:#0000000b; }
+body .rScV5Q_root [data-canvas-action-receipt] button:disabled { opacity:.5; cursor:default; }
+body[data-ds-dark-theme] .rScV5Q_root [data-canvas-action-receipt] { border-color:#ffffff22; background:#292a2d; color:#f0f0f2; box-shadow:0 6px 20px #00000055; }
+body[data-ds-dark-theme] .rScV5Q_root [data-canvas-action-receipt] [data-canvas-action-undo] { color:#8ab8ff; }
+body[data-ds-dark-theme] .rScV5Q_root [data-canvas-action-receipt] button:is(:hover,:focus-visible) { background:#ffffff14; }
+
+.t8lSSG_panel { top:12px; bottom:12px; right:12px; padding-top:0; border:1px solid var(--odyssey-glass-border); border-radius:12px; background:transparent; box-shadow:var(--odyssey-panel-shadow); isolation:isolate; }
+.t8lSSG_panel:after { content:''; position:absolute; inset:0; border-radius:inherit; z-index:-1; pointer-events:none; background:var(--odyssey-glass); backdrop-filter:blur(32px); }
+.t8lSSG_panel .t8lSSG_tabBar { height:44px; box-sizing:border-box; padding:7px 8px; background:transparent; border-bottom:0; gap:6px; }
+.t8lSSG_panel .t8lSSG_tab { border:0; min-width:46px; height:30px; border-radius:7px; padding:0 6px 0 8px; font:400 12px/20px var(--odyssey-font-ui); }
+.t8lSSG_panel .t8lSSG_tabActive { background:var(--odyssey-active-fill); font-weight:500; }
+.t8lSSG_panel .t8lSSG_tabList { gap:4px; }
+
+@font-face{font-family:OdysseyChipCell;src:url(data:font/ttf;base64,AAEAAAAKAIAAAwAgT1MvMkaMd4AAAAEoAAAAYGNtYXAADQBPAAABkAAAADRnbHlmAAAAAAAAAcwAAAABaGVhZCymksgAAACsAAAANmhoZWEETjP3AAAA5AAAACRobXR4NSAAAAAAAYgAAAAIbG9jYQAAAAAAAAHEAAAABm1heHAAAwACAAABCAAAACBuYW1lBJTnOQAAAdAAAAEmcG9zdMva0kkAAAL4AAAAMAABAAAAAQAAq1arZF8PPPUAAwV4AAAAAObIKCwAAAAA5sgoLAAAAAAAAAAAAAAAAwACAAAAAAAAAAEAAARM/tQAADUgAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAACAAEAAAACAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAzUgAZAABQAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAAPz8/PwAA//z//ARM/tQAAARMASwAAAAAAAAAAAAAAAAAAAAgAAAAAAAANSAAAAAAAAIAAAADAAAAFAADAAEAAAAUAAQAIAAAAAQABAABAAD//P//AAD//P//AAUAAQAAAAAAAAAAAAAAAAAAAAAAAAAKAH4AAQAAAAAAAQARAAAAAQAAAAAAAgAHABEAAQAAAAAAAwARABgAAQAAAAAABAARAAAAAQAAAAAABgAPACkAAwABBAkAAQAiADgAAwABBAkAAgAOAFoAAwABBAkAAwAiAGgAAwABBAkABAAiADgAAwABBAkABgAeAIpPZHlzc2V5IENoaXAgQ2VsbFJlZ3VsYXJPZHlzc2V5Q2hpcENlbGwxNE9keXNzZXlDaGlwQ2VsbABPAGQAeQBzAHMAZQB5ACAAQwBoAGkAcAAgAEMAZQBsAGwAUgBlAGcAdQBsAGEAcgBPAGQAeQBzAHMAZQB5AEMAaABpAHAAQwBlAGwAbAAxADQATwBkAHkAcwBzAGUAeQBDAGgAaQBwAEMAZQBsAGwAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAECCXJlZmVyZW5jZQ==) format("truetype");unicode-range:U+FFFC;}
+.sRp_composer .uV2eYG_input,.sRp_composer .uV2eYG_mirror,.sRp_composer .uV2eYG_backdrop{font-family:"OdysseyChipCell","Noto Sans SC",sans-serif;}
+
+/* The plugin portal is attached to the viewport. Research keeps the canvas beneath the panel. */
+#root:has([data-odyssey-page="research"]) { width:100%; margin-right:0; }
+.pI_x6G_centerCol { min-height:0; height:calc(100% - 20px); overflow:hidden; }
+body:has([data-odyssey-page="research"]) .t8lSSG_panel { top:22px; bottom:22px; right:24px; box-sizing:border-box; }
+.t8lSSG_panelBody { border-radius:0 0 12px 12px; overflow:hidden; }
+.t8lSSG_panel:after { z-index:0; }
+.t8lSSG_panel>.t8lSSG_tabBar,.t8lSSG_panel>.t8lSSG_panelBody { position:relative; z-index:1; }
+body:has([data-odyssey-page="research"]) .t8lSSG_toggleCluster { top:30px; right:32px; }
+
+.t8lSSG_panel .t8lSSG_pane { background:transparent; }
+.t8lSSG_panel .t8lSSG_tabBar { border-radius:12px 12px 0 0; }
+body:has([data-odyssey-page="research"]) .t8lSSG_toggleCluster { top:30px !important; right:32px; }
+
+.t8lSSG_panel { border:0; outline:1px solid var(--odyssey-glass-border); outline-offset:-1px; }
+body:has([data-odyssey-page]) .wSkVaW_header { padding-right:20px; }
+/* An empty conversation in the right panel does not make the research canvas empty. */
+body:has([data-research-empty-state]):not(:has([data-research-node-id])) .wSkVaW_header .srb-actions:not([data-srb-board-bound="true"]) { display:none; }
+[data-sidebar-collapsed=true] .srb-account-controls > [data-research-board-bell-host] { order:-1; }
+/* Lower both collapsed footer actions together, retaining a safe edge inset. */
+.hHd-Xa_root.hHd-Xa_collapsed .hHd-Xa_footArea { padding-bottom:8px; }
+.hHd-Xa_root.hHd-Xa_collapsed .srb-account-controls .sherlock-account-button { width:36px!important; height:36px!important; border-radius:50%!important; }
+/* Updated 304:879/1296: only 62% tint and 32 px background blur. */
+.t8lSSG_panel { background:transparent; overflow:clip; }
+.t8lSSG_panel:before { content:none; background:none; }
+.t8lSSG_panel .t8lSSG_panelResize { left:0; width:6px; }
+
+/* Settings lives inside the glass frame's stacking context; Better Sidebar is
+   a body portal. Hide that portal while the real settings dialog is mounted,
+   preserving its tabs/draft and preventing guardAnchor reattachment from
+   covering settings. Other settings popovers remain available. */
+body:has(.VOzbGW_overlay:not([hidden]) .VOzbGW_panel:not([hidden]), [data-sherlock-settings-panel]:not([hidden])) [data-dsh-panel-host] { display:none !important; }
+
+/* Figma 374:588–603 and 361:5991–6008: intrinsic controls within a fixed 24 px context row. */
+.sRp_composer .wSkVaW_heroWorkspaceRow .pXSMma_workspace { box-sizing:border-box; height:24px; min-height:24px; padding:0 6px 0 4px; gap:6px; border-radius:7px; font:400 12px/14px var(--odyssey-font-ui); }
+.sRp_composer .wSkVaW_heroWorkspaceRow .cubgiG_seat { box-sizing:border-box; height:24px; min-height:24px; min-width:112px; padding:0 0 0 7px; gap:6px; border-radius:7px; font:400 13px/20px var(--odyssey-font-ui); }
+.sRp_composer .wSkVaW_heroWorkspaceRow .pXSMma_chevron { width:10px; height:10px; }
+.sRp_composer .wSkVaW_heroWorkspaceRow .cubgiG_seatIcon { width:16px; height:16px; }
+.sRp_composer .wSkVaW_heroWorkspaceRow .cubgiG_chevron { width:12px; height:12px; }
+.sRp_composer .FJxK0a_root { display:none; }
+/* Keep all workspace references on the same row inside the native composer. */
+.sRp_composer [data-composer-card]:has(> :is([data-research-context-anchor],[data-note-context-anchor],[data-sheet-context-anchor])):not(:has(.ew-sheet-pending-reference)) {
+  padding-block-start:12px !important;
+}
+.sRp_composer [data-composer-card] > :is([data-research-context-anchor],[data-note-context-anchor],[data-sheet-context-anchor]) {
+  position:relative; flex:none; align-self:stretch; min-width:0; width:auto !important; max-width:none !important;
+  margin:0 17px !important;
+}
+.sRp_composer [data-composer-card] > :is([data-research-context-anchor],[data-note-context-anchor],[data-sheet-context-anchor]) > button {
+  display:inline-flex; align-items:center; box-sizing:border-box; max-width:100%; min-height:28px;
+  padding:4px 8px !important; border:0 !important; border-radius:8px !important;
+  background:var(--dsw-alias-interactive-bg-hover,#8882) !important;
+  color:var(--dsw-alias-label-secondary,#5e5e5e) !important; font:400 13px/20px var(--odyssey-font-ui) !important;
+}
+.sRp_composer [data-composer-card] > :is([data-research-context-anchor],[data-note-context-anchor],[data-sheet-context-anchor]) > button:hover { color:var(--odyssey-text) !important; }
+.sRp_composer [data-composer-card] > :is([data-research-context-anchor],[data-note-context-anchor],[data-sheet-context-anchor]) > button:focus-visible { outline:1px solid var(--odyssey-active); outline-offset:3px; }
+.t8lSSG_panel .t8lSSG_tabBar { padding-top:6px; padding-bottom:6px; }
+.t8lSSG_panel .t8lSSG_tabList { height:32px; align-items:flex-start; }
+.t8lSSG_panel .t8lSSG_tabBar>:has(>.t8lSSG_tabBarPlus) { flex:0 0 28px; align-self:center; }
+.t8lSSG_panel .t8lSSG_tabBarPlus { width:28px; height:28px; border-radius:7px; background:transparent; }
+
+/* Figma 284:710–713 / 1078–1081: conversation text retains Noto, independently of DIN component numerals. */
+.sRp_messages .gdEzaW_bubble { padding:13px 14px; border-radius:14px; background:rgb(234.3 234.3 234.3); font:400 14px/24px var(--odyssey-font-ui) !important; letter-spacing:0; }
+body[data-ds-dark-theme] .sRp_messages .gdEzaW_bubble { background:rgb(44.72 44.72 44.72); color:rgb(229.15 229.15 229.15); }
+.sRp_messages .gdEzaW_bubble p { margin:0; font:inherit; }
+.sRp_messages [class^="_markdown_"] { font:400 14px/24px var(--odyssey-font-ui) !important; letter-spacing:0; }
+/* Figma 750:27915 / 28185: main conversation prose is 15/26. Style only
+   paragraph/list blocks so headings, code and tables retain their own fonts;
+   the separate Research and retained child conversations keep 14/24. */
+.pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="conversation"] > .wSkVaW_scrollBody [class*="_markdown_"]:not(.sRp_messages *, [data-odyssey-subagent-panel] *) > :is(p,ul,ol) {
+  font:400 15px/26px var(--odyssey-font-ui);
+  color:#2b2b2b;
+}
+[data-ds-dark-theme] .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="conversation"] > .wSkVaW_scrollBody [class*="_markdown_"]:not(.sRp_messages *, [data-odyssey-subagent-panel] *) > :is(p,ul,ol) {
+  color:#e5e5e5;
+}
+.pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="conversation"] > .wSkVaW_scrollBody [class*="_markdown_"]:not(.sRp_messages *, [data-odyssey-subagent-panel] *) > :is(ul,ol) li::marker {
+  line-height:26px;
+  color:inherit;
+}
+.t8lSSG_panel .t8lSSG_tabBarPlus>svg { width:16px; height:16px; }
+
+/* Figma 44 / 361:6013, 6018, 6307, 6312: only the two panel toggle glyphs. */
+.t8lSSG_toggleButton:not(:hover):not(:focus-visible)>[data-odyssey-panel-toggle] { color:#777; }
+.t8lSSG_toggleButton:not(:hover):not(:focus-visible)>[data-odyssey-panel-active="true"] { color:#697078; }
+[data-ds-dark-theme] .t8lSSG_toggleButton:not(:hover):not(:focus-visible)>[data-odyssey-panel-toggle] { color:#a0a0a0; }
+[data-ds-dark-theme] .t8lSSG_toggleButton:not(:hover):not(:focus-visible)>[data-odyssey-panel-active="true"] { color:#b9b9b9; }
+
+/* Figma 22 / 284:419, 786 and 44 / 361:5799–5816, 6092–6109: glyph tones are independent of primary text. */
+.hHd-Xa_root { --odyssey-sidebar-glyph:rgb(102.8768 102.8768 102.8768); --odyssey-sidebar-action-glyph:#74777b; }
+[data-ds-dark-theme] .hHd-Xa_root { --odyssey-sidebar-glyph:rgb(210.3662 210.3662 210.3662); --odyssey-sidebar-action-glyph:rgb(153.3686 153.3686 153.3686); }
+.hHd-Xa_root .hHd-Xa_iconButton>svg,.hHd-Xa_root .hHd-Xa_newSession>svg,.hHd-Xa_root .hHd-Xa_researchIcon { color:var(--odyssey-sidebar-glyph); }
+.hHd-Xa_root .hHd-Xa_newSession>svg { flex:none; width:16px; height:16px; }
+.hHd-Xa_root.hHd-Xa_collapsed .hHd-Xa_researchIcon { width:16px; height:16px; }
+.hHd-Xa_root .qDHVXG_sectionHeader :is(.qDHVXG_searchButton,.qDHVXG_iconButton)>:is(svg,.srb-research-icon),.hHd-Xa_root .srb-bell-icon { color:var(--odyssey-sidebar-action-glyph); }
+.hHd-Xa_root.hHd-Xa_collapsed .qDHVXG_rail .qDHVXG_iconButton>svg { color:var(--odyssey-sidebar-glyph); }
+
+/* The group 64 header overlays the home atmosphere without shifting its hero. */
+.wSkVaW_root[data-odyssey-page="home"] .wSkVaW_header { position:absolute; top:0; left:0; right:0; border-radius:16px 16px 0 0; }
+
+/* Header right padding is owned by figma-panels.css for both panel states. */
+
+/* Both context pickers share the same 24px hover surface. */
+.sRp_composer .wSkVaW_heroWorkspaceRow :is(.pXSMma_workspace,.cubgiG_seat):hover {
+  background:var(--srb-row-hover); color:var(--odyssey-text);
+}
+/* Reserve the leading controls; only the model name gives up width. */
+.sRp_composer .uV2eYG_tools { flex:0 0 auto; }
+.sRp_composer .uV2eYG_tools > * { flex-shrink:0; }
+.sRp_composer .uV2eYG_trailing { flex:1 1 0; min-width:0; justify-content:flex-end; gap:6px; }
+.sRp_composer .uV2eYG_trailing > * { flex-shrink:0; }
+.sRp_composer .uV2eYG_trailing > ._7KE1Ra_root { flex:0 1 auto; min-width:0; }
+.sRp_composer ._7KE1Ra_trigger { width:100%; max-width:100%; padding:0 2px; font-size:12px; }
+.sRp_composer ._7KE1Ra_triggerEffort { white-space:nowrap; }
+@container (max-width:320px) {
+  .sRp_composer .Sh0Q9G_triggerLabel { display:none; }
+  .sRp_composer .Sh0Q9G_trigger { padding:0 2px; gap:2px; }
+  .sRp_composer .uV2eYG_tools { gap:4px; }
+  .sRp_composer .uV2eYG_trailing { gap:4px; }
+}
+@container (max-width:265px) {
+  .sRp_composer ._7KE1Ra_triggerEffort { display:none; }
+}
+
+/* Keep the original Figma silhouettes; share one icon tone in both sidebar modes. */
+[data-dsh-sidebar-root]{--odyssey-sidebar-glyph:#626a70;--odyssey-sidebar-action-glyph:var(--odyssey-sidebar-glyph)}
+body[data-ds-dark-theme] [data-dsh-sidebar-root]{--odyssey-sidebar-glyph:#c1c5c9;--odyssey-sidebar-action-glyph:var(--odyssey-sidebar-glyph)}
+[data-dsh-sidebar-root] .hHd-Xa_newSession::before{background:var(--odyssey-sidebar-glyph)!important}
+[data-dsh-sidebar-root] .st-more .st-icon{background:var(--odyssey-sidebar-glyph)}
+[data-dsh-sidebar-root] :is(.hHd-Xa_iconButton,.qDHVXG_iconButton,.qDHVXG_searchButton) svg{width:16px;height:16px;flex:none;color:var(--odyssey-sidebar-glyph)}
+[data-dsh-sidebar-root] :is(.YDXeBa_folder,.YDXeBa_rowActions) svg{color:var(--odyssey-sidebar-glyph)}
+[data-dsh-sidebar-root] :is(.srb-people-icon,.srb-research-icon,.srb-bell-icon){color:var(--odyssey-sidebar-glyph);background:var(--odyssey-sidebar-glyph);width:16px;height:16px}
+/* The original project-add plus is 1.11px; bring it to the 1.35px icon family. */
+[data-dsh-sidebar-root] [aria-label="添加工作区"] svg path:first-child{stroke:currentColor;stroke-width:.24;stroke-linejoin:round}
+
+.ework-history-index-progress {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  color: inherit;
+  opacity: .72;
+}
+.ework-history-index-progress::before {
+  content: "";
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: conic-gradient(currentColor var(--history-index-progress, 0%), color-mix(in srgb, currentColor 23%, transparent) 0);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 0);
+}
+.ework-history-index-progress:focus-visible { outline: 1px solid currentColor; border-radius: 5px }

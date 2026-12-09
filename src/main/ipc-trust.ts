@@ -1,3 +1,5 @@
+import type { ResearchSidebarProjection } from '../shared/research-session-projection.mjs'
+
 type RoutedFrame = {
   processId: number
   routingId: number
@@ -33,7 +35,7 @@ export function assertTrustedMainWindowEvent(
   window: TrustedWindow | undefined
 ): asserts window is TrustedWindow {
   if (!window || !isTrustedMainWindowEvent(event, window)) {
-    throw new Error('This action is only available from the main Sherlock window.')
+    throw new Error('This action is only available from the main EWork Odyssey window.')
   }
 }
 
@@ -106,6 +108,7 @@ type PrivilegedMainWindowHandlerOptions = {
   openDirectory(): Promise<string | null>
   showItemInFolder(path: unknown): { ok: boolean }
   researchFilesAvailable(paths: unknown): Promise<boolean[]>
+  researchSidebarProjection?(id: string): ResearchSidebarProjection
   researchCanvasStorageGet(key: unknown): string | null
   researchCanvasStorageSet(key: unknown, value: unknown): boolean
   onStorageReadRejected?(error: unknown): void
@@ -149,12 +152,45 @@ export function registerPrivilegedMainWindowHandlers(
     (_event, paths: unknown) => options.researchFilesAvailable(paths)
   )
 
+  ipcMain.removeAllListeners('research:canvas-storage:sidebar-projections')
+  registerTrustedMainWindowListener(ipcMain, 'research:canvas-storage:sidebar-projections', getMainWindow,
+    (_event, ids: unknown) => {
+      const project = options.researchSidebarProjection
+      if (!project || !Array.isArray(ids) || ids.length > 256 ||
+          !ids.every(id => typeof id === 'string' && /^[-a-zA-Z0-9_:]{1,256}$/.test(id))) return null
+      return ids.map(id => project(id))
+    }, null, options.onStorageReadRejected)
+
+  ipcMain.removeAllListeners('research:canvas-storage:missing-sessions')
+  registerTrustedMainWindowListener(
+    ipcMain,
+    'research:canvas-storage:missing-sessions',
+    getMainWindow,
+    (_event, ids: unknown) => {
+      if (!Array.isArray(ids) || ids.length > 256 ||
+          !ids.every(id => typeof id === 'string' && /^[-a-zA-Z0-9_:]{1,256}$/.test(id))) return []
+      // The existing authority returns "0" for a shared session's engagement
+      // marker, including after access is revoked, so none use the local shortcut.
+      return ids.filter(id =>
+        options.researchCanvasStorageGet('sherlock.research.session-engaged.v1:' + id) === null &&
+        options.researchCanvasStorageGet('sherlock.research.canvas.files.v1:' + id) === null &&
+        options.researchCanvasStorageGet('sherlock.research.canvas.artifacts.v1:' + id) === null)
+    },
+    [],
+    options.onStorageReadRejected
+  )
+
   ipcMain.removeAllListeners('research:canvas-storage:get')
   registerTrustedMainWindowListener(
     ipcMain,
     'research:canvas-storage:get',
     getMainWindow,
-    (_event, key: unknown) => options.researchCanvasStorageGet(key),
+    (_event, key: unknown, projection?: unknown) => {
+      if (projection === undefined) return options.researchCanvasStorageGet(key)
+      if (projection !== 'has-nodes' || typeof key !== 'string' || !/^sherlock\.research\.canvas\.(files|artifacts)\.v1:/.test(key)) return null
+      const raw = options.researchCanvasStorageGet(key)
+      return raw === null ? null : /^\s*\[\s*\{/.test(raw)
+    },
     null,
     options.onStorageReadRejected
   )

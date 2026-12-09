@@ -1,0 +1,174 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261116-01",
+  "branch": "codex/integration/20261116-01",
+  "baseMainCommit": "4e47b03dbd863834750095fb1de68c4f5ffa2a08",
+  "expectedMainCommit": "4e47b03dbd863834750095fb1de68c4f5ffa2a08",
+  "createdAt": "2026-11-15T22:20:22.854Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "现金流表格演示、知识库侧栏对齐与分类打开模式",
+        "branch": "codex/feat/spreadsheet-cash-flow-guide-20261116",
+        "baseCommit": "2c0e89ccecc13440239ffb47d908d7d1fbf08c22",
+        "tipCommit": "bf6f9d5c10809d206348f014fb31f215c3da60c8",
+        "commits": [
+          {
+            "commit": "bf6f9d5c10809d206348f014fb31f215c3da60c8",
+            "parents": [
+              "2c0e89ccecc13440239ffb47d908d7d1fbf08c22"
+            ],
+            "subject": "右对齐知识库分类统计标签"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/knowledge/workspace.css"
+          },
+          {
+            "status": "M",
+            "path": "test/knowledge-workspace-rendered.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/knowledge-workspace-rendered.test.js",
+              "-t",
+              "lists real session modes|aligns folder counts"
+            ],
+            "outcome": "passed",
+            "summary": "不同位数标签右边缘对齐，保持宽度自适应与四像素内边距",
+            "verifiedCommit": "bf6f9d5c10809d206348f014fb31f215c3da60c8",
+            "completedAt": "2026-11-16T01:41:58.179738+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "知识库标签通过浏览器几何尺寸和布局验证；侧栏原生入口及知识库标签待在同一本地包核验。"
+        },
+        "acceptanceCriteria": [
+          "从探索打开第六个案例，在独立工作簿完成整理、趋势图、组件生成",
+          "多回款 3,000 万元时，现金转化率由 64% 测算到 76%，实际值仍可查看",
+          "知识库图标居中",
+          "知识库从分类打开已访问的会话时直接进入分类指定的模式。",
+          "第六张卡的副标题为「复杂表格简单处理」，说明在窄窗口保留两条完整短句。",
+          "拆解台以透明控件显示瀑布柱，明细分行，支持实际值与 +3,000 万元切换及滑杆。",
+          "空白工作簿导入示例 XLSX，双轮原生对话中包含实际表格引用，再通过插入菜单生成智能组件。",
+          "组件窄栏下以横排短标签展示并能切换易方达配色。",
+          "三种模式参考按钮共用位置，知识库统计合计四类内容，右侧对话隐藏添加到画布。",
+          "表格演示全程保持右侧对话可见，组件生成后通过右上角更多的模式切换选易方达模式，回款滑轨为无描边扁平样式。",
+          "演示通过左侧更多的新建表格按钮后，菜单跟随点击收起。",
+          "演示的菜单点击和输入光标对齐实际控件，导入文件与插入智能组件各自停留可读时间。",
+          "知识库分类统计标签等距内边距，随数字长度自适应。",
+          "从知识库或其它工作区启动表格演示，经左侧更多菜单的新建表格打开独立表格会话。",
+          "知识库分类统计标签右侧边缘沿同一列对齐。"
+        ],
+        "risks": [
+          "AI 对话为免计费固定样本回放",
+          "需按本地构建手册核验完整客户端"
+        ],
+        "generatedAt": "2026-11-16T01:41:58.179738+00:00"
+      },
+      "merged": {
+        "mergeCommit": "0a611a8598544dcf25acd3d8dda8264d0fd94361",
+        "verificationCommit": "0a611a8598544dcf25acd3d8dda8264d0fd94361",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "0a611a8598544dcf25acd3d8dda8264d0fd94361",
+            "completedAt": "2026-11-16T01:42:17.527Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/home-spreadsheet-runtime.test.js",
+              "test/spreadsheet-cash-flow-guide.test.ts",
+              "test/spreadsheet-workbook.test.ts",
+              "test/home-guide-operations-entry.test.ts",
+              "test/home-guide-explore-entry-browser.test.ts",
+              "test/browser-sidebar-entry.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/home-spreadsheet-runtime.test.js test/spreadsheet-cash-flow-guide.test.ts test/spreadsheet-workbook.test.ts test/home-guide-operations-entry.test.ts test/home-guide-explore-entry-browser.test.ts test/browser-sidebar-entry.test.ts",
+            "verifiedCommit": "0a611a8598544dcf25acd3d8dda8264d0fd94361",
+            "completedAt": "2026-11-16T01:42:17.527Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/explore-menu-browser.test.ts",
+              "test/home-operations-browser.test.js",
+              "-t",
+              "all six example selections|latest rapid carousel|advances all six|pages through six|loops the six|six keyboard tracks"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/explore-menu-browser.test.ts test/home-operations-browser.test.js -t all six example selections|latest rapid carousel|advances all six|pages through six|loops the six|six keyboard tracks",
+            "verifiedCommit": "0a611a8598544dcf25acd3d8dda8264d0fd94361",
+            "completedAt": "2026-11-16T01:42:17.527Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-11-16T01:42:17.527Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/home-spreadsheet-runtime.test.js",
+        "test/spreadsheet-cash-flow-guide.test.ts",
+        "test/spreadsheet-workbook.test.ts",
+        "test/home-guide-operations-entry.test.ts",
+        "test/home-guide-explore-entry-browser.test.ts",
+        "test/browser-sidebar-entry.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/explore-menu-browser.test.ts",
+        "test/home-operations-browser.test.js",
+        "-t",
+        "all six example selections|latest rapid carousel|advances all six|pages through six|loops the six|six keyboard tracks"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

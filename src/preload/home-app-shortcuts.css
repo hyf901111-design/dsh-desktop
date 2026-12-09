@@ -1,0 +1,100 @@
+/* Figma 4649:19773 + 4685:369184: keep the input's native center unchanged. */
+.wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHero:has(> [data-home-app-shortcuts]) { position:relative; }
+[data-home-app-shortcuts] {
+  --app-cell:48px;
+  --app-gap:12px;
+  position:absolute;
+  inset:calc(100% + 4px - var(--odyssey-home-composer-bottom-padding, 0px)) 0 auto;
+  box-sizing:border-box;
+  padding-inline:8px;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) repeat(2,var(--app-cell));
+  grid-template-rows:100%;
+  column-gap:var(--app-gap);
+  align-items:center;
+  height:95px;
+  color:#15181b;
+  user-select:none;
+  -webkit-app-region:no-drag;
+}
+[data-home-app-shortcuts][hidden] { display:none; }
+[data-ds-dark-theme] [data-home-app-shortcuts] { color:#fff; }
+[data-home-app-shortcuts] button {
+  appearance:none;
+  position:relative;
+  box-sizing:border-box;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex:0 0 var(--app-cell);
+  width:var(--app-cell);
+  min-width:0;
+  height:48px;
+  padding:0;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  color:inherit;
+  cursor:pointer;
+  pointer-events:auto;
+}
+[data-home-app-shortcuts] button:focus-visible { outline:2px solid currentColor; outline-offset:-2px; }
+[data-home-app-shortcuts][data-compact] { --app-cell:32px; --app-gap:6px; }
+[data-home-app-shortcuts] > [data-home-app=manage-apps] { grid-area:1/2; }
+[data-home-app-shortcuts] > [data-home-app=app-factory] { grid-area:1/3; }
+[data-home-app-shortcuts] > [data-home-app-page] { grid-area:1/1; z-index:1; width:min(var(--app-cell),var(--app-page-inset)); }
+[data-home-app-page=previous] { justify-self:start; }
+[data-home-app-page=next] { justify-self:end; }
+[data-home-app-page=previous] .home-app-shortcut-icon,
+[data-home-app-page=next]:dir(rtl) .home-app-shortcut-icon { rotate:180deg; }
+[data-home-app-page=previous]:dir(rtl) .home-app-shortcut-icon { rotate:none; }
+[data-home-app-shortcuts] > [data-home-app-page][hidden] { display:none; }
+.home-app-viewport {
+  grid-area:1/1; display:flex; align-items:stretch; min-width:0; height:100%;
+  overflow-x:auto; overflow-y:hidden; scrollbar-width:none; scroll-snap-type:x mandatory; overscroll-behavior-x:contain;
+  clip-path:inset(0 var(--app-clip-end,0px) 0 var(--app-clip-start,0px));
+}
+[data-home-app-shortcuts]:has(> [data-home-app-page=previous]:not([hidden])) { --app-clip-start:min(var(--app-cell),var(--app-page-inset)); }
+[data-home-app-shortcuts]:has(> [data-home-app-page=next]:not([hidden])) { --app-clip-end:min(var(--app-cell),var(--app-page-inset)); }
+.home-app-viewport:dir(rtl) { clip-path:inset(0 var(--app-clip-start,0px) 0 var(--app-clip-end,0px)); }
+.home-app-viewport::-webkit-scrollbar { display:none; }
+.home-app-page {
+  box-sizing:border-box; display:flex; align-items:center; flex:0 0 100%; min-width:0; column-gap:var(--app-gap);
+  scroll-snap-align:start; scroll-snap-stop:always;
+}
+.home-app-page:not(:first-child) { padding-inline-start:var(--app-page-inset); }
+.home-app-shortcut-icon {
+  display:block;
+  flex:none;
+  width:28px;
+  height:28px;
+  background:currentColor;
+  mask:var(--home-app-icon) var(--navigation-icon-position, center)/var(--navigation-icon-size, contain) no-repeat;
+  opacity:.6;
+  transition:transform 160ms ease,opacity 160ms ease;
+}
+/* Keep the painted mask when hover starts, including on a cold cache. */
+[data-home-app-shortcuts] button:is(:hover,:focus-visible) .home-app-shortcut-icon {
+  transform:scale(1.1428571429);
+  opacity:1;
+}
+[data-odyssey-floating-tooltip][data-home-app-tooltip] {
+  padding:4px 8px;
+  border-radius:6px;
+  background:rgb(24 26 34 / .96);
+  color:#ebeef6;
+  font:400 12px/18px 'Noto Sans SC',sans-serif;
+  max-inline-size:min(260px, calc(100vw - 24px));
+  white-space:normal;
+  text-align:center;
+  box-shadow:0 2px 8px rgb(0 0 0 / .2);
+}
+.home-app-shortcuts-status {
+  position:absolute;
+  bottom:0;
+  left:0;
+  margin:0;
+  font:400 12px/18px 'Noto Sans SC',sans-serif;
+}
+.home-app-shortcuts-status:empty { display:none; }
+@media (prefers-reduced-motion:reduce) { .home-app-shortcut-icon { transition:none; } }

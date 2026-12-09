@@ -1,0 +1,148 @@
+/* 253:23/30/39/46/53/62: six reference variants. Text size remains page-owned. */
+.uV2eYG_root[data-figma-inline-ready] :is(.uV2eYG_input,.uV2eYG_mirror,.uV2eYG_backdrop) {
+  font-family:var(--sherlock-reference-font),"Noto Sans SC",sans-serif!important;
+}
+.uV2eYG_root[data-figma-inline-ready] .uV2eYG_chip {
+  display:inline!important; position:relative; width:auto!important; min-width:0!important;
+  max-width:none!important; height:auto!important; line-height:inherit!important;
+  padding:0!important; margin:0!important; border:0!important; outline:none!important; background:none!important;
+  vertical-align:baseline!important; font:inherit!important; color:transparent!important;
+  overflow:visible!important; white-space:pre!important;
+}
+.uV2eYG_root[data-figma-inline-ready] .uV2eYG_chip::before { content:attr(data-inline-cell); }
+.uV2eYG_root[data-figma-inline-ready] .uV2eYG_chipLabel,
+.gdEzaW_refChip {
+  box-sizing:border-box!important; height:24px!important; padding:0 6px!important; margin:0!important;
+  border:0!important; border-radius:6px!important; box-shadow:inset 0 0 0 1px #d8d8db!important;
+  background:#f6f6f7!important; color:#29292d!important; font:400 13px/20px "Noto Sans SC",sans-serif!important;
+  display:inline-flex!important; align-items:center!important; gap:5px!important;
+  white-space:nowrap!important; overflow:hidden!important; text-overflow:ellipsis!important;
+}
+.uV2eYG_root[data-figma-inline-ready] .uV2eYG_chipLabel {
+  position:absolute!important; inset:auto!important; left:0!important; top:50%!important;
+  transform:translateY(-50%)!important; width:100%!important; pointer-events:auto!important;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .uV2eYG_chip[data-reference-source="knowledge-reference"] .uV2eYG_chipLabel {
+    animation: odyssey-knowledge-reference-in var(--odyssey-motion-menu-duration, 140ms) ease-out;
+  }
+  @keyframes odyssey-knowledge-reference-in {
+    from { opacity: .65; }
+    to { opacity: 1; }
+  }
+}
+/* Sent tags have no textarea cell to reserve; each label owns its actual width. */
+.gdEzaW_refChip { width:auto!important; min-width:0!important; max-width:100%!important; vertical-align:middle!important; }
+.gdEzaW_refChip:is([data-ref-chip=skill],[data-ref-chip=subagent]) { vertical-align:baseline!important; }
+.uV2eYG_root[data-figma-inline-ready] .uV2eYG_chipLabel > :is(svg,.uV2eYG_fileReferenceIcon,.uV2eYG_researchReferenceIcon),
+.gdEzaW_refChip > :is(svg,.uV2eYG_fileReferenceIcon,.uV2eYG_researchReferenceIcon) {
+  width:18px!important; height:18px!important; flex:0 0 18px!important;
+}
+.uV2eYG_root[data-figma-inline-ready] .uV2eYG_chipLabelText,.gdEzaW_refChipLabel {
+  flex:1 1 0!important; min-width:0!important; font:inherit!important;
+  line-height:20px!important; text-overflow:ellipsis!important; overflow:hidden!important; white-space:nowrap!important;
+}
+.uV2eYG_root[data-figma-inline-ready] .uV2eYG_chip[data-reference-source="ework-managed-skill"] .uV2eYG_chipLabelText {
+  flex:0 1 auto!important;
+}
+.gdEzaW_refChip > .gdEzaW_refChipLabel { flex:0 1 auto!important; }
+.uV2eYG_root[data-figma-inline-ready] .uV2eYG_chip[data-selected] .uV2eYG_chipLabel {
+  background:#eaf1fc!important; box-shadow:inset 0 0 0 1px #78a4e8!important;
+}
+.sherlock-inline-reference-remove {
+  display:inline-flex!important; flex:0 0 14px!important; align-items:center; justify-content:center;
+  width:14px!important; height:14px!important; padding:0!important; border:0!important; border-radius:0!important;
+  margin:0!important; background:transparent!important; box-shadow:none!important; color:#59759e!important; cursor:pointer;
+}
+.sherlock-inline-reference-remove svg { width:14px!important; height:14px!important; }
+body[data-ds-dark-theme] .uV2eYG_root[data-figma-inline-ready] .uV2eYG_chipLabel,
+body[data-ds-dark-theme] .gdEzaW_refChip,
+body .gdEzaW_bubble .gdEzaW_refChip {
+  background:#333335!important; box-shadow:inset 0 0 0 1px #505054!important; color:#ececee!important;
+}
+body[data-ds-dark-theme] .uV2eYG_root[data-figma-inline-ready] .uV2eYG_chip[data-selected] .uV2eYG_chipLabel {
+  background:#2c3d56!important; box-shadow:inset 0 0 0 1px #91b9f4!important;
+}
+body[data-ds-dark-theme] .sherlock-inline-reference-remove { color:#d8e5f8!important; }
+
+/* Original Figma component icon, 253:14/15; underlying artifact kind stays available. */
+.uV2eYG_root[data-figma-inline-ready] .uV2eYG_chipLabel > .uV2eYG_researchReferenceIcon, .gdEzaW_refChip > .uV2eYG_researchReferenceIcon {position:relative!important;background:transparent!important;border:0!important;border-radius:0!important;}
+.uV2eYG_root[data-figma-inline-ready] .uV2eYG_chipLabel > .uV2eYG_researchReferenceIcon::before,.gdEzaW_refChip > .uV2eYG_researchReferenceIcon::before {content:"";position:absolute;inset:0;background:url(data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjE4IiBoZWlnaHQ9IjE4IiB2aWV3Qm94PSIwIDAgMTggMTgiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJGcmFtZSIgY2xpcC1wYXRoPSJ1cmwoI2NsaXAwXzBfMTApIj4KPHBhdGggaWQ9IlZlY3RvciIgZD0iTTE0IDBINEMxLjc5MDg2IDAgMCAxLjc5MDg2IDAgNFYxNEMwIDE2LjIwOTEgMS43OTA4NiAxOCA0IDE4SDE0QzE2LjIwOTEgMTggMTggMTYuMjA5MSAxOCAxNFY0QzE4IDEuNzkwODYgMTYuMjA5MSAwIDE0IDBaIiBmaWxsPSIjOEI1QkM3Ii8+CjxwYXRoIGlkPSJWZWN0b3JfMiIgZD0iTTEyIDQuNUg2QzUuNDQ3NzIgNC41IDUgNC45NDc3MiA1IDUuNVYxMi41QzUgMTMuMDUyMyA1LjQ0NzcyIDEzLjUgNiAxMy41SDEyQzEyLjU1MjMgMTMuNSAxMyAxMy4wNTIzIDEzIDEyLjVWNS41QzEzIDQuOTQ3NzIgMTIuNTUyMyA0LjUgMTIgNC41WiIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIwLjg1Ii8+CjxnIGlkPSJWZWN0b3JfMyI+CjxwYXRoIGQ9Ik03IDdIMTFaTTcgOUgxMVpNNyAxMUg5LjVaIiBmaWxsPSJibGFjayIvPgo8cGF0aCBkPSJNNyA3SDExTTcgOUgxMU03IDExSDkuNSIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIwLjg1IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPC9nPgo8L2c+CjxkZWZzPgo8Y2xpcFBhdGggaWQ9ImNsaXAwXzBfMTAiPgo8cmVjdCB3aWR0aD0iMTgiIGhlaWdodD0iMTgiIGZpbGw9IndoaXRlIi8+CjwvY2xpcFBhdGg+CjwvZGVmcz4KPC9zdmc+Cg==) center/18px 18px no-repeat;}
+.uV2eYG_root[data-figma-inline-ready] .uV2eYG_chipLabel > .uV2eYG_researchReferenceIcon > svg,.gdEzaW_refChip > .uV2eYG_researchReferenceIcon > svg {visibility:hidden!important;}
+/* Existing invalid-reference feedback survives the normal/selected palette. */
+.uV2eYG_root[data-figma-inline-ready] .uV2eYG_chipInvalid .uV2eYG_chipLabel {
+  background:#d8616133!important; text-decoration:line-through!important;
+}
+
+/* User reference bubbles: 24px content with 14px vertical breathing room. */
+body .gdEzaW_bubble {
+  padding:14px 16px; border-radius:18px; background:#eaeaea;
+  font:400 14px/24px var(--odyssey-font-ui); letter-spacing:0;
+}
+body[data-ds-dark-theme] .gdEzaW_bubble { background:#2d2d2d; color:#e5e5e5; }
+body .gdEzaW_bubble p { margin:0; font:inherit; }
+body .gdEzaW_bubble .gdEzaW_refChip { margin-inline-end:4px!important; }
+
+/* Figma 2947:369026/369110/369066/369152: native skill-owned delivery previews. */
+.uV2eYG_root[data-odyssey-deliverable-preview] { container-type:inline-size; }
+body .uV2eYG_root[data-odyssey-deliverable-preview] .uV2eYG_card[data-composer-card] {
+  --odyssey-deliverable-slot:128px; --odyssey-deliverable-gap:20px;
+  --odyssey-composer-fill:rgba(255,255,255,.5); --odyssey-composer-backdrop:blur(12px);
+  position:relative; min-height:var(--odyssey-deliverable-card-min,199px); max-height:384px; padding:0; gap:0;
+}
+body[data-ds-dark-theme] .uV2eYG_root[data-odyssey-deliverable-preview] .uV2eYG_card[data-composer-card] { --odyssey-composer-fill:rgba(0,0,0,.49); }
+/* Short PPT drafts follow the landscape cover; longer text still sizes naturally. */
+body .uV2eYG_root[data-odyssey-deliverable-preview="ppt"] .uV2eYG_card[data-composer-card] { --odyssey-deliverable-card-min:154px; --odyssey-deliverable-body-min:106px; }
+body .uV2eYG_root[data-odyssey-deliverable-preview] .uV2eYG_card[data-composer-card] .uV2eYG_scroll {
+  min-height:var(--odyssey-deliverable-body-min,151px); max-height:336px; flex:0 1 auto; overflow-y:auto; overscroll-behavior:contain;
+}
+body .uV2eYG_root[data-odyssey-deliverable-preview] :is(.uV2eYG_input,.uV2eYG_mirror,.uV2eYG_backdrop) {
+  padding:15px 17px 8px calc(17px + var(--odyssey-deliverable-slot) + var(--odyssey-deliverable-gap))!important;
+  font-size:16px!important; line-height:24px!important;
+}
+body .uV2eYG_root[data-odyssey-deliverable-preview] .uV2eYG_mirror { min-height:var(--odyssey-deliverable-body-min,151px); }
+body .uV2eYG_root[data-odyssey-deliverable-preview] .uV2eYG_card[data-composer-card] .uV2eYG_row { min-height:48px; flex:0 0 48px; box-sizing:border-box; padding:8px 11px 8px 8px; }
+.odyssey-deliverable-preview { position:absolute; z-index:2; left:17px; top:15px; width:var(--odyssey-deliverable-slot); height:128px; pointer-events:none; user-select:none; }
+/* Figma 43B: the original 28px SVG surrounds a 20px circle; its anchor is
+   the cover's transformed top-right corner, outside the rotated artwork. */
+.odyssey-deliverable-close { position:absolute; left:calc(50% + 40.27203px); top:-5.99984px; width:28px; height:28px; padding:0; border:0; border-radius:50%; background:transparent; pointer-events:auto; cursor:pointer; transform:none; }
+.odyssey-deliverable-preview[data-odyssey-deliverable-art=report] .odyssey-deliverable-close { left:calc(50% + 30.52251px); top:.97291px; }
+.odyssey-deliverable-close > img { position:absolute; inset:0; width:28px; height:28px; pointer-events:none; }
+.odyssey-deliverable-close-hover { opacity:0; }
+.odyssey-deliverable-close:focus-visible:not(:disabled) > img:first-child { opacity:0; }
+.odyssey-deliverable-close:focus-visible:not(:disabled) > .odyssey-deliverable-close-hover { opacity:1; }
+.odyssey-deliverable-close:disabled { opacity:1; cursor:default; }
+.odyssey-deliverable-artboard { position:absolute; left:50%; top:8px; transform:translateX(-50%); display:grid; place-items:center; }
+.odyssey-deliverable-preview[data-odyssey-deliverable-art=ppt] .odyssey-deliverable-artboard { width:122.185px; height:77.018px; }
+.odyssey-deliverable-preview[data-odyssey-deliverable-art=report] .odyssey-deliverable-artboard { width:89.045px; height:113.837px; }
+.odyssey-deliverable-cover { position:relative; box-sizing:border-box; background:#fff; border:solid rgba(255,255,255,.28); border-radius:2.4px; overflow:hidden; }
+.odyssey-deliverable-cover[data-format=ppt] { width:116px; height:65.25px; transform:rotate(-6deg); opacity:.94; border-width:.435px; box-shadow:0 4.265px 13.647px -2.647px rgba(0,0,0,.16); }
+.odyssey-deliverable-cover[data-format=report] { width:80px; height:107.273px; transform:rotate(5deg); border-width:.409px; box-shadow:0 4.545px 14.545px -3px rgba(0,0,0,.16); }
+.odyssey-deliverable-cover > :is(span,img),.odyssey-deliverable-crop { position:absolute; box-sizing:border-box; display:block; }
+.odyssey-deliverable-cover > .odyssey-deliverable-template { inset:0; width:100%; height:100%; object-fit:cover; }
+.odyssey-deliverable-crop { overflow:hidden; }
+.odyssey-deliverable-crop .odyssey-deliverable-template { position:absolute; left:-757.583333%; top:0; width:916.666667%; height:118.573798%; max-width:none; object-fit:cover; }
+.odyssey-deliverable-blank { background:#fff; }
+.odyssey-deliverable-cyan { background:#1eb9e1; }
+.odyssey-deliverable-navy { background:#005096; }
+.odyssey-deliverable-skeleton { background:#d4d8dc; border-radius:.5px; }
+.odyssey-deliverable-logo { object-fit:contain; }
+@container (max-width:540px) {
+  body .uV2eYG_root[data-odyssey-deliverable-preview] .uV2eYG_card[data-composer-card] { --odyssey-deliverable-slot:124px; --odyssey-deliverable-gap:12px; }
+}
+@container (max-width:410px) {
+  [data-odyssey-deliverable-preview] [data-composer-card] > .odyssey-deliverable-preview { display:none; }
+  body .uV2eYG_root[data-odyssey-deliverable-preview] .uV2eYG_card[data-composer-card] { --odyssey-deliverable-slot:0px; --odyssey-deliverable-gap:0px; min-height:126px; }
+  body .uV2eYG_root[data-odyssey-deliverable-preview] .uV2eYG_card[data-composer-card] .uV2eYG_scroll,body .uV2eYG_root[data-odyssey-deliverable-preview] .uV2eYG_mirror { min-height:78px; }
+}
+
+/* 3017:370025: native single-cell HUG tag, original numbered pin assets. */
+.uV2eYG_root[data-figma-inline-ready] .uV2eYG_chip:is([data-reference-source="pptx-annotation"], [data-reference-source="app-factory-mark"]) .uV2eYG_chipLabelText{flex:0 1 auto!important}
+.pptxa-reference-pin{position:relative;display:inline-block;width:18px;height:18px;flex:0 0 18px!important;line-height:0;pointer-events:none}
+.pptxa-reference-pin img{display:block;width:18px;height:18px;max-width:none}
+.pptxa-reference-number{position:absolute;left:9px;top:7.25px;width:18px;height:12px;transform:translate(-50%,-50%);font:500 10px/12px "Noto Sans SC",sans-serif;text-align:center;color:#e6eaf0}
+[data-selected] .pptxa-reference-number{color:#f4f6fa}
+
+/* Sent annotations retain the native bubble and HUG reference geometry. */
+.gdEzaW_refChip.pptxa-sent-reference{display:inline-flex;align-items:center;vertical-align:middle;max-width:100%;gap:5px;padding:2px 6px;box-sizing:border-box;font:inherit;line-height:20px;cursor:pointer}
+.pptxa-sent-reference .pptxa-sent-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parse, stringify } from 'yaml'
 import {
+  getDebianDownloadUrl,
   shouldCheckAfterResume,
   supportsAutoUpdates,
   UPDATE_CHECK_INTERVAL_MS
@@ -25,11 +26,28 @@ afterEach(async () => {
 })
 
 describe('desktop update policy', () => {
-  it('only enables updates for installed macOS and Windows builds', () => {
+  it('enables Linux updates only when launched from a packaged AppImage', () => {
     expect(supportsAutoUpdates(true, 'darwin')).toBe(true)
     expect(supportsAutoUpdates(true, 'win32')).toBe(true)
     expect(supportsAutoUpdates(true, 'linux')).toBe(false)
+    const image = { file: '/home/test/EWork.AppImage', directory: '/tmp/.mount_EWork', executable: '/tmp/.mount_EWork/ework-odyssey' }
+    expect(supportsAutoUpdates(true, 'linux', image)).toBe(true)
+    expect(supportsAutoUpdates(true, 'linux', { ...image, file: 'EWork.AppImage' })).toBe(false)
+    expect(supportsAutoUpdates(true, 'linux', { ...image, executable: '/opt/EWork Odyssey/ework-odyssey' })).toBe(false)
+    expect(supportsAutoUpdates(false, 'linux', image)).toBe(false)
     expect(supportsAutoUpdates(false, 'darwin')).toBe(false)
+  })
+
+  it('offers only the immutable Debian download for the installed architecture', () => {
+    const version = '1.8.5'
+    const name = 'sherlock-linux-x64.deb'
+    const relative = '../releases/v1.8.5/' + name
+    const file = { url: relative, size: 120, sha512: Buffer.alloc(64, 1).toString('base64') }
+    expect(getDebianDownloadUrl(version, [file], 'x64')).toBe('https://updates.evanarts.com/releases/v1.8.5/' + name)
+    expect(getDebianDownloadUrl(version, [file], 'arm64')).toBeUndefined()
+    expect(getDebianDownloadUrl(version, [{ ...file, url: 'https://other.example/' + name }], 'x64')).toBeUndefined()
+    expect(getDebianDownloadUrl('1.8.5-beta', [file], 'x64')).toBeUndefined()
+    expect(getDebianDownloadUrl(version, [{ ...file, sha512: 'no-checksum' }], 'x64')).toBeUndefined()
   })
 
   it('checks after resume only when the interval has elapsed', () => {
@@ -40,7 +58,7 @@ describe('desktop update policy', () => {
 })
 
 describe('sidebar update action', () => {
-  it('offers download after discovery and holds the progress ring at completion', () => {
+  it('shows preparation progress, then offers restart when the update is ready', () => {
     const idle = initialUpdateStatus('0.5.0')
     const available = reduceUpdateStatus(idle, {
       type: 'available',
@@ -50,15 +68,22 @@ describe('sidebar update action', () => {
       type: 'progress',
       percent: 42.6
     })
-    const downloaded = reduceUpdateStatus(downloading, {
+    const preparing = reduceUpdateStatus(downloading, {
+      type: 'prepare',
+      version: '0.6.0'
+    })
+    const downloaded = reduceUpdateStatus(preparing, {
       type: 'downloaded',
       version: '0.6.0'
     })
+    const installing = reduceUpdateStatus(downloaded, { type: 'install', stage: 'saving' })
 
     expect(updateAction(idle)).toEqual({ kind: 'hidden' })
     expect(updateAction(available)).toEqual({ kind: 'download', version: '0.6.0' })
     expect(updateAction(downloading)).toEqual({ kind: 'progress', percent: 42.6 })
-    expect(updateAction(downloaded)).toEqual({ kind: 'progress', percent: 100 })
+    expect(updateAction(preparing)).toEqual({ kind: 'verifying' })
+    expect(updateAction(downloaded)).toEqual({ kind: 'install', version: '0.6.0' })
+    expect(updateAction(installing)).toEqual({ kind: 'verifying' })
   })
 
   it('keeps automatic failures hidden and makes manual failures retryable', () => {

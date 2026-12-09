@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20260915-02",
+  "branch": "codex/integration/20260915-02",
+  "baseMainCommit": "f156e27e8f1c157fc57adfb28cf71ce70f54a37c",
+  "expectedMainCommit": "f156e27e8f1c157fc57adfb28cf71ce70f54a37c",
+  "createdAt": "2026-09-15T05:48:31.671Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "修复常驻描边与消息卡片背景",
+        "branch": "codex/feat/welcome-figma-20260915",
+        "baseCommit": "687b40e0685bf00aaba5997c5632b1c6f6a43ba0",
+        "tipCommit": "f11f3ba9566bf48d7871731914376536a16b0619",
+        "commits": [
+          {
+            "commit": "f11f3ba9566bf48d7871731914376536a16b0619",
+            "parents": [
+              "687b40e0685bf00aaba5997c5632b1c6f6a43ba0"
+            ],
+            "subject": "保留控件聚焦前后的常驻描边并柔化消息卡片背景"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/figma-refinements.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/focus-style.css"
+          },
+          {
+            "status": "M",
+            "path": "test/focus-style.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/focus-style.test.ts",
+              "test/research-board-notifications-center.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "11项聚焦检查通过",
+            "verifiedCommit": "f11f3ba9566bf48d7871731914376536a16b0619",
+            "completedAt": "2026-09-16T00:37:08.110241+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "集成后验证原生输入框聚焦与消息卡片"
+        },
+        "acceptanceCriteria": [
+          "输入框常驻浅描边聚焦前后保持一致",
+          "消息卡片使用中性背景"
+        ],
+        "risks": [
+          "需本地客户端目视验证"
+        ],
+        "generatedAt": "2026-09-16T00:37:08.110241+00:00"
+      },
+      "merged": {
+        "mergeCommit": "72eb26aa4cb26b8264e4b20ac2a46668098c1a99",
+        "verificationCommit": "72eb26aa4cb26b8264e4b20ac2a46668098c1a99",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/onboarding-patch.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/onboarding-patch.test.ts",
+            "verifiedCommit": "72eb26aa4cb26b8264e4b20ac2a46668098c1a99",
+            "completedAt": "2026-09-16T00:37:19.063Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/typescript/bin/tsc",
+              "--noEmit",
+              "-p",
+              "tsconfig.node.json"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/typescript/bin/tsc --noEmit -p tsconfig.node.json",
+            "verifiedCommit": "72eb26aa4cb26b8264e4b20ac2a46668098c1a99",
+            "completedAt": "2026-09-16T00:37:19.063Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-09-16T00:37:19.063Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/onboarding-patch.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit",
+        "-p",
+        "tsconfig.node.json"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}

@@ -1,0 +1,225 @@
+/* Home atmosphere is rendered locally; wallpaper controls live in the operations gallery. */
+body:has([data-odyssey-page="home"]) {
+  --odyssey-shell: rgb(228 229 229 / .70);
+  --odyssey-home-input: rgb(255 255 255 / .49);
+  --odyssey-home-title: #15181b;
+  --odyssey-home-control: #f5f6f7;
+}
+body[data-ds-dark-theme]:has([data-odyssey-page="home"]) {
+  --odyssey-shell: rgb(7 9 9 / .70);
+  --odyssey-home-input: rgb(0 0 0 / .49);
+  --odyssey-home-title: #e7e9e8;
+  --odyssey-home-control: rgb(255 255 255 / .09);
+}
+.pI_x6G_centerCol:has([data-odyssey-page="home"]) {
+  position:relative;
+  container-type:size;
+  background:#f2f2f2 !important;
+}
+/* Figma 557 / 683 use r12 closed; 136 uses r16 open. Match the native pane
+   ancestry so the later #root panel rule cannot restore the reading radius. */
+#root [data-dsh-frame] > [data-pane="conversation"]:has(.wSkVaW_root[data-odyssey-page="home"]:not([data-odyssey-subagent-panel] *)) { --odyssey-workspace-radius:12px; }
+body:has([data-odyssey-panel-right="open"]) #root [data-dsh-frame] > [data-pane="conversation"]:has(.wSkVaW_root[data-odyssey-page="home"]:not([data-odyssey-subagent-panel] *)) { --odyssey-workspace-radius:16px; }
+/* Keep the generated surface in the same coordinate system as the reference.
+   Canvas interpolation softens sampling without erasing the folds globally. */
+.pI_x6G_centerCol:has([data-odyssey-page="home"])::before { content:none; }
+[data-ds-dark-theme] .pI_x6G_centerCol:has([data-odyssey-page="home"]) { background:#1f1f1f !important; }
+/* A stable tab-like backing keeps the panel entry legible over every shader. */
+body:has(.pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"]:not([data-odyssey-subagent-panel] *)) [data-dsh-panel-host][data-odyssey-panel-right="closed"] .t8lSSG_toggleButton {
+  background:rgb(255 255 255 / .8);
+  color:#252525;
+  border-radius:7px;
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
+}
+body:has(.pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"]:not([data-odyssey-subagent-panel] *)) [data-dsh-panel-host][data-odyssey-panel-right="closed"] .t8lSSG_toggleButton:hover { background:rgb(255 255 255 / .95); }
+body[data-ds-dark-theme]:has(.pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"]:not([data-odyssey-subagent-panel] *)) [data-dsh-panel-host][data-odyssey-panel-right="closed"] .t8lSSG_toggleButton { background:rgb(38 39 45 / .78); color:#f5f5f5; }
+body[data-ds-dark-theme]:has(.pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"]:not([data-odyssey-subagent-panel] *)) [data-dsh-panel-host][data-odyssey-panel-right="closed"] .t8lSSG_toggleButton:hover { background:rgb(54 56 64 / .88); }
+body:has(.pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"]:not([data-odyssey-subagent-panel] *)) [data-dsh-panel-host][data-odyssey-panel-right="closed"] .t8lSSG_toggleButton > [data-odyssey-panel-toggle] { color:inherit; }
+.wSkVaW_root[data-odyssey-page="home"] { background:transparent; }
+/* Before the session header mounts, the home surface still owns the titlebar. */
+.pI_x6G_centerCol > .wSkVaW_root[data-odyssey-page="home"]:not(:has(> .wSkVaW_header:not([aria-hidden=true])))::before {
+  content:"";
+  position:absolute;
+  inset:0 0 auto;
+  height:var(--odyssey-workspace-header-height,44px);
+  z-index:7;
+  -webkit-app-region:var(--odyssey-popup-window-drag,drag);
+  user-select:none;
+}
+/* The empty home has no reading content passing behind its resident header.
+   Figma 683:27243/27493 keeps that atmosphere continuous to the top edge. */
+body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_header[data-srb-session-header]:not([data-odyssey-subagent-panel] *) { backdrop-filter:none; -webkit-backdrop-filter:none; }
+body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_header[data-srb-session-header]:not([data-odyssey-subagent-panel] *) .wSkVaW_crumbs { display:none; }
+.pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"]:has(> .workspace-home-topbar) .wSkVaW_header :is(.wSkVaW_crumbs,[data-srb-tabs],[data-session-workspace-controls]):not([data-odyssey-subagent-panel] *) { display:none!important; }
+.wSkVaW_root[data-odyssey-page="home"] .wSkVaW_heroGlow { display:none; }
+/* The main conversation acknowledges the send in its composer and message list. */
+.pI_x6G_centerCol .wSkVaW_root:is([data-odyssey-page="home"],[data-odyssey-page="conversation"][data-ework-turn-view="chat"])
+  :is([data-chat-preparing-send],[data-conversation-live-activity="sending"]):not([data-odyssey-subagent-panel] *,[data-odyssey-panel-right] *) {
+  display:none;
+}
+.wSkVaW_root[data-odyssey-page="home"]>[data-center-composer-host] {
+  box-sizing:border-box;
+  width:100%;
+}
+.wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHero {
+  --dsh-composer-side-clearance:0px;
+  --dsh-composer-dock-inset:0px;
+  --dsh-composer-card-max-width:780px;
+  --odyssey-home-composer-bottom-padding:32px;
+  box-sizing:border-box;
+  width:calc(100% - 48px);
+  max-width:780px;
+  margin-inline:auto;
+  gap:4px;
+  padding-bottom:var(--odyssey-home-composer-bottom-padding);
+}
+body:has([data-odyssey-panel-right="open"]) .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHero { max-width:640px; }
+.wSkVaW_root[data-odyssey-page="home"] .pXSMma_root {
+  height:52px;
+  min-height:52px;
+  padding:0;
+  align-items:flex-start;
+}
+.wSkVaW_root[data-odyssey-page="home"] .pXSMma_stack { gap:0; }
+.wSkVaW_root[data-odyssey-page="home"] .pXSMma_headline {
+  display:flex;
+  justify-content:center;
+  font:500 26px/36.5867px "Noto Sans SC",sans-serif;
+  color:var(--odyssey-home-title);
+  text-shadow:0 1px 8px rgb(18 41 33 / .14);
+  transform:translateY(-10px);
+}
+.wSkVaW_root[data-odyssey-page="home"] .pXSMma_previewBadge { display:none; }
+/* 121:2763 / 4385 are the visible, original outlined lettering. The hidden
+   26 px editable source is not the final glyph geometry. Keep real copy in AX. */
+.wSkVaW_root[data-odyssey-page="home"] [data-odyssey-home-title-art] {
+  display:block;
+  position:relative;
+  flex:none;
+  width:289.1889px;
+  height:36.5867px;
+  font-size:0;
+  line-height:0;
+}
+.wSkVaW_root[data-odyssey-page="home"] [data-odyssey-home-title-art]::after {
+  content:"";
+  position:absolute;
+  left:-6.8889px;
+  top:-2.3809px;
+  width:296.078px;
+  height:45.7861px;
+  background:url('/figma-home-headline-light.svg') center/100% 100% no-repeat;
+}
+[data-ds-dark-theme] .wSkVaW_root[data-odyssey-page="home"] [data-odyssey-home-title-art]::after {
+  background-image:url('/figma-home-headline-dark.svg');
+}
+.wSkVaW_root[data-odyssey-page="home"] .wSkVaW_heroWorkspaceRow {
+  box-sizing:border-box;
+  height:32px;
+  min-height:32px;
+  padding:0;
+  margin:0;
+  gap:8px;
+}
+/* A 683:27411/27418: 28px controls start 8px inside the card, 12px apart.
+   Top-align within the retained 32px row; its 4px stack gap then leaves 8px
+   below the controls without moving the welcome/input group. */
+body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHero .wSkVaW_heroWorkspaceRow:not([data-odyssey-subagent-panel] *, .sRp_composer *) {
+  padding-left:8px;
+  gap:12px;
+  align-items:flex-start;
+}
+.wSkVaW_root[data-odyssey-page="home"] .pXSMma_workspace {
+  box-sizing:border-box;
+  height:24px;
+  min-height:24px;
+  padding:0 12px;
+  gap:4px;
+  border-radius:7px;
+  font:400 13.3333px/21.6667px "Noto Sans SC",sans-serif;
+  transform:translateY(-2px);
+}
+.wSkVaW_root[data-odyssey-page="home"] .pXSMma_folder { width:16px; height:16px; }
+.wSkVaW_root[data-odyssey-page="home"] .pXSMma_chevron { width:12px; height:12px; margin-left:-1px; color:inherit; }
+.wSkVaW_root[data-odyssey-page="home"] .wSkVaW_heroWorkspaceRow .cubgiG_seat {
+  box-sizing:border-box;
+  height:24px;
+  min-height:24px;
+  padding:0;
+  gap:4px;
+  font:400 13.3333px/21.6667px "Noto Sans SC",sans-serif;
+  transform:translateY(-2px);
+}
+.wSkVaW_root[data-odyssey-page="home"] .wSkVaW_heroWorkspaceRow .cubgiG_seatIcon { width:16px; height:16px; }
+/* Empty slot anchors are retained by the plugin system but must not consume
+   a flex gap between the actual controls. */
+.wSkVaW_root[data-odyssey-page="home"] .wSkVaW_heroWorkspaceRow>[data-slot="conversation.hero.workspace"]>span:empty { display:none; }
+.wSkVaW_root[data-odyssey-page="home"] .wSkVaW_heroWorkspaceRow .cubgiG_chevron { width:12px; height:12px; }
+.wSkVaW_root[data-odyssey-page="home"] .uV2eYG_root { padding:0; }
+.wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card {
+  box-sizing:border-box;
+  min-height:126px;
+  padding:0;
+  gap:0;
+  border:0;
+  border-radius:10.5px;
+  box-shadow:none;
+  background:var(--odyssey-home-input);
+  backdrop-filter:blur(12px);
+  font-family:"OdysseyChipCell","Noto Sans SC",sans-serif;
+}
+/* Keep the main home composer legible over the wallpaper. The shared reading
+   stylesheet consumes these card-local material tokens. */
+body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) {
+  --odyssey-composer-fill:var(--odyssey-home-input);
+  --odyssey-composer-backdrop:blur(12px);
+  --odyssey-composer-shadow:inset 0 0 24px rgb(255 255 255 / .24);
+}
+body[data-ds-dark-theme] .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) {
+  --odyssey-composer-shadow:inset 0 0 24px rgb(210 210 210 / .09);
+}
+/* Keep native button states with a translucent wash over the home surface. */
+body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) :is(.uV2eYG_add,.dsh-paperclip) {
+  --dsw-specific-selector:rgb(0 0 0 / .04);
+  --dsw-alias-interactive-bg-hover-solid:rgb(0 0 0 / .075);
+  width:30px;
+  height:30px;
+  border-radius:50%;
+  box-shadow:inset 0 0 12px rgb(255 255 255 / .48);
+}
+body[data-ds-dark-theme] .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) :is(.uV2eYG_add,.dsh-paperclip) {
+  --dsw-specific-selector:rgb(255 255 255 / .09);
+  --dsw-alias-interactive-bg-hover-solid:rgb(255 255 255 / .14);
+  box-shadow:inset 0 0 12px rgb(210 210 210 / .12);
+}
+body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) :is(.uV2eYG_add,.dsh-paperclip) > svg {
+  width:14px;
+  height:14px;
+}
+.wSkVaW_root[data-odyssey-page="home"] .uV2eYG_scroll { min-height:78px; }
+.wSkVaW_root[data-odyssey-page="home"] :is(.uV2eYG_input,.uV2eYG_mirror,.uV2eYG_backdrop) {
+  padding:15px 17px 0;
+  font:400 16px/24px "OdysseyChipCell","Noto Sans SC",sans-serif;
+}
+.wSkVaW_root[data-odyssey-page="home"] .uV2eYG_row {
+  box-sizing:border-box;
+  min-height:48px;
+  padding:8px 11px 8px 8px;
+  gap:12px;
+  flex-wrap:nowrap;
+}
+.wSkVaW_root[data-odyssey-page="home"] .uV2eYG_primary { width:30px; height:30px; transform:translateY(-1px); }
+.wSkVaW_root[data-odyssey-page="home"] .uV2eYG_primary:disabled { background:#9fa0a1; opacity:1; }
+.wSkVaW_root[data-odyssey-page="home"] .uV2eYG_primary:disabled > svg:has(> path) { opacity:.45; }
+[data-ds-dark-theme] .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_primary:disabled { background:#5c5e62; }
+.wSkVaW_root[data-odyssey-page="home"] .FJxK0a_root { display:none; }
+/* The native dock still accepts files anywhere; only its feedback follows the card. */
+.wSkVaW_composerStack { anchor-scope:--odyssey-composer-file-drop; }
+.wSkVaW_composerStack .uV2eYG_card { anchor-name:--odyssey-composer-file-drop; }
+.wSkVaW_composerStack .dsh-drop-overlay {
+  position:fixed; position-anchor:--odyssey-composer-file-drop; inset:auto;
+  left:anchor(left); top:anchor(top); width:anchor-size(width); height:anchor-size(height);
+  box-sizing:border-box; border-radius:10.5px;
+}
+.wSkVaW_composerStack .dsh-drop-overlay-inner { padding:8px 14px; font-size:13px; }

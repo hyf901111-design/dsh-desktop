@@ -1,0 +1,627 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261013-01",
+  "branch": "codex/integration/20261013-01",
+  "baseMainCommit": "f64b864d2354aaae902c0acc471deaf0fa19e02a",
+  "expectedMainCommit": "74777dbd50c1af75cf4460a73e3047c0201c6a16",
+  "createdAt": "2026-10-13T14:22:33.172Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "右侧栏与研究组件PPTX画面直接编辑",
+        "branch": "codex/feat/ppt-content-edit-20261013",
+        "baseCommit": "15dd4f2b64141da2567eabbfbb21cbf13371aa4f",
+        "tipCommit": "e17acee0095dd93dcedcff359080ce468e58b01f",
+        "commits": [
+          {
+            "commit": "e17acee0095dd93dcedcff359080ce468e58b01f",
+            "parents": [
+              "15dd4f2b64141da2567eabbfbb21cbf13371aa4f"
+            ],
+            "subject": "修复：PPT自动保存与草稿预览并行时的版本竞态"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/pptx-editor-ui.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/pptx-editor-ui.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/pptx-content.test.ts",
+              "test/pptx-service.test.ts",
+              "test/pptx-scene.test.ts",
+              "test/pptx-direct-editor.test.ts",
+              "test/pptx-editor-ui.test.ts",
+              "test/sherlock-office-preview-adapter.test.ts",
+              "test/pptx-resize-settle.test.js",
+              "test/research-file-preview.test.ts",
+              "test/pptx-chart-composition.test.ts",
+              "test/pptx-stable-refresh.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "10个直接相关PPT测试文件152项通过",
+            "verifiedCommit": "e17acee0095dd93dcedcff359080ce468e58b01f",
+            "completedAt": "2026-10-14T01:31:10.069479+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/tsc",
+              "--noEmit",
+              "-p",
+              "tsconfig.node.json"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript检查通过",
+            "verifiedCommit": "e17acee0095dd93dcedcff359080ce468e58b01f",
+            "completedAt": "2026-10-14T01:31:10.069479+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check",
+              "15dd4f2b64141da2567eabbfbb21cbf13371aa4f..HEAD"
+            ],
+            "outcome": "passed",
+            "summary": "完整功能差异格式检查通过",
+            "verifiedCommit": "e17acee0095dd93dcedcff359080ce468e58b01f",
+            "completedAt": "2026-10-14T01:31:10.069479+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "字体/字号/加粗/颜色/撤销在实际Office DOM立即更新；单页已测2.8-5.9ms、多页46页896段落已测29.6-41.6ms首次样式反馈，blankFrames=0、flowFrames=0。慢预览合并只排最新状态、自身保存不重启；重建controller、旧草稿未知基线、同源重读回归及独立复核通过。当前性能增量待重建原生客户端。保存/预览版本竞态新增RED/GREEN回归与独立复核通过。"
+        },
+        "acceptanceCriteria": [
+          "右侧栏与研究PPT组件均去除固定controls操作行",
+          "选中实际内容后在对象上方出现可拖动浮动格式工具栏",
+          "撤销重做与保存保留快捷键",
+          "退出文字编辑及取消选中不重新打开或重挂载整份PPT",
+          "对象缩放保留必要内层重排且异步响应不改变用户最新选择",
+          "用户接受精确集成tip之后才推进main",
+          "文字撤销失焦后连续重做保存仍进入最近操作的PPT，多个编辑器互不误保存",
+          "无预览编辑切换，文字图形格式图表修改自动保存",
+          "自动保存保留原始基线与撤销重做；切源写回原文件；明确弃稿取消旧任务",
+          "释放焦点及必要重绘时保留旧画面直到新页和异步媒体完成，刷新中继续滚动保持最新位置",
+          "旋转锚点悬停显示圆形旋转箭头鼠标样式",
+          "文字与表格浮动格式工具栏提供原文档字体及常用中英文字体下拉，选择自动保存且快捷键撤销同步回显",
+          "失焦必要刷新使用独立隐藏容器，不撑动右侧底部空白区和滚动布局",
+          "字体、字号、加粗、颜色及其撤销立即反馈到实际幻灯片DOM，不等待整份PPT解析或保存",
+          "连续修改合并为单个后台预览任务，自身自动保存不使同一预览重启",
+          "跨文件重开保留可信原样式，旧草稿无原样式缓存时不覆盖真正原始画面；重读不被旧预览阻塞",
+          "自身保存推进版本导致旧草稿预览拒绝时只补最新版本预览，不误报文件冲突；稳定版本失败继续保留并提示"
+        ],
+        "risks": [
+          "本次重新构建后仍需用户在共享客户端验收",
+          "对象缩放、格式、图表或撤销操作仍保留必要的渲染以维护布局及富文本样式",
+          "仅编辑现有对象及系列，不新增幻灯片或对象，不编辑SmartArt与动画"
+        ],
+        "generatedAt": "2026-10-14T01:31:10.069479+00:00"
+      },
+      "merged": {
+        "mergeCommit": "986668363538b7d970d54ff692daa96564a80974",
+        "verificationCommit": "986668363538b7d970d54ff692daa96564a80974",
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/pptx-content.test.ts",
+              "test/pptx-service.test.ts",
+              "test/pptx-scene.test.ts",
+              "test/pptx-direct-editor.test.ts",
+              "test/pptx-editor-ui.test.ts",
+              "test/sherlock-office-preview-adapter.test.ts",
+              "test/pptx-resize-settle.test.js",
+              "test/research-file-preview.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts",
+            "verifiedCommit": "986668363538b7d970d54ff692daa96564a80974",
+            "completedAt": "2026-10-14T01:31:36.008Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/tsc",
+              "--noEmit",
+              "-p",
+              "tsconfig.node.json"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+            "verifiedCommit": "986668363538b7d970d54ff692daa96564a80974",
+            "completedAt": "2026-10-14T01:31:36.008Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check",
+            "verifiedCommit": "986668363538b7d970d54ff692daa96564a80974",
+            "completedAt": "2026-10-14T01:31:36.008Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-10-14T01:31:36.008Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "test/pptx-content.test.ts",
+        "test/pptx-service.test.ts",
+        "test/pptx-scene.test.ts",
+        "test/pptx-direct-editor.test.ts",
+        "test/pptx-editor-ui.test.ts",
+        "test/sherlock-office-preview-adapter.test.ts",
+        "test/pptx-resize-settle.test.js",
+        "test/research-file-preview.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "./node_modules/.bin/tsc",
+        "--noEmit",
+        "-p",
+        "tsconfig.node.json"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": [
+    {
+      "previousMainCommit": "f64b864d2354aaae902c0acc471deaf0fa19e02a",
+      "mainCommit": "bc7ef3b9bd89584015bfeb0b0c7e10da1813d6e8",
+      "mergeCommit": "bde0a6ceaa4b012fe24bc93e85bf95efc77d0556",
+      "verificationCommit": "bde0a6ceaa4b012fe24bc93e85bf95efc77d0556",
+      "checks": [
+        {
+          "argv": [
+            "./node_modules/.bin/vitest",
+            "run",
+            "test/pptx-content.test.ts",
+            "test/pptx-service.test.ts",
+            "test/pptx-scene.test.ts",
+            "test/pptx-direct-editor.test.ts",
+            "test/pptx-editor-ui.test.ts",
+            "test/sherlock-office-preview-adapter.test.ts",
+            "test/pptx-resize-settle.test.js",
+            "test/research-file-preview.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts",
+          "verifiedCommit": "bde0a6ceaa4b012fe24bc93e85bf95efc77d0556",
+          "completedAt": "2026-10-13T14:40:44.933Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "./node_modules/.bin/tsc",
+            "--noEmit",
+            "-p",
+            "tsconfig.node.json"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+          "verifiedCommit": "bde0a6ceaa4b012fe24bc93e85bf95efc77d0556",
+          "completedAt": "2026-10-13T14:40:44.933Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check",
+          "verifiedCommit": "bde0a6ceaa4b012fe24bc93e85bf95efc77d0556",
+          "completedAt": "2026-10-13T14:40:44.933Z",
+          "timeoutMs": 120000
+        }
+      ],
+      "recordedAt": "2026-10-13T14:40:44.933Z"
+    },
+    {
+      "previousMainCommit": "bc7ef3b9bd89584015bfeb0b0c7e10da1813d6e8",
+      "mainCommit": "54cd4bddc14de183aa028aa37b227e85d71de94c",
+      "mergeCommit": "81f3ac2b090dc9158f2ed6dc64fe8a00f5f9daa3",
+      "verificationCommit": "81f3ac2b090dc9158f2ed6dc64fe8a00f5f9daa3",
+      "checks": [
+        {
+          "argv": [
+            "./node_modules/.bin/vitest",
+            "run",
+            "test/pptx-content.test.ts",
+            "test/pptx-service.test.ts",
+            "test/pptx-scene.test.ts",
+            "test/pptx-direct-editor.test.ts",
+            "test/pptx-editor-ui.test.ts",
+            "test/sherlock-office-preview-adapter.test.ts",
+            "test/pptx-resize-settle.test.js",
+            "test/research-file-preview.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts",
+          "verifiedCommit": "81f3ac2b090dc9158f2ed6dc64fe8a00f5f9daa3",
+          "completedAt": "2026-10-13T22:33:07.629Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "./node_modules/.bin/tsc",
+            "--noEmit",
+            "-p",
+            "tsconfig.node.json"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+          "verifiedCommit": "81f3ac2b090dc9158f2ed6dc64fe8a00f5f9daa3",
+          "completedAt": "2026-10-13T22:33:07.629Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check",
+          "verifiedCommit": "81f3ac2b090dc9158f2ed6dc64fe8a00f5f9daa3",
+          "completedAt": "2026-10-13T22:33:07.629Z",
+          "timeoutMs": 120000
+        }
+      ],
+      "recordedAt": "2026-10-13T22:33:07.629Z"
+    },
+    {
+      "previousMainCommit": "54cd4bddc14de183aa028aa37b227e85d71de94c",
+      "mainCommit": "f46b25b116150271eae97e074723209ffc9b1e3f",
+      "mergeCommit": "66a708375eea2dbd37b285e65c21c9c2fdb692be",
+      "verificationCommit": "66a708375eea2dbd37b285e65c21c9c2fdb692be",
+      "checks": [
+        {
+          "argv": [
+            "./node_modules/.bin/vitest",
+            "run",
+            "test/pptx-content.test.ts",
+            "test/pptx-service.test.ts",
+            "test/pptx-scene.test.ts",
+            "test/pptx-direct-editor.test.ts",
+            "test/pptx-editor-ui.test.ts",
+            "test/sherlock-office-preview-adapter.test.ts",
+            "test/pptx-resize-settle.test.js",
+            "test/research-file-preview.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts",
+          "verifiedCommit": "66a708375eea2dbd37b285e65c21c9c2fdb692be",
+          "completedAt": "2026-10-13T22:34:45.299Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "./node_modules/.bin/tsc",
+            "--noEmit",
+            "-p",
+            "tsconfig.node.json"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+          "verifiedCommit": "66a708375eea2dbd37b285e65c21c9c2fdb692be",
+          "completedAt": "2026-10-13T22:34:45.299Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check",
+          "verifiedCommit": "66a708375eea2dbd37b285e65c21c9c2fdb692be",
+          "completedAt": "2026-10-13T22:34:45.299Z",
+          "timeoutMs": 120000
+        }
+      ],
+      "recordedAt": "2026-10-13T22:34:45.299Z"
+    },
+    {
+      "previousMainCommit": "f46b25b116150271eae97e074723209ffc9b1e3f",
+      "mainCommit": "9d5c497ef23cf3299dfe944810d1a57219d4ff6e",
+      "mergeCommit": "76bc4634b1a836f7d68dc221e5ea702186470a68",
+      "verificationCommit": "76bc4634b1a836f7d68dc221e5ea702186470a68",
+      "checks": [
+        {
+          "argv": [
+            "./node_modules/.bin/vitest",
+            "run",
+            "test/pptx-content.test.ts",
+            "test/pptx-service.test.ts",
+            "test/pptx-scene.test.ts",
+            "test/pptx-direct-editor.test.ts",
+            "test/pptx-editor-ui.test.ts",
+            "test/sherlock-office-preview-adapter.test.ts",
+            "test/pptx-resize-settle.test.js",
+            "test/research-file-preview.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts",
+          "verifiedCommit": "76bc4634b1a836f7d68dc221e5ea702186470a68",
+          "completedAt": "2026-10-13T22:59:07.271Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "./node_modules/.bin/tsc",
+            "--noEmit",
+            "-p",
+            "tsconfig.node.json"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+          "verifiedCommit": "76bc4634b1a836f7d68dc221e5ea702186470a68",
+          "completedAt": "2026-10-13T22:59:07.271Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check",
+          "verifiedCommit": "76bc4634b1a836f7d68dc221e5ea702186470a68",
+          "completedAt": "2026-10-13T22:59:07.271Z",
+          "timeoutMs": 120000
+        }
+      ],
+      "recordedAt": "2026-10-13T22:59:07.271Z"
+    },
+    {
+      "previousMainCommit": "9d5c497ef23cf3299dfe944810d1a57219d4ff6e",
+      "mainCommit": "dcb8d1579dba73bf4c768a699f2190a03ac96b0a",
+      "mergeCommit": "e3c5e93a341c5eb47ff6ebf7a47464e43f9770f8",
+      "verificationCommit": "e3c5e93a341c5eb47ff6ebf7a47464e43f9770f8",
+      "checks": [
+        {
+          "argv": [
+            "./node_modules/.bin/vitest",
+            "run",
+            "test/pptx-content.test.ts",
+            "test/pptx-service.test.ts",
+            "test/pptx-scene.test.ts",
+            "test/pptx-direct-editor.test.ts",
+            "test/pptx-editor-ui.test.ts",
+            "test/sherlock-office-preview-adapter.test.ts",
+            "test/pptx-resize-settle.test.js",
+            "test/research-file-preview.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts",
+          "verifiedCommit": "e3c5e93a341c5eb47ff6ebf7a47464e43f9770f8",
+          "completedAt": "2026-10-14T00:18:05.402Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "./node_modules/.bin/tsc",
+            "--noEmit",
+            "-p",
+            "tsconfig.node.json"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+          "verifiedCommit": "e3c5e93a341c5eb47ff6ebf7a47464e43f9770f8",
+          "completedAt": "2026-10-14T00:18:05.402Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check",
+          "verifiedCommit": "e3c5e93a341c5eb47ff6ebf7a47464e43f9770f8",
+          "completedAt": "2026-10-14T00:18:05.402Z",
+          "timeoutMs": 120000
+        }
+      ],
+      "recordedAt": "2026-10-14T00:18:05.402Z"
+    },
+    {
+      "previousMainCommit": "dcb8d1579dba73bf4c768a699f2190a03ac96b0a",
+      "mainCommit": "20fb8ff4aaa8c5d7e5fc6dc65498217765b20e71",
+      "mergeCommit": "0ddc8d4547911efa7d8bb6fb118fe78d1eed6ff7",
+      "verificationCommit": "0ddc8d4547911efa7d8bb6fb118fe78d1eed6ff7",
+      "checks": [
+        {
+          "argv": [
+            "./node_modules/.bin/vitest",
+            "run",
+            "test/pptx-content.test.ts",
+            "test/pptx-service.test.ts",
+            "test/pptx-scene.test.ts",
+            "test/pptx-direct-editor.test.ts",
+            "test/pptx-editor-ui.test.ts",
+            "test/sherlock-office-preview-adapter.test.ts",
+            "test/pptx-resize-settle.test.js",
+            "test/research-file-preview.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts",
+          "verifiedCommit": "0ddc8d4547911efa7d8bb6fb118fe78d1eed6ff7",
+          "completedAt": "2026-10-14T00:54:01.905Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "./node_modules/.bin/tsc",
+            "--noEmit",
+            "-p",
+            "tsconfig.node.json"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+          "verifiedCommit": "0ddc8d4547911efa7d8bb6fb118fe78d1eed6ff7",
+          "completedAt": "2026-10-14T00:54:01.905Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check",
+          "verifiedCommit": "0ddc8d4547911efa7d8bb6fb118fe78d1eed6ff7",
+          "completedAt": "2026-10-14T00:54:01.905Z",
+          "timeoutMs": 120000
+        }
+      ],
+      "recordedAt": "2026-10-14T00:54:01.905Z"
+    },
+    {
+      "previousMainCommit": "20fb8ff4aaa8c5d7e5fc6dc65498217765b20e71",
+      "mainCommit": "8db4618f94cb90ec50563df1f9372cf9175a799e",
+      "mergeCommit": "81b3b056fdf4c4e29dd587484926d5229ba143b4",
+      "verificationCommit": "81b3b056fdf4c4e29dd587484926d5229ba143b4",
+      "checks": [
+        {
+          "argv": [
+            "./node_modules/.bin/vitest",
+            "run",
+            "test/pptx-content.test.ts",
+            "test/pptx-service.test.ts",
+            "test/pptx-scene.test.ts",
+            "test/pptx-direct-editor.test.ts",
+            "test/pptx-editor-ui.test.ts",
+            "test/sherlock-office-preview-adapter.test.ts",
+            "test/pptx-resize-settle.test.js",
+            "test/research-file-preview.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts",
+          "verifiedCommit": "81b3b056fdf4c4e29dd587484926d5229ba143b4",
+          "completedAt": "2026-10-14T01:32:07.108Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "./node_modules/.bin/tsc",
+            "--noEmit",
+            "-p",
+            "tsconfig.node.json"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+          "verifiedCommit": "81b3b056fdf4c4e29dd587484926d5229ba143b4",
+          "completedAt": "2026-10-14T01:32:07.108Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check",
+          "verifiedCommit": "81b3b056fdf4c4e29dd587484926d5229ba143b4",
+          "completedAt": "2026-10-14T01:32:07.108Z",
+          "timeoutMs": 120000
+        }
+      ],
+      "recordedAt": "2026-10-14T01:32:07.108Z"
+    },
+    {
+      "previousMainCommit": "8db4618f94cb90ec50563df1f9372cf9175a799e",
+      "mainCommit": "74777dbd50c1af75cf4460a73e3047c0201c6a16",
+      "mergeCommit": "69afa5ddbc01be226f57e87fe8aea8e6c72b7ba8",
+      "verificationCommit": "69afa5ddbc01be226f57e87fe8aea8e6c72b7ba8",
+      "checks": [
+        {
+          "argv": [
+            "./node_modules/.bin/vitest",
+            "run",
+            "test/pptx-content.test.ts",
+            "test/pptx-service.test.ts",
+            "test/pptx-scene.test.ts",
+            "test/pptx-direct-editor.test.ts",
+            "test/pptx-editor-ui.test.ts",
+            "test/sherlock-office-preview-adapter.test.ts",
+            "test/pptx-resize-settle.test.js",
+            "test/research-file-preview.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pptx-content.test.ts test/pptx-service.test.ts test/pptx-scene.test.ts test/pptx-direct-editor.test.ts test/pptx-editor-ui.test.ts test/sherlock-office-preview-adapter.test.ts test/pptx-resize-settle.test.js test/research-file-preview.test.ts",
+          "verifiedCommit": "69afa5ddbc01be226f57e87fe8aea8e6c72b7ba8",
+          "completedAt": "2026-10-14T02:01:45.740Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "./node_modules/.bin/tsc",
+            "--noEmit",
+            "-p",
+            "tsconfig.node.json"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：./node_modules/.bin/tsc --noEmit -p tsconfig.node.json",
+          "verifiedCommit": "69afa5ddbc01be226f57e87fe8aea8e6c72b7ba8",
+          "completedAt": "2026-10-14T02:01:45.740Z",
+          "timeoutMs": 120000
+        },
+        {
+          "argv": [
+            "git",
+            "diff",
+            "--check"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：git diff --check",
+          "verifiedCommit": "69afa5ddbc01be226f57e87fe8aea8e6c72b7ba8",
+          "completedAt": "2026-10-14T02:01:45.740Z",
+          "timeoutMs": 120000
+        }
+      ],
+      "recordedAt": "2026-10-14T02:01:45.740Z"
+    }
+  ]
+}
