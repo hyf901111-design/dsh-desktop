@@ -559,7 +559,7 @@ export class MessagingStore {
 
   restoreAthenaProfile(assistantId: string, profile: PortableAthenaProfile) {
     const existing = this.storedAthenaProfile(assistantId)
-    const groupPermissions = existing ? existing.groupPermissions : { readFiles: false, device: false, share: false, screenshot: false }
+    const groupPermissions = existing?.groupPermissions
     this.transaction(() => {
       this.writeAthenaProfile({ ...profile, ...(groupPermissions && { groupPermissions }) }, assistantId)
       if (!this.findConversation(assistantId)) {

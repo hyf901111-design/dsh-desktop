@@ -840,6 +840,9 @@ describe('desktop messaging', () => {
       expect(sends.filter(post => post.id === sent.id)).toHaveLength(1)
     })
     await service.request({ action: 'set-visible-thread', conversationId: group })
+    const profile = await service.request({ action: 'athena-profile', accountId, assistantId: MESSAGING_ATHENA })
+    await service.request({ action: 'save-athena-profile', accountId, assistantId: MESSAGING_ATHENA,
+      profile: { ...profile, groupPermissions: { readFiles: true, device: true, share: true, screenshot: false } } })
     const ask = await service.request({ action: 'send', conversationId: group,
       text: `@${seat.name} 给我的桌面截张图发群里` }) as MessagingMessage
     await vi.waitFor(async () => {
@@ -847,7 +850,6 @@ describe('desktop messaging', () => {
       expect(sends.find(post => post.replyTo === ask.id)?.text).toContain('截图已关闭')
     })
     expect(capture).not.toHaveBeenCalled()
-    const profile = await service.request({ action: 'athena-profile', accountId, assistantId: MESSAGING_ATHENA })
     await service.request({ action: 'save-athena-profile', accountId, assistantId: MESSAGING_ATHENA,
       profile: { ...profile, groupPermissions: { readFiles: true, device: true, share: true, screenshot: true } } })
     await service.request({ action: 'send', conversationId: group, text: `@${seat.name} 给我的桌面截张图发群里` })

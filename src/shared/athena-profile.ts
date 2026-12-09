@@ -13,7 +13,7 @@ export type AthenaProfile = AthenaIdentity & {
 }
 export type PortableAthenaProfile = Omit<AthenaProfile, 'groupPermissions'>
 
-const defaultGroupPermissions: AthenaGroupPermissions = { readFiles: true, device: true, share: true, screenshot: false }
+const defaultGroupPermissions: AthenaGroupPermissions = { readFiles: true, device: true, share: true, screenshot: true }
 export function assistantGroupPermissions(profile: AthenaProfile): AthenaGroupPermissions {
   return profile.groupPermissions ?? defaultGroupPermissions
 }

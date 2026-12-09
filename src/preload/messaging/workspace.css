@@ -947,8 +947,8 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 
 .im-workspace .im-private-result-button { display: block; margin-top: 8px; }
-.im-group-permissions { display: grid; gap: 4px; margin-top: 4px; }
-.im-group-permissions p { margin: 0 0 4px; color: var(--im-muted); font-size: 12px; }
+.im-group-permissions { display: grid; gap: 8px; min-height: 0; overflow-y: auto; }
+.im-group-permissions p { margin: 0; color: var(--im-muted); font-size: 12px; }
 .im-group-permission-list { display: grid; border: 1px solid var(--im-line); border-radius: 8px; background: var(--im-panel); }
 .im-workspace .im-group-permission-row {
   justify-content: space-between; gap: 12px; min-height: 38px; padding: 6px 10px 6px 12px;
@@ -993,15 +993,15 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-assistant-model-status button { padding: 2px 5px; color: var(--im-ink); }
 .im-assistant-settings textarea { resize: vertical; min-height: 64px; max-height: 160px; }
 .im-assistant-settings fieldset > p { margin: -6px 0 0; color: var(--im-muted); font-size: 12px; }
-.im-assistant-resources { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
-.im-assistant-resources > label:only-child { grid-column: 1 / -1; }
-.im-assistant-memory-field { display: grid; gap: 6px; min-width: 0; }
-.im-workspace .im-assistant-memory-field button {
+.im-assistant-resources { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
+.im-assistant-resource-field { display: grid; gap: 6px; min-width: 0; }
+.im-workspace .im-assistant-resource-field button {
   display: flex; align-items: center; justify-content: space-between; gap: 4px;
   border: 1px solid var(--im-line); border-radius: 7px; padding: 8px 9px; background: var(--im-panel);
 }
-.im-workspace .im-assistant-memory-field button:hover { background: var(--im-active); }
-.im-assistant-memory-field .im-icon { flex: none; width: 16px; height: 16px; color: var(--im-muted); }
+.im-workspace .im-assistant-resource-field button:hover { background: var(--im-active); }
+.im-assistant-resource-field button > span { overflow: hidden; text-overflow: ellipsis; }
+.im-assistant-resource-field .im-icon { flex: none; width: 16px; height: 16px; color: var(--im-muted); }
 .im-assistant-memory-switch-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
 .im-assistant-memory-switch-row p { margin: 3px 0 0; font-size: 12px; color: var(--im-muted); }
 .im-workspace .im-assistant-switch {

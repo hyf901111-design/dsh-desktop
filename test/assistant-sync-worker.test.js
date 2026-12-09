@@ -10,6 +10,7 @@ import { AssistantMemories } from '../src/main/memory/assistant-memories'
 import { MessagingCloud } from '../src/main/messaging/cloud'
 import { MessagingService } from '../src/main/messaging/service'
 import { MessagingStore } from '../src/main/messaging/store'
+import { assistantGroupPermissions } from '../src/shared/athena-profile'
 
 const accounts = { owner: '1'.repeat(64), other: '2'.repeat(64), migration: '3'.repeat(64) }
 const profile = { name: '评审助手', character: 'athena', persona: '记录明确的偏好并给出出处。',
@@ -173,8 +174,9 @@ describe('account-bound assistant sync', () => {
           assistantAccountSync: { status: 'synced' }, subAssistants: [expect.objectContaining({ id: assistant.id, name: profile.name })]
         })
       })
-      expect(await second.service.request({ action: 'athena-profile', accountId: owner, assistantId: assistant.id }))
-        .toEqual({ ...profile, groupPermissions: { readFiles: false, share: false, device: false, screenshot: false } })
+      const restored = await second.service.request({ action: 'athena-profile', accountId: owner, assistantId: assistant.id })
+      expect(restored).toEqual(profile)
+      expect(assistantGroupPermissions(restored)).toEqual({ readFiles: true, device: true, share: true, screenshot: true })
       expect(await second.service.request({ action: 'athena-memory', accountId: owner, assistantId: assistant.id, command: { type: 'document-read' } }))
         .toMatchObject({ enabled: false, rows: [expect.objectContaining({ content: '先写结果再写背景。' })] })
 
