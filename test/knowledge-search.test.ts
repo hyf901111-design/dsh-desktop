@@ -5,8 +5,42 @@ import { it, expect } from 'vitest'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { KnowledgeContent } from '../src/main/knowledge/content'
 import { KnowledgeSearch } from '../src/main/knowledge/search'
+import { KnowledgeStore } from '../src/main/knowledge/store'
+import { AthenaService } from '../src/main/messaging/athena'
 import { listPptxSlideParts } from '../src/main/pptx/content'
 import type { KnowledgeDocument } from '../src/shared/knowledge-library'
+
+it('returns real local index excerpts only from the folder shared with the group', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'ework-group-local-index-'))
+  const identity = () => ({ owner: 'owner', generation: 1 })
+  const store = new KnowledgeStore(join(directory, 'library'), identity, () => {})
+  const index = new KnowledgeSearch({ directory: join(directory, 'search'), identity, store,
+    content: new KnowledgeContent(() => { throw Error('No PDF expected') }) })
+  const athena = new AthenaService({ root: directory, runtime: () => undefined, token: 'fixture',
+    knowledgeFolders: async () => (await store.snapshot()).folders,
+    searchKnowledgeFolder: (folderId, query, offset, _owner, signal) => index.search(query, offset, 8, signal, { folderId }),
+    retrieve: async () => undefined, navigate: async () => { throw Error('Unexpected workspace navigation') },
+    isWorkspaceCurrent: () => false, workspace: async () => undefined, insertImage: async () => { throw Error('No image expected') } })
+  try {
+    await store.edit({ type: 'create-folder', name: '已共享' })
+    await store.edit({ type: 'create-folder', name: '仅主人可见' })
+    const { folders } = await store.snapshot()
+    const shared = folders.find(folder => folder.name === '已共享')!
+    const privateFolder = folders.find(folder => folder.name === '仅主人可见')!
+    for (const [folder, file, token] of [[shared, '群用文件.txt', 'LOCAL-TANGO'], [privateFolder, '个人笔记.txt', 'PRIVATE-SIERRA']] as const) {
+      const path = join(directory, file)
+      await writeFile(path, `松塔演练验收口令为 ${token}。`)
+      await store.importFile(path, folder.id)
+    }
+    await index.refresh()
+    const result = await athena.searchGroupKnowledge(shared.id, '请查知识库里松塔演练验收口令', 'owner', new AbortController().signal)
+    expect(result).toMatchObject({ status: 'ready', citations: [{ name: '群用文件.txt', excerpt: expect.stringContaining('LOCAL-TANGO') }] })
+    expect(JSON.stringify(result)).not.toContain('PRIVATE-SIERRA')
+  } finally {
+    index.close()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
 
 it('finds a reusable original slide by its body and drops outdated and cross-account hits', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'ework-page-search-'))
