@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { requestsGroupKnowledge } from '../../src/main/messaging/group-context.ts'
 import { groupAssistantInstructions } from '../../src/shared/group-assistant-addresses.ts'
 import { classifyResearchCreationRequest } from '../../packages/dsh-research-task-runtime/component-delivery-intent.js'
+import { authoredInstruction, requestsWebLookup, restrictsWebLookup } from '../../packages/dsh-research-task-runtime/client-web-scope.js'
 import { requestedVideo } from '../../packages/dsh-research-task-runtime/seedance-profile.js'
 
 const waitForDevice = 14_000
@@ -29,10 +30,19 @@ export function groupKnowledgeQuestion(text) {
     (_quoted, code) => code ?? ' ')
     .trim().replace(/(?:^|\s)[@＠][^\s，。！？；：、]+/gu, ' ').trim()
   if (!question || /(?:不要|不用|别|无需|请勿)\s*(?:再|去|从|在|用|查|看|读|搜|访问|使用|检索|查阅|\s){0,8}(?:云端|本机|本地|共享)?知识(?:库|文档)|\b(?:do not|don['’]t|never|without)\b[^.!?]{0,36}\bknowledge (?:base|library)\b/iu.test(question)) return ''
+  const instruction = authoredInstruction(question)
+  const knowledge = requestsGroupKnowledge(question)
+  // A question mark can make a request polite without changing the capability it needs.
+  const attachment = /附件|原件|文件|照片|图片|海报|截图|视频|录屏|音频|压缩包|\b(?:attachment|file|image|photo|poster|video|screenshot|archive)s?\b/iu.test(instruction)
+  const delivery = /(?:发(?:送|给|到|回|群|一下|过来|我)|转发|上传|附上|作为附件|交付)|\b(?:send|forward|attach|upload|deliver)\b/iu.test(instruction)
+  const deliveryTarget = /(?:发|传|附|贴|转).{0,14}(?:到群|本群|群里|群内|给我)|作为.{0,4}附件|\b(?:send|forward|attach|upload)\b.{0,34}\b(?:here|to me|group|chat)\b/iu.test(instruction)
+  const localOperation = /(?:桌面|本机|本地|访达|电脑|屏幕|浏览器|工作区|\b(?:desktop|local|finder|computer|screen|browser|workspace)\b).{0,22}(?:文件|目录|打开|截图|运行|窗口|应用|\b(?:files?|folders?|directories|screenshots?|windows?)\b)|(?:打开|截[图屏]|操作|访问|运行|切换|控制|\b(?:open|capture|operate|access|run|control)\b).{0,22}(?:桌面|本机|访达|电脑|屏幕|浏览器|\b(?:desktop|local|finder|computer|screen|browser)\b)/iu.test(instruction.replace(/(?:本机|本地)\s*知识库|\blocal knowledge (?:base|library)\b/giu, '知识库'))
+  if ((attachment && delivery && (!knowledge || deliveryTarget)) || localOperation ||
+      (!knowledge && requestsWebLookup(instruction) && !restrictsWebLookup(instruction))) return ''
   if (/^(?:(?:请|帮我)\s*)?(?:\/(?:工作)(?:\s|[：:]|$)|(?:用|使用|通过)\s*(?:EWork\s*)?工作模式)/iu.test(question) ||
       classifyResearchCreationRequest(question, 'file') || requestedVideo(question) ||
       /(?:生成|制作|做一[个份张]|写成|导出|发群|上传|create|generate|export)\s*.{0,20}(?:文件|视频|图片|表格|文稿|文档|PPT|DOCX|Word|PDF|XLSX|Excel|附件|document|file|image|video)/iu.test(question)) return ''
-  return requestsGroupKnowledge(question) || /[?？]$|(?:是什么|是哪个|是多少|在哪里|什么时候|怎么查|怎么规定)(?:呢|吗|呀)?[。！!]?$/u.test(question)
+  return knowledge || /[?？]$|(?:是什么|是哪个|是多少|在哪里|什么时候|怎么查|怎么规定)(?:呢|吗|呀)?[。！!]?$/u.test(question)
     ? question : ''
 }
 

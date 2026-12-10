@@ -195,6 +195,12 @@ try {
   assert.match((await reply(mixed.id)).text, /CLOUD-FOXTROT/u)
   assert.equal(await db.prepare('SELECT id FROM ework_group_knowledge_tasks WHERE message_id=? AND assistant_id=?').bind(mixed.id, peer.id).first(), null)
 
+  const search = { ...question(), text: '@owner的Apollo 能帮我找一张公开的木星照片，作为附件发到群里吗？' }
+  const searchAccepted = (await json(send('/messages', 'ownerOtherDevice', search))).message
+  assert.equal(searchAccepted.groupKnowledgeAssignments, undefined)
+  assert.deepEqual(searchAccepted.mentions, [agent.id])
+  assert.equal(await db.prepare('SELECT id FROM ework_group_knowledge_tasks WHERE message_id=?').bind(search.id).first(), null)
+
   const separate = { ...question(), mentions: [agent.id, peer.id],
     text: '@owner的Apollo 松塔项目的口令是什么？@owner的Athena 青杉项目的流程怎么规定？' }
   assert.deepEqual(new Set((await post(separate)).groupKnowledgeAssignments), new Set(separate.mentions))
