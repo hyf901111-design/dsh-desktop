@@ -106,7 +106,7 @@ it('bounds old context at a complete turn and keeps all active tool pairs', () =
   expect(boundedAthenaHistory(messages, 'now').map(item => item.id)).toEqual(['recent', 'useful', 'now', 'working'])
 })
 
-it('enforces a configured folder for private knowledge search and document reads', async () => {
+it.each(['folder', 'cloud'])('enforces a configured %s for private knowledge search and document reads', async scope => {
   const root = await mkdtemp(join(tmpdir(), 'ework-athena-folder-'))
   const id = '12345678-1234-1234-1234-123456789abc'
   const signal = new AbortController().signal
@@ -116,29 +116,44 @@ it('enforces a configured folder for private knowledge search and document reads
     return { text: '已授权文件正文' }
   })
   const retrieve = vi.fn()
+  const retrieveCloudKnowledge = vi.fn(async (source, query) => {
+    if (source === 'knowledge') return { documents: [{ name: '已授权文件' }] }
+    if (query !== 'approved') throw Error('文件不在当前智能体所选的知识库中。')
+    return { text: '已授权文件正文' }
+  })
   let service, failure
   const server = createServer(async (req, res) => {
     try {
       expect((await readJsonBody(req)).knowledgeScoped).toBe(true)
-      const search = (source, query) => service.action({ turnId: id, operation: 'search', source, query }, signal)
+      const search = (source, query, offset) => service.action({ turnId: id, operation: 'search', source, query, offset }, signal)
       await expect(search('knowledge', '流程')).resolves.toEqual({ documents: [{ name: '已授权文件' }] })
       await expect(search('document', 'approved')).resolves.toEqual({ text: '已授权文件正文' })
       await expect(search('document', 'outside')).rejects.toThrow('文件不在')
       await expect(search('shared', '流程')).rejects.toThrow('只能读取')
-      await expect(service.action({ turnId: id, operation: 'open', app: 'knowledge' }, signal)).rejects.toThrow('所选文件夹')
+      await expect(service.action({ turnId: id, operation: 'open', app: 'knowledge' }, signal)).rejects.toThrow('所选')
+      if (scope === 'cloud') await expect(search('document', 'approved', 24000)).resolves.toEqual({ text: '已授权文件正文' })
       res.end(JSON.stringify({ text: '仅引用已授权文件' }))
     } catch (error) { failure = error; res.writeHead(500).end() }
   })
   try {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     service = new AthenaService({ root, token: 'test', runtime: () => 'http://127.0.0.1:' + server.address().port,
-      retrieve, searchKnowledgeFolder, readKnowledgeFolder, navigate: vi.fn(), isWorkspaceCurrent: () => true,
+      retrieve, retrieveCloudKnowledge, searchKnowledgeFolder, readKnowledgeFolder, navigate: vi.fn(), isWorkspaceCurrent: () => true,
       insertImage: vi.fn(), workspace: vi.fn() })
-    await service.run({ id, sessionId: 'athena-' + 'a'.repeat(64), owner: 'alice', knowledgeFolderId: 'allowed-folder',
+    await service.run({ id, sessionId: 'athena-' + 'a'.repeat(64), owner: 'alice',
+      ...(scope === 'cloud' ? { cloudKnowledge: true } : { knowledgeFolderId: 'allowed-folder' }),
       text: '查知识库流程', files: [], messages: () => [], searchHistory: () => [], images: () => [], image: () => undefined,
       isCurrent: () => true, isVisible: () => true, signal }).catch(error => { throw failure ?? error })
-    expect(searchKnowledgeFolder).toHaveBeenCalledWith('allowed-folder', '流程', 0, 'alice', expect.any(AbortSignal))
-    expect(readKnowledgeFolder).toHaveBeenCalledWith('allowed-folder', 'outside', 0, 'alice', expect.any(AbortSignal))
+    if (scope === 'cloud') {
+      expect(retrieveCloudKnowledge).toHaveBeenCalledWith('knowledge', '流程', 0, 'alice', expect.any(AbortSignal))
+      expect(retrieveCloudKnowledge).toHaveBeenCalledWith('document', 'approved', 24000, 'alice', expect.any(AbortSignal))
+      expect(searchKnowledgeFolder).not.toHaveBeenCalled()
+      expect(readKnowledgeFolder).not.toHaveBeenCalled()
+    } else {
+      expect(searchKnowledgeFolder).toHaveBeenCalledWith('allowed-folder', '流程', 0, 'alice', expect.any(AbortSignal))
+      expect(readKnowledgeFolder).toHaveBeenCalledWith('allowed-folder', 'outside', 0, 'alice', expect.any(AbortSignal))
+      expect(retrieveCloudKnowledge).not.toHaveBeenCalled()
+    }
     expect(retrieve).not.toHaveBeenCalled()
   } finally {
     await new Promise(resolve => server.close(resolve))
@@ -165,7 +180,8 @@ it('passes distinct group knowledge states across the runtime boundary and disca
   try {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     const service = new AthenaService({ root, token: 'test', runtime: () => 'http://127.0.0.1:' + server.address().port,
-      retrieve: vi.fn(), searchKnowledgeFolder, navigate: vi.fn(), isWorkspaceCurrent: () => true,
+      retrieve: vi.fn(), searchKnowledgeFolder, knowledgeFolders: async () => [{ id: 'owner-folder' }],
+      navigate: vi.fn(), isWorkspaceCurrent: () => true,
       insertImage: vi.fn(), workspace: vi.fn() })
     const turn = { group: true, groupContext: 'current', id: '12345678-1234-1234-1234-123456789abc',
       sessionId: 'athena-' + 'a'.repeat(64), owner: 'alice', text: '查找验收流程', files: [],
@@ -522,7 +538,9 @@ it.each([
   try {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     const url = 'http://127.0.0.1:' + server.address().port
-    service = new AthenaService({ root, token, runtime: () => url, retrieve, searchKnowledgeFolder, navigate: async command => ({ app: command.app, ...(command.app !== 'browser' && { sessionId: 'ppt' }) }),
+    service = new AthenaService({ root, token, runtime: () => url, retrieve, searchKnowledgeFolder,
+      knowledgeFolders: async () => [{ id: 'room-library' }],
+      navigate: async command => ({ app: command.app, ...(command.app !== 'browser' && { sessionId: 'ppt' }) }),
       isWorkspaceCurrent: () => true, insertImage, groupSchedule, groupPresentation, publicGroupDownload, work })
     const unauthorized = await fetch(url + '/sherlock/athena/turn', { method: 'POST' })
     expect(unauthorized.status).toBe(403)

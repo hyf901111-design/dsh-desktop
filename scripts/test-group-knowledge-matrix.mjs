@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { setTimeout as wait } from 'node:timers/promises'
+import { build } from 'esbuild'
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
+import { hash } from '../services/accounts/auth.js'
+
+const names = { asker: 'aso', owner: 'owner', stranger: 'stranger' }
+const token = { asker: 'a'.repeat(64), owner: 'b'.repeat(64), stranger: 'c'.repeat(64) }
+const sentToModel = []
+const models = await build({ entryPoints: ['services/messaging/worker.js', 'services/hosted-ai/cloudflare-worker.js'],
+  bundle: true, write: false, format: 'esm', platform: 'neutral', outdir: '/bundles', external: ['node:*', 'cloudflare:*'] })
+const bundle = name => models.outputFiles.find(file => file.path.endsWith(name)).text
+const workerd = { modules: true, compatibilityDate: '2026-08-27', compatibilityFlags: ['nodejs_compat'], d1Databases: { ACCOUNTS_DB: 'knowledge-matrix' } }
+const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
+  { ...workerd, name: 'messaging', script: bundle('/messaging/worker.js'), r2Buckets: ['MESSAGING_ATTACHMENTS'],
+    serviceBindings: { HOSTED_GROUP_AI: { name: 'hosted', entrypoint: 'GroupKnowledgeInference' } } },
+  { ...workerd, name: 'hosted', script: bundle('/hosted-ai/cloudflare-worker.js'),
+    bindings: { ARK_HOSTED_MODE: 'authorized-agent-plan', ARK_AGENT_PLAN_KEY: 'fixture-provider-key' },
+    ratelimits: { ARK_LIMITER: { namespace_id: '2026111202', simple: { limit: 60, period: 60 } } },
+    outboundService: async request => {
+      assert.equal(request.url, 'https://ark.cn-beijing.volces.com/api/plan/v3/chat/completions')
+      const input = await request.json()
+      const text = input.messages.at(-1).content
+      const context = JSON.parse(text.slice(text.indexOf('\n') + 1, text.indexOf('\n\n问题：')))
+      sentToModel.push(context)
+      const evidence = context.knowledge.map(item => item.text).join('\n')
+      const content = /(?:CLOUD-FOXTROT|LOCAL-TANGO)/u.exec(evidence)?.[0] ?? context.memory.match(/MEMORY-PAPAYA/u)?.[0] ?? '资料不足'
+      const first = { choices: [{ index: 0, delta: { content }, finish_reason: null }] }
+      const end = { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }
+      const usage = { choices: [], usage: { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 } }
+      return new Response([first, end, usage].map(frame => 'data: ' + JSON.stringify(frame) + '\n\n').join('') + 'data: [DONE]\n\n',
+        { headers: { 'content-type': 'text/event-stream' } })
+    }
+  }
+] }))
+
+const request = (path, who, init = {}) => mf.dispatchFetch('https://fixture.test/v1/messaging' + path, {
+  ...init, headers: { ...(who && { authorization: 'Bearer ' + token[who] }), ...init.headers }
+})
+const json = async (response, status = 200) => {
+  const result = await response
+  const body = await result.json()
+  assert.equal(result.status, status, JSON.stringify(body))
+  return body
+}
+const send = (path, who, data, method = 'POST') => request(path, who, {
+  method, headers: { 'content-type': 'application/json', 'x-ework-im-knowledge-relay': '1' }, body: JSON.stringify(data)
+})
+const inbox = who => json(request('/inbox', who, { headers: { 'x-ework-im-knowledge-relay': '1', ...(room && { 'x-ework-im-visible-room': room.id }) } }))
+let room
+
+try {
+  const db = await mf.getD1Database('ACCOUNTS_DB', 'messaging')
+  for (const name of [
+    '0001_accounts.sql', '0002_research_boards.sql', '0005_ai_quota.sql', '0010_yigoutong.sql', '0011_user_display_name.sql',
+    '0012_yigoutong_external_contacts.sql', '0013_yigoutong_room_management.sql', '0014_yigoutong_cross_org_rooms.sql',
+    '0015_yigoutong_message_recall.sql', '0016_yigoutong_multiple_organizations.sql', '0017_yigoutong_personal_contacts.sql',
+    '0019_yigoutong_account_avatars.sql', '0020_yigoutong_group_assistants.sql', '0021_yigoutong_assistant_typing.sql',
+    '0022_yigoutong_reactions.sql', '0023_yigoutong_group_reminders.sql', '0024_yigoutong_room_join_notices.sql',
+    '0025_yigoutong_account_history.sql', '0026_yigoutong_assistant_sync.sql', '0027_yigoutong_assistant_memory_pages.sql',
+    '0028_yigoutong_room_history.sql', '0029_cloud_knowledge.sql', '0030_group_knowledge_tasks.sql'
+  ]) await db.exec((await readFile('services/accounts/migrations/' + name, 'utf8')).replaceAll('\n', ' '))
+  const now = Date.now()
+  await db.prepare('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,?,3)').bind('test-invite', Math.floor(now / 1000) + 3600).run()
+  await db.prepare("INSERT INTO yigoutong_organizations VALUES ('group-org','验收组织',?1,?1)").bind(now).run()
+  for (const [role, id] of Object.entries(names)) {
+    await db.prepare('INSERT INTO users(id,username,password_hash,created_at,invite_hash) VALUES(?,?,?,?,?)')
+      .bind(id, id, 'test-only', Math.floor(now / 1000), 'test-invite').run()
+    await db.prepare('INSERT INTO sessions(hash,user_id,expires_at) VALUES(?,?,?)')
+      .bind(hash(token[role]), id, Math.floor(now / 1000) + 3600).run()
+    await db.prepare("INSERT INTO yigoutong_organization_members(user_id,organization_id,created_at) VALUES (?,'group-org',?)").bind(id, now).run()
+  }
+  const agent = { id: 'assistant-' + randomUUID(), name: 'Apollo', character: 'apollo', profileId: 'athena:personal' }
+  room = (await json(send('/rooms/with-assistants', 'owner', { name: '群知识验收', memberIds: [names.asker], assistants: [agent] }), 201)).room
+  let revision = 0
+  const profilePath = '/assistant-sync/profile/' + encodeURIComponent(agent.profileId)
+  const configure = async scope => {
+    revision = (await json(send(profilePath, 'owner', { revision, value: {
+      name: agent.name, character: agent.character, persona: 'PRIVATE-PERSONA-DO-NOT-SEND',
+      shareGroupKnowledge: true, groupSharedMemory: '共享的松塔项目口令 MEMORY-PAPAYA', ...scope
+    } }, 'PUT'))).revision
+  }
+  await json(request('/cloud-knowledge', undefined), 401)
+  const form = new FormData()
+  const original = '松塔计划的云端资料验收口令是 CLOUD-FOXTROT。'
+  form.set('file', new Blob([original]), '松塔计划.txt')
+  form.set('text', original)
+  const multipart = new Response(form)
+  const uploaded = (await json(request('/cloud-knowledge', 'owner', { method: 'POST', body: await multipart.arrayBuffer(),
+    headers: Object.fromEntries(multipart.headers) }), 201)).document
+  assert.equal(uploaded.indexed, true)
+  assert.deepEqual((await json(request('/cloud-knowledge?q=CLOUD-FOXTROT&offset=0', 'owner'))).items.map(row => row.id), [uploaded.id])
+  assert.deepEqual((await json(request('/cloud-knowledge', 'asker'))).items, [])
+  const item = '/cloud-knowledge/' + uploaded.id
+  await json(request(item, 'asker'), 404)
+  await json(request(item + '/file', 'stranger'), 404)
+  assert.equal((await json(request(item, 'owner'))).text, original)
+  assert.equal(await (await request(item + '/file', 'owner')).text(), original)
+  assert.equal((await json(send(item, 'owner', { name: '松塔计划新标题.txt', folder: '工程' }, 'PATCH'))).document.folder, '工程')
+
+  const question = () => ({ id: randomUUID(), roomId: room.id, mentions: [agent.id], text: '@owner的Apollo 知识库里松塔计划的验收口令是什么？' })
+  const post = message => json(send('/messages', 'asker', message)).then(result => result.message)
+  const reply = async original => {
+    for (let round = 0; round < 100; round++) {
+      const found = (await inbox('asker')).messages.filter(message => message.replyTo === original && message.senderId === agent.id)
+      assert.ok(found.length <= 1)
+      if (found.length) return found[0]
+      await wait(50)
+    }
+    throw Error('Missing hosted group reply for ' + original)
+  }
+  const bill = async () => (await db.prepare('SELECT user_id, billed_units FROM ai_quota_requests WHERE step=1 ORDER BY rowid').all()).results
+  const expectReply = async (sent, match, label) => {
+    assert.deepEqual((await post(sent)).groupKnowledgeAssignments, [agent.id])
+    const result = await reply(sent.id)
+    assert.match(result.text, match, label)
+    assert.equal(result.roomId, room.id)
+    return result
+  }
+
+  await configure({ cloudKnowledge: true })
+  const first = question()
+  const offlineCloud = await expectReply(first, /CLOUD-FOXTROT/u, 'owner offline uses cloud data')
+  assert.match(offlineCloud.text, /松塔计划新标题.txt/u)
+  assert.deepEqual((await post(first)).groupKnowledgeAssignments, [agent.id])
+  assert.equal((await reply(first.id)).id, offlineCloud.id)
+  await inbox('owner')
+  await expectReply(question(), /CLOUD-FOXTROT/u, 'owner online uses the same cloud source')
+  assert.equal((await inbox('owner')).knowledgeRequests, undefined, 'cloud lookup never calls the owner device')
+
+  const folder = randomUUID()
+  await configure({ cloudKnowledge: false, knowledgeFolderId: folder })
+  const onlineLocal = question()
+  assert.deepEqual((await post(onlineLocal)).groupKnowledgeAssignments, [agent.id])
+  const ownerFeed = await inbox('owner')
+  const lease = ownerFeed.knowledgeRequests.find(task => task.roomId === room.id)
+  assert.equal(lease.folderId, folder)
+  assert.equal(lease.requesterId, names.asker)
+  const localEvidence = { available: true, items: [{ title: '本机松塔计划.txt', text: '松塔计划验收口令是 LOCAL-TANGO。' }] }
+  await json(send('/group-knowledge/' + lease.id, 'asker', localEvidence), 404)
+  await json(send('/group-knowledge/' + lease.id, 'stranger', localEvidence), 404)
+  await json(send('/group-knowledge/' + lease.id, 'owner', { available: false, items: [] }))
+  await json(send('/group-knowledge/' + lease.id, 'owner', localEvidence))
+  const localResult = await reply(onlineLocal.id)
+  assert.match(localResult.text, /LOCAL-TANGO/u)
+  assert.doesNotMatch(localResult.text, /CLOUD-FOXTROT/u)
+  const legacyOwnerInbox = await json(request('/inbox', 'owner'))
+  assert.deepEqual(legacyOwnerInbox.messages.find(message => message.id === onlineLocal.id).mentions, [])
+
+  await db.prepare('UPDATE ework_group_knowledge_presence SET seen_at=0 WHERE owner_id=?').bind(names.owner).run()
+  const localOffline = await expectReply(question(), /MEMORY-PAPAYA/u, 'offline local library uses shared memory')
+  assert.match(localOffline.text, /本机知识库暂不可用/u)
+  assert.doesNotMatch(localOffline.text, /LOCAL-TANGO|CLOUD-FOXTROT/u)
+  assert.deepEqual(sentToModel.at(-1).knowledge, [])
+
+  await configure({ cloudKnowledge: true, groupMentionEnabled: false })
+  const directory = await json(request('/directory', 'asker'))
+  assert.equal(directory.rooms.find(item => item.id === room.id).assistants[0].groupMentionEnabled, false)
+  const disabled = question()
+  assert.deepEqual((await post(disabled)).mentions, [])
+  assert.equal(await db.prepare('SELECT id FROM ework_group_knowledge_tasks WHERE message_id=?').bind(disabled.id).first(), null)
+  assert.ok((await inbox('asker')).messages.every(message => message.replyTo !== disabled.id))
+  assert.equal(sentToModel.length, 4)
+  const usage = await bill()
+  assert.deepEqual(usage.map(row => row.user_id), Array(4).fill(names.asker))
+  assert.ok(usage.every(row => row.billed_units > 0))
+
+  await json(request(item, 'owner', { method: 'DELETE' }))
+  await json(request(item + '/file', 'owner'), 404)
+  assert.deepEqual((await json(request('/cloud-knowledge?q=CLOUD-FOXTROT&offset=0', 'owner'))).items, [])
+  console.log('Cloud library and cross-account matrix passed: private file lifecycle, cloud/local × owner online/offline, scoped evidence, blocked @, caller-only billing and replay.')
+} finally { await mf.dispose() }

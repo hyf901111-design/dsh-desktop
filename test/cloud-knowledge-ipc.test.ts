@@ -1,0 +1,102 @@
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { BrowserWindow } from 'electron'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { installCloudKnowledgeIpc } from '../src/main/knowledge/cloud-knowledge-ipc'
+import { KnowledgeContent } from '../src/main/knowledge/content'
+import type { MessagingTransport } from '../src/main/messaging/cloud'
+
+const electron = vi.hoisted(() => ({ handle: vi.fn(), showOpenDialog: vi.fn(), showSaveDialog: vi.fn() }))
+vi.mock('electron', () => ({ ipcMain: { handle: electron.handle }, dialog: electron }))
+
+const id = 'bf8f0820-f70b-469c-9a50-3e4e10720d71'
+const body = '云端知识库测试。\n可检索的测试正文。\n'
+const document = { id, name: '研究笔记.txt', size: Buffer.byteLength(body), updatedAt: 1788000000000, folder: '', indexed: true }
+let directory: string
+
+beforeEach(async () => {
+  vi.resetAllMocks()
+  directory = await mkdtemp(join(tmpdir(), 'ework-cloud-ipc-test-'))
+})
+afterEach(async () => { await rm(directory, { force: true, recursive: true }) })
+
+function fixture(messagingRequest: MessagingTransport) {
+  const listeners = new Set<() => void>()
+  const account = {
+    accountId: 'first', generation: 1, authenticated: true, messagingRequest,
+    subscribeSessionChanged(listener: () => void) {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    }
+  }
+  const mainFrame = { processId: 1, routingId: 1 }
+  const webContents = { mainFrame }
+  const window = { isDestroyed: () => false, webContents } as unknown as BrowserWindow
+  installCloudKnowledgeIpc({ account, window: () => window, content: new KnowledgeContent(() => { throw Error('no PDF fixture') }) })
+  expect(electron.handle).toHaveBeenCalledWith('knowledge:cloud-request', expect.any(Function))
+  const handle = electron.handle.mock.calls[0]?.[1] as (event: unknown, command: unknown) => Promise<unknown>
+  return {
+    invoke: (command: unknown) => handle({ sender: webContents, senderFrame: mainFrame }, command),
+    childFrame: (command: unknown) => handle({ sender: webContents, senderFrame: { ...mainFrame, routingId: 2 } }, command),
+    switchAccount() {
+      account.accountId = 'second'
+      account.generation++
+      for (const listener of listeners) listener()
+    }
+  }
+}
+
+it('indexes the chosen files, sends their original bytes, and downloads the original after a native save selection', async () => {
+  const original = join(directory, document.name)
+  const empty = join(directory, '空文件.txt')
+  const saved = join(directory, '保存.txt')
+  await Promise.all([writeFile(original, body), writeFile(empty, '')])
+  electron.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [original, empty] })
+  electron.showSaveDialog.mockResolvedValue({ canceled: false, filePath: saved })
+  const transport = vi.fn<MessagingTransport>(async (route, init) => {
+    if (route === '/cloud-knowledge' && init.method === 'POST') {
+      const form = init.body as FormData
+      const file = form.get('file') as File
+      expect(file.name).toBe(document.name)
+      expect(await file.text()).toBe(body)
+      expect(form.get('text')).toBe(body)
+      expect(form.get('truncated')).toBe('0')
+      return Response.json({ document }, { status: 201 })
+    }
+    if (route === `/cloud-knowledge/${id}`) return Response.json({ document, text: body, truncated: false })
+    if (route === `/cloud-knowledge/${id}/file`) return new Response(body)
+    throw Error(`Unexpected route ${route}`)
+  })
+  const client = fixture(transport)
+  expect(() => client.childFrame({ action: 'upload' })).toThrow('only available from the main EWork Odyssey window')
+  expect(electron.showOpenDialog).not.toHaveBeenCalled()
+  await expect(client.invoke({ action: 'upload' })).resolves.toEqual({
+    added: 1, failed: [{ name: '空文件.txt', message: expect.stringContaining('20 MB') }]
+  })
+  await expect(client.invoke({ action: 'download', id })).resolves.toBeUndefined()
+  expect(await readFile(saved, 'utf8')).toBe(body)
+  expect(electron.showSaveDialog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ defaultPath: document.name }))
+  expect((await readdir(directory)).sort()).toEqual(['保存.txt', '研究笔记.txt', '空文件.txt'].sort())
+})
+
+it('rejects the open and save picker results after an account switch', async () => {
+  const original = join(directory, document.name)
+  const saved = join(directory, '保存.txt')
+  await writeFile(original, body)
+  const transport = vi.fn<MessagingTransport>(async () => Response.json({ document, text: body, truncated: false }))
+  const client = fixture(transport)
+  electron.showOpenDialog.mockImplementation(async () => {
+    client.switchAccount()
+    return { canceled: false, filePaths: [original] }
+  })
+  await expect(client.invoke({ action: 'upload' })).rejects.toThrow('账号已切换')
+  expect(transport).not.toHaveBeenCalled()
+  electron.showSaveDialog.mockImplementation(async () => {
+    client.switchAccount()
+    return { canceled: false, filePath: saved }
+  })
+  await expect(client.invoke({ action: 'download', id })).rejects.toThrow('账号已切换')
+  expect(transport.mock.calls.map(call => call[0])).toEqual([`/cloud-knowledge/${id}`])
+  await expect(readFile(saved)).rejects.toMatchObject({ code: 'ENOENT' })
+})

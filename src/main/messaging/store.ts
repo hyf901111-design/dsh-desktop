@@ -558,7 +558,7 @@ export class MessagingStore {
   }
 
   restoreAthenaProfile(assistantId: string, profile: PortableAthenaProfile) {
-    const existing = this.storedAthenaProfile(assistantId)
+    const existing = this.athenaProfile(assistantId)
     const groupPermissions = existing?.groupPermissions
     this.transaction(() => {
       this.writeAthenaProfile({ ...profile, ...(groupPermissions && { groupPermissions }) }, assistantId)
@@ -567,7 +567,8 @@ export class MessagingStore {
         this.upsertConversation({ id: assistantId, kind: 'direct', title: profile.name, memberIds: [this.owner, assistantId] }, 0)
       }
     })
-    if (existing && existing.knowledgeFolderId !== profile.knowledgeFolderId) this.athenaSessionId('fresh', assistantId)
+    if (existing && (existing.knowledgeFolderId !== profile.knowledgeFolderId || !!existing.cloudKnowledge !== !!profile.cloudKnowledge))
+      this.athenaSessionId('fresh', assistantId)
   }
 
   markAssistantSyncDeleted(assistantId: string) {

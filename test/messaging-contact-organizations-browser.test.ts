@@ -32,7 +32,7 @@ it('groups names by initial, independently collapses organizations and finds con
     const selfMessages = []
     let contactPicture
     const snapshot = {status:'online', accountId:'tester', addedContactIds:[], conversations:[athena], refreshedAt:now, unread:0,
-      directory:{self:{id:'tester', name:'本地测试账号'}, organization:primary, organizations:[primary, secondary],
+      directory:{self:{id:'tester', name:'本地测试账号'}, organization:primary, organizations:[primary, secondary], cloudKnowledge:true,
         contacts:people, externalContacts:[], rooms:[]}}
     window.addEventListener('sherlock:account-state-request', () => {
       window.dispatchEvent(new CustomEvent('sherlock:account-state', { detail: { accountId: 'tester' } }))
@@ -339,6 +339,7 @@ it('groups names by initial, independently collapses organizations and finds con
     expect(await settings.getByRole('switch').count()).toBe(0)
     const permissions = settings.getByRole('group', { name: '群聊权限' })
     const permissionSwitches = permissions.getByRole('switch')
+    const knowledgePermission = permissions.getByRole('switch', { name: '允许群成员查阅所选知识库' })
     const screenshotPermission = permissions.getByRole('switch', { name: '截图并私聊预览' })
     const settingsSpacing = await settings.evaluate((node: HTMLElement) => {
       const fields = node.querySelector('.im-assistant-settings-fields')!
@@ -450,10 +451,11 @@ it('groups names by initial, independently collapses organizations and finds con
     expect(await settingsLayout()).toEqual(layoutBefore)
     const entryBounds = (await permissionEntry.boundingBox())!
     const permissionBounds = (await permissions.boundingBox())!
-    expect(permissionBounds.y).toBeGreaterThan(entryBounds.y + entryBounds.height)
+    expect(permissionBounds.y > entryBounds.y + entryBounds.height ||
+      permissionBounds.y + permissionBounds.height < entryBounds.y).toBe(true)
     expect(permissionBounds.x + permissionBounds.width).toBeCloseTo(entryBounds.x + entryBounds.width, 0)
     expect(await permissionSwitches.allTextContents()).toEqual([
-      '允许群成员 @', '读取文件和文件夹', '操作电脑和应用', '截图并私聊预览', '确认后分享结果到群'
+      '允许群成员 @', '允许群成员查阅所选知识库', '读取文件和文件夹', '操作电脑和应用', '截图并私聊预览', '确认后分享结果到群'
     ])
     expect(await permissionSwitches.evaluateAll((nodes: HTMLElement[]) => nodes.every(row => {
       const [label, toggle] = Array.from(row.children, node => node.getBoundingClientRect())
@@ -461,7 +463,8 @@ it('groups names by initial, independently collapses organizations and finds con
         Math.abs(label.y + label.height / 2 - toggle.y - toggle.height / 2) < 1
     }))).toBe(true)
     expect(await permissionSwitches.evaluateAll((nodes: HTMLElement[]) =>
-      nodes.map(node => node.getAttribute('aria-checked')))).toEqual(['true', 'true', 'true', 'true', 'true'])
+      nodes.map(node => node.getAttribute('aria-checked')))).toEqual(['true', 'false', 'true', 'true', 'true', 'true'])
+    expect(await knowledgePermission.isDisabled()).toBe(true)
     await screenshotPermission.press('Space')
     expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
     await screenshotPermission.press('Escape')
@@ -471,6 +474,11 @@ it('groups names by initial, independently collapses organizations and finds con
     expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
     await settings.getByLabel('助手名称').click()
     await permissions.waitFor({ state: 'hidden' })
+    await library.selectOption({ label: '云端知识库（主人离线可用）' })
+    await permissionEntry.click()
+    expect(await knowledgePermission.isEnabled()).toBe(true)
+    expect(await knowledgePermission.getAttribute('aria-checked')).toBe('true')
+    await knowledgePermission.press('Escape')
     expect(await persona.inputValue()).toBe('先给结论，再列证据。')
     await saveSettings.click()
     await expect.poll(() => athena.innerText()).toContain('我的研究助理')
@@ -484,9 +492,11 @@ it('groups names by initial, independently collapses organizations and finds con
     await settings.getByLabel('角色设定').waitFor()
     expect(await settings.getByLabel('角色设定').inputValue()).toBe('先给结论，再列证据。')
     await expect.poll(() => model.locator('option:checked').textContent()).toBe('自定义聊天模型')
+    expect(await library.locator('option:checked').textContent()).toBe('云端知识库（主人离线可用）')
     expect(await achilles.getAttribute('aria-pressed')).toBe('true')
     await permissionEntry.click()
     expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
+    expect(await knowledgePermission.getAttribute('aria-checked')).toBe('true')
     await screenshotPermission.press('Escape')
     await settings.getByRole('button', { name: '取消', exact: true }).click()
     await page.getByRole('button', { name: '会话操作', exact: true }).click()

@@ -50,6 +50,7 @@ export type MessagingDirectory = {
   historySync?: true
   assistantSync?: true
   assistantMemoryPages?: true
+  cloudKnowledge?: true
   organization: MessagingPerson | null
   organizations?: MessagingPerson[]
   contacts: MessagingOrganizationContact[]
@@ -102,6 +103,7 @@ export type MessagingWireMessage = {
   text: string
   mentions: string[]
   groupAssignments?: MessagingGroupAssignment[]
+  groupKnowledgeAssignments?: string[]
   attachments: MessagingAttachment[]
   replyTo?: string
   forwarded?: MessagingForwardedBundle

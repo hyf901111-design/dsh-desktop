@@ -5,11 +5,14 @@ import { isKnowledgeFileId } from './knowledge-drag'
 export const ATHENA_CHARACTERS = avatarManifest.characters
 export const ATHENA_NAME_LIMIT = 48
 export const ATHENA_PERSONA_LIMIT = 3000
+export const ATHENA_GROUP_MEMORY_LIMIT = 2000
+export const athenaKnowledgeFields = ['knowledgeFolderId', 'cloudKnowledge', 'shareGroupKnowledge'] as const
 
 export type AthenaIdentity = { character: string; name: string }
 export type AthenaGroupPermissions = { readFiles: boolean; device: boolean; share: boolean; screenshot: boolean }
 export type AthenaProfile = AthenaIdentity & {
-  persona: string; model?: AthenaModel; knowledgeFolderId?: string; groupPermissions?: AthenaGroupPermissions; groupMentionEnabled?: boolean
+  persona: string; model?: AthenaModel; knowledgeFolderId?: string; cloudKnowledge?: boolean; shareGroupKnowledge?: boolean
+  groupPermissions?: AthenaGroupPermissions; groupMentionEnabled?: boolean; groupSharedMemory?: string
 }
 export type PortableAthenaProfile = Omit<AthenaProfile, 'groupPermissions'>
 
@@ -20,9 +23,12 @@ export function assistantGroupPermissions(profile: AthenaProfile): AthenaGroupPe
 
 export const DEFAULT_ATHENA_PROFILE: AthenaProfile = { character: 'athena', name: 'Athena', persona: '' }
 
-export function portableAthenaProfile({ character, name, persona, model, knowledgeFolderId, groupMentionEnabled }: AthenaProfile): PortableAthenaProfile {
+export function portableAthenaProfile({
+  character, name, persona, model, knowledgeFolderId, cloudKnowledge, shareGroupKnowledge, groupMentionEnabled, groupSharedMemory
+}: AthenaProfile): PortableAthenaProfile {
   return { character, name, persona, ...(model && { model }), ...(knowledgeFolderId && { knowledgeFolderId }),
-    ...(groupMentionEnabled !== undefined && { groupMentionEnabled }) }
+    ...(cloudKnowledge !== undefined && { cloudKnowledge }), ...(shareGroupKnowledge !== undefined && { shareGroupKnowledge }),
+    ...(groupMentionEnabled !== undefined && { groupMentionEnabled }), ...(groupSharedMemory !== undefined && { groupSharedMemory }) }
 }
 
 export function athenaCharacter(key: string) {
@@ -36,16 +42,22 @@ export function normalizeAthenaProfile(value: unknown): AthenaProfile {
       typeof profile.persona !== 'string' || profile.persona.length > ATHENA_PERSONA_LIMIT || profile.persona.includes('\0'))
     throw new Error('助手设置无效，请检查名称和角色设定。')
   const model = readAthenaModel(profile.model)
-  const knowledgeFolderId = profile.knowledgeFolderId
-  if (knowledgeFolderId !== undefined && !isKnowledgeFileId(knowledgeFolderId)) throw Error('所选知识库无效。')
-  const groupPermissions = profile.groupPermissions
-  const groupMentionEnabled = profile.groupMentionEnabled
+  const { knowledgeFolderId, cloudKnowledge, shareGroupKnowledge, groupPermissions, groupMentionEnabled, groupSharedMemory } = profile
+  if ((knowledgeFolderId !== undefined && !isKnowledgeFileId(knowledgeFolderId)) ||
+      (cloudKnowledge !== undefined && typeof cloudKnowledge !== 'boolean') || (cloudKnowledge && knowledgeFolderId))
+    throw Error('所选知识库无效。')
+  if (shareGroupKnowledge !== undefined && typeof shareGroupKnowledge !== 'boolean') throw Error('群聊知识库授权无效。')
   if (groupMentionEnabled !== undefined && typeof groupMentionEnabled !== 'boolean') throw Error('群聊提及设置无效。')
+  if (groupSharedMemory !== undefined && (typeof groupSharedMemory !== 'string' ||
+      groupSharedMemory.length > ATHENA_GROUP_MEMORY_LIMIT || groupSharedMemory.includes('\0')))
+    throw Error('群聊共享记忆无效。')
   if (groupPermissions !== undefined && (!groupPermissions || typeof groupPermissions !== 'object' ||
       Object.keys(defaultGroupPermissions).some(key => typeof groupPermissions[key as keyof AthenaGroupPermissions] !== 'boolean')))
     throw Error('群聊能力设置无效。')
   return { character: role.key, name: profile.name.trim() || role.englishName, persona: profile.persona.trim(),
     ...(model && { model }), ...(knowledgeFolderId && { knowledgeFolderId }),
+    ...(cloudKnowledge !== undefined && { cloudKnowledge }), ...(shareGroupKnowledge !== undefined && { shareGroupKnowledge }),
+    ...(groupSharedMemory !== undefined && { groupSharedMemory: groupSharedMemory.trim() }),
     ...(groupMentionEnabled !== undefined && { groupMentionEnabled }), ...(groupPermissions && { groupPermissions: {
       readFiles: groupPermissions.readFiles, device: groupPermissions.device, share: groupPermissions.share, screenshot: groupPermissions.screenshot
     } }) }

@@ -13,6 +13,7 @@ import { showOfficeAccessNotice } from './office-access-notice'
 import { mountSharedKnowledgeSessions } from './knowledge/shared-session'
 import { mountKnowledgePanels } from './knowledge/panel'
 import { knowledgeOpenEvent, mountKnowledgeWorkspace } from './knowledge/workspace'
+import type { CloudKnowledgeCommand } from '../shared/cloud-knowledge'
 import { mountPresentation } from './presentation/view'
 import { mountSpreadsheet } from './spreadsheet/view'
 import { mountCashFlowGuide } from './spreadsheet/cash-flow-guide'
@@ -434,6 +435,7 @@ function initializeUi(): void {
   }
   const disposeKnowledge = mountKnowledgeWorkspace(document, workspaceSurfaceHost, {
     memory: knowledgeMemory,
+    cloudRequest: (command: CloudKnowledgeCommand) => ipcRenderer.invoke('knowledge:cloud-request', command),
     openFileInEditor,
     openImageFactorySource,
     openImageFactoryCopy,

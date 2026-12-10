@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { isKnowledgeFileId } from '../../shared/knowledge-drag'
-import { assistantGroupPermissions, normalizeAthenaProfile, type AthenaProfile } from '../../shared/athena-profile'
+import { assistantGroupPermissions, athenaKnowledgeFields, normalizeAthenaProfile, type AthenaProfile } from '../../shared/athena-profile'
 import { isMessagingEmoji } from '../../shared/messaging-emoji'
 import {
   ATHENA_PERSON, MESSAGING_ATHENA, canRecallMessagingMessage, formatProactiveAgentMessage, isMessagingAssistant, isMessagingGroupAssistant, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
@@ -26,6 +26,7 @@ import type { MessagingCapabilityScope } from './capabilities'
 
 type GroupTyping = { conversationId: string; messageId: string; progress?: string }
 type LocalGroupRequest = { text: string; action?: ReturnType<typeof groupActionRequest>; expiresAt: number }
+type GroupKnowledgeRequest = NonNullable<Awaited<ReturnType<MessagingCloud['inbox']>>['knowledgeRequests']>[number]
 
 type Session = {
   accountId: string
@@ -42,6 +43,7 @@ type Session = {
   athenaQueue?: Promise<void>
   localGroupActions: Map<string, Map<string, LocalGroupRequest>>
   groupAssistantRuns: Map<string, Promise<void>>
+  groupKnowledgeRuns?: Set<string>
   localGroupTyping: Map<string, GroupTyping>
   remoteGroupTyping?: { conversationId: string; assistantIds: string[] }
   groupTypingUnsupported?: true
@@ -214,7 +216,10 @@ function requestsLocalGroupAccess(tools: GroupActionTool[]) {
 }
 
 function describeGroupCapabilities(profile: AthenaProfile, owner: boolean) {
-  const common = '我可以根据本群消息回答、总结和协作，也可以使用为我选定的群聊知识库。群聊请求由配置我的客户端处理，模型推理走所选模型的服务。'
+  const canSearch = owner || profile.shareGroupKnowledge === true
+  const common = '我可以根据本群消息回答、总结和协作。' + (canSearch && profile.cloudKnowledge
+    ? '也可以在主人离线时查阅所选云端知识库。'
+    : canSearch && profile.knowledgeFolderId ? '知识库检索需要主人配置知识库的设备在线。' : '')
   if (!owner) return common + ' 本机资料和设备操作需由智能体所有者在自己的客户端发起。'
   const permissions = assistantGroupPermissions(profile)
   const enabled = [
@@ -715,7 +720,7 @@ export class MessagingService {
 
   private async receiveInbox(session: Session, directory: MessagingDirectory) {
     const signal = session.abort.signal
-    let checkedUnknownRooms = false
+    let checkedUnknownGroupScope = false
     // Yield to the next refresh after three full pages, keeping local actions responsive.
     for (let page = 0; page < 3; page++) {
       const visible = session.visibleThread
@@ -724,18 +729,22 @@ export class MessagingService {
         if (!signal.aborted) this.updateRemoteGroupTyping(session, visible, [])
         throw error
       })
-      const { messages, recalls, assistantTyping } = result
+      const { messages, recalls, assistantTyping, knowledgeRequests = [] } = result
       this.current(session)
       this.updateRemoteGroupTyping(session, visible, assistantTyping)
-      if (!messages.length && !recalls.length) break
-      // A new group can deliver its first message before the next directory refresh.
-      if (!checkedUnknownRooms && messages.some(wire =>
-        wire.roomId && !directory.rooms.some(room => room.id === wire.roomId))) {
+      // Group delivery and newly joined members can arrive before the next directory refresh.
+      const needsGroupDirectory = messages.some(wire => wire.roomId && !directory.rooms.some(room => room.id === wire.roomId)) ||
+        knowledgeRequests.some(request => !directory.rooms.some(room => room.id === request.roomId &&
+          room.memberIds.includes(request.requesterId) && room.assistants?.some(seat =>
+            seat.id === request.assistantId && seat.profileId === request.profileId && seat.ownerId === session.accountId)))
+      if (!checkedUnknownGroupScope && needsGroupDirectory) {
         directory = await this.refreshDirectory(session)
         this.current(session)
         if (!directory.organization) return
-        checkedUnknownRooms = true
+        checkedUnknownGroupScope = true
       }
+      this.relayGroupKnowledge(session, knowledgeRequests)
+      if (!messages.length && !recalls.length) break
       const directContacts = new Map(messagingDirectContacts(directory).map(contact => [contact.id, contact]))
       let changed = false
       for (const id of recalls) changed = session.store.recallMessage(id) || changed
@@ -785,7 +794,10 @@ export class MessagingService {
             }
           }
           const message = wire.roomId && wire.mentions.length ? session.store.message(wire.id) : undefined
-          if (message) session.store.rememberGroupAssistantRequests(message.id, this.groupAssistantRequests(session, message))
+          if (message) {
+            const groupKnowledgeAssignments = wire.groupKnowledgeAssignments ?? message.groupKnowledgeAssignments
+            session.store.rememberGroupAssistantRequests(message.id, this.groupAssistantRequests(session, { ...message, groupKnowledgeAssignments }))
+          }
           ack.push(wire.id)
         } catch (error) {
           this.current(session)
@@ -806,6 +818,41 @@ export class MessagingService {
       if (failed) throw failed
       if (messages.length < 100 && recalls.length < 100) break
     }
+  }
+
+  private relayGroupKnowledge(session: Session, requests: GroupKnowledgeRequest[]) {
+    if (!requests.length) return
+    const runs = session.groupKnowledgeRuns ??= new Set()
+    for (const request of requests) {
+      if (runs.has(request.id)) continue
+      runs.add(request.id)
+      void this.answerGroupKnowledge(session, request).catch(() => {
+        // An unacknowledged request can be offered again by the inbox.
+      }).finally(() => runs.delete(request.id))
+    }
+  }
+
+  private async answerGroupKnowledge(session: Session, request: GroupKnowledgeRequest) {
+    const { athena, cloud } = this.options
+    const { store, accountId, abort: { signal } } = session
+    const authorised = () => {
+      this.current(session)
+      if (request.requesterId === accountId) return false
+      const room = store.activeRoom(messagingConversationId('group', request.roomId))
+      const seat = room?.assistants?.find(item => item.id === request.assistantId && item.ownerId === accountId &&
+        item.profileId === request.profileId)
+      const profile = seat && store.athenaProfile(seat.profileId)
+      return room?.memberIds.includes(request.requesterId) && seat && this.groupMentionAllowed(session, seat) &&
+        profile?.shareGroupKnowledge === true && !profile.cloudKnowledge && profile.knowledgeFolderId === request.folderId
+    }
+    const result = athena && authorised() && await athena.searchGroupKnowledge(request.folderId, request.query, accountId, signal)
+    const allowed = authorised()
+    const items = allowed && result && result.status === 'ready'
+      ? (result.citations ?? []).filter(item => item.name.trim() && item.excerpt.trim())
+        .map(({ name, excerpt }) => ({ title: name, text: excerpt }))
+      : []
+    const available = !!(allowed && result && (result.status === 'ready' || result.status === 'no_hit'))
+    await cloud.answerGroupKnowledge(request.id, { available, items }, signal)
   }
 
   private updateRemoteGroupTyping(session: Session, conversationId: string | undefined, assistantIds: string[]) {
@@ -854,7 +901,8 @@ export class MessagingService {
     if (!this.options.athena || !message.roomId || !message.mentions.length || message.recalled) return []
     const room = session.store.activeRoom(message.conversationId)
     return (room?.assistants ?? []).filter(assistant => assistant.ownerId === session.accountId && assistant.id !== message.senderId &&
-      message.mentions.includes(assistant.id) && this.groupMentionAllowed(session, assistant))
+      message.mentions.includes(assistant.id) && !message.groupKnowledgeAssignments?.includes(assistant.id) &&
+      this.groupMentionAllowed(session, assistant))
       .map(assistant => ({ assistantId: assistant.id, replyId: groupAssistantReplyId(assistant.id, message.id) }))
   }
 
@@ -884,7 +932,7 @@ export class MessagingService {
           this.current(session)
         }
         const currentMessage = store.message(id)
-        if (!currentMessage || currentMessage.recalled || !member()) {
+        if (!currentMessage || currentMessage.recalled || currentMessage.groupKnowledgeAssignments?.includes(assistantId) || !member()) {
           store.finishGroupAssistantRequest(id, assistantId)
           return true
         }
@@ -933,6 +981,7 @@ export class MessagingService {
         const localRequests = session.localGroupActions.get(id)
         const local = localRequests?.get(assistantId)
         const ownerRequest = message.senderId === accountId && message.mentions.includes(assistantId)
+        const localKnowledgeFolder = ownerRequest && !profile.cloudKnowledge ? profile.knowledgeFolderId : undefined
         const localRequest = ownerRequest && local && Date.now() <= local.expiresAt ? local : undefined
         localRequests?.delete(assistantId)
         if (localRequests && !localRequests.size) session.localGroupActions.delete(id)
@@ -942,10 +991,11 @@ export class MessagingService {
         const permissionProblem = groupAction && groupPermissionProblem(profile, groupAction.tools)
         const memories = this.options.assistantMemories
         const messageBody = direct ?? instruction.replaceAll(`@${assistant.name}`, '').trim()
+        const knowledgeQuery = groupKnowledgeQuery(messageBody)
         const groupMemory = !!memories && !isGroupGreeting(messageBody) && message.senderId === accountId && message.mentions.includes(assistantId) &&
           explicitlyMentionsGroupAssistant(message.text, participants, assistantId)
         // Keep owner-addressed turns out of the runtime session used for other members and handoffs.
-        const runtimeSeat = groupMemory ? 'group-memory:' + assistantId : assistantId
+        const runtimeSeat = groupMemory || (localKnowledgeFolder && knowledgeQuery) ? 'group-memory:' + assistantId : assistantId
         const primary = message.mentions.find(target => isMessagingGroupAssistant(target))
         const requested = !isMessagingGroupAssistant(message.senderId) && primary === assistantId && addressed.size <= 1
           ? requestedGroupCollaboration(message.text, lead, participants) : undefined
@@ -998,7 +1048,7 @@ export class MessagingService {
         const active = AbortSignal.any([signal, AbortSignal.timeout((groupAction || groupWork ? 15 : 5) * 60_000)])
         const scopeCurrent = () => {
           const latest = store.athenaProfile(assistant.profileId)
-          return !!latest && latest.knowledgeFolderId === profile.knowledgeFolderId &&
+          return !!latest && (!localKnowledgeFolder || (latest.knowledgeFolderId === localKnowledgeFolder && !latest.cloudKnowledge)) &&
             (!groupAction || !groupPermissionProblem(latest, groupAction.tools))
         }
         const isCurrent = () => {
@@ -1073,8 +1123,8 @@ export class MessagingService {
             roundPhase: groupAction ? undefined : roundPhase,
             profile: { name: profile.name, persona: '' }, model: profile.model, signal: active,
             isVisible: () => session.visibleThread === conversationId && this.options.foreground(),
-            knowledgeFolderId: groupAction ? undefined : profile.knowledgeFolderId,
-            knowledgeQuery: groupKnowledgeQuery(messageBody),
+            knowledgeFolderId: groupAction ? undefined : localKnowledgeFolder,
+            knowledgeQuery,
             readGroupHistory: canReadHistory ? readGroupHistory : undefined,
             isCurrent
           })
@@ -1180,7 +1230,7 @@ export class MessagingService {
           reply = response.text && available && original && !original.recalled && (permissionProblem || scopeCurrent()) ? {
             id: replyId, senderId: assistantId, senderName: available.name, roomId, conversationId, replyTo: id,
             ...response, attachments: groupFiles.map(file => file.attachment), createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'queued',
-            ...(!groupAction && profile.knowledgeFolderId && { groupKnowledgeScope: profile.knowledgeFolderId })
+            ...(!groupAction && localKnowledgeFolder && { groupKnowledgeScope: localKnowledgeFolder })
           } : undefined
           const allowed = member() && (!workExecuted || isGroupWorkCurrent())
           const delivered = allowed
@@ -1464,7 +1514,11 @@ export class MessagingService {
     const assistantId = message.conversationId
     const profile = store.athenaProfile(assistantId)
     if (!athena || !profile) throw Error('当前智能体不可用。')
-    const { name, persona, model, knowledgeFolderId } = profile
+    const { name, persona, model, knowledgeFolderId, cloudKnowledge } = profile
+    const sameKnowledgeScope = () => {
+      const latest = store.athenaProfile(assistantId)
+      return !!latest && latest.knowledgeFolderId === knowledgeFolderId && !!latest.cloudKnowledge === !!cloudKnowledge
+    }
     const requestedTools = session.visibleThread === assistantId && this.options.foreground() ? ownerActionTools(message.text) : []
     const needsOwnerScope = requestedTools.some(tool => !['athena_client', 'web_search', 'web_fetch'].includes(tool))
     const files = sticker ? [sticker] : message.attachments.map(file => store.attachment(file.id)).filter(file => file !== undefined)
@@ -1478,7 +1532,7 @@ export class MessagingService {
     const run = (session.athenaQueue ?? Promise.resolve()).then(async () => {
       if (signal.aborted) return
       this.current(session)
-      if (!store.message(message.id)) return
+      if (!store.message(message.id) || !sameKnowledgeScope()) return
       const active = AbortSignal.any([signal, AbortSignal.timeout(15 * 60_000)])
       let reply: Awaited<ReturnType<typeof athena.run>>
       let executingSession: string | undefined
@@ -1526,6 +1580,7 @@ export class MessagingService {
               this.options.changed()
             },
             profile: { name, persona }, model, knowledgeFolderId: needsOwnerScope ? undefined : knowledgeFolderId,
+            cloudKnowledge: cloudKnowledge || undefined,
             searchHistory: (query, offset) => {
               this.current(session)
               return store.athenaHistory(query, offset, assistantId)
@@ -1540,8 +1595,7 @@ export class MessagingService {
               const item = ref && store.message(ref.messageId)
               if (item?.conversationId === assistantId && !item.recalled && item.attachments.some(file => file.id === id)) return store.attachment(id)
             },
-            isCurrent: () => !signal.aborted && store.athenaSessionId(undefined, assistantId) === target &&
-              store.athenaProfile(assistantId)?.knowledgeFolderId === knowledgeFolderId,
+            isCurrent: () => !signal.aborted && store.athenaSessionId(undefined, assistantId) === target && sameKnowledgeScope(),
             messages: (query, title, offset) => {
               this.current(session)
               return store.searchMessages(query, title, offset, assistantId)
@@ -1862,9 +1916,12 @@ export class MessagingService {
         let profile = normalizeAthenaProfile(request.profile)
         if (request.action === 'save-athena-profile' && existing && request.initialProfile) {
           const before = normalizeAthenaProfile(request.initialProfile)
+          const keepKnowledge = athenaKnowledgeFields.every(key => isDeepStrictEqual(profile[key], before[key]))
           profile = normalizeAthenaProfile(Object.fromEntries(
-            (['character', 'name', 'persona', 'model', 'knowledgeFolderId', 'groupPermissions', 'groupMentionEnabled'] as const)
-              .map(key => [key, isDeepStrictEqual(profile[key], before[key]) ? existing[key] : profile[key]])
+            (['character', 'name', 'persona', 'model', 'groupPermissions', 'groupMentionEnabled', 'groupSharedMemory', ...athenaKnowledgeFields] as const)
+              .map(key => [key, athenaKnowledgeFields.some(field => field === key)
+                ? (keepKnowledge ? existing[key] : profile[key])
+                : (isDeepStrictEqual(profile[key], before[key]) ? existing[key] : profile[key])])
           ))
         }
         const previous = creating ? undefined : existing?.model
@@ -1875,7 +1932,10 @@ export class MessagingService {
           if (!groups.some(group => group.id === model.provider && group.models.some(option => option.id === model.model)))
             throw Error('所选模型已不在模型列表中，请重新选择。')
         }
-        if (profile.knowledgeFolderId && profile.knowledgeFolderId !== (creating ? undefined : existing?.knowledgeFolderId)) {
+        const enablingKnowledgeShare = profile.shareGroupKnowledge === true && (creating || existing?.shareGroupKnowledge !== true)
+        if (profile.cloudKnowledge && (creating || !existing?.cloudKnowledge || enablingKnowledgeShare) && !store.directory()?.cloudKnowledge)
+          throw Error('聊天服务暂未开通云端知识库。')
+        if (profile.knowledgeFolderId && (creating || profile.knowledgeFolderId !== existing?.knowledgeFolderId || enablingKnowledgeShare)) {
           const folders = await this.options.athena.knowledgeFolders(session.accountId, session.abort.signal)
           this.current(session)
           if (!folders.some(folder => folder.id === profile.knowledgeFolderId)) throw Error('所选知识库文件夹已不可用，请重新选择。')
@@ -1890,7 +1950,8 @@ export class MessagingService {
         if (!latest) throw Error('找不到该智能体。')
         if (!isDeepStrictEqual(latest, existing)) throw Error('其他设备更新了智能体设置，请再次保存以合并修改。')
         store.saveAthenaProfile(profile, assistantId)
-        if (latest.knowledgeFolderId !== profile.knowledgeFolderId) store.athenaSessionId('fresh', assistantId)
+        if (latest.knowledgeFolderId !== profile.knowledgeFolderId || !!latest.cloudKnowledge !== !!profile.cloudKnowledge)
+          store.athenaSessionId('fresh', assistantId)
         this.queueAssistantSync(session)
         this.options.changed()
         return profile

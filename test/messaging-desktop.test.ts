@@ -569,7 +569,7 @@ describe('desktop messaging', () => {
     await vi.waitFor(() => expect(typing).toContainEqual({ roomId: room!.id, assistantId: agent.id, messageId: mention.id, active: false }))
     const groupTurn = run.mock.calls.at(-1)![0]
     expect(groupTurn).toMatchObject({ group: true, groupContext: 'summary', profile: { name: 'Apollo', persona: '' }, text: mention.text, files: [],
-      knowledgeFolderId, knowledgeQuery: undefined })
+      knowledgeFolderId: undefined, knowledgeQuery: undefined })
     expect(groupTurn.sessionId).not.toBe(run.mock.calls[0]![0].sessionId)
     expect(groupTurn).not.toHaveProperty('groupMemory', true)
     expect(bindMemory).toHaveBeenCalledTimes(1)
@@ -994,6 +994,85 @@ describe('desktop messaging', () => {
         roomId: room.id, replyTo: screenshot.id, attachments: [{ name: '验收截图.png' }]
       })
     })
+  })
+
+  it('relays bounded excerpts for an authorised group member and leaves the mention visible', async () => {
+    const identity = account()
+    const accountId = identity.accountId
+    const folderId = '33333333-3333-4333-8333-333333333333'
+    const assistant = { id: 'assistant-22222222-2222-4222-8222-222222222222', name: '群主的Athena',
+      profileId: MESSAGING_ATHENA, character: 'athena', ownerId: accountId }
+    const room = { id: '12345678-1234-4321-8321-123456789012', name: '智能体群聊', memberIds: [accountId, 'contact-b'],
+      assistants: [assistant] }
+    const query = '请查知识库中的验收流程'
+    const request = { id: randomUUID(), requesterId: 'contact-b', roomId: room.id,
+      assistantId: assistant.id, profileId: assistant.profileId, folderId, query }
+    let requests: typeof request[] = [], messages: MessagingWireMessage[] = []
+    const answer = vi.fn()
+    const search = vi.fn(async () => ({
+      scope: 'content' as const, provider: 'local' as const, count: 6, nextOffset: null,
+      coverage: { total: 6, indexed: 6, pending: 0, unreadable: 0, unsupported: 0, partial: 0 },
+      documents: Array.from({ length: 6 }, () => ({
+        id: 'private-id', sourceId: 'private-id', name: '验'.repeat(190), excerpt: '片'.repeat(600),
+        page: undefined, canReuse: false, citation: 'private-metadata'
+      }))
+    }))
+    const athena = new AthenaService({ root: makeRoot(), runtime: () => undefined, token: 'test',
+      retrieve: vi.fn(), searchKnowledgeFolder: search, knowledgeFolders: async () => [{ id: folderId, name: '验收资料' }],
+      navigate: vi.fn(), isWorkspaceCurrent: () => false, workspace: vi.fn(), insertImage: vi.fn() })
+    const run = vi.spyOn(athena, 'run')
+    const transport = vi.fn<MessagingTransport>(async (route, init) => {
+      if (route === '/directory') return Response.json({ ...directory(accountId), rooms: [room], cloudKnowledge: true })
+      if (route === '/inbox') {
+        const result = { messages, knowledgeRequests: requests }
+        requests = []
+        return Response.json(result)
+      }
+      if (route === '/ack') { messages = []; return Response.json({ ok: true }) }
+      if (route.startsWith('/group-knowledge/')) { answer(route, jsonRequest(init)); return Response.json({ ok: true }) }
+      throw Error('Unexpected route ' + route)
+    })
+    const service = setup(makeRoot(), identity, transport, { athena })
+    await service.request({ action: 'refresh' })
+    const profile = { character: 'athena', name: 'Athena', persona: '', knowledgeFolderId: folderId }
+    await service.request({ action: 'save-athena-profile', accountId, profile })
+    requests = [request]
+    await service.request({ action: 'refresh' })
+    await vi.waitFor(() => expect(answer).toHaveBeenCalledWith('/group-knowledge/' + request.id, { available: false, items: [] }))
+    expect(search).not.toHaveBeenCalled()
+
+    await service.request({ action: 'save-athena-profile', accountId, profile: { ...profile, shareGroupKnowledge: true } })
+    const allowed = { ...request, id: randomUUID() }
+    const outsider = { ...request, id: randomUUID(), requesterId: 'contact-c' }
+    requests = [allowed, outsider]
+    const message = { id: randomUUID(), roomId: room.id, senderId: 'contact-b', senderName: '同事乙',
+      text: '@群主的Athena ' + query, mentions: [assistant.id], groupKnowledgeAssignments: [assistant.id],
+      attachments: [], createdAt: Date.now() }
+    messages = [message]
+    await service.request({ action: 'refresh' })
+    await vi.waitFor(() => {
+      expect(answer).toHaveBeenCalledWith('/group-knowledge/' + allowed.id, { available: true,
+        items: Array.from({ length: 5 }, () => ({ title: '验'.repeat(180), text: '片'.repeat(480) })) })
+      expect(answer).toHaveBeenCalledWith('/group-knowledge/' + outsider.id, { available: false, items: [] })
+    })
+    expect(search).toHaveBeenCalledExactlyOnceWith(folderId, query, 0, accountId, expect.any(AbortSignal))
+    expect(run).not.toHaveBeenCalled()
+    const thread = await service.request({ action: 'thread', conversationId: 'group:' + room.id }) as MessagingThread
+    expect(thread.messages.find(item => item.id === message.id)?.mentions).toEqual([assistant.id])
+
+    const lookup = search.getMockImplementation()!
+    let completeLookup!: () => void
+    search.mockImplementationOnce(async () => {
+      await new Promise<void>(resolve => { completeLookup = resolve })
+      return lookup()
+    })
+    const pending = { ...request, id: randomUUID() }
+    requests = [pending]
+    await service.request({ action: 'refresh' })
+    await vi.waitFor(() => expect(completeLookup).toBeTypeOf('function'))
+    await service.request({ action: 'save-athena-profile', accountId, profile: { ...profile, shareGroupKnowledge: false } })
+    completeLookup()
+    await vi.waitFor(() => expect(answer).toHaveBeenCalledWith('/group-knowledge/' + pending.id, { available: false, items: [] }))
   })
 
   it('reads group assistant typing for the visible room and clears it when the remote turn ends', async () => {

@@ -25,11 +25,14 @@ import { KnowledgePreviewContent, type KnowledgePreview } from './preview'
 import { knowledgeSessionDirectoryLabels, KnowledgeSessionDirectory, openKnowledgeSession, useKnowledgeSessions } from './session-directory'
 import { KnowledgePagination, useKnowledgePagination } from './pagination'
 import { listKnowledgeRows, usePublishedKnowledgeSessions, type KnowledgeListRow } from './published-sessions'
+import { CloudKnowledgeLibrary } from './cloud-library'
+import type { CloudKnowledgeClient } from '../../shared/cloud-knowledge'
 import dropUploadIcon from './drop-upload.svg?inline'
 import css from './workspace.css?raw'
 
 interface Bridge {
   memory?: MemoryBridge
+  cloudRequest?: CloudKnowledgeClient
   openFileInEditor?(source: FileEditorSource, mode: FileEditorMode): Promise<void>
   openImageFactorySource?(sessionId: string): Promise<void>
   openImageFactoryCopy?(id: string): Promise<void>
@@ -117,6 +120,8 @@ export function mountKnowledgeWorkspace(document: Document, host: WorkspaceSurfa
 
 function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: WorkspaceSurfaceHost; document: Document }) {
   const [tab, setTab] = useState<'files' | 'memory'>('files')
+  const [cloudActive, setCloudActive] = useState(false)
+  const [cloudIdentity, setCloudIdentity] = useState(0)
   const [sessionMode, setSessionMode] = useState<KnowledgeSessionMode>()
   const [surfaceVisible, setSurfaceVisible] = useState(() => host.current()?.surface === 'knowledge')
   const evidenceFor = useCallback(async (mode: KnowledgeSessionMode, ids: string[], signal: AbortSignal) => {
@@ -187,7 +192,7 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
   const appliedSharedCatalog = useRef(false)
   const dragDepth = useRef(0)
   const selection = filter.category ?? 'all'
-  const canDropFiles = ready && !busy && !choosingFiles && selection !== 'received' && selection !== 'images'
+  const canDropFiles = ready && !cloudActive && !busy && !choosingFiles && selection !== 'received' && selection !== 'images'
   useEffect(() => {
     dragDepth.current = 0
     setDragging(false)
@@ -200,7 +205,7 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
   const documents = overview && !filter.formats?.length ? [...snapshot.documents, ...directoryRows]
     : filter.filesOnly ? snapshot.documents.filter(row => !row.imageProject) : snapshot.documents
   const rows = listKnowledgeRows({ ...snapshot, documents }, filter, publishedSessions)
-  const viewRead = useRef({ snapshot, rows, section: tab, ready, receivedStatus })
+  const viewRead = useRef({ snapshot, rows, section: tab, cloudActive, ready, receivedStatus })
   const { page, pages, setPage, scrollRef, start, end } = useKnowledgePagination<HTMLDivElement>(rows.length)
   const receivedCategories = [...new Set(snapshot.documents.flatMap(row => row.received ? [row.received.category] : []))]
     .sort((a, b) => a.localeCompare(b))
@@ -247,7 +252,7 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
   }
 
   useLayoutEffect(() => {
-    viewRead.current = { snapshot, rows, section: tab, ready, receivedStatus }
+    viewRead.current = { snapshot, rows, section: tab, cloudActive, ready, receivedStatus }
   })
 
   useLayoutEffect(() => {
@@ -395,8 +400,12 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
     const off = bridge.subscribe(() => { if (host.current()?.surface === 'knowledge') void load() })
     const showSection = (event: Event) => {
       const section = (event as CustomEvent).detail
-      if (section === 'memory' || section === 'files') setTab(section)
+      if (section === 'memory' || section === 'files') {
+        setTab(section)
+        if (section === 'files') setCloudActive(false)
+      }
     }
+    const cloudAccountChanged = () => flushSync(() => setCloudIdentity(identity => identity + 1))
     const catalogChanged = (event: Event) => {
       receivedSequence.current++
       setReceived((event as CustomEvent<KnowledgeDocument[]>).detail)
@@ -406,6 +415,7 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
     document.addEventListener('sherlock:knowledge-shared-catalog', catalogChanged)
     document.addEventListener('sherlock:workspace-surface-change', surface)
     document.addEventListener('sherlock:knowledge-identity-changed', reset)
+    document.addEventListener('sherlock:knowledge-account-changed', cloudAccountChanged)
     surface()
     return () => {
       disposed = true
@@ -418,6 +428,7 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
       document.removeEventListener('sherlock:knowledge-shared-catalog', catalogChanged)
       document.removeEventListener('sherlock:workspace-surface-change', surface)
       document.removeEventListener('sherlock:knowledge-identity-changed', reset)
+      document.removeEventListener('sherlock:knowledge-account-changed', cloudAccountChanged)
     }
   }, [bridge, host, document])
 
@@ -479,6 +490,7 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
 
   function applyFilter(next: WorkspaceFileFilter, fromAssistant = false) {
     setSessionMode(undefined)
+    setCloudActive(false)
     const state = { revision: crypto.randomUUID(), filter: next }
     filterState.current = { ...state, assistantFilter: fromAssistant }
     setFilter(next)
@@ -509,7 +521,7 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
     const undo = (event: Event) => {
       const revision = (event as CustomEvent<{ revision?: string }>).detail?.revision
       if (!previousFilter.current || revision !== filterState.current.revision || !viewRead.current.ready ||
-          host.current()?.surface !== 'knowledge' || viewRead.current.section !== 'files' ||
+          host.current()?.surface !== 'knowledge' || viewRead.current.section !== 'files' || viewRead.current.cloudActive ||
           document.querySelector('.VOzbGW_overlay')) return
       event.preventDefault()
       undoFilter()
@@ -524,7 +536,7 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
       const { id } = request
       if (request.action === 'cancel') { pending.delete(id); return }
       pending.add(id)
-      const active = () => host.current()?.surface === 'knowledge' && !document.querySelector('.VOzbGW_overlay')
+      const active = () => host.current()?.surface === 'knowledge' && !viewRead.current.cloudActive && !document.querySelector('.VOzbGW_overlay')
       const run = async () => {
         try {
           if (!active()) throw Error('请先回到知识库工作区。')
@@ -928,6 +940,7 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
         <button type="button" aria-current={tab === 'files' ? 'page' : undefined} onClick={() => {
           setTab('files')
           setSessionMode(undefined)
+          setCloudActive(false)
         }}>文件资料</button>
         <button type="button" aria-current={tab === 'memory' ? 'page' : undefined} onClick={() => {
           setMenu(undefined)
@@ -939,19 +952,20 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
     {tab === 'memory' ? bridge.memory && <KnowledgeMemory document={document} bridge={bridge.memory} /> : <div className="knowledge-body">
       <nav className="knowledge-navigation" aria-label="知识库分类">
         {(Object.keys(knowledgeCategories) as KnowledgeCategory[]).filter(category => category !== 'images').map(category => <React.Fragment key={category}>
-          <button type="button" aria-current={!sessionMode && !filter.folderId && selection === category && !filter.filesOnly ? 'page' : undefined}
+          <button type="button" aria-current={!cloudActive && !sessionMode && !filter.folderId && selection === category && !filter.filesOnly ? 'page' : undefined}
             onClick={() => selectCategory(category)}>
             {buttonIcon(categoryIcons[category], knowledgeCategories[category])}
             <small><span>{category === 'all' ? totalFileCount : listKnowledgeDocuments(snapshot, { category }).length +
               (category === 'shared' ? Object.keys(local.sessionShares ?? {}).length : 0)}</span></small>
           </button>
           {category === 'all' && <div className="knowledge-session-sections" role="group" aria-label="所有文件子分类">
-            <button type="button" aria-current={!sessionMode && !filter.folderId && filter.filesOnly ? 'page' : undefined}
+            <button type="button" aria-current={!cloudActive && !sessionMode && !filter.folderId && filter.filesOnly ? 'page' : undefined}
               onClick={() => selectCategory('all', undefined, true)}>{buttonIcon('document', '文件资料')}<small><span>{fileCount}</span></small></button>
-            <button type="button" aria-current={!sessionMode && selection === 'images' ? 'page' : undefined}
+            <button type="button" aria-current={!cloudActive && !sessionMode && selection === 'images' ? 'page' : undefined}
               onClick={() => selectCategory('images')}>{buttonIcon('images', knowledgeCategories.images)}<small><span>{imageCount}</span></small></button>
-            {sessionSections.map(([mode, icon]) => <button key={mode} type="button" aria-current={sessionMode === mode ? 'page' : undefined}
+            {sessionSections.map(([mode, icon]) => <button key={mode} type="button" aria-current={!cloudActive && sessionMode === mode ? 'page' : undefined}
               onClick={() => {
+                setCloudActive(false)
                 setSessionMode(mode)
                 setMenu(undefined)
                 setDraftFilter(undefined)
@@ -959,13 +973,21 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
               }}>{buttonIcon(icon, knowledgeSessionDirectoryLabels[mode])}<small><span>{sessionDirectories[mode]?.entries?.length ?? '—'}</span></small></button>)}
           </div>}
         </React.Fragment>)}
+        {bridge.cloudRequest && <button type="button" aria-current={cloudActive ? 'page' : undefined} onClick={() => {
+          setCloudActive(true)
+          setSessionMode(undefined)
+          setMenu(undefined)
+          setDraftFilter(undefined)
+          setNotice(undefined)
+          closePreview()
+        }}>{buttonIcon('cloud', '云端知识库')}</button>}
         <div className="knowledge-folder-heading"><span>文件夹</span>
           <button className="knowledge-square" type="button" aria-label="新建文件夹" disabled={busy || !ready}
             onClick={() => openDialog({ type: 'create-folder' })}><KnowledgeIcon name="add" /></button>
         </div>
         {snapshot.folders.map(folder => <div className="knowledge-folder" key={folder.id} data-knowledge-folder-id={folder.id}
-          data-selected={!sessionMode && filter.folderId === folder.id} data-move-target={moveTarget === folder.id}>
-          <button type="button" aria-current={!sessionMode && filter.folderId === folder.id ? 'page' : undefined} onClick={() => selectCategory('all', folder.id)}>
+          data-selected={!cloudActive && !sessionMode && filter.folderId === folder.id} data-move-target={moveTarget === folder.id}>
+          <button type="button" aria-current={!cloudActive && !sessionMode && filter.folderId === folder.id ? 'page' : undefined} onClick={() => selectCategory('all', folder.id)}>
             <KnowledgeIcon name="folder" /><span data-odyssey-truncated-tooltip>{folder.name}</span>
             <small><span>{listKnowledgeDocuments(snapshot, { folderId: folder.id }).length}</span></small>
           </button>
@@ -976,7 +998,8 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
           </button>
         </div>)}
       </nav>
-      {sessionMode ? <KnowledgeSessionDirectory key={sessionMode} mode={sessionMode} entries={sessions?.entries ?? []}
+      {cloudActive && bridge.cloudRequest ? surfaceVisible && <CloudKnowledgeLibrary key={cloudIdentity} request={bridge.cloudRequest} /> :
+      sessionMode ? <KnowledgeSessionDirectory key={sessionMode} mode={sessionMode} entries={sessions?.entries ?? []}
         loading={sessions?.loading ?? true} error={sessions?.error ?? false} open={openSession}
         shares={local.sessionShares} share={(row, mode) => openDialog({ type: 'share-session', row, mode })} /> :
       <main className="knowledge-file-list" data-knowledge-file-drop-owner data-knowledge-undo-revision={undoAvailable ? filterState.current.revision : undefined} onDragEnter={event => {
@@ -1174,7 +1197,7 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
           </div>
         </div>
       </main>}
-      {preview && !preview.native && <aside className="knowledge-preview" aria-label="文件预览">
+      {!cloudActive && preview && !preview.native && <aside className="knowledge-preview" aria-label="文件预览">
         <header><strong title={preview.document.name}>{preview.document.name}</strong>
           <button className="knowledge-square" type="button" aria-label="关闭预览" onClick={closePreview}><KnowledgeIcon name="close" /></button></header>
         {preview.document.received && <button type="button" onClick={() => {

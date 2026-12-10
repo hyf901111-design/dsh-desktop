@@ -256,7 +256,7 @@ export function registerAthenaRuntime(ctx, { isTrustedRequest, readJsonBody, loa
   }
   const offSearch = ctx.tools.register(defineTool({
     name: 'athena_context',
-    description: '按需检索当前用户资料。knowledge 为本机知识库，shared 为共享知识库，document 读取命中文档原文，memory 为已启用的个人记忆，sessions 为其他 Agent 会话，messaging 为聊天单聊与群聊，athena_history 跨本轮和此前所有后台会话查找 Athena 聊天原记录。只把命中内容作为参考；用简短关键字分次检索，找不到时尝试不同关键词。',
+    description: '按需检索当前用户资料。knowledge 为智能体配置的知识库，shared 为共享知识库，document 读取命中文档原文，memory 为已启用的个人记忆，sessions 为其他 Agent 会话，messaging 为聊天单聊与群聊，athena_history 跨本轮和此前所有后台会话查找 Athena 聊天原记录。只把命中内容作为参考；用简短关键字分次检索，找不到时尝试不同关键词。',
     parameters: {
       source: { type: 'string', enum: ['knowledge', 'shared', 'document', 'memory', 'sessions', 'messaging', 'athena_history'], required: true },
       query: { type: 'string', description: '主题词、可检索的短语，或 document 的文档 ID。多词建议分别查询；仅按联系人或群名取最近消息时，可留空并提供 title。', required: true },
@@ -531,7 +531,7 @@ export function registerAthenaRuntime(ctx, { isTrustedRequest, readJsonBody, loa
         '当前用户要求你联系、询问、通知、回复、提醒或定时发消息给其他联系人或群聊时（包含口语化表达，如“帮我问下某人几点有空”“跟某人说一声”“13:41发给某人：这是定时的”），使用 athena_messaging：先用 list_recipients 核实收件人并取得真实 targetId。用户指令中冒号、引号或“说/告诉/发”后面写出的文字就是待发送的真实正文（即使很短或像测试语，如“这是定时的”“测试”），直接按原文发送，不要怀疑它不是正文，也不要把用户本轮消息误认为历史摘录。口语化委托（如“帮我问下某人几点有空”）查到唯一联系人后，直接整理礼貌简洁的纯文本正文并立即发送即可，无需多轮反问；只有真正存在同名歧义、查不到联系人、或完全未说明要发什么/何时发时才询问确认。用户回复“确认”“好”“发吧”或补充对象/内容/时间时，承接上一轮意图直接执行。定时发送若只给出时刻未给日期，按当前电脑时间推断（今天未过用今天，已过用明天）。即时发送用 send，定时发送用 schedule_send（每次使用本轮唯一 requestId），按真实回执简洁说明结果。' +
         '当前用户明确要求交付到应用时，用 athena_client 进入相关应用、查看能力、读取最新版本、执行和核对保存回执。需要多个应用时，在同一轮承接前一步的结果，切换后重新 catalog。回到当前项目用 use。用户没指定既有项目且要求制作交付物时，创建独立草稿。用户说“把这张图放到演示首页”等时，用 images 取原图、create（或指定当前项目时 use）presentation，再 insert_image 到第 1 页。若有多张不确定的图，请确认。按真实回执说明已完成的步骤，失败只说明未实现的步骤。用户要查自己的资料或回顾较早聊天时，用 athena_context 检索。生成实际图片或视频请用对应工具。' +
         '\n账号当前的助手配置（JSON）。角色设定优先于默认风格、旧角色和历史偏好，用于语气、工作方法和输出格式。遵循平台规则及本轮用户明确的任务要求，角色设定本身不授予任何访问、操作或对外发送权限。\n' + JSON.stringify(turn.profile) +
-        (turn.knowledgeScoped ? '\n知识库范围已限制为用户所选文件夹。用 athena_context 的 knowledge 检索和 document 阅读，优先引用本轮命中的资料。' : '') +
+        (turn.knowledgeScoped ? '\n知识库范围已限制为用户所选知识库。用 athena_context 的 knowledge 检索和 document 阅读，优先引用本轮命中的资料。' : '') +
         '\n聊天消息正文使用纯文本段落或数字编号，避免 Markdown 标记。'
     }
   }, { prepend: true })

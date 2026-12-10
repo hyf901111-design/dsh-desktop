@@ -1,6 +1,6 @@
 {
   "name": "sherlock-hosted-ai",
-  "main": "worker.js",
+  "main": "cloudflare-worker.js",
   "compatibility_date": "2026-08-27",
   "compatibility_flags": ["nodejs_compat", "durable_object_io_tasks_prevent_eviction"],
   "account_id": "d5e49bcb8e44fb51208bd0023bb9ee01",

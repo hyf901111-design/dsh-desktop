@@ -247,6 +247,7 @@ beforeAll(async () => {
         entry.resolve(document)
       }
       mountKnowledgeWorkspace(document, host, {
+        cloudRequest: document.body.hasAttribute('data-test-cloud-library') ? command => window.cloudBridge(command) : undefined,
         memory,
         async openFileInEditor(source, mode) { window.openFileRequest = { source, mode } },
         async openImageProject(id) { window.openImageRequest = { id, action: 'project' } },
@@ -341,6 +342,120 @@ beforeAll(async () => {
 }, 20_000)
 
 afterAll(async () => { await browser?.close() })
+
+it('manages cloud knowledge files and clears pending content when the account changes', async () => {
+  const page = await browser.newPage({ viewport: { width: 1260, height: 760 } })
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  try {
+    await page.route('https://knowledge.test/', route => route.fulfill({ contentType: 'text/html', body: `
+      <!doctype html><title>Cloud Knowledge QA</title><body data-test-cloud-library>
+        <main class="pI_x6G_centerCol" style="position:fixed;inset:10px"></main>
+      </body>` }))
+    await page.goto('https://knowledge.test/')
+    await page.evaluate(() => {
+      const make = (id, name, folder, text) => ({ id, name, folder, text, updatedAt: 1788000000000, size: 1536, indexed: true })
+      const market = make('market', '行业研究.md', '研究资料', '模拟资料。正文包含特征词赤道样本。')
+      const project = make('project', '项目复盘.md', '', '项目复盘正文。')
+      const uploaded = make('uploaded', '上传的研究笔记.md', '', '本次上传的正文。')
+      const nextAccount = make('next', '第二个账号的资料.md', '', '第二个账号的正文。')
+      let records = [market, project]
+      window.cloudActions = []
+      window.changeCloudAccount = () => {
+        records = [nextAccount]
+        document.dispatchEvent(new Event('sherlock:knowledge-account-changed'))
+      }
+      const summarize = ({ text, ...summary }) => summary
+      window.cloudBridge = async command => {
+        window.cloudActions.push(command)
+        if (command.action === 'list') {
+          if (window.cloudOffline) throw Error('无法连接云端知识库，请检查网络连接后重试。')
+          const matches = records.filter(row => [row.name, row.folder, row.text].some(value => value.includes(command.query)))
+          const page = command.offset === 0 ? matches.slice(0, 1) : matches.slice(1)
+          return { items: page.map(summarize), nextOffset: command.offset === 0 && matches.length > 1 ? 50 : null }
+        }
+        if (command.action === 'upload') {
+          records.unshift(uploaded)
+          return { added: 1, failed: [] }
+        }
+        const row = records.find(row => row.id === command.id)
+        if (command.action === 'preview') {
+          const preview = { document: summarize(row), text: row.text, truncated: row.id === 'market' }
+          if (window.holdCloudPreview) await new Promise(resolve => { window.releaseCloudPreview = resolve })
+          return preview
+        }
+        if (command.action === 'edit') Object.assign(row, { name: command.name, folder: command.folder })
+        if (command.action === 'remove') records = records.filter(row => row.id !== command.id)
+      }
+    })
+    await page.addScriptTag({ content: bundle })
+    const library = page.getByRole('region', { name: '知识库', exact: true })
+    const cloud = library.getByRole('button', { name: '云端知识库', exact: true })
+    await cloud.click()
+    expect(await cloud.getAttribute('aria-current')).toBe('page')
+    expect(await page.title()).toBe('Cloud Knowledge QA')
+    expect(page.url()).toBe('https://knowledge.test/')
+    await library.getByText('行业研究.md', { exact: true }).waitFor()
+    await library.getByRole('button', { name: '加载更多' }).click()
+    await library.getByText('项目复盘.md', { exact: true }).waitFor()
+
+    const search = library.getByRole('searchbox', { name: '搜索云端文件名或正文' })
+    await search.fill('赤道样本')
+    await library.getByText('行业研究.md', { exact: true }).waitFor()
+    expect(await library.getByText('项目复盘.md', { exact: true }).count()).toBe(0)
+    await library.getByRole('button', { name: '行业研究.md 研究资料' }).click()
+    const preview = library.getByRole('complementary', { name: '云端文件预览' })
+    await preview.getByText('模拟资料。正文包含特征词赤道样本。').waitFor()
+    await preview.getByText('仅显示文件的部分正文。').waitFor()
+    if (process.env.CLOUD_KNOWLEDGE_QA_SCREENSHOT) await page.screenshot({ path: process.env.CLOUD_KNOWLEDGE_QA_SCREENSHOT })
+    await page.setViewportSize({ width: 780, height: 700 })
+    expect(await library.getByRole('heading', { name: '云端知识库' }).evaluate(node => node.clientWidth >= node.scrollWidth)).toBe(true)
+    expect(await library.getByRole('button', { name: '上传文件' }).isVisible()).toBe(true)
+    expect(await preview.getByRole('button', { name: '下载', exact: true }).isVisible()).toBe(true)
+    await page.setViewportSize({ width: 1260, height: 760 })
+    await preview.getByRole('button', { name: '下载', exact: true }).click()
+    expect(await page.evaluate(() => window.cloudActions.find(command => command.action === 'download'))).toEqual({ action: 'download', id: 'market' })
+
+    await preview.getByRole('button', { name: '重命名或移动', exact: true }).click()
+    const edit = page.getByRole('dialog', { name: '重命名或移动文件' })
+    await edit.getByLabel('文件名').fill('行业研究更新.md')
+    await edit.getByLabel('文件夹').fill('档案')
+    await edit.getByRole('button', { name: '保存', exact: true }).click()
+    await preview.getByText('行业研究更新.md').waitFor()
+    await preview.getByText('档案').waitFor()
+    await preview.getByRole('button', { name: '删除', exact: true }).click()
+    const remove = page.getByRole('dialog', { name: '删除云端文件' })
+    await remove.getByRole('button', { name: '取消', exact: true }).click()
+    await preview.getByRole('button', { name: '删除', exact: true }).click()
+    await remove.getByRole('button', { name: '删除', exact: true }).click()
+    await library.getByText('没有符合条件的云端文件。').waitFor()
+
+    await library.getByRole('button', { name: '清除搜索' }).click()
+    await library.getByRole('button', { name: '上传文件' }).click()
+    await library.getByText('已上传 1 个文件。').waitFor()
+    await library.getByText('上传的研究笔记.md', { exact: true }).waitFor()
+    await page.evaluate(() => { window.holdCloudPreview = true })
+    await library.getByText('上传的研究笔记.md', { exact: true }).click()
+    await page.waitForFunction(() => typeof window.releaseCloudPreview === 'function')
+    await page.evaluate(() => {
+      window.changeCloudAccount()
+      window.releaseCloudPreview()
+    })
+    await library.getByText('第二个账号的资料.md', { exact: true }).waitFor()
+    expect(await preview.count()).toBe(0)
+    expect(await library.getByText('本次上传的正文。').count()).toBe(0)
+
+    await page.evaluate(() => { window.cloudOffline = true })
+    await library.getByRole('button', { name: '刷新云端列表' }).click()
+    await library.getByRole('alert').getByText('无法连接云端知识库，请检查网络连接后重试。').waitFor()
+    await page.evaluate(() => { window.cloudOffline = false })
+    await library.getByRole('button', { name: '重试', exact: true }).click()
+    await library.getByText('第二个账号的资料.md', { exact: true }).waitFor()
+    await library.getByRole('button', { name: /^所有文件/u }).click()
+    expect(await library.getByRole('heading', { name: '所有文件' }).isVisible()).toBe(true)
+    expect(errors).toEqual([])
+  } finally { await page.close() }
+}, 20_000)
 
 it('opens the animated PPT sidebar and keeps its knowledge reference visible after dragging it into the composer', async () => {
   const page = await browser.newPage({ viewport: { width: 980, height: 820 }, reducedMotion: 'reduce' })

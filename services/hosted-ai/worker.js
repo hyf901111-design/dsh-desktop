@@ -22,6 +22,8 @@ const object = x => x !== null && typeof x === 'object' && !Array.isArray(x)
 const validCount = x => Number.isSafeInteger(x) && x >= 0
 const nonempty = x => typeof x === 'string' && x.trim().length > 0
 const modelMap = new Map(ARK_TEXT_MODELS.map(model => [model.id, model]))
+const definitiveUpstreamRejection = status => [400, 401, 403, 404, 422, 429].includes(status)
+const upstreamTimedOut = status => [408, 504, 524].includes(status)
 const encoder = new TextEncoder()
 const inlineImage = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/
 const arkImageHost = 'ark-acg-cn-beijing.tos-cn-beijing.volces.com'
@@ -312,6 +314,91 @@ function chatStream(body, settle, estimate, interruptedLog, requestId, deadline)
   })
 }
 
+class GroupKnowledgeInferenceError extends Error {}
+
+export async function answerGroupKnowledge(args, env) {
+  const { requestId, userId, model, messages } = args ?? {}
+  if (typeof requestId !== 'string' || !/^[-a-zA-Z0-9_]{1,128}$/.test(requestId) ||
+      !nonempty(userId) || userId.length > 128 || !Array.isArray(messages) || messages.length > 512 ||
+      !messages.every(message => object(message) && typeof message.content === 'string' &&
+        ['system', 'developer', 'user', 'assistant'].includes(message.role)) ||
+      !messages.some(message => message.role === 'user' && nonempty(message.content))) {
+    throw new GroupKnowledgeInferenceError('INVALID_REQUEST')
+  }
+  let input
+  try {
+    input = chatInput({ model: modelMap.has(model) ? model : 'doubao-seed-2.1-lite',
+      stream: true, max_completion_tokens: 2048, messages: messages.map(({ role, content }) => ({ role, content })) })
+  } catch {
+    throw new GroupKnowledgeInferenceError('INVALID_REQUEST')
+  }
+
+  const ledger = new AiQuotaLedger(env.ACCOUNTS_DB)
+  // A client can supply any public request ID, but only public ledger step 0.
+  // Keep the trusted messaging assignment in a separate idempotency namespace.
+  const key = { userId, requestId, step: 1 }
+  let deadline, absolute
+  const diagnostic = (code, detail = {}) => console.warn({
+    event: 'hosted_ai_failure', action: 'group-knowledge', requestId, code, ...detail
+  })
+  try {
+    if (env.ARK_HOSTED_MODE !== 'authorized-agent-plan' || !nonempty(env.ARK_AGENT_PLAN_KEY) ||
+        !(await ledger.eligible(userId))) throw new GroupKnowledgeInferenceError('HOSTED_AI_NOT_ENABLED')
+    if (!env.ARK_LIMITER || !(await env.ARK_LIMITER.limit({ key: userId })).success) {
+      throw new GroupKnowledgeInferenceError('HOSTED_AI_BUSY')
+    }
+    const { duplicate, heldUnits } = await ledger.reserve({
+      ...key, amountUnits: input.amountUnits, minimumUnits: input.minimumUnits
+    })
+    if (duplicate) throw new GroupKnowledgeInferenceError('HOSTED_AI_DUPLICATE')
+
+    const settle = actualUnits => ledger.settle({ ...key, actualUnits })
+    // The job has a finite messaging lease. Even continuous model output
+    // must not keep its provider call open beyond this budget.
+    absolute = AbortSignal.timeout(40_000)
+    deadline = createHostedChatIdleDeadline(40_000)
+    const signal = AbortSignal.any([absolute, deadline.signal])
+    const response = await fetch(ARK_PLAN_BASE + '/chat/completions', {
+      method: 'POST', redirect: 'manual', signal,
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + env.ARK_AGENT_PLAN_KEY },
+      body: input.wireForUnits(heldUnits)
+    })
+    if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) {
+      void response.body?.cancel().catch(() => {})
+      if (definitiveUpstreamRejection(response.status)) await settle(0)
+      const code = upstreamTimedOut(response.status) ? 'HOSTED_AI_UPSTREAM_TIMEOUT' : 'HOSTED_AI_UPSTREAM'
+      diagnostic(code, { upstreamStatus: response.status })
+      throw new GroupKnowledgeInferenceError(code)
+    }
+    const stream = chatStream(response.body, settle, input, diagnostic, requestId, deadline)
+    const chunks = await readBounded(new Response(stream), 2_000_000, signal)
+    let answer = '', completed = false
+    for (const line of chunks.toString('utf8').split('\n')) {
+      if (!line.startsWith('data: ')) continue
+      const data = line.slice(6)
+      if (data === '[DONE]') { completed = true; break }
+      const frame = JSON.parse(data)
+      if (frame.error) throw new GroupKnowledgeInferenceError('HOSTED_AI_STREAM_INTERRUPTED')
+      const choice = frame.choices.find(value => value.index === 0)
+      if (typeof choice?.delta?.content === 'string') answer += choice.delta.content
+    }
+    if (!completed || !nonempty(answer)) throw new GroupKnowledgeInferenceError('HOSTED_AI_STREAM_INTERRUPTED')
+    return answer.trim()
+  } catch (error) {
+    // RPC transports the error message, not arbitrary properties. Return
+    // stable codes without provider bodies, credentials, prompts, or answers.
+    if (error instanceof GroupKnowledgeInferenceError) throw error
+    if (error instanceof AiQuotaError) {
+      throw new GroupKnowledgeInferenceError(error.code === 'AI_QUOTA_USER_MISSING' ? 'HOSTED_AI_NOT_ENABLED' : error.code)
+    }
+    const code = absolute?.aborted || deadline?.signal.aborted ? 'HOSTED_AI_UPSTREAM_TIMEOUT' : 'HOSTED_AI_UNAVAILABLE'
+    diagnostic(code)
+    throw new GroupKnowledgeInferenceError(code)
+  } finally {
+    deadline?.dispose()
+  }
+}
+
 export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQuotaLedger(db) } = {}) {
   return async function handle(request, env, ctx) {
     const url = new URL(request.url)
@@ -429,14 +516,14 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
       })
       chatUpstreamDeadline?.signal.throwIfAborted()
       if (!response.ok) {
-        const upstreamTimedOut = !image && !speech && [408, 504, 524].includes(response.status)
-        diagnostic(upstreamTimedOut ? 'HOSTED_AI_UPSTREAM_TIMEOUT' : 'HOSTED_AI_UPSTREAM', { upstreamStatus: response.status })
+        const timedOut = !image && !speech && upstreamTimedOut(response.status)
+        diagnostic(timedOut ? 'HOSTED_AI_UPSTREAM_TIMEOUT' : 'HOSTED_AI_UPSTREAM', { upstreamStatus: response.status })
         const contextExceeded = !image && !speech && [400, 422].includes(response.status) && await isChatContextRejection(response)
         if (!response.body?.locked) await response.body?.cancel()
         // On a definitive validation/auth/rate-limit rejection no generation occurred.
-        if ([400, 401, 403, 404, 422, 429].includes(response.status)) await settle(0)
+        if (definitiveUpstreamRejection(response.status)) await settle(0)
         if (contextExceeded) return requestFailure('CONTEXT_WINDOW_EXCEEDED', 400, '当前对话已达到模型的上下文上限。')
-        if (upstreamTimedOut) {
+        if (timedOut) {
           return requestFailure('HOSTED_AI_UPSTREAM_TIMEOUT', 504, '方舟模型未在上游时限内开始响应。')
         }
         return requestFailure('HOSTED_AI_UPSTREAM', response.status === 429 ? 429 : 502, '方舟暂时未能完成请求。')

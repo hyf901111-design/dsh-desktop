@@ -1,4 +1,5 @@
 import { accountDeletedMessage, hasArchivedAudience, removeUnusedHistory } from './history.js'
+import { authorizedHostedReply, enqueueGroupKnowledge } from './group-knowledge.js'
 
 export const MAIL_TTL_MS = 7 * 24 * 60 * 60 * 1000
 export const UPLOAD_TTL_MS = 24 * 60 * 60 * 1000
@@ -504,7 +505,7 @@ const audience = `
   )
 `
 
-export async function sendMessage(db, actor, message, fingerprint, reminder) {
+export async function sendMessage(db, actor, message, fingerprint, reminder, knowledge) {
   const attempt = crypto.randomUUID()
   const now = message.createdAt
   const expires = now + MAIL_TTL_MS
@@ -512,6 +513,8 @@ export async function sendMessage(db, actor, message, fingerprint, reminder) {
   const mentions = JSON.stringify(message.mentions)
   const route = [actor.membership_id, message.recipientId ?? null, message.roomId ?? null]
   const assistantId = message.senderId === actor.user_id ? null : message.senderId
+  const knowledgeAssignments = `SELECT json_group_array(assistant_id) FROM ework_group_knowledge_tasks WHERE message_id=receipt.id`
+  const payload = "CASE WHEN assistant_mentions IS NULL THEN ?1 ELSE json_set(?1, '$.mentions', json(assistant_mentions)) END"
   const results = await db.batch([
     db.prepare(`
       WITH ${audience}
@@ -536,6 +539,9 @@ export async function sendMessage(db, actor, message, fingerprint, reminder) {
           AND root.expires_at>?7 AND root.recalled_at IS NULL
         WHERE a.room_id=?3 AND a.id=?11 AND a.owner_membership_id=actor.membership_id AND ${permitsGroupMention('a')}
           AND mention.message_id=?12 AND mention.reply_id IS NULL
+          ${knowledge?.enabled ? knowledge.replyTask ? `AND EXISTS (${authorizedHostedReply})` : `AND NOT EXISTS (
+            SELECT 1 FROM ework_group_knowledge_tasks task WHERE task.message_id=mention.message_id AND task.assistant_id=a.id
+          )` : ''}
           AND (json_array_length(?10)=0 OR (
             source.sender_membership_id=actor.membership_id AND mention.root_message_id IS NULL
           ))
@@ -561,7 +567,8 @@ export async function sendMessage(db, actor, message, fingerprint, reminder) {
         )
       )
     `).bind(...route, message.id, attempt, fingerprint, now, expires, mentions, attachments,
-      assistantId, message.replyTo ?? null, ...(reminder ? [reminder.id, reminder.revision, reminder.dueAt, message.text] : [])),
+      assistantId, message.replyTo ?? null, ...(reminder ? [reminder.id, reminder.revision, reminder.dueAt, message.text]
+        : knowledge?.replyTask ? [knowledge.replyTask, message.text] : [])),
     ...(message.roomId && message.mentions.length ? [db.prepare(`
       INSERT OR IGNORE INTO yigoutong_room_assistant_mentions (message_id, room_id, assistant_id, root_message_id)
       SELECT receipt.id, a.room_id, a.id, COALESCE(parent.root_message_id, parent.message_id)
@@ -596,10 +603,12 @@ export async function sendMessage(db, actor, message, fingerprint, reminder) {
       WHERE room_id=?3 AND assistant_id=?4 AND message_id=?5
         AND EXISTS (SELECT 1 FROM yigoutong_send_receipts WHERE id=?1 AND attempt_id=?2)
     `).bind(message.id, attempt, message.roomId, assistantId, message.replyTo)] : []),
+    ...(knowledge?.question && !assistantId && message.roomId && message.mentions.length
+      ? enqueueGroupKnowledge(db, message, attempt, knowledge.question) : []),
     db.prepare(`
       INSERT INTO yigoutong_mail (id, payload, created_at, expires_at)
-      SELECT id, CASE WHEN assistant_mentions IS NULL THEN ?1 ELSE json_set(?1, '$.mentions', json(assistant_mentions)) END,
-        created_at, expires_at FROM yigoutong_send_receipts
+      SELECT id, ${knowledge?.question ? `json_set(${payload}, '$.groupKnowledgeAssignments', json((${knowledgeAssignments})))` : payload},
+        created_at, expires_at FROM yigoutong_send_receipts receipt
       WHERE id = ?2 AND attempt_id = ?3
     `).bind(JSON.stringify({ ...message, recallUntil: expires }), message.id, attempt),
     db.prepare(`
@@ -611,7 +620,7 @@ export async function sendMessage(db, actor, message, fingerprint, reminder) {
     `).bind(...route, message.id, attempt),
     // Automated messages have no local outbox for their owner, so include them
     // in the inbox as well as the rest of the room.
-    ...(reminder ? [db.prepare(`
+    ...(reminder || knowledge?.replyTask ? [db.prepare(`
       INSERT OR IGNORE INTO yigoutong_deliveries (message_id, membership_id, created_at)
       SELECT id, sender_membership_id, created_at FROM yigoutong_send_receipts
       WHERE id=?1 AND attempt_id=?2
@@ -623,6 +632,7 @@ export async function sendMessage(db, actor, message, fingerprint, reminder) {
     `).bind(message.id, expires, attachments, attempt),
     db.prepare(`
       SELECT receipt.sender_membership_id, receipt.created_at, receipt.fingerprint, receipt.expires_at, receipt.recalled_at, receipt.assistant_mentions,
+        ${knowledge?.question ? `(${knowledgeAssignments})` : 'NULL'} AS knowledge_assignments,
         EXISTS (SELECT 1 FROM yigoutong_recall_audience WHERE message_id = receipt.id
           AND membership_id = receipt.sender_membership_id) AS can_recall
       FROM yigoutong_send_receipts receipt WHERE receipt.id = ?
@@ -633,7 +643,8 @@ export async function sendMessage(db, actor, message, fingerprint, reminder) {
   if (saved.fingerprint !== fingerprint) return { result: 'conflict' }
   if (saved.recalled_at !== null) return { result: 'recalled' }
   return { result: 'accepted', createdAt: saved.created_at, recallUntil: saved.can_recall ? saved.expires_at : undefined,
-    assistantMentions: saved.assistant_mentions === null ? undefined : JSON.parse(saved.assistant_mentions) }
+    assistantMentions: saved.assistant_mentions === null ? undefined : JSON.parse(saved.assistant_mentions),
+    knowledgeAssignments: saved.knowledge_assignments === null ? undefined : JSON.parse(saved.knowledge_assignments) }
 }
 
 export async function recallMessage(db, actor, id, now) {

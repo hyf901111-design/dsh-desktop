@@ -27,7 +27,8 @@ export function assistantSyncRoute(path) {
 export function readAssistantSyncValue(kind, assistantId, value) {
   if (kind === 'memory') return parseAssistantSyncMemory(value)
   if (value === null && assistantId !== primaryAssistant) return null
-  if (!objectWithKeys(value, ['name', 'character', 'persona', 'model', 'knowledgeFolderId', 'groupMentionEnabled']) ||
+  if (!objectWithKeys(value, ['name', 'character', 'persona', 'model', 'knowledgeFolderId', 'groupMentionEnabled',
+    'cloudKnowledge', 'shareGroupKnowledge', 'groupSharedMemory']) ||
       (value.model !== undefined && !objectWithKeys(value.model, ['provider', 'model']))) return
   try { return normalizeAthenaProfile(value) } catch { /* Reject invalid or unknown profile fields. */ }
 }
@@ -68,9 +69,16 @@ export function writeAssistantSync(db, userId, { kind, assistantId }, revision, 
   `).bind(userId, kind, assistantId, payload, maxAssistantProfiles).first()
   return db.prepare(`
     UPDATE yigoutong_assistant_sync SET payload = CASE
-      WHEN ?2 = 'profile' AND ?4 IS NOT NULL AND json_type(?4, '$.groupMentionEnabled') IS NULL
-        AND json_type(payload, '$.groupMentionEnabled') IS NOT NULL
-      THEN json_set(?4, '$.groupMentionEnabled', json(payload -> '$.groupMentionEnabled'))
+      WHEN ?2 = 'profile' AND ?4 IS NOT NULL THEN json_patch(json_patch('{}', json_object(
+        'groupMentionEnabled', json(payload -> '$.groupMentionEnabled'),
+        'groupSharedMemory', json(payload -> '$.groupSharedMemory'),
+        'cloudKnowledge', CASE WHEN json_extract(payload, '$.knowledgeFolderId') IS json_extract(?4, '$.knowledgeFolderId')
+          THEN json(payload -> '$.cloudKnowledge') END,
+        'shareGroupKnowledge', CASE WHEN json_extract(payload, '$.knowledgeFolderId') IS json_extract(?4, '$.knowledgeFolderId')
+          AND (json_type(?4, '$.cloudKnowledge') IS NULL OR
+            coalesce(json_extract(payload, '$.cloudKnowledge'), 0) = json_extract(?4, '$.cloudKnowledge'))
+          THEN json(payload -> '$.shareGroupKnowledge') END
+      )), ?4)
       ELSE ?4 END, revision = revision + 1
     WHERE user_id = ?1 AND kind = ?2 AND assistant_id = ?3 AND revision = ?5 AND payload IS NOT NULL
       AND (?2 = 'profile' OR json_type(payload, '$.uploadId') IS NULL) AND ${memoryAllowed}

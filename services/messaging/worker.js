@@ -11,6 +11,8 @@ import {
 import { deleteHistory, deleteHistoryConversation, findHistoryFile, importHistory, readHistory, saveHistoryFile } from './history.js'
 import { groupReminderRequest, sendDueGroupReminders } from './group-reminders.js'
 import { assistantSyncRoute, listAssistantSync, loadAssistantSync, readAssistantSyncValue, writeAssistantSync } from './assistant-sync.js'
+import { cloudKnowledgeRoute, handleCloudKnowledge, pruneCloudKnowledge } from './cloud-knowledge.js'
+import { answerGroupKnowledgeRequest, groupKnowledgeQuestion, readGroupKnowledgeRequests, runGroupKnowledgeTasks } from './group-knowledge.js'
 import {
   commitAssistantMemoryUpload, isAssistantMemoryManifest, loadAssistantMemoryPage, pruneExpiredAssistantMemoryUploads,
   stageAssistantMemoryPage
@@ -102,7 +104,24 @@ function readAttachment(value) {
   return { id: value.id, name: value.name, mime: value.mime, size: value.size }
 }
 
-async function postMessage(request, db, user, actor, path) {
+function runHostedKnowledge(env) {
+  const db = env.ACCOUNTS_DB
+  return runGroupKnowledgeTasks(db, env.HOSTED_GROUP_AI, async (task, id) => {
+    const actor = await getMembership(db, task.ownerId)
+    if (actor?.membership_id !== task.owner_membership_id) return false
+    const senderName = `${messagingDisplayName({ display_name: task.ownerName, username: task.ownerUsername })}的${task.assistantName}`
+    const message = { id, roomId: task.room_id, replyTo: task.message_id, senderId: task.assistant_id, senderName,
+      text: task.answer, mentions: [], attachments: [], createdAt: Date.now() }
+    const saved = await sendMessage(db, actor, message, hash(JSON.stringify([id, task.answer])), undefined, { enabled: true, replyTask: task.id })
+    return saved.result === 'accepted' || saved.result === 'recalled'
+  }).catch(error => console.warn('Group knowledge processing failed', error?.name ?? 'Error'))
+}
+
+function supportsGroupKnowledgeRelay(request) {
+  return request.headers.get('x-ework-im-knowledge-relay') === '1'
+}
+
+async function postMessage(request, db, user, actor, path, env, ctx) {
   const { id, recipientId, roomId, text, replyTo, mentions = [], attachments = [], forwarded, forwardedChildren, assistantId, groupAssignments } = await readJson(request)
   requireRequest(isId(id) && (isAccountId(recipientId) ? roomId === undefined : recipientId === undefined && isId(roomId)) &&
     recipientId !== user.id && (replyTo === undefined || isId(replyTo)) &&
@@ -133,29 +152,43 @@ async function postMessage(request, db, user, actor, path) {
   if (assistantId && !assistant) return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
   const displayName = messagingDisplayName(user)
   const message = { ...content, senderId: assistantId ?? user.id, senderName: assistant ? `${displayName}的${assistant.name}` : displayName, createdAt: Date.now() }
-  const saved = await sendMessage(db, actor, message, hash(JSON.stringify({ ...content, assistantId })))
+  const enabled = !!env.HOSTED_GROUP_AI
+  const question = enabled && !assistantId && roomId && !merged && mentionIds.some(isAssistantId) && groupKnowledgeQuestion(text)
+  const saved = await sendMessage(db, actor, message, hash(JSON.stringify({ ...content, assistantId })), undefined, { enabled, question })
   if (saved.result === 'conflict') return authError('MESSAGE_ID_CONFLICT', 409)
   if (saved.result === 'unavailable') return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
   if (saved.result === 'recalled') return authError('MESSAGE_RECALLED', 409)
+  if (saved.knowledgeAssignments?.length) {
+    const processing = runHostedKnowledge(env)
+    if (ctx) {
+      ctx.waitUntil(processing)
+      ctx.waitUntil(new Promise(resolve => setTimeout(resolve, 14_250)).then(() => runHostedKnowledge(env)))
+    } else await processing
+  }
   return json({ message: projectGroupAssignments({ ...message, mentions: saved.assistantMentions ?? message.mentions,
-    createdAt: saved.createdAt, recallUntil: saved.recallUntil }) })
+    ...(saved.knowledgeAssignments?.length && { groupKnowledgeAssignments: saved.knowledgeAssignments }),
+    createdAt: saved.createdAt, recallUntil: saved.recallUntil }, supportsGroupKnowledgeRelay(request)) })
 }
 
-function projectGroupAssignments(message) {
+function projectGroupAssignments(message, relay = true) {
+  if (message.groupKnowledgeAssignments?.length && !relay) {
+    const { groupKnowledgeAssignments, ...body } = message
+    message = { ...body, mentions: body.mentions.filter(id => !groupKnowledgeAssignments.includes(id)) }
+  }
   if (!message.groupAssignments) return message
   const { groupAssignments, ...body } = message
   const accepted = groupAssignments.filter(item => message.mentions.includes(item.assistantId))
   return { ...body, ...(accepted.length && { groupAssignments: accepted }) }
 }
 
-function inboxResponse(messages, recalls, assistantTyping) {
+function inboxResponse(messages, recalls, assistantTyping, knowledgeRequests, relay) {
   const opening = '{"messages":['
-  const closing = `],"recalls":${JSON.stringify(recalls)}${assistantTyping ? `,"assistantTyping":${JSON.stringify(assistantTyping)}` : ''}}`
+  const closing = `],"recalls":${JSON.stringify(recalls)}${assistantTyping ? `,"assistantTyping":${JSON.stringify(assistantTyping)}` : ''}${knowledgeRequests?.length ? `,"knowledgeRequests":${JSON.stringify(knowledgeRequests)}` : ''}}`
   let remaining = MAX_INBOX_BYTES - Buffer.byteLength(opening) - Buffer.byteLength(closing)
   const page = []
   // Keep older clients below their response limit. Unacknowledged messages stay in order for the next poll.
   for (const message of messages) {
-    const item = JSON.stringify(projectGroupAssignments(message))
+    const item = JSON.stringify(projectGroupAssignments(message, relay))
     remaining -= Buffer.byteLength(item) + Number(page.length > 0)
     if (remaining < 0) break
     page.push(item)
@@ -419,7 +452,7 @@ async function assistantSyncRequest(request, db, userId, route, url) {
   return authError('ASSISTANT_SYNC_CONFLICT', 409)
 }
 
-export async function handleMessaging(request, env) {
+export async function handleMessaging(request, env, ctx) {
   const url = new URL(request.url)
   const path = url.pathname.startsWith(PREFIX + '/') ? url.pathname.slice(PREFIX.length) : ''
   const attachmentId = path.startsWith('/attachments/') ? path.slice('/attachments/'.length) : null
@@ -427,8 +460,10 @@ export async function handleMessaging(request, env) {
   const avatarOwner = path.startsWith('/avatars/') ? path.slice('/avatars/'.length) : null
   const method = request.method
   const assistantSync = assistantSyncRoute(path)
+  const cloudKnowledge = cloudKnowledgeRoute(path)
+  const groupKnowledgeId = path.startsWith('/group-knowledge/') && isId(path.slice('/group-knowledge/'.length)) ? path.slice('/group-knowledge/'.length) : undefined
   const assistantSyncMethod = assistantSync && (!assistantSync.operation && (assistantSync.kind === 'index' || method === 'GET') ? 'GET' : 'PUT')
-  const expectedMethod = assistantSyncMethod ?? ({
+  const expectedMethod = (groupKnowledgeId ? 'POST' : undefined) ?? assistantSyncMethod ?? ({
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST',
     '/rooms': 'POST', '/rooms/with-assistants': 'POST', '/rooms/manage': 'POST', '/rooms/invite-with-assistants': 'POST',
     '/rooms/assistant-reminders': method === 'GET' ? 'GET' : 'POST', '/rooms/assistant-typing': 'POST', '/inbox': 'GET', '/ack': 'POST',
@@ -437,9 +472,10 @@ export async function handleMessaging(request, env) {
     '/history': 'GET', '/history/import': 'POST', '/history/delete': 'POST', '/history/conversation/delete': 'POST'
   })[path]
   const avatarRequest = path === '/avatar' || isAccountId(avatarOwner)
-  if (!expectedMethod && !avatarRequest && !isId(attachmentId) && !isId(historyAttachmentId)) return authError('NOT_FOUND', 404)
+  if (!expectedMethod && !cloudKnowledge && !avatarRequest && !isId(attachmentId) && !isId(historyAttachmentId)) return authError('NOT_FOUND', 404)
+  if (cloudKnowledge && !cloudKnowledge.methods.includes(method)) return authError('METHOD_NOT_ALLOWED', 405)
   if (expectedMethod ? expectedMethod !== method : avatarRequest
-    ? method !== 'GET' && (path !== '/avatar' || !['PUT', 'DELETE'].includes(method)) : !['GET', 'PUT'].includes(method)) {
+    ? method !== 'GET' && (path !== '/avatar' || !['PUT', 'DELETE'].includes(method)) : !cloudKnowledge && !['GET', 'PUT'].includes(method)) {
     return authError('METHOD_NOT_ALLOWED', 405)
   }
 
@@ -448,11 +484,21 @@ export async function handleMessaging(request, env) {
   if (!db || (!assistantSync && !bucket)) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
   try {
     requireRequest(!url.search || path === '/history' || ((attachmentId || historyAttachmentId) && method === 'PUT') ||
+      (cloudKnowledge && !cloudKnowledge.id && method === 'GET') ||
       (assistantSync?.kind === 'memory' && !assistantSync.operation && method === 'GET'))
     const user = await authenticate(request, env, ['/directory', '/messages', '/messages/merged', '/messages/merged/nested'].includes(path))
     if (!user) return authError('LOGIN_REQUIRED')
+    if (cloudKnowledge) {
+      if (method !== 'GET' && env.MESSAGING_WRITE_LIMITER) {
+        const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: `cloud-knowledge:${user.id}` })
+        if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
+      }
+      return await handleCloudKnowledge(request, { db, bucket, owner: user.id, route: cloudKnowledge,
+        search: url.searchParams, requireRequest, readBody, readJson, json })
+    }
     if (avatarRequest) return await accountAvatar(request, db, user, avatarOwner ?? user.id, privateHeaders, env.MESSAGING_WRITE_LIMITER)
-    if (path === '/directory') return json({ ...await readDirectory(db, user), historySync: true, assistantSync: true, assistantMemoryPages: true })
+    if (path === '/directory') return json({ ...await readDirectory(db, user), historySync: true, assistantSync: true, assistantMemoryPages: true,
+      ...(bucket && env.HOSTED_GROUP_AI && { cloudKnowledge: true }) })
     if (assistantSync) {
       if (method === 'PUT' && env.MESSAGING_WRITE_LIMITER) {
         const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: `assistant-sync:${user.id}` })
@@ -470,6 +516,25 @@ export async function handleMessaging(request, env) {
     const actor = await getMembership(db, user.id)
     const contactRequest = path === '/contacts/lookup' || path === '/contacts/add'
     if (!actor && !contactRequest) return authError('MESSAGING_ORGANIZATION_REQUIRED', 403)
+    if (groupKnowledgeId) {
+      if (!env.HOSTED_GROUP_AI) return authError('CLOUD_KNOWLEDGE_NOT_AVAILABLE', 503)
+      if (env.MESSAGING_WRITE_LIMITER) {
+        const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: `group-knowledge-relay:${user.id}` })
+        if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
+      }
+      const { available, items } = await readJson(request, 16 * 1024)
+      requireRequest(typeof available === 'boolean' && Array.isArray(items) && items.length <= 5 &&
+        items.every(item => isName(item?.title) && typeof item.text === 'string' && item.text.length > 0 && item.text.length <= 480) &&
+        (available || items.length === 0))
+      if (available && !await answerGroupKnowledgeRequest(db, actor, groupKnowledgeId,
+        items.map(({ title, text }) => ({ title, text })), Date.now())) return authError('CLOUD_KNOWLEDGE_NOT_FOUND', 404)
+      if (available) {
+        const processing = runHostedKnowledge(env)
+        if (ctx) ctx.waitUntil(processing)
+        else await processing
+      }
+      return json({ ok: true })
+    }
     if (contactRequest && !env.MESSAGING_WRITE_LIMITER) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
     if ((method === 'POST' && path !== '/ack' && path !== '/messages/reactions' || method === 'PUT') && env.MESSAGING_WRITE_LIMITER) {
       const key = contactRequest ? `contacts:${user.id}` : path === '/rooms/assistant-typing' ? `typing:${user.id}` : user.id
@@ -497,7 +562,7 @@ export async function handleMessaging(request, env) {
       case '/messages':
       case '/messages/merged':
       case '/messages/merged/nested':
-        return await postMessage(request, db, user, actor, path)
+        return await postMessage(request, db, user, actor, path, env, ctx)
       case '/messages/recall': {
         const { id } = await readJson(request)
         requireRequest(isId(id))
@@ -520,9 +585,11 @@ export async function handleMessaging(request, env) {
         const now = Date.now()
         const visibleRoom = request.headers.get('x-ework-im-visible-room')
         requireRequest(visibleRoom === null || isId(visibleRoom))
-        const [messages, recalls, assistantTyping] = await Promise.all([readInbox(db, actor, now), readRecalls(db, actor, now),
-          visibleRoom ? readAssistantTyping(db, actor, visibleRoom, now) : undefined])
-        return inboxResponse(messages, recalls, assistantTyping)
+        const relay = supportsGroupKnowledgeRelay(request)
+        const [messages, recalls, assistantTyping, knowledgeRequests] = await Promise.all([readInbox(db, actor, now), readRecalls(db, actor, now),
+          visibleRoom ? readAssistantTyping(db, actor, visibleRoom, now) : undefined,
+          relay && env.HOSTED_GROUP_AI ? readGroupKnowledgeRequests(db, actor, now) : undefined])
+        return inboxResponse(messages, recalls, assistantTyping, knowledgeRequests, relay)
       }
       case '/ack': {
         const { ids, recalls = [] } = await readJson(request)
@@ -545,8 +612,9 @@ export default {
     const now = Date.now()
     if (controller.cron === '*/5 * * * *') ctx.waitUntil(Promise.all([
       removeExpired(env.ACCOUNTS_DB, env.MESSAGING_ATTACHMENTS, now),
-      pruneExpiredAssistantMemoryUploads(env.ACCOUNTS_DB, now)
+      pruneExpiredAssistantMemoryUploads(env.ACCOUNTS_DB, now),
+      pruneCloudKnowledge(env.ACCOUNTS_DB, env.MESSAGING_ATTACHMENTS, now)
     ]))
-    else ctx.waitUntil(sendDueGroupReminders(env.ACCOUNTS_DB, now))
+    else ctx.waitUntil(Promise.all([sendDueGroupReminders(env.ACCOUNTS_DB, now), runHostedKnowledge(env)]))
   }
 }

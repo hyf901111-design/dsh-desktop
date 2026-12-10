@@ -10,6 +10,7 @@
     { "pattern": "updates.evanarts.com/v1/messaging/*", "zone_id": "6f467b786713bdf33ed46e8a89d780d9" }
   ],
   "observability": { "enabled": false },
+  "services": [{ "binding": "HOSTED_GROUP_AI", "service": "sherlock-hosted-ai", "entrypoint": "GroupKnowledgeInference" }],
   "triggers": { "crons": ["*/5 * * * *", "* * * * *"] },
   "ratelimits": [
     { "name": "MESSAGING_WRITE_LIMITER", "namespace_id": "2026120501", "simple": { "limit": 40, "period": 60 } }

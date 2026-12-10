@@ -15,6 +15,8 @@ import { knowledgeCapabilityHandlers, sharedKnowledgeCapabilityHandlers } from '
 import { KnowledgeFilePreview } from './knowledge/file-preview'
 import { KnowledgeStore } from './knowledge/store'
 import { installKnowledgeIpc } from './knowledge/ipc'
+import { installCloudKnowledgeIpc, readCloudKnowledgePage, readCloudKnowledgePreview, validCloudKnowledgeId } from './knowledge/cloud-knowledge-ipc'
+import { cloudKnowledgeQueryLimit } from '../shared/cloud-knowledge'
 import { scanKnowledgeHistory } from './knowledge/history-backfill'
 import { researchHasContent } from './knowledge/session-content'
 import { workspaceContentViews } from '../shared/navigation-shortcuts'
@@ -87,7 +89,7 @@ import { finishQuitCleanup } from './quit-cleanup'
 import { AccountService } from './account-service'
 import { AccountAvatars, isAccountAvatarAction } from './account-avatars'
 import { registerMessaging } from './messaging/ipc'
-import { packageAttachment, readAttachment } from './messaging/attachments'
+import { limitedResponse, packageAttachment, readAttachment } from './messaging/attachments'
 import { readAssistantDeliverables, runAssistantWork, settleGroupWork } from './messaging/assistant-work'
 import { workRequest } from './messaging/group-assistant-turn'
 import { MessagingCloud } from './messaging/cloud'
@@ -1945,6 +1947,32 @@ async function bootstrap(): Promise<void> {
       return { document, citation: knowledgeFileCitationUrl(id), text: result.text.slice(offset, end), offset,
         nextOffset: end < result.text.length ? end : null, truncated: result.truncated }
     },
+    async retrieveCloudKnowledge(source, query, offset, owner, signal) {
+      const check = assistantKnowledgeGuard(owner, signal)
+      if (source === 'document' && !validCloudKnowledgeId(query)) throw Error('所选云端文档标识无效。')
+      const route = source === 'document' ? `/cloud-knowledge/${query}` as const :
+        `/cloud-knowledge?q=${encodeURIComponent(query.slice(0, cloudKnowledgeQueryLimit))}&offset=${offset}` as const
+      const response = await accountService!.messagingRequest(route, {}, signal)
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {})
+        throw Error(response.status === 404 ? '云端知识库中的文档或服务暂不可用。' : '云端知识库暂时无法完成请求。')
+      }
+      const bytes = await limitedResponse(response, 2 * 1024 * 1024)
+      check()
+      const value: unknown = JSON.parse(bytes.toString('utf8'))
+      if (source === 'document') {
+        const { document, text, truncated } = readCloudKnowledgePreview(value, query)
+        if (!document.indexed) throw Error('这份云端文件暂未建立正文索引。')
+        const end = offset + 24000
+        return { document, text: text.slice(offset, end), offset, nextOffset: end < text.length ? end : null, truncated }
+      }
+      const page = readCloudKnowledgePage(value, offset)
+      const documents = page.items.filter(item => item.indexed)
+      const limit = 8
+      const end = documents[limit - 1]
+      return { scope: 'cloud', documents: documents.slice(0, limit),
+        nextOffset: documents.length > limit && end ? offset + page.items.indexOf(end) + 1 : page.nextOffset }
+    },
     async retrieve(source, query, offset, sessionId, signal) {
       const identity = knowledgeIdentity()
       const current = () => {
@@ -2366,6 +2394,7 @@ async function bootstrap(): Promise<void> {
       check: () => runtime?.snapshot().url === url && knowledgeIdentity().generation === generation
     }).catch(error => console.warn('[knowledge] unable to check saved copies', error))
   }
+  installCloudKnowledgeIpc({ account: accountService, window: () => mainWindow, content: knowledgeContent })
   installKnowledgeIpc({
     store: knowledge, sharing: knowledgeShared, content: knowledgeContent, window: () => mainWindow,
     identity: knowledgeIdentity, filePreview: knowledgeFilePreview, imageCanvases: factoryCanvases,
