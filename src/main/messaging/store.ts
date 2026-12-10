@@ -649,6 +649,12 @@ export class MessagingStore {
     return this.unpack<MessagingMessage>(this.db.prepare('SELECT payload FROM messages WHERE id=?').get(id))
   }
 
+  groupPrivateDelivery(conversationId: string, requestId: string, assistantId: string) {
+    return this.unpack<MessagingMessage>(this.db.prepare(
+      "SELECT payload FROM messages WHERE conversation=? AND json_extract(payload, '$.groupPrivateResult.requestId')=? AND json_extract(payload, '$.groupPrivateResult.assistantId')=? ORDER BY created_at DESC LIMIT 1"
+    ).get(conversationId, requestId, assistantId))
+  }
+
   received(id: string) {
     return Boolean(this.db.prepare(`
       SELECT 1 FROM removed_messages WHERE id=? UNION ALL SELECT 1 FROM messages WHERE id=? AND status='sent'

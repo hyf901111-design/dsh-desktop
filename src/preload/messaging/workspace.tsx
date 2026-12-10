@@ -43,7 +43,7 @@ type ForwardMode = 'merged' | 'separate'
 type Dialog = { type: 'annotate'; file: MessagingAttachment } | { type: 'create-group' | 'add-contact' }
   | AssistantSettingsTarget
   | { type: 'group-details'; conversationId: string } | { type: 'reveal' | 'copy-image'; files: MessagingAttachment[] }
-  | { type: 'group-private-result'; message: MessagingMessage }
+  | { type: 'group-private-result'; message: MessagingMessage; privateChatId?: string }
   | DeleteTarget | ForwardTarget
 const emptyDraft = (conversationId: string | null): MessagingDraft => ({ conversationId, text: '', attachments: [], mentions: [] })
 const emptyThread = (conversationId: string | null): MessagingThread => ({ conversationId, draft: emptyDraft(conversationId), messages: [] })
@@ -523,6 +523,21 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
         setLoadingThread(false)
         tell(errorMessage(error, '暂时无法打开此会话'))
       }
+    }
+  }
+
+  async function viewGroupResult(message: MessagingMessage, privateChatId?: string) {
+    if (!accountId) return
+    const epoch = accountEpoch.current
+    const conversation = selected.current
+    try {
+      const result = await bridge.request({ action: 'view-group-result', accountId, messageId: message.id })
+      if (epoch !== accountEpoch.current || conversation !== selected.current) return
+      if (result) setDialog({ type: 'group-private-result', message: result, privateChatId })
+      else if (privateChatId) await select(privateChatId)
+      else tell('这条私聊结果已不可用。')
+    } catch (error) {
+      if (epoch === accountEpoch.current && conversation === selected.current) tell(errorMessage(error, '暂时无法查看结果。'))
     }
   }
 
@@ -1165,8 +1180,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
               selectedMessages={selectedMessages} toggleMessage={toggleMessage}
               readingPosition={readingPositions.current.get(current.id)?.position} onReadingPosition={rememberReadingPosition} thumbnailSizes={thumbnailSizes.current}
               preview={preview} save={saveAttachment} menu={showMenu} perform={perform} earlier={() => void earlier()} locateReply={earlier}
-              previewGroupResult={message => setDialog({ type: 'group-private-result', message })}
-              openGroupPrivateChat={id => void select(id)} />
+              previewGroupResult={message => void viewGroupResult(message)}
+              openGroupPrivateChat={(message, id) => void viewGroupResult(message, id)} />
             {selectedMessages ? <div className="im-selection-bar im-reading" role="group" aria-label="批量消息操作">
               <span role="status">已选 {selectedMessages.size} 条消息</span>
               <button type="button" className="im-secondary" onClick={endMessageSelection}>取消多选</button>
@@ -1286,6 +1301,10 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       errorText={error => errorMessage(error, '暂时无法转发，请重试。')} dismiss={() => setDialog(undefined)} />}
     {dialog?.type === 'group-private-result' && accountId && <GroupPrivateResultDialog
       key={dialog.message.id} message={dialog.message} dismiss={() => setDialog(undefined)} preview={preview}
+      openPrivateChat={dialog.privateChatId ? () => {
+        setDialog(undefined)
+        void select(dialog.privateChatId!)
+      } : undefined}
       describeError={error => errorMessage(error, '暂时无法处理此结果。')}
       choose={async () => bridge.request({ action: 'choose-group-result-file', messageId: dialog.message.id, accountId })}
       share={async () => {
@@ -1300,18 +1319,20 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   </ContactAvatars.Provider>
 }
 
-function GroupPrivateResultDialog({ message, dismiss, preview, choose, share, describeError }: {
+function GroupPrivateResultDialog({ message, dismiss, preview, choose, share, describeError, openPrivateChat }: {
   message: MessagingMessage
   dismiss: () => void
   preview: (file: MessagingAttachment) => void
   choose: () => Promise<MessagingMessage | null>
   share: () => Promise<void>
   describeError: (error: unknown) => string
+  openPrivateChat?: () => void
 }) {
   const [attachments, setAttachments] = useState(message.attachments)
   const [page, setPage] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [confirming, setConfirming] = useState(false)
   const result = message.groupPrivateResult
   if (!result) return null
   const directory = result.kind === 'directory' ? result.directory : undefined
@@ -1319,6 +1340,9 @@ function GroupPrivateResultDialog({ message, dismiss, preview, choose, share, de
   const pageSize = 25
   const pages = Math.max(1, Math.ceil((directory?.items.length ?? 0) / pageSize))
   const labels = { file: '文件', directory: '文件夹', application: '应用' }
+  const titles = { directory: '本机目录清单', screenshot: '本机截图', work: '工作结果', 'file-choice': '本机文件结果' }
+  const canShare = result.shareAllowed !== false && !openPrivateChat
+  const hasResult = !!directory || attachments.length > 0 || result.kind === 'work' && !!message.text
   async function submit(operation: () => Promise<void>) {
     if (busy) return
     setBusy(true)
@@ -1327,11 +1351,15 @@ function GroupPrivateResultDialog({ message, dismiss, preview, choose, share, de
     catch (error) { setError(describeError(error)) }
     finally { setBusy(false) }
   }
-  return <Modal name="预览私聊结果" className="im-group-private-result" dismiss={() => { if (!busy) dismiss() }}>
-    <p>以下内容仅本人可见。确认后将发送到「{result.roomName}」。</p>
+  return <Modal name={titles[result.kind]} className="im-group-private-result" dismiss={() => { if (!busy) dismiss() }}>
+    <div className="im-group-result-origin"><span>仅你可见</span><span>来自 {result.roomName}</span></div>
     {directory && <>
-      <p>共 {directory.total} 项 · 文件夹 {directory.counts.directories} · 文件 {directory.counts.files} · 应用 {directory.counts.applications}</p>
-      {directory.truncated && <p>仅展示已读取的部分条目，分享时也只发送这些条目。</p>}
+      <div className="im-group-result-counts">共 {directory.total} 项
+        {directory.counts.directories > 0 && <> · {directory.counts.directories} 个文件夹</>}
+        {directory.counts.files > 0 && <> · {directory.counts.files} 个文件</>}
+        {directory.counts.applications > 0 && <> · {directory.counts.applications} 个应用</>}
+      </div>
+      {directory.truncated && <p>目前展示已读取的部分条目。</p>}
       <ul className="im-group-result-list" aria-label="目录条目">
         {directory.items.slice(page * pageSize, (page + 1) * pageSize).map(item =>
           <li key={item.name}><small>{labels[item.type]}</small><span>{item.name}</span></li>)}
@@ -1349,14 +1377,19 @@ function GroupPrivateResultDialog({ message, dismiss, preview, choose, share, de
     {attachments.map(file => <button type="button" key={file.id} className="im-secondary"
       onClick={() => preview(file)}>预览 {file.name}</button>)}
     {error && <p className="im-contact-error" role="alert">{error}</p>}
+    {confirming && <p className="im-group-result-confirm">确认后，当前结果将发送到「{result.roomName}」，群成员均可查看。</p>}
     <div className="im-group-result-actions">
-      {result.kind === 'file-choice' && <button type="button" className="im-secondary" disabled={busy}
+      {canShare && !confirming && result.kind === 'file-choice' && <button type="button" className="im-secondary" disabled={busy}
         onClick={() => void submit(async () => { const selected = await choose(); if (selected) setAttachments(selected.attachments) })}>
         {attachments.length ? '重新选择文件' : '选择要分享的文件'}
       </button>}
-      <button type="button" className="im-secondary" disabled={busy} onClick={dismiss}>取消</button>
-      <button type="button" className="im-primary" disabled={busy || !directory && !attachments.length && !(result.kind === 'work' && message.text)}
-        onClick={() => void submit(share)}>确认分享到原群</button>
+      {openPrivateChat && <button type="button" className="im-secondary" onClick={openPrivateChat}>前往私聊</button>}
+      {canShare && !confirming && <button type="button" className="im-secondary" disabled={busy || !hasResult}
+        onClick={() => setConfirming(true)}>分享到原群…</button>}
+      {confirming ? <>
+        <button type="button" className="im-secondary" disabled={busy} onClick={() => setConfirming(false)}>返回查看</button>
+        <button type="button" className="im-primary" disabled={busy} onClick={() => void submit(share)}>确认分享</button>
+      </> : <button type="button" className="im-primary" disabled={busy} onClick={dismiss}>关闭</button>}
     </div>
   </Modal>
 }

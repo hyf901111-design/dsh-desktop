@@ -757,21 +757,22 @@ describe('desktop messaging', () => {
     const privateThread = await service.request({ action: 'thread', conversationId: child.id }) as MessagingThread
     expect(privateThread.messages.at(-1)?.text).toBe('验收私有文件.txt')
 
-    run.mockResolvedValueOnce({ text: '已生成附件', files: [generated] })
+    run.mockResolvedValueOnce({ text: '已生成附件', files: [generated], groupWorkResult: { completed: true } })
     const presentation = await checkTurn(`@${agent.name} 请用群里给的数据做一份 PPT`)
     expect(sent.find(item => item.assistantId === agent.id && item.replyTo === presentation.sentMessage.id))
-      .toMatchObject({ attachments: [generated.attachment], text: '演示文稿已生成。' })
+      .toMatchObject({ attachments: [generated.attachment], text: '已生成附件' })
+    expect(presentation.turn.groupTools).toEqual(['athena_work'])
     expect((await thread()).messages.find(item => item.replyTo === presentation.sentMessage.id))
       .toMatchObject({ attachments: [generated.attachment], senderId: agent.id, status: 'sent' })
     expect(((await service.request({ action: 'thread', conversationId: child.id })) as MessagingThread)
       .messages.flatMap(item => item.attachments)).not.toContainEqual(generated.attachment)
 
-    run.mockResolvedValueOnce({ text: '已生成附件', files: [generated] })
+    run.mockResolvedValueOnce({ text: '已生成附件', files: [generated], groupWorkResult: { completed: true } })
     const quotedPresentation = await checkTurn('那你做个ppt给我', originalReply.id)
-    expect(quotedPresentation.turn.groupTools).toContain('athena_group_presentation')
+    expect(quotedPresentation.turn.groupTools).toEqual(['athena_work'])
     expect(quotedPresentation.turn.source).toContain('收到群内提问')
     expect(sent.find(item => item.assistantId === agent.id && item.replyTo === quotedPresentation.sentMessage.id))
-      .toMatchObject({ roomId: room!.id, attachments: [generated.attachment], text: '演示文稿已生成。' })
+      .toMatchObject({ roomId: room!.id, attachments: [generated.attachment], text: '已生成附件' })
 
     run.mockResolvedValueOnce({ text: '已找到指定文件', files: [generated] })
     const original = await checkTurn('把「~/Desktop/验收交付.pptx」发到本群', originalReply.id)
@@ -868,7 +869,7 @@ describe('desktop messaging', () => {
     })
     const turns = run.mock.calls.slice(-2).map(([turn]) => turn)
     for (const turn of turns) {
-      expect(turn).toMatchObject({ group: true, groupWork: combinedTask })
+      expect(turn).toMatchObject({ group: true, groupTools: ['athena_work'], text: combinedTask })
       expect(turn.source?.includes(input)).toBe(true)
     }
     pending.get('Apollo')?.()
@@ -927,6 +928,13 @@ describe('desktop messaging', () => {
     }))
     expect(run).not.toHaveBeenCalled()
     const item = (await privateThread()).messages.at(-1)!
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      const reply = sends.find(post => post.assistantId === seat.id && post.replyTo === item.groupPrivateResult?.requestId)
+      expect(reply).toBeDefined()
+      await expect(service.request({ action: 'view-group-result', accountId, messageId: reply!.id }))
+        .resolves.toMatchObject({ id: item.id, groupPrivateResult: { shareAllowed: true } })
+    })
     expect(sends.some(post => String(post.text).includes('验收清单.txt'))).toBe(false)
     await expect(service.request({ action: 'share-group-result', accountId, messageId: item.id })).rejects.toThrow('私聊')
     await service.request({ action: 'set-visible-thread', conversationId: MESSAGING_ATHENA })
@@ -939,6 +947,15 @@ describe('desktop messaging', () => {
     await vi.waitFor(async () => {
       await service.request({ action: 'refresh' })
       expect(sends.filter(post => post.id === sent.id)).toHaveLength(1)
+    })
+    await service.request({ action: 'set-visible-thread', conversationId: group })
+    const privateOnly = await service.request({ action: 'send', conversationId: group,
+      text: '@' + seat.name + ' 请列出「' + localDirectory + '」里的文件和子目录，只给我私聊预览，不要发到本群。' }) as MessagingMessage
+    await vi.waitFor(async () => {
+      const result = (await privateThread()).messages.at(-1)!
+      expect(result.groupPrivateResult).toMatchObject({ requestId: privateOnly.id, shareAllowed: false })
+      await service.request({ action: 'set-visible-thread', conversationId: MESSAGING_ATHENA })
+      await expect(service.request({ action: 'share-group-result', accountId, messageId: result.id })).rejects.toThrow('仅本人')
     })
     await service.request({ action: 'set-visible-thread', conversationId: group })
     const profile = await service.request({ action: 'athena-profile', accountId, assistantId: MESSAGING_ATHENA })

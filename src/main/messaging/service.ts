@@ -17,7 +17,7 @@ import { attachmentName, canPreview, canOpen, packageAttachment, readAttachment 
 import { AthenaModelUnavailable, AthenaSessionRenewal } from './athena'
 import { MessagingCloud, MessagingCloudError, validAvatarRevision, validIdentifier, validateMergedMessage } from './cloud'
 import { MessagingStore, type StoredAttachment } from './store'
-import { asksForGroupHistory, assignedGroupTask, explicitlyMentionsGroupAssistant, groupActionIsPrivate, groupActionRequest, groupAssistantInstructions, groupAssistantReply, groupDirectoryRequest, groupParticipants, groupWorkNeedsPreview, normalizeGroupMentions, ownerActionTools, requestedGroupCollaboration, usesPublicGroupTools, type GroupActionTool } from './group-assistant-turn'
+import { asksForGroupHistory, assignedGroupTask, explicitlyMentionsGroupAssistant, groupActionIsPrivate, groupActionRequest, groupAssistantInstructions, groupAssistantReply, groupDirectoryRequest, groupParticipants, groupResultIsPrivateOnly, groupWorkNeedsPreview, normalizeGroupMentions, ownerActionTools, requestedGroupCollaboration, usesPublicGroupTools, type GroupActionTool } from './group-assistant-turn'
 import { asksGroupCapabilities, fallbackGroupSummary, groupContextMode, groupEvidence, groupGreetingReply, groupKnowledgeQuery, isGroupGreeting, requestsGroupKnowledge, type GroupHistoryRequest, type GroupHistoryResult } from './group-context'
 import { readGroupTaskFiles } from './group-task-files'
 import { syncMessagingHistory } from './history-sync'
@@ -203,6 +203,7 @@ function groupDeviceStatus(tools: GroupActionTool[]) {
   if (tools.includes('athena_group_public_file')) return '查找公开素材 · 交付到本群'
   if (groupActionIsPrivate(tools)) return '本机操作 · 结果发私聊'
   if (tools.includes('athena_share_local_file')) return '本机查找文件 · 发到本群'
+  if (tools.includes('athena_work')) return '正在工作模式执行'
   if (tools.includes('athena_group_presentation')) return '制作演示文稿 · 交付到本群'
   return '本机执行本轮请求'
 }
@@ -1078,15 +1079,17 @@ export class MessagingService {
         let privateDelivery: MessagingMessage | undefined
         let privateFiles: StoredAttachment[] = []
         let workExecuted = false
-        const privateMetadata = { assistantId, requestId: id, roomId, roomName: room.name }
+        const privateMetadata = { assistantId, requestId: id, roomId, roomName: room.name,
+          shareAllowed: !groupResultIsPrivateOnly(groupAction?.task ?? messageBody) }
         const deliverPrivately = (text: string, result?: MessagingGroupPrivateResult, files: StoredAttachment[] = []) => {
           privateFiles = files
           privateDelivery = {
             id: randomUUID(), senderId: assistant.profileId, senderName: profile.name, conversationId: assistant.profileId,
             status: 'sent', createdAt: Math.max(Date.now(), message.createdAt + 1), mentions: [],
-            text, attachments: files.map(file => file.attachment), groupPrivateResult: result
+            text, attachments: files.map(file => file.attachment),
+            groupPrivateResult: result ?? { ...privateMetadata, kind: 'work', shareAllowed: false }
           }
-          return { text: result?.kind === 'screenshot' ? privateScreenshotReply : privateGroupReply, mentions: [] }
+          return { text: result?.kind === 'screenshot' && privateMetadata.shareAllowed ? privateScreenshotReply : privateGroupReply, mentions: [] }
         }
         try {
           let response: Pick<MessagingMessage, 'text' | 'mentions' | 'groupAssignments'>
@@ -1390,11 +1393,12 @@ export class MessagingService {
     } satisfies MessagingMessage
   }
 
-  private groupPrivateResult(session: Session, messageId: string) {
+  private groupPrivateResult(session: Session, messageId: string, viewing = false) {
     const message = session.store.message(messageId)
     const result = message?.groupPrivateResult
     if (!message || !result || message.recalled || message.senderId !== message.conversationId ||
-        !isMessagingAssistant(message.conversationId) || !this.options.foreground() || session.visibleThread !== message.conversationId)
+        !isMessagingAssistant(message.conversationId) ||
+        !viewing && (!this.options.foreground() || session.visibleThread !== message.conversationId))
       throw Error('请在本机打开智能体的私聊结果后再分享。')
     const conversationId = messagingConversationId('group', result.roomId)
     const room = session.store.activeRoom(conversationId)
@@ -1402,11 +1406,18 @@ export class MessagingService {
     const assistant = room?.assistants?.find(item => item.id === result.assistantId && item.ownerId === session.accountId &&
       item.profileId === message.conversationId)
     const profile = assistant && session.store.athenaProfile(assistant.profileId)
-    if (!profile || request?.conversationId !== conversationId || request.senderId !== session.accountId ||
-        request.recalled || !request.mentions.includes(result.assistantId))
+    const originAvailable = !!(profile && room && request && request.conversationId === conversationId &&
+      request.senderId === session.accountId && !request.recalled && request.mentions.includes(result.assistantId))
+    if (!originAvailable && !viewing)
       throw Error('原群聊、智能体或本轮授权已不可用。')
-    if (!assistantGroupPermissions(profile).share) throw Error('此智能体的群聊本机文件分享已关闭。')
-    return { message, result, conversationId }
+    const participants = groupParticipants(room, session.store.directory())
+    const parent = request?.replyTo ? session.store.message(request.replyTo) : undefined
+    const task = request && (groupAssistantInstructions(request.text, participants, parent?.senderId).get(result.assistantId) ?? request.text)
+    const privateOnly = result.shareAllowed === false || !!task && groupResultIsPrivateOnly(task)
+    if (privateOnly && !viewing) throw Error('本轮结果仅本人可见。')
+    const shareAllowed = originAvailable && !!profile && assistantGroupPermissions(profile).share && !privateOnly
+    if (!shareAllowed && !viewing) throw Error('此智能体的群聊本机文件分享已关闭。')
+    return { message, result: { ...result, shareAllowed }, conversationId }
   }
 
   private shareGroupPrivateResult(session: Session, messageId: string) {
@@ -1610,7 +1621,7 @@ export class MessagingService {
         const action = original?.assistantId === seat.id && authored.size <= 1 ? original :
           direct ? groupActionRequest('@' + seat.name + ' ' + direct, participants) : undefined
         const text = direct ?? action?.task
-        if (!text || requestsGroupKnowledge(text)) continue
+        if (!text || requestsGroupKnowledge(text) && !action?.tools.includes('athena_work')) continue
         requests.set(seat.id, { text, action, expiresAt: Date.now() + 5 * 60_000 })
       }
       if (requests.size) {
@@ -2040,6 +2051,24 @@ export class MessagingService {
         const reply = request.replyTo === undefined ? draft.replyTo : optionalReply(request.replyTo)
         const message = this.compose(session, id, requireText(request.text, MESSAGING_TEXT_LIMIT, '消息'), attachments, mentions, reply)
         return isMessagingAssistant(id) ? this.sendToAthena(session, message) : this.queue(session, message, true)
+      }
+      case 'view-group-result': {
+        if (request.accountId !== session.accountId) throw Error('登录账号已切换。')
+        const message = store.message(requireId(request.messageId))
+        if (!message || message.recalled) return null
+        let delivery = message
+        if (message.roomId && message.replyTo && isMessagingGroupAssistant(message.senderId)) {
+          const original = store.message(message.replyTo)
+          const seat = store.activeRoom(message.conversationId)?.assistants?.find(item =>
+            item.id === message.senderId && item.ownerId === session.accountId)
+          if (!seat || !original || original.recalled || original.senderId !== session.accountId ||
+              original.conversationId !== message.conversationId) return null
+          const match = store.groupPrivateDelivery(seat.profileId, original.id, seat.id)
+          if (!match) return null
+          delivery = match
+        }
+        const result = this.groupPrivateResult(session, delivery.id, true)
+        return { ...result.message, groupPrivateResult: result.result }
       }
       case 'choose-group-result-file': {
         if (request.accountId !== session.accountId) throw Error('登录账号已切换。')

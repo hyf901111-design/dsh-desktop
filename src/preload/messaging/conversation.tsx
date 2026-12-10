@@ -236,7 +236,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   loading?: boolean; readingPosition?: MessageReadingPosition; onReadingPosition?: (position: MessageReadingPosition | undefined) => void;
   thumbnailSizes?: ThumbnailSizes; reactionApi?: MessageReactionApi; report?: (error: string) => void
   previewGroupResult?: (message: MessagingMessage) => void
-  openGroupPrivateChat?: (conversationId: string) => void
+  openGroupPrivateChat?: (message: MessagingMessage, conversationId: string) => void
 }) {
   const view = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
@@ -511,15 +511,23 @@ export function Messages({ messages, accountId, conversationId, group, people, d
                       {message.replyTo && <button type="button" className="im-quote"
                         aria-label={`定位引用消息：${quoteText}`} title={quoteText}
                         disabled={loadingEarlier && !quote} onClick={() => void jumpToReply(message.replyTo!)}>{quoteText}</button>}
-                      {displayMessage.text && <RenderText message={displayMessage} people={people} />}
+                      {message.groupPrivateResult?.kind === 'directory' ? <div className="im-private-result-summary">
+                        <strong>本机目录清单</strong>
+                        <small>仅你可见 · 来自 {message.groupPrivateResult.roomName}</small>
+                        <ul aria-label="目录摘要">{message.groupPrivateResult.directory.items.slice(0, 3).map(item =>
+                          <li key={item.name} title={item.name}>{item.name}</li>)}</ul>
+                      </div> : displayMessage.text && <RenderText message={displayMessage} people={people} />}
+                      {message.groupPrivateResult && message.groupPrivateResult.kind !== 'directory' &&
+                        <small className="im-private-result-source">仅你可见 · 来自 {message.groupPrivateResult.roomName}</small>}
                       {!selecting && message.groupPrivateResult && previewGroupResult && <button type="button"
-                        className="im-secondary im-private-result-button" onClick={() => previewGroupResult(message)}>预览私聊结果</button>}
+                        className="im-secondary im-private-result-button" onClick={() => previewGroupResult(message)}>
+                        {message.groupPrivateResult.kind === 'directory' ? '查看完整清单' : '查看结果'}</button>}
                       {!selecting && group && quote?.senderId === accountId &&
-                        message.text === '本轮操作结果已放到请求者与我的私聊。' &&
+                        (message.text === '本轮操作结果已放到请求者与我的私聊。' || message.text.startsWith('截图已放到请求者与我的私聊')) &&
                         directory?.rooms.find(room => room.id === message.roomId)?.assistants
                           ?.filter(seat => seat.id === message.senderId && seat.ownerId === accountId)
                           .map(seat => <button type="button" key={seat.id} className="im-secondary im-private-result-button"
-                            onClick={() => openGroupPrivateChat?.(seat.profileId)}>打开私聊结果</button>)}
+                            onClick={() => openGroupPrivateChat?.(message, seat.profileId)}>查看私聊结果</button>)}
                       {agentSender && <div className="im-agent-sent-badge"
                         title={mine ? `由你的智能体「${agentSender}」代为发送` : `由对方的智能体「${agentSender}」代为发送`}>
                         <span className="im-agent-sent-sparkle" aria-hidden="true">✦</span>

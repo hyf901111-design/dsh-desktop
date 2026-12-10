@@ -23,6 +23,7 @@ it('previews private directory results before sending them back to their origina
       filePath: () => '', copyText: async () => {},
       request: async request => {
         if (request.action === 'share-group-result') { window.shares.push(request); return { status: 'queued' } }
+        if (request.action === 'view-group-result') return message
         if (request.action === 'list-reactions') return { messages: [], recent: [] }
         if (request.action === 'thread') return { conversationId: agent.id, messages: [message],
           draft: { conversationId: agent.id, text: '', mentions: [], attachments: [] } }
@@ -37,14 +38,17 @@ it('previews private directory results before sending them back to their origina
     await page.setContent('<style>body{display:flex;height:100vh}aside{width:245px}main{flex:1;position:relative}</style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div data-srb-navigation-scroll></div></aside><main class="pI_x6G_centerCol"></main>')
     await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
     await page.getByRole('button', { name: 'Athena', exact: true }).click()
-    await page.getByRole('button', { name: '预览私聊结果' }).click()
-    const preview = page.getByRole('dialog', { name: '预览私聊结果' })
+    await page.getByRole('list', { name: '目录摘要' }).getByText('文件夹 1', { exact: true }).waitFor()
+    await page.getByRole('button', { name: '查看完整清单' }).click()
+    const preview = page.getByRole('dialog', { name: '本机目录清单' })
     await preview.getByText(/验收群/).waitFor()
     expect(await preview.getByText('文件夹 26', { exact: true }).count()).toBe(0)
     await preview.getByRole('button', { name: '下一页' }).click()
     await preview.getByText('文件夹 26', { exact: true }).waitFor()
     expect(await page.evaluate(() => Reflect.get(window, 'shares'))).toEqual([])
-    await preview.getByRole('button', { name: '确认分享到原群' }).click()
+    await preview.getByRole('button', { name: '分享到原群…' }).click()
+    expect(await page.evaluate(() => Reflect.get(window, 'shares'))).toEqual([])
+    await preview.getByRole('button', { name: '确认分享' }).click()
     await preview.waitFor({ state: 'hidden' })
     expect(await page.evaluate(() => Reflect.get(window, 'shares'))).toEqual([
       { action: 'share-group-result', accountId: 'self', messageId: 'result' }

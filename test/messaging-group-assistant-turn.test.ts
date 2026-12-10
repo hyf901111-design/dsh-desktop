@@ -29,14 +29,21 @@ describe('group assistant assignments', () => {
     expect(ownsMention('先看这个例子\n```text\n@群主的Apollo\n```')).toBe(false)
   })
 
-  it('grants public research for a presentation while keeping local inputs and Work results private', () => {
+  it('dispatches requested file deliverables to Work while preserving explicit local operations', () => {
     const request = (task: string) => groupActionRequest('@群主的Apollo ' + task, participants)
     expect(request('帮我做个 PPT，汇报一下主题')).toMatchObject({
-      assistantId: lead.id, tools: ['athena_group_presentation', 'web_search', 'web_fetch']
+      assistantId: lead.id, tools: ['athena_work']
     })
     const local = request('根据本机文件做个 PPT')!
-    expect(local.tools).toEqual(['athena_local_files', 'athena_group_presentation'])
-    expect(groupActionIsPrivate(local.tools)).toBe(true)
+    expect(local.tools).toEqual(['athena_work'])
+    expect(request('把讨论内容整理成 CSV 文件')?.tools).toEqual(['athena_work'])
+    expect(request('根据上文做三页可编辑的演示文稿')?.tools).toEqual(['athena_work'])
+    expect(request('Write a DOCX with the project decisions')?.tools).toEqual(['athena_work'])
+    expect(request('把任务清单打包成 ZIP 附件')?.tools).toEqual(['athena_work'])
+    expect(request('生成一段夏日海浪的视频')?.tools).toEqual(['athena_work'])
+    expect(request('生成视频要多久？')).toBeUndefined()
+    expect(request('请总结这份 Word 的内容')).toBeUndefined()
+    expect(request('不要生成文件，只回答问题')).toBeUndefined()
     expect(request('我电脑上有什么文件？')?.tools).toEqual(['athena_local_files'])
     expect(request('用工作模式完成这项任务')?.tools).toEqual(['athena_work'])
     expect(request('帮我在本机运行统计脚本')?.tools).toEqual(['athena_work'])
@@ -53,7 +60,7 @@ describe('group assistant assignments', () => {
     expect(request('这份本机文件「~/Desktop/总结.txt」不发群里，只给我')?.tools).toEqual(['athena_local_files'])
     expect(request('确认一下「~/Desktop/总结.txt」有没有被发送到本群')?.tools).toEqual(['athena_local_files'])
     expect(request('帮我做一份 PPT，把生成的文件直接发送到本群')?.tools)
-      .toEqual(['athena_group_presentation', 'web_search', 'web_fetch'])
+      .toEqual(['athena_work'])
   })
 
   it('routes a request to find and send an existing public poster to the group', () => {
@@ -64,6 +71,7 @@ describe('group assistant assignments', () => {
     expect(request('把「https://example.com/海报.jpg」作为附件发群里')?.tools).toEqual(tools)
     expect(request('请别下载 https://example.com/海报.jpg，只发网址到群里')?.tools ?? []).not.toContain('athena_group_public_file')
     expect(request('找一份这部电影的公开新闻稿 PDF，作为附件发到本群')?.tools).toEqual(tools)
+    expect(request('帮我找一张雪山日出的照片')?.tools).toEqual(tools)
     expect(request('找一下奥德赛海报，只发链接到群里')?.tools).toEqual(['web_search', 'web_fetch'])
     expect(request('找一张奥德赛的电影海报，不要发群里')?.tools).not.toContain('athena_group_public_file')
     expect(request('找一张奥德赛的电影海报，但先别把图片发群里')?.tools).toEqual(['web_search', 'web_fetch'])

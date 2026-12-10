@@ -1,6 +1,7 @@
 import { allowsWorkspaceAttachment, authoredInstruction, requestsWebLookup, restrictsWebLookup } from '../../../packages/dsh-research-task-runtime/client-web-scope.js'
 import { allowsAthenaApp, allowsAthenaSendMessage } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
 import { classifyResearchCreationRequest } from '../../../packages/dsh-research-task-runtime/component-delivery-intent.js'
+import { requestedVideo } from '../../../packages/dsh-research-task-runtime/seedance-profile.js'
 import { ATHENA_APPS, MESSAGING_GROUP_TASK_LIMIT, MESSAGING_TEXT_LIMIT, messagingDirectContacts,
   type MessagingDirectory, type MessagingGroupAssignment, type MessagingRoom, type MessagingRoomAssistant } from '../../shared/messaging'
 import { groupDirectoryListIntent, groupFileShareInput, isGroupFileReference } from './group-task-files'
@@ -108,6 +109,7 @@ export function groupActionRequest(text: string, participants: Participant[], re
   const tools: GroupActionTool[] = publicGroupFileKind(task) ? ['athena_group_public_file', ...publicLookupTools] :
     requestsGroupFileShare(task) ? ['athena_share_local_file'] :
     requestsOwnerScreenshot(task) ? ['athena_group_screenshot'] :
+    !hypothetical.test(task) && (classifyResearchCreationRequest(task, 'file') || requestedVideo(authoredInstruction(task))) ? ['athena_work'] :
     address && !inGroupOrSelfReminder && allowsAthenaSendMessage(task) ? ['athena_messaging'] :
     ownerActionTools(task)
   if (tools.length) return { assistantId, task, tools }
@@ -124,11 +126,16 @@ const previewBeforeSharing = /先(?:给我|让我|由我)(?:看|预览|确认|�
 const hypothetical = /^(?:(?:请|帮我|麻烦)\s*)*(?:不要|不用|无需|先别|别|如何|怎么|怎样|为什么|示例|例如|假设|do not|don't|(?:why|how) (?:do|can|to))/iu
 const createsFile = /(?:制作|生成|新建|做成|做一份|做个|导出)|\b(?:generate|create|make|export)\b/iu
 const localAsset = /(?:本机|本地|桌面|我(?:的|这台)电脑|工作区|群(?:里|内)|聊天记录).{0,8}(?:上|里面?|已有|的)(?!发)|~\/|\/(?:Users|home)\/|[A-Za-z]:\\|\b(?:my (?:desktop|computer|downloads)|local file|in (?:this|the) chat)\b/iu
-const imageAsset = /海报|剧照|照片|图片|配图|宣传图|插画|\b(?:poster|image|photo|illustration|artwork)\b/iu
+const imageAsset = /海报|剧照|照片|图片|配图|宣传图|插画|[找搜]图|\b(?:poster|image|photo|illustration|artwork)\b/iu
 const pdfAsset = /\bpdf\b/iu
 const acquireAsset = /找|搜|下载|获取|收集|选一|\b(?:find|search|download|get|locate|look for)\b/iu
 const publicUrl = /https:\/\/[^\s<>「」“”"'，。；！？、（）]+/giu
 const privateWorkspaceSource = /知识库|(?:工作区|看板|笔记|工作簿|表格|演示|PPTX?|文档|文件)(?:里|内|中)的|(?:当前|现有|已有|原有|选中|正在(?:打开|编辑)的)\s*(?:的)?(?:工作区|看板|笔记|工作簿|表格|演示|PPTX?|文档|文件)|\b(?:knowledge base|(?:my|current|existing|open|selected)\s+(?:workspace|board|note|workbook|spreadsheet|presentation|document|file))\b/iu
+
+export function groupResultIsPrivateOnly(text: string) {
+  const task = authoredInstruction(text)
+  return /(?:只|仅).{0,8}(?:我可见|我私聊|发给我|私下|私聊)|(?:不要|不用|无需|禁止|别|请勿).{0,15}(?:发|分享到|上传到)(?:到|给)?(?:本群|群里|群内|这个群|群聊)|\b(?:only to me|do not share with the group)\b/iu.test(task)
+}
 
 export function groupWorkNeedsPreview(text: string) {
   const task = authoredInstruction(text).replace(workRequest, '').trim()
@@ -137,7 +144,7 @@ export function groupWorkNeedsPreview(text: string) {
   const tools = ownerActionTools(task)
   // A document format can imply an app in the action router. Background
   // generation has no visible app binding, so sharing depends on its inputs.
-  if (classifyResearchCreationRequest(task, 'document') && !privateWorkspaceSource.test(task)) {
+  if (classifyResearchCreationRequest(task, 'file') && !privateWorkspaceSource.test(task)) {
     return groupActionIsPrivate(tools.filter(tool => tool !== 'athena_client'))
   }
   return groupActionIsPrivate(tools)
@@ -156,11 +163,14 @@ function requestsGroupPublicLookup(task: string) {
 
 export function publicGroupFileKind(task: string): 'image' | 'pdf' | undefined {
   const text = authoredInstruction(task.replace(/[「“"](https:\/\/[^\s<>「」“”"']+)[」”"]/gu, ' $1 ')).trim()
-  if (!groupFileShare.test(text) || noGroupFileShare.test(text) || hypothetical.test(text) || createsFile.test(text) ||
+  const lookup = requestsGroupPublicLookup(text)
+  const wantsImage = lookup && publicAssetKind(text) === 'image' &&
+    !/只(?:要|用)?看|看一下|发给我|私聊|\b(?:just show|send to me|privately)\b/iu.test(text)
+  if (!(groupFileShare.test(text) || wantsImage) || noGroupFileShare.test(text) || hypothetical.test(text) || createsFile.test(text) ||
       localAsset.test(text) || previewBeforeSharing.test(text) || !allowsWorkspaceAttachment(task) ||
       /(?:只|仅)(?:要|需)?\s*(?:发|分享|贴|给|提供)\s*(?:个|一下|一个|原文)?(?:链接|网址)|(?:链接|网址)(?:即可|就好)/u.test(text)) return
   const urls = Array.from(text.matchAll(publicUrl), match => match[0])
-  if (!urls.length && !requestsGroupPublicLookup(task)) return
+  if (!urls.length && !lookup) return
   const named = publicAssetKind(text.replace(publicUrl, ' '))
   if (named) return named
   for (const url of urls) {
@@ -179,7 +189,8 @@ export function requestsGroupFileShare(task: string) {
   const localRequest = request.replace(publicUrl, ' ')
   return groupFileShare.test(localRequest) && !groupDirectoryListIntent(localRequest) &&
     (groupFileShareInput(localRequest) !== undefined || namedFile.test(localRequest)) &&
-    (!createsFile.test(localRequest) || /(?:原文件|原件|\boriginal file\b).{0,20}(?:发|上传|分享|send|share)/iu.test(localRequest))
+    (!createsFile.test(localRequest) && !classifyResearchCreationRequest(localRequest, 'file') ||
+      /(?:原文件|原件|\boriginal file\b).{0,20}(?:发|上传|分享|send|share)/iu.test(localRequest))
 }
 
 export const workRequest = /^(?:\/工作(?=\s|[：:]|$)|(?:(?:请|帮我)\s*)?(?:用|使用|通过)\s*(?:EWork\s*)?工作模式(?:执行|完成|处理)?)[\s：:]*/iu

@@ -13,7 +13,7 @@ import { GroupFileRequestError, GroupFileSelectionRequired, groupFileShareInput,
 import { harnessRpc } from '../scheduled/task-runner'
 import type { Schedule } from '../../shared/scheduled-tasks'
 import { publicGroupFileKind, requestsGroupFileShare, type GroupActionTool } from './group-assistant-turn'
-import { readGroupPublicFile } from './group-public-file'
+import { downloadGroupPublicImages, readGroupPublicFile, searchGroupPublicImages, type GroupPublicImage } from './group-public-file'
 import type { PublicFileDownload } from '../public-file-download'
 import type { MessagingStore, StoredAttachment } from './store'
 import { validIdentifier } from './cloud'
@@ -87,6 +87,8 @@ type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?:
   sharedLocalFile?: StoredAttachment
   publicGroupFile?: Awaited<ReturnType<typeof readGroupPublicFile>>
   publicGroupFileAttempts?: number
+  publicImageSearches?: number
+  publicImages?: Map<string, GroupPublicImage>
   groupFileIssue?: GroupFileIssue
   groupDeviceStarted?: boolean
   groupBrowser?: (input: unknown, signal: AbortSignal) => Promise<unknown>
@@ -95,7 +97,7 @@ type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?:
 
 function publicGroupFileReply(active: ActiveTurn) {
   const result = active.publicGroupFile
-  if (result) return { text: '公开附件来源：' + result.source, files: [result.file] }
+  if (result) return { text: ['公开附件来源：' + result.source, result.credit].filter(Boolean).join('\n'), files: [result.file] }
 }
 
 function asksForGroupReminder(text: string) {
@@ -249,24 +251,45 @@ export class AthenaService {
       this.groupAction(active, 'athena_group_public_file')
       const kind = turn.group && turn.groupRoom && turn.groupRequestId && publicGroupFileKind(turn.text)
       if (!kind) throw Error('当前主人消息未授权获取公开群附件。')
-      const input = args as { url?: unknown } | undefined
-      if (!input || typeof input.url !== 'string' || Object.keys(input).some(key => key !== 'url'))
-        throw Error('请提供公开来源页或文件的 HTTPS 地址。')
+      const input = args as { url?: unknown; query?: unknown; imageIds?: unknown } | undefined
+      if (!input || Object.keys(input).length !== 1 ||
+          !(typeof input.url === 'string' || typeof input.query === 'string' ||
+            Array.isArray(input.imageIds) && input.imageIds.length > 0 && input.imageIds.length <= 3 &&
+            input.imageIds.every(id => typeof id === 'string' && /^\d{1,16}$/.test(id))))
+        throw Error('请提供公开 HTTPS 地址、图片搜索关键词或本轮搜索返回的图片编号。')
       if (!active.publicGroupFile) {
         if (active.operation) throw Error('请等待本轮的上一项操作完成。')
-        if ((active.publicGroupFileAttempts ?? 0) >= 4) throw Error('本轮已尝试多个来源，请说明实际取得的结果。')
-        active.publicGroupFileAttempts = (active.publicGroupFileAttempts ?? 0) + 1
         active.operation = operation
         try {
-          const deadline = AbortSignal.any([signal, AbortSignal.timeout(35_000)])
-          const result = await readGroupPublicFile(input.url, kind, turn.text, deadline, this.options.publicGroupDownload)
+          if (typeof input.query === 'string') {
+            const query = input.query.trim()
+            if (kind !== 'image' || query.length < 2 || query.length > 160 || /[:/\\@\p{Cc}\p{Cf}]/u.test(query))
+              throw Error('请使用本轮公开图片主题的简短关键词。')
+            if ((active.publicImageSearches ?? 0) >= 2) throw Error('本轮已查询图片目录，请选择已有结果或其他公开来源。')
+            active.publicImageSearches = (active.publicImageSearches ?? 0) + 1
+            const candidates = await searchGroupPublicImages(query, signal, this.options.publicGroupDownload)
+            this.groupAction(active, 'athena_group_public_file')
+            active.publicImages ??= new Map()
+            for (const candidate of candidates) active.publicImages.set(candidate.id, candidate)
+            return { status: 'candidates', images: candidates.map(({ files: _, ...candidate }) => candidate) }
+          }
+          if ((active.publicGroupFileAttempts ?? 0) >= 4) throw Error('本轮已尝试多个来源，请说明实际取得的结果。')
+          const imageIds = Array.isArray(input.imageIds) ? [...new Set(input.imageIds as string[])] : undefined
+          const candidates = imageIds?.map(id => active.publicImages?.get(id))
+          if (candidates && (kind !== 'image' || !candidates.every((item): item is GroupPublicImage => !!item)))
+            throw Error('只能选择本轮搜索返回的图片编号。')
+          active.publicGroupFileAttempts = (active.publicGroupFileAttempts ?? 0) + 1
+          const deadline = AbortSignal.any([signal, AbortSignal.timeout(25_000)])
+          const result = candidates
+            ? await downloadGroupPublicImages(candidates, deadline, this.options.publicGroupDownload)
+            : await readGroupPublicFile(input.url, kind, turn.text, deadline, this.options.publicGroupDownload)
           deadline.throwIfAborted()
           this.groupAction(active, 'athena_group_public_file')
           active.publicGroupFile = result
         } finally { active.operation = undefined }
       }
-      const { file, source: publicSource } = active.publicGroupFile
-      return { status: 'ready', ...file.attachment, source: publicSource }
+      const { file, source: publicSource, credit } = active.publicGroupFile
+      return { status: 'ready', ...file.attachment, source: publicSource, credit }
     }
     if (operation === 'group-share-file') {
       this.groupAction(active, 'athena_share_local_file')

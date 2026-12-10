@@ -1,1 +1,1 @@
-export function classifyResearchCreationRequest(raw: unknown, scope: 'document'): boolean
+export function classifyResearchCreationRequest(raw: unknown, scope: 'document' | 'file'): boolean

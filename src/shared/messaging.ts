@@ -87,6 +87,7 @@ export type MessagingGroupPrivateResult = {
   roomName: string
   assistantId: string
   requestId: string
+  shareAllowed?: boolean
 } & ({ kind: 'directory'; directory: MessagingDirectoryResult }
   | { kind: 'screenshot' }
   | { kind: 'work' }
@@ -211,6 +212,7 @@ export type MessagingRequests = {
   'mark-read': [{ conversationId: string }, MessagingSnapshot]
   'save-draft': [MessagingTarget & { text: string; replyTo?: string | null; mentions?: string[] }, MessagingDraft]
   send: [{ conversationId: string; text: string; attachmentIds?: string[]; replyTo?: string | null; mentions?: string[] }, MessagingMessage]
+  'view-group-result': [{ accountId: string; messageId: string }, MessagingMessage | null]
   'choose-group-result-file': [{ accountId: string; messageId: string }, MessagingMessage | null]
   'share-group-result': [{ accountId: string; messageId: string }, MessagingMessage]
   'list-stickers': [{ accountId: string }, MessagingSticker[]]

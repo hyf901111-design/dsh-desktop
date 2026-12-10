@@ -7,6 +7,7 @@ import {requestsWebLookup} from './client-web-scope.js'
 import {providerSize,requestedImageSize} from './image-output-size.js'
 import {readImageFactoryContext} from './image-factory-context.js'
 import {cutoutMaskPrompt,describeCutoutSubjects,prepareImageCutout} from './image-cutout.js'
+import {saveGroupGeneratedImage} from './workspace-web-attachment.js'
 
 const TOOL='image_generate',KIND='odyssey-image-generation',MAX_BYTES=20*1024*1024,MAX_PROMPT=16_000
 const fail=message=>{throw new ImageGenerationError(message)}
@@ -218,6 +219,7 @@ export function registerImageGenerationTool(ctx,options={}){
      const name=factory?.title.replace(/[\\/\p{Cc}]/gu,' ').trim()
      let image;try{image=await attachments.saveImage({data,mediaType:'image/png',name:(name||'生成图片')+'.png'})}catch{fail('生成结果未能保存为有效图片，请检查附件存储空间。')}
      check(agent,session,authority,signal)
+     await saveGroupGeneratedImage(ctx,{session,signal,assertCurrent:()=>check(agent,session,authority,signal)},data)
      return{kind:KIND,version:1,ok:true,requestKey:key,model:input.model,image,
       ...(factory&&{factory:{id:factory.id,title:factory.title,operation:factory.operation,...target&&{layerTarget:target.key}}}),
       guidance:cutout ? '已移除当前画布的图片背景，结果为保留透明通道的 PNG。' : factory ? '图片已放入当前图像画布。'+(factory.operation==='region' ? '' :

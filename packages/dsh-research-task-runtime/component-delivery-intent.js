@@ -6,6 +6,7 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
   const boardObject=/^(?:工作台|研究台|分析台|速查台|监测台|观察台|监控台|监控面板|行情面板|数据面板|研究面板|运营面板|分析面板|画布|看板|仪表盘|workbench|dashboard|canvas)$/iu
   const conversationScope=/(?:在|于)(?:(?:当前|本次|这段)(?:的)?)?(?:对话|会话|聊天)(?:中|里|内)?/u
   const documentObject=/\b(?:PPTX?|PowerPoint|DOCX?|Word|XLSX?|Excel|PDF)\b|演示文稿|幻灯片|报告文件|文档文件|电子表格文件/iu
+  const fileObject=/\bCSV\b|\.[a-z][a-z\d]{1,7}\b|文件|附件|压缩包|\b(?:file|attachment|archive)\b/iu
   function normalizeComponentClause(text){
     const clause=text.replace(/📎\s*文件：`(?:\\`|[^`])+`/gu,'').trim().replace(/^(?:(?:另外|另行|同时|然后|但是|但|并且|并)\s*)+/u,'')
     const action=clause.replace(/^(?:(?:请|麻烦|帮我|现在|先|本轮|这次|直接)\s*)*(?:在|于)(?:(?:当前|本次|这段)(?:的)?)?(?:对话|会话|聊天)(?:中|里|内)?\s*/u,'')
@@ -44,13 +45,16 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
     if(/(?:暂不|先不|不要|不用|无需|不需要|别|禁止|不再)(?:再)?(?:把|将).{0,180}(?:做出来|搭出来|实现出来|还原出来|做成|转成|转换成|还原成|(?:梳理|整理)(?:成|为))/u.test(clause))return true
     return /(?:暂不|先不|本轮不|本次不|这次不|目前不|现在不|不要|不用|无需|不需要|别|禁止|不再|停止|取消|尚未|还未|没有|并未|未|不)(?:再|重新|继续|直接|让我|让你|进行|执行|修改|编辑|调整|修复|或|和|及|以及|并|与|\s)*(?:帮我|给我|替我|为我)?(?:创建|新建|新增|生成|建立|搭建|搭(?:一个|一套|一张|个|套|张)|制作|构建|添加|规划|展示|显示|呈现|绘制|提供|编写|撰写|修改|编辑|完成|导出|保存|交付|做(?:[一二两三四五六七八九十百零\d]+\s*[个套张份组版]|[个套张份组版])|建)/u.test(clause.replace(conversationScope,''))
   }
-  function documentDeliveryClause(clause){
+  function documentDeliveryClause(clause, includeFiles=false){
     const action=normalizeComponentClause(clause)
-    if(!documentObject.test(action)||creationDenied(action)||/^(?:(?:请|麻烦|帮我|只|仅|先)\s*)*(?:查看|看看|检查|解释|说明|介绍|如何|怎么|怎样|阅读|研读|引用)/u.test(action))return false
+    const verbText=action.replace(/「[^」]*」|“[^”]*”|"[^"\n]*"|\x60[^\x60\n]*\x60|(?:https?:\/\/|~\/)[^\s，。]+/gu,match=>' '.repeat(match.length))
+    const format=text=>text.match(documentObject)??(includeFiles?text.match(fileObject):null)
+    if(!format(action)||creationDenied(action)||/^(?:(?:请|麻烦|帮我|只|仅|先)\s*)*(?:查看|看看|检查|解释|说明|介绍|如何|怎么|怎样|阅读|研读|引用)|\b(?:how (?:to|do|can)|explain how)\b/iu.test(action))return false
     if(/^(?:(?:请|麻烦|帮我|先|再)\s*)*(?:继续|完成|修复|修正|修改|更新|编辑|调整|优化|完善)/u.test(action))return true
-    const predicate=action.match(/制作|创建|生成|撰写|编写|做(?:一?[个份套])|写(?:一份|份)|整理成|转换(?:成|为)|转成|导出(?:为|成)?|保存(?:为|成)?|交付|输出|给我|提供|我想要|我要|需要/iu)
+    const predicate=verbText.match(/制作|创建|生成|新建|撰写|编写|做(?:成|[一二两三四五六七八九十百零\d]*\s*[个份套页张])|写(?:一份|份)|整理成|打包成|转换(?:成|为)|转成|导出(?:为|成)?|保存(?:为|成)?|交付|输出|\b(?:create|write|generate|make|export|produce|package|save as)\b/iu) ??
+      (includeFiles ? null : verbText.match(/给我|提供|我想要|我要|需要/iu))
     if(!predicate)return false
-    const target=deliveryObjectText(action.slice(predicate.index+predicate[0].length)),doc=target.match(documentObject),object=target.match(componentObject)
+    const target=deliveryObjectText(action.slice(predicate.index+predicate[0].length)),doc=format(target),object=target.match(componentObject)
     return !!doc&&(!object||doc.index<object.index)
   }
   function explicitUiClause(clause){
@@ -65,7 +69,7 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
   }
   function deliveryScope(raw){
     const request=authoredDeliveryText(raw),clauses=deliveryClauses(request)
-    const document=clauses.some(documentDeliveryClause)
+    const document=clauses.some(clause=>documentDeliveryClause(clause))
     // Internal document charts are not independent UI deliverables. Only a
     // separate explicit UI request can escape the authored document scope.
     const ui=document?clauses.filter(explicitUiClause):[]
@@ -106,6 +110,7 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
   }
 
   if (scope === 'read-only') return readOnlyComponentDelivery(raw)
+  if (scope === 'file') return deliveryClauses(authoredDeliveryText(raw)).some(clause=>documentDeliveryClause(clause,true))
   const {request,documentOnly}=deliveryScope(raw)
   if (scope === 'document') return documentOnly
   if (!request) return null
