@@ -1438,7 +1438,7 @@ export class MessagingService {
       mentions = [...new Set([...mentions, ...normalized.mentions])]
     }
     const quotedAssistant = source && source.status !== 'failed' && roomAssistants.find(assistant => assistant.id === source.senderId)
-    if (quotedAssistant && !mentions.includes(quotedAssistant.id)) mentions = [...mentions, quotedAssistant.id]
+    if (quotedAssistant && !mentions.some(isMessagingGroupAssistant)) mentions = [...mentions, quotedAssistant.id]
     const muted = new Set(roomAssistants.filter(assistant => !this.groupMentionAllowed(session, assistant)).map(assistant => assistant.id))
     if (muted.size) mentions = mentions.filter(id => !muted.has(id))
     if (!text.trim() && !attachments.length) throw Error('请输入消息或添加附件。')

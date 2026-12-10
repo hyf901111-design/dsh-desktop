@@ -1,0 +1,38 @@
+import { expect, it } from 'vitest'
+import { groupKnowledgeQuestion, groupKnowledgeQuestions } from '../services/messaging/group-knowledge.js'
+
+it.each([
+  '@Apollo 帮我把这份会议纪要整理成 Excel 吗？',
+  '@Apollo 请用知识库资料把这段写成 Word 文档，可以吗？',
+  '@Apollo 用工作模式整理知识库里的纪要？',
+  '@Apollo 请把原文转成 CSV 可下载附件？',
+  '@Apollo 帮我根据这个脚本渲染一条宣传短片吗？',
+  '@Apollo Do not use the knowledge base. Can you summarize this?',
+  '> @Apollo 帮我查知识库中的验收流程？\n仅转述旧消息。',
+  '`@Apollo 查一下知识库？`'
+])('keeps work requests, quoted instructions and explicit opt-outs out of hosted retrieval: %s', text => {
+  expect(groupKnowledgeQuestion(text)).toBe('')
+})
+
+it.each([
+  ['@Apollo 知识库里「松塔」项目的验收口令是什么？', '知识库里「松塔」项目的验收口令是什么？'],
+  ['@Apollo 松塔项目的验收口令是多少？', '松塔项目的验收口令是多少？'],
+  ['@Apollo 请查知识库中的 `QA-CODE-17`。', '请查知识库中的 QA-CODE-17。'],
+  ['> 别查知识库\n@Apollo 请查知识库里的验收流程。', '请查知识库里的验收流程。']
+])('preserves live knowledge questions: %s', (text, expected) => {
+  expect(groupKnowledgeQuestion(text)).toBe(expected)
+})
+
+it('assigns separate questions and keeps another assistant’s Work request on the desktop', () => {
+  const participants = [
+    { id: 'assistant-apollo', alias: 'Apollo', name: '报告负责人的Apollo', key: 'A1' },
+    { id: 'assistant-athena', alias: 'Athena', name: '另一位成员的Athena', key: 'A2' }
+  ]
+  const ids = participants.map(participant => participant.id)
+  expect(groupKnowledgeQuestions('@Apollo 查知识库里的口令？@Athena 帮我整理成 Excel 吗？', ids, participants))
+    .toEqual({ 'assistant-apollo': '查知识库里的口令？' })
+  expect(groupKnowledgeQuestions('@Apollo 查一下松塔的口令？@Athena 青杉流程怎么规定？', ids, participants))
+    .toEqual({ 'assistant-apollo': '查一下松塔的口令？', 'assistant-athena': '青杉流程怎么规定？' })
+  expect(groupKnowledgeQuestions('@Apollo 和 @Athena 你们各自的验收口令是多少？', ids, participants))
+    .toEqual(Object.fromEntries(ids.map(id => [id, '你们各自的验收口令是多少？'])))
+})

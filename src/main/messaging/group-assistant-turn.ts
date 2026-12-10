@@ -3,79 +3,28 @@ import { allowsAthenaApp, allowsAthenaSendMessage } from '../../../packages/dsh-
 import { classifyResearchCreationRequest } from '../../../packages/dsh-research-task-runtime/component-delivery-intent.js'
 import { requestedVideo } from '../../../packages/dsh-research-task-runtime/seedance-profile.js'
 import { ATHENA_APPS, MESSAGING_GROUP_TASK_LIMIT, MESSAGING_TEXT_LIMIT, messagingDirectContacts,
-  type MessagingDirectory, type MessagingGroupAssignment, type MessagingRoom, type MessagingRoomAssistant } from '../../shared/messaging'
+  type MessagingDirectory, type MessagingGroupAssignment, type MessagingRoom } from '../../shared/messaging'
+import { namesByPrefix, normalizeGroupMentions as normalizeAddresses, recipient, takeName, type GroupParticipant } from '../../shared/group-assistant-addresses'
 import { groupDirectoryListIntent, groupFileShareInput, isGroupFileReference } from './group-task-files'
 
 export { groupDirectoryRequest, groupFileShareInput } from './group-task-files'
 
-type Participant = Pick<MessagingRoomAssistant, 'id' | 'name'> & { key: string; alias?: string }
+export { explicitlyMentionsGroupAssistant, groupAssistantInstructions } from '../../shared/group-assistant-addresses'
+
+export function normalizeGroupMentions(text: string, participants: GroupParticipant[]) {
+  return normalizeAddresses(text, participants, MESSAGING_TEXT_LIMIT)
+}
 type Handoffs = Map<string, string>
 
 export function groupParticipants(room: MessagingRoom | undefined, directory: MessagingDirectory | null) {
   const members = [...messagingDirectContacts(directory), ...(room?.externalMembers ?? [])]
   if (directory) members.push(directory.self)
   const ownerNames = new Map(members.map(person => [person.id, person.name]))
-  return [...(room?.assistants ?? [])].sort((left, right) => left.id.localeCompare(right.id)).map(({ id, name, ownerId }, index): Participant => {
+  return [...(room?.assistants ?? [])].sort((left, right) => left.id.localeCompare(right.id)).map(({ id, name, ownerId }, index): GroupParticipant => {
     const owner = ownerNames.get(ownerId)
     const alias = owner && name.startsWith(`${owner}的`) ? name.slice(owner.length + 1) : undefined
     return { id, name, key: `A${index + 1}`, alias }
   })
-}
-
-export function normalizeGroupMentions(text: string, participants: Participant[]) {
-  const names = namesByPrefix(participants)
-  const mentions = new Set<string>()
-  let end = 0
-  let normalized = ''
-  for (const marker of text.matchAll(/[@＠]/gu)) {
-    if (marker.index < end || (marker.index > 0 && /[\w.@＠]/u.test(text[marker.index - 1]!))) continue
-    const tail = text.slice(marker.index + 1)
-    const target = takeName(tail, names)
-    if (!target || !tail.toLowerCase().startsWith(target.name.toLowerCase())) continue
-    const seat = recipient(target.name, participants, false)
-    if (!seat) continue
-    mentions.add(seat.id)
-    normalized += text.slice(end, marker.index) + '@' + seat.name
-    end = marker.index + 1 + target.name.length
-  }
-  normalized += text.slice(end)
-  return { text: normalized.length <= MESSAGING_TEXT_LIMIT ? normalized : text, mentions: [...mentions] }
-}
-
-export function explicitlyMentionsGroupAssistant(text: string, participants: Participant[], assistantId: string) {
-  const authored = text.replace(/```[\s\S]*?```|^\s*>[^\n]*$|`[^`\n]*`/gmu, '')
-  return normalizeGroupMentions(authored, participants).mentions.includes(assistantId)
-}
-
-export function groupAssistantInstructions(text: string, participants: Participant[], replyTarget?: string) {
-  const authored = text.replace(/```[\s\S]*?```|^[\t ]*>[^\n]*$/gmu, '').trim()
-  const names = namesByPrefix(participants)
-  const tasks = new Map<string, string>()
-  let targets: string[] = []
-  let body: string[] = []
-  const save = () => {
-    const task = body.join('\n').trim()
-    if (task) for (const id of targets) tasks.set(id, [tasks.get(id), task].filter(Boolean).join('\n'))
-  }
-  for (const line of authored.split('\n')) {
-    let rest = line.trim().replace(/^(?:请\s*|please\s+)(?=[@＠])/iu, '')
-    const addressed: string[] = []
-    while (/^[@＠]/u.test(rest)) {
-      const target = takeName(rest, names)
-      const seat = target && recipient(target.name, participants, false)
-      if (!target || !seat) break
-      addressed.push(seat.id)
-      rest = target.rest.replace(/^[:：,，、\s]+/u, '')
-    }
-    if (addressed.length) {
-      save()
-      targets = body.some(part => part.trim()) ? addressed : [...targets, ...addressed]
-      body = [rest]
-    } else body.push(line)
-  }
-  save()
-  if (!tasks.size && replyTarget && authored && !/^[@＠]/u.test(authored)) tasks.set(replyTarget, authored)
-  return tasks
 }
 
 export type GroupActionTool = 'athena_group_schedule' | 'athena_messaging' | 'browser_use' | 'computer_use' |
@@ -92,7 +41,7 @@ export function groupActionIsPrivate(tools: GroupActionTool[]) {
     tools.includes('athena_group_presentation') && (tools.includes('computer_use') || tools.includes('browser_use'))
 }
 
-export function groupActionRequest(text: string, participants: Participant[], replyTarget?: string) {
+export function groupActionRequest(text: string, participants: GroupParticipant[], replyTarget?: string) {
   // The caller validates the reply target. Authorize the new instruction only.
   const instruction = text.replace(/\x60{3}[\s\S]*?\x60{3}|^[\t ]*>[^\n]*$/gmu, '').trim()
   const address = /^(?:请\s*|please\s+)?[@＠]/iu.exec(instruction) ??
@@ -231,28 +180,7 @@ export function ownerActionTools(text: string): GroupActionTool[] {
   return tools
 }
 
-const normalizeName = (name: string) => name.trim().replace(/^[@＠]/u, '').toLowerCase()
-function recipient(value: unknown, participants: Participant[], allowProtocolKey = true) {
-  if (typeof value !== 'string') return
-  const name = normalizeName(value)
-  const exact = allowProtocolKey && participants.find(item => item.id === name || item.key.toLowerCase() === name)
-  if (exact) return exact
-  const matches = participants.filter(item => normalizeName(item.name) === name || (item.alias && normalizeName(item.alias) === name))
-  return matches.length === 1 ? matches[0] : undefined
-}
-
-function namesByPrefix(participants: Participant[]) {
-  return [...new Set(participants.flatMap(item => [item.name, item.alias].filter((name): name is string => !!name)))].sort((a, b) => b.length - a.length)
-}
-
-function takeName(text: string, names: string[]) {
-  const value = text.replace(/^\s*[@＠]?/u, '')
-  const name = names.find(candidate => value.slice(0, candidate.length).toLowerCase() === candidate.toLowerCase() &&
-    !/^[\w-]/u.test(value.slice(candidate.length)))
-  if (name) return { name, rest: value.slice(name.length).trimStart() }
-}
-
-function assignmentsInText(text: string, participants: Participant[], includeNamedAssignments: boolean, scanInlineMentions = true): Handoffs {
+function assignmentsInText(text: string, participants: GroupParticipant[], includeNamedAssignments: boolean, scanInlineMentions = true): Handoffs {
   const names = namesByPrefix(participants)
   const assignments: Handoffs = new Map()
   for (const raw of text.split(/[\n。！？；]+/u)) {
@@ -286,7 +214,7 @@ function assignmentsInText(text: string, participants: Participant[], includeNam
   return assignments
 }
 
-export function requestedGroupCollaboration(text: string, lead: Participant, participants: Participant[]) {
+export function requestedGroupCollaboration(text: string, lead: GroupParticipant, participants: GroupParticipant[]) {
   const instruction = text.replaceAll(`@${lead.name}`, '').replaceAll(`＠${lead.name}`, '').replace(/^[\s,，:：]+/u, '').trim()
   if (/^(?:请)?(?:不要|别|不用|无需|不必|先别)/u.test(instruction)) return
   if (/^(?:请(?:你)?|帮我|你)?\s*(?:让|叫|组织|协调|召集|带上|邀请|把[^。！？；\n]{1,24}(?:分给|交给))\s*(?:大家|各位(?:智能体)?|群里(?:的)?(?:其他|所有)?智能体|其他(?:几[个位名])?智能体)[^。！？；\n]{0,32}(?:讨论|分工|协作|一起|共同|参与|评审|复核)/u.test(instruction) ||
@@ -305,7 +233,7 @@ export function isGroupSummaryTask(task: string | undefined) {
   return !!task && /(?:汇总|综合|整合)(?:本轮|最后|最终|大家|各方|所有|其他|同伴|结果|结论|排版)|(?:讨论|意见|结果|结论|排版)(?:的)?(?:汇总|综合|整合)|(?:负责收口|给出最终结论)/u.test(task)
 }
 
-export function groupAssistantReply(output: string, participants: Participant[], eligible: ReadonlySet<string>,
+export function groupAssistantReply(output: string, participants: GroupParticipant[], eligible: ReadonlySet<string>,
   requested?: 'everyone' | Handoffs) {
   const raw = output.trim()
   const json = raw.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/iu)?.[1] ?? raw

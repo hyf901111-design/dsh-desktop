@@ -1039,7 +1039,19 @@ try {
   assert.deepEqual(acceptedMention.mentions, ['neighbor', peer.id])
   assert.deepEqual((await inbox('dave')).find(message => message.id === blockedMention.id).mentions, acceptedMention.mentions)
   await error(post('/rooms/assistant-typing', 'dave', { ...typing, messageId: blockedMention.id }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
-  await ack('dave', pendingMention.id, blockedMention.id)
+  const blockedQuote = { ...mentioned, id: randomUUID(), replyTo: followed.id, text: '继续回答：验收口令是什么？' }
+  assert.deepEqual((await expectJson(await send('neighbor', blockedQuote))).message.mentions, [])
+  await error(send('dave', { ...reply, id: randomUUID(), replyTo: blockedQuote.id, mentions: [] }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  const handoffOrigin = { ...mentioned, id: randomUUID(), mentions: [peer.id], text: '@验收群主的Nausicaa 先做第一项。' }
+  await expectJson(await send('dave', handoffOrigin))
+  const blockedHandoff = { ...peerReply, id: randomUUID(), replyTo: handoffOrigin.id }
+  const handoffResult = (await expectJson(await send('dave', blockedHandoff))).message
+  assert.deepEqual(handoffResult.mentions, [])
+  assert.equal(handoffResult.groupAssignments, undefined)
+  await error(post('/rooms/assistant-typing', 'dave', { ...typing, messageId: blockedHandoff.id }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  await error(send('dave', { ...reply, id: randomUUID(), replyTo: blockedHandoff.id, mentions: [] }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  await ack('dave', pendingMention.id, blockedMention.id, blockedQuote.id)
+  await ack('neighbor', blockedHandoff.id, handoffOrigin.id)
   await expectJson(await saveProfile(2, { ...assistantProfile, groupMentionEnabled: true }))
   assert.equal((await getDirectory('neighbor')).rooms.find(item => item.id === newGroup.id).assistants.find(item => item.id === member.id).groupMentionEnabled, undefined)
   const alone = (await expectJson(await post('/rooms/with-assistants', 'dave', { name: '自己和智能体', memberIds: [], assistants: [member] }), 201)).room

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  assignedGroupTask, explicitlyMentionsGroupAssistant, groupActionIsPrivate, groupActionRequest, groupAssistantReply, groupDirectoryRequest, groupFileShareInput, groupParticipants, normalizeGroupMentions, requestedGroupCollaboration
+  assignedGroupTask, explicitlyMentionsGroupAssistant, groupActionIsPrivate, groupActionRequest, groupAssistantInstructions,
+  groupAssistantReply, groupDirectoryRequest, groupFileShareInput, groupParticipants, normalizeGroupMentions, requestedGroupCollaboration
 } from '../src/main/messaging/group-assistant-turn'
 import type { MessagingDirectory, MessagingRoom } from '../src/shared/messaging'
 
@@ -27,6 +28,27 @@ describe('group assistant assignments', () => {
     expect(ownsMention('引用示例：`@群主的Apollo`')).toBe(false)
     expect(ownsMention('> @群主的Apollo\n请参考上面。')).toBe(false)
     expect(ownsMention('先看这个例子\n```text\n@群主的Apollo\n```')).toBe(false)
+  })
+
+  it('leaves mentions inside quoted or code examples out of the outgoing recipients', () => {
+    const example = '> 之前的问题：＠Apollo 怎么做？\n输入示例：`＠Apollo`。\n```text\n＠Apollo\n```'
+    expect(normalizeGroupMentions(example, participants)).toEqual({ text: example, mentions: [] })
+    expect(normalizeGroupMentions(example + '\n@同事的Artemis 请核实。', participants))
+      .toEqual({ text: example + '\n@同事的Artemis 请核实。', mentions: ['three'] })
+  })
+
+  it('isolates each explicitly addressed task in a multi-assistant message', () => {
+    const assignments = groupAssistantInstructions(
+      '@群主的Apollo 核对数字；请 @同事的Artemis 复核来源\n请保留原文链接。', participants)
+    expect([...assignments]).toEqual([['one', '核对数字'], ['three', '复核来源\n请保留原文链接。']])
+  })
+
+  it('shares one instruction across adjoining or conjoined mentions', () => {
+    for (const text of ['@群主的Apollo，@同事的Artemis 一起核对数字。', '@群主的Apollo 和 @同事的Artemis 一起核对数字。']) {
+      expect([...groupAssistantInstructions(text, participants)]).toEqual([
+        ['one', '一起核对数字。'], ['three', '一起核对数字。']
+      ])
+    }
   })
 
   it('dispatches requested file deliverables to Work while preserving explicit local operations', () => {

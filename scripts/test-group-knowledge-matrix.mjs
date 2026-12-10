@@ -7,7 +7,7 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import { hash } from '../services/accounts/auth.js'
 
 const names = { asker: 'aso', owner: 'owner', stranger: 'stranger' }
-const token = { asker: 'a'.repeat(64), owner: 'b'.repeat(64), stranger: 'c'.repeat(64) }
+const token = { asker: 'a'.repeat(64), owner: 'b'.repeat(64), stranger: 'c'.repeat(64), ownerOtherDevice: 'd'.repeat(64) }
 const sentToModel = []
 const models = await build({ entryPoints: ['services/messaging/worker.js', 'services/hosted-ai/cloudflare-worker.js'],
   bundle: true, write: false, format: 'esm', platform: 'neutral', outdir: '/bundles', external: ['node:*', 'cloudflare:*'] })
@@ -72,6 +72,8 @@ try {
       .bind(hash(token[role]), id, Math.floor(now / 1000) + 3600).run()
     await db.prepare("INSERT INTO yigoutong_organization_members(user_id,organization_id,created_at) VALUES (?,'group-org',?)").bind(id, now).run()
   }
+  await db.prepare('INSERT INTO sessions(hash,user_id,expires_at) VALUES(?,?,?)')
+    .bind(hash(token.ownerOtherDevice), names.owner, Math.floor(now / 1000) + 3600).run()
   const agent = { id: 'assistant-' + randomUUID(), name: 'Apollo', character: 'apollo', profileId: 'athena:personal' }
   room = (await json(send('/rooms/with-assistants', 'owner', { name: '群知识验收', memberIds: [names.asker], assistants: [agent] }), 201)).room
   let revision = 0
@@ -102,9 +104,9 @@ try {
 
   const question = () => ({ id: randomUUID(), roomId: room.id, mentions: [agent.id], text: '@owner的Apollo 知识库里松塔计划的验收口令是什么？' })
   const post = message => json(send('/messages', 'asker', message)).then(result => result.message)
-  const reply = async original => {
+  const reply = async (original, assistantId = agent.id) => {
     for (let round = 0; round < 100; round++) {
-      const found = (await inbox('asker')).messages.filter(message => message.replyTo === original && message.senderId === agent.id)
+      const found = (await inbox('asker')).messages.filter(message => message.replyTo === original && message.senderId === assistantId)
       assert.ok(found.length <= 1)
       if (found.length) return found[0]
       await wait(50)
@@ -166,6 +168,40 @@ try {
   const usage = await bill()
   assert.deepEqual(usage.map(row => row.user_id), Array(4).fill(names.asker))
   assert.ok(usage.every(row => row.billed_units > 0))
+
+  await configure({ cloudKnowledge: true, groupMentionEnabled: true, shareGroupKnowledge: false })
+  const memberWithoutAccess = question()
+  assert.equal((await post(memberWithoutAccess)).groupKnowledgeAssignments, undefined)
+  assert.equal(await db.prepare('SELECT id FROM ework_group_knowledge_tasks WHERE message_id=?').bind(memberWithoutAccess.id).first(), null)
+  const ownerOnly = question()
+  const ownMessage = (await json(send('/messages', 'ownerOtherDevice', ownerOnly))).message
+  assert.deepEqual(ownMessage.groupKnowledgeAssignments, [agent.id])
+  assert.match((await reply(ownerOnly.id)).text, /CLOUD-FOXTROT/u)
+  assert.equal((await bill()).at(-1).user_id, names.owner)
+
+  const peer = { id: 'assistant-' + randomUUID(), name: 'Athena', character: 'athena', profileId: 'athena:' + randomUUID() }
+  await json(send('/rooms/invite-with-assistants', 'owner', { id: room.id, memberIds: [], assistants: [peer] }))
+  await json(send('/assistant-sync/profile/' + encodeURIComponent(peer.profileId), 'owner', { revision: 0, value: {
+    name: peer.name, persona: '', character: peer.character, cloudKnowledge: true, shareGroupKnowledge: true
+  } }, 'PUT'))
+  await configure({ cloudKnowledge: true, groupMentionEnabled: true })
+  const mixed = { ...question(), mentions: [agent.id, peer.id],
+    text: '@owner的Apollo 查一下知识库中的松塔口令？@owner的Athena 帮我把会议纪要整理成 Excel 吗？' }
+  const mixedAccepted = (await json(send('/messages', 'ownerOtherDevice', mixed))).message
+  assert.deepEqual(mixedAccepted.groupKnowledgeAssignments, [agent.id])
+  assert.deepEqual(mixedAccepted.mentions, [agent.id, peer.id])
+  const legacyMixed = (await json(request('/inbox', 'asker'))).messages.find(message => message.id === mixed.id)
+  assert.deepEqual(legacyMixed.mentions, [peer.id])
+  assert.match((await reply(mixed.id)).text, /CLOUD-FOXTROT/u)
+  assert.equal(await db.prepare('SELECT id FROM ework_group_knowledge_tasks WHERE message_id=? AND assistant_id=?').bind(mixed.id, peer.id).first(), null)
+
+  const separate = { ...question(), mentions: [agent.id, peer.id],
+    text: '@owner的Apollo 松塔项目的口令是什么？@owner的Athena 青杉项目的流程怎么规定？' }
+  assert.deepEqual(new Set((await post(separate)).groupKnowledgeAssignments), new Set(separate.mentions))
+  await Promise.all([reply(separate.id), reply(separate.id, peer.id)])
+  const tasks = await db.prepare('SELECT assistant_id AS seat, question FROM ework_group_knowledge_tasks WHERE message_id=?').bind(separate.id).all()
+  const questions = Object.fromEntries(tasks.results.map(task => [task.seat, task.question]))
+  assert.deepEqual(questions, { [agent.id]: '松塔项目的口令是什么？', [peer.id]: '青杉项目的流程怎么规定？' })
 
   await json(request(item, 'owner', { method: 'DELETE' }))
   await json(request(item + '/file', 'owner'), 404)

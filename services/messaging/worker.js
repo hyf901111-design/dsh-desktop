@@ -5,14 +5,14 @@ import { MESSAGING_GROUP_TASK_LIMIT, MESSAGING_REACTION_BATCH, MESSAGING_REACTIO
 import { isMessagingEmoji } from '../../src/shared/messaging-emoji.ts'
 import {
   accessibleAttachment, acknowledge, addContact, addPersonalContact, createRoom, findContact, findPersonalContact, finishAttachment, getMembership,
-  manageRoom, messagingDisplayName, ownedRoomAssistant, readAccountAvatar, readAssistantTyping, readDirectory, readInbox, readMessageReactions, readRecalls, recallMessage, removeExpired, reserveAttachment, sendMessage, setAssistantTyping, setMessageReaction, writeAccountAvatar
+  manageRoom, messagingDisplayName, ownedRoomAssistant, readAccountAvatar, readAssistantTyping, readDirectory, readInbox, readMessageReactions, readRecalls, recallMessage, removeExpired, reserveAttachment, roomKnowledgeParticipants, sendMessage, setAssistantTyping, setMessageReaction, writeAccountAvatar
 } from './repository.js'
 
 import { deleteHistory, deleteHistoryConversation, findHistoryFile, importHistory, readHistory, saveHistoryFile } from './history.js'
 import { groupReminderRequest, sendDueGroupReminders } from './group-reminders.js'
 import { assistantSyncRoute, listAssistantSync, loadAssistantSync, readAssistantSyncValue, writeAssistantSync } from './assistant-sync.js'
 import { cloudKnowledgeRoute, handleCloudKnowledge, pruneCloudKnowledge } from './cloud-knowledge.js'
-import { answerGroupKnowledgeRequest, groupKnowledgeQuestion, readGroupKnowledgeRequests, runGroupKnowledgeTasks } from './group-knowledge.js'
+import { answerGroupKnowledgeRequest, groupKnowledgeQuestions, readGroupKnowledgeRequests, runGroupKnowledgeTasks } from './group-knowledge.js'
 import {
   commitAssistantMemoryUpload, isAssistantMemoryManifest, loadAssistantMemoryPage, pruneExpiredAssistantMemoryUploads,
   stageAssistantMemoryPage
@@ -153,8 +153,15 @@ async function postMessage(request, db, user, actor, path, env, ctx) {
   const displayName = messagingDisplayName(user)
   const message = { ...content, senderId: assistantId ?? user.id, senderName: assistant ? `${displayName}的${assistant.name}` : displayName, createdAt: Date.now() }
   const enabled = !!env.HOSTED_GROUP_AI
-  const question = enabled && !assistantId && roomId && !merged && mentionIds.some(isAssistantId) && groupKnowledgeQuestion(text)
-  const saved = await sendMessage(db, actor, message, hash(JSON.stringify({ ...content, assistantId })), undefined, { enabled, question })
+  let questions
+  const assistantMentionIds = mentionIds.filter(isAssistantId)
+  if (enabled && !assistantId && roomId && !merged && assistantMentionIds.length) {
+    const participants = assistantMentionIds.length > 1 || /[@＠][\s\S]*[@＠]/u.test(text)
+      ? await roomKnowledgeParticipants(db, actor, roomId) : undefined
+    const assigned = groupKnowledgeQuestions(text, assistantMentionIds, participants)
+    if (Object.keys(assigned).length) questions = assigned
+  }
+  const saved = await sendMessage(db, actor, message, hash(JSON.stringify({ ...content, assistantId })), undefined, { enabled, questions })
   if (saved.result === 'conflict') return authError('MESSAGE_ID_CONFLICT', 409)
   if (saved.result === 'unavailable') return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
   if (saved.result === 'recalled') return authError('MESSAGE_RECALLED', 409)

@@ -884,6 +884,28 @@ describe('desktop messaging', () => {
       await service.request({ action: 'refresh' })
       expect(sent.filter(item => item.assistantId && item.replyTo === parallel.id)).toHaveLength(2)
     })
+
+    run.mockResolvedValue({ text: '已核对引用消息。', files: [] })
+    const redirected = await service.request({ action: 'send', conversationId: group.id, replyTo: originalReply.id,
+      text: `@${third.name} 请复核上面这条回答` }) as MessagingMessage
+    expect(redirected.mentions).toEqual([third.id])
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sent.filter(item => item.assistantId && item.replyTo === redirected.id))
+        .toMatchObject([{ assistantId: third.id }])
+    })
+    expect(JSON.parse(run.mock.calls.at(-1)![0].source!).quotedMessage).toMatchObject({ messageId: originalReply.id })
+
+    await service.request({ action: 'save-athena-profile', accountId, assistantId: specialist.id,
+      profile: { name: 'Artemis', character: 'artemis', persona: '', groupMentionEnabled: false } })
+    const mutedRedirect = await service.request({ action: 'send', conversationId: group.id, replyTo: originalReply.id,
+      text: `@${third.name} 请再看一次` }) as MessagingMessage
+    expect(mutedRedirect.mentions).toEqual([])
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sent.find(item => item.id === mutedRedirect.id)).toMatchObject({ replyTo: originalReply.id, mentions: [] })
+    })
+    expect(sent.some(item => item.assistantId && item.replyTo === mutedRedirect.id)).toBe(false)
   })
 
   it('previews a directory on the owner device and shares once, only after the owner confirms', async () => {
@@ -1008,6 +1030,7 @@ describe('desktop messaging', () => {
     const request = { id: randomUUID(), requesterId: 'contact-b', roomId: room.id,
       assistantId: assistant.id, profileId: assistant.profileId, folderId, query }
     let requests: typeof request[] = [], messages: MessagingWireMessage[] = []
+    let folders = [{ id: folderId, name: '验收资料' }]
     const answer = vi.fn()
     const search = vi.fn(async () => ({
       scope: 'content' as const, provider: 'local' as const, count: 6, nextOffset: null,
@@ -1018,7 +1041,7 @@ describe('desktop messaging', () => {
       }))
     }))
     const athena = new AthenaService({ root: makeRoot(), runtime: () => undefined, token: 'test',
-      retrieve: vi.fn(), searchKnowledgeFolder: search, knowledgeFolders: async () => [{ id: folderId, name: '验收资料' }],
+      retrieve: vi.fn(), searchKnowledgeFolder: search, knowledgeFolders: async () => folders,
       navigate: vi.fn(), isWorkspaceCurrent: () => false, workspace: vi.fn(), insertImage: vi.fn() })
     const run = vi.spyOn(athena, 'run')
     const transport = vi.fn<MessagingTransport>(async (route, init) => {
@@ -1042,6 +1065,17 @@ describe('desktop messaging', () => {
     expect(search).not.toHaveBeenCalled()
 
     await service.request({ action: 'save-athena-profile', accountId, profile: { ...profile, shareGroupKnowledge: true } })
+    const wrongDevice = { ...request, id: randomUUID() }
+    const directOwner = { ...request, id: randomUUID(), requesterId: accountId }
+    folders = []
+    requests = [wrongDevice, directOwner]
+    await service.request({ action: 'refresh' })
+    await vi.waitFor(() => {
+      expect(answer).toHaveBeenCalledWith('/group-knowledge/' + wrongDevice.id, { available: false, items: [] })
+      expect(answer).toHaveBeenCalledWith('/group-knowledge/' + directOwner.id, { available: false, items: [] })
+    })
+    expect(search).not.toHaveBeenCalled()
+    folders = [{ id: folderId, name: '验收资料' }]
     const allowed = { ...request, id: randomUUID() }
     const outsider = { ...request, id: randomUUID(), requesterId: 'contact-c' }
     requests = [allowed, outsider]

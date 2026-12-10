@@ -434,6 +434,18 @@ export function ownedRoomAssistant(db, actor, roomId, id) {
     .bind(roomId, id, actor.membership_id).first()
 }
 
+export async function roomKnowledgeParticipants(db, actor, roomId) {
+  const { results } = await db.prepare(`
+    SELECT seat.id, seat.name AS alias, ${displayNameColumn('owner')} AS ownerName
+    FROM yigoutong_room_members member
+    JOIN yigoutong_room_assistants seat ON seat.room_id=member.room_id
+    JOIN yigoutong_organization_members membership ON membership.membership_id=seat.owner_membership_id
+    JOIN users owner ON owner.id=membership.user_id AND owner.disabled=0
+    WHERE member.room_id=? AND member.membership_id=? ORDER BY seat.id
+  `).bind(roomId, actor.membership_id).all()
+  return results.map(({ id, alias, ownerName }, index) => ({ id, alias, name: `${ownerName}的${alias}`, key: `A${index + 1}` }))
+}
+
 export async function setAssistantTyping(db, actor, { roomId, assistantId, messageId, active }, now) {
   const { meta } = await db.prepare(`
     UPDATE yigoutong_room_assistant_mentions SET typing_until=?1
@@ -603,11 +615,11 @@ export async function sendMessage(db, actor, message, fingerprint, reminder, kno
       WHERE room_id=?3 AND assistant_id=?4 AND message_id=?5
         AND EXISTS (SELECT 1 FROM yigoutong_send_receipts WHERE id=?1 AND attempt_id=?2)
     `).bind(message.id, attempt, message.roomId, assistantId, message.replyTo)] : []),
-    ...(knowledge?.question && !assistantId && message.roomId && message.mentions.length
-      ? enqueueGroupKnowledge(db, message, attempt, knowledge.question) : []),
+    ...(knowledge?.questions && !assistantId && message.roomId && message.mentions.length
+      ? enqueueGroupKnowledge(db, message, attempt, knowledge.questions) : []),
     db.prepare(`
       INSERT INTO yigoutong_mail (id, payload, created_at, expires_at)
-      SELECT id, ${knowledge?.question ? `json_set(${payload}, '$.groupKnowledgeAssignments', json((${knowledgeAssignments})))` : payload},
+      SELECT id, ${knowledge?.questions ? `json_set(${payload}, '$.groupKnowledgeAssignments', json((${knowledgeAssignments})))` : payload},
         created_at, expires_at FROM yigoutong_send_receipts receipt
       WHERE id = ?2 AND attempt_id = ?3
     `).bind(JSON.stringify({ ...message, recallUntil: expires }), message.id, attempt),
@@ -632,7 +644,7 @@ export async function sendMessage(db, actor, message, fingerprint, reminder, kno
     `).bind(message.id, expires, attachments, attempt),
     db.prepare(`
       SELECT receipt.sender_membership_id, receipt.created_at, receipt.fingerprint, receipt.expires_at, receipt.recalled_at, receipt.assistant_mentions,
-        ${knowledge?.question ? `(${knowledgeAssignments})` : 'NULL'} AS knowledge_assignments,
+        ${knowledge?.enabled && !assistantId && message.roomId && message.mentions.length ? `(${knowledgeAssignments})` : 'NULL'} AS knowledge_assignments,
         EXISTS (SELECT 1 FROM yigoutong_recall_audience WHERE message_id = receipt.id
           AND membership_id = receipt.sender_membership_id) AS can_recall
       FROM yigoutong_send_receipts receipt WHERE receipt.id = ?

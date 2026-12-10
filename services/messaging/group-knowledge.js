@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto'
 import { requestsGroupKnowledge } from '../../src/main/messaging/group-context.ts'
+import { groupAssistantInstructions } from '../../src/shared/group-assistant-addresses.ts'
+import { classifyResearchCreationRequest } from '../../packages/dsh-research-task-runtime/component-delivery-intent.js'
+import { requestedVideo } from '../../packages/dsh-research-task-runtime/seedance-profile.js'
 
 const waitForDevice = 14_000
 const presenceTtl = 24_000
@@ -22,27 +25,40 @@ const roomScope = `FROM ework_group_knowledge_tasks task
     AND ${sourceFor('profile')}=task.scope`
 
 export function groupKnowledgeQuestion(text) {
-  if (!text.trim() || /(?:不要|不用|别).{0,5}(?:查|看|读|搜|访问|使用).{0,7}知识库/u.test(text)) return ''
-  const question = text.trim().replace(/(?:^|\s)[@＠][^\s，。！？；：、]+/gu, ' ').trim()
-  if (!question || /(?:生成|制作|做一[个份张]|导出|发群|上传|create|generate|export)\s*.{0,20}(?:文件|视频|图片|表格|文稿|PPT|DOCX|PDF|XLSX|附件|document|file|image|video)/iu.test(question)) return ''
+  const question = text.replace(/\x60{3}[\s\S]*?(?:\x60{3}|$)|^[\t ]*>[^\n]*$|\x60([a-z0-9_.-]{1,100})\x60|\x60[^\x60\n]*\x60/gimu,
+    (_quoted, code) => code ?? ' ')
+    .trim().replace(/(?:^|\s)[@＠][^\s，。！？；：、]+/gu, ' ').trim()
+  if (!question || /(?:不要|不用|别|无需|请勿)\s*(?:再|去|从|在|用|查|看|读|搜|访问|使用|检索|查阅|\s){0,8}(?:云端|本机|本地|共享)?知识(?:库|文档)|\b(?:do not|don['’]t|never|without)\b[^.!?]{0,36}\bknowledge (?:base|library)\b/iu.test(question)) return ''
+  if (/^(?:(?:请|帮我)\s*)?(?:\/(?:工作)(?:\s|[：:]|$)|(?:用|使用|通过)\s*(?:EWork\s*)?工作模式)/iu.test(question) ||
+      classifyResearchCreationRequest(question, 'file') || requestedVideo(question) ||
+      /(?:生成|制作|做一[个份张]|写成|导出|发群|上传|create|generate|export)\s*.{0,20}(?:文件|视频|图片|表格|文稿|文档|PPT|DOCX|Word|PDF|XLSX|Excel|附件|document|file|image|video)/iu.test(question)) return ''
   return requestsGroupKnowledge(question) || /[?？]$|(?:是什么|是哪个|是多少|在哪里|什么时候|怎么查|怎么规定)(?:呢|吗|呀)?[。！!]?$/u.test(question)
     ? question : ''
+}
+
+export function groupKnowledgeQuestions(text, assistantIds, participants = []) {
+  const instructions = groupAssistantInstructions(text, participants)
+  return Object.fromEntries(assistantIds.flatMap(id => {
+    const question = groupKnowledgeQuestion(instructions.size ? instructions.get(id) ?? '' : text)
+    return question ? [[id, question]] : []
+  }))
 }
 
 export const authorizedHostedReply = `SELECT 1 ${roomScope} AND task.id=?13 AND task.message_id=?12
   AND task.assistant_id=?11 AND task.state='answered' AND task.answer=?14`
 
-export function enqueueGroupKnowledge(db, message, attempt, question) {
-  const bindings = [message.id, attempt, question, message.createdAt, message.createdAt - presenceTtl, waitForDevice]
+export function enqueueGroupKnowledge(db, message, attempt, questions) {
+  const bindings = [message.id, attempt, JSON.stringify(questions), message.createdAt, message.createdAt - presenceTtl, waitForDevice]
   return [db.prepare(`INSERT OR IGNORE INTO ework_group_knowledge_tasks
     (id, message_id, assistant_id, room_id, requester_membership_id, owner_membership_id, scope, question, due_at, created_at, state)
     SELECT lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-' || lower(hex(randomblob(2))) || '-' ||
       lower(hex(randomblob(2))) || '-' || lower(hex(randomblob(6))), receipt.id, seat.id, seat.room_id, receipt.sender_membership_id,
-      owner.membership_id, ${sourceFor('profile')}, ?3,
+      owner.membership_id, ${sourceFor('profile')}, question.value,
       ?4 + CASE WHEN ${sourceFor('profile')} <> 'cloud' AND presence.seen_at > ?5 THEN ?6 ELSE 0 END, ?4, 'waiting'
     FROM yigoutong_send_receipts receipt
     JOIN yigoutong_room_assistant_mentions mention ON mention.message_id=receipt.id
     JOIN yigoutong_room_assistants seat ON seat.id=mention.assistant_id AND seat.room_id=mention.room_id
+    JOIN json_each(?3) question ON question.key=seat.id
     JOIN yigoutong_organization_members owner ON owner.membership_id=seat.owner_membership_id
     JOIN yigoutong_assistant_sync profile ON profile.user_id=owner.user_id AND profile.kind='profile' AND profile.assistant_id=seat.profile_id
     LEFT JOIN ework_group_knowledge_presence presence ON presence.owner_id=owner.user_id
