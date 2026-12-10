@@ -1158,6 +1158,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
               conversationId={current.id} group={current.kind === 'group'} people={allPeople} directory={directory}
               joinNotice={thread.joinNotice} joinNotices={thread.joinNotices}
               groupAssistantTyping={thread.groupAssistantTyping} groupAssistantProgress={thread.groupAssistantProgress}
+              groupAssistantProgressById={thread.groupAssistantProgressById}
               reactionApi={reactionApi} report={error => tell(errorMessage(error, '暂时无法添加表情回应。'))}
               accountProfile={accountProfile} active={active} canSend={canCompose} athenaPending={thread.athenaPending} assistant={assistant}
               canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} loading={loadingThread} selectedMenu={chosenMessage?.id} load={load}
@@ -1344,6 +1345,7 @@ function GroupPrivateResultDialog({ message, dismiss, preview, choose, share, de
     {candidates.length > 0 && <ul className="im-group-result-list" aria-label="候选文件">
       {candidates.map((name, index) => <li key={index}>{name}</li>)}
     </ul>}
+    {result.kind === 'work' && message.text && <div className="im-group-result-text">{message.text}</div>}
     {attachments.map(file => <button type="button" key={file.id} className="im-secondary"
       onClick={() => preview(file)}>预览 {file.name}</button>)}
     {error && <p className="im-contact-error" role="alert">{error}</p>}
@@ -1353,7 +1355,7 @@ function GroupPrivateResultDialog({ message, dismiss, preview, choose, share, de
         {attachments.length ? '重新选择文件' : '选择要分享的文件'}
       </button>}
       <button type="button" className="im-secondary" disabled={busy} onClick={dismiss}>取消</button>
-      <button type="button" className="im-primary" disabled={busy || !directory && !attachments.length}
+      <button type="button" className="im-primary" disabled={busy || !directory && !attachments.length && !(result.kind === 'work' && message.text)}
         onClick={() => void submit(share)}>确认分享到原群</button>
     </div>
   </Modal>

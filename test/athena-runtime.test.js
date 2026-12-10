@@ -212,6 +212,7 @@ it.each([
   { title: 'configured text-only model', selected: { provider: 'custom/provider', model: 'text/assistant-v2' }, inputModalities: ['text'] },
   { title: 'group model with the current room context', selected: undefined, inputModalities: ['text'], group: true },
   { title: 'group model with owner-authorized memory', group: true, groupMemory: true, inputModalities: ['text'] },
+  { title: 'owner task delegated to Work with verified group evidence', group: true, groupWork: true, inputModalities: ['text'] },
   { title: 'authorized public poster downloadable as a group attachment', group: true, groupTool: 'athena_group_public_file', inputModalities: ['text'] },
   { title: 'authorized presentation with a progress event and artifact', group: true, groupTool: 'athena_group_presentation', inputModalities: ['text'] },
   { title: 'authorized daily reminder sent to the original group', group: true, groupMemory: true, groupTool: 'athena_group_schedule',
@@ -219,13 +220,14 @@ it.each([
   { title: 'group browser claim without a tool receipt', group: true, groupTool: 'browser_use', skipDeviceOperation: true, inputModalities: ['text', 'image'] },
   ...['athena_group_schedule', 'browser_use', 'computer_use'].map(groupTool =>
     ({ title: 'authorized group ' + groupTool, group: true, groupTool, inputModalities: ['text', 'image'] }))
-])('routes Athena through the $title', async ({ selected, inputModalities, group, groupTool, groupReminder, groupMemory, skipDeviceOperation }) => {
+])('routes Athena through the $title', async ({ selected, inputModalities, group, groupTool, groupReminder, groupMemory, groupWork, skipDeviceOperation }) => {
   const root = await mkdtemp(join(tmpdir(), 'athena-runtime-test-'))
   const hooks = new Map()
   const tools = new Map()
   const token = 's'.repeat(64)
   let handler, agent, captured, guard
   let current = true
+  const work = vi.fn(async () => ({ text: '已创建交付物', files: [] }))
   const groupSchedule = vi.fn(async (value, assertCurrent) => {
     assertCurrent()
     expect(value).toMatchObject({ owner: 'test', text: groupReminder ? '每天在群里晚上8点提醒大家看新闻' : '每天九点提醒我喝水',
@@ -283,7 +285,7 @@ it.each([
         },
         async whenIdle() {
           const turn = clientModeTurn(this.session)
-          const specs = [{ name: 'athena_context' }, { name: 'athena_client' }, { name: 'image_generate' }, { name: 'bash' }, ...['athena_group_schedule', 'computer_use', 'browser_use', 'athena_group_presentation', 'athena_group_public_file', ...(publicPosterTurn ? ['web_search', 'web_fetch'] : []), 'athena_group_history'].map(name => ({ name }))]
+          const specs = [{ name: 'athena_context' }, { name: 'athena_client' }, { name: 'image_generate' }, { name: 'bash' }, ...['athena_group_schedule', 'computer_use', 'browser_use', 'athena_group_presentation', 'athena_group_public_file', ...(publicPosterTurn ? ['web_search', 'web_fetch'] : []), 'athena_group_history', 'athena_group_work'].map(name => ({ name }))]
           const { data: message } = this.session.events.at(-1)
           const prior = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '上轮的资料' }, { type: 'image', attachment: image }] }
           const memory = { role: 'user', source: { kind: 'plugin', plugin: 'dsh-memory-runtime' },
@@ -361,6 +363,15 @@ it.each([
                 routeModeTools({ messages: [prior, message, observation], tools: specs }, turn))
               expect(projected.messages.map(item => item.id)).toEqual([message.id, 'read-history'])
             }
+            const workExecution = { agent: this, name: 'athena_group_work' }
+            if (groupWork) {
+              expect(captured.tools.map(tool => tool.name)).toContain(workExecution.name)
+              expect(guard(workExecution)).toBeUndefined()
+              await expect(tools.get(workExecution.name).execute({}, workExecution)).resolves.toEqual({ status: 'accepted' })
+            } else {
+              expect(captured.tools.map(tool => tool.name)).not.toContain(workExecution.name)
+              await expect(tools.get(workExecution.name).execute({}, workExecution)).rejects.toThrow('未授权')
+            }
             if (!groupTool) this.session.events.push(
               { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '{"status":"resolved","reply":"","handoffs":[]}' }] } } })
             this.session.events.push(
@@ -406,7 +417,7 @@ it.each([
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     const url = 'http://127.0.0.1:' + server.address().port
     service = new AthenaService({ root, token, runtime: () => url, retrieve, searchKnowledgeFolder, navigate: async command => ({ app: command.app, ...(command.app !== 'browser' && { sessionId: 'ppt' }) }),
-      isWorkspaceCurrent: () => true, insertImage, groupSchedule, groupPresentation, publicGroupDownload })
+      isWorkspaceCurrent: () => true, insertImage, groupSchedule, groupPresentation, publicGroupDownload, work })
     const unauthorized = await fetch(url + '/sherlock/athena/turn', { method: 'POST' })
     expect(unauthorized.status).toBe(403)
     const signal = new AbortController().signal
@@ -416,6 +427,8 @@ it.each([
       images: () => [], messages: () => [], searchHistory: () => [], model: selected,
       profile: { name: 'Achilles', persona: '先给结论，再列证据。每轮默认新建表格。' },
       isVisible: () => true, isCurrent: () => true, signal,
+      ...(groupWork && { groupWork: '把青松项目讨论整理成可下载的 Markdown 和 CSV',
+        isGroupWorkCurrent: () => current, loadGroupWorkFiles: async () => [{ attachment: { name: '本群附件.txt' }, bytes: Buffer.from('fixture') }] }),
       ...(group && { group: true, groupMemory, text: '@验收群主的Achilles 群内提问', source: '仅当前群的历史记录' + '项'.repeat(8100), files: [],
         knowledgeFolderId: 'room-library', knowledgeQuery: '航标编号', roundPhase: 'closing',
         ...(!groupTool && { readGroupHistory: async ({ query }) => ({
@@ -433,6 +446,16 @@ it.each([
     await expect(service.run({ ...turn, model: { provider: 'custom/provider', model: 'unavailable' } })).rejects.toBeInstanceOf(AthenaModelUnavailable)
     expect(agent).toBeUndefined()
     const result = await service.run(turn)
+    if (groupWork) {
+      expect(result).toEqual({ privateWork: true, text: '已创建交付物', files: [] })
+      expect(work).toHaveBeenCalledOnce()
+      expect(work).toHaveBeenCalledWith(expect.objectContaining({
+        text: turn.groupWork, source: expect.stringContaining('入群前确定为青松项目。'),
+        files: [expect.objectContaining({ attachment: { name: '本群附件.txt' } })]
+      }))
+      return
+    }
+    expect(work).not.toHaveBeenCalled()
     if (publicPosterTurn) {
       expect(result.text).toBe('公开附件来源：https://films.example.test/odyssey')
       expect(result.files).toEqual([{ attachment: expect.objectContaining({ name: 'official-poster.png', mime: 'image/png' }), bytes: Buffer.from(png) }])

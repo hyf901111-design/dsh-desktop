@@ -45,6 +45,37 @@ export function explicitlyMentionsGroupAssistant(text: string, participants: Par
   return normalizeGroupMentions(authored, participants).mentions.includes(assistantId)
 }
 
+export function groupAssistantInstructions(text: string, participants: Participant[], replyTarget?: string) {
+  const authored = text.replace(/```[\s\S]*?```|^[\t ]*>[^\n]*$/gmu, '').trim()
+  const names = namesByPrefix(participants)
+  const tasks = new Map<string, string>()
+  let targets: string[] = []
+  let body: string[] = []
+  const save = () => {
+    const task = body.join('\n').trim()
+    if (task) for (const id of targets) tasks.set(id, [tasks.get(id), task].filter(Boolean).join('\n'))
+  }
+  for (const line of authored.split('\n')) {
+    let rest = line.trim().replace(/^(?:请\s*|please\s+)(?=[@＠])/iu, '')
+    const addressed: string[] = []
+    while (/^[@＠]/u.test(rest)) {
+      const target = takeName(rest, names)
+      const seat = target && recipient(target.name, participants, false)
+      if (!target || !seat) break
+      addressed.push(seat.id)
+      rest = target.rest.replace(/^[:：,，、\s]+/u, '')
+    }
+    if (addressed.length) {
+      save()
+      targets = body.some(part => part.trim()) ? addressed : [...targets, ...addressed]
+      body = [rest]
+    } else body.push(line)
+  }
+  save()
+  if (!tasks.size && replyTarget && authored && !/^[@＠]/u.test(authored)) tasks.set(replyTarget, authored)
+  return tasks
+}
+
 export type GroupActionTool = 'athena_group_schedule' | 'athena_messaging' | 'browser_use' | 'computer_use' |
   'athena_local_files' | 'athena_share_local_file' | 'athena_client' | 'athena_group_presentation' | 'athena_group_screenshot' |
   'web_search' | 'web_fetch' | 'athena_group_public_file' | 'athena_work'

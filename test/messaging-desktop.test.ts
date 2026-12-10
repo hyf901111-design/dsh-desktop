@@ -783,7 +783,9 @@ describe('desktop messaging', () => {
     const work = await checkTurn('用工作模式生成青松项目报告', originalReply.id)
     expect(work.turn.groupTools).toEqual(['athena_work'])
     expect(sent.find(item => item.assistantId === agent.id && item.replyTo === work.sentMessage.id))
-      .toMatchObject({ roomId: room!.id, attachments: [generated.attachment] })
+      .toMatchObject({ roomId: room!.id, attachments: [], text: '本轮操作结果已放到请求者与我的私聊。' })
+    expect(((await service.request({ action: 'thread', conversationId: child.id })) as MessagingThread)
+      .messages.at(-1)).toMatchObject({ text: '已生成工作交付物', attachments: [generated.attachment] })
 
     await service.request({ action: 'set-visible-thread', conversationId: null })
     run.mockResolvedValueOnce({ text: '来源：https://example.test/poster', files: [generated] })
@@ -824,6 +826,38 @@ describe('desktop messaging', () => {
       expect(sent.find(item => item.replyTo === mirrored.id)?.text).toContain('本机操作需由此智能体的所有者')
     }
 
+    const pending = new Map<string, () => void>()
+    const combinedTask = '请把上面的内容做成带索引的 Markdown 和 CSV'
+    const input = '会议决定使用季度销售额做对照'
+    const context = await service.request({ action: 'send', conversationId: group.id, text: input }) as MessagingMessage
+    await vi.waitFor(async () => expect((await thread()).messages.find(item => item.id === context.id)?.status).toBe('sent'))
+    run.mockImplementation(async turn => {
+      if (!turn.group || !turn.profile) throw Error('Expected a group turn')
+      const name = turn.profile.name
+      turn.progress?.('正在处理 ' + name)
+      await new Promise<void>(resolve => pending.set(name, resolve))
+      return { text: '结果 ' + name, files: [] }
+    })
+    const parallel = await service.request({ action: 'send', conversationId: group.id,
+      text: `@${agent.name} @${peer.name} ${combinedTask}` }) as MessagingMessage
+    await vi.waitFor(async () => {
+      const state = await thread()
+      expect(state.groupAssistantTyping?.sort()).toEqual([agent.id, peer.id].sort())
+      expect(state.groupAssistantProgressById).toEqual({ [agent.id]: '正在处理 Apollo', [peer.id]: '正在处理 ' + peer.name.replace('群主的', '') })
+      expect(pending.size).toBe(2)
+    })
+    const turns = run.mock.calls.slice(-2).map(([turn]) => turn)
+    for (const turn of turns) {
+      expect(turn).toMatchObject({ group: true, groupWork: combinedTask })
+      expect(turn.source?.includes(input)).toBe(true)
+    }
+    pending.get('Apollo')?.()
+    await vi.waitFor(async () => expect((await thread()).groupAssistantTyping).toEqual([peer.id]))
+    for (const finish of pending.values()) finish()
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sent.filter(item => item.assistantId && item.replyTo === parallel.id)).toHaveLength(2)
+    })
   })
 
   it('previews a directory on the owner device and shares once, only after the owner confirms', async () => {

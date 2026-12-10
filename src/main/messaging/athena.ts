@@ -38,7 +38,7 @@ type GroupKnowledge =
   | { status: 'unconfigured' | 'no_hit' | 'unavailable' }
   | { status: 'ready'; citations?: { name: string; excerpt: string; page?: number }[] }
 type GroupFileIssue = { actionError: string; fileCandidates?: string[] }
-type AthenaRunResult = { text: string; files: StoredAttachment[]; rotate?: boolean } & Partial<GroupFileIssue>
+type AthenaRunResult = { text: string; files: StoredAttachment[]; rotate?: boolean; privateWork?: true } & Partial<GroupFileIssue>
 
 type Turn = {
   sessionId: string
@@ -66,6 +66,11 @@ type Turn = {
 } & ({
   group: true; groupContext?: GroupContext; groupMemory?: true; knowledgeQuery?: string; collaborationRequested?: true
   roundPhase?: 'working' | 'closing'; groupRoom?: { roomId: string; assistantId: string }
+  groupWork?: string
+  groupWorkSource?: string
+  publicLookup?: true
+  isGroupWorkCurrent?(): boolean
+  loadGroupWorkFiles?(): Promise<StoredAttachment[]>
   readGroupHistory?(options: GroupHistoryRequest, signal: AbortSignal): Promise<GroupHistoryResult>
 } | {
   group?: undefined
@@ -85,6 +90,7 @@ type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?:
   groupFileIssue?: GroupFileIssue
   groupDeviceStarted?: boolean
   groupBrowser?: (input: unknown, signal: AbortSignal) => Promise<unknown>
+  workHistory?: Map<string, GroupHistoryResult['items'][number]>
 }
 
 function publicGroupFileReply(active: ActiveTurn) {
@@ -211,7 +217,13 @@ export class AthenaService {
           (before !== undefined && !validIdentifier(before)) ||
           (messageId !== undefined && (!validIdentifier(messageId) || before !== undefined || query)))
         throw Error('群聊历史检索参数无效。')
-      return turn.readGroupHistory({ before, messageId, query }, signal)
+      const result = await turn.readGroupHistory({ before, messageId, query }, signal)
+      if (turn.groupWork) {
+        const history = active.workHistory ??= new Map()
+        for (const item of result.items) history.set(item.messageId, item)
+        while (history.size > 12) history.delete(history.keys().next().value!)
+      }
+      return result
     }
     if (operation === 'group-progress') {
       this.groupAction(active, capability)
@@ -462,11 +474,25 @@ export class AthenaService {
     return packageAttachment('生成图片', await readFile(path, { signal }), outputLimit)
   }
 
-  async run(turn: Turn): Promise<AthenaRunResult> {
-    if (turn.groupTools?.includes('athena_work')) {
-      if (!turn.isCurrent() || !turn.isVisible() || !this.options.work) throw Error('请在此电脑上打开聊天并发起工作。')
-      return this.options.work(turn)
+  private async runWork(turn: Turn, text = turn.text, workHistory?: ActiveTurn['workHistory']): Promise<AthenaRunResult> {
+    if (!turn.isCurrent() || !this.options.work) throw Error('当前工作任务的授权已结束。')
+    if (!turn.group) return this.options.work(turn)
+    const isCurrent = () => !!turn.isGroupWorkCurrent?.()
+    if (!isCurrent()) throw Error('当前群聊工作任务的授权已结束。')
+    try {
+      const files = await turn.loadGroupWorkFiles?.() ?? []
+      const initial = turn.source ?? turn.groupWorkSource
+      const source = workHistory?.size ? [initial, JSON.stringify([...workHistory.values()]).slice(0, 12_000)].filter(Boolean).join('\n') : initial
+      const result = await this.options.work({ ...turn, text, files, source, isCurrent })
+      return { ...result, privateWork: true }
+    } catch (error) {
+      if (!isCurrent()) throw error
+      return { privateWork: true, files: [], text: '工作执行中断。请在「来自聊天的工作」查看执行记录。' }
     }
+  }
+
+  async run(turn: Turn): Promise<AthenaRunResult> {
+    if (turn.groupTools?.includes('athena_work')) return this.runWork(turn)
     const sessionId = turn.sessionId
     const cwd = join(this.options.root, sessionId)
     const transfer = await mkdtemp(join(tmpdir(), 'ework-athena-'))
@@ -495,6 +521,8 @@ export class AthenaService {
           group: turn.group, groupContext: turn.group ? turn.groupContext : undefined,
           groupHistory: turn.group && !!turn.readGroupHistory || undefined,
           groupMemory: turn.group ? turn.groupMemory : undefined, groupTools: turn.groupTools,
+          groupWork: turn.group && !!turn.groupWork && !!turn.isGroupWorkCurrent?.() || undefined,
+          publicLookup: turn.group ? turn.publicLookup : undefined,
           groupReminder: turn.group && turn.groupTools?.includes('athena_group_schedule') && asksForGroupReminder(turn.text) || undefined,
           knowledgeScoped: !!turn.knowledgeFolderId || undefined, knowledge,
           collaborationRequested: turn.group ? turn.collaborationRequested : undefined,
@@ -529,7 +557,8 @@ export class AthenaService {
         } else await response.body?.cancel()
         throw Error('Athena 暂时无法完成回复。')
       }
-      const result = await response.json() as { text?: string; media?: { name: string; file: string }[]; rotate?: boolean }
+      const result = await response.json() as { text?: string; media?: { name: string; file: string }[]; rotate?: boolean; work?: boolean }
+      if (result.work === true && turn.group && turn.groupWork) return await this.runWork(turn, turn.groupWork, active.workHistory)
       if (knowledge && !turn.isCurrent()) throw Error('群聊智能体的知识库配置已变化。')
       const artifact = active.groupPresentation ?? active.sharedLocalFile
       if (!artifact && turn.groupTools?.includes('athena_share_local_file'))

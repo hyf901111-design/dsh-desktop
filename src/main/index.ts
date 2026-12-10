@@ -123,7 +123,7 @@ import { localAcceptanceOrigin } from './local-acceptance-services'
 import { dirname, isAbsolute, join, normalize, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { parse } from 'yaml'
 import {
   app,
@@ -2016,12 +2016,24 @@ async function bootstrap(): Promise<void> {
       const memorySessionId = turn.group && turn.groupMemory
         ? 'athena-work-' + createHash('sha256').update(randomUUID()).digest('hex') : undefined
       if (memorySessionId) assistantMemories.bindWork(turn.sessionId, memorySessionId)
-      const result = await runAssistantWork(taskRpc, workspace.workspaceId, task, check, signal, turn.progress, outputFolder, memorySessionId)
+      const inputs: Array<{ path: string; name: string; mime: string }> = []
+      if (turn.group && turn.files.length) {
+        const inputFolder = '素材-' + turn.id
+        await mkdir(join(path, inputFolder), { mode: 0o700 })
+        for (const { attachment, bytes } of turn.files) {
+          check()
+          const name = attachment.name.replace(/[\\/:*?"<>|\p{Cc}]/gu, '_').replace(/^\.+/u, '').slice(0, 100) || '附件'
+          const relative = inputFolder + '/' + (inputs.length + 1) + '-' + name
+          await writeFile(join(path, relative), bytes, { flag: 'wx', mode: 0o600, signal })
+          inputs.push({ path: relative, name: attachment.name, mime: attachment.mime })
+        }
+      }
+      const reference = turn.group ? [turn.source, inputs.length && '本轮可读取的群聊附件 ' + JSON.stringify(inputs)].filter(Boolean).join('\n') : undefined
+      const result = await runAssistantWork(taskRpc, workspace.workspaceId, task, check, signal, turn.progress,
+        { outputFolder, sessionId: memorySessionId, model: turn.model, reference })
       check()
       const { files, omitted } = result.completed ? await readAssistantDeliverables(root, check) : { files: [], omitted: false }
-      const text = turn.group
-        ? result.completed ? files.length ? '已生成以下文件。' : '工作已完成，执行记录可在「来自聊天的工作」查看。' : '工作尚未完成，执行记录可在「来自聊天的工作」查看。'
-        : result.text
+      const text = result.text
       return { files, text: omitted ? text + '部分文件超出聊天附件限制，可在工作中查看。' : text }
     },
     async groupPresentation(input, check) {

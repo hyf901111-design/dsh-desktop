@@ -26,7 +26,7 @@ it.each([undefined, 'athena-work-' + 'e'.repeat(64)])('runs the original owner t
     return {}
   })
   const signal = new AbortController().signal
-  const result = await runAssistantWork(rpc as Rpc, 'workspace', '整理任务资料', () => {}, signal, progress, undefined, requestedSessionId)
+  const result = await runAssistantWork(rpc as Rpc, 'workspace', '整理任务资料', () => {}, signal, progress, { sessionId: requestedSessionId })
   expect(rpc.mock.calls[0]?.[1]).toEqual({ workspaceId: 'workspace', ...(requestedSessionId && { sessionId: requestedSessionId }) })
   expect(rpc.mock.calls.find(([method]) => method === 'session.prompt')?.[1])
     .toEqual({ sessionId: workSessionId, mode: 'queue', clientMode: 'conversation', content: [{ type: 'text', text: '整理任务资料' }] })

@@ -89,6 +89,7 @@ export type MessagingGroupPrivateResult = {
   requestId: string
 } & ({ kind: 'directory'; directory: MessagingDirectoryResult }
   | { kind: 'screenshot' }
+  | { kind: 'work' }
   | { kind: 'file-choice'; candidates: string[] })
 
 export type MessagingWireMessage = {
@@ -157,6 +158,7 @@ export type MessagingThread = {
   groupHistorySyncIncomplete?: true
   groupAssistantTyping?: string[]
   groupAssistantProgress?: { assistantId: string; label: string }
+  groupAssistantProgressById?: Record<string, string>
   joinNotice?: MessagingPerson[]
   joinNotices?: MessagingGroupJoinNotice[]
   recalledIds?: string[]
