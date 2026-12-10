@@ -56,6 +56,23 @@ describe('group assistant assignments', () => {
       .toEqual(['athena_group_presentation', 'web_search', 'web_fetch'])
   })
 
+  it('routes a request to find and send an existing public poster to the group', () => {
+    const request = (task: string) => groupActionRequest('@群主的Apollo ' + task, participants)
+    const tools = ['athena_group_public_file', 'web_search', 'web_fetch']
+    expect(request('帮我找一张奥德赛的电影海报发群里')?.tools).toEqual(tools)
+    expect(request('下载 https://example.com/海报.jpg 发给大家')?.tools).toEqual(tools)
+    expect(request('把「https://example.com/海报.jpg」作为附件发群里')?.tools).toEqual(tools)
+    expect(request('请别下载 https://example.com/海报.jpg，只发网址到群里')?.tools ?? []).not.toContain('athena_group_public_file')
+    expect(request('找一份这部电影的公开新闻稿 PDF，作为附件发到本群')?.tools).toEqual(tools)
+    expect(request('找一下奥德赛海报，只发链接到群里')?.tools).toEqual(['web_search', 'web_fetch'])
+    expect(request('找一张奥德赛的电影海报，不要发群里')?.tools).not.toContain('athena_group_public_file')
+    expect(request('找一张奥德赛的电影海报，但先别把图片发群里')?.tools).toEqual(['web_search', 'web_fetch'])
+    expect(request('找一张奥德赛的海报发群里，先让我预览')?.tools).toEqual(['web_search', 'web_fetch'])
+    expect(request('帮我找一张奥德赛的电影海报看一下')?.tools).toEqual(['web_search', 'web_fetch'])
+    expect(request('从我电脑桌面找一张海报发群里')?.tools).not.toContain('athena_group_public_file')
+    expect(request('生成一张奥德赛的海报发群里')?.tools ?? []).not.toContain('athena_group_public_file')
+  })
+
   it('retains a standalone file path supplied before a direct mention', () => {
     const path = '/Users/example/Desktop/EWork\\ 介绍\\ 4-5p.pptx'
     expect(groupActionRequest(`${path}\n\n@群主的Apollo 发群里`, participants)).toEqual({
@@ -96,6 +113,7 @@ describe('group assistant assignments', () => {
     const own = groupActionRequest('@群主的Apollo 给我的桌面截张图发群里', participants)
     expect(own?.tools).toEqual(['athena_group_screenshot'])
     expect(groupActionIsPrivate(own!.tools)).toBe(true)
+    expect(groupActionRequest('@群主的Apollo 帮我把桌面截图发群里', participants)?.tools).toEqual(['athena_group_screenshot'])
     expect(groupActionRequest('@群主的Apollo 给我的桌面截个图', participants)?.tools).toEqual(['athena_group_screenshot'])
     expect(groupActionRequest('@群主的Apollo 别给我的桌面截个图', participants)).toBeUndefined()
     expect(groupActionRequest('@群主的Apollo 给你爸爸的桌面截图发群里', participants)).toBeUndefined()

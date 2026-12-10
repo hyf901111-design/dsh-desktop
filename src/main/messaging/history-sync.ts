@@ -50,9 +50,11 @@ export async function syncMessagingHistory(
     store.acknowledgeConversationDeletion(deletion.id, deletion.before)
   }
   let directory = initialDirectory
+  let moreHistory = false
   for (let page = 0; page < 3; page++) {
     const items = await cloud.history(store.historyCursor(), signal)
     current()
+    moreHistory = items.length === 50
     if (!items.length) break
     if (items.some(entry => 'message' in entry && entry.message.roomId &&
       !directory.rooms.some(room => room.id === entry.message.roomId))) {
@@ -63,7 +65,7 @@ export async function syncMessagingHistory(
     for (const entry of items) updated = restore(store, owner, directory, entry) || updated
     store.advanceHistoryCursor(items.at(-1)!.seq)
     if (updated) changed()
-    if (items.length < 50) break
+    if (!moreHistory) break
   }
 
   const pending = store.pendingHistory(16)
@@ -98,4 +100,5 @@ export async function syncMessagingHistory(
     }
     store.acknowledgeHistory(entry.seq)
   }
+  return moreHistory
 }

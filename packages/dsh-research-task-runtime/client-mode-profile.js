@@ -57,7 +57,7 @@ const modeFor = stamp => Object.hasOwn(welcomePages, stamp) ? 'conversation' : s
 function humanModeText(blocks) {
   const contents = blocks.map(block => readImageFactoryContext(block.text)?.text ?? block.text).join('\n')
   // Attached evidence stays on the model wire and outside action intent.
-  return canvasHumanText(contents.replace(/<browser-source>[\s\S]*?<\/browser-source>/gu,'')) ?? ''
+  return canvasHumanText(contents.replace(/<browser-source>[\s\S]*?<\/browser-source>|<group-work-context>[\s\S]*?<\/group-work-context>/gu,'')) ?? ''
 }
 
 function previousVideoBrief(events, message, mode) {

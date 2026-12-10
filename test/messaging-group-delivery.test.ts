@@ -9,10 +9,10 @@ const message = (fields: Partial<MessagingMessage> = {}): MessagingMessage => ({
 })
 
 describe('group assistant delivery boundaries', () => {
-  it('opens a greeting as a fresh turn and ignores an unrelated quote for a knowledge request', () => {
+  it('keeps greetings lightweight and retains explicit reply references', () => {
     const unrelated = message({ text: '继续讨论 Cloudflare R2 存储方案。' })
     expect(groupContextMode('@我的智能体 hi', unrelated)).toBe('current')
-    expect(groupContextMode('能帮我看下我的知识库嘛', unrelated)).toBe('current')
+    expect(groupContextMode('能帮我看下我的知识库嘛', unrelated)).toBe('reference')
     expect(requestsGroupKnowledge('能帮我看下我的知识库嘛')).toBe(true)
     expect(requestsGroupKnowledge('@我的智能体 hi')).toBe(false)
   })

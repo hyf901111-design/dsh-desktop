@@ -947,6 +947,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 
 .im-workspace .im-private-result-button { display: block; margin-top: 8px; }
+.im-workspace .im-group-result-text { max-height: 240px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .im-group-permissions {
   display: none; position: fixed; inset: auto; margin: 0; visibility: hidden;
   width: min(300px,calc(100vw - 16px)); max-height: calc(100dvh - 16px); padding: 6px; overflow-y: auto;
