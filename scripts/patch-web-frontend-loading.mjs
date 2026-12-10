@@ -15,6 +15,7 @@ import {patchHomeThemeAppearance} from './lib/home-theme-appearance.mjs'
 import {patchBoardTabsClient,stripBoardTabsClient} from './lib/board-tabs-client.mjs'
 import {patchSidebarNewNoteConversation,patchSidebarNewNoteShell,stripSidebarNewNoteConversation,stripSidebarNewNoteShell} from './lib/sidebar-new-note.mjs'
 import {patchAssistantReveal} from './lib/assistant-reveal.mjs'
+import { patchSessionModelSchema, patchSessionModelSelection } from './lib/session-model-selection.mjs'
 import {patchConversationComponents} from './lib/conversation-components.mjs'
 import {patchConversationCompactionLifecycle} from './lib/conversation-compaction-lifecycle.mjs'
 import {patchConversationMaintenanceStatus,stripConversationMaintenanceStatus} from './lib/conversation-maintenance-status.mjs'
@@ -384,7 +385,8 @@ writeFileSync(modeRuntimePath, patchStandardModeRuntime(readFileSync(modeRuntime
 
 const noteHostPath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-host-apiproxy/lib/index.js')
 const hostSource = patchOfficeSessionHost(patchSessionIdentityList(patchNoteForkHost(patchNoteSessionHost(readFileSync(noteHostPath, 'utf8')))))
-writeFileSync(noteHostPath, patchModelCatalogSchema(patchHostModelCatalog(patchOfficeCatalogTransport(hostSource))))
+writeFileSync(noteHostPath, patchSessionModelSelection(patchSessionModelSchema(
+  patchModelCatalogSchema(patchHostModelCatalog(patchOfficeCatalogTransport(hostSource))))))
 for (const [name, patch] of [['dsh-storage-domain', patchOfficeCatalogTable], ['dsh-storage-json', patchOfficeCatalogJson]]) {
   const path = join(process.cwd(), 'node_modules/@deepseek-ai', name, 'lib/index.js')
   writeFileSync(path, patch(readFileSync(path, 'utf8')))
@@ -395,8 +397,8 @@ const projectionCachePath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-s
 writeFileSync(projectionCachePath, patchOfficeProjectionCache(readFileSync(projectionCachePath, 'utf8')))
 const hostApiPath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-host-apiproxy/lib/types')
 for (const [file, patch] of [
-  ['api-proxy.js', patchHostModelCatalog],
-  ['api/sessions.schema.js', patchModelCatalogSchema]
+  ['api-proxy.js', source => patchSessionModelSelection(patchHostModelCatalog(source))],
+  ['api/sessions.schema.js', source => patchSessionModelSchema(patchModelCatalogSchema(source))]
 ]) {
   const path = join(hostApiPath, file)
   writeFileSync(path, patch(readFileSync(path, 'utf8')))

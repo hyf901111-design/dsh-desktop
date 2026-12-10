@@ -39,8 +39,7 @@ const TRANSIENT_STATUS_MS = 8_000
 
 let status = initialUpdateStatus(app.getVersion())
 let availableObserver: ((version: string) => void) | undefined
-let startupTimer: NodeJS.Timeout | undefined
-let intervalTimer: NodeJS.Timeout | undefined
+let automaticTimer: NodeJS.Timeout | undefined
 let resetTimer: NodeJS.Timeout | undefined
 let checkPromise: Promise<unknown> | undefined
 let lastCheckedAt = 0
@@ -166,11 +165,7 @@ export function startUpdateManager(): void {
   configureUpdater()
   const completed = consumeUpdateRestartReceipt(app.getPath('userData'), app.getVersion())
   if (completed) { status = completed; broadcast() }
-  startupTimer = setTimeout(
-    () => void checkForUpdates(),
-    UPDATE_STARTUP_DELAY_MS + Math.random() * UPDATE_STARTUP_JITTER_MS
-  )
-  intervalTimer = setInterval(() => void checkForUpdates(), UPDATE_CHECK_INTERVAL_MS)
+  scheduleAutomaticCheck(UPDATE_STARTUP_DELAY_MS + Math.random() * UPDATE_STARTUP_JITTER_MS)
   powerMonitor.on('resume', checkAfterResume)
 }
 
@@ -201,6 +196,7 @@ export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
   if (status.phase !== 'downloaded') transition({ type: 'check', manual })
   else status = { ...status, manual }
   lastCheckedAt = Date.now()
+  if (started && !stopped) scheduleAutomaticCheck()
   checkPromise = queryLatestUpdate().catch((error) => {
     transition({ type: 'error', errorStage: 'check', message: errorMessage(error) })
     if (manual) scheduleReset()
@@ -368,11 +364,9 @@ export function stopUpdateManager(): Promise<void> {
   if (updateAccess === 'production' && process.platform === 'darwin') cancelMacUpdateTransfer(autoUpdater)
   preparationController?.abort(Error('Update manager stopped.'))
   if (process.platform === 'darwin') disposeNativeMacPreparation(nativeUpdater)
-  if (startupTimer) clearTimeout(startupTimer)
-  if (intervalTimer) clearInterval(intervalTimer)
+  if (automaticTimer) clearTimeout(automaticTimer)
   if (resetTimer) clearTimeout(resetTimer)
-  startupTimer = undefined
-  intervalTimer = undefined
+  automaticTimer = undefined
   resetTimer = undefined
   if (started && app.isReady()) powerMonitor.removeListener('resume', checkAfterResume)
   return localDownloadUpdater?.dispose().catch(error => console.warn('[updater] isolated cache cleanup refused', error)) ?? Promise.resolve()
@@ -470,6 +464,16 @@ function scheduleReset(): void {
 
 function checkAfterResume(): void {
   if (shouldCheckAfterResume(lastCheckedAt)) void checkForUpdates()
+}
+
+function scheduleAutomaticCheck(delay = UPDATE_CHECK_INTERVAL_MS): void {
+  if (automaticTimer) clearTimeout(automaticTimer)
+  automaticTimer = setTimeout(() => {
+    automaticTimer = undefined
+    checkAfterResume()
+    // If another update operation deferred this check, keep the next one scheduled.
+    if (!automaticTimer && !stopped) scheduleAutomaticCheck()
+  }, delay)
 }
 
 function supportsDebianDownloads(): boolean {

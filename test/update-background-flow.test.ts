@@ -4,8 +4,8 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 
-const host=vi.hoisted(()=>({latest:'1.3.3',userData:'',native:undefined as any,updater:undefined as any,states:[] as any[],cancelRecovery:vi.fn(),armRecovery:vi.fn()}))
-vi.mock('electron',()=>({get autoUpdater(){return host.native},app:{getVersion:()=> '1.3.2',getName:()=> 'EWork Odyssey',getPath:()=>host.userData,isPackaged:true,isReady:()=>false},BrowserWindow:{getAllWindows:()=>[{isDestroyed:()=>false,webContents:{send:(_channel:string,status:unknown)=>host.states.push(status)}}]},ipcMain:{handle:vi.fn()},powerMonitor:{on:vi.fn(),removeListener:vi.fn()}}))
+const host=vi.hoisted(()=>({latest:'1.3.3',userData:'',native:undefined as any,updater:undefined as any,states:[] as any[],cancelRecovery:vi.fn(),armRecovery:vi.fn(),powerOn:vi.fn()}))
+vi.mock('electron',()=>({get autoUpdater(){return host.native},app:{getVersion:()=> '1.3.2',getName:()=> 'EWork Odyssey',getPath:()=>host.userData,isPackaged:true,isReady:()=>false},BrowserWindow:{getAllWindows:()=>[{isDestroyed:()=>false,webContents:{send:(_channel:string,status:unknown)=>host.states.push(status)}}]},ipcMain:{handle:vi.fn()},powerMonitor:{on:host.powerOn,removeListener:vi.fn()}}))
 vi.mock('electron-updater',()=>({default:{get autoUpdater(){return host.updater}}}))
 vi.mock('../src/main/update/mac-update-recovery',()=>({armMacRenameRecovery:(...args:unknown[])=>host.armRecovery(...args),repairRenamedMacDock:async()=>{}}))
 let manager:typeof import('../src/main/update/update-manager')
@@ -22,6 +22,40 @@ beforeEach(async()=>{
 afterEach(async()=>{await manager.stopUpdateManager();vi.useRealTimers();await rm(host.userData,{recursive:true,force:true})})
 async function preparing(manual=false){await manager.checkForUpdates(manual);await vi.waitFor(()=>{expect(manager.getUpdateStatus().phase).toBe('preparing');expect(host.native.checkForUpdates).toHaveBeenCalledOnce()})}
 async function ready(){await preparing();host.native.emit('update-downloaded');await vi.waitFor(()=>expect(manager.getUpdateStatus().phase).toBe('downloaded'))}
+
+it('checks hourly after startup and avoids a duplicate automatic check after wake or a manual check', async () => {
+  await manager.stopUpdateManager()
+  vi.useFakeTimers()
+  const jitter = vi.spyOn(Math, 'random').mockReturnValue(0)
+  try {
+    vi.resetModules()
+    manager = await import('../src/main/update/update-manager')
+    host.updater.checkForUpdates.mockImplementation(async () => host.updater.emit('update-not-available'))
+    manager.startUpdateManager()
+    const resume = host.powerOn.mock.lastCall?.[1] as () => void
+    const hour = 60 * 60 * 1_000
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(host.updater.checkForUpdates).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(hour - 1)
+    resume()
+    expect(host.updater.checkForUpdates).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    resume()
+    expect(host.updater.checkForUpdates).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(hour / 2)
+    await manager.checkForUpdates(true)
+    await vi.advanceTimersByTimeAsync(hour - 1)
+    expect(host.updater.checkForUpdates).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(host.updater.checkForUpdates).toHaveBeenCalledTimes(4)
+    vi.setSystemTime(Date.now() + 2 * hour)
+    resume()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(host.updater.checkForUpdates).toHaveBeenCalledTimes(5)
+  } finally {
+    jitter.mockRestore()
+  }
+})
 
 it('automatically downloads and extracts a discovered update, but never quits until the prepared update is explicitly installed',async()=>{
  await preparing();expect(host.updater.downloadUpdate).toHaveBeenCalledOnce();expect(host.native.checkForUpdates).toHaveBeenCalledOnce()

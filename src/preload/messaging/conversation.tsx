@@ -218,13 +218,14 @@ function MessageProfile({ name, self, image, athena, character, personId, organi
 }
 
 export function Messages({ messages, accountId, conversationId, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
-  athenaPending = false, groupAssistantTyping, groupAssistantProgress, assistant = DEFAULT_ATHENA_PROFILE, joinNotice, joinNotices, selectedMenu, selectedMessages, toggleMessage, load, preview, save, menu, perform, earlier, locateReply,
+  athenaPending = false, groupAssistantTyping, groupAssistantProgress, groupAssistantProgressById, assistant = DEFAULT_ATHENA_PROFILE, joinNotice, joinNotices, selectedMenu, selectedMessages, toggleMessage, load, preview, save, menu, perform, earlier, locateReply,
   loading = false, readingPosition, onReadingPosition, thumbnailSizes, reactionApi, report, previewGroupResult, openGroupPrivateChat }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
   directory: MessagingDirectory | null; accountProfile?: MessageAccountProfile; active: boolean;
   athenaPending?: boolean; canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
   groupAssistantTyping?: string[];
   groupAssistantProgress?: { assistantId: string; label: string };
+  groupAssistantProgressById?: Record<string, string>;
   assistant?: AthenaIdentity;
   joinNotice?: MessagingPerson[]; joinNotices?: MessagingGroupJoinNotice[];
   selectedMessages?: ReadonlySet<string>; toggleMessage: (id: string) => void;
@@ -559,7 +560,8 @@ export function Messages({ messages, accountId, conversationId, group, people, d
         </Fragment>
       })}
       {typingPeople.map(person => {
-        const step = groupAssistantProgress?.assistantId === person.id ? groupAssistantProgress.label : undefined
+        const step = groupAssistantProgressById?.[person.id] ??
+          (groupAssistantProgress?.assistantId === person.id ? groupAssistantProgress.label : undefined)
         return <div key={person.id} className="im-message im-athena-typing" role="status" aria-label={person.name + ' ' + (step ?? '正在回复')}>
           <span className="im-message-avatar"><Avatar name={person.name} athena character={person.assistantCharacter} /></span>
           <div className="im-message-body">

@@ -725,33 +725,31 @@ export class MessagingStore {
     }
   }
 
-  nextGroupAssistantRequest() {
+  nextGroupAssistantRequests() {
     const rows = this.db.prepare(`
-      WITH next_message AS (
-        SELECT message.id FROM group_assistant_requests job JOIN messages message ON message.id=job.message_id
-        ORDER BY message.created_at, message.id LIMIT 1
-      )
-      SELECT job.assistant_id, job.reply_id, message.payload FROM next_message
-      JOIN messages message ON message.id=next_message.id
-      JOIN group_assistant_requests job ON job.message_id=message.id
-      ORDER BY job.assistant_id
+      SELECT job.assistant_id, job.reply_id, message.payload FROM group_assistant_requests job
+      JOIN messages message ON message.id=job.message_id
+      ORDER BY message.created_at, message.id, job.assistant_id
     `).all()
-    const first = rows[0]
-    if (!first) return
-    const message = this.unpack<MessagingMessage>(first)!
-    let next = first
-    if (rows.length > 1 && isMessagingGroupAssistant(message.senderId)) {
+    const jobs = rows.map(row => {
+      const message = this.unpack<MessagingMessage>(row)!
+      const assistantId = String(row.assistant_id)
+      const replyId = String(row.reply_id)
+      if (!isMessagingGroupAssistant(message.senderId)) return { assistantId, replyId, message, summary: false }
       const room = this.activeRoom(message.conversationId)
-      // Let contributors deliver their part before a designated summarizer runs.
-      next = rows.find(row => {
-        const id = row.assistant_id
-        const name = room?.assistants?.find(assistant => assistant.id === id)?.name
-        const task = message.groupAssignments?.find(item => item.assistantId === id)?.task ??
-          (name && assignedGroupTask(message.text, name))
-        return !isGroupSummaryTask(task)
-      }) ?? first
-    }
-    return { assistantId: String(next.assistant_id), replyId: String(next.reply_id), message }
+      const name = room?.assistants?.find(assistant => assistant.id === assistantId)?.name
+      const task = message.groupAssignments?.find(item => item.assistantId === assistantId)?.task ??
+        (name && assignedGroupTask(message.text, name))
+      return { assistantId, replyId, message, summary: isGroupSummaryTask(task) }
+    })
+    const contributing = new Set(jobs.filter(job => !job.summary).map(job => job.message.id))
+    const seen = new Set<string>()
+    return jobs.filter(job => {
+      if (seen.has(job.assistantId)) return false
+      seen.add(job.assistantId)
+      // Contributors can run in parallel. The designated summarizer needs their replies.
+      return !job.summary || !contributing.has(job.message.id)
+    })
   }
 
   groupAssistantRoundReplies(conversationId: string, requestId: string) {
@@ -768,16 +766,17 @@ export class MessagingStore {
     `).all(requestId, conversationId, MESSAGING_GROUP_MEMBER_LIMIT).map(row => this.unpack<MessagingMessage>(row)!)
   }
 
-  groupAssistantHistory(message: MessagingMessage, quotedId: string | undefined, limit: number) {
+  groupAssistantHistory(request: MessagingMessage, limit: number, before?: MessagingMessage, query = '') {
     return this.db.prepare(`
       SELECT payload FROM messages
-      WHERE conversation=? AND created_at<=? AND id<>? AND id<>? AND status='sent'
-        AND json_extract(payload, '$.recalled') IS NOT 1
+      WHERE conversation=?1 AND created_at<=?2 AND id<>?3 AND ${athenaIndexCondition}
+        AND json_extract(payload, '$.groupPrivateResult') IS NULL
         AND (trim(json_extract(payload, '$.text'))<>'' OR json_array_length(payload, '$.attachments')>0)
-      ORDER BY created_at DESC, id DESC LIMIT ?
-    `).all(message.conversationId, message.createdAt, message.id, quotedId ?? '', limit)
+        AND (?4 IS NULL OR (created_at, id) < (?4, ?5))
+        AND (?6='' OR instr(lower(${athenaIndexSource}), lower(?6)) > 0)
+      ORDER BY created_at DESC, id DESC LIMIT ?7
+    `).all(request.conversationId, request.createdAt, request.id, before?.createdAt ?? null, before?.id ?? null, query, limit)
       .map(row => this.unpack<MessagingMessage>(row)!)
-      .filter(entry => entry.text.trim() || entry.attachments.length)
   }
 
   finishGroupAssistantRequest(messageId: string, assistantId: string, reply?: MessagingMessage,

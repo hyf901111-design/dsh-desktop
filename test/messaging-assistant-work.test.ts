@@ -26,12 +26,15 @@ it.each([undefined, 'athena-work-' + 'e'.repeat(64)])('runs the original owner t
     return {}
   })
   const signal = new AbortController().signal
-  const result = await runAssistantWork(rpc as Rpc, 'workspace', '整理任务资料', () => {}, signal, progress, undefined, requestedSessionId)
+  const model = requestedSessionId ? { provider: 'ework-ark', model: 'deepseek-v4.1-flash' } : undefined
+  const result = await runAssistantWork(rpc as Rpc, 'workspace', '整理任务资料', () => {}, signal, progress, { sessionId: requestedSessionId, model })
   expect(rpc.mock.calls[0]?.[1]).toEqual({ workspaceId: 'workspace', ...(requestedSessionId && { sessionId: requestedSessionId }) })
   expect(rpc.mock.calls.find(([method]) => method === 'session.prompt')?.[1])
     .toEqual({ sessionId: workSessionId, mode: 'queue', clientMode: 'conversation', content: [{ type: 'text', text: '整理任务资料' }] })
   expect(progress.mock.calls).toEqual([['正在启动工作'], ['正在查找公开资料']])
   expect(result).toMatchObject({ completed: true, text: expect.stringContaining('执行结果') })
+  if (model) expect(rpc.mock.calls.find(([method]) => method === 'session.selectModel')?.[1])
+    .toEqual({ sessionId: workSessionId, ...model, rememberDefault: false })
   expect(rpc.mock.calls.some(([method]) => method === 'session.cancel')).toBe(false)
 })
 

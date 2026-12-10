@@ -143,10 +143,18 @@ export async function findHistoryFile(db, owner, id) {
   `).bind(owner, id).first()
 }
 
-export const hasArchivedAudience = message => `EXISTS (
+const hasRoomArchive = message => `EXISTS (
+  SELECT 1 FROM yigoutong_shared_room_history saved
+  JOIN yigoutong_room_members seat ON seat.room_id = saved.room_id
+  WHERE saved.id = ${message}
+)`
+
+export const hasArchivedAudience = message => `(EXISTS (
   SELECT 1 FROM yigoutong_history_messages m JOIN yigoutong_account_history h ON h.message_id = m.id
   WHERE m.id = ${message} AND m.recalled = 0 AND h.deleted = 0 AND h.private_payload IS NULL AND ${allowedRoom('h')}
-)`
+) OR EXISTS (
+  SELECT 1 FROM yigoutong_history_messages m WHERE m.id = ${message} AND m.recalled = 0 AND ${hasRoomArchive('m.id')}
+))`
 
 export async function removeUnusedHistory(db, bucket, now) {
   const { results } = await db.prepare(`
@@ -168,6 +176,7 @@ export async function removeUnusedHistory(db, bucket, now) {
     UPDATE yigoutong_history_messages SET payload = '{}'
     WHERE id IN (
       SELECT m.id FROM yigoutong_history_messages m WHERE m.payload <> '{}'
+        AND NOT ${hasRoomArchive('m.id')}
         AND NOT EXISTS (SELECT 1 FROM yigoutong_account_history h WHERE h.message_id = m.id AND h.deleted = 0)
       LIMIT 1000
     )
