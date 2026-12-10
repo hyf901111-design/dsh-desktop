@@ -768,16 +768,17 @@ export class MessagingStore {
     `).all(requestId, conversationId, MESSAGING_GROUP_MEMBER_LIMIT).map(row => this.unpack<MessagingMessage>(row)!)
   }
 
-  groupAssistantHistory(message: MessagingMessage, quotedId: string | undefined, limit: number) {
+  groupAssistantHistory(request: MessagingMessage, limit: number, before?: MessagingMessage, query = '') {
     return this.db.prepare(`
       SELECT payload FROM messages
-      WHERE conversation=? AND created_at<=? AND id<>? AND id<>? AND status='sent'
-        AND json_extract(payload, '$.recalled') IS NOT 1
+      WHERE conversation=?1 AND created_at<=?2 AND id<>?3 AND ${athenaIndexCondition}
+        AND json_extract(payload, '$.groupPrivateResult') IS NULL
         AND (trim(json_extract(payload, '$.text'))<>'' OR json_array_length(payload, '$.attachments')>0)
-      ORDER BY created_at DESC, id DESC LIMIT ?
-    `).all(message.conversationId, message.createdAt, message.id, quotedId ?? '', limit)
+        AND (?4 IS NULL OR (created_at, id) < (?4, ?5))
+        AND (?6='' OR instr(lower(${athenaIndexSource}), lower(?6)) > 0)
+      ORDER BY created_at DESC, id DESC LIMIT ?7
+    `).all(request.conversationId, request.createdAt, request.id, before?.createdAt ?? null, before?.id ?? null, query, limit)
       .map(row => this.unpack<MessagingMessage>(row)!)
-      .filter(entry => entry.text.trim() || entry.attachments.length)
   }
 
   finishGroupAssistantRequest(messageId: string, assistantId: string, reply?: MessagingMessage,

@@ -154,6 +154,7 @@ export type MessagingThread = {
   messages: MessagingMessage[]
   draft: MessagingDraft
   athenaPending?: true
+  groupHistorySyncIncomplete?: true
   groupAssistantTyping?: string[]
   groupAssistantProgress?: { assistantId: string; label: string }
   joinNotice?: MessagingPerson[]

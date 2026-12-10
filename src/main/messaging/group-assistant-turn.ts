@@ -99,7 +99,8 @@ function requestsOwnerScreenshot(task: string) {
   const screenshot = /截[图屏]|\b(?:take|capture|get)\b.{0,16}\bscreenshot\b/iu.test(instruction)
   const ownDevice = /(?:我的|我这台|我这部|我电脑的?|本机的?|本地的?|这台电脑的?)\s*(?:(?:电脑|计算机)(?:上的?|的)?\s*)?(?:桌面|屏幕|窗口|电脑|计算机)|\b(?:my (?:computer|desktop|screen|window)|this computer)\b/iu.test(instruction)
   const negated = /(?:不要|不用|无需|禁止|请勿|别)[^。！？；\n]{0,24}截[图屏]|\b(?:don't|do not|never)\b.{0,18}\b(?:take|capture)\b|^(?:示例|例如|假设|如何|怎么)/iu.test(instruction)
-  return screenshot && ownDevice && !negated
+  const shareDesktopCapture = /^(?:(?:请|麻烦|帮我)\s*)*(?:把|将)?(?:桌面|屏幕)截[图屏]\s*(?:发(?:送)?|上传|贴)(?:到|在)?(?:群里|本群|群内|这个群)[。！!]?$/u.test(instruction)
+  return screenshot && (ownDevice || shareDesktopCapture) && !negated
 }
 
 export function ownerActionTools(text: string): GroupActionTool[] {

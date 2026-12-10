@@ -592,12 +592,29 @@ describe('desktop messaging', () => {
     expect(run).toHaveBeenCalledTimes(3)
     const ownedTurn = run.mock.calls[2]![0]
     expect(ownedTurn).toMatchObject({ group: true, groupMemory: true })
+    expect(ownedTurn.source).toContain(groupLine.text)
+    if (!ownedTurn.group) throw Error('Expected a group turn')
+    const located = await ownedTurn.readGroupHistory?.({ query: '青松项目' }, new AbortController().signal)
+    expect(located?.items).toEqual([expect.objectContaining({ messageId: earlier.id, text: earlier.text })])
+    const outside = await ownedTurn.readGroupHistory?.({ query: '其他会话不得引用' }, new AbortController().signal)
+    expect(outside?.items).toEqual([])
+    const readHistory = ownedTurn.readGroupHistory!
+    const readSignal = new AbortController().signal
+    const recent = await readHistory({}, readSignal)
+    expect(recent.nextBefore).toBeTruthy()
+    const next = await readHistory({ before: recent.nextBefore! }, readSignal)
+    expect(next.items).toHaveLength(12)
+    expect(next.items.every(item => !recent.items.some(first => item.messageId === first.messageId))).toBe(true)
+    const olderMessage = await readHistory({ messageId: earlier.id }, readSignal)
+    expect(olderMessage.items[0]?.text).toBe(earlier.text)
+    const privateMessage = await readHistory({ messageId: 'another-chat-secret' }, readSignal)
+    expect(privateMessage.items).toEqual([])
     expect(ownedTurn.sessionId).not.toBe(groupTurn.sessionId)
     expect(ownedTurn.sessionId).not.toBe(run.mock.calls[0]![0].sessionId)
     expect(bindMemory).toHaveBeenLastCalledWith(accountId, child.id, ownedTurn.sessionId, expect.any(Function), true)
     const originalReply = (await thread()).messages.find(message => message.senderId === agent.id && message.replyTo === mention.id)!
     const followUp = await service.request({ action: 'send', conversationId: group.id, replyTo: originalReply.id,
-      text: '展开刚才引用的方案' }) as MessagingMessage
+      text: '为什么没有展开' }) as MessagingMessage
     expect(followUp.mentions).toEqual([agent.id])
     await vi.waitFor(async () => {
       await service.request({ action: 'refresh' })
@@ -611,6 +628,7 @@ describe('desktop messaging', () => {
     expect(followEvidence.quotedMessage).toMatchObject({
       messageId: originalReply.id, sender: '群主的Apollo', text: '收到群内提问', attachments: []
     })
+    expect(followEvidence.replyChain).toContainEqual(expect.objectContaining({ messageId: mention.id, text: mention.text }))
     run.mockImplementationOnce(async turn => {
       const roster = JSON.parse(turn.source!.split('\n')[1]!.split('：')[1]!) as Array<{ key: string; name: string }>
       return { text: JSON.stringify({ status: 'handoff', reply: '第一项已完成。第二项还要核对。',
@@ -807,6 +825,12 @@ describe('desktop messaging', () => {
       if (route === '/directory') return Response.json({ ...directory(accountId), rooms: [room] })
       if (route === '/inbox') return Response.json({ messages: [] })
       if (route === '/rooms/assistant-typing') return Response.json({ ok: true })
+      if (route.startsWith('/attachments/') && init.method === 'PUT') {
+        const id = route.slice('/attachments/'.length).split('?')[0]
+        const name = new URL(route, 'https://test.invalid').searchParams.get('name')
+        expect(Buffer.from(init.body as Uint8Array)).toEqual(Buffer.from(png))
+        return Response.json({ attachment: { id, name, mime: 'image/png', size: png.length } })
+      }
       if (route === '/messages') {
         const body = jsonRequest(init)
         sends.push(body)
@@ -852,12 +876,25 @@ describe('desktop messaging', () => {
     expect(capture).not.toHaveBeenCalled()
     await service.request({ action: 'save-athena-profile', accountId, assistantId: MESSAGING_ATHENA,
       profile: { ...profile, groupPermissions: { readFiles: true, device: true, share: true, screenshot: true } } })
-    await service.request({ action: 'send', conversationId: group, text: `@${seat.name} 给我的桌面截张图发群里` })
+    const screenshot = await service.request({ action: 'send', conversationId: group, text: `@${seat.name} 帮我把桌面截图发群里` }) as MessagingMessage
     await vi.waitFor(async () => expect((await privateThread()).messages.at(-1)).toMatchObject({
       groupPrivateResult: { kind: 'screenshot' }, attachments: [{ name: '验收截图.png' }]
     }))
     expect(capture).toHaveBeenCalledOnce()
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sends.find(post => post.replyTo === screenshot.id)?.text).toMatch(/截图.*私聊.*确认/)
+    })
     expect(sends.every(post => !(post.attachments as MessagingMessage['attachments']).some(item => item.name === '验收截图.png'))).toBe(true)
+    const preview = (await privateThread()).messages.at(-1)!
+    await service.request({ action: 'set-visible-thread', conversationId: MESSAGING_ATHENA })
+    const shared = await service.request({ action: 'share-group-result', accountId, messageId: preview.id }) as MessagingMessage
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sends.find(post => post.id === shared.id)).toMatchObject({
+        roomId: room.id, replyTo: screenshot.id, attachments: [{ name: '验收截图.png' }]
+      })
+    })
   })
 
   it('reads group assistant typing for the visible room and clears it when the remote turn ends', async () => {

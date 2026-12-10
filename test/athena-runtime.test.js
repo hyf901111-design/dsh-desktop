@@ -271,7 +271,7 @@ it.each([
         },
         async whenIdle() {
           const turn = clientModeTurn(this.session)
-          const specs = [{ name: 'athena_context' }, { name: 'athena_client' }, { name: 'image_generate' }, { name: 'bash' }, ...['athena_group_schedule', 'computer_use', 'browser_use', 'athena_group_presentation'].map(name => ({ name }))]
+          const specs = [{ name: 'athena_context' }, { name: 'athena_client' }, { name: 'image_generate' }, { name: 'bash' }, ...['athena_group_schedule', 'computer_use', 'browser_use', 'athena_group_presentation', 'athena_group_history'].map(name => ({ name }))]
           const { data: message } = this.session.events.at(-1)
           const prior = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '上轮的资料' }, { type: 'image', attachment: image }] }
           const memory = { role: 'user', source: { kind: 'plugin', plugin: 'dsh-memory-runtime' },
@@ -324,6 +324,19 @@ it.each([
                   routeModeTools({ messages: [prior, message, observation], tools: specs }, turn))
                 expect(projected.messages.map(item => item.id)).toEqual([message.id, 'tool-1'])
               }
+            }
+            if (!groupTool) {
+              const tool = 'athena_group_history'
+              const execution = { agent: this, name: tool }
+              expect(guard(execution)).toBeUndefined()
+              const history = tools.get(tool)
+              await expect(history.execute({ roomId: 'other-room' }, execution)).rejects.toThrow('检索参数无效')
+              const result = await history.execute({ query: '青松项目' }, execution)
+              expect(result.items).toEqual([{ messageId: 'past', text: '入群前确定为青松项目。' }])
+              const observation = { id: 'read-history', role: 'user', source: { kind: 'tool' }, content: [{ type: 'text', text: JSON.stringify(result) }] }
+              const projected = await hooks.get('agent/request-context')({ agent: this }, async () =>
+                routeModeTools({ messages: [prior, message, observation], tools: specs }, turn))
+              expect(projected.messages.map(item => item.id)).toEqual([message.id, 'read-history'])
             }
             if (!groupTool) this.session.events.push(
               { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '{"status":"resolved","reply":"","handoffs":[]}' }] } } })
@@ -381,7 +394,11 @@ it.each([
       profile: { name: 'Achilles', persona: '先给结论，再列证据。每轮默认新建表格。' },
       isVisible: () => true, isCurrent: () => true, signal,
       ...(group && { group: true, groupMemory, text: '@验收群主的Achilles 群内提问', source: '仅当前群的历史记录' + '项'.repeat(8100), files: [],
-        knowledgeFolderId: 'room-library', knowledgeQuery: '航标编号', roundPhase: 'closing' }),
+        knowledgeFolderId: 'room-library', knowledgeQuery: '航标编号', roundPhase: 'closing',
+        ...(!groupTool && { readGroupHistory: async ({ query }) => ({
+          items: query === '青松项目' ? [{ messageId: 'past', text: '入群前确定为青松项目。' }] : [],
+          nextBefore: null, syncIncomplete: false
+        }) }) }),
       ...(groupTool && {
         groupTools: [groupTool], groupRequestId: '12345678-1234-1234-1234-123456789abd', knowledgeFolderId: undefined,
         source: groupTool === 'athena_group_presentation' ? '引用了同一群内的青松项目' : undefined,
@@ -416,7 +433,7 @@ it.each([
     if (group) {
       expect(JSON.parse(result.text)).toEqual({ status: 'resolved', reply: '群内回复', handoffs: [] })
       expect(result.files).toEqual([])
-      expect(captured.tools).toEqual([])
+      expect(captured.tools.map(tool => tool.name)).toEqual(['athena_group_history'])
       expect(captured.messages).toHaveLength(groupMemory ? 2 : 1)
       expect(captured.messages[0].content[0].text).toBe(turn.text)
       if (groupMemory) {

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { isKnowledgeFileId } from '../../shared/knowledge-drag'
 import { assistantGroupPermissions, normalizeAthenaProfile, type AthenaProfile } from '../../shared/athena-profile'
@@ -17,7 +18,7 @@ import { AthenaModelUnavailable, AthenaSessionRenewal } from './athena'
 import { MessagingCloud, MessagingCloudError, validAvatarRevision, validIdentifier, validateMergedMessage } from './cloud'
 import { MessagingStore, type StoredAttachment } from './store'
 import { asksForGroupHistory, assignedGroupTask, explicitlyMentionsGroupAssistant, groupActionIsPrivate, groupActionRequest, groupAssistantReply, groupDirectoryRequest, groupParticipants, normalizeGroupMentions, ownerActionTools, requestedGroupCollaboration, type GroupActionTool } from './group-assistant-turn'
-import { asksGroupCapabilities, fallbackGroupSummary, groupContextMode, groupEvidence, groupGreetingReply, groupKnowledgeQuery, historicalGroupEvidence, isGroupGreeting, requestsGroupKnowledge } from './group-context'
+import { asksGroupCapabilities, fallbackGroupSummary, groupContextMode, groupEvidence, groupGreetingReply, groupKnowledgeQuery, isGroupGreeting, requestsGroupKnowledge, type GroupHistoryRequest, type GroupHistoryResult } from './group-context'
 import { readGroupTaskFiles } from './group-task-files'
 import { syncMessagingHistory } from './history-sync'
 import { syncAccountAssistants } from './assistant-sync'
@@ -42,6 +43,7 @@ type Session = {
   remoteGroupTyping?: { conversationId: string; assistantIds: string[] }
   groupTypingUnsupported?: true
   historyPending?: Promise<void>
+  historySyncIncomplete?: boolean
   historyRetryAt?: number
   historyDownloads?: Map<string, Promise<StoredAttachment>>
   assistantSyncPending?: Promise<void>
@@ -151,6 +153,8 @@ function groupChange(value: unknown): MessagingGroupChange {
 }
 
 const inactiveRoom = '当前已不在该群聊，只能查看本机历史。'
+const privateGroupReply = '本轮操作结果已放到请求者与我的私聊。'
+const privateScreenshotReply = '截图已放到请求者与我的私聊，预览并确认后即可分享到本群。'
 const foregroundInboxInterval = 1500
 const backgroundInboxInterval = 5000
 const directoryRefreshInterval = 30_000
@@ -581,7 +585,11 @@ export class MessagingService {
     if (directory.self.id !== session.accountId) throw Error('聊天账号与当前账号不一致。')
     const previous = session.store.directory()
     const changed = JSON.stringify(previous) !== JSON.stringify(directory)
-    if (changed) session.store.saveDirectory(directory)
+    if (changed) {
+      if (directory.historySync && directory.rooms.some(room => !previous?.rooms.some(prior => prior.id === room.id)))
+        session.historySyncIncomplete = true
+      session.store.saveDirectory(directory)
+    }
     const status = directory.organization ? 'online' : 'organization-required'
     const statusChanged = session.status !== status || !!session.error
     session.status = status
@@ -611,11 +619,15 @@ export class MessagingService {
     session.historyPending = syncMessagingHistory({
       owner: session.accountId, store: session.store, cloud: this.options.cloud, signal: session.abort.signal,
       current: () => this.current(session), changed: () => this.unreadStateChanged(session)
-    }, directory, () => this.refreshDirectory(session)).then(() => {
+    }, directory, () => this.refreshDirectory(session)).then(hasMore => {
+      const completed = !hasMore && session.historySyncIncomplete !== false
+      session.historySyncIncomplete = hasMore
       session.historyRetryAt = undefined
+      if (completed) this.options.changed()
     }).catch(error => {
       if (session.abort.signal.aborted) return
       const status = error instanceof MessagingCloudError ? error.status : 0
+      session.historySyncIncomplete = true
       session.historyRetryAt = Date.now() + (status === 404 ? 300_000 : status === 429 ? 60_000 : 15_000)
     }).finally(() => { session.historyPending = undefined })
   }
@@ -841,8 +853,20 @@ export class MessagingService {
         const member = () => groupRoom()?.assistants?.find(item => item.id === assistantId && item.ownerId === accountId)
         const assistant = member()
         const profile = assistant && store.athenaProfile(assistant.profileId)
+        if (assistant && session.historyPending && session.historySyncIncomplete !== false) {
+          await Promise.race([session.historyPending, delay(1500, undefined, { signal, ref: false })])
+          this.current(session)
+        }
+        const currentMessage = store.message(id)
+        if (!currentMessage || currentMessage.recalled || !member()) {
+          store.finishGroupAssistantRequest(id, assistantId)
+          continue
+        }
         const quoted = message.replyTo ? store.message(message.replyTo) : undefined
-        const quote = quoted?.conversationId === conversationId && !quoted.recalled ? quoted : undefined
+        const readable = (entry: MessagingMessage | undefined): entry is MessagingMessage =>
+          !!entry && entry.conversationId === conversationId && entry.status === 'sent' && !entry.recalled &&
+          !entry.groupPrivateResult && entry.createdAt <= message.createdAt && entry.id !== id
+        const quote = readable(quoted) ? quoted : undefined
         const task = assistant && isMessagingGroupAssistant(message.senderId) &&
           (message.groupAssignments?.find(item => item.assistantId === assistantId)?.task ?? assignedGroupTask(message.text, assistant.name))
         const instruction = task || message.text.trim() || (quote && message.attachments.length
@@ -906,28 +930,43 @@ export class MessagingService {
         const groupContext = task ? 'handoff' : asksForGroupHistory(messageBody) ? 'summary' : groupContextMode(messageBody, quote)
         let source: string | undefined
         let summaryFallback: string | undefined
-        if (!groupAction || presentation) {
+        const canReadHistory = !groupAction || presentation || groupAction.tools.every(tool => tool === 'web_search' || tool === 'web_fetch')
+        const historySyncIncomplete = () => !!store.directory()?.historySync && session.historySyncIncomplete !== false
+        if (canReadHistory) {
           const context = [`原始请求：${originalRequest}`, `本轮可继续交办的智能体：${JSON.stringify(candidates)}`,
             progress && `本轮协作结果：${progress}`].filter(Boolean).join('\n')
           const expanded = groupContext === 'summary'
-          const limit = expanded ? 200 : 10
-          const history = groupContext === 'current' ? [] : store.groupAssistantHistory(message, quote?.id, limit + 1)
-          const relevant = history.filter(entry => historicalGroupEvidence(entry, quote, groupContext, message.createdAt))
+          const limit = expanded ? 200 : 24
           const recent: ReturnType<typeof excerpt>[] = []
+          const replyChain: ReturnType<typeof excerpt>[] = []
           const evidence = { handoffMessage: task ? excerpt(message, 1600) : undefined,
-            quotedMessage: quote && groupContext !== 'current' ? excerpt(quote, 1200) : undefined,
-            recent, olderMessagesOmitted: false, includedCount: 0 }
-          let remaining = MESSAGING_GROUP_CONTEXT_LIMIT - context.length - JSON.stringify(evidence).length - 1
-          for (const entry of relevant.slice(0, limit)) {
-            const item = excerpt(entry, expanded ? 900 : 420)
+            quotedMessage: quote && !isGroupGreeting(messageBody) ? excerpt(quote, 1200) : undefined,
+            replyChain, recent, olderMessagesOmitted: false, includedCount: 0,
+            historySyncIncomplete: historySyncIncomplete() }
+          let remaining = MESSAGING_GROUP_CONTEXT_LIMIT - context.length - JSON.stringify(evidence).length - 8
+          const seen = new Set([id, root.id, ...(quote ? [quote.id] : [])])
+          // Walk the quoted message's parents independently of the recent window.
+          for (let parentId = quote?.replyTo; parentId && replyChain.length < 8;) {
+            const parent = store.message(parentId)
+            if (!readable(parent) || seen.has(parentId)) break
+            const item = excerpt(parent, 1200)
+            remaining -= JSON.stringify(item).length + 1
+            if (remaining < 0) break
+            replyChain.push(item)
+            seen.add(parentId)
+            parentId = parent.replyTo
+          }
+          const history = store.groupAssistantHistory(message, limit + 1 + seen.size).filter(entry => !seen.has(entry.id))
+          for (const entry of history.slice(0, limit)) {
+            const item = excerpt(entry, expanded ? 900 : 760)
             remaining -= JSON.stringify(item).length + 1
             if (remaining < 0) break
             recent.push(item)
           }
-          evidence.olderMessagesOmitted = recent.length < relevant.length
+          evidence.olderMessagesOmitted = recent.length < history.length
           evidence.includedCount = recent.length
           recent.reverse()
-          if (expanded) summaryFallback = fallbackGroupSummary(recent, evidence.olderMessagesOmitted)
+          if (expanded) summaryFallback = fallbackGroupSummary(recent, evidence.olderMessagesOmitted || evidence.historySyncIncomplete)
           source = context + '\n' + JSON.stringify(evidence)
         }
         const active = AbortSignal.any([signal, AbortSignal.timeout((groupAction ? 15 : 5) * 60_000)])
@@ -935,6 +974,30 @@ export class MessagingService {
           const latest = store.athenaProfile(assistant.profileId)
           return !!latest && latest.knowledgeFolderId === profile.knowledgeFolderId &&
             (!groupAction || !groupPermissionProblem(latest, groupAction.tools))
+        }
+        const isCurrent = () => {
+          if (signal.aborted || !member() || !scopeCurrent()) return false
+          const current = store.message(id)
+          return !!current && !current.recalled
+        }
+        const readGroupHistory = async ({ query, before, messageId }: GroupHistoryRequest, readSignal: AbortSignal): Promise<GroupHistoryResult> => {
+          if (historySyncIncomplete() && session.historyPending)
+            await Promise.race([session.historyPending, delay(1500, undefined, { signal: readSignal, ref: false })])
+          readSignal.throwIfAborted()
+          this.current(session)
+          if (!isCurrent()) throw Error('本群历史已不可用。')
+          const syncIncomplete = historySyncIncomplete()
+          if (messageId) {
+            const entry = store.message(messageId)
+            return { items: readable(entry) ? [excerpt(entry, MESSAGING_TEXT_LIMIT)] : [], nextBefore: null, syncIncomplete }
+          }
+          const cursor = before ? store.message(before) : undefined
+          if (before && (!cursor || cursor.conversationId !== conversationId || cursor.createdAt > message.createdAt))
+            throw Error('群聊历史分页位置已不可用。')
+          const pageSize = 12
+          const rows = store.groupAssistantHistory(message, pageSize + 1, cursor, query)
+          const items = rows.slice(0, pageSize).map(entry => excerpt(entry, 760))
+          return { items, nextBefore: rows.length > pageSize ? items.at(-1)!.messageId : null, syncIncomplete }
         }
         const typing = this.beginGroupTyping(session, roomId, conversationId, assistantId, id)
         const request = (sessionId: string) => {
@@ -965,11 +1028,8 @@ export class MessagingService {
             isVisible: () => session.visibleThread === conversationId && this.options.foreground(),
             knowledgeFolderId: groupAction ? undefined : profile.knowledgeFolderId,
             knowledgeQuery: groupKnowledgeQuery(messageBody),
-            isCurrent: () => {
-              if (signal.aborted || !member() || !scopeCurrent()) return false
-              const current = store.message(id)
-              return !!current && !current.recalled
-            }
+            readGroupHistory: canReadHistory ? readGroupHistory : undefined,
+            isCurrent
           })
         }
         let reply: MessagingMessage | undefined
@@ -984,7 +1044,7 @@ export class MessagingService {
             status: 'sent', createdAt: Math.max(Date.now(), message.createdAt + 1), mentions: [],
             text, attachments: files.map(file => file.attachment), groupPrivateResult: result
           }
-          return { text: '本轮操作结果已放到请求者与我的私聊。', mentions: [] }
+          return { text: result?.kind === 'screenshot' ? privateScreenshotReply : privateGroupReply, mentions: [] }
         }
         try {
           let response: Pick<MessagingMessage, 'text' | 'mentions' | 'groupAssignments'>
@@ -997,7 +1057,7 @@ export class MessagingService {
             } else if (!task && !groupAction && asksGroupCapabilities(messageBody)) {
               response = { text: describeGroupCapabilities(profile, message.senderId === accountId), mentions: [] }
             } else if (message.senderId === accountId && quote?.senderId === assistantId &&
-                quote.text === '本轮操作结果已放到请求者与我的私聊。' &&
+                (quote.text === privateGroupReply || quote.text === privateScreenshotReply) &&
                 /^(?:请)?(?:把结果)?发(?:到)?(?:本群|群里|这个群)[。！!]?$/u.test(messageBody)) {
               response = { text: '请在私聊中打开结果，预览内容后确认分享到本群。', mentions: [] }
             } else if (!groupAction && requestsLocalGroupAccess(groupActionRequest(message.text, participants, quote?.senderId)?.tools ?? ownerActionTools(messageBody))) {
@@ -1805,8 +1865,10 @@ export class MessagingService {
           thread.athenaPending = true
           if (pending.progress) thread.groupAssistantProgress = { assistantId: conversationId, label: pending.progress }
         }
+        const room = conversationId?.startsWith('group:') ? store.activeRoom(conversationId) : undefined
+        if (room && store.directory()?.historySync && session.historySyncIncomplete !== false)
+          thread.groupHistorySyncIncomplete = true
         if (!before && conversationId?.startsWith('group:')) {
-          const room = store.activeRoom(conversationId)
           const local = session.localGroupTyping
           const trigger = local?.conversationId === conversationId ? store.message(local.messageId) : undefined
           const remote = session.remoteGroupTyping

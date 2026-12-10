@@ -14,6 +14,8 @@ import { harnessRpc } from '../scheduled/task-runner'
 import type { Schedule } from '../../shared/scheduled-tasks'
 import { requestsGroupFileShare, type GroupActionTool } from './group-assistant-turn'
 import type { MessagingStore, StoredAttachment } from './store'
+import { validIdentifier } from './cloud'
+import type { GroupHistoryRequest, GroupHistoryResult } from './group-context'
 
 const outputLimit = 64 * 1024 * 1024
 const documentApps = ['note', 'spreadsheet', 'presentation', 'research']
@@ -62,6 +64,7 @@ type Turn = {
 } & ({
   group: true; groupContext?: GroupContext; groupMemory?: true; knowledgeQuery?: string; collaborationRequested?: true
   roundPhase?: 'working' | 'closing'; groupRoom?: { roomId: string; assistantId: string }
+  readGroupHistory?(options: GroupHistoryRequest, signal: AbortSignal): Promise<GroupHistoryResult>
 } | {
   group?: undefined
   messages: MessagingStore['searchMessages']
@@ -188,6 +191,18 @@ export class AthenaService {
     const { turn } = active
     const signal = AbortSignal.any([requestSignal, turn.signal])
     signal.throwIfAborted()
+    if (operation === 'group-history') {
+      if (!turn.group || !turn.readGroupHistory) throw Error('只能检索本轮所在的群聊。')
+      const input = (args ?? {}) as Record<string, unknown>
+      const { before, messageId } = input
+      const query = typeof input.query === 'string' ? input.query.trim() : undefined
+      if (Object.keys(input).some(key => !['query', 'before', 'messageId'].includes(key)) ||
+          (input.query !== undefined && (query === undefined || query.length > 160)) ||
+          (before !== undefined && !validIdentifier(before)) ||
+          (messageId !== undefined && (!validIdentifier(messageId) || before !== undefined || query)))
+        throw Error('群聊历史检索参数无效。')
+      return turn.readGroupHistory({ before, messageId, query }, signal)
+    }
     if (operation === 'group-progress') {
       this.groupAction(active, capability)
       const labels: Record<GroupActionTool, string> = {
@@ -444,6 +459,7 @@ export class AthenaService {
         headers: { authorization: 'Bearer ' + this.options.token, 'content-type': 'application/json' },
         body: JSON.stringify({ sessionId, cwd, transfer, id: turn.id, text: turn.text, profile: turn.profile, model: turn.model,
           group: turn.group, groupContext: turn.group ? turn.groupContext : undefined,
+          groupHistory: turn.group && !!turn.readGroupHistory || undefined,
           groupMemory: turn.group ? turn.groupMemory : undefined, groupTools: turn.groupTools,
           groupReminder: turn.group && turn.groupTools?.includes('athena_group_schedule') && asksForGroupReminder(turn.text) || undefined,
           knowledgeScoped: !!turn.knowledgeFolderId || undefined, knowledge,

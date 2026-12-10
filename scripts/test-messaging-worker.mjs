@@ -129,7 +129,44 @@ try {
   await applyMigration('0025_yigoutong_account_history.sql')
   await applyMigration('0026_yigoutong_assistant_sync.sql')
   await applyMigration('0027_yigoutong_assistant_memory_pages.sql')
-  if (process.argv.includes('--history')) {
+  const roomHistory = process.argv.includes('--room-history')
+  if (!roomHistory) await applyMigration('0028_yigoutong_room_history.sql')
+  if (roomHistory) {
+    const archive = async user => (await expectJson(await request('/history?after=0', user))).items
+    const file = await put(randomUUID(), '群历史附件.txt', '入群前的附件', 'dave')
+    const first = (await expectJson(await send('dave', {
+      id: randomUUID(), roomId: legacyRoomId, text: '入群前的旧消息', attachments: [file]
+    }))).message
+    const withdrawn = (await expectJson(await send('dave', {
+      id: randomUUID(), roomId: legacyRoomId, text: '已撤回的内容'
+    }))).message
+    await expectJson(await post('/messages/recall', 'dave', { id: withdrawn.id }))
+    await expectJson(await manage('dave', legacyRoomId, 'invite', { memberIds: ['alice'] }))
+    assert.ok(!(await archive('alice')).some(item => item.id === first.id))
+    await expectJson(await post('/history/conversation/delete', 'carla', {
+      conversationId: 'group:' + legacyRoomId, before: Date.now()
+    }))
+    await applyMigration('0028_yigoutong_room_history.sql')
+    assert.deepEqual((await archive('alice')).find(item => item.id === first.id)?.message, first)
+    const recalled = (await archive('alice')).find(item => item.id === withdrawn.id)?.message
+    assert.equal(recalled?.recalled, true)
+    assert.equal(recalled?.text, '')
+    assert.ok(!(await archive('carla')).some(item => item.id === first.id))
+    await expectJson(await post('/history/delete', 'alice', { ids: [first.id] }))
+    await expectJson(await post('/history/delete', 'dave', { ids: [first.id] }))
+    await removeExpired(db, bucket, Date.now() + 9 * 86400_000)
+    await expectJson(await manage('dave', legacyRoomId, 'invite', { memberIds: ['bob'] }))
+    assert.deepEqual((await archive('bob')).find(item => item.id === first.id)?.message, first)
+    const response = await request('/history/attachments/' + file.id, 'bob')
+    assert.equal(response.status, 200)
+    assert.equal(await response.text(), '入群前的附件')
+    assert.deepEqual(await inbox('bob'), [])
+    assert.ok((await archive('alice')).find(item => item.id === first.id)?.deleted)
+    await expectJson(await manage('dave', legacyRoomId, 'remove', { memberId: 'bob' }))
+    assert.ok(!(await archive('bob')).some(item => item.id === first.id))
+    await error(request('/history/attachments/' + file.id, 'bob'), 404, 'ATTACHMENT_NOT_FOUND')
+    console.log('Group history passed migration backfill, late join, retention, deletion, recall and access revocation.')
+  } else if (process.argv.includes('--history')) {
     const snapshot = async (user, after = 0) => expectJson(await request('/history?after=' + after, user))
     await error(request('/history?after=0'), 401, 'LOGIN_REQUIRED')
     const bytes = Buffer.from('跨设备恢复的附件')
@@ -716,10 +753,19 @@ try {
   await error(request('/attachments/' + groupFile.id, 'bob'), 404, 'ATTACHMENT_NOT_FOUND')
   assert.deepEqual(await inbox('carla'), [groupBeforeRemoval])
   assert.equal((await request('/attachments/' + groupFile.id, 'carla')).status, 200)
+  const historyAtInvite = async () => (await expectJson(await request('/history?after=0', 'dave'))).items
+  assert.ok(!(await historyAtInvite()).some(item => item.id === groupBeforeRemoval.id))
+  await error(request('/history/attachments/' + groupFile.id, 'dave'), 404, 'ATTACHMENT_NOT_FOUND')
   const daveAdded = { ...renamedRoom, memberIds: ['alice', 'bob', 'carla', 'dave'] }
   const { room: afterInvite } = await expectJson(await manage('carla', managedRoom.id, 'invite', { memberIds: ['bob', 'dave', 'bob'] }))
   const { joinNotices, ...rosterAfterInvite } = afterInvite
   assert.deepEqual(rosterAfterInvite, daveAdded)
+  assert.deepEqual((await historyAtInvite()).find(item => item.id === groupBeforeRemoval.id)?.message, groupBeforeRemoval)
+  assert.ok(!(await historyAtInvite()).some(item => item.id === independentDirect.id))
+  assert.ok(!(await inbox('dave')).some(message => message.id === groupBeforeRemoval.id))
+  const restoredGroupFile = await request('/history/attachments/' + groupFile.id, 'dave')
+  assert.equal(restoredGroupFile.status, 200)
+  assert.equal(await restoredGroupFile.text(), '群组内容')
   assert.equal(joinNotices?.length, 1)
   assert.ok(joinNotices[0].createdAt >= groupBeforeRemoval.createdAt)
   assert.deepEqual(joinNotices[0].people.map(person => person.id), ['bob', 'dave'])
@@ -743,6 +789,7 @@ try {
   await expectJson(await manage('alice', managedRoom.id, 'remove', { memberId: assistant.id }))
   assert.deepEqual(await inbox('bob'), [independentDirect])
   await error(request('/attachments/' + groupFile.id, 'bob'), 404, 'ATTACHMENT_NOT_FOUND')
+  assert.equal((await request('/history/attachments/' + groupFile.id, 'bob')).status, 200)
   await ack('bob', independentDirect.id)
   assert.deepEqual(await expectJson(await manage('carla', managedRoom.id, 'leave')), { room: null })
   assert.deepEqual(await expectJson(await manage('carla', managedRoom.id, 'leave')), { room: null })

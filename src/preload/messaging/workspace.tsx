@@ -578,11 +578,13 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     earlierOperation.current = operation
     setLoadingEarlier(true)
     try {
+      const missingQuote = () => tell(rendered.current.groupHistorySyncIncomplete
+        ? '群聊历史仍在同步，请稍后再查看这条引用。' : '这条引用消息已不在本机记录中。')
       if (targetId) {
         const { exists } = await bridge.request({ action: 'has-message', conversationId: id, messageId: targetId })
         if (!currentHistory()) return false
         if (!exists) {
-          tell('这条引用消息已不在本机记录中。')
+          missingQuote()
           return false
         }
       }
@@ -597,11 +599,11 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
         const older = result.messages.filter(message => !present.has(message.id))
         if (older.length) applyThread({ ...current, messages: [...older, ...current.messages] })
         const reachedStart = result.messages.length < messagePageSize
-        if (reachedStart) setExhausted(true)
+        if (reachedStart && !result.groupHistorySyncIncomplete) setExhausted(true)
         if (targetId && rendered.current.messages.some(message => message.id === targetId)) return true
         if (reachedStart || !older.length) break
       } while (targetId)
-      if (targetId) tell('这条引用消息已不在本机记录中。')
+      if (targetId) missingQuote()
     } catch (error) {
       if (currentHistory()) tell(errorMessage(error, targetId ? '暂时无法定位引用消息' : '暂时无法查看更早的消息'))
     } finally {
