@@ -56,11 +56,18 @@ it.each([
     const publishedItems = updateReleaseNoteBlocks(notes, locale).flatMap((block) =>
       block.kind === 'list' ? block.items.map((item) => item.replace(/^\*\*(.*?)\*\* · /, '$1 · ')) : []
     )
+    // The 1.9.4 rename updated these labels in About while the published notes kept their original wording.
+    const displayItems = previousVersion.startsWith('1.8.') || version === '1.9.1' || version === '1.9.2'
+      ? publishedItems.map(item => locale === 'zh'
+        ? item.replaceAll('对话首页', '工作首页').replaceAll('新建对话', '新建工作')
+          .replaceAll('新对话入口', '新工作入口').replaceAll('易沟通', '聊天')
+        : item.replace(/^Messaging(?= · | agents · )/, 'Chat').replace('hover over Messaging to', 'hover over Chat to'))
+      : publishedItems
     const current = buildSherlockAboutInfo(version, locale).releaseNotes
     const previous = buildSherlockAboutInfo(previousVersion, locale).releaseNotes
 
     expect(publishedItems, locale).toHaveLength(count)
-    expect(current[0], locale).toEqual({ version, date, items: publishedItems })
+    expect(current[0], locale).toEqual({ version, date, items: displayItems })
     expect(current.slice(1), locale).toEqual(previous)
     expect(previous[0]?.version, locale).toBe(previousVersion)
   }
