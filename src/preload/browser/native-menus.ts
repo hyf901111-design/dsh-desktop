@@ -1,5 +1,6 @@
 import notificationCenterStyles from '../notification-center.css?inline'
 import {fullTableDialogSelector,rendererAttachmentSurfaceSelector} from './overlay-preflight'
+import {sidebarSessionSwitcherMotionCss} from '../sidebar-session-switcher'
 
 type MenuBridge={request(method:string,input?:Record<string,unknown>):Promise<any>;subscribeAction(listener:(value:any)=>void):()=>void}
 type Projected={element:HTMLElement;aria:string|null;inert:boolean}
@@ -37,7 +38,7 @@ export class NativeBrowserMenuProjection{
  private schedule=()=>{if(!this.disposed&&!this.frame)this.frame=this.document.defaultView!.requestAnimationFrame(()=>{this.frame=0;void this.sync()})}
  private focus=()=>{const active=this.document.activeElement;if(active&&this.roots.some(root=>root.element.contains(active))){const row=[...this.controls].find(([,element])=>element===active);if(row){this.focusId=row[0];this.readSelection(active);this.schedule()}}}
  private readSelection(element:Element){const input=element as HTMLInputElement;if(typeof input.selectionStart==='number')this.selection={start:input.selectionStart,end:input.selectionEnd??input.selectionStart,direction:input.selectionDirection??undefined};else this.selection=undefined}
- private restore(root:Projected){delete root.element.dataset.browserProjected;if(root.aria===null)root.element.removeAttribute('aria-hidden');else root.element.setAttribute('aria-hidden',root.aria);root.element.inert=root.inert;this.resize?.unobserve(root.element)}
+ private restore(root:Projected){delete root.element.dataset.browserProjected;if(!root.element.matches(switcherSelector)){if(root.aria===null)root.element.removeAttribute('aria-hidden');else root.element.setAttribute('aria-hidden',root.aria);root.element.inert=root.inert}this.resize?.unobserve(root.element)}
  private reset(){this.request++;for(const root of this.roots)this.restore(root);this.roots=[];this.controls.clear();this.ids.clear();this.group='';this.signature='';this.focusId='';this.selection=undefined;const id=this.id;this.id='';if(id)void this.bridge.request('menu-hide',{id,passive:this.noticesOnly}).catch(()=>{})}
  private key(element:Element,root:Element){
   if(element===root&&root.matches(hoverCardSelector))return this.documentRootId(root)
@@ -86,12 +87,15 @@ export class NativeBrowserMenuProjection{
    const style=this.document.defaultView!.getComputedStyle(element)
    this.scrollbar(element,id,style)
    const ring=root.matches(switcherSelector)&&element.matches('.ework-switcher-activity .dsh-state-ring')
-   const properties=styleProperties.map(name=>name+':'+(ring&&name==='transform'?'none':style.getPropertyValue(name)))
+   const switcherList=root.matches(switcherSelector)&&element.parentElement===root&&element.localName==='nav'
+   // The projected list runs the same transition in its own renderer.
+   const properties=styleProperties.filter(name=>!switcherList||!['opacity','translate'].includes(name))
+    .map(name=>name+':'+(ring&&name==='transform'?'none':style.getPropertyValue(name)))
    const motion=ring?'':';animation:none'
    // The collapsed release-notes box covers the notice so the disclosure can
    // sit in its top-right corner. Keep clicks on the rest of the notice live.
    const pointerEvents=element.matches('.ework-update-notes:not([open])')?'none':'auto'
-   const css=properties.join(';')+motion+';transition:none;caret-color:currentColor;pointer-events:'+pointerEvents
+   const css=properties.join(';')+motion+(switcherList?'':';transition:none')+';caret-color:currentColor;pointer-events:'+pointerEvents
    if(sharedStyles&&element!==root){
     // Long tables and workspace lists repeat the same computed row styles.
     const rule=css+';border-collapse:'+style.borderCollapse+';border-spacing:'+style.borderSpacing
@@ -102,6 +106,7 @@ export class NativeBrowserMenuProjection{
    if(center)copy.dataset.notificationTheme=style.getPropertyValue('--center-theme').trim()
   }
   if(element===root){copy.setAttribute('data-native-menu-root','');copy.removeAttribute('aria-hidden');copy.style.visibility='visible';copy.style.opacity='1';copy.style.pointerEvents='auto';copy.style.position='absolute';copy.style.margin='0';copy.style.transform='none';copy.style.translate='none';copy.style.maxHeight='none';copy.style.maxWidth='none'}
+  if(element===root&&root.matches(switcherSelector)&&root.hasAttribute('data-switcher-closing'))copy.inert=true
   if(element instanceof this.document.defaultView!.HTMLInputElement){copy.setAttribute('value',element.value);if(element.checked)copy.setAttribute('checked','');else copy.removeAttribute('checked')}
   if(element instanceof this.document.defaultView!.HTMLTextAreaElement)copy.textContent=element.value
   else for(const child of element.childNodes){if(child.nodeType===3)copy.append(child.cloneNode());else if(child.nodeType===1){const cloned=this.clone(child as Element,root,sharedStyles);if(cloned)copy.append(cloned)}}
@@ -144,12 +149,13 @@ export class NativeBrowserMenuProjection{
   // Keep them in a mouse-transparent window so the gap between surfaces stays clickable.
   const table=this.document.querySelector<HTMLDialogElement>(fullTableDialogSelector)
   if(table&&this.noticesOnly){this.reset();return}
-  const sessionMenu=menus.find(root=>root.matches(switcherSelector)&&intersectsPage(root))
+  const switchers=menus.filter(root=>root.matches(switcherSelector)&&intersectsPage(root))
+  const sessionMenu=switchers.find(root=>!root.hasAttribute('data-switcher-closing'))??switchers[0]
   const roots=table?[table]:this.noticesOnly ? outer.filter(passiveSurface).filter(intersectsPage) : sessionMenu?[sessionMenu]:menus.some(intersectsPage) ? menus : hoverCards
   if(!table&&!roots.some(intersectsPage)){this.reset();return}
   const hoverCard=!table&&!this.noticesOnly&&hoverCards.length>0&&!menus.some(intersectsPage)
   const switcher=roots.length===1&&roots[0]!.matches(switcherSelector)
-  const anchor=switcher?this.document.querySelector(`[data-dsh-sidebar-wide=false] [aria-controls="${roots[0]!.id}"][aria-expanded=true]`)?.getBoundingClientRect():undefined
+  const anchor=switcher?this.document.querySelector(`[data-dsh-sidebar-wide=false] [aria-controls="${roots[0]!.id}"]`)?.getBoundingClientRect():undefined
   const passive=roots.every(passiveSurface)
   const group=roots.map(element=>element.closest('.eb-root')?'browser:'+(element.getAttribute('data-browser-panel')||element.className):this.documentRootId(element)).join(',')
   if(group!==this.group){this.reset();this.group=group;this.id=crypto.randomUUID();this.revision++;this.ids.clear()}
@@ -172,7 +178,7 @@ export class NativeBrowserMenuProjection{
    return copy.outerHTML
   })
   const ringCss=switcher?roots[0]!.querySelector('.ework-switcher-activity style.dshStateRingMotion')?.textContent||'':''
-  const listCss=(sharedStyles?[...sharedStyles].map(([rule,key])=>'[data-native-row-style='+key+']{'+rule+'}').join('\n'):'')+'\n'+ringCss
+  const listCss=(sharedStyles?[...sharedStyles].map(([rule,key])=>'[data-native-row-style='+key+']{'+rule+'}').join('\n'):'')+'\n'+ringCss+(switcher?sidebarSessionSwitcherMotionCss:'')
   const backdropCss=table?'.odyssey-table-dialog::backdrop{background:'+win.getComputedStyle(table,'::backdrop').backgroundColor+'}':''
   const notificationCss=roots.some(root=>root.matches(notificationCenterSelector))?notificationCenterStyles:''
   const pageContext=roots.find(root=>root.matches('[data-browser-page-context-menu]')),row=pageContext?win.getComputedStyle(pageContext).getPropertyValue('--odyssey-menu-row').trim():'',css=listCss+'\n'+backdropCss+'\n'+notificationCss+'\n'+this.scrollStyles.join('\n')+`\nhtml,body{margin:0;background:transparent;color-scheme:${dark?'dark':'light'}}*{box-sizing:border-box}body{--native-menu-hover:${row||(switcher?win.getComputedStyle(roots[0]!).getPropertyValue('--switcher-highlight'):'')||(dark?'rgba(255,255,255,.08)':'rgba(0,0,0,.05)')}}[data-native-clickable]:not(.srb-notifications *):not(:disabled):hover{background-color:var(--native-menu-hover)!important}`+'\n'+this.fontCss()
@@ -205,7 +211,7 @@ export class NativeBrowserMenuProjection{
    if(root)root.element.dispatchEvent(new this.document.defaultView!.CustomEvent('sherlock:switcher-hover',{detail:value.over}))
    return
   }
-  const element=this.controls.get(value.controlId);if(!element?.isConnected||!this.roots.some(root=>root.element.contains(element))||element.matches(':disabled,[aria-disabled=true]'))return
+  const element=this.controls.get(value.controlId);if(!element?.isConnected||element.closest('[data-switcher-closing]')||!this.roots.some(root=>root.element.contains(element))||element.matches(':disabled,[aria-disabled=true]'))return
   const win=this.document.defaultView!,roots=this.roots.map(root=>root.element);for(const root of roots)root.inert=false
   try{
    if(value.kind==='pointer'){element.dispatchEvent(new win.PointerEvent(value.over?'pointerover':'pointerout',{bubbles:true}));element.dispatchEvent(new win.MouseEvent(value.over?'mouseover':'mouseout',{bubbles:true}));return}
@@ -236,6 +242,6 @@ export class NativeBrowserMenuProjection{
  private dismiss(){
   const table=this.roots.find(root=>root.element.matches(fullTableDialogSelector))?.element as HTMLDialogElement|undefined
   if(table){table.close();this.reset();return}
-  const win=this.document.defaultView!;this.reset();if(this.noticesOnly)return;for(const type of ['pointerdown','mousedown','click'])this.document.body.dispatchEvent(type==='pointerdown'?new win.PointerEvent(type,{bubbles:true}):new win.MouseEvent(type,{bubbles:true}));this.document.dispatchEvent(new win.CustomEvent('sherlock:browser-native-menu-dismiss'));this.schedule()}
+  const win=this.document.defaultView!;if(!this.roots.some(root=>root.element.matches(switcherSelector)))this.reset();if(this.noticesOnly)return;for(const type of ['pointerdown','mousedown','click'])this.document.body.dispatchEvent(type==='pointerdown'?new win.PointerEvent(type,{bubbles:true}):new win.MouseEvent(type,{bubbles:true}));this.document.dispatchEvent(new win.CustomEvent('sherlock:browser-native-menu-dismiss'));this.schedule()}
  dispose(){this.disposed=true;this.notices?.dispose();this.reset();this.unsubscribe?.();this.observer.disconnect();this.resize?.disconnect();this.document.defaultView!.cancelAnimationFrame(this.frame);this.document.removeEventListener('scroll',this.schedule,true);this.document.removeEventListener('focusin',this.focus,true);this.document.defaultView!.removeEventListener('resize',this.schedule);this.style.remove()}
 }

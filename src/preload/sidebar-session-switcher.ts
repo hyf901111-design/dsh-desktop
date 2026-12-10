@@ -1,5 +1,30 @@
 import type { SidebarSearchResult } from './sidebar-session-search'
 
+export const sidebarSessionSwitcherMotionCss = `
+  .ework-session-switcher > nav {
+    translate: 0 0;
+    opacity: 1;
+    transition: translate 210ms cubic-bezier(0.2, 0.7, 0.25, 1), opacity 180ms ease-out;
+  }
+  .ework-session-switcher[data-switcher-closing] > nav {
+    translate: -18px 0;
+    opacity: 0;
+    transition: translate 170ms ease-in, opacity 150ms ease-in;
+  }
+  @starting-style {
+    .ework-session-switcher:not([data-switcher-closing]) > nav {
+      translate: -18px 0;
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ework-session-switcher > nav, .ework-session-switcher[data-switcher-closing] > nav {
+      translate: none;
+      transition: none;
+    }
+  }
+`
+
 type SwitcherRow = Pick<SidebarSearchResult, 'key' | 'title' | 'sessionId'> &
   Partial<Pick<SidebarSearchResult, 'area' | 'boardId'>> & { running?: boolean; unread?: number }
 export type SwitcherGroup<Row extends SwitcherRow = SidebarSearchResult & { running?: boolean }> = { key: string; title: string; rows: Row[] }
@@ -19,6 +44,12 @@ type SwitcherSource<Row extends SwitcherRow> = {
 
 export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HTMLElement, source: SwitcherSource<Row>, kind: 'home' | 'messaging' = 'home') {
   const doc = sidebar.ownerDocument, win = doc.defaultView!
+  if (!doc.getElementById('ework-session-switcher-motion')) {
+    const style = doc.createElement('style')
+    style.id = 'ework-session-switcher-motion'
+    style.textContent = sidebarSessionSwitcherMotionCss
+    doc.head.append(style)
+  }
   const panel = doc.createElement('div'), list = doc.createElement('nav')
   const messaging = kind === 'messaging'
   panel.id = messaging ? 'ework-messaging-session-switcher' : 'ework-sidebar-session-switcher'
@@ -29,6 +60,7 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
   let openTimer = 0, closeTimer = 0, off: (() => void) | undefined, signature = ''
   let revealedSelection = ''
   let opening = false
+  let exit: Promise<unknown> | undefined
   const collapsedGroups = new Set<string>()
   const showAllRows = new Set<string>()
   const english = () => doc.documentElement.dataset.odysseyLocale === 'en'
@@ -40,17 +72,34 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
     return el
   }
   function cancelTimers() { win.clearTimeout(openTimer); win.clearTimeout(closeTimer) }
-  function close() {
+  function removePanel() {
     cancelTimers()
+    exit = undefined
     off?.(); off = undefined
     if (panel.isConnected) {
       source.setActivitySlots?.([])
       source.setRowSlots?.([])
     }
     panel.remove()
+    panel.inert = false
+    delete panel.dataset.switcherClosing
     if (home?.getAttribute('aria-expanded') === 'true') home.setAttribute('aria-expanded', 'false')
     showAllRows.clear()
     signature = ''
+  }
+  function close() {
+    cancelTimers()
+    if (!panel.isConnected || panel.inert) return
+    off?.(); off = undefined
+    panel.inert = true
+    panel.dataset.switcherClosing = ''
+    showAllRows.clear()
+    home?.setAttribute('aria-expanded', 'false')
+    const transitions = list.getAnimations?.()
+    if (!transitions?.length) { removePanel(); return }
+    const closing = Promise.allSettled(transitions.map(transition => transition.finished))
+    exit = closing
+    void closing.then(() => { if (exit === closing) removePanel() })
   }
   function render() {
     const en = english(), current = source.current()
@@ -170,13 +219,19 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
     cancelTimers()
     if (!home?.isConnected || sidebar.dataset.dshSidebarWide !== 'false' || opening ||
         doc.body.hasAttribute('data-navigation-editing') || doc.querySelector('dialog:modal')) return
-    if (!panel.isConnected) {
+    if (!panel.isConnected || panel.inert) {
       doc.dispatchEvent(new win.CustomEvent('sherlock:sidebar-switcher-opening', { detail: panel }))
+      const newPanel = !panel.isConnected
+      exit = undefined
+      panel.inert = false
+      delete panel.dataset.switcherClosing
       render()
-      doc.body.append(panel)
-      panel.showPopover()
-      const selected = list.querySelector<HTMLElement>('[aria-current], [data-current-group][aria-expanded=false]')
-      selected?.scrollIntoView({ block: 'nearest' })
+      if (newPanel) {
+        doc.body.append(panel)
+        panel.showPopover()
+        const selected = list.querySelector<HTMLElement>('[aria-current], [data-current-group][aria-expanded=false]')
+        selected?.scrollIntoView({ block: 'nearest' })
+      }
       home.setAttribute('aria-expanded', 'true')
       off = source.subscribe(render)
     }
@@ -203,13 +258,14 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
   function enter(event: PointerEvent) {
     if (event.pointerType === 'touch' || event.buttons) return
     cancelTimers()
-    if (!panel.isConnected) openTimer = win.setTimeout(() => show(false), 170)
+    if (panel.inert) show(false)
+    else if (!panel.isConnected) openTimer = win.setTimeout(() => show(false), 170)
   }
   function keydown(event: KeyboardEvent) {
     if (event.target === home && event.key === 'ArrowDown') {
       event.preventDefault(); show(true); return
     }
-    if (!panel.isConnected) return
+    if (!panel.isConnected || panel.inert) return
     if (event.key === 'Escape') {
       const restore = panel.contains(doc.activeElement)
       event.preventDefault(); event.stopPropagation(); close()
@@ -241,7 +297,7 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
     home.addEventListener('click', close)
   }
   function detach() {
-    close()
+    removePanel()
     if (!home) return
     home.removeEventListener('pointerenter', enter)
     home.removeEventListener('pointerleave', leave)
@@ -259,10 +315,10 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
   doc.addEventListener('pointerdown', event => { if (!inside(event.target)) close() }, options)
   doc.addEventListener('focusin', event => { if (!inside(event.target)) close() }, options)
   doc.addEventListener('keydown', keydown, options)
-  win.addEventListener('blur', close, { signal: lifetime.signal })
+  win.addEventListener('blur', removePanel, { signal: lifetime.signal })
   const observer = new win.MutationObserver(records => {
     bind()
-    if (panel.isConnected && records.some(record => record.attributeName === 'data-odyssey-locale')) render()
+    if (panel.isConnected && !panel.inert && records.some(record => record.attributeName === 'data-odyssey-locale')) render()
   })
   observer.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-odyssey-locale'] })
   observer.observe(sidebar, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-dsh-sidebar-wide'] })
