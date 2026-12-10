@@ -45,7 +45,7 @@ export async function runAssistantWork(rpc: Rpc, workspaceId: string, text: stri
   let finished = false
   try {
     await call('session.rename', { sessionId, title })
-    if (model) await call('session.selectModel', { sessionId, ...model })
+    if (model) await call('session.selectModel', { sessionId, ...model, rememberDefault: false })
     else {
       const models = await call<{ current?: unknown }>('session.models', { sessionId })
       if (!models.current) return { text: '已创建工作「' + title + '」。请在工作中选择模型后执行。', completed: false }

@@ -2,7 +2,7 @@ import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-host-apiproxy/api'
-import type { AthenaModel } from '../../../packages/dsh-research-task-runtime/athena-model.js'
+import { defaultAthenaModel, type AthenaModel } from '../../../packages/dsh-research-task-runtime/athena-model.js'
 import type { KnowledgeFolder } from '../../shared/knowledge-library'
 import type { KnowledgeSearch } from '../knowledge/search'
 import { ATHENA_APPS, type AthenaApp, MESSAGING_ATTACHMENT_COUNT, MESSAGING_TEXT_LIMIT } from '../../shared/messaging'
@@ -483,7 +483,7 @@ export class AthenaService {
       const files = await turn.loadGroupWorkFiles?.() ?? []
       const initial = turn.source ?? turn.groupWorkSource
       const source = workHistory?.size ? [initial, JSON.stringify([...workHistory.values()]).slice(0, 12_000)].filter(Boolean).join('\n') : initial
-      const result = await this.options.work({ ...turn, text, files, source, isCurrent })
+      const result = await this.options.work({ ...turn, text, files, source, isCurrent, model: turn.model ?? defaultAthenaModel })
       return { ...result, privateWork: true }
     } catch (error) {
       if (!isCurrent()) throw error

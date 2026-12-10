@@ -451,6 +451,7 @@ it.each([
       expect(work).toHaveBeenCalledOnce()
       expect(work).toHaveBeenCalledWith(expect.objectContaining({
         text: turn.groupWork, source: expect.stringContaining('入群前确定为青松项目。'),
+        model: { provider: 'ework-ark', model: 'deepseek-v4.1-flash' },
         files: [expect.objectContaining({ attachment: { name: '本群附件.txt' } })]
       }))
       return
