@@ -52,7 +52,8 @@ function groupToolsFor(session, messageId) {
 }
 
 const textBlocks = message => (message.content ?? []).filter(block => block.type === 'text')
-const modeFor = stamp => stamp === 'group-work' || Object.hasOwn(welcomePages, stamp) ? 'conversation' : stamp
+const modeFor = stamp => stamp === 'athena-group' ? 'athena'
+  : stamp === 'group-work' || Object.hasOwn(welcomePages, stamp) ? 'conversation' : stamp
 const groupHistoryTool = 'athena_group_history'
 
 function humanModeText(blocks) {

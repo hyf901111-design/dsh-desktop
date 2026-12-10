@@ -661,7 +661,7 @@ export function registerAthenaRuntime(ctx, { isTrustedRequest, readJsonBody, loa
         const cancel = () => agent.cancel({ kind: 'parent' })
         signal.addEventListener('abort', cancel, { once: true })
         try {
-          agent.send({ id: input.id, role: 'user', source: { kind: 'user', clientMode: 'athena' }, content }, 'next-turn', true)
+          agent.send({ id: input.id, role: 'user', source: { kind: 'user', clientMode: input.group ? 'athena-group' : 'athena' }, content }, 'next-turn', true)
           await agent.whenIdle()
           signal.throwIfAborted()
           if (turn.workRequested) {

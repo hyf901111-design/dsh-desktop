@@ -9,6 +9,38 @@ import { readJsonBody, isTrustedRequest } from '../packages/dsh-research-task-ru
 import { AthenaService, AthenaModelUnavailable, AthenaSessionRenewal } from '../src/main/messaging/athena.ts'
 import { defaultAthenaModel } from '../packages/dsh-research-task-runtime/athena-model.js'
 import { allowsAthenaApp } from '../packages/dsh-research-task-runtime/athena-intent.js'
+import { groupTranscriptEntry, groupTranscriptState, visibleGroupReply } from '../packages/dsh-research-task-runtime/group-work-display.js'
+
+it('presents group assistant replies and history receipts without their protocol wrappers', () => {
+  const entry = (type, data) => ({ event: { type, data }, view: null })
+  const envelope = JSON.stringify({ status: 'resolved', reply: '查到原始日期。\n\n已在群里回复。', handoffs: [] })
+  const reply = entry('assistant/message', { message: {
+    content: [{ type: 'reasoning', text: '过程' }, { type: 'text', text: envelope }]
+  } })
+  const user = mode => entry('user/message', { source: { kind: 'user', clientMode: mode } })
+  const state = groupTranscriptState([user('athena-group')])
+  const grouped = groupTranscriptEntry(reply, state)
+  expect(grouped.event.data.message.content).toEqual([
+    { type: 'reasoning', text: '过程' }, { type: 'text', text: '查到原始日期。\n\n已在群里回复。' }
+  ])
+  expect(reply.event.data.message.content[1].text).toBe(envelope)
+  expect(groupTranscriptEntry(reply, groupTranscriptState([user('athena')]))).toEqual(grouped)
+  expect(groupTranscriptEntry(reply, groupTranscriptState([user('conversation')]))).toBe(reply)
+  expect(visibleGroupReply('{"status":"resolved","reply":"用户需要这个文件","items":[1]}')).toBeUndefined()
+  expect(visibleGroupReply(JSON.stringify({ status: 'resolved', reply: '{"result":42}', handoffs: [] }))).toBe('{"result":42}')
+  const stream = entry('text-chunks', { texts: ['{"status":'] })
+  expect(groupTranscriptEntry(stream, state).event.data.texts).toEqual([])
+  expect(groupTranscriptEntry(stream, groupTranscriptState([user('conversation')]))).toBe(stream)
+
+  const contents = { items: [{ sender: '成员甲', text: '样稿周三截止', messageId: 'internal-id' }], nextBefore: null, syncIncomplete: false }
+  const result = entry('tool/result', { message: { source: { callId: 'history-call' },
+    content: [{ type: 'tool-result', content: [{ type: 'text', text: JSON.stringify(contents) }] }] } })
+  expect(groupTranscriptEntry(result, state)).toBe(result)
+  groupTranscriptEntry(entry('tool/call', { name: 'athena_group_history', callId: 'history-call' }), state)
+  const summary = groupTranscriptEntry(result, state).event.data.message.content[0].content[0].text
+  expect(summary).toBe('查到 1 条群消息\n\n成员甲 · 样稿周三截止')
+  expect(result.event.data.message.content[0].content[0].text).toContain('internal-id')
+})
 
 it('keeps group work evidence out of history and authorizes retrieval only for the matching session and turn', async () => {
   const tools = new Map(), hooks = new Map()
