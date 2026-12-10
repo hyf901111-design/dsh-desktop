@@ -30,6 +30,7 @@ beforeAll(async () => {
       import * as reactDOM from 'react-dom'
       import * as primitives from '@deepseek-ai/dsh-client-ui-primitives'
       import {NativeBrowserMenuProjection} from './src/preload/browser/native-menus'
+      import {mountSidebarSessionSwitcher} from './src/preload/sidebar-session-switcher'
       import {SidebarSessionSearch,sidebarSwitcherGroups} from './src/preload/research-boards-ui'
       import {sidebarSearchResults} from './src/preload/sidebar-session-search'
       const plugins={}
@@ -69,6 +70,13 @@ beforeAll(async () => {
       const render=()=>root.render(React.createElement(layout.AppFrame,{actions,renderSlot,
         useStore:select=>select({sidebar:collapsed?0:240,narrowExpanded:!collapsed}),useSessions:select=>select({})}))
       render()
+      window.mountMessagingSwitcher=()=>{
+        const rail=document.querySelector('[data-dsh-sidebar-root]')
+        const trigger=document.createElement('button');trigger.dataset.messagingEntry='';trigger.textContent='聊天'
+        Object.assign(trigger.style,{position:'absolute',left:'20px',top:'110px',width:'40px',height:'38px'})
+        rail.append(trigger)
+        return mountSidebarSessionSwitcher(rail,{recentRows:()=>[{key:'chat',title:'测试聊天',sessionId:'chat'}],current:()=>null,subscribe:()=>()=>{},open:async()=>{}},'messaging')
+      }
       window.fixture={events,listeners,boards,project:()=>{
         const host=document.createElement('div');host.className='eb-root';host.dataset.nativePage='true';host.dataset.nativeMenus='true';
         const viewport=document.createElement('div');viewport.setAttribute('data-browser-viewport','');viewport.style.cssText='position:fixed;inset:60px 20px 10px 110px;pointer-events:none'
@@ -98,12 +106,73 @@ async function fixture() {
   await expect.poll(async () => (errors.length ? errors.join(' | ') : await home.count() ? home.getAttribute('aria-controls') : 'initializing'), { timeout: 2000 }).toBe('ework-sidebar-session-switcher')
   return { page, home, panel }
 }
+
+const settleSwitcher = (panel: any) => panel.evaluate(async (nav: HTMLElement) => {
+  await Promise.allSettled(nav.getAnimations().map(animation => animation.finished))
+})
+
+it.each(['home', 'messaging'])('slides and fades the %s hover panel in and out', async kind => {
+  const { page, home } = await fixture()
+  try {
+    if (kind === 'messaging') await page.evaluate(() => (window as any).mountMessagingSwitcher())
+    const trigger = kind === 'home' ? home : page.locator('[data-messaging-entry]')
+    const panel = page.locator(kind === 'home' ? '#ework-sidebar-session-switcher' : '#ework-messaging-session-switcher')
+    await trigger.hover()
+    const entry = await panel.locator('nav').evaluate((nav: HTMLElement) => nav.getAnimations().map(animation => {
+      const frames = (animation.effect as KeyframeEffect).getKeyframes()
+      return [frames[0], frames.at(-1)]
+    }))
+    expect(entry.some((frames: any[]) => Number(frames[0].opacity) === 0 && Number(frames[1].opacity) === 1)).toBe(true)
+    expect(entry.some((frames: any[]) => frames[0].translate?.startsWith('-') && !frames[1].translate?.startsWith('-'))).toBe(true)
+    await settleSwitcher(panel.locator('nav'))
+    await page.mouse.move(730, 300)
+    const exit = await panel.evaluate(async (element: HTMLElement) => {
+      const nav = element.querySelector('nav')!
+      const leaving = await new Promise<boolean>(resolve => {
+        const observer = new MutationObserver(() => {
+          if (element.hasAttribute('data-switcher-closing')) { observer.disconnect(); resolve(element.inert) }
+        })
+        observer.observe(element, { attributes: true })
+        setTimeout(() => { observer.disconnect(); resolve(false) }, 700)
+      })
+      return { leaving, opacity: getComputedStyle(nav).opacity, animations: nav.getAnimations().length }
+    })
+    expect(exit.leaving).toBe(true)
+    expect(Number(exit.opacity)).toBeGreaterThan(0)
+    expect(exit.animations).toBe(2)
+    await panel.waitFor({ state: 'detached' })
+    expect(await trigger.getAttribute('aria-expanded')).toBe('false')
+  } finally { await page.close() }
+})
+it('reverses a hover dismissal when the pointer returns and skips motion when reduced', async () => {
+  const { page, home, panel } = await fixture()
+  const root = page.locator('#ework-sidebar-session-switcher')
+  try {
+    await home.hover()
+    await settleSwitcher(panel)
+    const original = await root.elementHandle()
+    await page.mouse.move(730, 300)
+    await page.locator('#ework-sidebar-session-switcher[data-switcher-closing]').waitFor({ state: 'attached' })
+    const button = await home.boundingBox()
+    await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2)
+    await settleSwitcher(panel)
+    expect(await original.evaluate((element: HTMLElement) => element.isConnected && !element.inert)).toBe(true)
+    expect(await home.getAttribute('aria-expanded')).toBe('true')
+
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.mouse.move(730, 300)
+    await root.waitFor({ state: 'detached' })
+    await home.hover()
+    expect(await panel.evaluate((nav: HTMLElement) => [getComputedStyle(nav).translate, nav.getAnimations().length])).toEqual(['none', 0])
+  } finally { await page.close() }
+})
+
 it('switches in live board and workspace groups while the native sidebar stays folded', async () => {
   const { page, home, panel } = await fixture()
   try {
     await page.setViewportSize({ width: 780, height: 340 })
     await home.hover()
-    await panel.waitFor()
+    await settleSwitcher(panel)
     const box = await home.boundingBox(), list = await panel.boundingBox()
     const pane = await page.locator('[data-dsh-frame] > [data-pane="conversation"]').boundingBox()
     const rail = await page.locator('.pI_x6G_sidebarCol').boundingBox()
@@ -275,6 +344,7 @@ it('softens fine background detail while transmitting a muted background color t
     })
     await home.hover()
     await panel.getByText('暂无会话').waitFor()
+    await settleSwitcher(panel)
     const bounds = await panel.boundingBox()
     const picture = PNG.sync.read(await page.screenshot({ clip: bounds, scale: 'css' }))
     const red = (x: number, y: number) => picture.data[(y * picture.width + x) * 4]!
@@ -308,6 +378,7 @@ it('follows the rounded workspace while the panel is open across window sizes an
   try {
     await home.focus()
     await page.keyboard.press('ArrowDown')
+    await settleSwitcher(panel)
     const pane = page.locator('[data-dsh-frame] > [data-pane="conversation"]')
     const viewports = [[1440, 900], [780, 480], [360, 400]] as const
     for (const [width, height] of viewports) {

@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util'
 import { WINDOWS_PREVIEW_INSTALLER, WINDOWS_PREVIEW_MANIFEST_PATH, windowsPreviewInstallerKey } from './desktop-release-channels.mjs'
 import { releaseFileDigest, requireDesktopReleaseSource } from './desktop-release-cohort.mjs'
 import { uploadFileMultipart } from './cloudflare-r2-multipart-client.mjs'
+import { inspectReleaseDifferential } from './lib/release-differential-preflight.mjs'
 import { verifyPreviewUpdateManifest } from './lib/windows-preview-update.mjs'
 import { compareVersions, runWrangler, startMultipartWorker, verifyPublishedArtifact, verifyPublishedArtifacts } from './publish-cloudflare-release.mjs'
 
@@ -57,20 +58,37 @@ const plan = await Promise.all(files.map(async (file, index) => {
 const manifestFile = path.resolve(values.manifest)
 const manifest = await readFile(manifestFile, 'utf8')
 const info = verifyPreviewUpdateManifest(manifest, previewUpdatePublicKey)
-const [installer] = plan
+const [installer, blockmap] = plan
 if (info.version !== version || info.files[0].sha512 !== installer.sha512 || info.files[0].size !== installer.size) {
   throw Error('The signed manifest must match this installer and its version.')
+}
+
+const previous = await readPublishedManifest()
+const previousInfo = previous !== undefined && previous !== manifest
+  ? verifyPreviewUpdateManifest(previous, previewUpdatePublicKey)
+  : undefined
+if (previousInfo && compareVersions(version, previousInfo.version) <= 0) {
+  throw Error('A new Windows preview must be newer than the current preview channel version.')
+}
+const differential = await inspectReleaseDifferential({
+  archive: installer.source, blockmap: blockmap.source, label: WINDOWS_PREVIEW_INSTALLER,
+  previous: previousInfo && {
+    url: new URL(windowsPreviewInstallerKey(previousInfo.version) + '.blockmap', origin),
+    size: previousInfo.files[0].size
+  }
+})
+if (differential) {
+  const { archiveBytes, downloadBytes, reusedBytes, ranges } = differential
+  console.error(`Windows Dev differential ${previousInfo.version} → ${version}: ${downloadBytes}/${archiveBytes} bytes (${(100 * downloadBytes / archiveBytes).toFixed(1)}%), ${reusedBytes} bytes reused, ${ranges} planned ranges.`)
+  if (downloadBytes > reusedBytes) {
+    console.error('Windows Dev differential downloads more bytes than it reuses. Review the build and compression inputs before activation.')
+  }
 }
 
 if (!values.publish) {
   console.log(JSON.stringify({ version, commit, assets: plan.map(({ key, size }) => ({ key, size })), activation: manifestKey }, null, 2))
 } else {
   execFileSync(process.execPath, ['scripts/verify-formal-git-state.mjs'], { cwd: root, stdio: 'inherit' })
-  const previous = await readPublishedManifest()
-  if (previous !== undefined && previous !== manifest &&
-      compareVersions(version, verifyPreviewUpdateManifest(previous, previewUpdatePublicKey).version) <= 0) {
-    throw Error('A new Windows preview must be newer than the current preview channel version.')
-  }
   const missing = []
   for (const entry of plan) {
     const response = await fetch(`${origin}/${entry.key}`, { ...request, method: 'HEAD' })

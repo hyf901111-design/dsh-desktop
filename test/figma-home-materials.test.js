@@ -210,7 +210,7 @@ for (const dark of [false, true]) {
       })
       expect(results.home).toEqual({
         color: dark ? 'rgba(12, 12, 12, 0.76)' : 'rgba(250, 250, 250, 0.77)',
-        blur: 'none', glassBlur: 'blur(26px) saturate(0.82)', headerBlur: 'none', radius: '12px'
+        blur: 'none', glassBlur: 'blur(18px) saturate(1.12)', headerBlur: 'none', radius: '12px'
       })
       expect(results.openRadius).toBe('16px')
       expect(results.childBlur).toBe('blur(32px)')
@@ -223,7 +223,7 @@ for (const dark of [false, true]) {
     } finally { await page.close() }
   })
 
-  it(`${dark ? 'dark' : 'light'} homepage glass stays neutral over gray and transmits light from a colorful backdrop`, async () => {
+  it(`${dark ? 'dark' : 'light'} homepage glass stays neutral over gray and preserves gold and blue backdrops`, async () => {
     const page = await browser.newPage({ viewport: { width: 720, height: 360 }, deviceScaleFactor: 1 })
     try {
       await page.route('**/*', route => route.abort())
@@ -236,7 +236,10 @@ for (const dark of [false, true]) {
           <div class="wSkVaW_root" data-odyssey-page="home" style="position:relative;height:360px">
             <div class="wSkVaW_composerHero" style="position:absolute;left:48px;top:120px;width:624px;padding:0;margin:0">
               <div data-odyssey-composer-project>
-                <div style="height:34px"></div>
+                <div class="wSkVaW_heroWorkspaceRow" data-odyssey-composer-workspace>
+                  <button data-odyssey-work-location>此电脑</button>
+                  <button class="pXSMma_workspace" data-odyssey-project-selected>工作区</button>
+                </div>
                 <div class="uV2eYG_card" style="height:126px"><textarea aria-label="首页输入" style="position:absolute;left:17px;top:15px;background:transparent;border:0;color:inherit">清晰的输入内容</textarea></div>
               </div>
             </div>
@@ -256,7 +259,7 @@ for (const dark of [false, true]) {
         let edges = 0
         for (let y = 88; y < 124; y++) for (let x = 40; x < 240; x++) for (let c = 0; c < 3; c++) edges += Math.abs(channel(x + 1, y, c) - channel(x, y, c))
         return {
-          outer: mean(40, 240, 10, 20),
+          outer: mean(160, 240, 10, 20),
           innerLeft: mean(40, 240, 88, 124),
           innerRight: mean(400, 600, 88, 124),
           texture: edges / (36 * 200 * 3)
@@ -268,6 +271,10 @@ for (const dark of [false, true]) {
       for (const region of [neutral.outer, neutral.innerLeft, neutral.innerRight]) {
         expect(Math.max(...region) - Math.min(...region)).toBeLessThan(3)
       }
+      await wallpaper.evaluate(node => { node.style.background = '#af843a' })
+      const gold = stats(await image()).outer
+      expect(gold[0] - gold[2]).toBeGreaterThan(dark ? 103 : 85)
+      expect(await page.getByRole('button', { name: '此电脑' }).evaluate(node => getComputedStyle(node).textShadow)).not.toBe('none')
       await wallpaper.evaluate(node => node.style.removeProperty('background'))
       const blurred = stats(await image())
       await page.addStyleTag({ content: '[data-odyssey-composer-project]::before { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }' })

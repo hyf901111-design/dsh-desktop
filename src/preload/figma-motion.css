@@ -5,6 +5,9 @@
 :root {
   --odyssey-motion-panel-duration: 260ms;
   --odyssey-motion-panel-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --odyssey-motion-right-panel-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --odyssey-motion-right-drag-duration: 240ms;
+  --odyssey-motion-right-drag-ease: cubic-bezier(0.26, 0.15, 0.22, 1);
   --odyssey-motion-hover-duration: 120ms;
   --odyssey-motion-press-duration: 80ms;
   --odyssey-motion-menu-duration: 140ms;
@@ -12,15 +15,14 @@
 
 /* The controller adds readiness after the first stable panel layout. This
    prevents a persisted open panel from animating on application boot. */
-/* The sidebar slides horizontally at its full size. Its vertical bounds,
-   content opacity and corner radius stay fixed during both directions. */
+/* The right sidebar slides horizontally at its full size on button toggles. */
 :root[data-odyssey-motion-ready="true"] .t8lSSG_panel {
   visibility:visible;
   /* A settled panel lets its loading shapes sample the same viewport light as the canvas. */
   transform:none;
   clip-path:none;
   transition:
-    transform var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease),
+    transform var(--odyssey-motion-panel-duration) var(--odyssey-motion-right-panel-ease),
     visibility 0s;
 }
 :root[data-odyssey-motion-ready="true"] .t8lSSG_panel.t8lSSG_panelHidden {
@@ -28,13 +30,20 @@
   visibility:hidden;
   pointer-events:none;
   transition:
-    transform var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease),
+    transform var(--odyssey-motion-panel-duration) var(--odyssey-motion-right-panel-ease),
     visibility 0s var(--odyssey-motion-panel-duration);
 }
 :root[data-odyssey-motion-ready="true"] #root [data-dsh-frame]>[data-pane="conversation"] {
-  transition:margin-right var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease);
+  transition:margin-right var(--odyssey-motion-panel-duration) var(--odyssey-motion-right-panel-ease);
 }
 :root[data-odyssey-motion-ready="true"] body[data-odyssey-resizing] #root [data-dsh-frame]>[data-pane="conversation"] { transition:none; }
+
+:root[data-odyssey-motion-ready="true"] .t8lSSG_panel > :is(.t8lSSG_panelBody, [data-scheduled-panel-slot]) {
+  transition: opacity calc(var(--odyssey-motion-panel-duration) / 2) ease-out;
+}
+:root[data-odyssey-motion-ready="true"] .t8lSSG_panelHidden > :is(.t8lSSG_panelBody, [data-scheduled-panel-slot]) {
+  opacity: 0;
+}
 
 :root[data-odyssey-motion-ready="true"] .t8lSSG_bottomPanel {
   visibility: visible;
@@ -171,9 +180,57 @@ body[data-dsh-sidebar-dragging] :is(
   transition: none !important;
 }
 
+/* Animate only the collapse progress. The width stays coupled to the pointer,
+   including when a pullback interrupts the closing animation. */
+@property --odyssey-right-drag-progress {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+:root body[data-odyssey-right-drag]:has([data-dsh-panel-host]) {
+  --odyssey-right-occupancy: calc(var(--odyssey-right-drag-width) + var(--odyssey-panel-gap) -
+    var(--odyssey-right-drag-progress) * (var(--odyssey-right-drag-span) + var(--odyssey-panel-gap)));
+}
+
+body[data-odyssey-right-drag-snap] {
+  transition: --odyssey-right-drag-progress var(--odyssey-motion-right-drag-duration) var(--odyssey-motion-right-drag-ease);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body[data-odyssey-right-drag="open"] {
+    --odyssey-right-drag-progress: var(--odyssey-right-drag-resistance, 0);
+  }
+}
+
+body[data-odyssey-right-drag="closed"] {
+  --odyssey-right-drag-progress: 1;
+}
+
+:root body[data-odyssey-right-drag] #odyssey-right-workspace-panel {
+  width: var(--odyssey-right-drag-width) !important;
+  transform: translateX(calc(var(--odyssey-right-drag-progress) * (var(--odyssey-right-drag-span) + var(--odyssey-panel-edge) + 10px)));
+  visibility: visible;
+  transition: none;
+}
+
+:root[data-odyssey-motion-ready] body[data-odyssey-right-drag] #root [data-dsh-frame]>[data-pane="conversation"] {
+  transition: none;
+}
+
+:root body[data-odyssey-right-drag] #odyssey-right-workspace-panel > :is(.t8lSSG_panelBody, [data-scheduled-panel-slot]) {
+  opacity: clamp(0, 1.1 - var(--odyssey-right-drag-progress) * 1.6, 1);
+  transition: none;
+}
+
+body[data-odyssey-right-drag="closed"] #odyssey-right-workspace-panel {
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --odyssey-motion-panel-duration: 0ms;
+    --odyssey-motion-right-drag-duration: 0ms;
     --odyssey-motion-hover-duration: 0ms;
     --odyssey-motion-press-duration: 0ms;
     --odyssey-motion-menu-duration: 0ms;
