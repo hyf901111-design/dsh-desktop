@@ -40,7 +40,7 @@ function ModelSelect({ locked, available, directory, load, select, t }) {
 				return () => observer.disconnect();
 			}, []);
 			const groups = (0, react.useMemo)(() => {
-				const brands = new Map([["doubao", "Doubao"], ["kimi", "Kimi"], ["deepseek", "DeepSeek"], ["glm", "GLM"]]);
+				const brands = new Map([["doubao", "Doubao"], ["kimi", "Kimi"], ["minimax", "MiniMax"], ["deepseek", "DeepSeek"], ["glm", "GLM"]]);
 				const modelsByBrand = new Map([...brands.values(), "EWork"].map((brand) => [brand, []]));
 				const custom = [];
 				for (const group of state.groups) {
