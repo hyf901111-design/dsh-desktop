@@ -87,7 +87,8 @@ export function asksForGroupHistory(task: string) {
 }
 
 const groupFileShare = /(?:发(?:送|给)?|上传|共享|贴).{0,12}(?:到|给|在)?(?:本群|群里|群内|这个群|群聊|群成员|全群|大家)|(?:作为|当作|随).{0,8}(?:群附件|群聊附件)|\b(?:send|share|attach|upload).{0,60}\b(?:to (?:this|the) group|in (?:this|the) group|to everyone)\b/iu
-const noGroupFileShare = /(?:不(?:要|用|必|可|能|应|允许)?|禁止|无需|请勿|别)\s*(?:(?:直接|自动|再|对外)\s*)?(?:发|上传|分享|共享|贴)|(?:只|仅).{0,6}(?:发给我|私聊|私下)|(?:有没有|是否|已经|曾经).{0,12}(?:发送|上传|分享|发到)|\b(?:don't|do not|never)\s+(?:send|share|attach|upload)\b/iu
+const noGroupFileShare = /(?:不(?:要|用|必|可|能|应|允许)?|禁止|无需|请勿|别)\s*(?:(?:直接|自动|再|对外)\s*)?(?:(?:把|将)[^，。；！？,.!?;\n]{0,24})?(?:发|上传|分享|共享|贴)|(?:只|仅).{0,6}(?:发给我|私聊|私下)|(?:有没有|是否|已经|曾经).{0,12}(?:发送|上传|分享|发到)|\b(?:don't|do not|never)\s+(?:send|share|attach|upload)\b/iu
+const previewBeforeSharing = /先(?:给我|让我|由我)(?:看|预览|确认|审核)|(?:等|待)我(?:看|预览|确认|审核)|(?:预览|确认|审核)(?:完成|后|之后)?再(?:发|上传|分享)|\b(?:preview|approve|confirm) (?:it )?before (?:sending|sharing|posting)\b/iu
 const hypothetical = /^(?:(?:请|帮我|麻烦)\s*)*(?:不要|不用|无需|先别|别|如何|怎么|怎样|为什么|示例|例如|假设|do not|don't|(?:why|how) (?:do|can|to))/iu
 const createsFile = /(?:制作|生成|新建|做成|做一份|做个|导出)|\b(?:generate|create|make|export)\b/iu
 const localAsset = /(?:本机|本地|桌面|我(?:的|这台)电脑|工作区|群(?:里|内)|聊天记录).{0,8}(?:上|里面?|已有|的)(?!发)|~\/|\/(?:Users|home)\/|[A-Za-z]:\\|\b(?:my (?:desktop|computer|downloads)|local file|in (?:this|the) chat)\b/iu
@@ -110,7 +111,7 @@ function requestsGroupPublicLookup(task: string) {
 export function publicGroupFileKind(task: string): 'image' | 'pdf' | undefined {
   const text = authoredInstruction(task.replace(/[「“"](https:\/\/[^\s<>「」“”"']+)[」”"]/gu, ' $1 ')).trim()
   if (!groupFileShare.test(text) || noGroupFileShare.test(text) || hypothetical.test(text) || createsFile.test(text) ||
-      localAsset.test(text) || !allowsWorkspaceAttachment(task) ||
+      localAsset.test(text) || previewBeforeSharing.test(text) || !allowsWorkspaceAttachment(task) ||
       /(?:只|仅)(?:要|需)?\s*(?:发|分享|贴|给|提供)\s*(?:个|一下|一个|原文)?(?:链接|网址)|(?:链接|网址)(?:即可|就好)/u.test(text)) return
   const urls = Array.from(text.matchAll(publicUrl), match => match[0])
   if (!urls.length && !requestsGroupPublicLookup(task)) return

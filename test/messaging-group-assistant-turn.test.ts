@@ -66,6 +66,8 @@ describe('group assistant assignments', () => {
     expect(request('找一份这部电影的公开新闻稿 PDF，作为附件发到本群')?.tools).toEqual(tools)
     expect(request('找一下奥德赛海报，只发链接到群里')?.tools).toEqual(['web_search', 'web_fetch'])
     expect(request('找一张奥德赛的电影海报，不要发群里')?.tools).not.toContain('athena_group_public_file')
+    expect(request('找一张奥德赛的电影海报，但先别把图片发群里')?.tools).toEqual(['web_search', 'web_fetch'])
+    expect(request('找一张奥德赛的海报发群里，先让我预览')?.tools).toEqual(['web_search', 'web_fetch'])
     expect(request('帮我找一张奥德赛的电影海报看一下')?.tools).toEqual(['web_search', 'web_fetch'])
     expect(request('从我电脑桌面找一张海报发群里')?.tools).not.toContain('athena_group_public_file')
     expect(request('生成一张奥德赛的海报发群里')?.tools ?? []).not.toContain('athena_group_public_file')
