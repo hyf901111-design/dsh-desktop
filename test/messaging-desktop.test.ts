@@ -785,6 +785,16 @@ describe('desktop messaging', () => {
     expect(sent.find(item => item.assistantId === agent.id && item.replyTo === work.sentMessage.id))
       .toMatchObject({ roomId: room!.id, attachments: [generated.attachment], text: '已生成工作交付物' })
 
+    run.mockResolvedValueOnce({ text: '已生成以下文件。', files: [generated], groupWorkResult: { completed: true } })
+    const document = await checkTurn('@' + agent.name + ' 用易方达ppt规范做一个介绍奥德赛电影的ppt')
+    expect(sent.find(item => item.assistantId === agent.id && item.replyTo === document.sentMessage.id))
+      .toMatchObject({ roomId: room!.id, attachments: [generated.attachment], text: '已生成以下文件。' })
+
+    run.mockResolvedValueOnce({ text: '已生成内部交付物', files: [generated], groupWorkResult: { completed: true } })
+    const fromLibrary = await checkTurn('@' + agent.name + ' 用知识库里的资料做一个项目复盘PPT')
+    expect(sent.find(item => item.assistantId === agent.id && item.replyTo === fromLibrary.sentMessage.id))
+      .toMatchObject({ roomId: room!.id, attachments: [], text: '本轮操作结果已放到请求者与我的私聊。' })
+
     run.mockResolvedValueOnce({ text: '已生成私有工作交付物', files: [generated], groupWorkResult: { completed: true } })
     const preview = await checkTurn('用工作模式生成青松项目报告，先给我预览', originalReply.id)
     expect(sent.find(item => item.assistantId === agent.id && item.replyTo === preview.sentMessage.id))

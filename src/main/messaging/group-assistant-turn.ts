@@ -1,5 +1,6 @@
 import { allowsWorkspaceAttachment, authoredInstruction, requestsWebLookup, restrictsWebLookup } from '../../../packages/dsh-research-task-runtime/client-web-scope.js'
 import { allowsAthenaApp, allowsAthenaSendMessage } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
+import { classifyResearchCreationRequest } from '../../../packages/dsh-research-task-runtime/component-delivery-intent.js'
 import { ATHENA_APPS, MESSAGING_GROUP_TASK_LIMIT, MESSAGING_TEXT_LIMIT, messagingDirectContacts,
   type MessagingDirectory, type MessagingGroupAssignment, type MessagingRoom, type MessagingRoomAssistant } from '../../shared/messaging'
 import { groupDirectoryListIntent, groupFileShareInput, isGroupFileReference } from './group-task-files'
@@ -127,12 +128,19 @@ const imageAsset = /海报|剧照|照片|图片|配图|宣传图|插画|\b(?:pos
 const pdfAsset = /\bpdf\b/iu
 const acquireAsset = /找|搜|下载|获取|收集|选一|\b(?:find|search|download|get|locate|look for)\b/iu
 const publicUrl = /https:\/\/[^\s<>「」“”"'，。；！？、（）]+/giu
+const privateWorkspaceSource = /知识库|(?:工作区|看板|笔记|工作簿|表格|演示|PPTX?|文档|文件)(?:里|内|中)的|(?:当前|现有|已有|原有|选中|正在(?:打开|编辑)的)\s*(?:的)?(?:工作区|看板|笔记|工作簿|表格|演示|PPTX?|文档|文件)|\b(?:knowledge base|(?:my|current|existing|open|selected)\s+(?:workspace|board|note|workbook|spreadsheet|presentation|document|file))\b/iu
 
 export function groupWorkNeedsPreview(text: string) {
   const task = authoredInstruction(text).replace(workRequest, '').trim()
-  return noGroupFileShare.test(task) || previewBeforeSharing.test(task) ||
-    /私聊|私信|私下发|仅我可见|我的(?:知识库|聊天记录|会话|文稿|记忆)|本机(?:文件|资料|目录)|\b(?:send privately|only to me|my (?:private |chat )?history)\b/iu.test(task) ||
-    groupActionIsPrivate(ownerActionTools(task))
+  if (noGroupFileShare.test(task) || previewBeforeSharing.test(task) ||
+    /私聊|私信|私下发|仅我可见|我的(?:知识库|聊天记录|会话|文稿|记忆)|本机(?:文件|资料|目录)|\b(?:send privately|only to me|my (?:private |chat )?history)\b/iu.test(task)) return true
+  const tools = ownerActionTools(task)
+  // A document format can imply an app in the action router. Background
+  // generation has no visible app binding, so sharing depends on its inputs.
+  if (classifyResearchCreationRequest(task, 'document') && !privateWorkspaceSource.test(task)) {
+    return groupActionIsPrivate(tools.filter(tool => tool !== 'athena_client'))
+  }
+  return groupActionIsPrivate(tools)
 }
 
 function publicAssetKind(text: string) {
