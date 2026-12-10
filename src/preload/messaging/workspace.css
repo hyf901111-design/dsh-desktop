@@ -436,6 +436,8 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   background: #151618; color: #fafafa; font-size: 13px;
 }
 .im-inline-video-stage video { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.im-inline-video-error { display: grid; justify-items: center; gap: 4px; text-align: center; }
+.im-workspace .im-inline-video-error button { padding: 3px 8px; color: inherit; text-decoration: underline; }
 .im-workspace .im-inline-video-play {
   width: 48px; height: 48px; border-radius: 50%; color: #151618; background: #ededee;
 }

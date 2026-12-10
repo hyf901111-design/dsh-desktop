@@ -219,7 +219,7 @@ function MessageProfile({ name, self, image, athena, character, personId, organi
 
 export function Messages({ messages, accountId, conversationId, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
   athenaPending = false, groupAssistantTyping, groupAssistantProgress, groupAssistantProgressById, assistant = DEFAULT_ATHENA_PROFILE, joinNotice, joinNotices, selectedMenu, selectedMessages, toggleMessage, load, preview, save, menu, perform, earlier, locateReply,
-  loading = false, readingPosition, onReadingPosition, thumbnailSizes, reactionApi, report, previewGroupResult, openGroupPrivateChat }: {
+  loading = false, readingPosition, onReadingPosition, thumbnailSizes, reactionApi, report, previewGroupResult, openGroupPrivateChat, videoSource }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
   directory: MessagingDirectory | null; accountProfile?: MessageAccountProfile; active: boolean;
   athenaPending?: boolean; canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
@@ -237,6 +237,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   thumbnailSizes?: ThumbnailSizes; reactionApi?: MessageReactionApi; report?: (error: string) => void
   previewGroupResult?: (message: MessagingMessage) => void
   openGroupPrivateChat?: (message: MessagingMessage, conversationId: string) => void
+  videoSource?: (id: string) => Promise<string | undefined>
 }) {
   const view = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
@@ -506,7 +507,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
                     }} />
                   : <>
                     {message.attachments.map(file => group && active && !selecting && videoMime.test(file.mime)
-                      ? <InlineVideoAttachment key={file.id} attachment={file} load={load} open={() => preview(file)} />
+                      ? <InlineVideoAttachment key={file.id} attachment={file} load={load} videoSource={videoSource} open={() => preview(file)} />
                       : <AttachmentCard key={file.id} attachment={file} load={load} thumbnailSizes={thumbnailSizes}
                         open={() => openAttachment(file, message.attachments, message.id)} />)}
                     {(displayMessage.text || message.replyTo) && <div className="im-bubble">

@@ -4,16 +4,16 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { expect, it } from 'vitest'
 
-it('plays group videos inline after one click without opening an attachment tab', async () => {
+it('plays group videos inline and retries after an unavailable attachment without opening a tab', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
     import { mountMessagingWorkspace } from './src/preload/messaging/workspace'
     import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
     const video = { id: 'clip', name: '灯塔.webm', mime: 'video/webm', size: 1000 }
-    const unavailable = { ...video, id: 'unavailable', name: '无法播放.mp4', mime: 'video/mp4' }
+    const retryClip = window.retryClip
     const pdf = { id: 'pdf', name: '说明.pdf', mime: 'application/pdf', size: 1000 }
     const message = { id: 'video-message', conversationId: 'group:qa', status: 'sent', senderId: 'agent',
-      senderName: 'Persephone', text: '已生成以下文件。', createdAt: Date.now(), mentions: [], attachments: [video, unavailable, pdf] }
+      senderName: 'Persephone', text: '已生成以下文件。', createdAt: Date.now(), mentions: [], attachments: [video, retryClip, pdf] }
     const snapshot = { status: 'online', accountId: 'self', addedContactIds: [], unread: 0, refreshedAt: Date.now(),
       assistant: { id: 'athena:personal', name: 'Athena', character: 'athena' }, directory: null,
       conversations: [{ id: message.conversationId, title: '视频验收群', kind: 'group',
@@ -21,15 +21,15 @@ it('plays group videos inline after one click without opening an attachment tab'
     window.reads = []
     mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
       filePath: () => '', copyText: async () => {},
-      request: async ({ action, conversationId, attachmentId }) => {
+      videoSource: async attachmentId => {
+        window.reads.push(attachmentId)
+        if (attachmentId === retryClip.id && window.reads.filter(id => id === retryClip.id).length === 1) return undefined
+        return attachmentId === retryClip.id ? window.retryUrl : window.clipUrl
+      },
+      request: async ({ action, conversationId }) => {
         if (action === 'list-reactions') return { messages: [], recent: [] }
         if (action === 'thread') return { conversationId, messages: [message],
           draft: { conversationId, text: '', mentions: [], attachments: [] } }
-        if (action === 'preview-attachment') {
-          window.reads.push(attachmentId)
-          return attachmentId === unavailable.id ? { attachment: unavailable, bytes: null }
-            : { attachment: video, bytes: window.clipBytes }
-        }
         return snapshot
       },
     }).open()
@@ -39,25 +39,38 @@ it('plays group videos inline after one click without opening an attachment tab'
     const page = await browser.newPage({ viewport: { width: 900, height: 600 } })
     page.setDefaultTimeout(3500)
     await page.setContent('<style>body{display:flex;height:100vh}aside{width:245px}main{flex:1;position:relative}</style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div data-srb-navigation-scroll></div></aside><main class="pI_x6G_centerCol"></main>')
-    await page.evaluate(async () => {
-      const canvas = document.createElement('canvas')
-      canvas.width = canvas.height = 32
-      const context = canvas.getContext('2d')!
-      const stream = canvas.captureStream(12)
-      const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' })
-      const chunks: Blob[] = []
-      recorder.ondataavailable = event => chunks.push(event.data)
-      const stopped = new Promise<void>(resolve => { recorder.onstop = () => resolve() })
-      recorder.start()
-      for (let frame = 0; frame < 7; frame++) {
-        context.fillStyle = frame % 2 ? 'white' : 'navy'
-        context.fillRect(0, 0, 32, 32)
-        await new Promise(resolve => setTimeout(resolve, 100))
+    const retryName = await page.evaluate(async () => {
+      async function record(mimeType: string) {
+        const canvas = document.createElement('canvas')
+        canvas.width = canvas.height = 32
+        const context = canvas.getContext('2d')!
+        const stream = canvas.captureStream(12)
+        try {
+          const recorder = new MediaRecorder(stream, { mimeType })
+          const chunks: Blob[] = []
+          recorder.ondataavailable = event => chunks.push(event.data)
+          const stopped = new Promise<void>(resolve => { recorder.onstop = () => resolve() })
+          recorder.start()
+          for (let frame = 0; frame < 7; frame++) {
+            context.fillStyle = frame % 2 ? 'white' : 'navy'
+            context.fillRect(0, 0, 32, 32)
+            await new Promise(resolve => setTimeout(resolve, 100))
+          }
+          recorder.stop()
+          await stopped
+          return new Uint8Array(await new Blob(chunks).arrayBuffer())
+        } finally {
+          stream.getTracks().forEach(track => track.stop())
+        }
       }
-      recorder.stop()
-      await stopped
-      stream.getTracks().forEach(track => track.stop())
-      Reflect.set(window, 'clipBytes', new Uint8Array(await new Blob(chunks).arrayBuffer()))
+      const h264 = 'video/mp4;codecs=avc1.42001f'
+      const format = MediaRecorder.isTypeSupported(h264) ? 'mp4' : 'webm'
+      const [clipBytes, retryBytes] = await Promise.all([record('video/webm'), record(format === 'mp4' ? h264 : 'video/webm')])
+      const name = `恢复播放.${format}`
+      Reflect.set(window, 'clipUrl', URL.createObjectURL(new Blob([clipBytes], { type: 'video/webm' })))
+      Reflect.set(window, 'retryUrl', URL.createObjectURL(new Blob([retryBytes], { type: `video/${format}` })))
+      Reflect.set(window, 'retryClip', { id: 'retry-clip', name, mime: `video/${format}`, size: retryBytes.length })
+      return name
     })
     await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
     await page.getByRole('button', { name: '视频验收群', exact: true }).click()
@@ -66,13 +79,19 @@ it('plays group videos inline after one click without opening an attachment tab'
     await play.waitFor()
     expect(await page.evaluate(() => Reflect.get(window, 'reads'))).toEqual([])
     await play.click()
-    const video = bubble.locator('video[controls][playsinline]')
+    const video = bubble.locator('video[controls][playsinline][aria-label="灯塔.webm"]')
     await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(0)
     expect(await page.evaluate(() => Reflect.get(window, 'reads'))).toEqual(['clip'])
     expect(await page.getByRole('tab', { name: '聊天', exact: true }).getAttribute('aria-selected')).toBe('true')
     await bubble.getByRole('button', { name: '预览 说明.pdf' }).waitFor()
-    await bubble.getByRole('button', { name: '播放 无法播放.mp4' }).click()
-    await bubble.getByText('视频暂时无法播放').waitFor()
+    const retryCard = bubble.locator('[data-attachment-id="retry-clip"]')
+    await retryCard.getByRole('button', { name: `播放 ${retryName}` }).click()
+    await retryCard.getByText('视频暂时无法播放').waitFor()
+    await retryCard.getByRole('button', { name: `重试播放 ${retryName}` }).click()
+    const retried = retryCard.locator('video[controls][playsinline]')
+    await expect.poll(() => retried.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(0)
+    expect(await page.evaluate(() => Reflect.get(window, 'reads'))).toEqual(['clip', 'retry-clip', 'retry-clip'])
+    expect(await page.getByRole('tab', { name: '聊天', exact: true }).getAttribute('aria-selected')).toBe('true')
     await page.getByRole('tab', { name: '文件', exact: true }).click()
     await video.waitFor({ state: 'detached' })
   } finally {

@@ -85,23 +85,30 @@ export function Avatar({ name, group = false, self = false, image, athena = fals
   </span>
 }
 
-function useMediaUrl(file: MessagingAttachment, load: ReadAttachment, mime: string, enabled: boolean) {
-  const [state, setState] = useState<{ id: string; url?: string; failed?: boolean }>()
+function useMediaUrl(file: MessagingAttachment, load: ReadAttachment, mime: string, enabled: boolean, attempt = 0,
+  managedSource?: (id: string) => Promise<string | undefined>) {
+  const [state, setState] = useState<{ id: string; attempt: number; url?: string; failed?: boolean }>()
   useEffect(() => {
     if (!enabled) return
     let active = true
     let url: string | undefined
-    void load(file.id).then(({ bytes }) => {
+    const source = async () => {
+      if (managedSource) return managedSource(file.id)
+      const { bytes } = await load(file.id)
+      if (active && bytes) {
+        url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: mime }))
+        return url
+      }
+    }
+    void source().then(sourceUrl => {
       if (!active) return
-      if (!bytes) { setState({ id: file.id, failed: true }); return }
-      url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: mime }))
-      setState({ id: file.id, url })
+      setState({ id: file.id, attempt, url: sourceUrl, failed: !sourceUrl })
     }).catch(() => {
-      if (active) setState({ id: file.id, failed: true })
+      if (active) setState({ id: file.id, attempt, failed: true })
     })
     return () => { active = false; if (url) URL.revokeObjectURL(url) }
-  }, [enabled, file.id, load, mime])
-  return state?.id === file.id ? state : undefined
+  }, [enabled, file.id, load, mime, attempt, managedSource])
+  return state?.id === file.id && state.attempt === attempt ? state : undefined
 }
 
 function FileArtwork({ attachment }: { attachment: MessagingAttachment }) {
@@ -155,12 +162,13 @@ export function AttachmentCard({ attachment, load, open, thumbnail = true, compa
   </button>
 }
 
-export function InlineVideoAttachment({ attachment, load, open }: {
-  attachment: MessagingAttachment; load: ReadAttachment; open: () => void
+export function InlineVideoAttachment({ attachment, load, videoSource, open }: {
+  attachment: MessagingAttachment; load: ReadAttachment; videoSource?: (id: string) => Promise<string | undefined>; open: () => void
 }) {
-  const [requested, setRequested] = useState(false)
-  const [playbackFailed, setPlaybackFailed] = useState(false)
-  const media = useMediaUrl(attachment, load, attachment.mime, requested && !playbackFailed)
+  const [attempt, setAttempt] = useState(0)
+  const [failedAttempt, setFailedAttempt] = useState<number>()
+  const playbackFailed = failedAttempt === attempt
+  const media = useMediaUrl(attachment, load, attachment.mime, attempt > 0 && !playbackFailed, attempt, videoSource)
   const failed = playbackFailed || media?.failed
   const url = failed ? undefined : media?.url
   const player = useRef<HTMLVideoElement>(null)
@@ -172,18 +180,21 @@ export function InlineVideoAttachment({ attachment, load, open }: {
       video.focus({ preventScroll: true })
     return () => video.pause()
   }, [url])
+  const play = (event: React.MouseEvent<HTMLButtonElement>) => {
+    keyboardActivation.current = event.detail === 0
+    setAttempt(current => current + 1)
+  }
 
   return <div className="im-inline-video" data-attachment-id={attachment.id}>
     <div className="im-inline-video-stage">
       {url ? <video ref={player} src={url} controls controlsList="nodownload" playsInline autoPlay
-        aria-label={attachment.name} onError={() => setPlaybackFailed(true)} />
-        : failed ? <span role="status">视频暂时无法播放</span>
-        : requested ? <span role="status">正在加载视频…</span>
-        : <IconButton className="im-inline-video-play" icon="play" label={`播放 ${attachment.name}`}
-          onClick={event => {
-            keyboardActivation.current = event.detail === 0
-            setRequested(true)
-          }} />}
+        aria-label={attachment.name} onError={() => setFailedAttempt(attempt)} />
+        : failed ? <div className="im-inline-video-error">
+          <span role="status">视频暂时无法播放</span>
+          <button type="button" aria-label={`重试播放 ${attachment.name}`} onClick={play}>重试播放</button>
+        </div>
+        : attempt > 0 ? <span role="status">正在加载视频…</span>
+        : <IconButton className="im-inline-video-play" icon="play" label={`播放 ${attachment.name}`} onClick={play} />}
     </div>
     <div className="im-inline-video-caption">
       <span className="im-file-label" title={attachment.name}>

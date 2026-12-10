@@ -27,6 +27,7 @@ import styles from './workspace.css?raw'
 
 type MessagingBridge = {
   request<Action extends MessagingAction>(command: MessagingRequest<Action>): Promise<MessagingResult<Action>>
+  videoSource?(id: string): Promise<string | undefined>
   filePath(file: File): string
   copyText(text: string): Promise<void>
 }
@@ -1176,7 +1177,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
               groupAssistantProgressById={thread.groupAssistantProgressById}
               reactionApi={reactionApi} report={error => tell(errorMessage(error, '暂时无法添加表情回应。'))}
               accountProfile={accountProfile} active={active} canSend={canCompose} athenaPending={thread.athenaPending} assistant={assistant}
-              canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} loading={loadingThread} selectedMenu={chosenMessage?.id} load={load}
+              canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} loading={loadingThread} selectedMenu={chosenMessage?.id} load={load} videoSource={bridge.videoSource}
               selectedMessages={selectedMessages} toggleMessage={toggleMessage}
               readingPosition={readingPositions.current.get(current.id)?.position} onReadingPosition={rememberReadingPosition} thumbnailSizes={thumbnailSizes.current}
               preview={preview} save={saveAttachment} menu={showMenu} perform={perform} earlier={() => void earlier()} locateReply={earlier}

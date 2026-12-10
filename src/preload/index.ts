@@ -347,6 +347,10 @@ function initializeUi(): void {
   const workspaceSurfaceHost = new WorkspaceSurfaceHost(document)
   const messaging = mountMessagingWorkspace(document, workspaceSurfaceHost, {
     request: command => ipcRenderer.invoke(MESSAGING_REQUEST, command),
+    async videoSource(id) {
+      const source = await ipcRenderer.invoke('knowledge:request', 'file-preview', { id: `messaging:${id}`, sessionId: 'group-video' })
+      return source?.kind === 'media' && /^video\//u.test(source.contentType) ? source.url as string : undefined
+    },
     filePath: file => safePathForFile(file, webUtils.getPathForFile),
     copyText: text => navigator.clipboard.writeText(text),
   })

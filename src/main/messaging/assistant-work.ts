@@ -3,7 +3,7 @@ import { lstat, readdir, realpath } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
 import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT } from '../../shared/messaging'
-import { readAttachment } from './attachments'
+import { canPreview, readAttachment } from './attachments'
 import { validOfficePackage } from '../state/research-file-preview'
 import { classifyResearchCreationRequest } from '../../../packages/dsh-research-task-runtime/component-delivery-intent.js'
 import { authoredInstruction } from '../../../packages/dsh-research-task-runtime/client-web-scope.js'
@@ -132,19 +132,24 @@ export function settleGroupWork(task: string,
   const expectsVideo = requestedVideo(text)
   const expectsFile = expectsVideo || classifyResearchCreationRequest(text, 'file')
   const office = classifyResearchCreationRequest(text, 'document') ? officeRequests.filter(([, pattern]) => pattern.test(output)) : []
-  const deliverables = office.length ? files.filter(file => office.some(([extension]) => {
-    if (extname(file.attachment.name).toLowerCase() !== '.' + extension) return false
-    return extension === 'pdf'
+  const extensionOf = (file: StoredAttachment) => extname(file.attachment.name).slice(1).toLowerCase()
+  const deliverables = office.length ? files.filter(file => {
+    const extension = extensionOf(file)
+    const type = officeRequests.find(([format]) => format === extension)
+    if (!type) return true // The delivery directory can contain final artifacts in several formats.
+    if (!office.includes(type)) return false
+    return type[0] === 'pdf'
       ? Buffer.from(file.bytes.subarray(0, 5)).toString() === '%PDF-'
-      : validOfficePackage(file.bytes, extension)
-  })) : files
-  const missing = office.filter(([extension]) => !deliverables.some(file => extname(file.attachment.name).toLowerCase() === '.' + extension))
-  const completed = run.completed && !missing.length && (!expectsFile || deliverables.length > 0) &&
-    (!expectsVideo || deliverables.some(file => file.attachment.mime === 'video/mp4' || file.attachment.mime === 'video/webm'))
+      : validOfficePackage(file.bytes, type[0])
+  }) : files
+  const missing = office.filter(([extension]) => !deliverables.some(file => extensionOf(file) === extension))
+    .map(([extension]) => extension.toUpperCase())
+  if (expectsVideo && !deliverables.some(file => ['video/mp4', 'video/webm'].includes(file.attachment.mime) && canPreview(file))) missing.push('视频')
+  const completed = run.completed && !missing.length && (!expectsFile || deliverables.length > 0)
   const groupWorkResult = { completed, needsPreview: run.needsPreview, privateText: run.text }
   if (!run.completed) return { groupWorkResult, text: '工作未完成，执行记录可在「来自聊天的工作」查看。', files: [] }
   if (missing.length) return { groupWorkResult, text: '工作未完成，未生成可交付的 ' +
-    missing.map(([extension]) => extension.toUpperCase()).join('、') + ' 文件。', files: [] }
+    missing.join('、') + ' 文件。', files: [] }
   if (!completed) return { groupWorkResult, text: '工作未完成，未生成可交付的文件。', files: [] }
   const summary = omitted ? '部分结果未能作为群附件交付，可在工作记录中查看。' : ''
   return { groupWorkResult, files: deliverables, text: deliverables.length ? '已生成以下文件。' + summary

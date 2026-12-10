@@ -165,4 +165,13 @@ it('requires the requested document and refuses a draft or invalid PowerPoint as
   expect(settleGroupWork(request, model, [deck], false)).toMatchObject({
     groupWorkResult: { completed: true }, files: [deck]
   })
+  const mixed = '请生成一份 PPTX 和一个 5 秒 MP4 视频并发到群里'
+  const video = packageAttachment('演示.mp4', Buffer.from('0000ftypisom0000'))
+  const invalidVideo = packageAttachment('坏视频.mp4', Buffer.from('这里是脚本'))
+  expect(settleGroupWork(mixed, model, [deck, video], false)).toMatchObject({
+    groupWorkResult: { completed: true }, files: [deck, video]
+  })
+  expect(settleGroupWork(mixed, model, [deck, invalidVideo], false)).toMatchObject({
+    groupWorkResult: { completed: false }, files: [], text: expect.stringContaining('视频')
+  })
 })
