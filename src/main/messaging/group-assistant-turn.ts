@@ -1,4 +1,4 @@
-import { requestsWebLookup, restrictsWebLookup } from '../../../packages/dsh-research-task-runtime/client-web-scope.js'
+import { allowsWorkspaceAttachment, authoredInstruction, requestsWebLookup, restrictsWebLookup } from '../../../packages/dsh-research-task-runtime/client-web-scope.js'
 import { allowsAthenaApp, allowsAthenaSendMessage } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
 import { ATHENA_APPS, MESSAGING_GROUP_TASK_LIMIT, MESSAGING_TEXT_LIMIT, messagingDirectContacts,
   type MessagingDirectory, type MessagingGroupAssignment, type MessagingRoom, type MessagingRoomAssistant } from '../../shared/messaging'
@@ -47,7 +47,12 @@ export function explicitlyMentionsGroupAssistant(text: string, participants: Par
 
 export type GroupActionTool = 'athena_group_schedule' | 'athena_messaging' | 'browser_use' | 'computer_use' |
   'athena_local_files' | 'athena_share_local_file' | 'athena_client' | 'athena_group_presentation' | 'athena_group_screenshot' |
-  'web_search' | 'web_fetch' | 'athena_work'
+  'web_search' | 'web_fetch' | 'athena_group_public_file' | 'athena_work'
+
+const publicLookupTools = ['web_search', 'web_fetch'] as const
+export function usesPublicGroupTools(tools: GroupActionTool[]) {
+  return tools.every(tool => tool === 'athena_group_public_file' || tool === 'web_search' || tool === 'web_fetch')
+}
 
 export function groupActionIsPrivate(tools: GroupActionTool[]) {
   return tools.includes('athena_local_files') || tools.includes('athena_client') || tools.includes('athena_group_screenshot') ||
@@ -68,7 +73,8 @@ export function groupActionRequest(text: string, participants: Participant[], re
   const task = address ? action && prefix + action : instruction
   if (!assistantId || !task || /^[＠@]/u.test(task)) return
   const inGroupOrSelfReminder = /(?:提醒我|通知我|发给我|在本群|群里|群内|本群|这个群|这群|咱们群|提醒大家|通知大家|告诉大家|提醒群成员|通知群成员)|\b(?:remind me|in (?:this|the) group|remind everyone|notify the group)\b/iu.test(task)
-  const tools: GroupActionTool[] = requestsGroupFileShare(task) ? ['athena_share_local_file'] :
+  const tools: GroupActionTool[] = publicGroupFileKind(task) ? ['athena_group_public_file', ...publicLookupTools] :
+    requestsGroupFileShare(task) ? ['athena_share_local_file'] :
     requestsOwnerScreenshot(task) ? ['athena_group_screenshot'] :
     address && !inGroupOrSelfReminder && allowsAthenaSendMessage(task) ? ['athena_messaging'] :
     ownerActionTools(task)
@@ -80,16 +86,53 @@ export function asksForGroupHistory(task: string) {
     /群|聊天|对话|消息|发言|讨论|记录|聊了|\b(?:room|group|chat|thread|conversation|discussion|messages?)\b/iu.test(task)
 }
 
+const groupFileShare = /(?:发(?:送|给)?|上传|共享|贴).{0,12}(?:到|给|在)?(?:本群|群里|群内|这个群|群聊|群成员|全群|大家)|(?:作为|当作|随).{0,8}(?:群附件|群聊附件)|\b(?:send|share|attach|upload).{0,60}\b(?:to (?:this|the) group|in (?:this|the) group|to everyone)\b/iu
+const noGroupFileShare = /(?:不(?:要|用|必|可|能|应|允许)?|禁止|无需|请勿|别)\s*(?:(?:直接|自动|再|对外)\s*)?(?:发|上传|分享|共享|贴)|(?:只|仅).{0,6}(?:发给我|私聊|私下)|(?:有没有|是否|已经|曾经).{0,12}(?:发送|上传|分享|发到)|\b(?:don't|do not|never)\s+(?:send|share|attach|upload)\b/iu
+const hypothetical = /^(?:(?:请|帮我|麻烦)\s*)*(?:不要|不用|无需|先别|别|如何|怎么|怎样|为什么|示例|例如|假设|do not|don't|(?:why|how) (?:do|can|to))/iu
+const createsFile = /(?:制作|生成|新建|做成|做一份|做个|导出)|\b(?:generate|create|make|export)\b/iu
+const localAsset = /(?:本机|本地|桌面|我(?:的|这台)电脑|工作区|群(?:里|内)|聊天记录).{0,8}(?:上|里面?|已有|的)(?!发)|~\/|\/(?:Users|home)\/|[A-Za-z]:\\|\b(?:my (?:desktop|computer|downloads)|local file|in (?:this|the) chat)\b/iu
+const imageAsset = /海报|剧照|照片|图片|配图|宣传图|插画|\b(?:poster|image|photo|illustration|artwork)\b/iu
+const pdfAsset = /\bpdf\b/iu
+const acquireAsset = /找|搜|下载|获取|收集|选一|\b(?:find|search|download|get|locate|look for)\b/iu
+const publicUrl = /https:\/\/[^\s<>「」“”"'，。；！？、（）]+/giu
+
+function publicAssetKind(text: string) {
+  if (imageAsset.test(text)) return 'image'
+  if (pdfAsset.test(text)) return 'pdf'
+}
+
+function requestsGroupPublicLookup(task: string) {
+  const text = authoredInstruction(task).trim()
+  return !!publicAssetKind(text) && acquireAsset.test(text) && !hypothetical.test(text) && !createsFile.test(text) &&
+    !localAsset.test(text) && !/(?:不(?:要|用|必)|别|无需)\s*(?:查找|寻找|搜|找|下载)|\b(?:don't|do not) (?:find|search|download)\b/iu.test(text)
+}
+
+export function publicGroupFileKind(task: string): 'image' | 'pdf' | undefined {
+  const text = authoredInstruction(task.replace(/[「“"](https:\/\/[^\s<>「」“”"']+)[」”"]/gu, ' $1 ')).trim()
+  if (!groupFileShare.test(text) || noGroupFileShare.test(text) || hypothetical.test(text) || createsFile.test(text) ||
+      localAsset.test(text) || !allowsWorkspaceAttachment(task) ||
+      /(?:只|仅)(?:要|需)?\s*(?:发|分享|贴|给|提供)\s*(?:个|一下|一个|原文)?(?:链接|网址)|(?:链接|网址)(?:即可|就好)/u.test(text)) return
+  const urls = Array.from(text.matchAll(publicUrl), match => match[0])
+  if (!urls.length && !requestsGroupPublicLookup(task)) return
+  const named = publicAssetKind(text.replace(publicUrl, ' '))
+  if (named) return named
+  for (const url of urls) {
+    try {
+      const path = new URL(url).pathname
+      if (/\.(?:jpe?g|png|gif|webp)$/iu.test(path)) return 'image'
+      if (/\.pdf$/iu.test(path)) return 'pdf'
+    } catch { /* Ignore malformed URLs. */ }
+  }
+}
+
 export function requestsGroupFileShare(task: string) {
-  const share = /(?:发(?:送|给)?|上传|共享|贴).{0,12}(?:到|给|在)?(?:本群|群里|群内|这个群|群聊|群成员|全群|大家)|(?:作为|当作|随).{0,8}(?:群附件|群聊附件)|\b(?:send|share|attach|upload).{0,60}\b(?:to (?:this|the) group|in (?:this|the) group|to everyone)\b/iu
   const namedFile = /\.[\da-z]{1,8}(?=$|[\s。，“”「」`'"）】]|发|上传)/iu
   const request = task.replace(/\x60{3}[\s\S]*?\x60{3}|^\s*>[^\n]*$/gmu, '').trim()
-  if (/^(?:请\s*)?(?:不要|不用|无需|先别|别|如何|怎么|示例|例如|假设|do not|don't|how (?:do|can|to))/iu.test(request) ||
-      /(?:不(?:要|用|必|可|能|应|允许)?|禁止|无需|请勿|别)\s*(?:(?:直接|自动|再|对外)\s*)?(?:发|上传|分享|共享|贴)|(?:只|仅).{0,6}(?:发给我|私聊|私下)|(?:有没有|是否|已经|曾经).{0,12}(?:发送|上传|分享|发到)|\b(?:don't|do not|never)\s+(?:send|share|attach|upload)\b/iu.test(request)) return false
-  const createsFile = /(?:制作|生成|新建|做成|做一份|做个|导出)|\b(?:generate|create|make|export)\b/iu.test(request)
-  return share.test(request) && !groupDirectoryListIntent(request) &&
-    (groupFileShareInput(request) !== undefined || namedFile.test(request)) &&
-    (!createsFile || /(?:原文件|原件|\boriginal file\b).{0,20}(?:发|上传|分享|send|share)/iu.test(request))
+  if (hypothetical.test(request) || noGroupFileShare.test(request)) return false
+  const localRequest = request.replace(publicUrl, ' ')
+  return groupFileShare.test(localRequest) && !groupDirectoryListIntent(localRequest) &&
+    (groupFileShareInput(localRequest) !== undefined || namedFile.test(localRequest)) &&
+    (!createsFile.test(localRequest) || /(?:原文件|原件|\boriginal file\b).{0,20}(?:发|上传|分享|send|share)/iu.test(localRequest))
 }
 
 export const workRequest = /^(?:\/工作(?=\s|[：:]|$)|(?:(?:请|帮我)\s*)?(?:用|使用|通过)\s*(?:EWork\s*)?工作模式(?:执行|完成|处理)?)[\s：:]*/iu
@@ -126,7 +169,7 @@ export function ownerActionTools(text: string): GroupActionTool[] {
     ...(namedApp ? ['athena_client' as const] : []),
     ...(presentation ? ['athena_group_presentation' as const] : [])
   ]
-  if ((presentation || !tools.length && requestsWebLookup(task)) && !schedule && !excludedWeb && !groupActionIsPrivate(tools)) tools.push('web_search', 'web_fetch')
+  if ((presentation || !tools.length && (requestsWebLookup(task) || requestsGroupPublicLookup(task))) && !schedule && !excludedWeb && !groupActionIsPrivate(tools)) tools.push('web_search', 'web_fetch')
   return tools
 }
 

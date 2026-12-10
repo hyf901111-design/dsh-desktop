@@ -17,7 +17,7 @@ import { attachmentName, canPreview, canOpen, packageAttachment, readAttachment 
 import { AthenaModelUnavailable, AthenaSessionRenewal } from './athena'
 import { MessagingCloud, MessagingCloudError, validAvatarRevision, validIdentifier, validateMergedMessage } from './cloud'
 import { MessagingStore, type StoredAttachment } from './store'
-import { asksForGroupHistory, assignedGroupTask, explicitlyMentionsGroupAssistant, groupActionIsPrivate, groupActionRequest, groupAssistantReply, groupDirectoryRequest, groupParticipants, normalizeGroupMentions, ownerActionTools, requestedGroupCollaboration, type GroupActionTool } from './group-assistant-turn'
+import { asksForGroupHistory, assignedGroupTask, explicitlyMentionsGroupAssistant, groupActionIsPrivate, groupActionRequest, groupAssistantReply, groupDirectoryRequest, groupParticipants, normalizeGroupMentions, ownerActionTools, requestedGroupCollaboration, usesPublicGroupTools, type GroupActionTool } from './group-assistant-turn'
 import { asksGroupCapabilities, fallbackGroupSummary, groupContextMode, groupEvidence, groupGreetingReply, groupKnowledgeQuery, isGroupGreeting, requestsGroupKnowledge, type GroupHistoryRequest, type GroupHistoryResult } from './group-context'
 import { readGroupTaskFiles } from './group-task-files'
 import { syncMessagingHistory } from './history-sync'
@@ -195,6 +195,7 @@ function groupPermissionProblem(profile: AthenaProfile, tools: GroupActionTool[]
 
 function groupDeviceStatus(tools: GroupActionTool[]) {
   if (tools.includes('athena_group_screenshot')) return '本机截图 · 仅本人预览'
+  if (tools.includes('athena_group_public_file')) return '查找公开素材 · 交付到本群'
   if (groupActionIsPrivate(tools)) return '本机操作 · 结果发私聊'
   if (tools.includes('athena_share_local_file')) return '本机查找文件 · 发到本群'
   if (tools.includes('athena_group_presentation')) return '制作演示文稿 · 交付到本群'
@@ -211,6 +212,7 @@ function describeGroupCapabilities(profile: AthenaProfile, owner: boolean) {
   if (!owner) return common + ' 本机资料和设备操作需由智能体所有者在自己的客户端发起。'
   const permissions = assistantGroupPermissions(profile)
   const enabled = [
+    '按你的要求查找公开资料并将图片或 PDF 发到本群',
     permissions.readFiles && '读取本机资料',
     permissions.device && '操作获授权的设备或应用',
     permissions.share && '确认后分享本机结果',
@@ -896,14 +898,18 @@ export class MessagingService {
         for (const mention of message.mentions) alreadyAsked.add(mention)
         const canParticipate = (item: NonNullable<MessagingRoom['assistants']>[number]) =>
           item.ownerId !== accountId || !!store.athenaProfile(item.profileId)
-        const local = session.localGroupActions.get(id)
-        const groupAction = local?.assistantId === assistantId && message.senderId === accountId &&
-          message.mentions.includes(assistantId) && Date.now() <= local.expiresAt ? local : undefined
-        const permissionProblem = groupAction && groupPermissionProblem(profile, groupAction.tools)
-        if (local?.assistantId === assistantId) session.localGroupActions.delete(id)
         const room = groupRoom()!
         const activeSeats = new Set(room.assistants?.filter(canParticipate).map(item => item.id))
         const participants = groupParticipants(room, store.directory()).filter(participant => activeSeats.has(participant.id))
+        const addressedAction = groupActionRequest(message.text, participants, quote?.senderId)
+        const local = session.localGroupActions.get(id)
+        const localAction = local?.assistantId === assistantId && Date.now() <= local.expiresAt ? local : undefined
+        const publicAction = addressedAction?.assistantId === assistantId && usesPublicGroupTools(addressedAction.tools)
+          ? addressedAction : undefined
+        const groupAction = message.senderId === accountId && message.mentions.includes(assistantId)
+          ? localAction ?? publicAction : undefined
+        const permissionProblem = groupAction && groupPermissionProblem(profile, groupAction.tools)
+        if (local?.assistantId === assistantId) session.localGroupActions.delete(id)
         const lead = participants.find(item => item.id === assistantId)!
         const memories = this.options.assistantMemories
         const messageBody = instruction.replaceAll(`@${assistant.name}`, '').trim()
@@ -927,10 +933,11 @@ export class MessagingService {
         const originalRequest = JSON.stringify(excerpt(root, 1200))
         const progress = roundPhase && JSON.stringify({ awaiting, reports: reports.map(report => excerpt(report, 380)) })
         const presentation = groupAction?.tools.includes('athena_group_presentation')
+        const publicFile = groupAction?.tools.includes('athena_group_public_file')
         const groupContext = task ? 'handoff' : asksForGroupHistory(messageBody) ? 'summary' : groupContextMode(messageBody, quote)
         let source: string | undefined
         let summaryFallback: string | undefined
-        const canReadHistory = !groupAction || presentation || groupAction.tools.every(tool => tool === 'web_search' || tool === 'web_fetch')
+        const canReadHistory = !groupAction || presentation || !publicFile && usesPublicGroupTools(groupAction.tools)
         const historySyncIncomplete = () => !!store.directory()?.historySync && session.historySyncIncomplete !== false
         if (canReadHistory) {
           const context = [`原始请求：${originalRequest}`, `本轮可继续交办的智能体：${JSON.stringify(candidates)}`,
@@ -1060,7 +1067,9 @@ export class MessagingService {
                 (quote.text === privateGroupReply || quote.text === privateScreenshotReply) &&
                 /^(?:请)?(?:把结果)?发(?:到)?(?:本群|群里|这个群)[。！!]?$/u.test(messageBody)) {
               response = { text: '请在私聊中打开结果，预览内容后确认分享到本群。', mentions: [] }
-            } else if (!groupAction && requestsLocalGroupAccess(groupActionRequest(message.text, participants, quote?.senderId)?.tools ?? ownerActionTools(messageBody))) {
+            } else if (!groupAction && addressedAction?.tools.includes('athena_group_public_file')) {
+              response = { text: '查找并发布公开附件需要由这位智能体的主人直接委托。', mentions: [] }
+            } else if (!groupAction && requestsLocalGroupAccess(addressedAction?.tools ?? ownerActionTools(messageBody))) {
               response = { text: '本机操作需由此智能体的所有者在本机打开本群，直接提交并授权本轮请求。', mentions: [] }
             } else if (groupAction?.tools.includes('athena_group_screenshot')) {
               typing.progress(groupDeviceStatus(groupAction.tools))
@@ -1098,6 +1107,8 @@ export class MessagingService {
                     : groupAction.tools.includes('athena_share_local_file') ? '已找到指定的本机文件。' : result.text || '已生成以下文件。',
                   mentions: []
                 }
+              } else if (publicFile) {
+                response = { text: '这次没有取得可发送的公开附件。', mentions: [] }
               } else if (presentation) {
                 response = { text: '这次没有生成可交付的演示文稿。', mentions: [] }
               } else if (groupAction && groupActionIsPrivate(groupAction.tools)) {
@@ -1105,7 +1116,8 @@ export class MessagingService {
               }
             }
           } catch {
-            response = groupAction ? deliverPrivately('本机操作未完成。请检查文件是否存在、系统权限或在当前设备重试。')
+            response = publicFile ? { text: '这次没有取得可发送的公开附件。', mentions: [] }
+              : groupAction ? deliverPrivately('本机操作未完成。请检查文件是否存在、系统权限或在当前设备重试。')
               : { text: summaryFallback ?? '暂时无法回复，请稍后再试。', mentions: [] }
           }
           this.current(session)

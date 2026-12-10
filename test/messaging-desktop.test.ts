@@ -785,6 +785,29 @@ describe('desktop messaging', () => {
     expect(sent.find(item => item.assistantId === agent.id && item.replyTo === work.sentMessage.id))
       .toMatchObject({ roomId: room!.id, attachments: [generated.attachment] })
 
+    await service.request({ action: 'set-visible-thread', conversationId: null })
+    run.mockResolvedValueOnce({ text: '来源：https://example.test/poster', files: [generated] })
+    const publicPoster = await checkTurn(`@${agent.name} 帮我找一张奥德赛的电影海报发群里`)
+    expect(publicPoster.turn.groupTools).toEqual(['athena_group_public_file', 'web_search', 'web_fetch'])
+    expect(publicPoster.turn.source).toBeUndefined()
+    expect(sent.find(item => item.assistantId === agent.id && item.replyTo === publicPoster.sentMessage.id))
+      .toMatchObject({ attachments: [generated.attachment], text: expect.stringContaining('来源') })
+
+    run.mockResolvedValueOnce({ text: '假称已发海报。', files: [] })
+    const missingPoster = await checkTurn(`@${agent.name} 帮我找一张奥德赛的电影海报发群里`)
+    expect(sent.find(item => item.replyTo === missingPoster.sentMessage.id))
+      .toMatchObject({ text: expect.stringContaining('没有取得'), attachments: [] })
+
+    const otherMember = { ...mention, id: 'member-asks-for-poster', text: publicPoster.sentMessage.text, createdAt: Date.now() }
+    const turnsBeforeMember = run.mock.calls.length
+    inbox = [otherMember]
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sent.find(item => item.replyTo === otherMember.id)).toMatchObject({ text: expect.stringContaining('主人'), attachments: [] })
+    })
+    expect(run).toHaveBeenCalledTimes(turnsBeforeMember)
+    await service.request({ action: 'set-visible-thread', conversationId: group.id })
+
     const quoteOnly = await checkTurn('在我的浏览器打开 https://example.com', originalReply.id)
     expect(quoteOnly.turn.group && quoteOnly.turn.groupTools).toEqual(['browser_use'])
     for (const senderId of ['contact-b', accountId, peer.id]) {

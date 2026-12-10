@@ -12,7 +12,9 @@ import { packageAttachment } from './attachments'
 import { GroupFileRequestError, GroupFileSelectionRequired, groupFileShareInput, readGroupTaskFiles, shareGroupTaskFile } from './group-task-files'
 import { harnessRpc } from '../scheduled/task-runner'
 import type { Schedule } from '../../shared/scheduled-tasks'
-import { requestsGroupFileShare, type GroupActionTool } from './group-assistant-turn'
+import { publicGroupFileKind, requestsGroupFileShare, type GroupActionTool } from './group-assistant-turn'
+import { readGroupPublicFile } from './group-public-file'
+import type { PublicFileDownload } from '../public-file-download'
 import type { MessagingStore, StoredAttachment } from './store'
 import { validIdentifier } from './cloud'
 import type { GroupHistoryRequest, GroupHistoryResult } from './group-context'
@@ -78,9 +80,16 @@ type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?:
   groupSchedule?: { taskId: string; nextRun: number; timezone: string; groupReminder?: true }
   groupPresentation?: StoredAttachment
   sharedLocalFile?: StoredAttachment
+  publicGroupFile?: Awaited<ReturnType<typeof readGroupPublicFile>>
+  publicGroupFileAttempts?: number
   groupFileIssue?: GroupFileIssue
   groupDeviceStarted?: boolean
   groupBrowser?: (input: unknown, signal: AbortSignal) => Promise<unknown>
+}
+
+function publicGroupFileReply(active: ActiveTurn) {
+  const result = active.publicGroupFile
+  if (result) return { text: '公开附件来源：' + result.source, files: [result.file] }
 }
 
 function asksForGroupReminder(text: string) {
@@ -106,6 +115,7 @@ export class AthenaService {
     insertImage(view: AthenaView, file: StoredAttachment, page: number, turn: Turn, signal: AbortSignal): Promise<unknown>
     work?(turn: Turn): Promise<{ text: string; files: StoredAttachment[] }>
     groupPresentation?(input: unknown, check: () => void): Promise<StoredAttachment>
+    publicGroupDownload?: PublicFileDownload
     groupSchedule?(input: { owner: string; messageId: string; text: string; schedule: Schedule; title: unknown; groupReminder?: { roomId: string; assistantId: string; body: string } },
       assertCurrent: () => void, signal: AbortSignal): Promise<NonNullable<ActiveTurn['groupSchedule']>>
     scheduleMessage?(input: {
@@ -215,12 +225,36 @@ export class AthenaService {
         athena_share_local_file: '正在查找本机文件',
         athena_group_screenshot: '正在准备截图',
         athena_group_presentation: '正在制作演示文稿',
+        athena_group_public_file: '正在取得公开群附件',
         web_search: '正在查找公开资料',
         web_fetch: '正在核对公开来源',
         athena_work: '正在工作模式执行'
       }
       turn.progress?.(labels[capability as GroupActionTool])
       return { ok: true }
+    }
+    if (operation === 'group-public-file') {
+      this.groupAction(active, 'athena_group_public_file')
+      const kind = turn.group && turn.groupRoom && turn.groupRequestId && publicGroupFileKind(turn.text)
+      if (!kind) throw Error('当前主人消息未授权获取公开群附件。')
+      const input = args as { url?: unknown } | undefined
+      if (!input || typeof input.url !== 'string' || Object.keys(input).some(key => key !== 'url'))
+        throw Error('请提供公开来源页或文件的 HTTPS 地址。')
+      if (!active.publicGroupFile) {
+        if (active.operation) throw Error('请等待本轮的上一项操作完成。')
+        if ((active.publicGroupFileAttempts ?? 0) >= 4) throw Error('本轮已尝试多个来源，请说明实际取得的结果。')
+        active.publicGroupFileAttempts = (active.publicGroupFileAttempts ?? 0) + 1
+        active.operation = operation
+        try {
+          const deadline = AbortSignal.any([signal, AbortSignal.timeout(35_000)])
+          const result = await readGroupPublicFile(input.url, kind, turn.text, deadline, this.options.publicGroupDownload)
+          deadline.throwIfAborted()
+          this.groupAction(active, 'athena_group_public_file')
+          active.publicGroupFile = result
+        } finally { active.operation = undefined }
+      }
+      const { file, source: publicSource } = active.publicGroupFile
+      return { status: 'ready', ...file.attachment, source: publicSource }
     }
     if (operation === 'group-share-file') {
       this.groupAction(active, 'athena_share_local_file')
@@ -478,6 +512,13 @@ export class AthenaService {
           : `已创建定时任务。下次运行 ${time}（${timezone}），可在本机「定时任务」查看和管理。`
         return { text, files: [] }
       }
+      const publicReply = publicGroupFileReply(active)
+      if (publicReply) {
+        await response.body?.cancel()
+        turn.signal.throwIfAborted()
+        if (!turn.isCurrent()) throw Error('群聊任务已结束。')
+        return publicReply
+      }
       if (!response.ok) {
         if (response.status === 409) {
           const detail = await response.json().catch(() => undefined)
@@ -509,6 +550,8 @@ export class AthenaService {
     } catch (error) {
       const artifact = active.groupPresentation ?? active.sharedLocalFile
       if (!turn.signal.aborted && turn.isCurrent()) {
+        const publicReply = publicGroupFileReply(active)
+        if (publicReply) return publicReply
         if (artifact) return { text: active.groupPresentation ? '演示文稿已生成。' : '已找到指定文件。', files: [artifact] }
         if (active.groupFileIssue) return { text: '', files: [], ...active.groupFileIssue }
       }
