@@ -1258,7 +1258,8 @@ function patchTabLayoutReads(source) {
 }
 
 function patchRightPanelDrag(source) {
-  const marker = '/* sherlock:right-panel-drag-collapse:v1 */'
+  const previousMarker = '/* sherlock:right-panel-drag-collapse:v1 */'
+  const marker = '/* sherlock:right-panel-drag-collapse:v2 */'
   if (source.includes(marker)) return source
   const start = source.indexOf('function Sidebar(props) {')
   const end = source.indexOf('\n\t\t//#endregion', start)
@@ -1266,37 +1267,41 @@ function patchRightPanelDrag(source) {
   let panel = source.slice(start, end)
   const replace = (before, after, label) => { panel = replaceExact(panel, before, after, label) }
 
-  // The width handle owns one pointer stream even while sliding out of the viewport.
-  // The bottom and corner handles still use the native resize path.
-  replace('\t\t\tconst widthDrag = (0, react.useRef)({\n\t\t\t\tstartX: 0,\n\t\t\t\tstartWidth: 0\n\t\t\t});',
-    '\t\t\tconst rightPanelDrag = react.useRef(null);\n\t\t\tconst rightPanelSettle = react.useRef(null);', 'right drag refs')
-  const cancelWidth = panel.match(/\t{5}if \(draggingWidth\) \{\n[^}]+?\} else if \(draggingBottom\)/)?.[0]
-  if (!cancelWidth) throw new Error('Missing native right-panel cancellation')
-  replace(cancelWidth, '\t\t\t\t\tif (draggingBottom)', 'right drag cancellation ownership')
-  const windowWidthBranches = [...panel.matchAll(/(\t{5}if \(draggingWidth\) \{\n)[\s\S]*?\n\t{5}\} else if \(draggingBottom\)/g)]
-  if (windowWidthBranches.length !== 2) throw new Error('Missing native right-panel window handlers')
-  for (const [branch] of windowWidthBranches) {
-    replace(branch, '\t\t\t\t\tif (draggingBottom)', 'right drag window ownership')
-  }
-  replace('\t\t\t\tif (!anyDragging) return;\n\t\t\t\tconst matchesPointer', '\t\t\t\tif (!draggingBottom && !draggingCorner) return;\n\t\t\t\tconst matchesPointer', 'right drag independent stream')
-  const resizeHandle = panel.indexOf('className: clsx(sidebar_module_css_default.panelResize,')
-  const handlers = panel.indexOf('onPointerDown:', resizeHandle)
-  const resizeEnd = panel.indexOf('\n\t\t\t\t\t\t\t}),', handlers)
-  if (resizeHandle < 0 || handlers < 0 || resizeEnd < 0) throw new Error('Missing right-panel resize handle')
-  panel = panel.slice(0, handlers) + 'onPointerDown: startRightPanelDrag' + panel.slice(resizeEnd)
+  if (!panel.includes(previousMarker)) {
+    // Only the width handle owns this gesture. The bottom and corner keep their existing paths.
+    replace('\t\t\tconst widthDrag = (0, react.useRef)({\n\t\t\t\tstartX: 0,\n\t\t\t\tstartWidth: 0\n\t\t\t});',
+      '\t\t\tconst rightPanelDrag = react.useRef(null);\n\t\t\tconst rightPanelSettle = react.useRef(null);', 'right drag refs')
+    const cancelWidth = panel.match(/\t{5}if \(draggingWidth\) \{\n[^}]+?\} else if \(draggingBottom\)/)?.[0]
+    if (!cancelWidth) throw new Error('Missing native right-panel cancellation')
+    replace(cancelWidth, '\t\t\t\t\tif (draggingBottom)', 'right drag cancellation ownership')
+    const windowWidthBranches = [...panel.matchAll(/(\t{5}if \(draggingWidth\) \{\n)[\s\S]*?\n\t{5}\} else if \(draggingBottom\)/g)]
+    if (windowWidthBranches.length !== 2) throw new Error('Missing native right-panel window handlers')
+    for (const [branch] of windowWidthBranches) {
+      replace(branch, '\t\t\t\t\tif (draggingBottom)', 'right drag window ownership')
+    }
+    replace('\t\t\t\tif (!anyDragging) return;\n\t\t\t\tconst matchesPointer', '\t\t\t\tif (!draggingBottom && !draggingCorner) return;\n\t\t\t\tconst matchesPointer', 'right drag independent stream')
+    const resizeHandle = panel.indexOf('className: clsx(sidebar_module_css_default.panelResize,')
+    const handlers = panel.indexOf('onPointerDown:', resizeHandle)
+    const resizeEnd = panel.indexOf('\n\t\t\t\t\t\t\t}),', handlers)
+    if (resizeHandle < 0 || handlers < 0 || resizeEnd < 0) throw new Error('Missing right-panel resize handle')
+    panel = panel.slice(0, handlers) + 'onPointerDown: startRightPanelDrag' + panel.slice(resizeEnd)
 
-  const toggleStart = panel.indexOf('if (scheduledPanel.active) {\n                    const open = !scheduledPanel.open;')
-  const toggleEnd = panel.indexOf('else store.reduce(togglePanel);', toggleStart)
-  if (toggleStart < 0 || toggleEnd < 0) throw new Error('Missing global right-panel toggle')
-  panel = panel.slice(0, toggleStart) + 'clearRightPanelPreview();\n                                    setRightPanelOpen();' +
-    panel.slice(toggleEnd + 'else store.reduce(togglePanel);'.length)
+    const toggleStart = panel.indexOf('if (scheduledPanel.active) {\n                    const open = !scheduledPanel.open;')
+    const toggleEnd = panel.indexOf('else store.reduce(togglePanel);', toggleStart)
+    if (toggleStart < 0 || toggleEnd < 0) throw new Error('Missing global right-panel toggle')
+    panel = panel.slice(0, toggleStart) + 'clearRightPanelPreview();\n                                    setRightPanelOpen();' +
+      panel.slice(toggleEnd + 'else store.reduce(togglePanel);'.length)
+  }
 
   const code = `
     const clearRightPanelPreview = () => {
-      clearTimeout(rightPanelSettle.current)
       rightPanelSettle.current = null
-      delete document.body.dataset.odysseyRightDrag
-      document.body.style.removeProperty('--odyssey-right-drag-width')
+      const body = document.body
+      delete body.dataset.odysseyRightDrag
+      delete body.dataset.odysseyRightDragSnap
+      body.style.removeProperty('--odyssey-right-drag-width')
+      body.style.removeProperty('--odyssey-right-drag-span')
+      body.style.removeProperty('--odyssey-right-drag-resistance')
     }
     const setRightPanelOpen = (open) => {
       if (scheduledPanel.active) {
@@ -1323,9 +1328,12 @@ function patchRightPanelDrag(source) {
       const { clientX: startX, pointerId, currentTarget: handle } = event
       const body = document.body
       let width = initialWidth
+      let resistance = 0
       let closed = false
       let snapped = false
       let frame = null
+      let paintedWidth, paintedResistance
+      body.style.setProperty('--odyssey-right-drag-span', minimum + 'px')
 
       const sample = (clientX) => {
         const rawWidth = initialWidth + startX - clientX
@@ -1333,12 +1341,24 @@ function patchRightPanelDrag(source) {
         closed = minimum > 0 && (closed ? rawWidth < minimum : rawWidth <= minimum / 2)
         snapped ||= closed
         width = Math.min(maximum, Math.max(minimum, Math.round(rawWidth)))
+        // Keep the minimum width intact and give the divider a small, damped travel.
+        const overdrag = minimum > 0 && !closed ? Math.min(1, Math.max(0, (minimum - rawWidth) / (minimum / 2))) : 0
+        resistance = 0.06 * overdrag * (2 - overdrag)
       }
       const paint = () => {
         frame = null
-        body.dataset.odysseyRightDrag = closed ? 'closed' : 'open'
-        body.style.setProperty('--odyssey-right-drag-width', width + 'px')
-        applyDrag(width, height)
+        const phase = closed ? 'closed' : 'open'
+        if (body.dataset.odysseyRightDrag !== phase) body.dataset.odysseyRightDrag = phase
+        body.toggleAttribute('data-odyssey-right-drag-snap', snapped)
+        if (paintedResistance !== resistance) {
+          body.style.setProperty('--odyssey-right-drag-resistance', String(resistance))
+          paintedResistance = resistance
+        }
+        if (paintedWidth !== width) {
+          body.style.setProperty('--odyssey-right-drag-width', width + 'px')
+          paintedWidth = width
+          applyDrag(width, height)
+        }
       }
       const move = (moveEvent) => {
         if (moveEvent.pointerId !== pointerId) return
@@ -1362,6 +1382,8 @@ function patchRightPanelDrag(source) {
         if (upEvent.pointerId !== pointerId) return
         sample(upEvent.clientX)
         detach()
+        snapped ||= resistance > 0
+        resistance = 0
         paint()
         if (closed) {
           draggingRef.current = false
@@ -1369,9 +1391,18 @@ function patchRightPanelDrag(source) {
         } else {
           commitDrag(width, height, value => setWidth(value, width))
         }
-        // The preview keeps the visible transition continuous while the final state is committed.
-        if (snapped) rightPanelSettle.current = setTimeout(clearRightPanelPreview, 220)
-        else clearRightPanelPreview()
+        // Keep rendering the preview until the same transition reaches the committed geometry.
+        const transition = snapped && body.getAnimations?.().find(animation =>
+          animation.transitionProperty === '--odyssey-right-drag-progress')
+        if (!transition) {
+          clearRightPanelPreview()
+        } else {
+          rightPanelSettle.current = transition
+          const settle = () => {
+            if (rightPanelSettle.current === transition) clearRightPanelPreview()
+          }
+          transition.finished.then(settle, settle)
+        }
       }
       const cancel = () => {
         detach()
@@ -1400,8 +1431,15 @@ function patchRightPanelDrag(source) {
       if (!state?.panelOpen) rightPanelDrag.current?.cancel()
     }, [state?.panelOpen]);
   `
-  replace(PANEL_WINDOW_POINTER_FALLBACK_PATCH_MARKER,
-    marker + code + '\n\t\t\t' + PANEL_WINDOW_POINTER_FALLBACK_PATCH_MARKER, 'right drag controller')
+  if (panel.includes(previousMarker)) {
+    const first = panel.indexOf(previousMarker)
+    const last = panel.indexOf(PANEL_WINDOW_POINTER_FALLBACK_PATCH_MARKER, first)
+    if (last < 0) throw new Error('Missing right-panel controller upgrade boundary')
+    panel = panel.slice(0, first) + marker + code + '\n\t\t\t' + panel.slice(last)
+  } else {
+    replace(PANEL_WINDOW_POINTER_FALLBACK_PATCH_MARKER,
+      marker + code + '\n\t\t\t' + PANEL_WINDOW_POINTER_FALLBACK_PATCH_MARKER, 'right drag controller')
+  }
   return source.slice(0, start) + panel + source.slice(end)
 }
 

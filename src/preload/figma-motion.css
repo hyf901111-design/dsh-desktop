@@ -6,7 +6,8 @@
   --odyssey-motion-panel-duration: 260ms;
   --odyssey-motion-panel-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --odyssey-motion-right-panel-ease: cubic-bezier(0.32, 0.72, 0, 1);
-  --odyssey-motion-right-drag-duration: 220ms;
+  --odyssey-motion-right-drag-duration: 240ms;
+  --odyssey-motion-right-drag-ease: cubic-bezier(0.26, 0.15, 0.22, 1);
   --odyssey-motion-hover-duration: 120ms;
   --odyssey-motion-press-duration: 80ms;
   --odyssey-motion-menu-duration: 140ms;
@@ -188,8 +189,18 @@ body[data-dsh-sidebar-dragging] :is(
 }
 
 :root body[data-odyssey-right-drag]:has([data-dsh-panel-host]) {
-  --odyssey-right-occupancy: calc((1 - var(--odyssey-right-drag-progress)) * (var(--odyssey-right-drag-width) + var(--odyssey-panel-gap)));
-  transition: --odyssey-right-drag-progress var(--odyssey-motion-right-drag-duration) var(--odyssey-motion-right-panel-ease);
+  --odyssey-right-occupancy: calc(var(--odyssey-right-drag-width) + var(--odyssey-panel-gap) -
+    var(--odyssey-right-drag-progress) * (var(--odyssey-right-drag-span) + var(--odyssey-panel-gap)));
+}
+
+body[data-odyssey-right-drag-snap] {
+  transition: --odyssey-right-drag-progress var(--odyssey-motion-right-drag-duration) var(--odyssey-motion-right-drag-ease);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body[data-odyssey-right-drag="open"] {
+    --odyssey-right-drag-progress: var(--odyssey-right-drag-resistance, 0);
+  }
 }
 
 body[data-odyssey-right-drag="closed"] {
@@ -198,7 +209,7 @@ body[data-odyssey-right-drag="closed"] {
 
 :root body[data-odyssey-right-drag] #odyssey-right-workspace-panel {
   width: var(--odyssey-right-drag-width) !important;
-  transform: translateX(calc(var(--odyssey-right-drag-progress) * (100% + var(--odyssey-panel-edge) + 10px)));
+  transform: translateX(calc(var(--odyssey-right-drag-progress) * (var(--odyssey-right-drag-span) + var(--odyssey-panel-edge) + 10px)));
   visibility: visible;
   transition: none;
 }
@@ -208,7 +219,7 @@ body[data-odyssey-right-drag="closed"] {
 }
 
 :root body[data-odyssey-right-drag] #odyssey-right-workspace-panel > :is(.t8lSSG_panelBody, [data-scheduled-panel-slot]) {
-  opacity: clamp(0, 1 - var(--odyssey-right-drag-progress) * 1.6, 1);
+  opacity: clamp(0, 1.1 - var(--odyssey-right-drag-progress) * 1.6, 1);
   transition: none;
 }
 
