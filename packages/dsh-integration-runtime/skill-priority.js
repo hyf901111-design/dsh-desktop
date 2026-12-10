@@ -1,4 +1,4 @@
-import {enabledManagedSkill,managedSkillInvocationName} from './skill-policy.js'
+import {bundledPresentationSkillId,enabledManagedSkill,managedSkillInvocationName} from './skill-policy.js'
 
 export function financeSkillGuidance(snapshot) {
   const skill=enabledManagedSkill(snapshot,'builtin:ework-finance-analysis')
@@ -13,7 +13,7 @@ export function equityResearchSkillGuidance(snapshot) {
 }
 
 export function presentationSkillGuidance(snapshot) {
-  const skill=enabledManagedSkill(snapshot,'builtin:efund-ppt-maker')
+  const skill=enabledManagedSkill(snapshot,bundledPresentationSkillId)
   if(!skill)return ''
   return `用户要生成演示文稿或优化已有 PPTX 的版式时，使用当前选定的 PPT 技能；明确要求易方达 PPT 规范或未另指定技能时用 skill 加载 ${managedSkillInvocationName(skill)}。使用其中的 meeting_deck.py 直接生成可编辑的首稿，遵守本轮用户指定的交付范围。完成本轮全部工作并复核后，工作区内的演示文件使用 presentation_files 的 complete=true 登记并结束。仅查看、提取文字或回答概念问题时直接处理。`
 }

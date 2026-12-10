@@ -67,20 +67,24 @@ async function fixture(personal = false, finance = false, equity = false) {
     return { ctx, agent, service, runtime, skillRoot, lookup }
 }
 
-it('marks only bundled aliases user-only in both the real registry summaries and loaded definitions', async () => {
+it('makes guided managed skills callable and keeps their readable aliases user-only', async () => {
     const ctx = new Context(); new SkillRegistry(ctx)
     cleanups.push(() => ctx.fiber.dispose())
     const bundled = { id: 'builtin:efund-ppt-maker', name: 'PPT制作助手', description: 'PPT', provider: 'bundled', source: 'EWork 内置', sourceId: 'bundled:efund-ppt-maker', resourceRoot: '/tmp/bundled-ppt', revision: 1, enabled: true }
     const managed = { ...bundled, id: 'personal-report', name: '个人技能', provider: 'managed', source: '个人', sourceId: 'personal-report', resourceRoot: '/tmp/personal-report' }
     const finance = {...bundled,id:'builtin:ework-finance-analysis',name:'基础金融分析逻辑',resourceRoot:'/tmp/bundled-finance'}
-    const snapshot = { runtimeEpoch: 'test', ownerAccountId: 'owner', skills: [bundled, managed, finance], plugins: [] }
+    const otherBuiltin = { ...bundled, id: 'builtin:other', name: '其他内置技能', resourceRoot: '/tmp/bundled-other' }
+    const snapshot = { runtimeEpoch: 'test', ownerAccountId: 'owner', skills: [bundled, managed, finance, otherBuiltin], plugins: [] }
     registerManagedSkillProvider(ctx, { snapshot, sync: async () => {}, onChange: () => () => {}, contextFor: async () => ({}), request: async (_path, { id }) => {
         const skill = snapshot.skills.find(value => value.id === id)
         return { name: skill.name, description: skill.description, content: '真实provider读路径', directory: skill.resourceRoot }
     } })
     const listed = await ctx.skills.list()
-    expect(listed.find(value => value.name === managedSkillInvocationName(bundled)).invocation).toEqual({ modelInvocable: false, userInvocable: true })
-    expect((await ctx.skills.get(managedSkillInvocationName(bundled))).invocation).toEqual({ modelInvocable: false, userInvocable: true })
+    expect(listed.find(value => value.name === managedSkillInvocationName(bundled)).invocation).toEqual({ modelInvocable: true, userInvocable: true })
+    expect((await ctx.skills.get(managedSkillInvocationName(bundled))).invocation).toEqual({ modelInvocable: true, userInvocable: true })
+    expect(listed.find(value => value.name === 'efund-ppt-maker').invocation).toEqual({ modelInvocable: false, userInvocable: true })
+    expect((await ctx.skills.get('efund-ppt-maker')).invocation).toEqual({ modelInvocable: false, userInvocable: true })
+    expect((await ctx.skills.get(managedSkillInvocationName(otherBuiltin))).invocation).toEqual({ modelInvocable: false, userInvocable: true })
     expect(listed.find(value => value.name === managedSkillInvocationName(managed)).invocation).toEqual({ modelInvocable: true, userInvocable: true })
     expect((await ctx.skills.get(managedSkillInvocationName(managed))).invocation).toEqual({ modelInvocable: true, userInvocable: true })
     expect(listed.find(value => value.name === managedSkillInvocationName(finance)).invocation).toEqual({ modelInvocable: true, userInvocable: true })
@@ -96,10 +100,11 @@ it('loads the virtual builtin through the real bridge/provider with exact bundle
     const detail = await f.service.request({ type: 'skill-detail', id: skill.id, revision: skill.revision })
     expect(detail).toMatchObject({ content: bundledContent, invocationName: alias, enabled: true })
     const loaded = await f.ctx.skills.get(alias, f.lookup)
-    expect(loaded).toMatchObject({ name: alias, provider: 'ework-managed-skills', path: join(f.skillRoot, 'SKILL.md'), resourceBase: { kind: 'directory', path: f.skillRoot }, content: bundledContent, invocation: { modelInvocable: false, userInvocable: true } })
+    expect(loaded).toMatchObject({ name: alias, provider: 'ework-managed-skills', path: join(f.skillRoot, 'SKILL.md'), resourceBase: { kind: 'directory', path: f.skillRoot }, content: bundledContent, invocation: { modelInvocable: true, userInvocable: true } })
     expect(loaded.content).toBe(await readFile(join(f.skillRoot, 'SKILL.md'), 'utf8'))
     const result = await f.ctx.tools.execute({ name: 'skill', arguments: { name: alias }, callId: 'builtin-load', agent: f.agent, signal: new AbortController().signal })
-    expect(result.isError).toBe(true)
+    expect(result.isError).not.toBe(true)
+    expect(JSON.stringify(result)).toContain('内置 1.1.1 正文')
 })
 
 it('disabling a builtin removes its native filesystem name and pinned alias from actual Harness consumers', async () => {
@@ -138,12 +143,12 @@ it('the actual model prompt prioritizes the finance alias and removes it immedia
     expect(await f.ctx.skills.get(alias,f.lookup)).toBeUndefined()
 })
 
-it('preserves the existing native builtin and exposes only that one in automatic model discovery', async () => {
+it('preserves the readable builtin slash command and exposes one model invocation name', async () => {
     const f = await fixture()
     const skill = f.service.runtimeSnapshot().skills.find(value => value.id === 'builtin:efund-ppt-maker')
     expect(skill).toBeDefined()
     const skills = await f.ctx.skills.list(f.lookup)
-    expect(skills.filter(isModelInvocable).map(value => value.name)).toEqual(['efund-ppt-maker'])
+    expect(skills.filter(isModelInvocable).map(value => value.name)).toEqual([managedSkillInvocationName(skill)])
     expect(skills.filter(isUserInvocable).map(value => value.name).sort()).toEqual(['efund-ppt-maker', managedSkillInvocationName(skill)].sort())
     expect((await f.ctx.skills.get('efund-ppt-maker', f.lookup)).resourceBase).toEqual({ kind: 'directory', path: f.skillRoot })
 })
