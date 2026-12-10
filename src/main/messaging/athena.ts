@@ -94,6 +94,23 @@ type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?:
   groupBrowser?: (input: unknown, signal: AbortSignal) => Promise<unknown>
   workHistory?: Map<string, GroupHistoryResult['items'][number]>
 }
+type BoundGroupWork = {
+  sessionId: string; outputFolder: string; reference: string; signal: AbortSignal
+  isCurrent(): boolean
+  readHistory?(options: GroupHistoryRequest, signal: AbortSignal): Promise<GroupHistoryResult>
+}
+
+function groupHistoryRequest(args: unknown): GroupHistoryRequest {
+  const input = (args ?? {}) as Record<string, unknown>
+  const { before, messageId } = input
+  const query = typeof input.query === 'string' ? input.query.trim() : undefined
+  if (Object.keys(input).some(key => !['query', 'before', 'messageId'].includes(key)) ||
+      (input.query !== undefined && (query === undefined || query.length > 160)) ||
+      (before !== undefined && !validIdentifier(before)) ||
+      (messageId !== undefined && (!validIdentifier(messageId) || before !== undefined || query)))
+    throw Error('群聊历史检索参数无效。')
+  return { before, messageId, query }
+}
 
 function publicGroupFileReply(active: ActiveTurn) {
   const result = active.publicGroupFile
@@ -107,7 +124,14 @@ function asksForGroupReminder(text: string) {
 
 export class AthenaService {
   private readonly active = new Map<string, ActiveTurn>()
+  private readonly groupWorkContexts = new Map<string, BoundGroupWork>()
   private readonly rpc = harnessRpc(() => this.options.runtime())
+
+  bindGroupWorkContext(requestId: string, scope: BoundGroupWork) {
+    if (this.groupWorkContexts.has(requestId)) throw Error('群聊工作任务已存在。')
+    this.groupWorkContexts.set(requestId, scope)
+    return () => { this.groupWorkContexts.delete(requestId) }
+  }
 
   constructor(private readonly options: {
     root: string
@@ -203,7 +227,21 @@ export class AthenaService {
   }
 
   async action(value: unknown, requestSignal: AbortSignal) {
-    const { turnId, operation, source, query, title, offset = 0, app, capability, arguments: args, requestId, assetId, page = 1 } = (value ?? {}) as Record<string, unknown>
+    const { turnId, operation, sessionId, source, query, title, offset = 0, app, capability, arguments: args, requestId, assetId, page = 1 } = (value ?? {}) as Record<string, unknown>
+    if (operation === 'group-work-context' || operation === 'group-work-history') {
+      const scope = typeof turnId === 'string' && this.groupWorkContexts.get(turnId)
+      if (!scope || scope.sessionId !== sessionId || !scope.isCurrent()) throw Error('当前群聊工作任务的授权已结束。')
+      const signal = AbortSignal.any([requestSignal, scope.signal])
+      signal.throwIfAborted()
+      if (operation === 'group-work-context')
+        return { outputFolder: scope.outputFolder, reference: scope.reference, canReadHistory: !!scope.readHistory }
+      if (!scope.readHistory) throw Error('只能检索本轮所在的群聊。')
+      const history = await scope.readHistory(groupHistoryRequest(args), signal)
+      signal.throwIfAborted()
+      if (!scope.isCurrent() || this.groupWorkContexts.get(turnId as string) !== scope)
+        throw Error('当前群聊工作任务的授权已结束。')
+      return history
+    }
     const active = typeof turnId === 'string' && this.active.get(turnId)
     if (!active || !active.turn.isCurrent()) throw Error('Athena 会话已结束。')
     const { turn } = active
@@ -211,15 +249,7 @@ export class AthenaService {
     signal.throwIfAborted()
     if (operation === 'group-history') {
       if (!turn.group || !turn.readGroupHistory) throw Error('只能检索本轮所在的群聊。')
-      const input = (args ?? {}) as Record<string, unknown>
-      const { before, messageId } = input
-      const query = typeof input.query === 'string' ? input.query.trim() : undefined
-      if (Object.keys(input).some(key => !['query', 'before', 'messageId'].includes(key)) ||
-          (input.query !== undefined && (query === undefined || query.length > 160)) ||
-          (before !== undefined && !validIdentifier(before)) ||
-          (messageId !== undefined && (!validIdentifier(messageId) || before !== undefined || query)))
-        throw Error('群聊历史检索参数无效。')
-      const result = await turn.readGroupHistory({ before, messageId, query }, signal)
+      const result = await turn.readGroupHistory(groupHistoryRequest(args), signal)
       if (turn.groupWork) {
         const history = active.workHistory ??= new Map()
         for (const item of result.items) history.set(item.messageId, item)
@@ -505,7 +535,8 @@ export class AthenaService {
     try {
       const files = await turn.loadGroupWorkFiles?.() ?? []
       const initial = turn.source ?? turn.groupWorkSource
-      const source = workHistory?.size ? [initial, JSON.stringify([...workHistory.values()]).slice(0, 12_000)].filter(Boolean).join('\n') : initial
+      const lookedUp = [...(workHistory?.values() ?? [])].slice(-4).map(item => ({ ...item, text: item.text.slice(0, 200) }))
+      const source = lookedUp.length ? [initial, JSON.stringify({ lookedUp })].filter(Boolean).join('\n') : initial
       const result = await this.options.work({ ...turn, text, files, source, isCurrent, model: turn.model ?? defaultAthenaModel })
       return result
     } catch (error) {

@@ -10,6 +10,54 @@ import { AthenaService, AthenaModelUnavailable, AthenaSessionRenewal } from '../
 import { defaultAthenaModel } from '../packages/dsh-research-task-runtime/athena-model.js'
 import { allowsAthenaApp } from '../packages/dsh-research-task-runtime/athena-intent.js'
 
+it('keeps group work evidence out of history and authorizes retrieval only for the matching session and turn', async () => {
+  const tools = new Map(), hooks = new Map()
+  const ctx = {
+    tools: { register(tool) { tools.set(tool.name, tool); return () => tools.delete(tool.name) }, guard: () => () => {} },
+    on(name, hook) { hooks.set(name, hook); return () => hooks.delete(name) },
+    webServer: { register: () => () => {} }
+  }
+  const signal = new AbortController().signal
+  const service = new AthenaService({ runtime: () => undefined })
+  const age = '由更早的群消息提供'
+  const earlier = { id: 'old', role: 'user', content: [{ type: 'text', text: '另一项工作' }] }
+  const requestId = '12345678-1234-1234-1234-123456789abc'
+  const message = { id: 'work-user-message', role: 'user', source: { kind: 'user', clientMode: 'group-work', rpcId: requestId },
+    content: [{ type: 'text', text: '把较早的方案整理成文件' }] }
+  const agent = { id: 'workspace-session', session: { header: {}, events: [{ type: 'user/message', data: message }] } }
+  const outputFolder = '交付-22345678-1234-1234-1234-123456789abc'
+  const history = { items: [{ messageId: 'past', text: age }], nextBefore: null, syncIncomplete: false }
+  const readHistory = vi.fn(async () => history)
+  let current = true
+  const release = service.bindGroupWorkContext(requestId, { sessionId: agent.id, outputFolder, reference: '少量相关摘录', signal,
+    isCurrent: () => current, readHistory })
+  const dispose = registerAthenaRuntime(ctx, { env: { SHERLOCK_RESEARCH_CONTEXT_TOKEN: 'test',
+    SHERLOCK_RESEARCH_CONTEXT_URL: 'http://127.0.0.1:1234' },
+    request: async (_url, init) => Response.json(await service.action(JSON.parse(init.body), init.signal)) })
+  try {
+    const name = 'athena_group_history'
+    const context = () => hooks.get('agent/request-context')({ agent }, async () => ({
+      system: 'base', messages: [earlier, message], tools: [{ name }, { name: 'bash' }, { name: 'athena_context' }]
+    }))
+    const projected = await context()
+    expect(projected.system).toContain(outputFolder)
+    expect(projected.tools.map(tool => tool.name)).toEqual([name, 'bash'])
+    expect(projected.messages).toHaveLength(1)
+    expect(projected.messages[0].content[1].text).toContain('少量相关摘录')
+    expect(message.content).toEqual([{ type: 'text', text: '把较早的方案整理成文件' }])
+    await expect(tools.get(name).execute({ query: '方案' }, { agent, signal })).resolves.toEqual(history)
+    expect(readHistory).toHaveBeenCalledWith({ query: '方案', before: undefined, messageId: undefined }, expect.any(AbortSignal))
+    await expect(service.action({ turnId: requestId, sessionId: 'another-session', operation: 'group-work-context' }, signal))
+      .rejects.toThrow('授权已结束')
+    await expect(tools.get(name).execute({ roomId: 'other' }, { agent, signal })).rejects.toThrow('检索参数无效')
+    current = false
+    await expect(tools.get(name).execute({}, { agent, signal })).rejects.toThrow('授权已结束')
+    current = true
+    release()
+    await expect(context()).rejects.toThrow('授权已结束')
+  } finally { dispose(); release() }
+})
+
 it('keeps a named source read-only when the request names a different delivery application', () => {
   const text = '请用知识库资料整理成一份演示文稿。'
   expect(allowsAthenaApp(text, 'knowledge', 'read')).toBe(true)

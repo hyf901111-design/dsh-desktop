@@ -6,6 +6,7 @@ import {basename,dirname,join} from 'node:path'
 import {afterEach,expect,it,vi} from 'vitest'
 import {downloadWorkspaceAttachment,prepareGeneratedVideoAttachment,saveGroupGeneratedImage,workspaceAttachmentWritable} from '../packages/dsh-research-task-runtime/workspace-web-attachment.js'
 import {allowsWorkspaceAttachment} from '../packages/dsh-research-task-runtime/client-web-scope.js'
+import {bindGroupDeliveryFolder} from '../packages/dsh-research-task-runtime/group-work-context.js'
 
 const roots=[]
 afterEach(async()=>{await Promise.all(roots.splice(0).map(root=>rm(root,{force:true,recursive:true})))})
@@ -60,12 +61,13 @@ it('publishes generated MP4 under the original session and revokes delivery if t
 it('publishes generated media to the original group task delivery folder alongside the work session result', async () => {
   const f = await fixture()
   const outputFolder = '交付-12345678-1234-1234-1234-123456789abc'
+  const requestId = '22345678-1234-1234-1234-123456789abc'
   await mkdir(join(f.root, outputFolder))
   f.session.events = [{ type: 'user/message', data: { id: 'group-request', role: 'user',
-    source: { kind: 'user', clientMode: 'group-work' }, content: [
-      { type: 'text', text: '制作一段沙滩海浪的视频和封面图片' },
-      { type: 'text', text: '<group-work-context>\n<delivery-folder>'+outputFolder+'</delivery-folder>\n</group-work-context>' }
-    ] } }]
+    source: { kind: 'user', clientMode: 'group-work', rpcId: requestId },
+    content: [{ type: 'text', text: '制作一段沙滩海浪的视频和封面图片' }] } }]
+  expect(() => bindGroupDeliveryFolder(f.session, outputFolder.slice(3), outputFolder)).toThrow(/交付目录无效/)
+  bindGroupDeliveryFolder(f.session, requestId, outputFolder)
   const video = Buffer.from('000000186674797069736f6d00000000', 'hex')
   const save = await prepareGeneratedVideoAttachment(f.ctx, { session: f.session })
   const original = await save(video)

@@ -48,9 +48,76 @@ export function groupEvidence(message: MessagingMessage, limit: number) {
   return {
     messageId: message.id, sender: message.senderName.slice(0, 120),
     text: message.text.slice(0, limit), createdAt: message.createdAt, replyTo: message.replyTo,
+    ...(message.text.length > limit && { textTruncated: true }),
     attachments: message.status === 'sent' && !message.recalled && !message.groupPrivateResult
       ? message.attachments.map(({ id, name, mime, size }) => ({ id, name, mime, size })) : []
   }
+}
+
+export function groupReferenceQueries(text: string) {
+  const quoted = Array.from(text.matchAll(/[「『“"]([^」』”"\n]{2,60})[」』”"]/gu), match => match[1]!.trim())
+  const identifiers = text.match(/\b(?:[\w-]+\.[a-z][a-z\d]{1,7}|[a-z]+-\d[\w-]*)\b/giu) ?? []
+  const words = new Intl.Segmenter('zh', { granularity: 'word' }).segment(text.replace(/[@＠][^\s]+/gu, ''))
+  const terms = Array.from(words, word => word.isWordLike && /^[\p{L}\p{N}-]{2,40}$/u.test(word.segment) &&
+    !/^(?:总结|整理|消息|历史|聊天|本群|群里|群聊|参考|继续|文件|制作|生成|导出|根据|上一条|帮我|一下|需要|请|about|make|from|this|the|and)$/iu.test(word.segment) ? word.segment : '')
+    .filter(Boolean).sort((a, b) => b.length - a.length)
+  return [...new Set([...quoted, ...identifiers, ...terms])].filter(Boolean).slice(0, 3)
+}
+
+export function selectGroupReference(options: {
+  mode: 'current' | 'reference' | 'summary' | 'handoff'; syncIncomplete: boolean
+  request: MessagingMessage; original?: MessagingMessage; quote?: MessagingMessage; replyChain: MessagingMessage[]
+  recent: MessagingMessage[]; related: MessagingMessage[]; candidates: Array<{ key: string; name: string; alias?: string }>
+  progress?: { awaiting: string[]; reports: MessagingMessage[] }
+}) {
+  const expanded = options.mode === 'summary'
+  const budget = expanded ? 9 * 1024 : 6 * 1024
+  const evidence = {
+    originalRequest: undefined as ReturnType<typeof groupEvidence> | undefined,
+    quotedMessage: options.quote && groupEvidence(options.quote, 640),
+    replyChain: [] as ReturnType<typeof groupEvidence>[],
+    recent: [] as ReturnType<typeof groupEvidence>[],
+    related: [] as ReturnType<typeof groupEvidence>[],
+    candidates: [] as typeof options.candidates,
+    progress: undefined as { awaiting: string[]; reports: ReturnType<typeof groupEvidence>[] } | undefined,
+    olderMessagesOmitted: true, includedCount: 0, historySyncIncomplete: options.syncIncomplete
+  }
+  const fits = () => Buffer.byteLength(JSON.stringify(evidence)) <= budget - 64
+  if (!fits() && options.quote) evidence.quotedMessage = groupEvidence(options.quote, 200)
+  if (options.original) {
+    evidence.originalRequest = groupEvidence(options.original, 400)
+    if (!fits()) evidence.originalRequest = undefined
+  }
+  for (const candidate of options.candidates) {
+    evidence.candidates.push(candidate)
+    if (!fits()) { evidence.candidates.pop(); break }
+  }
+  if (options.progress) {
+    evidence.progress = { awaiting: options.progress.awaiting.slice(0, 8),
+      reports: options.progress.reports.slice(-3).map(item => groupEvidence(item, 160)) }
+    if (!fits()) evidence.progress = undefined
+  }
+  const seen = new Set([options.request.id, options.original?.id, options.quote?.id])
+  const add = (records: MessagingMessage[], target: typeof evidence.recent, limit: number, textLimit: number) => {
+    for (const message of records) {
+      if (target.length === limit) break
+      if (seen.has(message.id)) continue
+      target.push(groupEvidence(message, textLimit))
+      if (!fits()) {
+        target.pop()
+        continue
+      }
+      seen.add(message.id)
+    }
+  }
+  add(options.replyChain, evidence.replyChain, 4, 560)
+  add(options.recent.slice(0, 2), evidence.recent, 2, 480)
+  add(options.related, evidence.related, expanded ? 2 : 4, 460)
+  add(options.recent, evidence.recent, expanded ? 12 : options.mode === 'current' ? 4 : 6, expanded ? 430 : 340)
+  evidence.includedCount = evidence.recent.length + evidence.related.length + evidence.replyChain.length
+  evidence.olderMessagesOmitted = options.recent.some(entry => !seen.has(entry.id))
+  evidence.recent.reverse()
+  return evidence
 }
 
 export type GroupHistoryRequest = { query?: string; before?: string; messageId?: string }

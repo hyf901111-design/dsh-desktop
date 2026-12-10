@@ -7,7 +7,7 @@ import { assistantGroupPermissions, normalizeAthenaProfile, type AthenaProfile }
 import { isMessagingEmoji } from '../../shared/messaging-emoji'
 import {
   ATHENA_PERSON, MESSAGING_ATHENA, canRecallMessagingMessage, formatProactiveAgentMessage, isMessagingAssistant, isMessagingGroupAssistant, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
-  MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_CONTEXT_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_REACTION_BATCH, MESSAGING_REACTION_LIMIT, MESSAGING_STICKER_BYTES, MESSAGING_TEXT_LIMIT,
+  MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_REACTION_BATCH, MESSAGING_REACTION_LIMIT, MESSAGING_STICKER_BYTES, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingForwardedChild,
   type MessagingForwardedEntry, type MessagingForwardedRecord, type MessagingGroupChange,
   type MessagingGroupPrivateResult, type MessagingMessage, type MessagingRequest, type MessagingRoom,
@@ -18,7 +18,7 @@ import { AthenaModelUnavailable, AthenaSessionRenewal } from './athena'
 import { MessagingCloud, MessagingCloudError, validAvatarRevision, validIdentifier, validateMergedMessage } from './cloud'
 import { MessagingStore, type StoredAttachment } from './store'
 import { asksForGroupHistory, assignedGroupTask, explicitlyMentionsGroupAssistant, groupActionIsPrivate, groupActionRequest, groupAssistantInstructions, groupAssistantReply, groupDirectoryRequest, groupParticipants, groupResultIsPrivateOnly, groupWorkNeedsPreview, normalizeGroupMentions, ownerActionTools, requestedGroupCollaboration, usesPublicGroupTools, type GroupActionTool } from './group-assistant-turn'
-import { asksGroupCapabilities, fallbackGroupSummary, groupContextMode, groupEvidence, groupGreetingReply, groupKnowledgeQuery, isGroupGreeting, requestsGroupKnowledge, type GroupHistoryRequest, type GroupHistoryResult } from './group-context'
+import { asksGroupCapabilities, fallbackGroupSummary, groupContextMode, groupEvidence, groupGreetingReply, groupKnowledgeQuery, groupReferenceQueries, isGroupGreeting, requestsGroupKnowledge, selectGroupReference, type GroupHistoryRequest, type GroupHistoryResult } from './group-context'
 import { readGroupTaskFiles } from './group-task-files'
 import { syncMessagingHistory } from './history-sync'
 import { syncAccountAssistants } from './assistant-sync'
@@ -951,8 +951,6 @@ export class MessagingService {
         if (isMessagingGroupAssistant(message.senderId)) responded.add(message.senderId)
         const awaiting = activeMembers.filter(item => item.id !== assistantId && !responded.has(item.id)).map(item => item.name)
         const roundPhase = activeMembers.length > 1 ? awaiting.length ? 'working' : 'closing' : undefined
-        const originalRequest = JSON.stringify(excerpt(root, 1200))
-        const progress = roundPhase && JSON.stringify({ awaiting, reports: reports.map(report => excerpt(report, 380)) })
         const presentation = groupAction?.tools.includes('athena_group_presentation')
         const publicFile = groupAction?.tools.includes('athena_group_public_file')
         const groupContext = task ? 'handoff' : asksForGroupHistory(messageBody) ? 'summary' : groupContextMode(messageBody, quote)
@@ -961,41 +959,27 @@ export class MessagingService {
         const canReadHistory = !groupAction || presentation || explicitWork || !publicFile && usesPublicGroupTools(groupAction.tools)
         const historySyncIncomplete = () => !!store.directory()?.historySync && session.historySyncIncomplete !== false
         if (canReadHistory || groupWork) {
-          const context = [`原始请求：${originalRequest}`, `本轮可继续交办的智能体：${JSON.stringify(candidates)}`,
-            progress && `本轮协作结果：${progress}`].filter(Boolean).join('\n')
           const expanded = groupContext === 'summary'
-          const limit = expanded ? 200 : 24
-          const recent: ReturnType<typeof excerpt>[] = []
-          const replyChain: ReturnType<typeof excerpt>[] = []
-          const evidence = { handoffMessage: task ? excerpt(message, 1600) : undefined,
-            quotedMessage: quote && !isGroupGreeting(messageBody) ? excerpt(quote, 1200) : undefined,
-            replyChain, recent, olderMessagesOmitted: false, includedCount: 0,
-            historySyncIncomplete: historySyncIncomplete() }
-          let remaining = MESSAGING_GROUP_CONTEXT_LIMIT - context.length - JSON.stringify(evidence).length - 8
+          const replyChain: MessagingMessage[] = []
           const seen = new Set([id, root.id, ...(quote ? [quote.id] : [])])
           // Walk the quoted message's parents independently of the recent window.
-          for (let parentId = quote?.replyTo; parentId && replyChain.length < 8;) {
+          for (let parentId = quote?.replyTo; parentId && replyChain.length < 4;) {
             const parent = store.message(parentId)
             if (!readable(parent) || seen.has(parentId)) break
-            const item = excerpt(parent, 1200)
-            remaining -= JSON.stringify(item).length + 1
-            if (remaining < 0) break
-            replyChain.push(item)
+            replyChain.push(parent)
             seen.add(parentId)
             parentId = parent.replyTo
           }
-          const history = store.groupAssistantHistory(message, limit + 1 + seen.size).filter(entry => !seen.has(entry.id))
-          for (const entry of history.slice(0, limit)) {
-            const item = excerpt(entry, expanded ? 900 : 760)
-            remaining -= JSON.stringify(item).length + 1
-            if (remaining < 0) break
-            recent.push(item)
-          }
-          evidence.olderMessagesOmitted = recent.length < history.length
-          evidence.includedCount = recent.length
-          recent.reverse()
-          if (expanded) summaryFallback = fallbackGroupSummary(recent, evidence.olderMessagesOmitted || evidence.historySyncIncomplete)
-          source = context + '\n' + JSON.stringify(evidence)
+          const greeting = isGroupGreeting(messageBody)
+          const recent = greeting ? [] : store.groupAssistantHistory(message, (expanded ? 13 : 7) + seen.size)
+            .filter(entry => !seen.has(entry.id))
+          const related = greeting ? [] : groupReferenceQueries(messageBody).flatMap(query =>
+            store.groupAssistantHistory(message, 3, undefined, query))
+          const evidence = selectGroupReference({ mode: groupContext, request: message, original: root.id !== id ? root : undefined,
+            quote: greeting ? undefined : quote, replyChain, recent, related, candidates, syncIncomplete: historySyncIncomplete(),
+            progress: roundPhase ? { awaiting, reports } : undefined })
+          if (expanded) summaryFallback = fallbackGroupSummary(evidence.recent, evidence.olderMessagesOmitted || evidence.historySyncIncomplete)
+          if (!greeting || candidates.length) source = JSON.stringify(evidence)
         }
         const active = AbortSignal.any([signal, AbortSignal.timeout((groupAction || groupWork ? 15 : 5) * 60_000)])
         const scopeCurrent = () => {
@@ -1034,8 +1018,15 @@ export class MessagingService {
             throw Error('群聊历史分页位置已不可用。')
           const pageSize = 12
           const rows = store.groupAssistantHistory(message, pageSize + 1, cursor, query)
-          const items = rows.slice(0, pageSize).map(entry => excerpt(entry, 760))
-          return { items, nextBefore: rows.length > pageSize ? items.at(-1)!.messageId : null, syncIncomplete }
+          const items: GroupHistoryResult['items'] = []
+          let remaining = 8 * 1024
+          for (const row of rows.slice(0, pageSize)) {
+            const item = excerpt(row, 560)
+            remaining -= Buffer.byteLength(JSON.stringify(item)) + 1
+            if (remaining < 0 && items.length) break
+            items.push(item)
+          }
+          return { items, nextBefore: rows.length > items.length ? items.at(-1)!.messageId : null, syncIncomplete }
         }
         const typing = this.beginGroupTyping(session, roomId, conversationId, assistantId, id)
         const request = (sessionId: string) => {

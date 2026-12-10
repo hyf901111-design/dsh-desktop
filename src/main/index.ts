@@ -2031,7 +2031,11 @@ async function bootstrap(): Promise<void> {
       }
       const reference = turn.group ? [turn.source, inputs.length && '本轮可读取的群聊附件 ' + JSON.stringify(inputs)].filter(Boolean).join('\n') : undefined
       const result = await runAssistantWork(taskRpc, workspace.workspaceId, task, check, signal, turn.progress,
-        { outputFolder, sessionId: memorySessionId, model: turn.model, reference })
+        { outputFolder, sessionId: memorySessionId, model: turn.model, bindGroupContext: turn.group ? (sessionId, requestId) => {
+          check()
+          return athena!.bindGroupWorkContext(requestId, { sessionId, outputFolder, reference: reference ?? '',
+            isCurrent: turn.isCurrent, signal, readHistory: turn.readGroupHistory })
+        } : undefined })
       check()
       const { files, omitted } = result.completed ? await readAssistantDeliverables(root, check) : { files: [], omitted: false }
       if (turn.group) return settleGroupWork(task, result, files, omitted)

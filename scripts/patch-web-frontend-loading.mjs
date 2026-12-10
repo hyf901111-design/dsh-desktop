@@ -22,6 +22,7 @@ import {patchConversationMaintenanceStatus,stripConversationMaintenanceStatus} f
 import {patchConversationThinkingStatus} from './lib/conversation-thinking-status.mjs'
 import {patchConversationLiveActivity,stripConversationLiveActivity} from './lib/conversation-live-activity.mjs'
 import {patchScheduledTaskHistory} from './lib/scheduled-task-history.mjs'
+import {patchGroupWorkHistory} from './lib/group-work-history.mjs'
 import {patchConversationResponseHistory,patchInlineConversationToolDetails} from './lib/conversation-response-history.mjs'
 import {stripPptxAnnotationInput,patchPptxAnnotationInput} from './lib/pptx-annotation-native.mjs'
 import {stripPptxAnnotationMessages,patchPptxAnnotationMessages} from './lib/pptx-annotation-message.mjs'
@@ -442,7 +443,7 @@ writeFileSync(conversationPath,patchSlashLauncher(readFileSync(conversationPath,
 // Read-only first-send projection and one native turn clock are the outermost layers.
 writeFileSync(conversationPath,patchConversationHistoryClient(patchConversationSubmission(patchConversationResponseProgress(readFileSync(conversationPath,'utf8')))))
 writeFileSync(conversationPath,patchConversationTurnOrder(readFileSync(conversationPath,'utf8')))
-writeFileSync(historyRuntimeBundlePath,patchScheduledTaskHistory(patchConversationHistoryRuntime(readFileSync(historyRuntimeBundlePath,'utf8'))))
+writeFileSync(historyRuntimeBundlePath,patchGroupWorkHistory(patchScheduledTaskHistory(patchConversationHistoryRuntime(readFileSync(historyRuntimeBundlePath,'utf8')))))
 // Board tabs wrap the final resident canvas and reverse before all earlier passes.
 writeFileSync(conversationPath,patchBoardTabsClient(readFileSync(conversationPath,'utf8')))
 // Dictation wraps the final shared controlled InputBar and unwinds before all refreshes.

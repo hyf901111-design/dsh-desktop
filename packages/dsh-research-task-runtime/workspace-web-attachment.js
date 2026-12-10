@@ -6,7 +6,8 @@ import {basename,extname,isAbsolute,join,relative,sep} from 'node:path'
 import {appFactoryTurnId} from './app-factory-turn.js'
 import {activeFactoryGoal,latestAppTurn} from './app-factory-goal.js'
 import {allowsWorkspaceAttachment,workspaceAttachmentTool} from './client-web-scope.js'
-import {claimedWorkspaceMessage,clientModeTurn} from './client-mode-profile.js'
+import {clientModeTurn} from './client-mode-profile.js'
+import {groupDeliveryFolder} from './group-work-context.js'
 import {canvasHumanRequest} from './canvas-task-routing.js'
 import {directWorkspaceAttachmentScope} from './workspace-attachment-scope.js'
 import {maxVideoBytes} from './seedance-profile.js'
@@ -163,12 +164,6 @@ export async function downloadWorkspaceAttachment(ctx,execution,args,options={})
   try{name=basenameFor(args.name||file.name,file.mimeType)}catch(e){if(args.name)throw e;name=basenameFor('',file.mimeType)}
   const saved=await publishWorkspaceAttachment(scope,file,name)
   return {...saved,source:canonical(url),...(source&&{sourceUrl:source}),...(args.license&&{license:args.license})}
-}
-
-function groupDeliveryFolder(session) {
-  if (!clientModeTurn(session)?.backgroundWork) return
-  const admitted = claimedWorkspaceMessage(session, 'conversation')?.message
-  return admitted?.content?.[1]?.text?.match(/^<group-work-context>\n<delivery-folder>(交付-[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})<\/delivery-folder>\n/u)?.[1]
 }
 
 async function saveGroupGeneratedAttachment(scope, file, name) {

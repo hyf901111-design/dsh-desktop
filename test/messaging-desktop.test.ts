@@ -575,7 +575,11 @@ describe('desktop messaging', () => {
     expect(bindMemory).toHaveBeenCalledTimes(1)
     expect(groupTurn.source).toContain(groupLine.text)
     expect(groupTurn.source).toContain(generated.attachment.name)
-    expect(groupTurn.source).toContain(earlier.text)
+    expect(groupTurn.source).not.toContain(earlier.text)
+    expect(JSON.parse(groupTurn.source!)).toMatchObject({ olderMessagesOmitted: true, historySyncIncomplete: false })
+    if (!groupTurn.group) throw Error('Expected a group turn')
+    expect((await groupTurn.readGroupHistory?.({ query: '青松项目' }, new AbortController().signal))?.items)
+      .toEqual([expect.objectContaining({ messageId: earlier.id, text: earlier.text })])
     expect(groupTurn.source).not.toContain('其他会话不得引用')
     expect(groupTurn.source).not.toContain('仅限私聊')
     expect(groupTurn).not.toHaveProperty('messages')
@@ -592,7 +596,8 @@ describe('desktop messaging', () => {
     expect(run).toHaveBeenCalledTimes(3)
     const ownedTurn = run.mock.calls[2]![0]
     expect(ownedTurn).toMatchObject({ group: true, groupMemory: true })
-    expect(ownedTurn.source).toContain(groupLine.text)
+    expect(ownedTurn.source).toContain('没有提及的群聊消息')
+    expect(JSON.parse(ownedTurn.source!).recent.length).toBeLessThanOrEqual(4)
     if (!ownedTurn.group) throw Error('Expected a group turn')
     const located = await ownedTurn.readGroupHistory?.({ query: '青松项目' }, new AbortController().signal)
     expect(located?.items).toEqual([expect.objectContaining({ messageId: earlier.id, text: earlier.text })])
@@ -624,13 +629,13 @@ describe('desktop messaging', () => {
     expect(run.mock.calls[3]![0]).toMatchObject({ sessionId: groupTurn.sessionId })
     expect(run.mock.calls[3]![0]).not.toHaveProperty('groupMemory', true)
     expect(bindMemory).toHaveBeenCalledTimes(2)
-    const followEvidence = JSON.parse(run.mock.calls[3]![0].source!.split('\n').at(-1)!)
+    const followEvidence = JSON.parse(run.mock.calls[3]![0].source!)
     expect(followEvidence.quotedMessage).toMatchObject({
       messageId: originalReply.id, sender: '群主的Apollo', text: '收到群内提问', attachments: []
     })
     expect(followEvidence.replyChain).toContainEqual(expect.objectContaining({ messageId: mention.id, text: mention.text }))
     run.mockImplementationOnce(async turn => {
-      const roster = JSON.parse(turn.source!.split('\n')[1]!.split('：')[1]!) as Array<{ key: string; name: string }>
+      const roster = JSON.parse(turn.source!).candidates as Array<{ key: string; name: string }>
       return { text: JSON.stringify({ status: 'handoff', reply: '第一项已完成。第二项还要核对。',
         handoffs: [{ to: roster.find(seat => seat.name === peer.name)?.key, task: '请检查第二项。' },
           { id: agent.id, task: '重复检查第一项。' }] }), files: [] }
@@ -715,7 +720,7 @@ describe('desktop messaging', () => {
     })
     const lastTurn = run.mock.calls.at(-1)![0]
     expect(lastTurn.group && lastTurn.roundPhase).toBeUndefined()
-    expect(lastTurn.source).not.toContain('本轮协作结果')
+    expect(JSON.parse(lastTurn.source!)).not.toHaveProperty('progress')
 
     await service.request({ action: 'set-visible-thread', conversationId: group.id })
     const checkTurn = async (text: string, replyTo?: string) => {
