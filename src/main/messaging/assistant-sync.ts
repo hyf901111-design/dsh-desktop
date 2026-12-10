@@ -26,7 +26,7 @@ type Options = {
 }
 
 const emptyMemory: AssistantMemorySyncValue = { enabled: true, records: [] }
-const profileFields = ['character', 'name', 'persona', 'model', 'knowledgeFolderId'] as const
+const profileFields = ['character', 'name', 'persona', 'model', 'knowledgeFolderId', 'groupMentionEnabled'] as const
 
 function hash(value: unknown) {
   const json = JSON.stringify(value, (_key, item) =>
@@ -49,7 +49,7 @@ function mergeProfile(id: string, local: PortableAthenaProfile | undefined, remo
   // Preserve independent field edits. A same-field conflict uses the current cloud value.
   const merged = Object.fromEntries(profileFields.map(key => {
     const value = hashes
-      ? hash(remote[key]) === hashes[key] ? local[key] : remote[key]
+      ? hash(remote[key]) === (hashes[key] ?? hash(undefined)) ? local[key] : remote[key]
       : remote[key] ?? local[key]
     return [key, value]
   }))

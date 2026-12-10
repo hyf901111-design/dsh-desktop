@@ -25,19 +25,20 @@ export const MESSAGING_REACTION_BATCH = 100
 export const MESSAGING_FORWARD_LIMIT = 30
 export const MESSAGING_FORWARD_BYTES = 64 * 1024
 
-export type MessagingPerson = { id: string; name: string; avatarRevision?: string; assistantCharacter?: string }
+export type MessagingPerson = { id: string; name: string; avatarRevision?: string; assistantCharacter?: string; groupMentionEnabled?: false }
 export type MessagingOrganizationContact = MessagingPerson & { organizationIds?: string[] }
 export type MessagingContactMatch = { contact: MessagingPerson; external: boolean; added: boolean }
 export type MessagingExternalContact = MessagingPerson & { added: boolean }
 export type MessagingRoomAssistantInput = { id: string; profileId: string; name: string; character: string }
-export type MessagingRoomAssistant = MessagingRoomAssistantInput & { ownerId: string }
+export type MessagingRoomAssistant = MessagingRoomAssistantInput & { ownerId: string; groupMentionEnabled?: false }
 export type MessagingGroupJoinNotice = { id: string; createdAt: number; people: MessagingPerson[] }
 export type MessagingRoom = {
   id: string; name: string; memberIds: string[]; ownerId?: string; externalMembers?: MessagingPerson[];
   assistants?: MessagingRoomAssistant[]; joinNotices?: MessagingGroupJoinNotice[];
 }
 export function messagingRoomAssistantPeople(room: MessagingRoom | undefined): MessagingPerson[] {
-  return (room?.assistants ?? []).map(({ id, name, character }) => ({ id, name, assistantCharacter: character }))
+  return (room?.assistants ?? []).map(({ id, name, character, groupMentionEnabled }) =>
+    ({ id, name, assistantCharacter: character, ...(groupMentionEnabled === false && { groupMentionEnabled }) }))
 }
 export type MessagingGroupChange =
   | { operation: 'rename'; name: string }

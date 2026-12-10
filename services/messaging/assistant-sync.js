@@ -27,7 +27,7 @@ export function assistantSyncRoute(path) {
 export function readAssistantSyncValue(kind, assistantId, value) {
   if (kind === 'memory') return parseAssistantSyncMemory(value)
   if (value === null && assistantId !== primaryAssistant) return null
-  if (!objectWithKeys(value, ['name', 'character', 'persona', 'model', 'knowledgeFolderId']) ||
+  if (!objectWithKeys(value, ['name', 'character', 'persona', 'model', 'knowledgeFolderId', 'groupMentionEnabled']) ||
       (value.model !== undefined && !objectWithKeys(value.model, ['provider', 'model']))) return
   try { return normalizeAthenaProfile(value) } catch { /* Reject invalid or unknown profile fields. */ }
 }
@@ -67,7 +67,11 @@ export function writeAssistantSync(db, userId, { kind, assistantId }, revision, 
     RETURNING revision
   `).bind(userId, kind, assistantId, payload, maxAssistantProfiles).first()
   return db.prepare(`
-    UPDATE yigoutong_assistant_sync SET payload = ?4, revision = revision + 1
+    UPDATE yigoutong_assistant_sync SET payload = CASE
+      WHEN ?2 = 'profile' AND ?4 IS NOT NULL AND json_type(?4, '$.groupMentionEnabled') IS NULL
+        AND json_type(payload, '$.groupMentionEnabled') IS NOT NULL
+      THEN json_set(?4, '$.groupMentionEnabled', json(payload -> '$.groupMentionEnabled'))
+      ELSE ?4 END, revision = revision + 1
     WHERE user_id = ?1 AND kind = ?2 AND assistant_id = ?3 AND revision = ?5 AND payload IS NOT NULL
       AND (?2 = 'profile' OR json_type(payload, '$.uploadId') IS NULL) AND ${memoryAllowed}
     RETURNING revision

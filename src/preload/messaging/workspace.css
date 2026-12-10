@@ -590,6 +590,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-sticker-remove .im-icon { width: 12px; height: 12px; }
 .im-mentions { width: 215px; max-height: 240px; overflow: auto; }
 .im-mentions .im-person-row[aria-pressed=true] { background: var(--im-active); }
+.im-mentions .im-person-row:disabled { opacity: .5; cursor: default; background: transparent; }
 .im-mentions .im-check { display: none; }
 .im-quiet { display: block; color: var(--im-faint); padding: 6px; font-size: 12px; }
 .im-capture-menu { right: 63px; display: grid; width: 122px; }

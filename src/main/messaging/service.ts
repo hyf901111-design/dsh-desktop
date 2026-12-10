@@ -10,7 +10,7 @@ import {
   MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_REACTION_BATCH, MESSAGING_REACTION_LIMIT, MESSAGING_STICKER_BYTES, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingForwardedChild,
   type MessagingForwardedEntry, type MessagingForwardedRecord, type MessagingGroupChange,
-  type MessagingGroupPrivateResult, type MessagingMessage, type MessagingRequest, type MessagingRoom,
+  type MessagingGroupPrivateResult, type MessagingMessage, type MessagingRequest, type MessagingRoom, type MessagingRoomAssistant,
   type MessagingSnapshot, type MessagingStickerImage, type MessagingWireMessage
 } from '../../shared/messaging'
 import { attachmentName, canPreview, canOpen, packageAttachment, readAttachment } from './attachments'
@@ -533,7 +533,13 @@ export class MessagingService {
       accountId: null, directory: null, addedContactIds: [], conversations: [], unread: 0, refreshedAt: null
     }
     const conversations = session.store.conversations()
-    const directory = session.store.directory()
+    const cached = session.store.directory()
+    const directory = cached && { ...cached, rooms: cached.rooms.map(room => !room.assistants ? room : {
+      ...room, assistants: room.assistants.map(assistant => {
+        const { groupMentionEnabled, ...identity } = assistant
+        return this.groupMentionAllowed(session, assistant) ? identity : { ...identity, groupMentionEnabled: false as const }
+      })
+    }) }
     const { character, name } = session.store.athenaProfile()
     return {
       status: session.status,
@@ -847,8 +853,14 @@ export class MessagingService {
   private groupAssistantRequests(session: Session, message: MessagingMessage) {
     if (!this.options.athena || !message.roomId || !message.mentions.length || message.recalled) return []
     const room = session.store.activeRoom(message.conversationId)
-    return (room?.assistants ?? []).filter(assistant => assistant.ownerId === session.accountId && assistant.id !== message.senderId && message.mentions.includes(assistant.id))
+    return (room?.assistants ?? []).filter(assistant => assistant.ownerId === session.accountId && assistant.id !== message.senderId &&
+      message.mentions.includes(assistant.id) && this.groupMentionAllowed(session, assistant))
       .map(assistant => ({ assistantId: assistant.id, replyId: groupAssistantReplyId(assistant.id, message.id) }))
+  }
+
+  private groupMentionAllowed(session: Session, assistant: MessagingRoomAssistant) {
+    const profile = assistant.ownerId === session.accountId ? session.store.athenaProfile(assistant.profileId) : undefined
+    return (profile?.groupMentionEnabled ?? assistant.groupMentionEnabled) !== false
   }
 
   private runGroupAssistants(session: Session) {
@@ -863,7 +875,8 @@ export class MessagingService {
         this.current(session)
         const { id, conversationId, roomId } = message
         const groupRoom = () => store.activeRoom(conversationId)
-        const member = () => groupRoom()?.assistants?.find(item => item.id === assistantId && item.ownerId === accountId)
+        const member = () => groupRoom()?.assistants?.find(item => item.id === assistantId && item.ownerId === accountId &&
+          this.groupMentionAllowed(session, item))
         const assistant = member()
         const profile = assistant && store.athenaProfile(assistant.profileId)
         if (assistant && session.historyPending && session.historySyncIncomplete !== false) {
@@ -941,7 +954,8 @@ export class MessagingService {
           ? localRequest?.text : undefined
         const publicLookup = !groupAction && addressedAction?.assistantId === assistantId &&
           !addressedAction.tools.includes('athena_group_public_file') && usesPublicGroupTools(addressedAction.tools)
-        const eligibleIds = () => new Set((groupRoom()?.assistants ?? []).filter(item => canParticipate(item) && !alreadyAsked.has(item.id) &&
+        const eligibleIds = () => new Set((groupRoom()?.assistants ?? []).filter(item => canParticipate(item) &&
+          this.groupMentionAllowed(session, item) && !alreadyAsked.has(item.id) &&
           (!requested || requested === 'everyone' || requested.has(item.id))).map(item => item.id))
         const eligible = eligibleIds()
         const candidates = participants.filter(item => eligible.has(item.id)).map(({ key, name, alias }) => ({ key, name, alias }))
@@ -1168,7 +1182,7 @@ export class MessagingService {
             ...response, attachments: groupFiles.map(file => file.attachment), createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'queued',
             ...(!groupAction && profile.knowledgeFolderId && { groupKnowledgeScope: profile.knowledgeFolderId })
           } : undefined
-          const allowed = !workExecuted || isGroupWorkCurrent()
+          const allowed = member() && (!workExecuted || isGroupWorkCurrent())
           const delivered = allowed
             ? store.finishGroupAssistantRequest(id, assistantId, reply, groupFiles, privateDelivery, privateFiles)
             : store.finishGroupAssistantRequest(id, assistantId)
@@ -1375,6 +1389,8 @@ export class MessagingService {
     }
     const quotedAssistant = source && source.status !== 'failed' && roomAssistants.find(assistant => assistant.id === source.senderId)
     if (quotedAssistant && !mentions.includes(quotedAssistant.id)) mentions = [...mentions, quotedAssistant.id]
+    const muted = new Set(roomAssistants.filter(assistant => !this.groupMentionAllowed(session, assistant)).map(assistant => assistant.id))
+    if (muted.size) mentions = mentions.filter(id => !muted.has(id))
     if (!text.trim() && !attachments.length) throw Error('请输入消息或添加附件。')
     const target = conversationId.slice(conversation.kind.length + 1)
     return {
@@ -1847,7 +1863,7 @@ export class MessagingService {
         if (request.action === 'save-athena-profile' && existing && request.initialProfile) {
           const before = normalizeAthenaProfile(request.initialProfile)
           profile = normalizeAthenaProfile(Object.fromEntries(
-            (['character', 'name', 'persona', 'model', 'knowledgeFolderId', 'groupPermissions'] as const)
+            (['character', 'name', 'persona', 'model', 'knowledgeFolderId', 'groupPermissions', 'groupMentionEnabled'] as const)
               .map(key => [key, isDeepStrictEqual(profile[key], before[key]) ? existing[key] : profile[key]])
           ))
         }

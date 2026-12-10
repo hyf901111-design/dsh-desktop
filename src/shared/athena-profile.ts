@@ -9,7 +9,7 @@ export const ATHENA_PERSONA_LIMIT = 3000
 export type AthenaIdentity = { character: string; name: string }
 export type AthenaGroupPermissions = { readFiles: boolean; device: boolean; share: boolean; screenshot: boolean }
 export type AthenaProfile = AthenaIdentity & {
-  persona: string; model?: AthenaModel; knowledgeFolderId?: string; groupPermissions?: AthenaGroupPermissions
+  persona: string; model?: AthenaModel; knowledgeFolderId?: string; groupPermissions?: AthenaGroupPermissions; groupMentionEnabled?: boolean
 }
 export type PortableAthenaProfile = Omit<AthenaProfile, 'groupPermissions'>
 
@@ -20,8 +20,9 @@ export function assistantGroupPermissions(profile: AthenaProfile): AthenaGroupPe
 
 export const DEFAULT_ATHENA_PROFILE: AthenaProfile = { character: 'athena', name: 'Athena', persona: '' }
 
-export function portableAthenaProfile({ character, name, persona, model, knowledgeFolderId }: AthenaProfile): PortableAthenaProfile {
-  return { character, name, persona, ...(model && { model }), ...(knowledgeFolderId && { knowledgeFolderId }) }
+export function portableAthenaProfile({ character, name, persona, model, knowledgeFolderId, groupMentionEnabled }: AthenaProfile): PortableAthenaProfile {
+  return { character, name, persona, ...(model && { model }), ...(knowledgeFolderId && { knowledgeFolderId }),
+    ...(groupMentionEnabled !== undefined && { groupMentionEnabled }) }
 }
 
 export function athenaCharacter(key: string) {
@@ -38,11 +39,14 @@ export function normalizeAthenaProfile(value: unknown): AthenaProfile {
   const knowledgeFolderId = profile.knowledgeFolderId
   if (knowledgeFolderId !== undefined && !isKnowledgeFileId(knowledgeFolderId)) throw Error('所选知识库无效。')
   const groupPermissions = profile.groupPermissions
+  const groupMentionEnabled = profile.groupMentionEnabled
+  if (groupMentionEnabled !== undefined && typeof groupMentionEnabled !== 'boolean') throw Error('群聊提及设置无效。')
   if (groupPermissions !== undefined && (!groupPermissions || typeof groupPermissions !== 'object' ||
       Object.keys(defaultGroupPermissions).some(key => typeof groupPermissions[key as keyof AthenaGroupPermissions] !== 'boolean')))
     throw Error('群聊能力设置无效。')
   return { character: role.key, name: profile.name.trim() || role.englishName, persona: profile.persona.trim(),
-    ...(model && { model }), ...(knowledgeFolderId && { knowledgeFolderId }), ...(groupPermissions && { groupPermissions: {
+    ...(model && { model }), ...(knowledgeFolderId && { knowledgeFolderId }),
+    ...(groupMentionEnabled !== undefined && { groupMentionEnabled }), ...(groupPermissions && { groupPermissions: {
       readFiles: groupPermissions.readFiles, device: groupPermissions.device, share: groupPermissions.share, screenshot: groupPermissions.screenshot
     } }) }
 }

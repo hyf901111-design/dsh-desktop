@@ -104,8 +104,10 @@ function AssistantModelSelect({ accountId, request, model, onChange }: {
   </>
 }
 
-function AssistantPermissionMenu({ permissions, togglePermission }: {
+function AssistantPermissionMenu({ permissions, mentionEnabled, toggleMention, togglePermission }: {
   permissions: AthenaGroupPermissions
+  mentionEnabled: boolean
+  toggleMention(): void
   togglePermission(key: keyof AthenaGroupPermissions): void
 }) {
   const id = useId()
@@ -159,12 +161,15 @@ function AssistantPermissionMenu({ permissions, togglePermission }: {
     trigger.current?.focus({ preventScroll: true })
   }}>
     <span>权限</span>
-    <button type="button" ref={trigger} aria-label="设置群聊本机权限" aria-expanded={open} aria-controls={id}>
+    <button type="button" ref={trigger} aria-label="设置群聊权限" aria-expanded={open} aria-controls={id}>
       <span>设置权限</span> <MessagingIcon name="right" />
     </button>
-    <div ref={menu} id={id} className="im-group-permissions" role="group"
-      aria-label="群聊本机权限" aria-describedby={`${id}-hint`}>
-      <p id={`${id}-hint`}>只在这台设备生效，仅你能发起。</p>
+    <div ref={menu} id={id} className="im-group-permissions" role="group" aria-label="群聊权限">
+      <button type="button" role="switch" className="im-group-permission-row" aria-checked={mentionEnabled} onClick={toggleMention}>
+        <span>允许群成员 @</span>
+        <span className="im-assistant-switch" aria-hidden="true" />
+      </button>
+      <p>以下权限仅在本机生效，只有你能发起。</p>
       <div className="im-group-permission-list">
         {groupPermissionFields.map(([key, label]) => <button key={key} type="button" role="switch"
           className="im-group-permission-row" aria-checked={permissions[key]} onClick={() => togglePermission(key)}>
@@ -352,7 +357,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
                 <option value="">全部知识库</option>
                 {profile.knowledgeFolderId && !folders?.some(folder => folder.id === profile.knowledgeFolderId) &&
                   <option value={profile.knowledgeFolderId} disabled>{folders ? '已选文件夹不可用' : '已选文件夹'}</option>}
-                {folders?.map(folder => <option value={folder.id} key={folder.id}>{folder.name}</option>)}
+                {folders?.map(folder => <option value={folder.id} key={folder.id}>{`${folder.name}（需主人在线）`}</option>)}
               </AssistantSelect>
             </label>
             {!creating && <div className="im-assistant-resource-field">
@@ -361,7 +366,9 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
                 <span>查看与编辑</span> <MessagingIcon name="right" />
               </button>
             </div>}
-            <AssistantPermissionMenu permissions={assistantGroupPermissions(profile)} togglePermission={key => {
+            <AssistantPermissionMenu permissions={assistantGroupPermissions(profile)} mentionEnabled={profile.groupMentionEnabled !== false}
+              toggleMention={() => setProfile(current => current && { ...current, groupMentionEnabled: current.groupMentionEnabled === false })}
+              togglePermission={key => {
               setProfile(current => {
                 if (!current) return current
                 const permissions = assistantGroupPermissions(current)

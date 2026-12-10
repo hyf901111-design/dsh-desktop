@@ -97,6 +97,7 @@ const room = (value: unknown): value is MessagingRoom => {
     (assistants === undefined || (Array.isArray(assistants) && members.length + assistants.length <= MESSAGING_GROUP_MEMBER_LIMIT &&
       new Set(assistants.map(assistant => assistant?.id)).size === assistants.length && assistants.every(assistant =>
         isMessagingGroupAssistant(assistant?.id) && isMessagingAssistant(assistant.profileId) && members.includes(assistant.ownerId) &&
+        (assistant.groupMentionEnabled === undefined || assistant.groupMentionEnabled === false) &&
         bounded(assistant.name, 209) && !!assistant.name && typeof assistant.character === 'string' && /^[a-z-]{1,24}$/u.test(assistant.character))))
 }
 const attachment = (value: unknown): value is MessagingAttachment => {
