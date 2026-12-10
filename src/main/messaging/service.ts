@@ -17,7 +17,7 @@ import { attachmentName, canPreview, canOpen, packageAttachment, readAttachment 
 import { AthenaModelUnavailable, AthenaSessionRenewal } from './athena'
 import { MessagingCloud, MessagingCloudError, validAvatarRevision, validIdentifier, validateMergedMessage } from './cloud'
 import { MessagingStore, type StoredAttachment } from './store'
-import { asksForGroupHistory, assignedGroupTask, explicitlyMentionsGroupAssistant, groupActionIsPrivate, groupActionRequest, groupAssistantInstructions, groupAssistantReply, groupDirectoryRequest, groupParticipants, normalizeGroupMentions, ownerActionTools, requestedGroupCollaboration, usesPublicGroupTools, type GroupActionTool } from './group-assistant-turn'
+import { asksForGroupHistory, assignedGroupTask, explicitlyMentionsGroupAssistant, groupActionIsPrivate, groupActionRequest, groupAssistantInstructions, groupAssistantReply, groupDirectoryRequest, groupParticipants, groupWorkNeedsPreview, normalizeGroupMentions, ownerActionTools, requestedGroupCollaboration, usesPublicGroupTools, type GroupActionTool } from './group-assistant-turn'
 import { asksGroupCapabilities, fallbackGroupSummary, groupContextMode, groupEvidence, groupGreetingReply, groupKnowledgeQuery, isGroupGreeting, requestsGroupKnowledge, type GroupHistoryRequest, type GroupHistoryResult } from './group-context'
 import { readGroupTaskFiles } from './group-task-files'
 import { syncMessagingHistory } from './history-sync'
@@ -1077,6 +1077,7 @@ export class MessagingService {
         let groupFiles: StoredAttachment[] = []
         let privateDelivery: MessagingMessage | undefined
         let privateFiles: StoredAttachment[] = []
+        let workExecuted = false
         const privateMetadata = { assistantId, requestId: id, roomId, roomName: room.name }
         const deliverPrivately = (text: string, result?: MessagingGroupPrivateResult, files: StoredAttachment[] = []) => {
           privateFiles = files
@@ -1125,9 +1126,16 @@ export class MessagingService {
                 result = await request(store.athenaSessionId('fresh', runtimeSeat))
               }
               response = groupAssistantReply(result.text, participants, groupAction ? new Set() : eligibleIds(), groupAction ? undefined : requested)
-              if (result.privateWork || explicitWork) {
-                response = deliverPrivately(result.text.trim().slice(0, MESSAGING_TEXT_LIMIT),
-                  { ...privateMetadata, kind: 'work' }, result.files)
+              if (result.groupWorkResult) {
+                workExecuted = true
+                const { completed, needsPreview, privateText } = result.groupWorkResult
+                if (completed && (needsPreview || groupWorkNeedsPreview(groupAction?.task ?? messageBody))) {
+                  response = deliverPrivately((privateText || result.text).trim().slice(0, MESSAGING_TEXT_LIMIT),
+                    { ...privateMetadata, kind: 'work' }, result.files)
+                } else {
+                  groupFiles = completed ? result.files : []
+                  response = { text: result.text.trim().slice(0, MESSAGING_TEXT_LIMIT), mentions: [] }
+                }
               } else if (groupAction && result.fileCandidates?.length) {
                 response = deliverPrivately('请选择一份文件，在确认前仅本人可见。', {
                   ...privateMetadata, kind: 'file-choice', candidates: result.fileCandidates
@@ -1154,6 +1162,7 @@ export class MessagingService {
             }
           } catch {
             response = publicFile ? { text: '这次没有取得可发送的公开附件。', mentions: [] }
+              : explicitWork ? { text: '工作执行中断，未交付结果。', mentions: [] }
               : groupAction ? deliverPrivately('本机操作未完成。请检查文件是否存在、系统权限或在当前设备重试。')
               : { text: summaryFallback ?? '暂时无法回复，请稍后再试。', mentions: [] }
           }
@@ -1165,7 +1174,10 @@ export class MessagingService {
             ...response, attachments: groupFiles.map(file => file.attachment), createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'queued',
             ...(!groupAction && profile.knowledgeFolderId && { groupKnowledgeScope: profile.knowledgeFolderId })
           } : undefined
-          const delivered = store.finishGroupAssistantRequest(id, assistantId, reply, groupFiles, privateDelivery, privateFiles)
+          const allowed = !workExecuted || isGroupWorkCurrent()
+          const delivered = allowed
+            ? store.finishGroupAssistantRequest(id, assistantId, reply, groupFiles, privateDelivery, privateFiles)
+            : store.finishGroupAssistantRequest(id, assistantId)
           if (delivered && privateDelivery) this.unreadStateChanged(session)
         } finally {
           typing.stop()

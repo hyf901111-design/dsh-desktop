@@ -88,7 +88,7 @@ import { AccountService } from './account-service'
 import { AccountAvatars, isAccountAvatarAction } from './account-avatars'
 import { registerMessaging } from './messaging/ipc'
 import { packageAttachment, readAttachment } from './messaging/attachments'
-import { readAssistantDeliverables, runAssistantWork } from './messaging/assistant-work'
+import { readAssistantDeliverables, runAssistantWork, settleGroupWork } from './messaging/assistant-work'
 import { workRequest } from './messaging/group-assistant-turn'
 import { MessagingCloud } from './messaging/cloud'
 import { DesktopNotifications } from './desktop-notifications'
@@ -2003,7 +2003,8 @@ async function bootstrap(): Promise<void> {
             generation !== accountService.generation || integrationOwner() !== turn.owner) throw Error('当前聊天任务的授权已结束。')
       }
       const task = turn.text.trim().replace(workRequest, '').trim()
-      if (!task) return { text: '请在「用工作模式」后填写要执行的任务。', files: [] }
+      if (!task) return { text: '请在「用工作模式」后填写要执行的任务。', files: [],
+        ...(turn.group && { groupWorkResult: { completed: false } }) }
       check()
       const path = join(app.getPath('userData'), 'assistant-workspaces', createHash('sha256').update(turn.owner).digest('hex'))
       const outputFolder = '交付-' + turn.id
@@ -2033,6 +2034,7 @@ async function bootstrap(): Promise<void> {
         { outputFolder, sessionId: memorySessionId, model: turn.model, reference })
       check()
       const { files, omitted } = result.completed ? await readAssistantDeliverables(root, check) : { files: [], omitted: false }
+      if (turn.group) return settleGroupWork(task, result, files, omitted)
       const text = result.text
       return { files, text: omitted ? text + '部分文件超出聊天附件限制，可在工作中查看。' : text }
     },

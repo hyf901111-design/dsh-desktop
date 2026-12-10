@@ -14,6 +14,21 @@ const route = (mode,text) => {
 }
 const factory = {id:'12345678-aaaa-4aaa-8aaa-123456789012',operation:'edit',size:'1024x1024',width:1024,height:1024,title:'海报',internalReference:true}
 
+it('keeps normal Work tools available for background documents without an editor binding', async () => {
+ const text='用易方达ppt规范做一个介绍奥德赛电影的ppt'
+ const agent={session:session('group-work', text)}, hooks={}
+ const readWorkspaceReference=vi.fn()
+ registerConversationComponentsPolicy({systemPrompt:{context:()=>()=>{}},on:(name,fn)=>{hooks[name]=fn;return()=>{}}},{readWorkspaceReference})
+ const offered=[...schemas,{name:'skill'},{name:'presentation_files'}]
+ const request=await hooks['agent/request-context']({agent},async()=>({tools:offered}))
+ expect(names(request)).toEqual(expect.arrayContaining(['Bash','skill','presentation_files',...web]))
+ expect(names(request)).not.toContain('client_capabilities')
+ expect(names(request)).not.toContain('client_action')
+ expect(readWorkspaceReference).not.toHaveBeenCalled()
+ expect(disallowedModeTool(clientModeTurn(agent.session),'client_capabilities')).toBeTruthy()
+ expect(route('conversation',text).turn.workspaceTargets).toEqual(['presentation'])
+})
+
 it.each(['conversation','research','notes','spreadsheet','presentation','image','browser','knowledge','trajectory'])('%s guides sourcing an external asset through the actual registered readers',mode=>{
  const {wire,turn}=route(mode,'帮我找适合展会展板的开放许可字体。')
  expect(names(wire)).toEqual(expect.arrayContaining(web))

@@ -779,13 +779,23 @@ describe('desktop messaging', () => {
     expect(sent.find(item => item.assistantId === agent.id && item.replyTo === original.sentMessage.id))
       .toMatchObject({ attachments: [generated.attachment], text: '已找到指定的本机文件。' })
 
-    run.mockResolvedValueOnce({ text: '已生成工作交付物', files: [generated] })
+    run.mockResolvedValueOnce({ text: '已生成工作交付物', files: [generated], groupWorkResult: { completed: true } })
     const work = await checkTurn('用工作模式生成青松项目报告', originalReply.id)
     expect(work.turn.groupTools).toEqual(['athena_work'])
     expect(sent.find(item => item.assistantId === agent.id && item.replyTo === work.sentMessage.id))
+      .toMatchObject({ roomId: room!.id, attachments: [generated.attachment], text: '已生成工作交付物' })
+
+    run.mockResolvedValueOnce({ text: '已生成私有工作交付物', files: [generated], groupWorkResult: { completed: true } })
+    const preview = await checkTurn('用工作模式生成青松项目报告，先给我预览', originalReply.id)
+    expect(sent.find(item => item.assistantId === agent.id && item.replyTo === preview.sentMessage.id))
       .toMatchObject({ roomId: room!.id, attachments: [], text: '本轮操作结果已放到请求者与我的私聊。' })
     expect(((await service.request({ action: 'thread', conversationId: child.id })) as MessagingThread)
-      .messages.at(-1)).toMatchObject({ text: '已生成工作交付物', attachments: [generated.attachment] })
+      .messages.at(-1)).toMatchObject({ text: '已生成私有工作交付物', attachments: [generated.attachment] })
+
+    run.mockResolvedValueOnce({ text: '工作未完成，未生成可交付的 PPTX 文件。', files: [], groupWorkResult: { completed: false } })
+    const incomplete = await checkTurn('用工作模式生成青松项目的演示文稿', originalReply.id)
+    expect(sent.find(item => item.assistantId === agent.id && item.replyTo === incomplete.sentMessage.id))
+      .toMatchObject({ roomId: room!.id, attachments: [], text: '工作未完成，未生成可交付的 PPTX 文件。' })
 
     await service.request({ action: 'set-visible-thread', conversationId: null })
     run.mockResolvedValueOnce({ text: '来源：https://example.test/poster', files: [generated] })

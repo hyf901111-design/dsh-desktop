@@ -48,7 +48,7 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
     const action=normalizeComponentClause(clause)
     if(!documentObject.test(action)||creationDenied(action)||/^(?:(?:请|麻烦|帮我|只|仅|先)\s*)*(?:查看|看看|检查|解释|说明|介绍|如何|怎么|怎样|阅读|研读|引用)/u.test(action))return false
     if(/^(?:(?:请|麻烦|帮我|先|再)\s*)*(?:继续|完成|修复|修正|修改|更新|编辑|调整|优化|完善)/u.test(action))return true
-    const predicate=action.match(/制作|创建|生成|撰写|编写|做(?:一份|份)|写(?:一份|份)|整理成|转换(?:成|为)|转成|导出(?:为|成)?|保存(?:为|成)?|交付|输出|给我|提供|我想要|我要|需要/iu)
+    const predicate=action.match(/制作|创建|生成|撰写|编写|做(?:一?[个份套])|写(?:一份|份)|整理成|转换(?:成|为)|转成|导出(?:为|成)?|保存(?:为|成)?|交付|输出|给我|提供|我想要|我要|需要/iu)
     if(!predicate)return false
     const target=deliveryObjectText(action.slice(predicate.index+predicate[0].length)),doc=target.match(documentObject),object=target.match(componentObject)
     return !!doc&&(!object||doc.index<object.index)

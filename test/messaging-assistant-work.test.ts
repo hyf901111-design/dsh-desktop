@@ -1,9 +1,10 @@
-import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { readAssistantDeliverables, runAssistantWork } from '../src/main/messaging/assistant-work'
+import { readAssistantDeliverables, runAssistantWork, settleGroupWork } from '../src/main/messaging/assistant-work'
 import { readGroupTaskFiles, shareGroupTaskFile } from '../src/main/messaging/group-task-files'
+import { packageAttachment } from '../src/main/messaging/attachments'
 import type { Rpc } from '../src/main/scheduled/task-runner'
 
 it.each([undefined, 'athena-work-' + 'e'.repeat(64)])('runs the original owner task and reports real tool progress with session %s', async requestedSessionId => {
@@ -89,4 +90,20 @@ it('shares exact original bytes only for an unambiguous requested file', async (
     await symlink(join(home, 'Desktop', '其他文件.dat'), join(home, 'Desktop', '链接.dat'))
     await expect(shareGroupTaskFile('发送「~/Desktop/链接.dat」到本群', { path: '~/Desktop/链接.dat' }, signal, home)).rejects.toThrow('链接')
   } finally { await rm(home, { recursive: true, force: true }) }
+})
+
+it('requires the requested document and refuses a draft or invalid PowerPoint as completion', async () => {
+  const request = '用易方达ppt规范做一个介绍奥德赛电影的ppt'
+  const model = { completed: true, text: '这里是逐页文稿', body: '这里是逐页文稿' }
+  const outline = packageAttachment('提纲.md', Buffer.from('第一章'))
+  expect(settleGroupWork(request, model, [outline], false)).toMatchObject({
+    groupWorkResult: { completed: false }, files: [], text: expect.stringContaining('PPTX')
+  })
+  expect(settleGroupWork(request, model, [packageAttachment('错误.pptx', Buffer.from('文稿'))], false))
+    .toMatchObject({ groupWorkResult: { completed: false }, files: [] })
+  const deck = packageAttachment('交付.pptx', await readFile(
+    new URL('../skills/efund-ppt-maker/assets/efund-ework-onepage.pptx', import.meta.url)))
+  expect(settleGroupWork(request, model, [deck], false)).toMatchObject({
+    groupWorkResult: { completed: true }, files: [deck]
+  })
 })

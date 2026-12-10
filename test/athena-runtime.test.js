@@ -447,7 +447,7 @@ it.each([
     expect(agent).toBeUndefined()
     const result = await service.run(turn)
     if (groupWork) {
-      expect(result).toEqual({ privateWork: true, text: '已创建交付物', files: [] })
+      expect(result).toEqual({ text: '已创建交付物', files: [] })
       expect(work).toHaveBeenCalledOnce()
       expect(work).toHaveBeenCalledWith(expect.objectContaining({
         text: turn.groupWork, source: expect.stringContaining('入群前确定为青松项目。'),

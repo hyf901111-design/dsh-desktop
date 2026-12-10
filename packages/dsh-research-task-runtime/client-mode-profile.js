@@ -52,7 +52,7 @@ function groupToolsFor(session, messageId) {
 }
 
 const textBlocks = message => (message.content ?? []).filter(block => block.type === 'text')
-const modeFor = stamp => Object.hasOwn(welcomePages, stamp) ? 'conversation' : stamp
+const modeFor = stamp => stamp === 'group-work' || Object.hasOwn(welcomePages, stamp) ? 'conversation' : stamp
 
 function humanModeText(blocks) {
   const contents = blocks.map(block => readImageFactoryContext(block.text)?.text ?? block.text).join('\n')
@@ -138,7 +138,10 @@ export function clientModeTurn(session) {
   const videoRevision = message.id && requestedVideoDurationRevision(authoredInstruction(text))
     ? previousVideoBrief(events, message, mode) : undefined
   const attachedImage = (message.content ?? []).some(block => block.type === 'image' && block.attachment?.attachmentId)
-  state.profile = {...describeTurn(mode, text, factory, videoRevision, attachedImage), workspaceTagged:text!==(recovered?.text ?? authored), messageId:message.id,
+  const profile = describeTurn(mode, text, factory, videoRevision, attachedImage)
+  const backgroundWork = stamp === 'group-work'
+  state.profile = {...profile, workspaceTagged:text!==(recovered?.text ?? authored), messageId:message.id,
+    ...(backgroundWork && {backgroundWork, workspaceTargets:[]}),
     ...(videoRevision && {videoRevision}),
     ...(mode === 'athena' && { athenaGroupTools: groupToolsFor(session, message.id) }),
     ...(welcome ? {welcome, welcomeHelp:welcomeHelpQuestion.test(text.trim())} : {}),
@@ -499,6 +502,7 @@ export function routeModeTools(request, turn) {
 export function disallowedModeTool(turn, name, args) {
   if (turn.noTools) return '用户要求直接作答，本轮不使用工具。'
   if (turn.welcomeHelp) return '直接根据本轮欢迎页信息回答功能用途。'
+  if (turn.backgroundWork && isVisibleCapabilityTool(name)) return '群聊后台工作无法操作未绑定的前台视图。请使用工作区内的工具。'
   if (turn.mode === 'messaging') {
     const entries = turnCapabilities(turn)
     if (name === 'client_capabilities' && entries.length || name === 'client_action' && entries.some(item => item.id === args?.capability)) return

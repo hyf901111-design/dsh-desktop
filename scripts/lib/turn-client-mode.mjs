@@ -134,12 +134,13 @@ export function patchTurnModeConversation(source) {
 
 const previousModes = ['conversation', 'research', 'notes', 'spreadsheet', 'presentation', 'image', 'knowledge', 'browser', 'trajectory']
 const welcomeModes = [...previousModes, 'research-welcome', 'notes-welcome', 'spreadsheet-welcome', 'presentation-welcome']
-const modes = [...welcomeModes, 'messaging']
+const messagingModes = [...welcomeModes, 'messaging']
+const modes = [...messagingModes, 'group-work']
 const modeType = modes.map(value => `'${value}'`).join(' | ')
 export function patchTurnModeTransport(source, part) {
   let replacements = []
   if (part.endsWith('-types')) {
-    for (const prior of [previousModes, welcomeModes]) {
+    for (const prior of [previousModes, welcomeModes, messagingModes]) {
       const type = prior.map(value => `'${value}'`).join(' | ')
       source = source.replaceAll('clientMode?: '+type+';', 'clientMode?: '+modeType+';')
         .replaceAll('clientMode?: '+type+')', 'clientMode?: '+modeType+')')
@@ -167,7 +168,7 @@ export function patchTurnModeTransport(source, part) {
       if (head < 0 || start < 0) throw Error('Missing session.prompt request schema')
       const modified = `${schema}\n    clientMode: ${zod}.enum(${JSON.stringify(modes)}).optional(),`
       if (!source.startsWith(modified, start)) {
-        const prior = [previousModes, welcomeModes].map(values => `${schema}\n    clientMode: ${zod}.enum(${JSON.stringify(values)}).optional(),`)
+        const prior = [previousModes, welcomeModes, messagingModes].map(values => `${schema}\n    clientMode: ${zod}.enum(${JSON.stringify(values)}).optional(),`)
           .find(value => source.startsWith(value, start))
         source = source.slice(0, start) + modified + source.slice(start + (prior ?? schema).length)
       }

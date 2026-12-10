@@ -38,7 +38,7 @@ type GroupKnowledge =
   | { status: 'unconfigured' | 'no_hit' | 'unavailable' }
   | { status: 'ready'; citations?: { name: string; excerpt: string; page?: number }[] }
 type GroupFileIssue = { actionError: string; fileCandidates?: string[] }
-type AthenaRunResult = { text: string; files: StoredAttachment[]; rotate?: boolean; privateWork?: true } & Partial<GroupFileIssue>
+type AthenaRunResult = { text: string; files: StoredAttachment[]; rotate?: boolean; groupWorkResult?: { completed: boolean; needsPreview?: boolean; privateText?: string } } & Partial<GroupFileIssue>
 
 type Turn = {
   sessionId: string
@@ -119,7 +119,7 @@ export class AthenaService {
     isWorkspaceCurrent(view: AthenaView, owner: string): boolean
     workspace(view: AthenaView, action: AthenaWorkspaceAction, turn: Turn, signal: AbortSignal): Promise<unknown>
     insertImage(view: AthenaView, file: StoredAttachment, page: number, turn: Turn, signal: AbortSignal): Promise<unknown>
-    work?(turn: Turn): Promise<{ text: string; files: StoredAttachment[] }>
+    work?(turn: Turn): Promise<AthenaRunResult>
     groupPresentation?(input: unknown, check: () => void): Promise<StoredAttachment>
     publicGroupDownload?: PublicFileDownload
     groupSchedule?(input: { owner: string; messageId: string; text: string; schedule: Schedule; title: unknown; groupReminder?: { roomId: string; assistantId: string; body: string } },
@@ -484,10 +484,10 @@ export class AthenaService {
       const initial = turn.source ?? turn.groupWorkSource
       const source = workHistory?.size ? [initial, JSON.stringify([...workHistory.values()]).slice(0, 12_000)].filter(Boolean).join('\n') : initial
       const result = await this.options.work({ ...turn, text, files, source, isCurrent, model: turn.model ?? defaultAthenaModel })
-      return { ...result, privateWork: true }
+      return result
     } catch (error) {
       if (!isCurrent()) throw error
-      return { privateWork: true, files: [], text: '工作执行中断。请在「来自聊天的工作」查看执行记录。' }
+      return { groupWorkResult: { completed: false }, files: [], text: '工作执行中断。执行记录可在「来自聊天的工作」查看。' }
     }
   }
 

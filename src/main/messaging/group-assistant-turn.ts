@@ -128,6 +128,13 @@ const pdfAsset = /\bpdf\b/iu
 const acquireAsset = /找|搜|下载|获取|收集|选一|\b(?:find|search|download|get|locate|look for)\b/iu
 const publicUrl = /https:\/\/[^\s<>「」“”"'，。；！？、（）]+/giu
 
+export function groupWorkNeedsPreview(text: string) {
+  const task = authoredInstruction(text).replace(workRequest, '').trim()
+  return noGroupFileShare.test(task) || previewBeforeSharing.test(task) ||
+    /私聊|私信|私下发|仅我可见|我的(?:知识库|聊天记录|会话|文稿|记忆)|本机(?:文件|资料|目录)|\b(?:send privately|only to me|my (?:private |chat )?history)\b/iu.test(task) ||
+    groupActionIsPrivate(ownerActionTools(task))
+}
+
 function publicAssetKind(text: string) {
   if (imageAsset.test(text)) return 'image'
   if (pdfAsset.test(text)) return 'pdf'
