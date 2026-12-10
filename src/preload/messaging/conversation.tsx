@@ -6,7 +6,7 @@ import { EworkGalleryImage, EworkImageLightbox, IMAGE_PREVIEW_CSS } from '../../
 import { canRecallMessagingMessage, messagingContactOrganizations, messagingOrganizations,
   type MessagingAttachment, type MessagingDirectory, type MessagingForwardedBundle, type MessagingForwardedChild,
   type MessagingGroupJoinNotice, type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
-import { AttachmentCard, Avatar, IconButton, imageMime, messageText, Modal, summary, timeLabel, type ReadAttachment, type ThumbnailSizes } from './components'
+import { AttachmentCard, Avatar, IconButton, InlineVideoAttachment, imageMime, messageText, Modal, summary, timeLabel, videoMime, type ReadAttachment, type ThumbnailSizes } from './components'
 import { MessagingIcon, type IconName } from './icons'
 import { MessageReactionPicker, ReactionChips, useMessageReactions, type MessageReactionApi } from './reactions'
 
@@ -505,8 +505,10 @@ export function Messages({ messages, accountId, conversationId, group, people, d
                       setForwardedId(message.id)
                     }} />
                   : <>
-                    {message.attachments.map(file => <AttachmentCard key={file.id} attachment={file} load={load} thumbnailSizes={thumbnailSizes}
-                      open={() => openAttachment(file, message.attachments, message.id)} />)}
+                    {message.attachments.map(file => group && active && !selecting && videoMime.test(file.mime)
+                      ? <InlineVideoAttachment key={file.id} attachment={file} load={load} open={() => preview(file)} />
+                      : <AttachmentCard key={file.id} attachment={file} load={load} thumbnailSizes={thumbnailSizes}
+                        open={() => openAttachment(file, message.attachments, message.id)} />)}
                     {(displayMessage.text || message.replyTo) && <div className="im-bubble">
                       {message.replyTo && <button type="button" className="im-quote"
                         aria-label={`定位引用消息：${quoteText}`} title={quoteText}

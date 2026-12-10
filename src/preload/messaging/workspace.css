@@ -426,6 +426,22 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   background: var(--im-active); color: var(--im-faint);
 }
 .im-thumbnail-placeholder .im-icon { width: 18px; height: 18px; }
+.im-inline-video {
+  width: min(360px, 80cqi, calc(100cqi - var(--im-avatar-inset)));
+  max-width: 100%; overflow: hidden; border-radius: 12px; background: var(--im-active);
+}
+.im-message[data-mine=true] .im-inline-video { background: var(--im-own); }
+.im-inline-video-stage {
+  display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden;
+  background: #151618; color: #fafafa; font-size: 13px;
+}
+.im-inline-video-stage video { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.im-workspace .im-inline-video-play {
+  width: 48px; height: 48px; border-radius: 50%; color: #151618; background: #ededee;
+}
+.im-workspace .im-inline-video-play:hover:not(:disabled) { color: #151618; background: #fff; }
+.im-inline-video-play .im-icon { width: 20px; height: 20px; }
+.im-inline-video-caption { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 11px; }
 .im-files { padding-block: 22px; }
 .im-files-header,.im-file-row {
   display: grid; grid-template-columns: minmax(0,1fr) minmax(64px,19%) minmax(78px,20%) 28px; align-items: center; gap: 10px;

@@ -33,6 +33,7 @@ export function attachmentKind(file: MessagingAttachment) {
 
 // Only passive media is mounted from received bytes. Other files are saved through the OS dialog.
 export const imageMime = /^image\/(?:png|jpeg|gif|webp|bmp|avif)$/i
+export const videoMime = /^video\/(?:mp4|webm)$/i
 export function messageText(message: MessagingMessage) {
   return isMessagingAssistant(message.senderId) || isMessagingGroupAssistant(message.senderId)
     ? visibleReplyText(message.text, true) : message.text
@@ -152,6 +153,46 @@ export function AttachmentCard({ attachment, load, open, thumbnail = true, compa
         </span>
         <MessagingIcon name="right" /></>}
   </button>
+}
+
+export function InlineVideoAttachment({ attachment, load, open }: {
+  attachment: MessagingAttachment; load: ReadAttachment; open: () => void
+}) {
+  const [requested, setRequested] = useState(false)
+  const [playbackFailed, setPlaybackFailed] = useState(false)
+  const media = useMediaUrl(attachment, load, attachment.mime, requested && !playbackFailed)
+  const failed = playbackFailed || media?.failed
+  const url = failed ? undefined : media?.url
+  const player = useRef<HTMLVideoElement>(null)
+  const keyboardActivation = useRef(false)
+  useEffect(() => {
+    const video = player.current
+    if (!url || !video) return
+    if (keyboardActivation.current && video.ownerDocument.activeElement === video.ownerDocument.body)
+      video.focus({ preventScroll: true })
+    return () => video.pause()
+  }, [url])
+
+  return <div className="im-inline-video" data-attachment-id={attachment.id}>
+    <div className="im-inline-video-stage">
+      {url ? <video ref={player} src={url} controls controlsList="nodownload" playsInline autoPlay
+        aria-label={attachment.name} onError={() => setPlaybackFailed(true)} />
+        : failed ? <span role="status">视频暂时无法播放</span>
+        : requested ? <span role="status">正在加载视频…</span>
+        : <IconButton className="im-inline-video-play" icon="play" label={`播放 ${attachment.name}`}
+          onClick={event => {
+            keyboardActivation.current = event.detail === 0
+            setRequested(true)
+          }} />}
+    </div>
+    <div className="im-inline-video-caption">
+      <span className="im-file-label" title={attachment.name}>
+        <strong>{attachment.name}</strong>
+        <small>{attachmentKind(attachment)} · {sizeLabel(attachment.size)}</small>
+      </span>
+      <IconButton icon="open" label={`在右侧打开 ${attachment.name}`} onClick={open} />
+    </div>
+  </div>
 }
 
 export function PersonRow({ person, detail, selected, disabled, onClick }: {
