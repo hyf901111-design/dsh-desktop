@@ -1,7 +1,7 @@
 import { posix } from 'node:path'
 import type { UpdateInfo } from 'builder-util-runtime'
 
-export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1_000
+export const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1_000
 export const UPDATE_STARTUP_DELAY_MS = 15_000
 export const UPDATE_STARTUP_JITTER_MS = 15_000
 
