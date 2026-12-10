@@ -8,6 +8,7 @@ export const ARK_TEXT_MODELS = [
   ['doubao-seed-2.1-lite', 'Doubao Seed 2.1 Lite', M, 256000, 50, true],
   ['doubao-seed-2.0-mini', 'Doubao Seed 2.0 Mini', 256000, 128000, 25, true],
   ['kimi-k3.1-pro', 'Kimi K3.1 Pro', M, M, 700, true],
+  ['minimax-m4', 'MiniMax M4', 1049000, 256000, 200, true],
   ['deepseek-v4.1-flash', 'DeepSeek V4.1 Flash', M, 384000, 250, true],
   ['deepseek-v4.1-flash-economy', 'DeepSeek V4.1 Flash Economy', M, 384000, 200, true],
   ['deepseek-v4-flash', 'DeepSeek V4 Flash', M, 384000, 50],
