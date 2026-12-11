@@ -1,6 +1,7 @@
 import {it,expect} from 'vitest'
 import {readFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
+import {stripSessionFeedbackConversation} from '../scripts/lib/session-feedback-export.mjs'
 const require=createRequire(import.meta.url)
 const {conversationResponseHistory:fold,patchConversationResponseHistory:patch,stripConversationResponseHistory:strip}=require('../scripts/lib/conversation-response-history.mjs')
 const text=(key,turn)=>({key,kind:'assistant-step',location:{turn:{turn}},data:{blocks:[{kind:'text',text:key}]}})
@@ -16,7 +17,8 @@ it('preserves the first streamed clause without inserting a timing row',()=>{
  expect(fold(flow,nodes,1)).toEqual(flow)
 })
 it('installs and reverses the exact history layer without accepting altered patch bytes',()=>{
- const raw=readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'),base=strip(raw),next=patch(base)
+ const raw=readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')
+ const base=strip(stripSessionFeedbackConversation(raw)),next=patch(base)
  expect(strip(next)).toBe(base);expect(patch(next)).toBe(next)
  expect(()=>strip(next.replace('min-height:22px','min-height:42px'))).toThrow(/drifted/)
  expect(()=>strip(next+'\n/* ework:conversation-response-history:v1 */')).toThrow(/drifted/)

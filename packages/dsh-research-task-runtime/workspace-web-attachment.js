@@ -7,6 +7,7 @@ import {appFactoryTurnId} from './app-factory-turn.js'
 import {activeFactoryGoal,latestAppTurn} from './app-factory-goal.js'
 import {allowsWorkspaceAttachment,workspaceAttachmentTool} from './client-web-scope.js'
 import {clientModeTurn} from './client-mode-profile.js'
+import {groupDeliveryFolder} from './group-work-context.js'
 import {canvasHumanRequest} from './canvas-task-routing.js'
 import {directWorkspaceAttachmentScope} from './workspace-attachment-scope.js'
 import {maxVideoBytes} from './seedance-profile.js'
@@ -107,18 +108,18 @@ async function attachmentPublication(ctx,{session,signal,assertCurrent},env,allo
   return { session, owner, workspace, check, writable }
 }
 
-async function publishWorkspaceAttachment({session,owner,workspace,check,writable},file,name){
+async function publishWorkspaceAttachment({session,owner,workspace,check,writable},file,name,deliveryFolder){
   const sha256=digest(file.bytes)
   await writable()
-  const directory=join(workspace.root,'附件-'+digest(JSON.stringify([owner.accountId??'',session.id])).slice(0,16))
-  await mkdir(directory,{mode:0o700}).catch(e=>{if(e.code!=='EEXIST')throw e})
+  const directory=join(workspace.root,deliveryFolder??'附件-'+digest(JSON.stringify([owner.accountId??'',session.id])).slice(0,16))
+  if(!deliveryFolder)await mkdir(directory,{mode:0o700}).catch(e=>{if(e.code!=='EEXIST')throw e})
   const folder=await lstat(directory)
   const verifyFolder=async()=>{
     const current=await lstat(directory)
     if(!current.isDirectory()||!fileId(folder,current)||await realpath(directory)!==directory)throw switched()
     check()
   }
-  const path=join(directory,sha256.slice(0,16)+'-'+name),temp=join(directory,'.'+randomUUID()+'.part')
+  const path=join(directory,deliveryFolder ? name : sha256.slice(0,16)+'-'+name),temp=join(directory,'.'+randomUUID()+'.part')
   return publishFile(path,async()=>{
     await writable()
     await verifyFolder()
@@ -165,13 +166,27 @@ export async function downloadWorkspaceAttachment(ctx,execution,args,options={})
   return {...saved,source:canonical(url),...(source&&{sourceUrl:source}),...(args.license&&{license:args.license})}
 }
 
+async function saveGroupGeneratedAttachment(scope, file, name) {
+  const directory = groupDeliveryFolder(scope.session)
+  if (!directory || file.bytes.length > 20 * 1024 * 1024) return
+  await publishWorkspaceAttachment(scope, file, name, directory)
+}
+
+export async function saveGroupGeneratedImage(ctx, execution, bytes) {
+  if (!groupDeliveryFolder(execution.session)) return
+  const scope = await attachmentPublication(ctx, execution, process.env)
+  await saveGroupGeneratedAttachment(scope, { bytes: Buffer.from(bytes), mimeType: 'image/png' }, '生成图片.png')
+}
+
 export async function prepareGeneratedVideoAttachment(ctx,execution){
   // Standalone conversations have an assigned sandbox directory but no project.
   const scope=await attachmentPublication(ctx,execution,process.env,true)
   return async bytes=>{
     if(!Buffer.isBuffer(bytes)||bytes.length<16||bytes.length>maxVideoBytes||bytes.toString('ascii',4,8)!=='ftyp')
       throw Error('视频格式无效或超出大小限制。')
-    const saved=await publishWorkspaceAttachment(scope,{bytes,mimeType:'video/mp4'},'生成视频.mp4')
+    const file={bytes,mimeType:'video/mp4'}
+    const saved=await publishWorkspaceAttachment(scope,file,'生成视频.mp4')
+    await saveGroupGeneratedAttachment(scope,file,saved.name)
     return {name:saved.name,path:relative(scope.workspace.root,saved.path).split(sep).join('/'),bytes:saved.bytes}
   }
 }

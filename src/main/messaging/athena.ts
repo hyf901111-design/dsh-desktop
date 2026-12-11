@@ -4,6 +4,7 @@ import { extname, join } from 'node:path'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-host-apiproxy/api'
 import { defaultAthenaModel, type AthenaModel } from '../../../packages/dsh-research-task-runtime/athena-model.js'
 import type { KnowledgeFolder } from '../../shared/knowledge-library'
+import { cloudKnowledgeTextLimit } from '../../shared/cloud-knowledge'
 import type { KnowledgeSearch } from '../knowledge/search'
 import { ATHENA_APPS, type AthenaApp, MESSAGING_ATTACHMENT_COUNT, MESSAGING_TEXT_LIMIT } from '../../shared/messaging'
 import { label as workbookName } from '../../shared/spreadsheet/workbook'
@@ -13,7 +14,7 @@ import { GroupFileRequestError, GroupFileSelectionRequired, groupFileShareInput,
 import { harnessRpc } from '../scheduled/task-runner'
 import type { Schedule } from '../../shared/scheduled-tasks'
 import { publicGroupFileKind, requestsGroupFileShare, type GroupActionTool } from './group-assistant-turn'
-import { readGroupPublicFile } from './group-public-file'
+import { downloadGroupPublicImages, readGroupPublicFile, searchGroupPublicImages, type GroupPublicImage } from './group-public-file'
 import type { PublicFileDownload } from '../public-file-download'
 import type { MessagingStore, StoredAttachment } from './store'
 import { validIdentifier } from './cloud'
@@ -38,7 +39,7 @@ type GroupKnowledge =
   | { status: 'unconfigured' | 'no_hit' | 'unavailable' }
   | { status: 'ready'; citations?: { name: string; excerpt: string; page?: number }[] }
 type GroupFileIssue = { actionError: string; fileCandidates?: string[] }
-type AthenaRunResult = { text: string; files: StoredAttachment[]; rotate?: boolean; privateWork?: true } & Partial<GroupFileIssue>
+type AthenaRunResult = { text: string; files: StoredAttachment[]; rotate?: boolean; groupWorkResult?: { completed: boolean; needsPreview?: boolean; privateText?: string } } & Partial<GroupFileIssue>
 
 type Turn = {
   sessionId: string
@@ -48,6 +49,7 @@ type Turn = {
   profile?: { name: string; persona: string }
   model?: AthenaModel
   knowledgeFolderId?: string
+  cloudKnowledge?: true
   source?: string
   history?: Array<{ id: string; speaker: string; text: string }>
   recentUserTexts?: string[]
@@ -87,15 +89,34 @@ type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?:
   sharedLocalFile?: StoredAttachment
   publicGroupFile?: Awaited<ReturnType<typeof readGroupPublicFile>>
   publicGroupFileAttempts?: number
+  publicImageSearches?: number
+  publicImages?: Map<string, GroupPublicImage>
   groupFileIssue?: GroupFileIssue
   groupDeviceStarted?: boolean
   groupBrowser?: (input: unknown, signal: AbortSignal) => Promise<unknown>
   workHistory?: Map<string, GroupHistoryResult['items'][number]>
 }
+type BoundGroupWork = {
+  sessionId: string; outputFolder: string; reference: string; signal: AbortSignal
+  isCurrent(): boolean
+  readHistory?(options: GroupHistoryRequest, signal: AbortSignal): Promise<GroupHistoryResult>
+}
+
+function groupHistoryRequest(args: unknown): GroupHistoryRequest {
+  const input = (args ?? {}) as Record<string, unknown>
+  const { before, messageId } = input
+  const query = typeof input.query === 'string' ? input.query.trim() : undefined
+  if (Object.keys(input).some(key => !['query', 'before', 'messageId'].includes(key)) ||
+      (input.query !== undefined && (query === undefined || query.length > 160)) ||
+      (before !== undefined && !validIdentifier(before)) ||
+      (messageId !== undefined && (!validIdentifier(messageId) || before !== undefined || query)))
+    throw Error('群聊历史检索参数无效。')
+  return { before, messageId, query }
+}
 
 function publicGroupFileReply(active: ActiveTurn) {
   const result = active.publicGroupFile
-  if (result) return { text: '公开附件来源：' + result.source, files: [result.file] }
+  if (result) return { text: ['公开附件来源：' + result.source, result.credit].filter(Boolean).join('\n'), files: [result.file] }
 }
 
 function asksForGroupReminder(text: string) {
@@ -105,7 +126,14 @@ function asksForGroupReminder(text: string) {
 
 export class AthenaService {
   private readonly active = new Map<string, ActiveTurn>()
+  private readonly groupWorkContexts = new Map<string, BoundGroupWork>()
   private readonly rpc = harnessRpc(() => this.options.runtime())
+
+  bindGroupWorkContext(requestId: string, scope: BoundGroupWork) {
+    if (this.groupWorkContexts.has(requestId)) throw Error('群聊工作任务已存在。')
+    this.groupWorkContexts.set(requestId, scope)
+    return () => { this.groupWorkContexts.delete(requestId) }
+  }
 
   constructor(private readonly options: {
     root: string
@@ -115,11 +143,12 @@ export class AthenaService {
     knowledgeFolders?(owner: string, signal: AbortSignal): Promise<KnowledgeFolder[]>
     searchKnowledgeFolder?(folderId: string, query: string, offset: number, owner: string, signal: AbortSignal): ReturnType<KnowledgeSearch['search']>
     readKnowledgeFolder?(folderId: string, id: string, offset: number, owner: string, signal: AbortSignal): Promise<unknown>
+    retrieveCloudKnowledge?(source: 'knowledge' | 'document', query: string, offset: number, owner: string, signal: AbortSignal): Promise<unknown>
     navigate(command: AthenaNavigation, signal: AbortSignal): Promise<AthenaView>
     isWorkspaceCurrent(view: AthenaView, owner: string): boolean
     workspace(view: AthenaView, action: AthenaWorkspaceAction, turn: Turn, signal: AbortSignal): Promise<unknown>
     insertImage(view: AthenaView, file: StoredAttachment, page: number, turn: Turn, signal: AbortSignal): Promise<unknown>
-    work?(turn: Turn): Promise<{ text: string; files: StoredAttachment[] }>
+    work?(turn: Turn): Promise<AthenaRunResult>
     groupPresentation?(input: unknown, check: () => void): Promise<StoredAttachment>
     publicGroupDownload?: PublicFileDownload
     groupSchedule?(input: { owner: string; messageId: string; text: string; schedule: Schedule; title: unknown; groupReminder?: { roomId: string; assistantId: string; body: string } },
@@ -201,7 +230,21 @@ export class AthenaService {
   }
 
   async action(value: unknown, requestSignal: AbortSignal) {
-    const { turnId, operation, source, query, title, offset = 0, app, capability, arguments: args, requestId, assetId, page = 1 } = (value ?? {}) as Record<string, unknown>
+    const { turnId, operation, sessionId, source, query, title, offset = 0, app, capability, arguments: args, requestId, assetId, page = 1 } = (value ?? {}) as Record<string, unknown>
+    if (operation === 'group-work-context' || operation === 'group-work-history') {
+      const scope = typeof turnId === 'string' && this.groupWorkContexts.get(turnId)
+      if (!scope || scope.sessionId !== sessionId || !scope.isCurrent()) throw Error('当前群聊工作任务的授权已结束。')
+      const signal = AbortSignal.any([requestSignal, scope.signal])
+      signal.throwIfAborted()
+      if (operation === 'group-work-context')
+        return { outputFolder: scope.outputFolder, reference: scope.reference, canReadHistory: !!scope.readHistory }
+      if (!scope.readHistory) throw Error('只能检索本轮所在的群聊。')
+      const history = await scope.readHistory(groupHistoryRequest(args), signal)
+      signal.throwIfAborted()
+      if (!scope.isCurrent() || this.groupWorkContexts.get(turnId as string) !== scope)
+        throw Error('当前群聊工作任务的授权已结束。')
+      return history
+    }
     const active = typeof turnId === 'string' && this.active.get(turnId)
     if (!active || !active.turn.isCurrent()) throw Error('Athena 会话已结束。')
     const { turn } = active
@@ -209,15 +252,7 @@ export class AthenaService {
     signal.throwIfAborted()
     if (operation === 'group-history') {
       if (!turn.group || !turn.readGroupHistory) throw Error('只能检索本轮所在的群聊。')
-      const input = (args ?? {}) as Record<string, unknown>
-      const { before, messageId } = input
-      const query = typeof input.query === 'string' ? input.query.trim() : undefined
-      if (Object.keys(input).some(key => !['query', 'before', 'messageId'].includes(key)) ||
-          (input.query !== undefined && (query === undefined || query.length > 160)) ||
-          (before !== undefined && !validIdentifier(before)) ||
-          (messageId !== undefined && (!validIdentifier(messageId) || before !== undefined || query)))
-        throw Error('群聊历史检索参数无效。')
-      const result = await turn.readGroupHistory({ before, messageId, query }, signal)
+      const result = await turn.readGroupHistory(groupHistoryRequest(args), signal)
       if (turn.groupWork) {
         const history = active.workHistory ??= new Map()
         for (const item of result.items) history.set(item.messageId, item)
@@ -249,24 +284,45 @@ export class AthenaService {
       this.groupAction(active, 'athena_group_public_file')
       const kind = turn.group && turn.groupRoom && turn.groupRequestId && publicGroupFileKind(turn.text)
       if (!kind) throw Error('当前主人消息未授权获取公开群附件。')
-      const input = args as { url?: unknown } | undefined
-      if (!input || typeof input.url !== 'string' || Object.keys(input).some(key => key !== 'url'))
-        throw Error('请提供公开来源页或文件的 HTTPS 地址。')
+      const input = args as { url?: unknown; query?: unknown; imageIds?: unknown } | undefined
+      if (!input || Object.keys(input).length !== 1 ||
+          !(typeof input.url === 'string' || typeof input.query === 'string' ||
+            Array.isArray(input.imageIds) && input.imageIds.length > 0 && input.imageIds.length <= 3 &&
+            input.imageIds.every(id => typeof id === 'string' && /^\d{1,16}$/.test(id))))
+        throw Error('请提供公开 HTTPS 地址、图片搜索关键词或本轮搜索返回的图片编号。')
       if (!active.publicGroupFile) {
         if (active.operation) throw Error('请等待本轮的上一项操作完成。')
-        if ((active.publicGroupFileAttempts ?? 0) >= 4) throw Error('本轮已尝试多个来源，请说明实际取得的结果。')
-        active.publicGroupFileAttempts = (active.publicGroupFileAttempts ?? 0) + 1
         active.operation = operation
         try {
-          const deadline = AbortSignal.any([signal, AbortSignal.timeout(35_000)])
-          const result = await readGroupPublicFile(input.url, kind, turn.text, deadline, this.options.publicGroupDownload)
+          if (typeof input.query === 'string') {
+            const query = input.query.trim()
+            if (kind !== 'image' || query.length < 2 || query.length > 160 || /[:/\\@\p{Cc}\p{Cf}]/u.test(query))
+              throw Error('请使用本轮公开图片主题的简短关键词。')
+            if ((active.publicImageSearches ?? 0) >= 2) throw Error('本轮已查询图片目录，请选择已有结果或其他公开来源。')
+            active.publicImageSearches = (active.publicImageSearches ?? 0) + 1
+            const candidates = await searchGroupPublicImages(query, signal, this.options.publicGroupDownload)
+            this.groupAction(active, 'athena_group_public_file')
+            active.publicImages ??= new Map()
+            for (const candidate of candidates) active.publicImages.set(candidate.id, candidate)
+            return { status: 'candidates', images: candidates.map(({ files: _, ...candidate }) => candidate) }
+          }
+          if ((active.publicGroupFileAttempts ?? 0) >= 4) throw Error('本轮已尝试多个来源，请说明实际取得的结果。')
+          const imageIds = Array.isArray(input.imageIds) ? [...new Set(input.imageIds as string[])] : undefined
+          const candidates = imageIds?.map(id => active.publicImages?.get(id))
+          if (candidates && (kind !== 'image' || !candidates.every((item): item is GroupPublicImage => !!item)))
+            throw Error('只能选择本轮搜索返回的图片编号。')
+          active.publicGroupFileAttempts = (active.publicGroupFileAttempts ?? 0) + 1
+          const deadline = AbortSignal.any([signal, AbortSignal.timeout(25_000)])
+          const result = candidates
+            ? await downloadGroupPublicImages(candidates, deadline, this.options.publicGroupDownload)
+            : await readGroupPublicFile(input.url, kind, turn.text, deadline, this.options.publicGroupDownload)
           deadline.throwIfAborted()
           this.groupAction(active, 'athena_group_public_file')
           active.publicGroupFile = result
         } finally { active.operation = undefined }
       }
-      const { file, source: publicSource } = active.publicGroupFile
-      return { status: 'ready', ...file.attachment, source: publicSource }
+      const { file, source: publicSource, credit } = active.publicGroupFile
+      return { status: 'ready', ...file.attachment, source: publicSource, credit }
     }
     if (operation === 'group-share-file') {
       this.groupAction(active, 'athena_share_local_file')
@@ -389,8 +445,8 @@ export class AthenaService {
     if (operation === 'open' || operation === 'create' || operation === 'use' || operation === 'catalog' || operation === 'execute' || operation === 'insert_image') {
       if (active.operation) throw Error('请等待上一项客户端操作完成，再继续下一步。')
       const from = active.view
-      if ((turn.group || turn.knowledgeFolderId) && (app === 'knowledge' || from?.app === 'knowledge'))
-        throw Error('请通过当前智能体的知识库检索读取所选文件夹。')
+      if ((turn.group || turn.knowledgeFolderId || turn.cloudKnowledge) && (app === 'knowledge' || from?.app === 'knowledge'))
+        throw Error('请通过当前智能体的知识库检索读取所选知识库。')
       const current = () => turn.isCurrent() && (from ? this.options.isWorkspaceCurrent(from, turn.owner) : turn.isVisible())
       if (!current()) throw Error('工作区或账号已切换。请回到 Athena 对话后重试。')
       active.operation = operation
@@ -441,9 +497,10 @@ export class AthenaService {
         return receipt
       } finally { active.operation = undefined }
     }
+    const maxOffset = source === 'document' && turn.cloudKnowledge ? cloudKnowledgeTextLimit : 10_000
     if (turn.group || operation !== 'search' || !sources.some(item => item === source) ||
         typeof query !== 'string' || (!query.trim() && !(source === 'messaging' && typeof title === 'string' && title.trim())) || query.length > 400 || query.includes('\0') ||
-        typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0 || offset > 10_000 ||
+        typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0 || offset > maxOffset ||
         (title !== undefined && (typeof title !== 'string' || title.length > 180))) throw Error('Athena 检索参数无效。')
     if (source === 'messaging') {
       const items = turn.messages(query.trim(), typeof title === 'string' ? title.trim() : undefined, offset)
@@ -452,6 +509,13 @@ export class AthenaService {
     if (source === 'athena_history') {
       const items = turn.searchHistory(query, offset)
       return { items, nextOffset: items.length === 15 ? offset + items.length : null }
+    }
+    if (turn.cloudKnowledge && (source === 'knowledge' || source === 'document' || source === 'shared')) {
+      if (source === 'shared') throw Error('只能读取当前智能体所选的云端知识库。')
+      const result = await this.options.retrieveCloudKnowledge?.(source, query.trim(), offset, turn.owner, signal)
+      signal.throwIfAborted()
+      if (!turn.isCurrent() || !result) throw Error('当前智能体所选的云端知识库暂不可用。')
+      return result
     }
     if (turn.knowledgeFolderId && ['knowledge', 'shared', 'document'].includes(String(source))) {
       const id = turn.knowledgeFolderId
@@ -482,12 +546,13 @@ export class AthenaService {
     try {
       const files = await turn.loadGroupWorkFiles?.() ?? []
       const initial = turn.source ?? turn.groupWorkSource
-      const source = workHistory?.size ? [initial, JSON.stringify([...workHistory.values()]).slice(0, 12_000)].filter(Boolean).join('\n') : initial
+      const lookedUp = [...(workHistory?.values() ?? [])].slice(-4).map(item => ({ ...item, text: item.text.slice(0, 200) }))
+      const source = lookedUp.length ? [initial, JSON.stringify({ lookedUp })].filter(Boolean).join('\n') : initial
       const result = await this.options.work({ ...turn, text, files, source, isCurrent, model: turn.model ?? defaultAthenaModel })
-      return { ...result, privateWork: true }
+      return result
     } catch (error) {
       if (!isCurrent()) throw error
-      return { privateWork: true, files: [], text: '工作执行中断。请在「来自聊天的工作」查看执行记录。' }
+      return { groupWorkResult: { completed: false }, files: [], text: '工作执行中断。执行记录可在「来自聊天的工作」查看。' }
     }
   }
 
@@ -524,7 +589,7 @@ export class AthenaService {
           groupWork: turn.group && !!turn.groupWork && !!turn.isGroupWorkCurrent?.() || undefined,
           publicLookup: turn.group ? turn.publicLookup : undefined,
           groupReminder: turn.group && turn.groupTools?.includes('athena_group_schedule') && asksForGroupReminder(turn.text) || undefined,
-          knowledgeScoped: !!turn.knowledgeFolderId || undefined, knowledge,
+          knowledgeScoped: !!(turn.knowledgeFolderId || turn.cloudKnowledge) || undefined, knowledge,
           collaborationRequested: turn.group ? turn.collaborationRequested : undefined,
           roundPhase: turn.group ? turn.roundPhase : undefined,
           source: turn.source, history: turn.history, recentUserTexts: turn.group ? undefined : turn.recentUserTexts, input })
@@ -596,22 +661,27 @@ export class AthenaService {
     if (!turn.isCurrent()) throw Error('群聊智能体的知识库配置已变化。')
     const folderId = turn.knowledgeFolderId
     if (!folderId) return { status: 'unconfigured' }
-    const query = turn.knowledgeQuery?.slice(0, 400).trim()
-    if (!query) return { status: 'ready' }
-    const signal = AbortSignal.any([turn.signal, AbortSignal.timeout(5500)])
+    if (!turn.knowledgeQuery?.trim()) return { status: 'ready' }
+    const result = await this.searchGroupKnowledge(folderId, turn.knowledgeQuery, turn.owner, turn.signal)
+    if (!turn.isCurrent()) throw Error('群聊智能体的知识库配置已变化。')
+    return result
+  }
+
+  async searchGroupKnowledge(folderId: string, text: string, owner: string, requestSignal: AbortSignal): Promise<GroupKnowledge> {
+    const query = text.slice(0, 400).trim()
+    if (!query) return { status: 'unavailable' }
+    const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(5500)])
     let data: Awaited<ReturnType<KnowledgeSearch['search']>> | undefined
     try {
-      const folders = await this.options.knowledgeFolders?.(turn.owner, signal)
-      if (!folders || folders.some(folder => folder.id === folderId)) {
+      const folders = await this.knowledgeFolders(owner, signal)
+      if (folders.some(folder => folder.id === folderId)) {
         signal.throwIfAborted()
-        data = await this.options.searchKnowledgeFolder?.(folderId, query, 0, turn.owner, signal)
+        data = await this.options.searchKnowledgeFolder?.(folderId, query, 0, owner, signal)
       }
     } catch {
       // A failed scoped search cannot establish that the selected folder has no matches.
-    } finally {
-      turn.signal.throwIfAborted()
-      if (!turn.isCurrent()) throw Error('群聊智能体的知识库配置已变化。')
     }
+    requestSignal.throwIfAborted()
     if (!data || signal.aborted) return { status: 'unavailable' }
     const citations = data.documents.slice(0, 5).map(({ name, excerpt, page }) =>
       ({ name: name.slice(0, 180), excerpt: excerpt.slice(0, 480), page }))

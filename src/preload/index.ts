@@ -13,6 +13,7 @@ import { showOfficeAccessNotice } from './office-access-notice'
 import { mountSharedKnowledgeSessions } from './knowledge/shared-session'
 import { mountKnowledgePanels } from './knowledge/panel'
 import { knowledgeOpenEvent, mountKnowledgeWorkspace } from './knowledge/workspace'
+import type { CloudKnowledgeCommand } from '../shared/cloud-knowledge'
 import { mountPresentation } from './presentation/view'
 import { mountSpreadsheet } from './spreadsheet/view'
 import { mountCashFlowGuide } from './spreadsheet/cash-flow-guide'
@@ -346,6 +347,10 @@ function initializeUi(): void {
   const workspaceSurfaceHost = new WorkspaceSurfaceHost(document)
   const messaging = mountMessagingWorkspace(document, workspaceSurfaceHost, {
     request: command => ipcRenderer.invoke(MESSAGING_REQUEST, command),
+    async videoSource(id) {
+      const source = await ipcRenderer.invoke('knowledge:request', 'file-preview', { id: `messaging:${id}`, sessionId: 'group-video' })
+      return source?.kind === 'media' && /^video\//u.test(source.contentType) ? source.url as string : undefined
+    },
     filePath: file => safePathForFile(file, webUtils.getPathForFile),
     copyText: text => navigator.clipboard.writeText(text),
   })
@@ -434,6 +439,7 @@ function initializeUi(): void {
   }
   const disposeKnowledge = mountKnowledgeWorkspace(document, workspaceSurfaceHost, {
     memory: knowledgeMemory,
+    cloudRequest: (command: CloudKnowledgeCommand) => ipcRenderer.invoke('knowledge:cloud-request', command),
     openFileInEditor,
     openImageFactorySource,
     openImageFactoryCopy,

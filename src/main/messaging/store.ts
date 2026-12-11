@@ -60,6 +60,10 @@ export class MessagingStore {
       CREATE INDEX IF NOT EXISTS message_thread ON messages(conversation, created_at DESC, id DESC);
       CREATE INDEX IF NOT EXISTS message_unread ON messages(conversation) WHERE unread=1;
       CREATE INDEX IF NOT EXISTS message_outbox ON messages(retry_at, created_at, id) WHERE status='queued';
+      CREATE TABLE IF NOT EXISTS athena_topic_messages(
+        message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, topic_id TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS athena_topic_messages_topic ON athena_topic_messages(topic_id);
       CREATE TABLE IF NOT EXISTS message_reactions(
         message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, payload TEXT NOT NULL
       );
@@ -491,7 +495,7 @@ export class MessagingStore {
     }
   }
 
-  athenaSessionId(rotate?: 'fresh' | 'resume', assistantId = MESSAGING_ATHENA) {
+  athenaSessionId(rotate?: 'fresh' | 'resume', assistantId = MESSAGING_ATHENA, newTopicId?: string) {
     const key = athenaKey('athena-session', assistantId)
     const existing = this.db.prepare('SELECT payload FROM settings WHERE key=?').get(key)?.payload
     if (!rotate && typeof existing === 'string') return existing
@@ -499,12 +503,30 @@ export class MessagingStore {
     this.transaction(() => {
       this.db.prepare('INSERT OR REPLACE INTO settings VALUES(?, ?)').run(key, id)
       this.db.prepare('INSERT OR REPLACE INTO settings VALUES(?, ?)').run(athenaKey('athena-resume', assistantId), rotate === 'resume' ? 'yes' : 'no')
+      if (newTopicId) this.db.prepare('INSERT OR REPLACE INTO settings VALUES(?, ?)').run(athenaKey('athena-topic', assistantId), newTopicId)
     })
     return id
   }
 
   athenaResume(assistantId = MESSAGING_ATHENA) {
     return this.db.prepare('SELECT payload FROM settings WHERE key=?').get(athenaKey('athena-resume', assistantId))?.payload === 'yes'
+  }
+
+  athenaTopicId(assistantId: string) {
+    const topic = this.db.prepare('SELECT payload FROM settings WHERE key=?').get(athenaKey('athena-topic', assistantId))?.payload
+    return typeof topic === 'string' ? topic : undefined
+  }
+
+  recordAthenaTopicMessage(topicId: string, messageId: string) {
+    this.db.prepare('INSERT OR IGNORE INTO athena_topic_messages VALUES(?, ?)').run(messageId, topicId)
+  }
+
+  athenaRecentMessages(assistantId: string, topicId: string | undefined) {
+    if (!topicId) return this.thread(assistantId).messages
+    return this.db.prepare(`
+      SELECT message.payload FROM athena_topic_messages membership JOIN messages message ON message.id=membership.message_id
+      WHERE membership.topic_id=? AND message.conversation=? ORDER BY message.created_at DESC, message.id DESC LIMIT ?
+    `).all(topicId, assistantId, threadPage).reverse().map(row => this.unpack<MessagingMessage>(row)!)
   }
 
   athenaProfile(): AthenaProfile
@@ -558,7 +580,7 @@ export class MessagingStore {
   }
 
   restoreAthenaProfile(assistantId: string, profile: PortableAthenaProfile) {
-    const existing = this.storedAthenaProfile(assistantId)
+    const existing = this.athenaProfile(assistantId)
     const groupPermissions = existing?.groupPermissions
     this.transaction(() => {
       this.writeAthenaProfile({ ...profile, ...(groupPermissions && { groupPermissions }) }, assistantId)
@@ -567,7 +589,8 @@ export class MessagingStore {
         this.upsertConversation({ id: assistantId, kind: 'direct', title: profile.name, memberIds: [this.owner, assistantId] }, 0)
       }
     })
-    if (existing && existing.knowledgeFolderId !== profile.knowledgeFolderId) this.athenaSessionId('fresh', assistantId)
+    if (existing && (existing.knowledgeFolderId !== profile.knowledgeFolderId || !!existing.cloudKnowledge !== !!profile.cloudKnowledge))
+      this.athenaSessionId('fresh', assistantId)
   }
 
   markAssistantSyncDeleted(assistantId: string) {
@@ -649,6 +672,12 @@ export class MessagingStore {
     return this.unpack<MessagingMessage>(this.db.prepare('SELECT payload FROM messages WHERE id=?').get(id))
   }
 
+  groupPrivateDelivery(conversationId: string, requestId: string, assistantId: string) {
+    return this.unpack<MessagingMessage>(this.db.prepare(
+      "SELECT payload FROM messages WHERE conversation=? AND json_extract(payload, '$.groupPrivateResult.requestId')=? AND json_extract(payload, '$.groupPrivateResult.assistantId')=? ORDER BY created_at DESC LIMIT 1"
+    ).get(conversationId, requestId, assistantId))
+  }
+
   received(id: string) {
     return Boolean(this.db.prepare(`
       SELECT 1 FROM removed_messages WHERE id=? UNION ALL SELECT 1 FROM messages WHERE id=? AND status='sent'
@@ -667,7 +696,7 @@ export class MessagingStore {
     this.db.prepare('UPDATE conversations SET updated_at=max(updated_at, ?) WHERE id=?').run(message.createdAt, message.conversationId)
   }
 
-  storeReceived(message: MessagingMessage, conversation: Omit<StoredConversation, 'updatedAt'>, files: StoredAttachment[], unread: boolean) {
+  storeReceived(message: MessagingMessage, conversation: Omit<StoredConversation, 'updatedAt'>, files: StoredAttachment[], unread: boolean, athenaTopicId?: string) {
     return this.transaction(() => {
       if (this.received(message.id) || this.historyConversationDeleted(conversation.id, message.createdAt)) return false
       this.db.prepare('DELETE FROM removed_conversations WHERE id=?').run(conversation.id)
@@ -678,6 +707,7 @@ export class MessagingStore {
           throw Error('接收的附件尚未保存。')
       }
       this.writeMessage(message, unread)
+      if (athenaTopicId) this.recordAthenaTopicMessage(athenaTopicId, message.id)
       return true
     })
   }
@@ -921,8 +951,8 @@ export class MessagingStore {
       const draft = this.draft(conversationId)
       this.db.prepare('DELETE FROM drafts WHERE conversation=?').run(conversationId)
       if (assistant) {
-        this.db.prepare('DELETE FROM settings WHERE key IN (?, ?)').run(
-          athenaKey('athena-session', conversationId), athenaKey('athena-resume', conversationId))
+        this.db.prepare('DELETE FROM settings WHERE key IN (?, ?, ?)').run(
+          athenaKey('athena-session', conversationId), athenaKey('athena-resume', conversationId), athenaKey('athena-topic', conversationId))
         if (removeAssistant) {
           this.db.prepare('DELETE FROM settings WHERE key=?').run(athenaKey('athena-profile', conversationId))
           this.markAssistantSyncDeleted(conversationId)

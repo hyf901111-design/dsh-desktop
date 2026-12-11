@@ -1,10 +1,14 @@
-import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { readAssistantDeliverables, runAssistantWork } from '../src/main/messaging/assistant-work'
+import { readAssistantDeliverables, runAssistantWork, settleGroupWork } from '../src/main/messaging/assistant-work'
 import { readGroupTaskFiles, shareGroupTaskFile } from '../src/main/messaging/group-task-files'
+import { packageAttachment } from '../src/main/messaging/attachments'
 import type { Rpc } from '../src/main/scheduled/task-runner'
+import { groupReferenceQueries, selectGroupReference } from '../src/main/messaging/group-context'
+import type { MessagingMessage } from '../src/shared/messaging'
+import { visibleGroupWorkMessage } from '../packages/dsh-research-task-runtime/group-work-display.js'
 
 it.each([undefined, 'athena-work-' + 'e'.repeat(64)])('runs the original owner task and reports real tool progress with session %s', async requestedSessionId => {
   const workSessionId = requestedSessionId ?? 'work-session'
@@ -36,6 +40,62 @@ it.each([undefined, 'athena-work-' + 'e'.repeat(64)])('runs the original owner t
   if (model) expect(rpc.mock.calls.find(([method]) => method === 'session.selectModel')?.[1])
     .toEqual({ sessionId: workSessionId, ...model, rememberDefault: false })
   expect(rpc.mock.calls.some(([method]) => method === 'session.cancel')).toBe(false)
+})
+
+it('stores only the user task while binding group evidence to its admitted work request', async () => {
+  const released = vi.fn()
+  const bindGroupContext = vi.fn(() => released)
+  let requestId: string | undefined
+  const rpc = vi.fn(async (method, _args, id) => {
+    if (method === 'session.create') return { sessionId: 'work-session' }
+    if (method === 'session.models') return { current: 'selected' }
+    if (method === 'session.prompt') {
+      requestId = id
+      expect(bindGroupContext).toHaveBeenCalledWith('work-session', id)
+    }
+    if (method === 'session.history') return { events: [
+      { event: { type: 'user/message', data: { source: { rpcId: requestId } } } },
+      { event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } }
+    ] }
+    return {}
+  })
+  const result = await runAssistantWork(rpc as Rpc, 'workspace', '根据上一条做附件', () => {}, new AbortController().signal,
+    undefined, { bindGroupContext, outputFolder: '交付-测试' })
+  expect(result.completed).toBe(true)
+  expect(rpc.mock.calls.find(([method]) => method === 'session.prompt')?.[1]).toEqual({
+    sessionId: 'work-session', mode: 'queue', clientMode: 'group-work', content: [{ type: 'text', text: '根据上一条做附件' }]
+  })
+  expect(released).toHaveBeenCalledOnce()
+})
+
+it('keeps quote and relevant older messages under the initial byte budget', () => {
+  const entry = (id: string, text: string): MessagingMessage => ({
+    id, text, conversationId: 'room', senderName: '测试成员', senderId: 'member',
+    createdAt: 1, attachments: [], mentions: [], status: 'sent'
+  })
+  const recent = Array.from({ length: 160 }, (_, index) => entry('recent-' + index, '长消息🤔'.repeat(250)))
+  const quote = entry('quote', '按这条走')
+  const related = entry('older', '青梧项目的交接编号是 QA-3821')
+  const evidence = selectGroupReference({ mode: 'reference', syncIncomplete: false, request: entry('request', '整理 QA-3821'),
+    quote, replyChain: [entry('parent', '原始要求')], recent, related: [related, quote], candidates: [] })
+  expect(groupReferenceQueries('根据「青梧项目」QA-3821 的记录导出 .csv')).toEqual(expect.arrayContaining(['青梧项目', 'QA-3821']))
+  expect(evidence.quotedMessage?.messageId).toBe('quote')
+  expect(evidence.replyChain.map(item => item.messageId)).toEqual(['parent'])
+  expect(evidence.related.map(item => item.messageId)).toEqual(['older'])
+  expect(evidence.recent.length).toBeLessThanOrEqual(6)
+  expect(evidence.olderMessagesOmitted).toBe(true)
+  expect(Buffer.byteLength(JSON.stringify(evidence))).toBeLessThanOrEqual(6 * 1024)
+})
+
+it('hides the internal block from legacy work messages without altering their source', () => {
+  const history = { source: { kind: 'user', clientMode: 'group-work' }, content: [
+    { type: 'text', text: '把今天的工作整理成文件' },
+    { type: 'text', text: '<group-work-context>\n原始内部参考资料\n</group-work-context>' }
+  ] }
+  expect(visibleGroupWorkMessage(history).content).toEqual([history.content[0]])
+  expect(history.content).toHaveLength(2)
+  const plain = { ...history, source: { kind: 'user', clientMode: 'conversation' } }
+  expect(visibleGroupWorkMessage(plain)).toBe(plain)
 })
 
 it('lists a requested local folder and reads only explicitly named regular files', async () => {
@@ -89,4 +149,29 @@ it('shares exact original bytes only for an unambiguous requested file', async (
     await symlink(join(home, 'Desktop', '其他文件.dat'), join(home, 'Desktop', '链接.dat'))
     await expect(shareGroupTaskFile('发送「~/Desktop/链接.dat」到本群', { path: '~/Desktop/链接.dat' }, signal, home)).rejects.toThrow('链接')
   } finally { await rm(home, { recursive: true, force: true }) }
+})
+
+it('requires the requested document and refuses a draft or invalid PowerPoint as completion', async () => {
+  const request = '用易方达ppt规范做一个介绍奥德赛电影的ppt'
+  const model = { completed: true, text: '这里是逐页文稿', body: '这里是逐页文稿' }
+  const outline = packageAttachment('提纲.md', Buffer.from('第一章'))
+  expect(settleGroupWork(request, model, [outline], false)).toMatchObject({
+    groupWorkResult: { completed: false }, files: [], text: expect.stringContaining('PPTX')
+  })
+  expect(settleGroupWork(request, model, [packageAttachment('错误.pptx', Buffer.from('文稿'))], false))
+    .toMatchObject({ groupWorkResult: { completed: false }, files: [] })
+  const deck = packageAttachment('交付.pptx', await readFile(
+    new URL('../skills/efund-ppt-maker/assets/efund-ework-onepage.pptx', import.meta.url)))
+  expect(settleGroupWork(request, model, [deck], false)).toMatchObject({
+    groupWorkResult: { completed: true }, files: [deck]
+  })
+  const mixed = '请生成一份 PPTX 和一个 5 秒 MP4 视频并发到群里'
+  const video = packageAttachment('演示.mp4', Buffer.from('0000ftypisom0000'))
+  const invalidVideo = packageAttachment('坏视频.mp4', Buffer.from('这里是脚本'))
+  expect(settleGroupWork(mixed, model, [deck, video], false)).toMatchObject({
+    groupWorkResult: { completed: true }, files: [deck, video]
+  })
+  expect(settleGroupWork(mixed, model, [deck, invalidVideo], false)).toMatchObject({
+    groupWorkResult: { completed: false }, files: [], text: expect.stringContaining('视频')
+  })
 })

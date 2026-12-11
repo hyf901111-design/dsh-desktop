@@ -1,79 +1,30 @@
 import { allowsWorkspaceAttachment, authoredInstruction, requestsWebLookup, restrictsWebLookup } from '../../../packages/dsh-research-task-runtime/client-web-scope.js'
 import { allowsAthenaApp, allowsAthenaSendMessage } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
+import { classifyResearchCreationRequest } from '../../../packages/dsh-research-task-runtime/component-delivery-intent.js'
+import { requestedVideo } from '../../../packages/dsh-research-task-runtime/seedance-profile.js'
 import { ATHENA_APPS, MESSAGING_GROUP_TASK_LIMIT, MESSAGING_TEXT_LIMIT, messagingDirectContacts,
-  type MessagingDirectory, type MessagingGroupAssignment, type MessagingRoom, type MessagingRoomAssistant } from '../../shared/messaging'
+  type MessagingDirectory, type MessagingGroupAssignment, type MessagingRoom } from '../../shared/messaging'
+import { namesByPrefix, normalizeGroupMentions as normalizeAddresses, recipient, takeName, type GroupParticipant } from '../../shared/group-assistant-addresses'
 import { groupDirectoryListIntent, groupFileShareInput, isGroupFileReference } from './group-task-files'
 
 export { groupDirectoryRequest, groupFileShareInput } from './group-task-files'
 
-type Participant = Pick<MessagingRoomAssistant, 'id' | 'name'> & { key: string; alias?: string }
+export { explicitlyMentionsGroupAssistant, groupAssistantInstructions } from '../../shared/group-assistant-addresses'
+
+export function normalizeGroupMentions(text: string, participants: GroupParticipant[]) {
+  return normalizeAddresses(text, participants, MESSAGING_TEXT_LIMIT)
+}
 type Handoffs = Map<string, string>
 
 export function groupParticipants(room: MessagingRoom | undefined, directory: MessagingDirectory | null) {
   const members = [...messagingDirectContacts(directory), ...(room?.externalMembers ?? [])]
   if (directory) members.push(directory.self)
   const ownerNames = new Map(members.map(person => [person.id, person.name]))
-  return [...(room?.assistants ?? [])].sort((left, right) => left.id.localeCompare(right.id)).map(({ id, name, ownerId }, index): Participant => {
+  return [...(room?.assistants ?? [])].sort((left, right) => left.id.localeCompare(right.id)).map(({ id, name, ownerId }, index): GroupParticipant => {
     const owner = ownerNames.get(ownerId)
     const alias = owner && name.startsWith(`${owner}的`) ? name.slice(owner.length + 1) : undefined
     return { id, name, key: `A${index + 1}`, alias }
   })
-}
-
-export function normalizeGroupMentions(text: string, participants: Participant[]) {
-  const names = namesByPrefix(participants)
-  const mentions = new Set<string>()
-  let end = 0
-  let normalized = ''
-  for (const marker of text.matchAll(/[@＠]/gu)) {
-    if (marker.index < end || (marker.index > 0 && /[\w.@＠]/u.test(text[marker.index - 1]!))) continue
-    const tail = text.slice(marker.index + 1)
-    const target = takeName(tail, names)
-    if (!target || !tail.toLowerCase().startsWith(target.name.toLowerCase())) continue
-    const seat = recipient(target.name, participants, false)
-    if (!seat) continue
-    mentions.add(seat.id)
-    normalized += text.slice(end, marker.index) + '@' + seat.name
-    end = marker.index + 1 + target.name.length
-  }
-  normalized += text.slice(end)
-  return { text: normalized.length <= MESSAGING_TEXT_LIMIT ? normalized : text, mentions: [...mentions] }
-}
-
-export function explicitlyMentionsGroupAssistant(text: string, participants: Participant[], assistantId: string) {
-  const authored = text.replace(/```[\s\S]*?```|^\s*>[^\n]*$|`[^`\n]*`/gmu, '')
-  return normalizeGroupMentions(authored, participants).mentions.includes(assistantId)
-}
-
-export function groupAssistantInstructions(text: string, participants: Participant[], replyTarget?: string) {
-  const authored = text.replace(/```[\s\S]*?```|^[\t ]*>[^\n]*$/gmu, '').trim()
-  const names = namesByPrefix(participants)
-  const tasks = new Map<string, string>()
-  let targets: string[] = []
-  let body: string[] = []
-  const save = () => {
-    const task = body.join('\n').trim()
-    if (task) for (const id of targets) tasks.set(id, [tasks.get(id), task].filter(Boolean).join('\n'))
-  }
-  for (const line of authored.split('\n')) {
-    let rest = line.trim().replace(/^(?:请\s*|please\s+)(?=[@＠])/iu, '')
-    const addressed: string[] = []
-    while (/^[@＠]/u.test(rest)) {
-      const target = takeName(rest, names)
-      const seat = target && recipient(target.name, participants, false)
-      if (!target || !seat) break
-      addressed.push(seat.id)
-      rest = target.rest.replace(/^[:：,，、\s]+/u, '')
-    }
-    if (addressed.length) {
-      save()
-      targets = body.some(part => part.trim()) ? addressed : [...targets, ...addressed]
-      body = [rest]
-    } else body.push(line)
-  }
-  save()
-  if (!tasks.size && replyTarget && authored && !/^[@＠]/u.test(authored)) tasks.set(replyTarget, authored)
-  return tasks
 }
 
 export type GroupActionTool = 'athena_group_schedule' | 'athena_messaging' | 'browser_use' | 'computer_use' |
@@ -90,7 +41,7 @@ export function groupActionIsPrivate(tools: GroupActionTool[]) {
     tools.includes('athena_group_presentation') && (tools.includes('computer_use') || tools.includes('browser_use'))
 }
 
-export function groupActionRequest(text: string, participants: Participant[], replyTarget?: string) {
+export function groupActionRequest(text: string, participants: GroupParticipant[], replyTarget?: string) {
   // The caller validates the reply target. Authorize the new instruction only.
   const instruction = text.replace(/\x60{3}[\s\S]*?\x60{3}|^[\t ]*>[^\n]*$/gmu, '').trim()
   const address = /^(?:请\s*|please\s+)?[@＠]/iu.exec(instruction) ??
@@ -107,6 +58,7 @@ export function groupActionRequest(text: string, participants: Participant[], re
   const tools: GroupActionTool[] = publicGroupFileKind(task) ? ['athena_group_public_file', ...publicLookupTools] :
     requestsGroupFileShare(task) ? ['athena_share_local_file'] :
     requestsOwnerScreenshot(task) ? ['athena_group_screenshot'] :
+    !hypothetical.test(task) && (classifyResearchCreationRequest(task, 'file') || requestedVideo(authoredInstruction(task))) ? ['athena_work'] :
     address && !inGroupOrSelfReminder && allowsAthenaSendMessage(task) ? ['athena_messaging'] :
     ownerActionTools(task)
   if (tools.length) return { assistantId, task, tools }
@@ -123,10 +75,29 @@ const previewBeforeSharing = /先(?:给我|让我|由我)(?:看|预览|确认|�
 const hypothetical = /^(?:(?:请|帮我|麻烦)\s*)*(?:不要|不用|无需|先别|别|如何|怎么|怎样|为什么|示例|例如|假设|do not|don't|(?:why|how) (?:do|can|to))/iu
 const createsFile = /(?:制作|生成|新建|做成|做一份|做个|导出)|\b(?:generate|create|make|export)\b/iu
 const localAsset = /(?:本机|本地|桌面|我(?:的|这台)电脑|工作区|群(?:里|内)|聊天记录).{0,8}(?:上|里面?|已有|的)(?!发)|~\/|\/(?:Users|home)\/|[A-Za-z]:\\|\b(?:my (?:desktop|computer|downloads)|local file|in (?:this|the) chat)\b/iu
-const imageAsset = /海报|剧照|照片|图片|配图|宣传图|插画|\b(?:poster|image|photo|illustration|artwork)\b/iu
+const imageAsset = /海报|剧照|照片|图片|配图|宣传图|插画|[找搜]图|\b(?:poster|image|photo|illustration|artwork)\b/iu
 const pdfAsset = /\bpdf\b/iu
 const acquireAsset = /找|搜|下载|获取|收集|选一|\b(?:find|search|download|get|locate|look for)\b/iu
 const publicUrl = /https:\/\/[^\s<>「」“”"'，。；！？、（）]+/giu
+const privateWorkspaceSource = /知识库|(?:工作区|看板|笔记|工作簿|表格|演示|PPTX?|文档|文件)(?:里|内|中)的|(?:当前|现有|已有|原有|选中|正在(?:打开|编辑)的)\s*(?:的)?(?:工作区|看板|笔记|工作簿|表格|演示|PPTX?|文档|文件)|\b(?:knowledge base|(?:my|current|existing|open|selected)\s+(?:workspace|board|note|workbook|spreadsheet|presentation|document|file))\b/iu
+
+export function groupResultIsPrivateOnly(text: string) {
+  const task = authoredInstruction(text)
+  return /(?:只|仅).{0,8}(?:我可见|我私聊|发给我|私下|私聊)|(?:不要|不用|无需|禁止|别|请勿).{0,15}(?:发|分享到|上传到)(?:到|给)?(?:本群|群里|群内|这个群|群聊)|\b(?:only to me|do not share with the group)\b/iu.test(task)
+}
+
+export function groupWorkNeedsPreview(text: string) {
+  const task = authoredInstruction(text).replace(workRequest, '').trim()
+  if (noGroupFileShare.test(task) || previewBeforeSharing.test(task) ||
+    /私聊|私信|私下发|仅我可见|我的(?:知识库|聊天记录|会话|文稿|记忆)|本机(?:文件|资料|目录)|\b(?:send privately|only to me|my (?:private |chat )?history)\b/iu.test(task)) return true
+  const tools = ownerActionTools(task)
+  // A document format can imply an app in the action router. Background
+  // generation has no visible app binding, so sharing depends on its inputs.
+  if (classifyResearchCreationRequest(task, 'file') && !privateWorkspaceSource.test(task)) {
+    return groupActionIsPrivate(tools.filter(tool => tool !== 'athena_client'))
+  }
+  return groupActionIsPrivate(tools)
+}
 
 function publicAssetKind(text: string) {
   if (imageAsset.test(text)) return 'image'
@@ -141,11 +112,14 @@ function requestsGroupPublicLookup(task: string) {
 
 export function publicGroupFileKind(task: string): 'image' | 'pdf' | undefined {
   const text = authoredInstruction(task.replace(/[「“"](https:\/\/[^\s<>「」“”"']+)[」”"]/gu, ' $1 ')).trim()
-  if (!groupFileShare.test(text) || noGroupFileShare.test(text) || hypothetical.test(text) || createsFile.test(text) ||
+  const lookup = requestsGroupPublicLookup(text)
+  const wantsImage = lookup && publicAssetKind(text) === 'image' &&
+    !/只(?:要|用)?看|看一下|发给我|私聊|\b(?:just show|send to me|privately)\b/iu.test(text)
+  if (!(groupFileShare.test(text) || wantsImage) || noGroupFileShare.test(text) || hypothetical.test(text) || createsFile.test(text) ||
       localAsset.test(text) || previewBeforeSharing.test(text) || !allowsWorkspaceAttachment(task) ||
       /(?:只|仅)(?:要|需)?\s*(?:发|分享|贴|给|提供)\s*(?:个|一下|一个|原文)?(?:链接|网址)|(?:链接|网址)(?:即可|就好)/u.test(text)) return
   const urls = Array.from(text.matchAll(publicUrl), match => match[0])
-  if (!urls.length && !requestsGroupPublicLookup(task)) return
+  if (!urls.length && !lookup) return
   const named = publicAssetKind(text.replace(publicUrl, ' '))
   if (named) return named
   for (const url of urls) {
@@ -164,7 +138,8 @@ export function requestsGroupFileShare(task: string) {
   const localRequest = request.replace(publicUrl, ' ')
   return groupFileShare.test(localRequest) && !groupDirectoryListIntent(localRequest) &&
     (groupFileShareInput(localRequest) !== undefined || namedFile.test(localRequest)) &&
-    (!createsFile.test(localRequest) || /(?:原文件|原件|\boriginal file\b).{0,20}(?:发|上传|分享|send|share)/iu.test(localRequest))
+    (!createsFile.test(localRequest) && !classifyResearchCreationRequest(localRequest, 'file') ||
+      /(?:原文件|原件|\boriginal file\b).{0,20}(?:发|上传|分享|send|share)/iu.test(localRequest))
 }
 
 export const workRequest = /^(?:\/工作(?=\s|[：:]|$)|(?:(?:请|帮我)\s*)?(?:用|使用|通过)\s*(?:EWork\s*)?工作模式(?:执行|完成|处理)?)[\s：:]*/iu
@@ -205,28 +180,7 @@ export function ownerActionTools(text: string): GroupActionTool[] {
   return tools
 }
 
-const normalizeName = (name: string) => name.trim().replace(/^[@＠]/u, '').toLowerCase()
-function recipient(value: unknown, participants: Participant[], allowProtocolKey = true) {
-  if (typeof value !== 'string') return
-  const name = normalizeName(value)
-  const exact = allowProtocolKey && participants.find(item => item.id === name || item.key.toLowerCase() === name)
-  if (exact) return exact
-  const matches = participants.filter(item => normalizeName(item.name) === name || (item.alias && normalizeName(item.alias) === name))
-  return matches.length === 1 ? matches[0] : undefined
-}
-
-function namesByPrefix(participants: Participant[]) {
-  return [...new Set(participants.flatMap(item => [item.name, item.alias].filter((name): name is string => !!name)))].sort((a, b) => b.length - a.length)
-}
-
-function takeName(text: string, names: string[]) {
-  const value = text.replace(/^\s*[@＠]?/u, '')
-  const name = names.find(candidate => value.slice(0, candidate.length).toLowerCase() === candidate.toLowerCase() &&
-    !/^[\w-]/u.test(value.slice(candidate.length)))
-  if (name) return { name, rest: value.slice(name.length).trimStart() }
-}
-
-function assignmentsInText(text: string, participants: Participant[], includeNamedAssignments: boolean, scanInlineMentions = true): Handoffs {
+function assignmentsInText(text: string, participants: GroupParticipant[], includeNamedAssignments: boolean, scanInlineMentions = true): Handoffs {
   const names = namesByPrefix(participants)
   const assignments: Handoffs = new Map()
   for (const raw of text.split(/[\n。！？；]+/u)) {
@@ -260,7 +214,7 @@ function assignmentsInText(text: string, participants: Participant[], includeNam
   return assignments
 }
 
-export function requestedGroupCollaboration(text: string, lead: Participant, participants: Participant[]) {
+export function requestedGroupCollaboration(text: string, lead: GroupParticipant, participants: GroupParticipant[]) {
   const instruction = text.replaceAll(`@${lead.name}`, '').replaceAll(`＠${lead.name}`, '').replace(/^[\s,，:：]+/u, '').trim()
   if (/^(?:请)?(?:不要|别|不用|无需|不必|先别)/u.test(instruction)) return
   if (/^(?:请(?:你)?|帮我|你)?\s*(?:让|叫|组织|协调|召集|带上|邀请|把[^。！？；\n]{1,24}(?:分给|交给))\s*(?:大家|各位(?:智能体)?|群里(?:的)?(?:其他|所有)?智能体|其他(?:几[个位名])?智能体)[^。！？；\n]{0,32}(?:讨论|分工|协作|一起|共同|参与|评审|复核)/u.test(instruction) ||
@@ -279,7 +233,7 @@ export function isGroupSummaryTask(task: string | undefined) {
   return !!task && /(?:汇总|综合|整合)(?:本轮|最后|最终|大家|各方|所有|其他|同伴|结果|结论|排版)|(?:讨论|意见|结果|结论|排版)(?:的)?(?:汇总|综合|整合)|(?:负责收口|给出最终结论)/u.test(task)
 }
 
-export function groupAssistantReply(output: string, participants: Participant[], eligible: ReadonlySet<string>,
+export function groupAssistantReply(output: string, participants: GroupParticipant[], eligible: ReadonlySet<string>,
   requested?: 'everyone' | Handoffs) {
   const raw = output.trim()
   const json = raw.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/iu)?.[1] ?? raw

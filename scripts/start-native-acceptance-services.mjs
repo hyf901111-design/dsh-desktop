@@ -27,7 +27,7 @@ const source = await build({
   stdin: { resolveDir: process.cwd(), sourcefile: 'native-acceptance-worker.js', contents: `
     import collaboration from './services/collaboration/worker.js';
     import {handleAccountRequest} from './services/accounts/auth.js';
-    ${hostedAi ? "import hostedAi from './services/hosted-ai/worker.js';" : ''}
+    ${hostedAi ? "import hostedAi, {answerGroupKnowledge} from './services/hosted-ai/worker.js';" : ''}
     ${messaging ? "import messaging from './services/messaging/worker.js';" : ''}
     export {ResearchBoardRoom,ResearchNotifications} from './services/collaboration/worker.js';
     export default {async fetch(request,env,ctx){
@@ -46,7 +46,11 @@ const source = await build({
         });
       }
       ` : ''}
-      ${messaging ? "if(path.startsWith('/v1/messaging/')) return messaging.fetch(request,env); " : ''}
+      ${messaging ? `if(path.startsWith('/v1/messaging/')) return messaging.fetch(request,{
+        ...env,${hostedAi ? `HOSTED_GROUP_AI:{answer:args=>answerGroupKnowledge(args,{
+          ...env,ARK_HOSTED_MODE:'authorized-agent-plan',ARK_AGENT_PLAN_KEY:'synthetic-fixture-marker'
+        })}` : ''}
+      },ctx);` : ''}
       return collaboration.fetch(request,env,ctx);
     }};` },
   bundle: true, write: false, format: 'esm', platform: 'neutral', external: ['cloudflare:*', 'node:*']
@@ -82,9 +86,15 @@ const mf = new Miniflare(convertV4MiniflareOptions({
             : toolNames.includes('run_code') ? { name: 'run_code', arguments: JSON.stringify({
               code: 'return await tools.image_generate({prompt:"验收图片"});', description: '验收生成图片'
             }) } : undefined
+          const last = input.messages.at(-1).content
+          let answer = '套餐文本调用验证成功。'
+          if (typeof last === 'string' && last.startsWith('参考资料：\n') && last.includes('\n\n问题：')) {
+            const reference = JSON.parse(last.slice(last.indexOf('\n') + 1, last.indexOf('\n\n问题：')))
+            answer = reference.knowledge[0]?.text || reference.memory || '资料不足。'
+          }
           const delta = tool ? { role: 'assistant', tool_calls: [{ index: 0, id: callId, type: 'function',
             function: tool }] }
-            : { role: 'assistant', content: '套餐文本调用验证成功。' }
+            : { role: 'assistant', content: answer }
           const frames = [frame([{ index: 0, delta, finish_reason: null }]),
             frame([{ index: 0, delta: {}, finish_reason: tool ? 'tool_calls' : 'stop' }]),
             frame([], { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 })]
@@ -141,6 +151,8 @@ if (resume) {
       await applyMigration('0027_yigoutong_assistant_memory_pages.sql')
     if (!await db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'yigoutong_history_backfill_room'").first())
       await applyMigration('0028_yigoutong_room_history.sql')
+    await applyMigration('0029_cloud_knowledge.sql')
+    await applyMigration('0030_group_knowledge_tasks.sql')
   }
 }
 if (!resume) {
@@ -151,7 +163,8 @@ if (!resume) {
     '0016_yigoutong_multiple_organizations.sql', '0017_yigoutong_personal_contacts.sql', '0019_yigoutong_account_avatars.sql',
     '0020_yigoutong_group_assistants.sql', '0021_yigoutong_assistant_typing.sql', '0022_yigoutong_reactions.sql',
     '0023_yigoutong_group_reminders.sql', '0024_yigoutong_room_join_notices.sql', '0025_yigoutong_account_history.sql',
-    '0026_yigoutong_assistant_sync.sql', '0027_yigoutong_assistant_memory_pages.sql', '0028_yigoutong_room_history.sql')
+    '0026_yigoutong_assistant_sync.sql', '0027_yigoutong_assistant_memory_pages.sql', '0028_yigoutong_room_history.sql',
+    '0029_cloud_knowledge.sql', '0030_group_knowledge_tasks.sql')
   for (const name of migrations) await applyMigration(name)
   const invite = 'local-acceptance-20260911'
   // Four seeded identities plus enough UI registrations for the 11-member

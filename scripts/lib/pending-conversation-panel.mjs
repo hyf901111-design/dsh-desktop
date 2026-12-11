@@ -65,7 +65,7 @@ function withKnowledgeLibrary(state){
 var SidebarStore = class {
  pendingState = makePendingPanelState();
  savePending(state){this.pendingState=state;try{localStorage.setItem('odyssey-pending-chat-open',String(state.panelOpen));localStorage.setItem('odyssey-global-panel-width',String(state.width))}catch{}}
- adoptPending(sessionId){if(typeof sessionId!=='string'||!sessionId||this.snapshot.sessionId!==undefined)return;const state=seedRightTab(this.pendingState);this.bySession.set(sessionId,state);this.schedulePersist(sessionId,state)}
+ adoptPending(sessionId){if(typeof sessionId!=='string'||!sessionId||this.snapshot.sessionId!==undefined)return;const state=seedRightTab(persistableSidebarState(this.pendingState));this.bySession.set(sessionId,state);this.schedulePersist(sessionId,state)}
 `);
  store=store.replaceAll('state = loadState(sessionId, this.prefs);','state = withKnowledgeLibrary(loadState(sessionId, this.prefs));');
  if(store.split('state: void 0,').length!==3)throw Error('Pending store empty state drift');store=store.replaceAll('state: void 0,','state: this.pendingState,');
@@ -74,6 +74,12 @@ var SidebarStore = class {
  store=exact(store,'this.schedulePersist(sessionId, draft);','if(sessionId!==undefined)this.schedulePersist(sessionId, draft);');
  store=store.replace('this.bySession.set(sessionId, next);','if(sessionId===undefined)this.savePending(next);else this.bySession.set(sessionId, next);');
  store=store.replace('this.schedulePersist(sessionId, next);','if(sessionId!==undefined)this.schedulePersist(sessionId, next);');
+ store=exact(store,'reduceFor(sessionId, reducer) {',`reduceFor(sessionId, reducer) {
+    if(sessionId===undefined){
+     const next=reducer(this.pendingState);
+     if(next!==this.pendingState)this.savePending(next);
+     return;
+    }`);
  replace(original,store);
  replace('function loadState(sessionId, prefs) {',`function persistableSidebarState(state) {
  const trees=[state.splits,state.bottomSplits];

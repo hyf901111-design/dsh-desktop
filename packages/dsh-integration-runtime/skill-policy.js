@@ -7,9 +7,14 @@ export const stableBuiltinSkillAliases = Object.freeze({
   'builtin:ework-finance-analysis': 'ework-finance-analysis',
   'builtin:ework-equity-research': 'ework-equity-research'
 })
+export const bundledPresentationSkillId = 'builtin:efund-ppt-maker'
 
 export function stableBuiltinSkillAlias(id) {
   return Object.hasOwn(stableBuiltinSkillAliases, id) ? stableBuiltinSkillAliases[id] : undefined
+}
+
+export function managedBuiltinSkillAlias(id) {
+  return stableBuiltinSkillAlias(id) ?? (id === bundledPresentationSkillId ? 'efund-ppt-maker' : undefined)
 }
 
 export function managedSkillInvocationName(skill) {
@@ -46,7 +51,7 @@ export function registerLegacySkillPolicy(ctx, runtime) {
     remember()
     if (candidate.provider === 'ework-managed-skills') return !!enabledManagedSkill(runtime.snapshot, candidate.locator?.id, candidate.locator?.revision)
     const snapshot = runtime.snapshot
-    const reservedId = Object.keys(stableBuiltinSkillAliases).find(id => stableBuiltinSkillAliases[id] === candidate.name || managedSkillInvocationName({ id }) === candidate.name)
+    const reservedId = [...Object.keys(stableBuiltinSkillAliases), bundledPresentationSkillId].find(id => stableBuiltinSkillAlias(id) === candidate.name || managedSkillInvocationName({ id }) === candidate.name)
     // Stable names always address the client bundle, including after its toggle
     // is switched off. A local/provider collision must not become a fallback.
     if (reservedId && (snapshot?.skills.some(skill => skill.id === reservedId && skill.provider === 'bundled') || [...bundledDirectories.values()].includes(reservedId))) return false
@@ -75,7 +80,7 @@ export function registerLegacySkillPolicy(ctx, runtime) {
     if (builtinId) {
       if (!enabledManagedSkill(snapshot, builtinId)) return false
       // The managed provider owns both the model name and readable slash alias.
-      if (stableBuiltinSkillAlias(builtinId)) return false
+      if (managedBuiltinSkillAlias(builtinId)) return false
     }
     const id = `local:${createHash('sha256').update(canonical).digest('hex')}`
     return !managedSources.has(id)

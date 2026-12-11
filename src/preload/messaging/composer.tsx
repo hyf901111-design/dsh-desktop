@@ -32,6 +32,8 @@ export function Composer({ draft, people, group, busy, reply, change, send, choo
   const [pop, setPop] = useState<Popover>()
   const [mention, setMention] = useState({ from: 0, to: 0, query: '', index: 0 })
   const peopleMatched = people.filter(person => person.name.toLowerCase().includes(mention.query.toLowerCase()))
+  const mentionable = peopleMatched.filter(person => person.groupMentionEnabled !== false)
+  const highlighted = mentionable[mention.index] ?? mentionable[0]
   const full = draft.attachments.length >= MESSAGING_ATTACHMENT_COUNT
   const valid = !busy && (draft.text.trim().length > 0 || draft.attachments.length > 0)
 
@@ -71,7 +73,7 @@ export function Composer({ draft, people, group, busy, reply, change, send, choo
   function update(value: string, index: number) {
     const mentions = draft.mentions.filter(id => {
       const person = people.find(entry => entry.id === id)
-      return person && value.includes(`@${person.name}`)
+      return person && person.groupMentionEnabled !== false && value.includes(`@${person.name}`)
     })
     change({ text: value, mentions })
     const token = group ? /(?:^|\s|[，。！？；：、])@([^\s@，。！？；：、]*)$/u.exec(value.slice(0, index)) : null
@@ -140,13 +142,13 @@ export function Composer({ draft, people, group, busy, reply, change, send, choo
           if (pop === 'mention' && peopleMatched.length) {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault()
-              setMention(previous => ({ ...previous, index: (previous.index + (event.key === 'ArrowUp' ? peopleMatched.length - 1 : 1)) % peopleMatched.length }))
+              if (mentionable.length) setMention(previous => ({ ...previous,
+                index: ((highlighted ? mentionable.indexOf(highlighted) : 0) + (event.key === 'ArrowUp' ? mentionable.length - 1 : 1)) % mentionable.length }))
               return
             }
             if (event.key === 'Enter' && !event.shiftKey) {
               event.preventDefault()
-              const person = peopleMatched[mention.index] ?? peopleMatched[0]
-              if (person) selectMention(person)
+              if (highlighted) selectMention(highlighted)
               return
             }
           }
@@ -174,8 +176,9 @@ export function Composer({ draft, people, group, busy, reply, change, send, choo
       <button type="button" onClick={() => { setPop(undefined); capture(true) }}><MessagingIcon name="recording" />录屏</button>
     </div>}
     {pop === 'mention' && <div className="im-popover im-mentions" aria-label="提及群成员">
-      {peopleMatched.length ? peopleMatched.map((person, index) =>
-        <PersonRow key={person.id} person={person} selected={index === mention.index} onClick={() => selectMention(person)} />
+      {peopleMatched.length ? peopleMatched.map(person =>
+        <PersonRow key={person.id} person={person} selected={person === highlighted} disabled={person.groupMentionEnabled === false}
+          detail={person.groupMentionEnabled === false ? '已关闭 @' : undefined} onClick={() => selectMention(person)} />
       ) : <span className="im-quiet">没有匹配的群成员</span>}
     </div>}
   </div>

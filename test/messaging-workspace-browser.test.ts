@@ -4,6 +4,101 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { expect, it } from 'vitest'
 
+it('plays group videos inline and retries after an unavailable attachment without opening a tab', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
+    import { mountMessagingWorkspace } from './src/preload/messaging/workspace'
+    import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
+    const video = { id: 'clip', name: '灯塔.webm', mime: 'video/webm', size: 1000 }
+    const retryClip = window.retryClip
+    const pdf = { id: 'pdf', name: '说明.pdf', mime: 'application/pdf', size: 1000 }
+    const message = { id: 'video-message', conversationId: 'group:qa', status: 'sent', senderId: 'agent',
+      senderName: 'Persephone', text: '已生成以下文件。', createdAt: Date.now(), mentions: [], attachments: [video, retryClip, pdf] }
+    const snapshot = { status: 'online', accountId: 'self', addedContactIds: [], unread: 0, refreshedAt: Date.now(),
+      assistant: { id: 'athena:personal', name: 'Athena', character: 'athena' }, directory: null,
+      conversations: [{ id: message.conversationId, title: '视频验收群', kind: 'group',
+        memberIds: ['self', 'agent'], updatedAt: Date.now(), unread: 0 }] }
+    window.reads = []
+    mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
+      filePath: () => '', copyText: async () => {},
+      videoSource: async attachmentId => {
+        window.reads.push(attachmentId)
+        if (attachmentId === retryClip.id && window.reads.filter(id => id === retryClip.id).length === 1) return undefined
+        return attachmentId === retryClip.id ? window.retryUrl : window.clipUrl
+      },
+      request: async ({ action, conversationId }) => {
+        if (action === 'list-reactions') return { messages: [], recent: [] }
+        if (action === 'thread') return { conversationId, messages: [message],
+          draft: { conversationId, text: '', mentions: [], attachments: [] } }
+        return snapshot
+      },
+    }).open()
+  ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.webp': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
+  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  try {
+    const page = await browser.newPage({ viewport: { width: 900, height: 600 } })
+    page.setDefaultTimeout(3500)
+    await page.setContent('<style>body{display:flex;height:100vh}aside{width:245px}main{flex:1;position:relative}</style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div data-srb-navigation-scroll></div></aside><main class="pI_x6G_centerCol"></main>')
+    const retryName = await page.evaluate(async () => {
+      async function record(mimeType: string) {
+        const canvas = document.createElement('canvas')
+        canvas.width = canvas.height = 32
+        const context = canvas.getContext('2d')!
+        const stream = canvas.captureStream(12)
+        try {
+          const recorder = new MediaRecorder(stream, { mimeType })
+          const chunks: Blob[] = []
+          recorder.ondataavailable = event => chunks.push(event.data)
+          const stopped = new Promise<void>(resolve => { recorder.onstop = () => resolve() })
+          recorder.start()
+          for (let frame = 0; frame < 7; frame++) {
+            context.fillStyle = frame % 2 ? 'white' : 'navy'
+            context.fillRect(0, 0, 32, 32)
+            await new Promise(resolve => setTimeout(resolve, 100))
+          }
+          recorder.stop()
+          await stopped
+          return new Uint8Array(await new Blob(chunks).arrayBuffer())
+        } finally {
+          stream.getTracks().forEach(track => track.stop())
+        }
+      }
+      const h264 = 'video/mp4;codecs=avc1.42001f'
+      const format = MediaRecorder.isTypeSupported(h264) ? 'mp4' : 'webm'
+      const [clipBytes, retryBytes] = await Promise.all([record('video/webm'), record(format === 'mp4' ? h264 : 'video/webm')])
+      const name = `恢复播放.${format}`
+      Reflect.set(window, 'clipUrl', URL.createObjectURL(new Blob([clipBytes], { type: 'video/webm' })))
+      Reflect.set(window, 'retryUrl', URL.createObjectURL(new Blob([retryBytes], { type: `video/${format}` })))
+      Reflect.set(window, 'retryClip', { id: 'retry-clip', name, mime: `video/${format}`, size: retryBytes.length })
+      return name
+    })
+    await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
+    await page.getByRole('button', { name: '视频验收群', exact: true }).click()
+    const bubble = page.locator('[data-message-id="video-message"]')
+    const play = bubble.getByRole('button', { name: '播放 灯塔.webm' })
+    await play.waitFor()
+    expect(await page.evaluate(() => Reflect.get(window, 'reads'))).toEqual([])
+    await play.click()
+    const video = bubble.locator('video[controls][playsinline][aria-label="灯塔.webm"]')
+    await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(0)
+    expect(await page.evaluate(() => Reflect.get(window, 'reads'))).toEqual(['clip'])
+    expect(await page.getByRole('tab', { name: '聊天', exact: true }).getAttribute('aria-selected')).toBe('true')
+    await bubble.getByRole('button', { name: '预览 说明.pdf' }).waitFor()
+    const retryCard = bubble.locator('[data-attachment-id="retry-clip"]')
+    await retryCard.getByRole('button', { name: `播放 ${retryName}` }).click()
+    await retryCard.getByText('视频暂时无法播放').waitFor()
+    await retryCard.getByRole('button', { name: `重试播放 ${retryName}` }).click()
+    const retried = retryCard.locator('video[controls][playsinline]')
+    await expect.poll(() => retried.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(0)
+    expect(await page.evaluate(() => Reflect.get(window, 'reads'))).toEqual(['clip', 'retry-clip', 'retry-clip'])
+    expect(await page.getByRole('tab', { name: '聊天', exact: true }).getAttribute('aria-selected')).toBe('true')
+    await page.getByRole('tab', { name: '文件', exact: true }).click()
+    await video.waitFor({ state: 'detached' })
+  } finally {
+    await browser.close()
+  }
+}, 15000)
+
 it('previews private directory results before sending them back to their original group', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
@@ -23,6 +118,7 @@ it('previews private directory results before sending them back to their origina
       filePath: () => '', copyText: async () => {},
       request: async request => {
         if (request.action === 'share-group-result') { window.shares.push(request); return { status: 'queued' } }
+        if (request.action === 'view-group-result') return message
         if (request.action === 'list-reactions') return { messages: [], recent: [] }
         if (request.action === 'thread') return { conversationId: agent.id, messages: [message],
           draft: { conversationId: agent.id, text: '', mentions: [], attachments: [] } }
@@ -37,14 +133,17 @@ it('previews private directory results before sending them back to their origina
     await page.setContent('<style>body{display:flex;height:100vh}aside{width:245px}main{flex:1;position:relative}</style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div data-srb-navigation-scroll></div></aside><main class="pI_x6G_centerCol"></main>')
     await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
     await page.getByRole('button', { name: 'Athena', exact: true }).click()
-    await page.getByRole('button', { name: '预览私聊结果' }).click()
-    const preview = page.getByRole('dialog', { name: '预览私聊结果' })
+    await page.getByRole('list', { name: '目录摘要' }).getByText('文件夹 1', { exact: true }).waitFor()
+    await page.getByRole('button', { name: '查看完整清单' }).click()
+    const preview = page.getByRole('dialog', { name: '本机目录清单' })
     await preview.getByText(/验收群/).waitFor()
     expect(await preview.getByText('文件夹 26', { exact: true }).count()).toBe(0)
     await preview.getByRole('button', { name: '下一页' }).click()
     await preview.getByText('文件夹 26', { exact: true }).waitFor()
     expect(await page.evaluate(() => Reflect.get(window, 'shares'))).toEqual([])
-    await preview.getByRole('button', { name: '确认分享到原群' }).click()
+    await preview.getByRole('button', { name: '分享到原群…' }).click()
+    expect(await page.evaluate(() => Reflect.get(window, 'shares'))).toEqual([])
+    await preview.getByRole('button', { name: '确认分享' }).click()
     await preview.waitFor({ state: 'hidden' })
     expect(await page.evaluate(() => Reflect.get(window, 'shares'))).toEqual([
       { action: 'share-group-result', accountId: 'self', messageId: 'result' }
@@ -555,6 +654,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       registerTab:()=>()=>{}, getSnapshot:()=>({state,sessionId:undefined}),
       subscribeState:callback=>{subscriptions.add(callback);return()=>subscriptions.delete(callback)},
       openTab:tab=>{tabs.set(tab.id,tab);state.splits.active=tab.id;sync()},
+      closeTab:id=>{tabs.delete(id);if(state.splits.active===id)state.splits.active=[...tabs.keys()].at(-1)??null;sync()},
       activateTab:id=>{state.splits.active=id;sync()},
       setPanelState:next=>{state.panelOpen=next.open;sync()},
       getTab:()=>undefined,
@@ -1275,6 +1375,18 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     }
     await dock.getByRole('button', { name: '工作', exact: true }).click()
     expect(await editor.getAttribute('aria-pressed')).toBe('false')
+    await editor.click()
+    await sidebar.getByRole('button', { name: '林知夏', exact: true }).click()
+    await heading.getByText('林知夏', { exact: true }).waitFor()
+    expect(await editor.count()).toBe(0)
+    expect(await dock.getByRole('button', { name: '工作', exact: true }).getAttribute('aria-pressed')).toBe('true')
+    await sidebar.getByRole('button', { name: '产品体验小组', exact: true }).click()
+    await heading.getByText('产品体验小组', { exact: true }).waitFor()
+    expect(await editor.count()).toBe(0)
+    await fileTab.click()
+    await filePreview.click()
+    expect(await editor.getAttribute('aria-pressed')).toBe('true')
+    await dock.getByRole('button', { name: '工作', exact: true }).click()
     await localTabs.getByRole('tab', { name: '聊天', exact: true }).click()
     if (evidence) await page.screenshot({ path: join(evidence, 'chat.png') })
 

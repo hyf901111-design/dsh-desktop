@@ -38,6 +38,9 @@ function conversationActionDescriptor(node) {
  if(node.kind==='command'||/bash|shell|terminal|command|pwsh|^exec|^run_code$/.test(name))return ['command','运行命令','run commands']
  if(node.kind==='model-retry')return ['other','重试模型连接','retry the model connection']
  if(node.kind==='compaction'||node.kind==='manual-compaction')return ['other','整理对话上下文','compact conversation context']
+ if(name==='athena_group_history')return ['search','查阅群历史','search group history']
+ if(name==='athena_group_work')return ['run-change','转为工作任务','start a work task']
+ if(name==='athena_group_public_file')return ['read-search','查找公开附件','find a public attachment']
  if(name==='web_fetch')return ['read-search','读取网页','read web pages']
  if(name==='web_search')return ['search','检索网页','search the web']
  if(name==='image_generate')return ['other','生成图片','generate images']
@@ -77,7 +80,8 @@ function ConversationActionGroup({entry,activityNodes,detailGroups,seatProps,t,o
  const {icon,label}=conversationActionSummary(activityNodes,detailGroups,entry.running)
  const {name,args}=executionToolArgs(active?active.data.root:null)
  const command=conversationCommandLabel(name,args)
- const activeLabel=command?(english?'Running ':'正在运行 ')+command:liveActivity?.label?.replace(/[…]+$/u,'')
+ const activeLabel=name==='athena_group_history'?(english?'Searching group history':'正在查阅群历史'):
+  command?(english?'Running ':'正在运行 ')+command:liveActivity?.label?.replace(/[…]+$/u,'')
  return react.createElement('section',{
   className:css.flowItem+' '+css.executionGroup,
   'data-chat-anchor-key':entry.key,'data-chat-flow-key':entry.key,'data-chat-flow-kind':'execution',
@@ -144,7 +148,7 @@ const CSS=`
 [data-conversation-action-icon]>svg{width:14px;height:14px}
 [data-conversation-action-summary]{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 `+conversationTurnDisclosureCss
-const START='/* ework:conversation-response-history:v13 */',V12='/* ework:conversation-response-history:v12 */',V11='/* ework:conversation-response-history:v11 */',V10='/* ework:conversation-response-history:v10 */',V9='/* ework:conversation-response-history:v9 */',V8='/* ework:conversation-response-history:v8 */',V7='/* ework:conversation-response-history:v7 */',V6='/* ework:conversation-response-history:v6 */',V5='/* ework:conversation-response-history:v5 */',V4='/* ework:conversation-response-history:v4 */',V3='/* ework:conversation-response-history:v3 */',V2='/* ework:conversation-response-history:v2 */',V1='/* ework:conversation-response-history:v1 */',END='/* ework:conversation-response-history:end */'
+const START='/* ework:conversation-response-history:v14 */',V13='/* ework:conversation-response-history:v13 */',V12='/* ework:conversation-response-history:v12 */',V11='/* ework:conversation-response-history:v11 */',V10='/* ework:conversation-response-history:v10 */',V9='/* ework:conversation-response-history:v9 */',V8='/* ework:conversation-response-history:v8 */',V7='/* ework:conversation-response-history:v7 */',V6='/* ework:conversation-response-history:v6 */',V5='/* ework:conversation-response-history:v5 */',V4='/* ework:conversation-response-history:v4 */',V3='/* ework:conversation-response-history:v3 */',V2='/* ework:conversation-response-history:v2 */',V1='/* ework:conversation-response-history:v1 */',END='/* ework:conversation-response-history:end */'
 const definition=()=>START+'\nconst conversationFactoryActions='+JSON.stringify(conversationFactoryActions)+';\n'+[
  conversationGoalProgress,conversationPublicStep,conversationActionDescriptor,conversationActionSummary,ConversationActionGroup,SharedConversationProgress,
  renderConversationTurnHistory,ConversationTurnDisclosure,ConversationDisclosureArrow,ConversationExecutionOutputs,
@@ -270,7 +274,7 @@ const liveHistoryPairs=[
   "prefix:['model-wait','thinking','tool-result','pending'].includes(state.kind)?(english?'Thinking':'正在思考'):state.label.replace(/[…]+$/u,''),...ticker"]
 ]
 function transform(source,inverse=false,marker=START){
- const nodeDetails=marker===START||marker===V12||marker===V11
+ const nodeDetails=marker===START||marker===V13||marker===V12||marker===V11
  const disclosure=nodeDetails||marker===V10||marker===V9
  const hasTimes=marker===V8||marker===V7
  const current=disclosure||hasTimes||marker===V6||marker===V5
@@ -305,10 +309,10 @@ function transform(source,inverse=false,marker=START){
  return scope(source,'const ExecutionStatusGroup =','\n\t\t//#endregion',current?presentation:marker===V1?pairs:marker===V4?[...pairs,elapsedPair,...goalPairs]:[...pairs,elapsedPair],inverse)
 }
 export function stripConversationResponseHistory(source){
- const markers=[V1,V2,V3,V4,V5,V6,V7,V8,V9,V10,V11,V12,START].filter(marker=>source.includes(marker)),marker=markers[0],a=marker?source.indexOf(marker):-1;if(a<0){if(source.includes('ework:conversation-response-history:')||source.includes('function conversationResponseHistory('))throw Error('Unknown response history layer');return source}
+ const markers=[V1,V2,V3,V4,V5,V6,V7,V8,V9,V10,V11,V12,V13,START].filter(marker=>source.includes(marker)),marker=markers[0],a=marker?source.indexOf(marker):-1;if(a<0){if(source.includes('ework:conversation-response-history:')||source.includes('function conversationResponseHistory('))throw Error('Unknown response history layer');return source}
  const b=source.indexOf(END,a),block=source.slice(a,b+END.length+1)
  const hash=marker===V9?'45212869c3323e12c2b5d006bf533459e88390d469fddba624990b86ee513b91':marker===V8?'f049dfc3b23d3f195d7eacfb113e2a40e2e4670bdfefe54d284f50c148cab327':marker===V7?'43b5f542aa512446496943ae7f761c30659fbb6880d33361cd54fc3b19f3bd7b':marker===V6?'a1c41d7bb614625283b8b1a3a5c8092aea7b9fe1b19064f984b6e7050afbe10f':marker===V5?'12672a2fd2f3905631b3f7484efe91ebb972a3f6cfdf54cba52ef53e51ebed94':marker===V4?'3bd47bca216a13686e83ea0266dba346782f332f68b1acf877d1ce374b81eae1':marker===V3?'95c3769d6b74b34cff7416d59b8dcc454bdec2edf79ff1adb9a6d043df511434':marker===V1?'f2776ffff6caa19670085e265d2622bdc2f20dfaf592040379c90f475a28eebd':marker===V2?'043382be6a05ceb2d4b2deba02f90502fb7c56da09be15f52d4c2dedbc3b7cce':null
- const expectedHash=marker===V12?'1eed7f35e0ba08af1042dee351fb8353b7ea09ba40c1d8ed48b0e9f64164a60d':marker===V11?'904d2073adb962852511674c2d2bee374ab8aadd921ea5062daaacf8e6433874':marker===V10?'f07be02f5bfb9ddf4e45006fb4237f438e0ea8118eb24fb264c54db6a1691502':hash
+ const expectedHash=marker===V13?'3b1ff51fae5f9cc4b086c1d911c5040336808309b3c19d0ec821444fa3a4aa2d':marker===V12?'1eed7f35e0ba08af1042dee351fb8353b7ea09ba40c1d8ed48b0e9f64164a60d':marker===V11?'904d2073adb962852511674c2d2bee374ab8aadd921ea5062daaacf8e6433874':marker===V10?'f07be02f5bfb9ddf4e45006fb4237f438e0ea8118eb24fb264c54db6a1691502':hash
  if(markers.length!==1||source.split(marker).length!==2||source.split(END).length!==2||(expectedHash?createHash('sha256').update(block).digest('hex')!==expectedHash:block!==definition()))throw Error('Response history definition drifted')
  return transform(source.replace(block,''),true,marker)
 }

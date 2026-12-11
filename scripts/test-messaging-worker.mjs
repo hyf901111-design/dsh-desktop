@@ -129,6 +129,8 @@ try {
   await applyMigration('0025_yigoutong_account_history.sql')
   await applyMigration('0026_yigoutong_assistant_sync.sql')
   await applyMigration('0027_yigoutong_assistant_memory_pages.sql')
+  await applyMigration('0029_cloud_knowledge.sql')
+  await applyMigration('0030_group_knowledge_tasks.sql')
   const roomHistory = process.argv.includes('--room-history')
   if (!roomHistory) await applyMigration('0028_yigoutong_room_history.sql')
   if (roomHistory) {
@@ -1017,6 +1019,41 @@ try {
   await error(request('/attachments/' + generated.id, 'outsider'), 404, 'ATTACHMENT_NOT_FOUND')
   assert.deepEqual((await expectJson(await send('dave', report))).message, fileReply)
   await ack('neighbor', myTask.id, fileReply.id)
+  const profilePath = '/assistant-sync/profile/' + encodeURIComponent(member.profileId)
+  const assistantProfile = { name: member.name, character: member.character, persona: '仅供此测试使用' }
+  const saveProfile = (revision, value, user = 'dave') => request(profilePath, user, {
+    method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ revision, value })
+  })
+  const pendingMention = { ...mentioned, id: randomUUID() }
+  await expectJson(await send('neighbor', pendingMention))
+  await expectJson(await post('/rooms/assistant-typing', 'dave', { ...typing, messageId: pendingMention.id }))
+  await expectJson(await saveProfile(0, { ...assistantProfile, groupMentionEnabled: false }))
+  await expectJson(await saveProfile(1, assistantProfile)) // Older clients omit the new field.
+  const gatedSeat = (await getDirectory('neighbor')).rooms.find(item => item.id === newGroup.id).assistants.find(item => item.id === member.id)
+  assert.equal(gatedSeat.groupMentionEnabled, false)
+  assert.equal(gatedSeat.persona, undefined)
+  assert.deepEqual(await readTyping('neighbor'), [])
+  await error(send('dave', { ...reply, id: randomUUID(), replyTo: pendingMention.id, mentions: [] }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  const blockedMention = { ...mentioned, id: randomUUID(), mentions: [member.id, 'neighbor', peer.id] }
+  const acceptedMention = (await expectJson(await send('neighbor', blockedMention))).message
+  assert.deepEqual(acceptedMention.mentions, ['neighbor', peer.id])
+  assert.deepEqual((await inbox('dave')).find(message => message.id === blockedMention.id).mentions, acceptedMention.mentions)
+  await error(post('/rooms/assistant-typing', 'dave', { ...typing, messageId: blockedMention.id }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  const blockedQuote = { ...mentioned, id: randomUUID(), replyTo: followed.id, text: '继续回答：验收口令是什么？' }
+  assert.deepEqual((await expectJson(await send('neighbor', blockedQuote))).message.mentions, [])
+  await error(send('dave', { ...reply, id: randomUUID(), replyTo: blockedQuote.id, mentions: [] }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  const handoffOrigin = { ...mentioned, id: randomUUID(), mentions: [peer.id], text: '@验收群主的Nausicaa 先做第一项。' }
+  await expectJson(await send('dave', handoffOrigin))
+  const blockedHandoff = { ...peerReply, id: randomUUID(), replyTo: handoffOrigin.id }
+  const handoffResult = (await expectJson(await send('dave', blockedHandoff))).message
+  assert.deepEqual(handoffResult.mentions, [])
+  assert.equal(handoffResult.groupAssignments, undefined)
+  await error(post('/rooms/assistant-typing', 'dave', { ...typing, messageId: blockedHandoff.id }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  await error(send('dave', { ...reply, id: randomUUID(), replyTo: blockedHandoff.id, mentions: [] }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  await ack('dave', pendingMention.id, blockedMention.id, blockedQuote.id)
+  await ack('neighbor', blockedHandoff.id, handoffOrigin.id)
+  await expectJson(await saveProfile(2, { ...assistantProfile, groupMentionEnabled: true }))
+  assert.equal((await getDirectory('neighbor')).rooms.find(item => item.id === newGroup.id).assistants.find(item => item.id === member.id).groupMentionEnabled, undefined)
   const alone = (await expectJson(await post('/rooms/with-assistants', 'dave', { name: '自己和智能体', memberIds: [], assistants: [member] }), 201)).room
   const soloMention = { id: randomUUID(), roomId: alone.id, text: '@验收群主的Apollo 你好。', mentions: [member.id] }
   await expectJson(await send('dave', soloMention))

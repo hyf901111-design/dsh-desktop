@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { DEFAULT_ATHENA_PROFILE, normalizeAthenaProfile, portableAthenaProfile, type PortableAthenaProfile } from '../../shared/athena-profile'
+import { DEFAULT_ATHENA_PROFILE, athenaKnowledgeFields, normalizeAthenaProfile, portableAthenaProfile, type PortableAthenaProfile } from '../../shared/athena-profile'
 import { readAssistantMemorySyncValue, type AssistantMemorySyncValue } from '../../shared/assistant-memory-sync'
 import { MESSAGING_ATHENA } from '../../shared/messaging'
 import type { AssistantMemories } from '../memory/assistant-memories'
@@ -26,7 +26,7 @@ type Options = {
 }
 
 const emptyMemory: AssistantMemorySyncValue = { enabled: true, records: [] }
-const profileFields = ['character', 'name', 'persona', 'model', 'knowledgeFolderId'] as const
+const profileFields = ['character', 'name', 'persona', 'model', 'groupMentionEnabled', 'groupSharedMemory', ...athenaKnowledgeFields] as const
 
 function hash(value: unknown) {
   const json = JSON.stringify(value, (_key, item) =>
@@ -46,10 +46,13 @@ function memoryHashes(value: AssistantMemorySyncValue) {
 function mergeProfile(id: string, local: PortableAthenaProfile | undefined, remote: PortableAthenaProfile, base?: Record<string, string>) {
   if (!local) return remote
   const hashes = base ?? (id === MESSAGING_ATHENA ? profileHashes(DEFAULT_ATHENA_PROFILE) : undefined)
+  const remoteKnowledge = athenaKnowledgeFields.some(key => hashes
+    ? hash(remote[key]) !== (hashes[key] ?? hash(undefined)) : remote[key] !== undefined)
   // Preserve independent field edits. A same-field conflict uses the current cloud value.
   const merged = Object.fromEntries(profileFields.map(key => {
-    const value = hashes
-      ? hash(remote[key]) === hashes[key] ? local[key] : remote[key]
+    // Consent belongs to the selected source. Keep them together when resolving conflicts.
+    const value = athenaKnowledgeFields.some(field => field === key) ? (remoteKnowledge ? remote[key] : local[key]) : hashes
+      ? hash(remote[key]) === (hashes[key] ?? hash(undefined)) ? local[key] : remote[key]
       : remote[key] ?? local[key]
     return [key, value]
   }))

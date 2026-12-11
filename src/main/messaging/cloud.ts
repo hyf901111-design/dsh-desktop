@@ -9,13 +9,14 @@ import {
   type MessagingReaction, type MessagingReactionState, type MessagingRoom, type MessagingRoomAssistantInput, type MessagingWireMessage
 } from '../../shared/messaging'
 import { isMessagingEmoji } from '../../shared/messaging-emoji'
+import { isKnowledgeFileId } from '../../shared/knowledge-drag'
 import { readAssistantMemorySyncValue, type AssistantMemorySyncValue } from '../../shared/assistant-memory-sync'
 import { readForwardedRecord } from '../../shared/messaging-forwarded'
 import { limitedResponse } from './attachments'
 import type { StoredAttachment } from './store'
 import type { AssistantSyncKind, AssistantSyncRemote, AssistantSyncMetadata } from './assistant-sync'
 
-export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/invite-with-assistants' | '/rooms/assistant-typing' | '/rooms/assistant-reminders' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/messages/react' | '/messages/reactions' | '/history/import' | '/history/delete' | '/history/conversation/delete' | `/history?after=${number}` | `/history/attachments/${string}` | '/assistant-sync' | `/assistant-sync/${AssistantSyncKind}/${string}` | '/avatar' | `/avatars/${string}` | `/attachments/${string}`
+export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/invite-with-assistants' | '/rooms/assistant-typing' | '/rooms/assistant-reminders' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/messages/react' | '/messages/reactions' | '/history/import' | '/history/delete' | '/history/conversation/delete' | `/history?after=${number}` | `/history/attachments/${string}` | '/assistant-sync' | `/assistant-sync/${AssistantSyncKind}/${string}` | '/avatar' | `/avatars/${string}` | `/attachments/${string}` | '/cloud-knowledge' | `/cloud-knowledge?${string}` | `/cloud-knowledge/${string}` | `/group-knowledge/${string}`
 type MessagingHistoryEntryMessage = MessagingWireMessage & { recalled?: boolean; conversationId?: string }
 export type MessagingHistoryEntry = { seq: number } & (
   { conversationId: string; before: number } |
@@ -97,6 +98,7 @@ const room = (value: unknown): value is MessagingRoom => {
     (assistants === undefined || (Array.isArray(assistants) && members.length + assistants.length <= MESSAGING_GROUP_MEMBER_LIMIT &&
       new Set(assistants.map(assistant => assistant?.id)).size === assistants.length && assistants.every(assistant =>
         isMessagingGroupAssistant(assistant?.id) && isMessagingAssistant(assistant.profileId) && members.includes(assistant.ownerId) &&
+        (assistant.groupMentionEnabled === undefined || assistant.groupMentionEnabled === false) &&
         bounded(assistant.name, 209) && !!assistant.name && typeof assistant.character === 'string' && /^[a-z-]{1,24}$/u.test(assistant.character))))
 }
 const attachment = (value: unknown): value is MessagingAttachment => {
@@ -129,6 +131,9 @@ const wireMessage = (value: unknown, assistantConversation?: string): value is M
     (item.recallUntil === undefined || validTime(item.recallUntil)) &&
     (item.replyTo === undefined || validIdentifier(item.replyTo)) && Array.isArray(item.mentions) &&
     item.mentions.length <= MESSAGING_GROUP_MEMBER_LIMIT && item.mentions.every(validIdentifier) &&
+    (item.groupKnowledgeAssignments === undefined || (item.roomId !== undefined && Array.isArray(item.groupKnowledgeAssignments) &&
+      item.groupKnowledgeAssignments.length <= item.mentions.length &&
+      item.groupKnowledgeAssignments.every(id => isMessagingGroupAssistant(id) && item.mentions!.includes(id)))) &&
     (item.groupAssignments === undefined || (item.roomId !== undefined && isMessagingGroupAssistant(item.senderId) &&
       Array.isArray(item.groupAssignments) && item.groupAssignments.length <= item.mentions.length &&
       item.groupAssignments.every(task => isMessagingGroupAssistant(task?.assistantId) && item.mentions!.includes(task.assistantId) &&
@@ -161,7 +166,7 @@ export class MessagingCloud {
 
   private async json<T>(path: MessagingCloudRoute, signal: AbortSignal, body?: unknown, headers?: Record<string, string>): Promise<T> {
     const response = await this.request(path, body === undefined ? { headers } : {
-      method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' }
+      method: 'POST', body: JSON.stringify(body), headers: { ...headers, 'content-type': 'application/json' }
     }, signal)
     return JSON.parse((await limitedResponse(response, 6 * 1024 * 1024)).toString('utf8')) as T
   }
@@ -247,6 +252,7 @@ export class MessagingCloud {
     if (!person(value?.self) || (value.historySync !== undefined && value.historySync !== true) ||
         (value.assistantSync !== undefined && value.assistantSync !== true) ||
         (value.assistantMemoryPages !== undefined && value.assistantMemoryPages !== true) ||
+        (value.cloudKnowledge !== undefined && value.cloudKnowledge !== true) ||
         !(value.organization === null || person(value.organization)) ||
       (value.organizations !== undefined && (!Array.isArray(value.organizations) || !value.organizations.every(person))) ||
       !Array.isArray(value.contacts) || !value.contacts.every(organizationContact) ||
@@ -309,15 +315,25 @@ export class MessagingCloud {
   }
 
   async inbox(signal: AbortSignal, visibleRoom?: string) {
-    const result = await this.json<{ messages: unknown; recalls?: unknown; assistantTyping?: unknown }>('/inbox', signal,
-      undefined, visibleRoom ? { 'x-ework-im-visible-room': visibleRoom } : undefined)
+    type KnowledgeRequest = { id: string; assistantId: string; profileId: string; query: string; folderId: string; roomId: string; requesterId: string }
+    const result = await this.json<{ messages: unknown; recalls?: unknown; assistantTyping?: unknown; knowledgeRequests?: KnowledgeRequest[] }>('/inbox', signal,
+      undefined, { 'x-ework-im-knowledge-relay': '1', ...(visibleRoom && { 'x-ework-im-visible-room': visibleRoom }) })
     const recalls = result?.recalls ?? []
     const assistantTyping = result?.assistantTyping ?? []
+    const knowledgeRequests = result?.knowledgeRequests ?? []
     if (!Array.isArray(result?.messages) || result.messages.length > 100 || !result.messages.every(message => wireMessage(message)) ||
       !Array.isArray(recalls) || recalls.length > 100 || !recalls.every(validIdentifier) ||
-      !Array.isArray(assistantTyping) || assistantTyping.length >= MESSAGING_GROUP_MEMBER_LIMIT || !assistantTyping.every(isMessagingGroupAssistant))
+      !Array.isArray(assistantTyping) || assistantTyping.length >= MESSAGING_GROUP_MEMBER_LIMIT || !assistantTyping.every(isMessagingGroupAssistant) ||
+      !Array.isArray(knowledgeRequests) || knowledgeRequests.length > 6 || !knowledgeRequests.every(item =>
+        validIdentifier(item?.id) && isMessagingGroupAssistant(item.assistantId) && isMessagingAssistant(item.profileId) &&
+        bounded(item.query, MESSAGING_TEXT_LIMIT) && isKnowledgeFileId(item.folderId) && validIdentifier(item.roomId) && validIdentifier(item.requesterId)))
       throw Error('收件箱返回了无效数据。')
-    return { messages: result.messages, recalls: [...new Set(recalls)], assistantTyping: [...new Set(assistantTyping)] }
+    return { messages: result.messages, recalls: [...new Set(recalls)], assistantTyping: [...new Set(assistantTyping)], knowledgeRequests }
+  }
+
+  async answerGroupKnowledge(id: string, answer: { available: boolean; items: { title: string; text: string }[] }, signal: AbortSignal) {
+    if (!validIdentifier(id)) throw Error('知识库请求标识无效。')
+    return await this.json<{ ok: true }>(`/group-knowledge/${id}`, signal, answer)
   }
 
   async history(after: number, signal: AbortSignal) {
@@ -452,7 +468,8 @@ export class MessagingCloud {
     const path = forwardedChildren ? '/messages/merged/nested' : forwarded ? '/messages/merged' : '/messages'
     if (forwarded !== undefined) validateMergedMessage(message)
     const payload = sendPayload(message)
-    const result = await this.json<{ message: unknown }>(path, signal, payload).catch(error => {
+    const result = await this.json<{ message: unknown }>(path, signal, payload,
+      roomId ? { 'x-ework-im-knowledge-relay': '1' } : undefined).catch(error => {
       if (payload.assistantId && payload.mentions.length && error instanceof MessagingCloudError &&
         error.status === 400 && error.code === 'INVALID_REQUEST') {
         return this.json<{ message: unknown }>(path, signal, { ...payload, mentions: [], groupAssignments: undefined })

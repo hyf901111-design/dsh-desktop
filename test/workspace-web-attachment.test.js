@@ -1,11 +1,12 @@
 import {createHash} from 'node:crypto'
 import {readdirSync} from 'node:fs'
-import {mkdtemp,readFile,readdir,realpath,rm,symlink,unlink,writeFile} from 'node:fs/promises'
+import {mkdir,mkdtemp,readFile,readdir,realpath,rm,symlink,unlink,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {basename,dirname,join} from 'node:path'
 import {afterEach,expect,it,vi} from 'vitest'
-import {downloadWorkspaceAttachment,prepareGeneratedVideoAttachment,workspaceAttachmentWritable} from '../packages/dsh-research-task-runtime/workspace-web-attachment.js'
+import {downloadWorkspaceAttachment,prepareGeneratedVideoAttachment,saveGroupGeneratedImage,workspaceAttachmentWritable} from '../packages/dsh-research-task-runtime/workspace-web-attachment.js'
 import {allowsWorkspaceAttachment} from '../packages/dsh-research-task-runtime/client-web-scope.js'
+import {bindGroupDeliveryFolder} from '../packages/dsh-research-task-runtime/group-work-context.js'
 
 const roots=[]
 afterEach(async()=>{await Promise.all(roots.splice(0).map(root=>rm(root,{force:true,recursive:true})))})
@@ -55,6 +56,25 @@ it('publishes generated MP4 under the original session and revokes delivery if t
   await expect(save(bytes)).rejects.toThrow(/视频格式/)
   f.state.epoch='new-account'
   await expect(save(video)).rejects.toThrow(/工作区已变化/)
+})
+
+it('publishes generated media to the original group task delivery folder alongside the work session result', async () => {
+  const f = await fixture()
+  const outputFolder = '交付-12345678-1234-1234-1234-123456789abc'
+  const requestId = '22345678-1234-1234-1234-123456789abc'
+  await mkdir(join(f.root, outputFolder))
+  f.session.events = [{ type: 'user/message', data: { id: 'group-request', role: 'user',
+    source: { kind: 'user', clientMode: 'group-work', rpcId: requestId },
+    content: [{ type: 'text', text: '制作一段沙滩海浪的视频和封面图片' }] } }]
+  expect(() => bindGroupDeliveryFolder(f.session, outputFolder.slice(3), outputFolder)).toThrow(/交付目录无效/)
+  bindGroupDeliveryFolder(f.session, requestId, outputFolder)
+  const video = Buffer.from('000000186674797069736f6d00000000', 'hex')
+  const save = await prepareGeneratedVideoAttachment(f.ctx, { session: f.session })
+  const original = await save(video)
+  expect(await readFile(join(f.root, original.path))).toEqual(video)
+  expect(await readFile(join(f.root, outputFolder, '生成视频.mp4'))).toEqual(video)
+  await saveGroupGeneratedImage(f.ctx, { session: f.session }, bytes)
+  expect(await readFile(join(f.root, outputFolder, '生成图片.png'))).toEqual(bytes)
 })
 
 it('saves generated video in a standalone conversation with a writable session directory',async()=>{

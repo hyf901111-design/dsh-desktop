@@ -47,15 +47,31 @@ it('preserves native pane behavior, removes eager creation, and keeps compact fi
 it('uses the global sidebar store without persisting a fake session, then hands its tabs to the created session',()=>{
  const source=patchPendingConversationPanel(readFileSync('build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js','utf8')),start=source.indexOf('function seedRightTab'),end=source.indexOf('\n\t\t//#endregion',start);
  const makeDefaultState=(width,panelOpen)=>({width,panelOpen,splits:{id:'main',kind:'leaf',tabs:[{id:'files',type:'editor'}],active:'files'}}),values=new Map(),storage={getItem:key=>values.get(key),setItem:(key,value)=>values.set(key,value)};
- const Store=new Function('makeDefaultState','SIDEBAR_PREFS_DEFAULTS','localStorage','loadState','maxCounterId','allLeaves','mapLeaf','let nextIdCounter=0;'+source.slice(start,end)+';return SidebarStore')(makeDefaultState,{},storage,()=>makeDefaultState(340,false),()=>0,allLeaves,mapLeaf),store=new Store(),persist=vi.fn();store.schedulePersist=persist;
+ const scrubTabs=source.slice(source.indexOf('function persistableSidebarState'),source.indexOf('function readSessionPanelState'))
+ const closeTab=(state,paneId,id)=>({...state,splits:mapLeaf(state.splits,paneId,leaf=>{
+  leaf.tabs=leaf.tabs.filter(tab=>tab.id!==id)
+  if(leaf.active===id)leaf.active=leaf.tabs.at(-1)?.id??null
+ })})
+ const Store=new Function('makeDefaultState','SIDEBAR_PREFS_DEFAULTS','localStorage','loadState','maxCounterId','allLeaves','mapLeaf','findPaneIdOf','closeTab',
+  'let nextIdCounter=0;'+source.slice(start,end)+scrubTabs+';return SidebarStore')(
+  makeDefaultState,{},storage,()=>makeDefaultState(340,false),()=>0,allLeaves,mapLeaf,()=> 'main',closeTab)
+ const store=new Store(),persist=vi.fn();store.schedulePersist=persist;
  store.reduce(state=>({...state,panelOpen:true,width:400}));expect(store.getSnapshot().sessionId).toBeUndefined();expect(store.getSnapshot().state.splits.tabs[0].type).toBe('sherlock-research-conversation');expect(store.bySession.has(undefined)).toBe(false);expect(persist).not.toHaveBeenCalled();
- store.reduce(state=>({...state,splits:{...state.splits,active:'files'}}))
+ const knowledge={id:'knowledge-file:1234',type:'editor',title:'知识库原文件'}
+ const attachment={id:'knowledge-file:messaging:example',type:'editor',title:'聊天附件'}
+ store.reduce(state=>({...state,splits:{...state.splits,tabs:[...state.splits.tabs,knowledge,attachment],active:attachment.id}}))
  store.adoptPending('first');store.setSession('first')
  expect(store.getSnapshot().state.splits.active).toBe('sherlock-research-conversation')
- expect(store.pendingState.splits.active).toBe('files')
- expect(store.getSnapshot().state.width).toBe(400);expect(store.getSnapshot().state.panelOpen).toBe(true);expect(persist).toHaveBeenCalledWith('first',expect.any(Object));store.setSession(undefined);expect(store.getSnapshot().state.width).toBe(400);
+ expect(store.getSnapshot().state.splits.tabs).toContainEqual(knowledge)
+ expect(store.getSnapshot().state.splits.tabs).not.toContainEqual(attachment)
+ expect(store.pendingState.splits.active).toBe(attachment.id)
+ const workState=store.getSnapshot().state
+ store.reduceFor(undefined,state=>closeTab(state,'main',attachment.id))
+ expect(store.getSnapshot().state).toBe(workState)
+ expect(store.bySession.has(undefined)).toBe(false)
+ expect(store.getSnapshot().state.width).toBe(400);expect(store.getSnapshot().state.panelOpen).toBe(true);expect(persist).toHaveBeenCalledExactlyOnceWith('first',expect.any(Object));store.setSession(undefined);expect(store.getSnapshot().state.width).toBe(400);
  const library='sherlock-knowledge-library'
- expect(store.getSnapshot().state.splits.tabs.map(tab=>tab.id)).toEqual(['sherlock-research-conversation',library,'files'])
+ expect(store.getSnapshot().state.splits.tabs.map(tab=>tab.id)).toEqual(['sherlock-research-conversation',library,'files',knowledge.id])
  expect(store.getSnapshot().state.splits.tabs[1].meta?.sherlockClosable).not.toBe(false)
  store.setSession('project');expect(store.getSnapshot().state.splits.active).toBe('files')
  expect(store.getSnapshot().state.splits.tabs.map(tab=>tab.id)).toEqual([library,'files'])

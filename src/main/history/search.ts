@@ -1,4 +1,5 @@
 import { canvasHumanText } from '../../../packages/dsh-research-task-runtime/canvas-task-routing.js'
+import { visibleGroupReply, visibleGroupWorkMessage } from '../../../packages/dsh-research-task-runtime/group-work-display.js'
 import { readFile } from 'node:fs/promises'
 import { setTimeout as pause } from 'node:timers/promises'
 import { historyCitation, historySessionId, type HistoryHit } from '../../shared/history-search'
@@ -185,10 +186,11 @@ export class HistorySearch {
     const message = event?.data?.message ?? event?.data
     const role = event?.type === 'assistant/message' ? 'assistant' :
       event?.type === 'user/message' && message?.source?.kind === 'user' ? 'user' : undefined
-    const content = message?.content
+    const content = visibleGroupWorkMessage(message)?.content
     const raw = typeof content === 'string' ? content : (content ?? [])
       .filter(part => part.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n')
-    const text = role === 'user' ? canvasHumanText(raw) : raw
+    const text = role === 'user' ? canvasHumanText(raw)
+      : /^athena-[a-f0-9]{64}$/u.test(id) ? visibleGroupReply(raw) ?? raw : raw
     if (!role || !text?.trim()) return
     const needle = snippet?.replace(/^[…\s]+|[…\s]+$/gu, '') ?? ''
     const lower = text.toLowerCase()

@@ -6,7 +6,7 @@ import { EworkGalleryImage, EworkImageLightbox, IMAGE_PREVIEW_CSS } from '../../
 import { canRecallMessagingMessage, messagingContactOrganizations, messagingOrganizations,
   type MessagingAttachment, type MessagingDirectory, type MessagingForwardedBundle, type MessagingForwardedChild,
   type MessagingGroupJoinNotice, type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
-import { AttachmentCard, Avatar, IconButton, imageMime, messageText, Modal, summary, timeLabel, type ReadAttachment, type ThumbnailSizes } from './components'
+import { AttachmentCard, Avatar, IconButton, InlineVideoAttachment, imageMime, messageText, Modal, summary, timeLabel, videoMime, type ReadAttachment, type ThumbnailSizes } from './components'
 import { MessagingIcon, type IconName } from './icons'
 import { MessageReactionPicker, ReactionChips, useMessageReactions, type MessageReactionApi } from './reactions'
 
@@ -219,7 +219,7 @@ function MessageProfile({ name, self, image, athena, character, personId, organi
 
 export function Messages({ messages, accountId, conversationId, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
   athenaPending = false, groupAssistantTyping, groupAssistantProgress, groupAssistantProgressById, assistant = DEFAULT_ATHENA_PROFILE, joinNotice, joinNotices, selectedMenu, selectedMessages, toggleMessage, load, preview, save, menu, perform, earlier, locateReply,
-  loading = false, readingPosition, onReadingPosition, thumbnailSizes, reactionApi, report, previewGroupResult, openGroupPrivateChat }: {
+  loading = false, readingPosition, onReadingPosition, thumbnailSizes, reactionApi, report, previewGroupResult, openGroupPrivateChat, videoSource }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
   directory: MessagingDirectory | null; accountProfile?: MessageAccountProfile; active: boolean;
   athenaPending?: boolean; canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
@@ -236,7 +236,8 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   loading?: boolean; readingPosition?: MessageReadingPosition; onReadingPosition?: (position: MessageReadingPosition | undefined) => void;
   thumbnailSizes?: ThumbnailSizes; reactionApi?: MessageReactionApi; report?: (error: string) => void
   previewGroupResult?: (message: MessagingMessage) => void
-  openGroupPrivateChat?: (conversationId: string) => void
+  openGroupPrivateChat?: (message: MessagingMessage, conversationId: string) => void
+  videoSource?: (id: string) => Promise<string | undefined>
 }) {
   const view = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
@@ -505,21 +506,31 @@ export function Messages({ messages, accountId, conversationId, group, people, d
                       setForwardedId(message.id)
                     }} />
                   : <>
-                    {message.attachments.map(file => <AttachmentCard key={file.id} attachment={file} load={load} thumbnailSizes={thumbnailSizes}
-                      open={() => openAttachment(file, message.attachments, message.id)} />)}
+                    {message.attachments.map(file => group && active && !selecting && videoMime.test(file.mime)
+                      ? <InlineVideoAttachment key={file.id} attachment={file} load={load} videoSource={videoSource} open={() => preview(file)} />
+                      : <AttachmentCard key={file.id} attachment={file} load={load} thumbnailSizes={thumbnailSizes}
+                        open={() => openAttachment(file, message.attachments, message.id)} />)}
                     {(displayMessage.text || message.replyTo) && <div className="im-bubble">
                       {message.replyTo && <button type="button" className="im-quote"
                         aria-label={`定位引用消息：${quoteText}`} title={quoteText}
                         disabled={loadingEarlier && !quote} onClick={() => void jumpToReply(message.replyTo!)}>{quoteText}</button>}
-                      {displayMessage.text && <RenderText message={displayMessage} people={people} />}
+                      {message.groupPrivateResult?.kind === 'directory' ? <div className="im-private-result-summary">
+                        <strong>本机目录清单</strong>
+                        <small>仅你可见 · 来自 {message.groupPrivateResult.roomName}</small>
+                        <ul aria-label="目录摘要">{message.groupPrivateResult.directory.items.slice(0, 3).map(item =>
+                          <li key={item.name} title={item.name}>{item.name}</li>)}</ul>
+                      </div> : displayMessage.text && <RenderText message={displayMessage} people={people} />}
+                      {message.groupPrivateResult && message.groupPrivateResult.kind !== 'directory' &&
+                        <small className="im-private-result-source">仅你可见 · 来自 {message.groupPrivateResult.roomName}</small>}
                       {!selecting && message.groupPrivateResult && previewGroupResult && <button type="button"
-                        className="im-secondary im-private-result-button" onClick={() => previewGroupResult(message)}>预览私聊结果</button>}
+                        className="im-secondary im-private-result-button" onClick={() => previewGroupResult(message)}>
+                        {message.groupPrivateResult.kind === 'directory' ? '查看完整清单' : '查看结果'}</button>}
                       {!selecting && group && quote?.senderId === accountId &&
-                        message.text === '本轮操作结果已放到请求者与我的私聊。' &&
+                        (message.text === '本轮操作结果已放到请求者与我的私聊。' || message.text.startsWith('截图已放到请求者与我的私聊')) &&
                         directory?.rooms.find(room => room.id === message.roomId)?.assistants
                           ?.filter(seat => seat.id === message.senderId && seat.ownerId === accountId)
                           .map(seat => <button type="button" key={seat.id} className="im-secondary im-private-result-button"
-                            onClick={() => openGroupPrivateChat?.(seat.profileId)}>打开私聊结果</button>)}
+                            onClick={() => openGroupPrivateChat?.(message, seat.profileId)}>查看私聊结果</button>)}
                       {agentSender && <div className="im-agent-sent-badge"
                         title={mine ? `由你的智能体「${agentSender}」代为发送` : `由对方的智能体「${agentSender}」代为发送`}>
                         <span className="im-agent-sent-sparkle" aria-hidden="true">✦</span>

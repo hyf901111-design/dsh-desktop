@@ -224,7 +224,7 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
     return {...routed,system:(routed.system||'')+'\n'+LOST_VIEW_GUIDANCE,
      tools:routed.tools?.filter(tool=>!isVisibleCapabilityTool(tool.name))}
    }
-   const intent=workspaceReferenceIntent(turn)
+   const intent=turn.backgroundWork ? undefined : workspaceReferenceIntent(turn)
    let effective=turn
    if(intent&&readWorkspaceReference){
     let pending=referenceReads.get(turn)

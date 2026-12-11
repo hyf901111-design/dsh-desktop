@@ -9,6 +9,86 @@ import { readJsonBody, isTrustedRequest } from '../packages/dsh-research-task-ru
 import { AthenaService, AthenaModelUnavailable, AthenaSessionRenewal } from '../src/main/messaging/athena.ts'
 import { defaultAthenaModel } from '../packages/dsh-research-task-runtime/athena-model.js'
 import { allowsAthenaApp } from '../packages/dsh-research-task-runtime/athena-intent.js'
+import { groupTranscriptEntry, groupTranscriptState, visibleGroupReply } from '../packages/dsh-research-task-runtime/group-work-display.js'
+
+it('presents group assistant replies and history receipts without their protocol wrappers', () => {
+  const entry = (type, data) => ({ event: { type, data }, view: null })
+  const envelope = JSON.stringify({ status: 'resolved', reply: '查到原始日期。\n\n已在群里回复。', handoffs: [] })
+  const reply = entry('assistant/message', { message: {
+    content: [{ type: 'reasoning', text: '过程' }, { type: 'text', text: envelope }]
+  } })
+  const user = mode => entry('user/message', { source: { kind: 'user', clientMode: mode } })
+  const state = groupTranscriptState([user('athena-group')])
+  const grouped = groupTranscriptEntry(reply, state)
+  expect(grouped.event.data.message.content).toEqual([
+    { type: 'reasoning', text: '过程' }, { type: 'text', text: '查到原始日期。\n\n已在群里回复。' }
+  ])
+  expect(reply.event.data.message.content[1].text).toBe(envelope)
+  expect(groupTranscriptEntry(reply, groupTranscriptState([user('athena')]))).toEqual(grouped)
+  expect(groupTranscriptEntry(reply, groupTranscriptState([user('conversation')]))).toBe(reply)
+  expect(visibleGroupReply('{"status":"resolved","reply":"用户需要这个文件","items":[1]}')).toBeUndefined()
+  expect(visibleGroupReply(JSON.stringify({ status: 'resolved', reply: '{"result":42}', handoffs: [] }))).toBe('{"result":42}')
+  const stream = entry('text-chunks', { texts: ['{"status":'] })
+  expect(groupTranscriptEntry(stream, state).event.data.texts).toEqual([])
+  expect(groupTranscriptEntry(stream, groupTranscriptState([user('conversation')]))).toBe(stream)
+
+  const contents = { items: [{ sender: '成员甲', text: '样稿周三截止', messageId: 'internal-id' }], nextBefore: null, syncIncomplete: false }
+  const result = entry('tool/result', { message: { source: { callId: 'history-call' },
+    content: [{ type: 'tool-result', content: [{ type: 'text', text: JSON.stringify(contents) }] }] } })
+  expect(groupTranscriptEntry(result, state)).toBe(result)
+  groupTranscriptEntry(entry('tool/call', { name: 'athena_group_history', callId: 'history-call' }), state)
+  const summary = groupTranscriptEntry(result, state).event.data.message.content[0].content[0].text
+  expect(summary).toBe('查到 1 条群消息\n\n成员甲 · 样稿周三截止')
+  expect(result.event.data.message.content[0].content[0].text).toContain('internal-id')
+})
+
+it('keeps group work evidence out of history and authorizes retrieval only for the matching session and turn', async () => {
+  const tools = new Map(), hooks = new Map()
+  const ctx = {
+    tools: { register(tool) { tools.set(tool.name, tool); return () => tools.delete(tool.name) }, guard: () => () => {} },
+    on(name, hook) { hooks.set(name, hook); return () => hooks.delete(name) },
+    webServer: { register: () => () => {} }
+  }
+  const signal = new AbortController().signal
+  const service = new AthenaService({ runtime: () => undefined })
+  const age = '由更早的群消息提供'
+  const earlier = { id: 'old', role: 'user', content: [{ type: 'text', text: '另一项工作' }] }
+  const requestId = '12345678-1234-1234-1234-123456789abc'
+  const message = { id: 'work-user-message', role: 'user', source: { kind: 'user', clientMode: 'group-work', rpcId: requestId },
+    content: [{ type: 'text', text: '把较早的方案整理成文件' }] }
+  const agent = { id: 'workspace-session', session: { header: {}, events: [{ type: 'user/message', data: message }] } }
+  const outputFolder = '交付-22345678-1234-1234-1234-123456789abc'
+  const history = { items: [{ messageId: 'past', text: age }], nextBefore: null, syncIncomplete: false }
+  const readHistory = vi.fn(async () => history)
+  let current = true
+  const release = service.bindGroupWorkContext(requestId, { sessionId: agent.id, outputFolder, reference: '少量相关摘录', signal,
+    isCurrent: () => current, readHistory })
+  const dispose = registerAthenaRuntime(ctx, { env: { SHERLOCK_RESEARCH_CONTEXT_TOKEN: 'test',
+    SHERLOCK_RESEARCH_CONTEXT_URL: 'http://127.0.0.1:1234' },
+    request: async (_url, init) => Response.json(await service.action(JSON.parse(init.body), init.signal)) })
+  try {
+    const name = 'athena_group_history'
+    const context = () => hooks.get('agent/request-context')({ agent }, async () => ({
+      system: 'base', messages: [earlier, message], tools: [{ name }, { name: 'bash' }, { name: 'athena_context' }]
+    }))
+    const projected = await context()
+    expect(projected.system).toContain(outputFolder)
+    expect(projected.tools.map(tool => tool.name)).toEqual([name, 'bash'])
+    expect(projected.messages).toHaveLength(1)
+    expect(projected.messages[0].content[1].text).toContain('少量相关摘录')
+    expect(message.content).toEqual([{ type: 'text', text: '把较早的方案整理成文件' }])
+    await expect(tools.get(name).execute({ query: '方案' }, { agent, signal })).resolves.toEqual(history)
+    expect(readHistory).toHaveBeenCalledWith({ query: '方案', before: undefined, messageId: undefined }, expect.any(AbortSignal))
+    await expect(service.action({ turnId: requestId, sessionId: 'another-session', operation: 'group-work-context' }, signal))
+      .rejects.toThrow('授权已结束')
+    await expect(tools.get(name).execute({ roomId: 'other' }, { agent, signal })).rejects.toThrow('检索参数无效')
+    current = false
+    await expect(tools.get(name).execute({}, { agent, signal })).rejects.toThrow('授权已结束')
+    current = true
+    release()
+    await expect(context()).rejects.toThrow('授权已结束')
+  } finally { dispose(); release() }
+})
 
 it('keeps a named source read-only when the request names a different delivery application', () => {
   const text = '请用知识库资料整理成一份演示文稿。'
@@ -26,7 +106,7 @@ it('bounds old context at a complete turn and keeps all active tool pairs', () =
   expect(boundedAthenaHistory(messages, 'now').map(item => item.id)).toEqual(['recent', 'useful', 'now', 'working'])
 })
 
-it('enforces a configured folder for private knowledge search and document reads', async () => {
+it.each(['folder', 'cloud'])('enforces a configured %s for private knowledge search and document reads', async scope => {
   const root = await mkdtemp(join(tmpdir(), 'ework-athena-folder-'))
   const id = '12345678-1234-1234-1234-123456789abc'
   const signal = new AbortController().signal
@@ -36,29 +116,44 @@ it('enforces a configured folder for private knowledge search and document reads
     return { text: '已授权文件正文' }
   })
   const retrieve = vi.fn()
+  const retrieveCloudKnowledge = vi.fn(async (source, query) => {
+    if (source === 'knowledge') return { documents: [{ name: '已授权文件' }] }
+    if (query !== 'approved') throw Error('文件不在当前智能体所选的知识库中。')
+    return { text: '已授权文件正文' }
+  })
   let service, failure
   const server = createServer(async (req, res) => {
     try {
       expect((await readJsonBody(req)).knowledgeScoped).toBe(true)
-      const search = (source, query) => service.action({ turnId: id, operation: 'search', source, query }, signal)
+      const search = (source, query, offset) => service.action({ turnId: id, operation: 'search', source, query, offset }, signal)
       await expect(search('knowledge', '流程')).resolves.toEqual({ documents: [{ name: '已授权文件' }] })
       await expect(search('document', 'approved')).resolves.toEqual({ text: '已授权文件正文' })
       await expect(search('document', 'outside')).rejects.toThrow('文件不在')
       await expect(search('shared', '流程')).rejects.toThrow('只能读取')
-      await expect(service.action({ turnId: id, operation: 'open', app: 'knowledge' }, signal)).rejects.toThrow('所选文件夹')
+      await expect(service.action({ turnId: id, operation: 'open', app: 'knowledge' }, signal)).rejects.toThrow('所选')
+      if (scope === 'cloud') await expect(search('document', 'approved', 24000)).resolves.toEqual({ text: '已授权文件正文' })
       res.end(JSON.stringify({ text: '仅引用已授权文件' }))
     } catch (error) { failure = error; res.writeHead(500).end() }
   })
   try {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     service = new AthenaService({ root, token: 'test', runtime: () => 'http://127.0.0.1:' + server.address().port,
-      retrieve, searchKnowledgeFolder, readKnowledgeFolder, navigate: vi.fn(), isWorkspaceCurrent: () => true,
+      retrieve, retrieveCloudKnowledge, searchKnowledgeFolder, readKnowledgeFolder, navigate: vi.fn(), isWorkspaceCurrent: () => true,
       insertImage: vi.fn(), workspace: vi.fn() })
-    await service.run({ id, sessionId: 'athena-' + 'a'.repeat(64), owner: 'alice', knowledgeFolderId: 'allowed-folder',
+    await service.run({ id, sessionId: 'athena-' + 'a'.repeat(64), owner: 'alice',
+      ...(scope === 'cloud' ? { cloudKnowledge: true } : { knowledgeFolderId: 'allowed-folder' }),
       text: '查知识库流程', files: [], messages: () => [], searchHistory: () => [], images: () => [], image: () => undefined,
       isCurrent: () => true, isVisible: () => true, signal }).catch(error => { throw failure ?? error })
-    expect(searchKnowledgeFolder).toHaveBeenCalledWith('allowed-folder', '流程', 0, 'alice', expect.any(AbortSignal))
-    expect(readKnowledgeFolder).toHaveBeenCalledWith('allowed-folder', 'outside', 0, 'alice', expect.any(AbortSignal))
+    if (scope === 'cloud') {
+      expect(retrieveCloudKnowledge).toHaveBeenCalledWith('knowledge', '流程', 0, 'alice', expect.any(AbortSignal))
+      expect(retrieveCloudKnowledge).toHaveBeenCalledWith('document', 'approved', 24000, 'alice', expect.any(AbortSignal))
+      expect(searchKnowledgeFolder).not.toHaveBeenCalled()
+      expect(readKnowledgeFolder).not.toHaveBeenCalled()
+    } else {
+      expect(searchKnowledgeFolder).toHaveBeenCalledWith('allowed-folder', '流程', 0, 'alice', expect.any(AbortSignal))
+      expect(readKnowledgeFolder).toHaveBeenCalledWith('allowed-folder', 'outside', 0, 'alice', expect.any(AbortSignal))
+      expect(retrieveCloudKnowledge).not.toHaveBeenCalled()
+    }
     expect(retrieve).not.toHaveBeenCalled()
   } finally {
     await new Promise(resolve => server.close(resolve))
@@ -85,7 +180,8 @@ it('passes distinct group knowledge states across the runtime boundary and disca
   try {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     const service = new AthenaService({ root, token: 'test', runtime: () => 'http://127.0.0.1:' + server.address().port,
-      retrieve: vi.fn(), searchKnowledgeFolder, navigate: vi.fn(), isWorkspaceCurrent: () => true,
+      retrieve: vi.fn(), searchKnowledgeFolder, knowledgeFolders: async () => [{ id: 'owner-folder' }],
+      navigate: vi.fn(), isWorkspaceCurrent: () => true,
       insertImage: vi.fn(), workspace: vi.fn() })
     const turn = { group: true, groupContext: 'current', id: '12345678-1234-1234-1234-123456789abc',
       sessionId: 'athena-' + 'a'.repeat(64), owner: 'alice', text: '查找验收流程', files: [],
@@ -214,13 +310,14 @@ it.each([
   { title: 'group model with owner-authorized memory', group: true, groupMemory: true, inputModalities: ['text'] },
   { title: 'owner task delegated to Work with verified group evidence', group: true, groupWork: true, inputModalities: ['text'] },
   { title: 'authorized public poster downloadable as a group attachment', group: true, groupTool: 'athena_group_public_file', inputModalities: ['text'] },
+  { title: 'public image search with a fallible ranked download', group: true, groupTool: 'athena_group_public_file', imageCatalog: true, inputModalities: ['text'] },
   { title: 'authorized presentation with a progress event and artifact', group: true, groupTool: 'athena_group_presentation', inputModalities: ['text'] },
   { title: 'authorized daily reminder sent to the original group', group: true, groupMemory: true, groupTool: 'athena_group_schedule',
     groupReminder: true, inputModalities: ['text', 'image'] },
   { title: 'group browser claim without a tool receipt', group: true, groupTool: 'browser_use', skipDeviceOperation: true, inputModalities: ['text', 'image'] },
   ...['athena_group_schedule', 'browser_use', 'computer_use'].map(groupTool =>
     ({ title: 'authorized group ' + groupTool, group: true, groupTool, inputModalities: ['text', 'image'] }))
-])('routes Athena through the $title', async ({ selected, inputModalities, group, groupTool, groupReminder, groupMemory, groupWork, skipDeviceOperation }) => {
+])('routes Athena through the $title', async ({ selected, inputModalities, group, groupTool, groupReminder, groupMemory, groupWork, skipDeviceOperation, imageCatalog }) => {
   const root = await mkdtemp(join(tmpdir(), 'athena-runtime-test-'))
   const hooks = new Map()
   const tools = new Map()
@@ -246,7 +343,21 @@ it.each([
   const png = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10, 12, 20)
   const posterPage = 'https://films.example.test/odyssey?tracking=example'
   const posterImage = 'https://films.example.test/images/official-poster'
+  const imageSource = 'https://commons.wikimedia.org/wiki/File:Summit_at_sunrise.png'
   const publicGroupDownload = vi.fn(async url => {
+    if (url.hostname === 'commons.wikimedia.org' && url.pathname === '/w/api.php') {
+      expect(url.searchParams.get('gsrsearch')).toBe('mountain summit at sunrise')
+      return Response.json({ query: { pages: [
+        { pageid: 11, index: 1, title: 'File:Sunrise.png', imageinfo: [{ mime: 'image/png', size: 10,
+          url: 'https://upload.wikimedia.org/first.png', descriptionurl: 'https://commons.wikimedia.org/wiki/File:Sunrise.png' }] },
+        { pageid: 12, index: 2, title: 'File:Summit at sunrise.png', imageinfo: [{ mime: 'image/png', size: 10,
+          url: 'https://upload.wikimedia.org/second.png', descriptionurl: imageSource,
+          extmetadata: { Artist: { value: '<a>Example author</a>' }, LicenseShortName: { value: 'CC BY 4.0' } } }] },
+        { pageid: 13, index: 3, title: 'File:Invalid.png', imageinfo: [{ mime: 'image/png', size: 10,
+          url: 'https://unrelated.example/image.png', descriptionurl: imageSource }] }
+      ] } })
+    }
+    if (url.href === 'https://upload.wikimedia.org/second.png') return new Response(png)
     if (url.href === posterPage) return new Response(
       '<meta property="og:image" content="/site-banner.png"><img src="/images/official-poster" alt="Official poster">',
       { headers: { 'content-type': 'text/html' } })
@@ -311,6 +422,16 @@ it.each([
               } else if (publicPosterTurn) {
                 const exec = { agent: this, name: groupTool }
                 const execute = args => tools.get(groupTool).execute(args, exec)
+                if (imageCatalog) {
+                  await expect(execute({ imageIds: ['12'] })).rejects.toThrow('本轮搜索')
+                  const candidates = await execute({ query: 'mountain summit at sunrise' })
+                  expect(candidates.images.map(({ id }) => id)).toEqual(['11', '12'])
+                  await expect(execute({ imageIds: ['13'] })).rejects.toThrow('本轮搜索')
+                  await expect(execute({ imageIds: ['11', '12'] })).resolves.toMatchObject({
+                    status: 'ready', source: imageSource, name: 'Summit at sunrise.png', credit: 'Example author · CC BY 4.0'
+                  })
+                  expect(publicGroupDownload.mock.calls.slice(-2).map(([url]) => url.pathname)).toEqual(['/first.png', '/second.png'])
+                } else {
                 await expect(execute({ url: posterPage, roomId: 'another-group' })).rejects.toThrow('HTTPS')
                 await expect(execute({ url: 'http://localhost/poster.png' })).rejects.toThrow('HTTPS')
                 await expect(hooks.get('tools/execute')({ ...exec, arguments: { url: posterPage } }, () => execute({ url: posterPage })))
@@ -319,6 +440,7 @@ it.each([
                 expect(progress).toHaveBeenCalledWith('正在取得公开群附件')
                 await expect(execute({ url: posterPage })).resolves.toMatchObject({ status: 'ready' })
                 expect(publicGroupDownload.mock.calls.map(([url]) => url.href)).toEqual([posterPage, posterImage])
+                }
               } else if (groupTool === 'athena_group_presentation') {
                 const args = { title: '项目报告', slides: [{ heading: '结果', text: '合成正文。' }] }
                 const execute = () => tools.get(groupTool).execute(args, { agent: this })
@@ -416,7 +538,9 @@ it.each([
   try {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     const url = 'http://127.0.0.1:' + server.address().port
-    service = new AthenaService({ root, token, runtime: () => url, retrieve, searchKnowledgeFolder, navigate: async command => ({ app: command.app, ...(command.app !== 'browser' && { sessionId: 'ppt' }) }),
+    service = new AthenaService({ root, token, runtime: () => url, retrieve, searchKnowledgeFolder,
+      knowledgeFolders: async () => [{ id: 'room-library' }],
+      navigate: async command => ({ app: command.app, ...(command.app !== 'browser' && { sessionId: 'ppt' }) }),
       isWorkspaceCurrent: () => true, insertImage, groupSchedule, groupPresentation, publicGroupDownload, work })
     const unauthorized = await fetch(url + '/sherlock/athena/turn', { method: 'POST' })
     expect(unauthorized.status).toBe(403)
@@ -440,14 +564,15 @@ it.each([
         source: groupTool === 'athena_group_presentation' ? '引用了同一群内的青松项目' : undefined,
         progress, isCurrent: () => current, groupRoom: { roomId: 'source-room', assistantId: 'own-agent' },
         text: groupReminder ? '每天在群里晚上8点提醒大家看新闻' :
-          groupTool === 'athena_group_schedule' ? '每天九点提醒我喝水' : publicPosterTurn ? '帮我找一张奥德赛的电影海报发群里' : '打开我这台电脑上的页面。'
+          groupTool === 'athena_group_schedule' ? '每天九点提醒我喝水' : imageCatalog ? '帮我找一张山顶日出的照片' :
+            publicPosterTurn ? '帮我找一张奥德赛的电影海报发群里' : '打开我这台电脑上的页面。'
       })
     }
     await expect(service.run({ ...turn, model: { provider: 'custom/provider', model: 'unavailable' } })).rejects.toBeInstanceOf(AthenaModelUnavailable)
     expect(agent).toBeUndefined()
     const result = await service.run(turn)
     if (groupWork) {
-      expect(result).toEqual({ privateWork: true, text: '已创建交付物', files: [] })
+      expect(result).toEqual({ text: '已创建交付物', files: [] })
       expect(work).toHaveBeenCalledOnce()
       expect(work).toHaveBeenCalledWith(expect.objectContaining({
         text: turn.groupWork, source: expect.stringContaining('入群前确定为青松项目。'),
@@ -458,6 +583,11 @@ it.each([
     }
     expect(work).not.toHaveBeenCalled()
     if (publicPosterTurn) {
+      if (imageCatalog) {
+        expect(result.text).toBe('公开附件来源：' + imageSource + '\nExample author · CC BY 4.0')
+        expect(result.files).toEqual([{ attachment: expect.objectContaining({ name: 'Summit at sunrise.png' }), bytes: Buffer.from(png) }])
+        return
+      }
       expect(result.text).toBe('公开附件来源：https://films.example.test/odyssey')
       expect(result.files).toEqual([{ attachment: expect.objectContaining({ name: 'official-poster.png', mime: 'image/png' }), bytes: Buffer.from(png) }])
       expect(captured.messages[0].content).toEqual([{ type: 'text', text: turn.text }])

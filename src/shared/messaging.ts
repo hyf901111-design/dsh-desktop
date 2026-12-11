@@ -18,7 +18,6 @@ export const MESSAGING_OPEN_CONVERSATION = 'messaging:open-conversation'
 export const MESSAGING_ATTACHMENT_LIMIT = 20 * 1024 * 1024
 export const MESSAGING_ATTACHMENT_COUNT = 4
 export const MESSAGING_TEXT_LIMIT = 8000
-export const MESSAGING_GROUP_CONTEXT_LIMIT = 32_000
 export const MESSAGING_GROUP_MEMBER_LIMIT = 30
 export const MESSAGING_GROUP_TASK_LIMIT = 600
 export const MESSAGING_REACTION_LIMIT = 8
@@ -26,19 +25,20 @@ export const MESSAGING_REACTION_BATCH = 100
 export const MESSAGING_FORWARD_LIMIT = 30
 export const MESSAGING_FORWARD_BYTES = 64 * 1024
 
-export type MessagingPerson = { id: string; name: string; avatarRevision?: string; assistantCharacter?: string }
+export type MessagingPerson = { id: string; name: string; avatarRevision?: string; assistantCharacter?: string; groupMentionEnabled?: false }
 export type MessagingOrganizationContact = MessagingPerson & { organizationIds?: string[] }
 export type MessagingContactMatch = { contact: MessagingPerson; external: boolean; added: boolean }
 export type MessagingExternalContact = MessagingPerson & { added: boolean }
 export type MessagingRoomAssistantInput = { id: string; profileId: string; name: string; character: string }
-export type MessagingRoomAssistant = MessagingRoomAssistantInput & { ownerId: string }
+export type MessagingRoomAssistant = MessagingRoomAssistantInput & { ownerId: string; groupMentionEnabled?: false }
 export type MessagingGroupJoinNotice = { id: string; createdAt: number; people: MessagingPerson[] }
 export type MessagingRoom = {
   id: string; name: string; memberIds: string[]; ownerId?: string; externalMembers?: MessagingPerson[];
   assistants?: MessagingRoomAssistant[]; joinNotices?: MessagingGroupJoinNotice[];
 }
 export function messagingRoomAssistantPeople(room: MessagingRoom | undefined): MessagingPerson[] {
-  return (room?.assistants ?? []).map(({ id, name, character }) => ({ id, name, assistantCharacter: character }))
+  return (room?.assistants ?? []).map(({ id, name, character, groupMentionEnabled }) =>
+    ({ id, name, assistantCharacter: character, ...(groupMentionEnabled === false && { groupMentionEnabled }) }))
 }
 export type MessagingGroupChange =
   | { operation: 'rename'; name: string }
@@ -50,6 +50,7 @@ export type MessagingDirectory = {
   historySync?: true
   assistantSync?: true
   assistantMemoryPages?: true
+  cloudKnowledge?: true
   organization: MessagingPerson | null
   organizations?: MessagingPerson[]
   contacts: MessagingOrganizationContact[]
@@ -87,6 +88,7 @@ export type MessagingGroupPrivateResult = {
   roomName: string
   assistantId: string
   requestId: string
+  shareAllowed?: boolean
 } & ({ kind: 'directory'; directory: MessagingDirectoryResult }
   | { kind: 'screenshot' }
   | { kind: 'work' }
@@ -101,6 +103,7 @@ export type MessagingWireMessage = {
   text: string
   mentions: string[]
   groupAssignments?: MessagingGroupAssignment[]
+  groupKnowledgeAssignments?: string[]
   attachments: MessagingAttachment[]
   replyTo?: string
   forwarded?: MessagingForwardedBundle
@@ -211,6 +214,7 @@ export type MessagingRequests = {
   'mark-read': [{ conversationId: string }, MessagingSnapshot]
   'save-draft': [MessagingTarget & { text: string; replyTo?: string | null; mentions?: string[] }, MessagingDraft]
   send: [{ conversationId: string; text: string; attachmentIds?: string[]; replyTo?: string | null; mentions?: string[] }, MessagingMessage]
+  'view-group-result': [{ accountId: string; messageId: string }, MessagingMessage | null]
   'choose-group-result-file': [{ accountId: string; messageId: string }, MessagingMessage | null]
   'share-group-result': [{ accountId: string; messageId: string }, MessagingMessage]
   'list-stickers': [{ accountId: string }, MessagingSticker[]]

@@ -52,7 +52,9 @@ function groupToolsFor(session, messageId) {
 }
 
 const textBlocks = message => (message.content ?? []).filter(block => block.type === 'text')
-const modeFor = stamp => Object.hasOwn(welcomePages, stamp) ? 'conversation' : stamp
+const modeFor = stamp => stamp === 'athena-group' ? 'athena'
+  : stamp === 'group-work' || Object.hasOwn(welcomePages, stamp) ? 'conversation' : stamp
+const groupHistoryTool = 'athena_group_history'
 
 function humanModeText(blocks) {
   const contents = blocks.map(block => readImageFactoryContext(block.text)?.text ?? block.text).join('\n')
@@ -138,7 +140,10 @@ export function clientModeTurn(session) {
   const videoRevision = message.id && requestedVideoDurationRevision(authoredInstruction(text))
     ? previousVideoBrief(events, message, mode) : undefined
   const attachedImage = (message.content ?? []).some(block => block.type === 'image' && block.attachment?.attachmentId)
-  state.profile = {...describeTurn(mode, text, factory, videoRevision, attachedImage), workspaceTagged:text!==(recovered?.text ?? authored), messageId:message.id,
+  const profile = describeTurn(mode, text, factory, videoRevision, attachedImage)
+  const backgroundWork = stamp === 'group-work'
+  state.profile = {...profile, workspaceTagged:text!==(recovered?.text ?? authored), messageId:message.id,
+    ...(backgroundWork && {backgroundWork, workspaceTargets:[]}),
     ...(videoRevision && {videoRevision}),
     ...(mode === 'athena' && { athenaGroupTools: groupToolsFor(session, message.id) }),
     ...(welcome ? {welcome, welcomeHelp:welcomeHelpQuestion.test(text.trim())} : {}),
@@ -434,7 +439,8 @@ export function routeModeTools(request, turn) {
       tool.name === 'client_action' ? [nativeTool(tool,entries)] : tool.name === 'client_capabilities' ? [tool] : []) : []}
   }
   if (turn.video && turn.mode !== 'athena') {
-    const tools = turn.offline || turn.localOnly ? [] : request.tools.filter(tool => tool.name === 'video_generate')
+    const tools = request.tools.filter(tool => turn.backgroundWork && tool.name === groupHistoryTool ||
+      !turn.offline && !turn.localOnly && tool.name === 'video_generate')
     return { ...request, tools }
   }
   if (turn.mode === 'athena' && turn.athenaGroupTools)
@@ -499,6 +505,7 @@ export function routeModeTools(request, turn) {
 export function disallowedModeTool(turn, name, args) {
   if (turn.noTools) return '用户要求直接作答，本轮不使用工具。'
   if (turn.welcomeHelp) return '直接根据本轮欢迎页信息回答功能用途。'
+  if (turn.backgroundWork && isVisibleCapabilityTool(name)) return '群聊后台工作无法操作未绑定的前台视图。请使用工作区内的工具。'
   if (turn.mode === 'messaging') {
     const entries = turnCapabilities(turn)
     if (name === 'client_capabilities' && entries.length || name === 'client_action' && entries.some(item => item.id === args?.capability)) return
@@ -508,7 +515,8 @@ export function disallowedModeTool(turn, name, args) {
     return turn.athenaGroupTools.includes(name) ? undefined : '此工具不在当前群聊消息的授权范围内。'
   if (turn.mode === 'athena' && !['athena_context', 'athena_client', 'athena_messaging', 'image_generate', 'video_generate', ...publicWebTools].includes(name))
     return '此工具不在 Athena 当前会话的权限内。'
-  if (turn.mode !== 'athena' && turn.video && name !== 'video_generate') return '本轮使用 EWork 内置视频生成，请按实际回执汇报结果。'
+  if (turn.mode !== 'athena' && turn.video && name !== 'video_generate' && !(turn.backgroundWork && name === groupHistoryTool))
+    return '本轮使用 EWork 内置视频生成，请按实际回执汇报结果。'
   if(name===workspaceAttachmentTool && (turn.localOnly||turn.offline||!allowsWorkspaceAttachment(turn.text,turn.appFactory)))return '本轮没有授予在会话工作区保存公开文件的权限。'
   if (turn.offline && isExternalLookup(name) && !permitsWebCall(turn,name,args)) return '本轮按用户限定的本地资料作答。'
   if (turn.offlineShared) return '他人共享文件需要联网，本轮只允许离线。'

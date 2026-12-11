@@ -32,7 +32,7 @@ it('groups names by initial, independently collapses organizations and finds con
     const selfMessages = []
     let contactPicture
     const snapshot = {status:'online', accountId:'tester', addedContactIds:[], conversations:[athena], refreshedAt:now, unread:0,
-      directory:{self:{id:'tester', name:'本地测试账号'}, organization:primary, organizations:[primary, secondary],
+      directory:{self:{id:'tester', name:'本地测试账号'}, organization:primary, organizations:[primary, secondary], cloudKnowledge:true,
         contacts:people, externalContacts:[], rooms:[]}}
     window.addEventListener('sherlock:account-state-request', () => {
       window.dispatchEvent(new CustomEvent('sherlock:account-state', { detail: { accountId: 'tester' } }))
@@ -50,6 +50,14 @@ it('groups names by initial, independently collapses organizations and finds con
           case 'athena-knowledge-folders': return [{ id:'33333333-3333-4333-8333-333333333333', name:'群用参考资料' }]
           case 'save-athena-profile':
             if (request.accountId !== snapshot.accountId) throw Error('Account has changed')
+            if (request.assistantId === childId) {
+              childProfile = request.profile
+              for (const room of snapshot.directory.rooms) {
+                const seat = room.assistants.find(item => item.profileId === childId)
+                if (seat) seat.groupMentionEnabled = childProfile.groupMentionEnabled === false ? false : undefined
+              }
+              return childProfile
+            }
             assistantProfile = request.profile
             athena.title = assistantProfile.name
             snapshot.assistant = { character: assistantProfile.character, name: assistantProfile.name }
@@ -320,7 +328,7 @@ it('groups names by initial, independently collapses organizations and finds con
     const library = settings.getByRole('combobox', { name: '知识库', exact: true })
     expect(await library.locator('option').first().textContent()).toBe('全部知识库')
     expect(await library.inputValue()).toBe('')
-    const permissionEntry = settings.getByRole('button', { name: '设置群聊本机权限' })
+    const permissionEntry = settings.getByRole('button', { name: '设置群聊权限' })
     const memoryEntry = settings.getByRole('button', { name: '查看与编辑记忆' })
     const libraryBox = (await library.boundingBox())!
     for (const control of [memoryEntry, permissionEntry]) {
@@ -329,8 +337,9 @@ it('groups names by initial, independently collapses organizations and finds con
       expect(box.width).toBeCloseTo(libraryBox.width, 0)
     }
     expect(await settings.getByRole('switch').count()).toBe(0)
-    const permissions = settings.getByRole('group', { name: '群聊本机权限' })
+    const permissions = settings.getByRole('group', { name: '群聊权限' })
     const permissionSwitches = permissions.getByRole('switch')
+    const knowledgePermission = permissions.getByRole('switch', { name: '允许群成员查阅所选知识库' })
     const screenshotPermission = permissions.getByRole('switch', { name: '截图并私聊预览' })
     const settingsSpacing = await settings.evaluate((node: HTMLElement) => {
       const fields = node.querySelector('.im-assistant-settings-fields')!
@@ -442,10 +451,11 @@ it('groups names by initial, independently collapses organizations and finds con
     expect(await settingsLayout()).toEqual(layoutBefore)
     const entryBounds = (await permissionEntry.boundingBox())!
     const permissionBounds = (await permissions.boundingBox())!
-    expect(permissionBounds.y).toBeGreaterThan(entryBounds.y + entryBounds.height)
+    expect(permissionBounds.y > entryBounds.y + entryBounds.height ||
+      permissionBounds.y + permissionBounds.height < entryBounds.y).toBe(true)
     expect(permissionBounds.x + permissionBounds.width).toBeCloseTo(entryBounds.x + entryBounds.width, 0)
     expect(await permissionSwitches.allTextContents()).toEqual([
-      '读取文件和文件夹', '操作电脑和应用', '截图并私聊预览', '确认后分享结果到群'
+      '允许群成员 @', '允许群成员查阅所选知识库', '读取文件和文件夹', '操作电脑和应用', '截图并私聊预览', '确认后分享结果到群'
     ])
     expect(await permissionSwitches.evaluateAll((nodes: HTMLElement[]) => nodes.every(row => {
       const [label, toggle] = Array.from(row.children, node => node.getBoundingClientRect())
@@ -453,7 +463,8 @@ it('groups names by initial, independently collapses organizations and finds con
         Math.abs(label.y + label.height / 2 - toggle.y - toggle.height / 2) < 1
     }))).toBe(true)
     expect(await permissionSwitches.evaluateAll((nodes: HTMLElement[]) =>
-      nodes.map(node => node.getAttribute('aria-checked')))).toEqual(['true', 'true', 'true', 'true'])
+      nodes.map(node => node.getAttribute('aria-checked')))).toEqual(['true', 'false', 'true', 'true', 'true', 'true'])
+    expect(await knowledgePermission.isDisabled()).toBe(true)
     await screenshotPermission.press('Space')
     expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
     await screenshotPermission.press('Escape')
@@ -463,6 +474,11 @@ it('groups names by initial, independently collapses organizations and finds con
     expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
     await settings.getByLabel('助手名称').click()
     await permissions.waitFor({ state: 'hidden' })
+    await library.selectOption({ label: '云端知识库（主人离线可用）' })
+    await permissionEntry.click()
+    expect(await knowledgePermission.isEnabled()).toBe(true)
+    expect(await knowledgePermission.getAttribute('aria-checked')).toBe('true')
+    await knowledgePermission.press('Escape')
     expect(await persona.inputValue()).toBe('先给结论，再列证据。')
     await saveSettings.click()
     await expect.poll(() => athena.innerText()).toContain('我的研究助理')
@@ -476,9 +492,12 @@ it('groups names by initial, independently collapses organizations and finds con
     await settings.getByLabel('角色设定').waitFor()
     expect(await settings.getByLabel('角色设定').inputValue()).toBe('先给结论，再列证据。')
     await expect.poll(() => model.locator('option:checked').textContent()).toBe('自定义聊天模型')
+    expect(await library.locator('option:checked').textContent()).toBe('云端知识库（主人离线可用）')
     expect(await achilles.getAttribute('aria-pressed')).toBe('true')
     await permissionEntry.click()
     expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
+    expect(await knowledgePermission.getAttribute('aria-checked')).toBe('true')
+    await screenshotPermission.press('Escape')
     await settings.getByRole('button', { name: '取消', exact: true }).click()
     await page.getByRole('button', { name: '会话操作', exact: true }).click()
     await page.getByRole('menuitem', { name: '创建智能体', exact: true }).click()
@@ -488,7 +507,7 @@ it('groups names by initial, independently collapses organizations and finds con
     await create.getByLabel('助手名称').fill('资料助手')
     await create.getByLabel('角色设定').fill('查找资料并注明出处')
     await create.getByLabel('模型').selectOption({ label: '豆包验收模型' })
-    await create.getByLabel('知识库', { exact: true }).selectOption({ label: '群用参考资料' })
+    await create.getByLabel('知识库', { exact: true }).selectOption({ label: '群用参考资料（需主人在线）' })
     await create.getByRole('button', { name: '添加', exact: true }).click()
     const child = page.getByRole('button', { name: '资料助手 子智能体', exact: true })
     await expect.poll(() => child.getAttribute('aria-current')).toBe('true')
@@ -499,7 +518,7 @@ it('groups names by initial, independently collapses organizations and finds con
     await page.getByRole('button', { name: '资料助手 的助手设置', exact: true }).click()
     await expect.poll(() => settings.getByLabel('角色设定').inputValue()).toBe('查找资料并注明出处')
     await expect.poll(() => model.locator('option:checked').textContent()).toBe('豆包验收模型')
-    await expect.poll(() => settings.getByLabel('知识库', { exact: true }).locator('option:checked').textContent()).toBe('群用参考资料')
+    await expect.poll(() => settings.getByLabel('知识库', { exact: true }).locator('option:checked').textContent()).toBe('群用参考资料（需主人在线）')
     await settings.getByRole('button', { name: '取消', exact: true }).click()
     await page.getByRole('button', { name: '会话操作', exact: true }).click()
     await page.getByRole('menuitem', { name: '创建群组', exact: true }).click()
@@ -535,7 +554,20 @@ it('groups names by initial, independently collapses organizations and finds con
     await page.getByRole('button', { name: '提及群成员', exact: true }).click()
     await page.getByRole('button', { name: '本地测试账号的资料助手', exact: true }).click()
     expect(await page.locator('.im-composer textarea').inputValue()).toBe('@本地测试账号的资料助手 ')
+    await page.locator('.im-composer textarea').fill('')
     await page.getByRole('tab', { name: '联系人', exact: true }).click()
+    await child.hover()
+    await page.getByRole('button', { name: '资料助手 的助手设置', exact: true }).click()
+    await permissionEntry.click()
+    const mentionPermission = permissions.getByRole('switch', { name: '允许群成员 @' })
+    await mentionPermission.click()
+    expect(await mentionPermission.getAttribute('aria-checked')).toBe('false')
+    await mentionPermission.press('Escape')
+    await saveSettings.click()
+    await page.getByRole('button', { name: '提及群成员', exact: true }).click()
+    expect(await page.getByRole('button', { name: '本地测试账号的资料助手 已关闭 @', exact: true }).isDisabled()).toBe(true)
+    await page.locator('.im-composer textarea').press('Enter')
+    expect(await page.locator('.im-composer textarea').inputValue()).toBe('@陈予安 ')
     await child.click({ button: 'right' })
     await page.getByRole('menuitem', { name: '删除智能体', exact: true }).click()
     const deletion = page.getByRole('dialog', { name: '删除智能体', exact: true })
