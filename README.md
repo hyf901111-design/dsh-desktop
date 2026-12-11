@@ -31,11 +31,11 @@ Start a task from Work home, or reopen a project, session, or board from the sid
 
 With Seedance access, you can generate video from a reference image and export an MP4.
 
-![Dark Work home with a populated project sidebar](https://github.com/user-attachments/assets/93042017-84e9-4386-9261-433283960293)
+![Dark Work home with the updated composer and project boards in the sidebar](./docs/images/odyssey/work-home-nebula-storm.webp)
 
 EWork includes a hosted model plan. Accounts with access can choose from Doubao, Kimi, DeepSeek, and GLM in the Work home composer. Check the subscription and remaining quota under Usage in Explore.
 
-![Model picker in the Work home composer with DeepSeek V4 Pro selected and other hosted models listed](https://github.com/user-attachments/assets/5109004b-286b-4d82-b798-803f59bdd202)
+![Hosted model menu in the updated Work home composer with DeepSeek V4.1 Flash selected](./docs/images/odyssey/work-home-model-menu.webp)
 
 ![Work session with an attached PDF, presentation skill, completed tasks, and an editable PPTX preview](https://github.com/user-attachments/assets/b141937b-f303-4af1-9aa2-5df965737b08)
 
