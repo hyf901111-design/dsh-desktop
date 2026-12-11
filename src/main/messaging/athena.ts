@@ -1,3 +1,4 @@
+import type { AssistantWorkRevision } from './assistant-work'
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
@@ -83,6 +84,8 @@ type Turn = {
   delegate?(targetId: string, seat: string, task: string, signal: AbortSignal): Promise<{
     status: 'dispatched' | 'queued' | 'unavailable'; messageId: string; group: string; assistant: string
   }>
+  workRevision?(): AssistantWorkRevision | undefined
+  finalizeWork?(): void
   images(): Array<{ id: string; name: string; context?: string }>
   image(id: string): StoredAttachment | undefined
 })

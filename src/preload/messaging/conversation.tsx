@@ -1,6 +1,6 @@
 import { isMessagingAssistant, isMessagingGroupAssistant, parseProactiveAgentMessage } from '../../shared/messaging'
 import { DEFAULT_ATHENA_PROFILE, type AthenaIdentity } from '../../shared/athena-profile'
-import React, { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type UIEvent } from 'react'
+import React, { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type UIEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { EworkGalleryImage, EworkImageLightbox, IMAGE_PREVIEW_CSS } from '../../shared/image-lightbox.mjs'
 import { canRecallMessagingMessage, messagingContactOrganizations, messagingOrganizations,
@@ -263,6 +263,17 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   const dismissProfile = React.useCallback(() => setProfile(undefined), [])
   const previous = useRef({ conversationId: '', first: '', last: '', height: 0, viewport: 0, top: 0, typing: '', active: false })
   const byId = new Map(messages.map(message => [message.id, message]))
+  const replies = useMemo(() => {
+    const related = new Map<string, MessagingMessage[]>()
+    if (group) for (const message of messages) {
+      if (!message.replyTo || message.recalled || !isMessagingGroupAssistant(message.senderId)) continue
+      const siblings = related.get(message.replyTo) ?? []
+      siblings.push(message)
+      related.set(message.replyTo, siblings)
+    }
+    return related
+  }, [group, messages])
+
   const emptyMessage = !canSend ? '暂无本机消息记录' : group ? '暂无消息' : '发一条消息，开始沟通'
   const joinedPeople = !canLoadEarlier && !loading ? joinNotice ?? [] : []
   const firstCreatedAt = messages[0]?.createdAt ?? 0
@@ -429,6 +440,41 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     old.top = port.scrollTop
   }
 
+  function renderGroupTask(message: MessagingMessage) {
+    if (!group || !message.groupAssignments?.length) return null
+    const assignments = message.groupAssignments
+    const reports = replies.get(message.id) ?? []
+    const expected = assignments.map(({ assistantId }) => ({
+      assistantId,
+      name: people.find(person => person.id === assistantId)?.name,
+      report: reports.find(report => report.senderId === assistantId && report.status === 'sent')
+    }))
+    const received = expected.filter(item => item.report)
+    const ready = received.length === expected.length
+    const trigger = reports.find(report => report.status === 'sent' && report.groupContinuation)
+    const final = trigger && replies.get(trigger.id)?.find(reply => reply.senderId === message.senderId)
+    const phase = message.status === 'queued' ? '正在派单'
+      : message.status === 'failed' ? '派单未完成'
+        : final?.status === 'failed' ? '发送未完成'
+          : final?.status === 'sent' ? final.groupRunFailed ? '汇总未完成'
+            : final.attachments.length ? `已交付 · ${final.attachments.length} 个附件` : '已汇总'
+            : final?.status === 'queued' ? '正在发送结果'
+              : ready ? '已收齐回报 · 等待汇总' : '已派单 · 等待回报'
+    return <div className="im-group-task" aria-label="协作进度">
+      <div className="im-group-task-progress" role="status"><strong>{phase}</strong>
+        {message.status === 'sent' && <small>已回报 {received.length}/{expected.length}</small>}</div>
+      {received.length > 0 && <div className="im-group-task-reports" aria-label="协作者回报">
+        {received.map(({ assistantId, name, report }) => <button type="button" key={assistantId} className="im-group-task-link"
+          onClick={() => void jumpToReply(report!.id)}>
+          {name || report!.senderName} · {report!.groupRunFailed ? '未完成' : '已回报'}
+        </button>)}
+      </div>}
+      {final?.status === 'sent' && <button type="button" className="im-group-task-link" onClick={() => void jumpToReply(final.id)}>
+        {final.attachments.length ? '定位附件' : '查看汇总回复'}
+      </button>}
+    </div>
+  }
+
   function renderJoinNotice(noticeId: string, joined: MessagingPerson[]) {
     return <p key={noticeId} className="im-message-empty">
       {joined.map((person, index) => {
@@ -520,6 +566,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
                         <ul aria-label="目录摘要">{message.groupPrivateResult.directory.items.slice(0, 3).map(item =>
                           <li key={item.name} title={item.name}>{item.name}</li>)}</ul>
                       </div> : displayMessage.text && <RenderText message={displayMessage} people={people} />}
+                      {!selecting && renderGroupTask(message)}
                       {message.groupPrivateResult && message.groupPrivateResult.kind !== 'directory' &&
                         <small className="im-private-result-source">仅你可见 · 来自 {message.groupPrivateResult.roomName}</small>}
                       {!selecting && message.groupPrivateResult && previewGroupResult && <button type="button"

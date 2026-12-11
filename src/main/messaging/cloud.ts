@@ -107,9 +107,9 @@ const attachment = (value: unknown): value is MessagingAttachment => {
     bounded(item?.mime, 120) && /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/u.test(item.mime) &&
     validTime(item.size) && item.size > 0 && item.size <= MESSAGING_ATTACHMENT_LIMIT
 }
-function sendPayload({ id, senderId, recipientId, roomId, text, mentions, groupAssignments, attachments, replyTo, forwarded, forwardedChildren }: MessagingWireMessage) {
+function sendPayload({ id, senderId, recipientId, roomId, text, mentions, groupAssignments, groupRunFailed, attachments, replyTo, forwarded, forwardedChildren }: MessagingWireMessage) {
   return { id, recipientId, roomId, text, mentions, attachments, replyTo, forwarded, forwardedChildren,
-    ...(roomId && isMessagingGroupAssistant(senderId) && { assistantId: senderId, groupAssignments }) }
+    ...(roomId && isMessagingGroupAssistant(senderId) && { assistantId: senderId, groupAssignments, groupRunFailed }) }
 }
 
 export function validateMergedMessage(message: MessagingWireMessage): void {
@@ -136,6 +136,9 @@ const wireMessage = (value: unknown, assistantConversation?: string): value is M
     (item.groupKnowledgeAssignments === undefined || (item.roomId !== undefined && Array.isArray(item.groupKnowledgeAssignments) &&
       item.groupKnowledgeAssignments.length <= item.mentions.length &&
       item.groupKnowledgeAssignments.every(id => isMessagingGroupAssistant(id) && item.mentions!.includes(id)))) &&
+    (item.groupReportIds === undefined || (item.groupContinuation !== undefined &&
+      Array.isArray(item.groupReportIds) && item.groupReportIds.length <= MESSAGING_GROUP_MEMBER_LIMIT && item.groupReportIds.every(validIdentifier))) &&
+    (item.groupRunFailed === undefined || item.groupRunFailed === true && !!item.roomId && isMessagingGroupAssistant(item.senderId)) &&
     (item.groupAssignments === undefined || (item.roomId !== undefined && isMessagingGroupAssistant(item.senderId) &&
       Array.isArray(item.groupAssignments) && item.groupAssignments.length <= item.mentions.length &&
       item.groupAssignments.every(task => isMessagingGroupAssistant(task?.assistantId) && item.mentions!.includes(task.assistantId) &&

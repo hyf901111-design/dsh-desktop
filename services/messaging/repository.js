@@ -563,8 +563,12 @@ export async function sendMessage(db, actor, message, fingerprint, reminder, kno
   const assistantId = message.senderId === actor.user_id ? null : message.senderId
   const knowledgeAssignments = `SELECT json_group_array(assistant_id) FROM ework_group_knowledge_tasks WHERE message_id=receipt.id`
   const addressed = "CASE WHEN assistant_mentions IS NULL THEN ?1 ELSE json_set(?1, '$.mentions', json(assistant_mentions)) END"
+  const reportIds = `SELECT json_group_array(mention.reply_id)
+    FROM yigoutong_room_assistant_mentions mention
+    JOIN yigoutong_send_receipts report ON report.id=mention.reply_id AND report.recalled_at IS NULL
+    WHERE mention.message_id=json_extract(?1, '$.replyTo') AND mention.root_message_id=receipt.group_continuation`
   const payload = `CASE WHEN group_continuation IS NULL THEN (${addressed})
-    ELSE json_set((${addressed}), '$.groupContinuation', group_continuation) END`
+    ELSE json_set((${addressed}), '$.groupContinuation', group_continuation, '$.groupReportIds', json((${reportIds}))) END`
   const results = await db.batch([
     db.prepare(`
       WITH ${audience}
@@ -696,8 +700,8 @@ export async function sendMessage(db, actor, message, fingerprint, reminder, kno
         ${knowledge?.enabled && message.roomId ? `(${knowledgeAssignments})` : 'NULL'} AS knowledge_assignments,
         EXISTS (SELECT 1 FROM yigoutong_recall_audience WHERE message_id = receipt.id
           AND membership_id = receipt.sender_membership_id) AS can_recall,
-        receipt.group_continuation
-      FROM yigoutong_send_receipts receipt WHERE receipt.id = ?
+        receipt.group_continuation, json_extract(history.payload, '$.groupReportIds') AS group_report_ids
+      FROM yigoutong_send_receipts receipt LEFT JOIN yigoutong_history_messages history ON history.id=receipt.id WHERE receipt.id = ?
     `).bind(message.id)
   ])
   const saved = results.at(-1).results[0]
@@ -706,6 +710,7 @@ export async function sendMessage(db, actor, message, fingerprint, reminder, kno
   if (saved.recalled_at !== null) return { result: 'recalled' }
   return { result: 'accepted', createdAt: saved.created_at, recallUntil: saved.can_recall ? saved.expires_at : undefined,
     groupContinuation: saved.group_continuation ?? undefined,
+    groupReportIds: saved.group_report_ids === null ? undefined : JSON.parse(saved.group_report_ids),
     assistantMentions: saved.assistant_mentions === null ? undefined : JSON.parse(saved.assistant_mentions),
     knowledgeAssignments: saved.knowledge_assignments === null ? undefined : JSON.parse(saved.knowledge_assignments) }
 }

@@ -16,6 +16,7 @@ import {
   type MessagingSnapshot, type MessagingStickerImage, type MessagingWireMessage
 } from '../../shared/messaging'
 import { attachmentName, canPreview, canOpen, packageAttachment, readAttachment } from './attachments'
+import { isAssistantWorkRevision, type AssistantWorkRevision } from './assistant-work'
 import { AthenaModelUnavailable, AthenaSessionRenewal } from './athena'
 import { MessagingCloud, MessagingCloudError, validAvatarRevision, validIdentifier, validateMergedMessage } from './cloud'
 import { MessagingStore, type StoredAttachment } from './store'
@@ -26,6 +27,7 @@ import { syncMessagingHistory } from './history-sync'
 import { syncAccountAssistants } from './assistant-sync'
 import type { MessagingCapabilityScope } from './capabilities'
 
+type PrivateWork = { id: string; revision?: AssistantWorkRevision; finalizing?: true }
 type GroupTyping = { conversationId: string; messageId: string; progress?: string }
 type LocalGroupRequest = { text: string; action?: ReturnType<typeof groupActionRequest>; expiresAt: number }
 type GroupKnowledgeRequest = NonNullable<Awaited<ReturnType<MessagingCloud['inbox']>>['knowledgeRequests']>[number]
@@ -59,7 +61,7 @@ type Session = {
   assistantSyncRevision?: number
   reactionRevision?: number
   reactionUnavailableUntil?: number
-  assistantTurns: Map<string, { abort: AbortController; tail: Promise<void>; progress?: string }>
+  assistantTurns: Map<string, { abort: AbortController; tail: Promise<void>; progress?: string; work?: PrivateWork }>
   error?: string
   pending?: { done: Promise<void>; refreshesDirectory: boolean }
 }
@@ -1001,19 +1003,29 @@ export class MessagingService {
         }
         const excerpt = groupEvidence
         let root = message
-        for (let hop = 0; hop < MESSAGING_GROUP_MEMBER_LIMIT; hop++) {
+        if (message.groupContinuation) {
+          const original = store.message(message.groupContinuation)
+          const delegation = message.replyTo && store.message(message.replyTo)
+          if (store.removed(message.groupContinuation) || original?.recalled ||
+              message.replyTo && (store.removed(message.replyTo) || delegation && delegation.recalled)) {
+            store.finishGroupAssistantRequest(id, assistantId)
+            return true
+          }
+          // The final contribution, original request and earlier reports can arrive in separate inbox pages.
+          if (!original || !delegation) return false
+          if (original.conversationId !== conversationId || delegation.conversationId !== conversationId ||
+              delegation.replyTo !== original.id || delegation.senderId !== assistantId || !delegation.groupAssignments?.length) {
+            store.finishGroupAssistantRequest(id, assistantId)
+            return true
+          }
+          root = original
+        } else for (let hop = 0; hop < MESSAGING_GROUP_MEMBER_LIMIT; hop++) {
           if (!isMessagingGroupAssistant(root.senderId)) break
           const parent = root.replyTo && store.message(root.replyTo)
           if (!parent || parent.recalled || parent.conversationId !== conversationId) break
           root = parent
         }
-        const continuation = message.groupContinuation === root.id && root.id !== id
-        if (message.groupContinuation && !continuation) {
-          // The inbox can arrive before history on a newly signed-in device.
-          if (session.historySyncIncomplete !== false && !store.message(message.groupContinuation)) return false
-          store.finishGroupAssistantRequest(id, assistantId)
-          return true
-        }
+        const continuation = !!message.groupContinuation
         const task = isMessagingGroupAssistant(message.senderId) &&
           (message.groupAssignments?.find(item => item.assistantId === assistantId)?.task ?? assignedGroupTask(message.text, assistant.name))
         const instruction = continuation ? root.text : task || message.text.trim() || (quote && message.attachments.length
@@ -1025,8 +1037,10 @@ export class MessagingService {
         const roundReplies = store.groupAssistantRoundReplies(conversationId, root.id)
         // Wait for the Worker to accept contributors’ replies before summarizing.
         if (job.summary && roundReplies.some(entry => entry.status === 'queued')) return false
+        const acceptedReports = message.groupReportIds
+        if (acceptedReports?.some(reportId => !store.message(reportId) && !store.removed(reportId))) return false
         const reports = roundReplies.filter(entry => entry.status === 'sent' && !entry.recalled &&
-          (!continuation || entry.replyTo === message.replyTo))
+          (!continuation || entry.replyTo === message.replyTo && (!acceptedReports || acceptedReports.includes(entry.id))))
         const alreadyAsked = new Set([assistantId, ...root.mentions])
         for (const report of reports) {
           alreadyAsked.add(report.senderId)
@@ -1128,7 +1142,8 @@ export class MessagingService {
         const isCurrent = () => {
           if (signal.aborted || !member() || !scopeCurrent()) return false
           const current = store.message(id)
-          return !!current && !current.recalled && (!continuation || !!store.message(root.id) && !store.message(root.id)?.recalled)
+          return !!current && !current.recalled && (!continuation || !!store.message(root.id) && !store.message(root.id)?.recalled &&
+            reports.every(report => !!store.message(report.id) && !store.message(report.id)?.recalled))
         }
         const isGroupWorkCurrent = () => {
           const latest = store.athenaProfile(assistant.profileId)
@@ -1167,6 +1182,7 @@ export class MessagingService {
           return { items, nextBefore: rows.length > items.length ? items.at(-1)!.messageId : null, syncIncomplete }
         }
         const typing = this.beginGroupTyping(session, roomId, conversationId, assistantId, id)
+        if (continuation) typing.progress('正在汇总协作者回报')
         const request = (sessionId: string) => {
           if (groupMemory) memories.bind(accountId, assistant.profileId, sessionId,
             () => this.assistantMemoryAvailable(session, assistant.profileId), true)
@@ -1174,7 +1190,8 @@ export class MessagingService {
             group: true, groupMemory: groupMemory || undefined, groupContext, sessionId, id: replyId, owner: accountId,
             text: groupAction?.task ?? (addressed.size > 1 ? direct ?? instruction : instruction),
             source: canReadHistory ? source : undefined, files: [],
-            groupTools: groupAction?.tools, progress: groupAction || groupWork ? typing.progress : undefined,
+            groupTools: groupAction?.tools ?? (continuation && groupWork ? ['athena_work'] : undefined),
+            progress: groupAction || groupWork ? typing.progress : undefined,
             groupWork, groupWorkSource: groupWork && !canReadHistory ? source : undefined,
             isGroupWorkCurrent, loadGroupWorkFiles, publicLookup: publicLookup || undefined,
             groupRequestId: groupAction ? id : undefined,
@@ -1222,9 +1239,11 @@ export class MessagingService {
         }
         try {
           let response: Pick<MessagingMessage, 'text' | 'mentions' | 'groupAssignments'>
+          let failed = false
           try {
             const directoryRequest = groupAction?.tools.includes('athena_local_files') && groupDirectoryRequest(groupAction.task)
             if (permissionProblem) {
+              failed = true
               response = { text: permissionProblem + '可由本人在智能体设置中调整。', mentions: [] }
             } else if (!task && !groupAction && isGroupGreeting(messageBody)) {
               response = { text: groupGreetingReply(messageBody), mentions: [] }
@@ -1261,6 +1280,7 @@ export class MessagingService {
               if (result.groupWorkResult) {
                 workExecuted = true
                 const { completed, needsPreview, privateText } = result.groupWorkResult
+                failed = !completed
                 if (completed && (needsPreview || groupWorkNeedsPreview(groupAction?.task ?? messageBody))) {
                   response = deliverPrivately((privateText || result.text).trim().slice(0, MESSAGING_TEXT_LIMIT),
                     { ...privateMetadata, kind: 'work' }, result.files)
@@ -1293,6 +1313,7 @@ export class MessagingService {
               }
             }
           } catch {
+            failed = true
             response = publicFile ? { text: '这次没有取得可发送的公开附件。', mentions: [] }
               : explicitWork ? { text: '工作执行中断，未交付结果。', mentions: [] }
               : groupAction ? deliverPrivately('本机操作未完成。请检查文件是否存在、系统权限或在当前设备重试。')
@@ -1304,6 +1325,7 @@ export class MessagingService {
           reply = response.text && available && original && !original.recalled && (permissionProblem || scopeCurrent()) ? {
             id: replyId, senderId: assistantId, senderName: available.name, roomId, conversationId, replyTo: id,
             ...response, attachments: groupFiles.map(file => file.attachment), createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'queued',
+            ...(failed && (task || continuation) && { groupRunFailed: true }),
             ...(!groupAction && localKnowledgeFolder && { groupKnowledgeScope: localKnowledgeFolder })
           } : undefined
           const allowed = member() && (!workExecuted || isGroupWorkCurrent())
@@ -1607,9 +1629,22 @@ export class MessagingService {
     const needsOwnerScope = requestedTools.some(tool => !['athena_client', 'web_search', 'web_fetch'].includes(tool))
     const files = sticker ? [sticker] : message.attachments.map(file => store.attachment(file.id)).filter(file => file !== undefined)
     const topicOnly = !!topic && !instruction && !files.length
+    const pendingTurn = assistantTurns.get(assistantId)
+    const currentWork = pendingTurn?.work
+    const quotedWork = message.replyTo && (message.replyTo === currentWork?.id || message.replyTo === currentWork?.revision?.id)
+    const canRevise = visible && currentWork && !currentWork.finalizing && !topic && !files.length && !delegation &&
+      !allowsAthenaSendMessage(outbound) && (!message.replyTo || quotedWork) && isAssistantWorkRevision(instruction)
     store.enqueue(message, !sticker, sticker && [sticker])
     this.checkNow()
-    const pendingTurn = assistantTurns.get(assistantId)
+    if (canRevise) {
+      currentWork.revision = { id: message.id,
+        text: [currentWork.revision?.text, instruction].filter(Boolean).join('\n').slice(-MESSAGING_TEXT_LIMIT) }
+      const currentTopic = store.athenaTopicId(assistantId)
+      if (currentTopic) store.recordAthenaTopicMessage(currentTopic, message.id)
+      pendingTurn.progress = '正在按新要求继续'
+      this.options.changed()
+      return message
+    }
     const abort = pendingTurn?.abort ?? new AbortController()
     const signal = AbortSignal.any([session.abort.signal, abort.signal])
     let received = false
@@ -1620,6 +1655,7 @@ export class MessagingService {
       const active = AbortSignal.any([signal, AbortSignal.timeout(15 * 60_000)])
       let reply: Awaited<ReturnType<typeof athena.run>>
       let executingSession: string | undefined
+      let work: PrivateWork | undefined
       let topicId: string | undefined
       try {
         const sessionId = store.athenaSessionId(topic ? 'fresh' : undefined, assistantId, topic ? message.id : undefined)
@@ -1627,6 +1663,11 @@ export class MessagingService {
         topicId = topic ? message.id : store.athenaTopicId(assistantId)
         // Record a turn only as it runs, so queued messages and late replies stay in their own topic.
         if (topicId && !topicOnly) store.recordAthenaTopicMessage(topicId, message.id)
+        const currentPending = assistantTurns.get(assistantId)
+        if (privateWork && currentPending) {
+          work = { id: message.id }
+          currentPending.work = work
+        }
         const recent = store.athenaRecentMessages(assistantId, topicId).map(item =>
           item.id === topicId ? { ...item, text: item.text.replace(athenaTopicCommand, '') } : item)
         const quote = message.replyTo ? store.message(message.replyTo) : undefined
@@ -1683,6 +1724,7 @@ export class MessagingService {
             recentUserTexts: needsOwnerScope ? undefined : recentUserTexts,
             groupTools: needsOwnerScope ? requestedTools.filter(tool => !(quoted?.text || files.length) || !['web_search', 'web_fetch'].includes(tool)) : undefined,
             groupRequestId: needsOwnerScope ? message.id : undefined,
+            ...(work && { workRevision: () => work?.revision, finalizeWork: () => { work!.finalizing = true } }),
             progress: label => {
               const pending = assistantTurns.get(assistantId)
               if (signal.aborted || !pending || pending.abort !== abort || pending.progress === label) return
@@ -1752,7 +1794,7 @@ export class MessagingService {
       const { id, title, kind, memberIds } = conversation
       received = store.storeReceived({
         id: randomUUID(), senderId: assistantId, senderName: name, conversationId: id,
-        createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'sent', mentions: [], replyTo: message.id,
+        createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'sent', mentions: [], replyTo: work?.revision?.id ?? message.id,
         text: reply.text.slice(0, MESSAGING_TEXT_LIMIT),
         attachments: reply.files.map(file => file.attachment)
       }, { id, title, kind, memberIds }, reply.files, session.visibleThread !== id, topicOnly ? undefined : topicId)
@@ -1764,14 +1806,17 @@ export class MessagingService {
       const settled = pending?.tail === run
       const cleared = pending?.abort === abort && !!pending.progress
       if (settled) assistantTurns.delete(assistantId)
-      else if (pending && cleared) pending.progress = undefined
+      else if (pending && pending.abort === abort) {
+        pending.progress = undefined
+        pending.work = undefined
+      }
       if (signal.aborted) return
       if (received) {
         this.unreadStateChanged(session)
         this.checkNow()
       } else if (settled || cleared) this.options.changed()
     })
-    assistantTurns.set(assistantId, { tail: run, abort, progress: assistantTurns.get(assistantId)?.progress })
+    assistantTurns.set(assistantId, { tail: run, abort, progress: pendingTurn?.progress, work: pendingTurn?.work })
     this.options.changed()
     return message
   }

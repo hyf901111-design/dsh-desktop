@@ -175,3 +175,36 @@ it('requires the requested document and refuses a draft or invalid PowerPoint as
     groupWorkResult: { completed: false }, files: [], text: expect.stringContaining('视频')
   })
 })
+
+it('applies a revision in the same work session and ignores the superseded output', async () => {
+  const original = { id: 'original', text: '生成草稿.txt' }
+  const revised = { id: 'revised', text: '改成终稿.md，只写新要求' }
+  let revision = original
+  let requestId: string | undefined
+  const progress = vi.fn()
+  const rpc = vi.fn(async (method, _args, id) => {
+    if (method === 'session.create') return { sessionId: 'same-session' }
+    if (method === 'session.models') return { current: 'selected' }
+    if (method === 'session.prompt') requestId = id
+    if (method === 'session.history') {
+      const text = revision === original ? '旧输出' : '新输出'
+      revision = revised
+      return { events: [
+        { event: { type: 'user/message', data: { message: { source: { rpcId: requestId } } } } },
+        { event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text }] } } } },
+        { event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } }
+      ] }
+    }
+    return {}
+  })
+  const result = await runAssistantWork(rpc as Rpc, 'workspace', original.text, () => {}, new AbortController().signal, progress, {
+    revision: () => revision,
+    prepareRevision: async (current: typeof original) => current.id + '-output'
+  })
+  expect(result).toMatchObject({ completed: true, body: '新输出', revision: revised, outputFolder: 'revised-output' })
+  expect(rpc.mock.calls.filter(([method]) => method === 'session.create')).toHaveLength(1)
+  expect(rpc.mock.calls.filter(([method]) => method === 'session.prompt').map(([, args]) => args)).toEqual([
+    expect.objectContaining({ sessionId: 'same-session', content: [{ type: 'text', text: expect.stringContaining(original.text) }] }),
+    expect.objectContaining({ sessionId: 'same-session', content: [{ type: 'text', text: expect.stringContaining(revised.text) }] })
+  ])
+})

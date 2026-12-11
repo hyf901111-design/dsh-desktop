@@ -104,6 +104,11 @@ function readAttachment(value) {
   return { id: value.id, name: value.name, mime: value.mime, size: value.size }
 }
 
+function failedHostedGroupReply(text) {
+  return ['本次处理超时。你可以重新发起这一步。', '发起人的模型额度不足，本次未能完成。',
+    '这一步暂时未能完成，请重试。', '本次没有生成可显示的答复。'].includes(text)
+}
+
 async function runHostedKnowledge(env) {
   const db = env.ACCOUNTS_DB
   const send = async (task, id) => {
@@ -113,7 +118,8 @@ async function runHostedKnowledge(env) {
     const groupAssignments = JSON.parse(task.assignments ?? '[]')
     const message = { id, roomId: task.room_id, replyTo: task.message_id, senderId: task.assistant_id, senderName,
       text: task.answer, mentions: groupAssignments.map(item => item.assistantId), attachments: [], createdAt: Date.now(),
-      ...(groupAssignments.length && { groupAssignments }) }
+      ...(groupAssignments.length && { groupAssignments }),
+      ...(failedHostedGroupReply(task.answer) && { groupRunFailed: true }) }
     const questions = groupAssignments.length ? hostedGroupRequests(message, [], true) : undefined
     const saved = await sendMessage(db, actor, message, hash(JSON.stringify([id, task.answer])), undefined,
       { enabled: true, replyTask: task.id, questions })
@@ -136,7 +142,7 @@ function supportsGroupKnowledgeRelay(request) {
 }
 
 async function postMessage(request, db, user, actor, path, env, ctx) {
-  const { id, recipientId, roomId, text, replyTo, mentions = [], attachments = [], forwarded, forwardedChildren, assistantId, groupAssignments } = await readJson(request)
+  const { id, recipientId, roomId, text, replyTo, mentions = [], attachments = [], forwarded, forwardedChildren, assistantId, groupAssignments, groupRunFailed } = await readJson(request)
   requireRequest(isId(id) && (isAccountId(recipientId) ? roomId === undefined : recipientId === undefined && isId(roomId)) &&
     recipientId !== user.id && (replyTo === undefined || isId(replyTo)) &&
     typeof text === 'string' && text.length <= MAX_TEXT_LENGTH &&
@@ -156,11 +162,12 @@ async function postMessage(request, db, user, actor, path, env, ctx) {
   requireRequest(path === '/messages/merged/nested' ? Array.isArray(forwardedChildren) : forwardedChildren === undefined)
   const record = merged ? readForwardedRecord(forwarded, forwardedChildren, files.map(file => file.id)) : undefined
   requireRequest(!merged || record)
+  requireRequest(groupRunFailed === undefined || (groupRunFailed === true && assistantId && !files.length && !mentionIds.length))
   const content = {
     id, ...(recipientId ? { recipientId } : { roomId }), text,
     mentions: mentionIds, attachments: files, ...(replyTo ? { replyTo } : {}),
     ...(groupAssignments && { groupAssignments: groupAssignments.map(({ assistantId, task }) => ({ assistantId, task: task.trim() })) }),
-    ...record
+    ...(groupRunFailed && { groupRunFailed }), ...record
   }
   const assistant = assistantId && await ownedRoomAssistant(db, actor, roomId, assistantId)
   if (assistantId && !assistant) return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
@@ -185,7 +192,7 @@ async function postMessage(request, db, user, actor, path, env, ctx) {
   }
   return json({ message: projectGroupAssignments({ ...message, mentions: saved.assistantMentions ?? message.mentions,
     ...(saved.knowledgeAssignments?.length && { groupKnowledgeAssignments: saved.knowledgeAssignments }),
-    ...(saved.groupContinuation && { groupContinuation: saved.groupContinuation }),
+    ...(saved.groupContinuation && { groupContinuation: saved.groupContinuation, groupReportIds: saved.groupReportIds }),
     createdAt: saved.createdAt, recallUntil: saved.recallUntil }, supportsGroupKnowledgeRelay(request), supportsGroupContinuation(request)) })
 }
 
@@ -195,7 +202,7 @@ function projectGroupAssignments(message, relay = true, continuation = false) {
     message = { ...body, mentions: body.mentions.filter(id => !groupKnowledgeAssignments.includes(id)) }
   }
   if (!continuation && message.groupContinuation) {
-    const { groupContinuation, ...body } = message
+    const { groupContinuation, groupReportIds, ...body } = message
     // Pre-continuation clients cannot resume the authoring task on a server-created mention.
     message = { ...body, mentions: [] }
   }

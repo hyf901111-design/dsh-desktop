@@ -1693,3 +1693,48 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       call.action === 'set-visible-thread' && call.conversationId === 'direct:lin'))).toBe(true)
   } finally { await browser.close() }
 }, 30000)
+
+it('shows accepted reports and jumps from group progress to the delivered attachment', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { Messages } from './src/preload/messaging/conversation'
+    const ids = ['assistant-00000000-0000-4000-8000-000000000001','assistant-00000000-0000-4000-8000-000000000002','assistant-00000000-0000-4000-8000-000000000003']
+    const conversationId = 'group:qa'
+    const defaults = { conversationId, roomId: 'qa', createdAt: 1, status: 'sent', mentions: [], attachments: [] }
+    const [lead, first, second] = ids.map((id, i) => ({ id, name: ['领队', '核对助手', '流程助手'][i] }))
+    const dispatch = { ...defaults, id: 'dispatch', senderId: lead.id, senderName: lead.name, text: '已安排分工',
+      mentions: [first.id, second.id], groupAssignments: [{ assistantId: first.id, task: '核对编号' }, { assistantId: second.id, task: '给出流程' }] }
+    const report = { ...defaults, id: 'report', senderId: first.id, senderName: first.name, replyTo: dispatch.id, text: '编号已核对' }
+    const trigger = { ...defaults, id: 'trigger', senderId: second.id, senderName: second.name, replyTo: dispatch.id,
+      text: '流程已确认', groupContinuation: 'original', groupReportIds: [report.id, 'trigger'] }
+    const final = { ...defaults, id: 'final', senderId: lead.id, senderName: lead.name, replyTo: trigger.id,
+      text: '任务已交付', attachments: [{ id: 'artifact', name: '汇总.md', mime: 'text/markdown', size: 100 }] }
+    const root = createRoot(document.getElementById('root'))
+    window.stage = stage => root.render(React.createElement(Messages, {
+      group:true, accountId:'self', conversationId, people:[lead, first, second], active:true, canSend:true,
+      messages:[dispatch, report, ...[trigger, final].slice(0, stage)],
+      canLoadEarlier:false, loadingEarlier:false, load:async()=>({bytes:null}), locateReply:async()=>false
+    }))
+    window.stage(0)
+  ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.webp': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
+  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  try {
+    const page = await browser.newPage({ reducedMotion: 'reduce' })
+    page.setDefaultTimeout(3500)
+    await page.setContent('<div id="root"></div>')
+    await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
+    const progress = page.locator('[aria-label="协作进度"]')
+    await progress.getByText('已回报 1/2').waitFor()
+    await progress.getByRole('button', { name: /核对助手/ }).click()
+    await expect.poll(() => page.locator('[data-message-id="report"]').getAttribute('data-reply-highlight')).toBe('true')
+    await page.evaluate(() => Reflect.get(window, 'stage')(1))
+    await progress.getByText('已收齐回报 · 等待汇总').waitFor()
+    await page.evaluate(() => Reflect.get(window, 'stage')(2))
+    await progress.getByText('已交付 · 1 个附件').waitFor()
+    await progress.getByRole('button', { name: '定位附件' }).click()
+    await page.locator('[data-message-id="final"]').getByRole('button', { name: '预览 汇总.md' }).waitFor()
+    await expect.poll(() => page.locator('[data-message-id="final"]').getAttribute('data-reply-highlight')).toBe('true')
+  } finally { await browser.close() }
+}, 15000)

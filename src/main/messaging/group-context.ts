@@ -49,6 +49,7 @@ export function groupEvidence(message: MessagingMessage, limit: number) {
     messageId: message.id, sender: message.senderName.slice(0, 120),
     text: message.text.slice(0, limit), createdAt: message.createdAt, replyTo: message.replyTo,
     ...(message.text.length > limit && { textTruncated: true }),
+    ...(message.groupRunFailed && { failed: true }),
     attachments: message.status === 'sent' && !message.recalled && !message.groupPrivateResult
       ? message.attachments.map(({ id, name, mime, size }) => ({ id, name, mime, size })) : []
   }
