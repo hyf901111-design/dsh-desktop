@@ -89,6 +89,50 @@ describe('长期记忆真实行为',()=>{
     expect((await service.validate({sessionId:'daily',ownerEpoch:recall.ownerEpoch,revision:recall.revision,scopeEpoch:recall.scopeEpoch,entries:recall.candidates})).valid).toBe(false)
   })
 
+  it('keeps different preferences and applies only the latest evidence for the same topic', async () => {
+    const { service } = await setup()
+    const capture = (seq: number, evidence: string) => authorizedCapture(service, {
+      sessionId: 'preferences', turnId: String(seq), events: [{ seq, role: 'user', text: evidence }]
+    })
+    const save = async (job: ReturnType<typeof capture>, sourceSeq: number, title: string, evidence: string) =>
+      service.commitExtraction({ captureId: (await job).captureId, candidates: [{
+        title, content: evidence, kind: 'preference', scope: 'global', sourceSeq, evidence,
+        semanticKey: 'preference.response.language', explicit: true
+      }] })
+    const previous = '以后周报默认用中文。'
+    const queued = await capture(1, previous)
+    const email = '以后客户邮件默认用中文。'
+    await save(capture(2, email), 2, '客户邮件语言', email)
+    const current = '以后周报默认用英文。'
+    const result = await save(capture(3, current), 3, '周报语言', current)
+    await save(Promise.resolve(queued), 1, '周报语言', previous)
+    await save(capture(4, current), 4, '英文周报写作', current)
+    const revised = '以后周报默认用双语。'
+    await save(capture(5, revised), 5, '周报语言', revised)
+    const next = await service.recall({ sessionId: 'new-session', query: '周报用什么语言？' })
+    expect(next.candidates).toHaveLength(2)
+    expect(next.candidates[0]).toMatchObject({ id: result.rows.find(row => row.title === '周报语言')!.id, content: revised })
+    expect(next.candidates.map(row => row.content)).toContain(email)
+  })
+
+  it('keeps an in-flight recall valid while an unrelated turn has nothing to save', async () => {
+    const { service } = await setup()
+    await service.request({ type: 'save', input: preference() })
+    await service.recall({ sessionId: 'second', query: '' })
+    const recall = await service.recall({ sessionId: 'first', query: '回答用什么语言？' })
+    const evidence = '这次回答简短一点'
+    const pending = await authorizedCapture(service, {
+      sessionId: 'second', turnId: '2', events: [{ seq: 3, role:'user', text: evidence }]
+    })
+    await service.attempt({ captureId: pending.captureId })
+    await service.commitExtraction({ captureId: pending.captureId, candidates: [{
+      title: '回答篇幅', content: evidence, kind: 'preference', scope: 'global', sourceSeq: 3, evidence, explicit: true
+    }] })
+    expect(await service.validate({ sessionId: 'first', ownerEpoch: recall.ownerEpoch,
+      revision: recall.revision, scopeEpoch: recall.scopeEpoch, entries: recall.candidates
+    })).toEqual({ valid: true })
+  })
+
   it('backs up old candidates once, preserves saved memories and pauses, and cancels old jobs',async()=>{
     const {service,root}=await setup()
     const kept=(await service.request({type:'save',input:preference()})).rows[0]!

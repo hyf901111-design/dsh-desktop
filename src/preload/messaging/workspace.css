@@ -1063,6 +1063,11 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   padding: 10px; border: 1px solid var(--im-line); border-radius: 7px; background: var(--im-panel);
 }
 .im-assistant-memory-preview article + article { border-top: 1px solid var(--im-line); padding-top: 10px; }
+.im-workspace .im-assistant-memory-search {
+  width: 100%; padding: 8px 10px; border: 1px solid var(--im-line); border-radius: 7px;
+  background: var(--im-panel); color: inherit; font: inherit;
+}
+.im-assistant-memory-preview small { display: block; margin-top: 2px; color: var(--im-muted); font-size: 11px; }
 .im-assistant-memory-preview p { margin: 4px 0 10px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .im-assistant-memory-preview > p, .im-assistant-memory-edit > span:last-child { color: var(--im-muted); font-size: 12px; }
 .im-assistant-memory .im-assistant-memory-edit textarea { min-height: 100px; height: 32dvh; max-height: 42dvh; }

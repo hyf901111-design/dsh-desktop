@@ -241,7 +241,7 @@ it('offers separate deletion actions for assistant conversations, contacts, and 
           if (command.type === 'document-save') {
             if (command.expectedHash !== current.hash) throw new Error('文档已更新')
             memories.set(assistantId, { ...current, hash: 'written', content: command.content,
-              rows: [{ id: 'report', title: '汇报方式', content: command.content }] })
+              rows: [{ id: 'report', title: '汇报方式', content: command.content, kind: 'preference', lastConfirmedAt: Date.now() }] })
           }
           if (command.type === 'settings') memories.set(assistantId, { ...current, enabled: command.use })
           return memories.get(assistantId) ?? current
@@ -304,6 +304,11 @@ it('offers separate deletion actions for assistant conversations, contacts, and 
     await memory.getByRole('button', { name: '编辑', exact: true }).click()
     await memory.getByRole('textbox', { name: '记忆内容' }).fill('汇报先写结论。')
     await memory.getByRole('button', { name: '保存记忆' }).click()
+    await memory.getByText('汇报先写结论。', { exact: true }).waitFor()
+    const memorySearch = memory.getByRole('searchbox', { name: '搜索记忆' })
+    await memorySearch.fill('别的话题')
+    await memory.getByText('没有匹配的记忆。').waitFor()
+    await memorySearch.fill('汇报 偏好')
     await memory.getByText('汇报先写结论。', { exact: true }).waitFor()
     const memorySwitch = memory.getByRole('switch', { name: '使用记忆' })
     const thumbInsets = () => memorySwitch.evaluate((button: HTMLButtonElement) => {

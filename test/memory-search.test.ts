@@ -17,3 +17,14 @@ it('ranks long exact global candidates before packing without dropping them unde
  const wanted={...row('wanted','目标项目预算编号为 YS-2066。'+'经财务确认，立项审批已经完成。'.repeat(8)),title:'目标项目预算编号',scope:'global' as const}
  try{expect(retriever.candidates([...rows,wanted],'目标项目预算编号',undefined,2)[0]?.id).toBe('wanted')}finally{retriever.close()}
 })
+
+it('retains relevant facts when numerous unrelated preferences fill the candidate budget', () => {
+  const retriever = new MemoryRetriever()
+  const preferences = Array.from({ length: 40 }, (_, i) => ({
+    ...row('pref' + i, '默认的图表配色与日期格式 ' + i), kind: 'preference' as const, pinned: true
+  }))
+  const owner = row('owner', '雾峡交接负责人是林雁')
+  try {
+    expect(retriever.candidates([...preferences, owner], '雾峡交接负责人', 'p', 2)[0]?.id).toBe('owner')
+  } finally { retriever.close() }
+})

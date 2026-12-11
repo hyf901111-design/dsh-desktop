@@ -115,7 +115,8 @@ export class AssistantMemories {
       enabled: snapshot.settings.use, content: snapshot.document!.content!, hash: snapshot.document!.hash!,
       error: snapshot.document?.error,
       rows: snapshot.rows.filter(row => row.status === 'active' && (!row.expiresAt || row.expiresAt > Date.now()))
-        .map(({ id, title, content }) => ({ id, title, content }))
+        .sort((a, b) => b.lastConfirmedAt - a.lastConfirmedAt)
+        .map(({ id, title, content, kind, lastConfirmedAt }) => ({ id, title, content, kind, lastConfirmedAt }))
     }
   }
 

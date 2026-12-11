@@ -189,6 +189,8 @@ function AssistantPermissionMenu({ permissions, mentionEnabled, toggleMention, k
   </div>
 }
 
+const memoryKindLabels = { preference: '偏好', background: '背景', decision: '约定', progress: '进度' }
+
 function AssistantMemorySettings({ accountId, assistantId, request, accountSync, back }: {
   accountId: string
   assistantId: string
@@ -198,10 +200,16 @@ function AssistantMemorySettings({ accountId, assistantId, request, accountSync,
 }) {
   const [memory, setMemory] = useState<AssistantMemoryDocument>()
   const [draft, setDraft] = useState<string>()
+  const [search, setSearch] = useState('')
   const [working, setWorking] = useState(false)
   const [error, setError] = useState('')
   const [loadAttempt, setLoadAttempt] = useState(0)
   const editing = draft !== undefined
+  const terms = search.normalize('NFKC').toLowerCase().trim().split(/\s+/u).filter(Boolean)
+  const matching = memory?.rows.filter(row => {
+    const text = `${row.title} ${row.content} ${memoryKindLabels[row.kind] ?? ''}`.normalize('NFKC').toLowerCase()
+    return terms.every(term => text.includes(term))
+  }) ?? []
   const syncRevision = accountSync?.revision
   useEffect(() => {
     if (editing || working) return
@@ -253,12 +261,17 @@ function AssistantMemorySettings({ accountId, assistantId, request, accountSync,
         <textarea aria-label="记忆内容" autoFocus spellCheck={false} value={draft} disabled={working}
           onChange={event => setDraft(event.currentTarget.value)} aria-describedby="im-assistant-memory-format" />
         <span id="im-assistant-memory-format">使用 Markdown 编辑，用 --- 分隔不同记忆。</span>
-      </label> : <div className="im-assistant-memory-preview" aria-label="记忆内容">
-        {memory.rows.length ? memory.rows.map(row => <article key={row.id}>
-          <strong>{row.title}</strong>
-          <p>{row.content}</p>
-        </article>) : <p>还没有记忆。</p>}
-      </div>}
+      </label> : <>
+        {memory.rows.length > 0 && <input type="search" className="im-assistant-memory-search" aria-label="搜索记忆"
+          placeholder="搜索记忆" value={search} onChange={event => setSearch(event.currentTarget.value)} />}
+        <div className="im-assistant-memory-preview" aria-label="记忆内容">
+          {matching.length ? matching.map(row => <article key={row.id}>
+            <strong>{row.title}</strong>
+            {row.lastConfirmedAt > 0 && <small>{memoryKindLabels[row.kind]} · {new Date(row.lastConfirmedAt).toLocaleDateString()}</small>}
+            <p>{row.content}</p>
+          </article>) : <p>{terms.length ? '没有匹配的记忆。' : '还没有记忆。'}</p>}
+        </div>
+      </>}
       {(error || memory.error) && <p role="alert" className="im-contact-error">{error || memory.error}</p>}
       <footer>
         {editing ? <>
