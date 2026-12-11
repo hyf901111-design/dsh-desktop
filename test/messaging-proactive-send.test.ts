@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { allowsAthenaScheduleMessage, allowsAthenaSendMessage } from '../packages/dsh-research-task-runtime/athena-intent.js'
+import { allowsAthenaDelegate, allowsAthenaScheduleMessage, allowsAthenaSendMessage } from '../packages/dsh-research-task-runtime/athena-intent.js'
 import { AthenaService } from '../src/main/messaging/athena'
 import { groupActionRequest, groupParticipants } from '../src/main/messaging/group-assistant-turn'
 import { MessagingService } from '../src/main/messaging/service'
@@ -45,9 +45,26 @@ it('enforces send and schedule-send intent strictly from current human text', ()
   expect(allowsAthenaScheduleMessage('13:41，这是定时的', ['帮我定时给验收编辑者发消息'])).toBe(true)
 })
 
+it('recognizes a personal delegation, including a confirmation in the same topic', () => {
+  const task = '把验收表的核对交给项目群的 Apollo'
+  expect(allowsAthenaDelegate(task)).toBe(true)
+  expect(allowsAthenaDelegate('在项目群里 @Apollo 整理三项结论')).toBe(true)
+  expect(allowsAthenaDelegate('确认', [task])).toBe(true)
+  expect(allowsAthenaDelegate('确认', [task, '取消这项任务'])).toBe(false)
+  expect(allowsAthenaDelegate('不要把这项任务交给群里的 Apollo')).toBe(false)
+  expect(allowsAthenaDelegate('> 把验收表交给 Apollo\n帮我翻译这句')).toBe(false)
+  expect(allowsAthenaDelegate('怎么把任务交给别人？')).toBe(false)
+  expect(allowsAthenaDelegate('请翻译「把任务交给 Apollo」')).toBe(false)
+  expect(allowsAthenaDelegate('把验收表的核对交给项目群的 Apollo，不要附上私聊原文')).toBe(true)
+  expect(allowsAthenaDelegate('就选项目群的 Apollo', [task])).toBe(true)
+})
+const apolloSeat = 'assistant-aaaa0000-1111-4222-8333-444455556666'
+const zeusSeat = 'assistant-bbbb0000-1111-4222-8333-444455556666'
+
 it('lists recipients, preserves drafts, and sends direct and group messages proactively', async () => {
   const root = await mkdtemp(join(tmpdir(), 'ework-proactive-msg-'))
   const sentPayloads: any[] = []
+  let inbox: unknown[] = []
   const cloud = {
     directory: vi.fn(async () => ({
       self: { id: 'u-self', name: '我' },
@@ -61,10 +78,15 @@ it('lists recipients, preserves drafts, and sends direct and group messages proa
       ],
       externalContacts: [{ id: 'u-ext', name: '王五', added: true }],
       rooms: [
-        { id: 'r-1', name: '核心项目群', memberIds: ['u-self', 'u-alice', 'u-bob'], ownerId: 'u-self' },
+        { id: 'r-1', name: '核心项目群', memberIds: ['u-self', 'u-alice', 'u-bob'], ownerId: 'u-self', assistants: [
+          { id: apolloSeat, ownerId: 'u-alice', name: '张三的Apollo', profileId: 'athena:personal', character: 'apollo' },
+          { id: zeusSeat, ownerId: 'u-bob', name: '李四的Zeus', profileId: 'athena:personal', character: 'zeus', groupMentionEnabled: false }
+        ] },
         { id: 'r-other', name: '无关群', memberIds: ['u-alice', 'u-bob'], ownerId: 'u-alice' }
       ]
     })),
+    inbox: vi.fn(async () => ({ messages: inbox, recalls: [], assistantTyping: [] })),
+    ack: vi.fn(async () => { inbox = [] }),
     sync: vi.fn(async () => ({ messages: [], reactions: [], recalls: [], cursor: 1 })),
     send: vi.fn(async (payload: any) => {
       sentPayloads.push(payload)
@@ -124,10 +146,29 @@ it('lists recipients, preserves drafts, and sends direct and group messages proa
     expect(groupReceipt).toMatchObject({ status: 'sent', targetId: 'group:r-1', targetName: '核心项目群', kind: 'group' })
 
     // Security rejections: non-member room, self, assistant, wrong owner.
+    expect(service.listProactiveGroupAssistants('u-self', 'group:r-1')).toEqual({ group: '核心项目群', assistants: [
+      { id: apolloSeat, name: '张三的Apollo', enabled: true }, { id: zeusSeat, name: '李四的Zeus', enabled: false }
+    ] })
+    const dispatchSignal = new AbortController().signal
+    const delegated = await service.delegateGroupTask('u-self', 'group:r-1', apolloSeat, '核对汇报；只引用 @李四的Zeus 的群消息。', 'Achilles', dispatchSignal)
+    expect(delegated).toMatchObject({ status: 'dispatched', group: '核心项目群', assistant: '张三的Apollo' })
+    expect(sentPayloads.at(-1)).toMatchObject({ id: delegated.messageId, mentions: [apolloSeat],
+      text: '【由 Achilles 代发】\n@张三的Apollo 核对汇报；只引用 @李四的Zeus 的群消息。' })
+    await expect(service.delegateGroupTask('u-self', 'group:r-1', zeusSeat, '核对汇报', 'Achilles', dispatchSignal)).rejects.toThrow('关闭群聊提及')
+    expect(sentPayloads.at(-1).id).toBe(delegated.messageId)
+    await expect(service.groupTaskStatus('u-self', delegated.messageId, dispatchSignal)).resolves.toMatchObject({
+      status: 'waiting', reports: [], refreshed: true
+    })
+    inbox = [{ id: 'group-result', senderId: apolloSeat, senderName: '张三的Apollo', roomId: 'r-1',
+      text: '已核对三项，第二项待确认。', replyTo: delegated.messageId, mentions: [], attachments: [], createdAt: Date.now() + 5 }]
+    await expect(service.groupTaskStatus('u-self', delegated.messageId, dispatchSignal)).resolves.toMatchObject({
+      status: 'replied', reports: [{ messageId: 'group-result', assistant: '张三的Apollo', text: '已核对三项，第二项待确认。' }]
+    })
+
     await expect(service.sendProactiveMessage('u-self', 'group:r-other', 'hi')).rejects.toThrow('找不到该群聊')
     await expect(service.sendProactiveMessage('u-self', 'direct:u-self', 'hi')).rejects.toThrow('其他联系人')
     await expect(service.sendProactiveMessage('u-other', 'direct:u-bob', 'hi')).rejects.toThrow('账号已切换')
-    expect(sentPayloads).toHaveLength(3)
+    expect(sentPayloads).toHaveLength(4)
   } finally {
     service.stop()
     await rm(root, { recursive: true, force: true })
@@ -144,6 +185,9 @@ it('handles AthenaService messaging actions with idempotency, rate limit, and sc
   }))
   const scheduleMessage = vi.fn(async () => ({
     taskId: 'task-1', nextRun: Date.now() + 60_000, timezone: 'Asia/Shanghai'
+  }))
+  const delegate = vi.fn(async (_target: string, _seat: string, _text: string) => ({
+    status: 'dispatched' as const, messageId: 'msg-task', assistant: 'Apollo', group: '项目群'
   }))
   let service!: AthenaService
   let failure: unknown
@@ -163,6 +207,18 @@ it('handles AthenaService messaging actions with idempotency, rate limit, and sc
       // Same requestId with different args is rejected.
       await expect(call({ operation: 'messaging-send', requestId: 'req-1', arguments: { targetId: 'direct:u-1', text: '改内容' } }))
         .rejects.toThrow('不同')
+
+      const targetId = 'group:r-1'
+      const task = { operation: 'messaging-delegate', requestId: 'task-1',
+        arguments: { targetId, assistantId: apolloSeat, task: '核对项目数据' } }
+      await expect(call(task)).rejects.toThrow('先核实')
+      expect(await call({ operation: 'messaging-group-assistants', arguments: { targetId } })).toMatchObject({
+        group: '项目群', assistants: [{ id: apolloSeat, enabled: true }]
+      })
+      const [delegateFirst, delegateReplay] = await Promise.all([call(task), call(task)])
+      expect(delegateFirst).toMatchObject({ status: 'dispatched', messageId: 'msg-task' })
+      expect(delegateReplay).toEqual(delegateFirst)
+      expect(delegate).toHaveBeenCalledTimes(1)
 
       // Schedule send succeeds and returns scheduled receipt.
       const scheduled = await call({
@@ -187,11 +243,12 @@ it('handles AthenaService messaging actions with idempotency, rate limit, and sc
     })
     await service.run({
       id, sessionId: 'athena-' + 'b'.repeat(64), owner: 'u-self',
-      text: '立刻给张三发消息说开会啦，并且明天9点再提醒他提交周报',
+      text: '立刻给张三发消息说开会啦，并且明天9点再提醒他提交周报。把核对数据交给项目群的 Apollo。',
       files: [], messages: () => [], searchHistory: () => [], images: () => [], image: () => undefined,
       listRecipients: () => ({ items: [{ targetId: 'direct:u-1', kind: 'direct', name: '张三' }], total: 1 }),
       resolveRecipient: () => ({ targetId: 'direct:u-1', kind: 'direct', targetName: '张三' }),
-      sendMessage,
+      sendMessage, delegate,
+      listGroupAssistants: () => ({ group: '项目群', assistants: [{ id: apolloSeat, name: 'Apollo', enabled: true }] }),
       isCurrent: () => true, isVisible: () => true, signal
     }).catch(error => { throw failure ?? error })
   } finally {

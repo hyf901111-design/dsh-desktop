@@ -1,3 +1,5 @@
+import { authoredInstruction } from './client-web-scope.js'
+
 const appNames = {
   browser: /浏览器|网页|browser|web page/iu,
   knowledge: /知识库|knowledge/iu,
@@ -74,4 +76,16 @@ export function allowsAthenaApp(text, app, access) {
         target.test(clause.slice(source.index + source[0].length, destination.index)) && !target.test(clause.slice(destination.index))
       return access === 'read' ? open.test(clause) || write.test(clause) : !sourceIsTarget && write.test(clause)
     })
+}
+
+export function allowsAthenaDelegate(text, recentHumanTexts = []) {
+  const clauses = strippedClauses(authoredInstruction(text))
+  const task = /(?:委派|派给|派单|分派|交给|交由|分给|分配给|\bdelegate\b|\bassign\b.{0,36}\bto\b)|(?:群里|群内|群聊|在.{1,24}群).{0,24}(?:@|让|找|请|叫).{1,50}(?:做|处理|核对|查|整理|评审|复核|负责|回答|完成)/iu
+  const withheld = /^(?:(?:请|帮我|这次)\s*)*(?:别|不要|不用|先不|先等|取消|do not|don't)/iu
+  if (!clauses.length || clauses.some(clause => task.test(clause) && withheld.test(clause) ||
+      /^(?:(?:请|帮我)\s*)*(?:仅起草|只起草|先起草|取消这|如何|怎么|怎样|为什么|how\b|why\b)/iu.test(clause))) return false
+  if (clauses.some(clause => task.test(clause))) return true
+  const previous = recentHumanTexts.at(-1)
+  const selected = clauses.length === 1 && /^(?:就选|就找|我指的是|群是|用这个群)[^。！？!?\n]{1,48}$/u.test(clauses[0])
+  return typeof previous === 'string' && allowsAthenaDelegate(previous) && (isFollowUpReply(clauses, previous) || selected)
 }

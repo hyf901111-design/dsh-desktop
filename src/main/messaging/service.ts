@@ -2,11 +2,13 @@ import { createHash, randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
+import { allowsAthenaDelegate, allowsAthenaSendMessage } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
+import { classifyResearchCreationRequest } from '../../../packages/dsh-research-task-runtime/component-delivery-intent.js'
 import { isKnowledgeFileId } from '../../shared/knowledge-drag'
 import { assistantGroupPermissions, athenaKnowledgeFields, normalizeAthenaProfile, type AthenaProfile } from '../../shared/athena-profile'
 import { isMessagingEmoji } from '../../shared/messaging-emoji'
 import {
-  ATHENA_PERSON, MESSAGING_ATHENA, canRecallMessagingMessage, formatProactiveAgentMessage, isMessagingAssistant, isMessagingGroupAssistant, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, MESSAGING_ATTACHMENT_COUNT,
+  ATHENA_PERSON, MESSAGING_ATHENA, canRecallMessagingMessage, formatProactiveAgentMessage, isMessagingAssistant, isMessagingGroupAssistant, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, parseProactiveAgentMessage, MESSAGING_ATTACHMENT_COUNT,
   MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_REACTION_BATCH, MESSAGING_REACTION_LIMIT, MESSAGING_STICKER_BYTES, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingForwardedChild,
   type MessagingForwardedEntry, type MessagingForwardedRecord, type MessagingGroupChange,
@@ -40,7 +42,6 @@ type Session = {
   directoryRevision: number
   roomOperations: Map<string, Promise<MessagingRoom | null>>
   visibleThread?: string
-  athenaQueue?: Promise<void>
   localGroupActions: Map<string, Map<string, LocalGroupRequest>>
   groupAssistantRuns: Map<string, Promise<void>>
   groupKnowledgeRuns?: Set<string>
@@ -505,6 +506,57 @@ export class MessagingService {
       kind: target.kind,
       createdAt: message.createdAt
     }
+  }
+
+  listProactiveGroupAssistants(owner: string, targetId: string) {
+    const { session, directory } = this.proactiveSession(owner)
+    const room = targetId.startsWith('group:') && directory.rooms.find(item =>
+      item.id === targetId.slice('group:'.length) && item.memberIds.includes(session.accountId))
+    if (!room) throw Error('派单目标必须是已加入的群聊。')
+    const assistants = (room.assistants ?? []).map(seat => ({
+      id: seat.id, name: seat.name, enabled: this.groupMentionAllowed(session, seat)
+    }))
+    return { group: room.name, assistants }
+  }
+
+  async delegateGroupTask(owner: string, targetId: string, assistantId: string, task: string, assistantName: string, signal: AbortSignal) {
+    signal.throwIfAborted()
+    const { session, directory } = this.proactiveSession(owner)
+    const target = this.resolveProactiveTarget(session, directory, targetId)
+    const room = target.kind === 'group' && session.store.activeRoom(target.conversationId)
+    const seat = room && room.assistants?.find(item => item.id === assistantId)
+    if (!seat || !this.groupMentionAllowed(session, seat)) throw Error('该智能体已不在这个群，或已关闭群聊提及。')
+    const body = requireText(formatProactiveAgentMessage(`@${seat.name} ${task}`, assistantName), MESSAGING_TEXT_LIMIT, '任务')
+    const message = this.compose(session, target.conversationId, body, [], [seat.id], undefined, false)
+    this.queue(session, message, false)
+    try { await this.synchronize(session, true) } catch { /* The outbox retains unsent work. */ }
+    this.current(session)
+    const saved = session.store.message(message.id)
+    const status: 'dispatched' | 'queued' | 'unavailable' = saved?.status === 'sent' && saved.mentions.includes(seat.id) ? 'dispatched'
+      : saved?.status === 'queued' ? 'queued' : 'unavailable'
+    return { status, messageId: message.id, group: target.targetName, assistant: seat.name }
+  }
+
+  async groupTaskStatus(owner: string, messageId: string, signal: AbortSignal) {
+    signal.throwIfAborted()
+    const { session } = this.proactiveSession(owner)
+    const sent = session.store.message(messageId)
+    if (!sent?.roomId || sent.senderId !== owner || !parseProactiveAgentMessage(sent.text).agentName ||
+        !sent.mentions.some(isMessagingGroupAssistant) || !session.store.activeRoom(sent.conversationId))
+      throw Error('找不到这个账号派发的群任务。')
+    const refreshed = await this.synchronize(session).then(() => true, () => false)
+    signal.throwIfAborted()
+    this.current(session)
+    const message = session.store.message(messageId)
+    const room = session.store.activeRoom(sent.conversationId)
+    if (!room || !message || message.recalled || message.status === 'failed' || !message.mentions.some(isMessagingGroupAssistant))
+      return { messageId, status: 'unavailable', refreshed }
+    const reports = session.store.groupAssistantRoundReplies(sent.conversationId, messageId)
+      .filter(reply => reply.status === 'sent' && !reply.recalled).slice(-8)
+      .map(reply => ({ messageId: reply.id, assistant: reply.senderName, text: reply.text.slice(0, 640),
+        attachments: reply.attachments.map(file => file.name) }))
+    return { messageId, group: room.name, status: message.status === 'queued' ? 'queued' : reports.length ? 'replied' : 'waiting',
+      reports, refreshed }
   }
 
   private current(session: Session) {
@@ -1440,7 +1492,7 @@ export class MessagingService {
   }
 
   private compose(session: Session, conversationId: string, text: string, attachments: MessagingAttachment[],
-    mentions: string[], replyTo: string | undefined) {
+    mentions: string[], replyTo: string | undefined, normalizeMentions = true) {
     const directory = session.store.directory()
     const athena = isMessagingAssistant(conversationId)
     const self = conversationId === messagingConversationId('direct', session.accountId)
@@ -1454,7 +1506,7 @@ export class MessagingService {
     const roomAssistants = room?.assistants ?? []
     if (mentions.some(id => !conversation.memberIds.includes(id) && !roomAssistants.some(assistant => assistant.id === id)))
       throw Error('只能提及当前会话中的成员。')
-    if (roomAssistants.length && /[@＠]/u.test(text)) {
+    if (normalizeMentions && roomAssistants.length && /[@＠]/u.test(text)) {
       const normalized = normalizeGroupMentions(text, groupParticipants(room, directory))
       text = normalized.text
       mentions = [...new Set([...mentions, ...normalized.mentions])]
@@ -1543,16 +1595,25 @@ export class MessagingService {
     }
     const topic = athenaTopicCommand.exec(message.text)
     const instruction = topic ? message.text.slice(topic[0].length) : message.text
-    const requestedTools = session.visibleThread === assistantId && this.options.foreground() ? ownerActionTools(instruction) : []
+    const visible = session.visibleThread === assistantId && this.options.foreground()
+    const delegation = allowsAthenaDelegate(instruction)
+    const outbound = instruction.replace(/(?:发给我|发到这里|发到当前私聊)(?=[。！？，,\s]*$)/u, '')
+    const ordinaryFile = classifyResearchCreationRequest(instruction, 'file') && !delegation &&
+      !allowsAthenaSendMessage(outbound) && !/(?:在|用)\s*(?:EWork|当前(?:演示|表格|工作簿|笔记))|现有(?:演示|表格|工作簿)/iu.test(instruction)
+    const requestedTools: GroupActionTool[] = visible && !delegation
+      ? ordinaryFile ? ['athena_work'] : ownerActionTools(instruction)
+      : []
+    const privateWork = requestedTools.includes('athena_work')
     const needsOwnerScope = requestedTools.some(tool => !['athena_client', 'web_search', 'web_fetch'].includes(tool))
     const files = sticker ? [sticker] : message.attachments.map(file => store.attachment(file.id)).filter(file => file !== undefined)
     const topicOnly = !!topic && !instruction && !files.length
     store.enqueue(message, !sticker, sticker && [sticker])
     this.checkNow()
-    const abort = assistantTurns.get(assistantId)?.abort ?? new AbortController()
+    const pendingTurn = assistantTurns.get(assistantId)
+    const abort = pendingTurn?.abort ?? new AbortController()
     const signal = AbortSignal.any([session.abort.signal, abort.signal])
     let received = false
-    const run = (session.athenaQueue ?? Promise.resolve()).then(async () => {
+    const run = (pendingTurn?.tail ?? Promise.resolve()).then(async () => {
       if (signal.aborted) return
       this.current(session)
       if (!store.message(message.id) || !sameKnowledgeScope()) return
@@ -1570,7 +1631,25 @@ export class MessagingService {
           item.id === topicId ? { ...item, text: item.text.replace(athenaTopicCommand, '') } : item)
         const quote = message.replyTo ? store.message(message.replyTo) : undefined
         const quoted = quote?.conversationId === assistantId && !quote.recalled ? quote : undefined
-        const source = quoted?.text
+        const workUsesHistory = privateWork && !topic && /上(?:面|文|一条)|刚(?:刚|才)|前面|这份|这张|这些|之前|继续|聊过|我们讨论|\b(?:earlier|previous|above|continue)\b/iu.test(instruction)
+        const workRecent = workUsesHistory && !quoted
+          ? recent.filter(item => item.id !== message.id && !item.recalled && item.status === 'sent' && item.text.trim()).slice(-4)
+          : []
+        const workSource = [quoted?.text.slice(0, 1600), ...workRecent.map(item =>
+          (item.senderId === session.accountId ? '用户' : name) + '：' + item.text.slice(0, 360))].filter(Boolean).join('\n')
+        const workFiles = [...files]
+        const reference = quoted ?? (workUsesHistory && !files.length &&
+          /(?:这份|刚(?:才|刚)那份|上(?:一|面那)份)(?:文件|资料|文档|表格)|这张(?:图|照片)|上面的附件/u.test(instruction)
+          ? [...recent].reverse().find(item => item.id !== message.id && !item.recalled && item.status === 'sent' && item.attachments.length) : undefined)
+        if (privateWork && reference) {
+          const seen = new Set(files.map(file => file.attachment.id))
+          for (const attachment of reference.attachments) {
+            if (workFiles.length >= MESSAGING_ATTACHMENT_COUNT) break
+            if (seen.has(attachment.id)) continue
+            const file = store.attachment(attachment.id)
+            if (file) workFiles.push(file)
+          }
+        }
         const imageRefs = new Map<string, { id: string; name: string; context?: string; messageId: string }>()
         const addImages = (item: MessagingMessage, context?: string) => {
           if (item.recalled) return
@@ -1598,9 +1677,11 @@ export class MessagingService {
             () => this.assistantMemoryAvailable(session, assistantId))
           return athena.run({
             sessionId: target, id: message.id, owner: session.accountId, text: instruction,
-            source: needsOwnerScope ? undefined : source, files, history: needsOwnerScope ? undefined : history,
+            source: privateWork ? workSource || undefined : needsOwnerScope ? undefined : quoted?.text,
+            files: privateWork ? workFiles : files,
+            history: needsOwnerScope ? undefined : history,
             recentUserTexts: needsOwnerScope ? undefined : recentUserTexts,
-            groupTools: needsOwnerScope ? requestedTools.filter(tool => !(source || files.length) || !['web_search', 'web_fetch'].includes(tool)) : undefined,
+            groupTools: needsOwnerScope ? requestedTools.filter(tool => !(quoted?.text || files.length) || !['web_search', 'web_fetch'].includes(tool)) : undefined,
             groupRequestId: needsOwnerScope ? message.id : undefined,
             progress: label => {
               const pending = assistantTurns.get(assistantId)
@@ -1633,6 +1714,10 @@ export class MessagingService {
               this.current(session)
               return this.listProactiveRecipients(session.accountId, query)
             },
+            listGroupAssistants: targetId => this.listProactiveGroupAssistants(session.accountId, targetId),
+            groupTaskStatus: (messageId, checkSignal) => this.groupTaskStatus(session.accountId, messageId, checkSignal),
+            delegate: (targetId, seat, task, dispatchSignal) =>
+              this.delegateGroupTask(session.accountId, targetId, seat, task, name, dispatchSignal),
             resolveRecipient: targetId => {
               this.current(session)
               return this.resolveProactiveRecipient(session.accountId, targetId)
@@ -1667,7 +1752,7 @@ export class MessagingService {
       const { id, title, kind, memberIds } = conversation
       received = store.storeReceived({
         id: randomUUID(), senderId: assistantId, senderName: name, conversationId: id,
-        createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'sent', mentions: [],
+        createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'sent', mentions: [], replyTo: message.id,
         text: reply.text.slice(0, MESSAGING_TEXT_LIMIT),
         attachments: reply.files.map(file => file.attachment)
       }, { id, title, kind, memberIds }, reply.files, session.visibleThread !== id, topicOnly ? undefined : topicId)
@@ -1675,7 +1760,6 @@ export class MessagingService {
     }).catch(error => {
       if (!signal.aborted) console.warn('[messaging] could not store Athena reply', error instanceof Error ? error.message : 'unknown error')
     }).finally(() => {
-      if (session.athenaQueue === run) session.athenaQueue = undefined
       const pending = assistantTurns.get(assistantId)
       const settled = pending?.tail === run
       const cleared = pending?.abort === abort && !!pending.progress
@@ -1687,7 +1771,6 @@ export class MessagingService {
         this.checkNow()
       } else if (settled || cleared) this.options.changed()
     })
-    session.athenaQueue = run
     assistantTurns.set(assistantId, { tail: run, abort, progress: assistantTurns.get(assistantId)?.progress })
     this.options.changed()
     return message

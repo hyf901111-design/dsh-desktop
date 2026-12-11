@@ -327,6 +327,69 @@ describe('desktop messaging', () => {
     expect(current!.searchHistory('旧话题的要求')).toMatchObject([{ text: '旧话题的要求' }])
   })
 
+  it('lets a second personal assistant answer while keeping each assistant’s turns in order', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test', retrieve: vi.fn(),
+      navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false, workspace: vi.fn(), insertImage: vi.fn() })
+    let finish!: (value: { text: string; files: [] }) => void
+    const run = vi.spyOn(athena, 'run').mockImplementation(turn => turn.text === '较长的工作'
+      ? new Promise(resolve => { finish = resolve })
+      : Promise.resolve({ text: '已回复：' + turn.text, files: [] }))
+    const service = setup(root, identity, async () => Response.json(directory(identity.accountId)), { athena })
+    const child = await service.request({ action: 'create-assistant', accountId: identity.accountId,
+      profile: { name: 'Apollo', character: 'apollo', persona: '专注证据' } }) as MessagingConversation
+    const send = (conversationId: string, text: string) => service.request({ action: 'send', conversationId, text })
+    await send(MESSAGING_ATHENA, '较长的工作')
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1))
+    await send(MESSAGING_ATHENA, '同一智能体的追问')
+    await send(child.id, '另一个智能体的问答')
+    try {
+      await vi.waitFor(() => expect(run.mock.calls.map(([turn]) => turn.text)).toEqual(['较长的工作', '另一个智能体的问答']))
+    } finally {
+      finish({ text: '较长的工作完成', files: [] })
+    }
+    await vi.waitFor(() => expect(run.mock.calls.map(([turn]) => turn.text)).toEqual([
+      '较长的工作', '另一个智能体的问答', '同一智能体的追问'
+    ]))
+    expect(run.mock.calls[0]![0].sessionId).toBe(run.mock.calls[2]![0].sessionId)
+    expect(run.mock.calls[1]![0].sessionId).not.toBe(run.mock.calls[0]![0].sessionId)
+  })
+
+  it('dispatches a personal file request with the quoted attachment to Work and returns its artifact', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test', retrieve: vi.fn(),
+      navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false, workspace: vi.fn(), insertImage: vi.fn() })
+    const output = packageAttachment('交付.md', Buffer.from('完成的简报'))
+    const run = vi.spyOn(athena, 'run').mockResolvedValueOnce({ text: '资料已收到', files: [] })
+      .mockResolvedValue({ text: '工作已完成', files: [output] })
+    const service = setup(root, identity, async () => Response.json(directory(identity.accountId)), { athena })
+    const conversationId = MESSAGING_ATHENA
+    await service.request({ action: 'set-visible-thread', conversationId })
+    const input = await service.request({ action: 'attach-data', conversationId,
+      files: [{ name: '原始资料.txt', bytes: Buffer.from('编号：MAGPIE-230') }] }) as MessagingDraft
+    const source = await service.request({ action: 'send', conversationId, text: '项目背景，以附件里的编号为准。',
+      attachmentIds: [input.attachments[0]!.id] }) as MessagingMessage
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1))
+    const task = await service.request({ action: 'send', conversationId, text: '按这份资料生成一个 Markdown 文件', replyTo: source.id }) as MessagingMessage
+    await vi.waitFor(async () => {
+      expect(run.mock.calls[1]?.[0]).toMatchObject({ groupTools: ['athena_work'], source: source.text,
+        files: [{ attachment: input.attachments[0] }] })
+      const thread = await service.request({ action: 'thread', conversationId }) as MessagingThread
+      expect(thread.messages.at(-1)).toMatchObject({ replyTo: task.id, attachments: [output.attachment] })
+    })
+    await service.request({ action: 'send', conversationId, text: '把我们刚才讨论的材料做成 Markdown 文件发给我' })
+    await vi.waitFor(() => expect(run.mock.calls[2]?.[0]).toMatchObject({
+      groupTools: ['athena_work'], source: expect.stringContaining('项目背景，以附件里的编号为准。')
+    }))
+    await service.request({ action: 'send', conversationId, text: '/新话题' })
+    await service.request({ action: 'send', conversationId, text: '把上一条的讨论做成 Markdown 文件' })
+    await vi.waitFor(() => expect(run.mock.calls[3]?.[0]).toMatchObject({
+      groupTools: ['athena_work'], source: undefined, files: []
+    }))
+  })
+
   it('keeps direct assistant topic context isolated when an earlier turn finishes late and the runtime renews after reopening', async () => {
     const root = makeRoot()
     const identity = account()

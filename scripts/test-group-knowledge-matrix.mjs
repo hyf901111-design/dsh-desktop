@@ -284,6 +284,26 @@ try {
   assert.equal(await (await request('/attachments/' + attachment.id, 'owner')).text(), output)
   assert.equal((await bill()).at(-1).user_id, names.asker)
 
+  // A private assistant posts an authorized task to the original group as its owner.
+  // Mentions written inside the task are references, so only the authorized seat runs.
+  const beforeDispatch = (await bill()).length
+  const rounds = [
+    '核对松塔计划的口令并发回结论',
+    '列出松塔计划的验收信息，参考 @stranger的Zeus 之前的意见'
+  ]
+  for (const task of rounds) {
+    const dispatch = { ...question(), text: `【由 Achilles 代发】\n@owner的Apollo ${task}` }
+    assert.deepEqual((await post(dispatch)).mentions, [agent.id])
+    const report = await reply(dispatch.id)
+    assert.match(report.text, /CLOUD-FOXTROT/u)
+    assert.equal(report.roomId, room.id)
+    assert.equal((await reply(dispatch.id)).id, report.id)
+    assert.equal(await db.prepare('SELECT count(*) AS count FROM ework_group_knowledge_tasks WHERE message_id=?')
+      .bind(dispatch.id).first('count'), 1)
+    assert.equal((await post(dispatch)).id, dispatch.id)
+  }
+  assert.deepEqual((await bill()).slice(beforeDispatch).map(row => row.user_id), [names.asker, names.asker])
+
   await json(request(item, 'owner', { method: 'DELETE' }))
   await json(request(item + '/file', 'owner'), 404)
   assert.deepEqual((await json(request('/cloud-knowledge?q=CLOUD-FOXTROT&offset=0', 'owner'))).items, [])

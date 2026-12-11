@@ -6,9 +6,9 @@ import { defaultAthenaModel, type AthenaModel } from '../../../packages/dsh-rese
 import type { KnowledgeFolder } from '../../shared/knowledge-library'
 import { cloudKnowledgeTextLimit } from '../../shared/cloud-knowledge'
 import type { KnowledgeSearch } from '../knowledge/search'
-import { ATHENA_APPS, type AthenaApp, MESSAGING_ATTACHMENT_COUNT, MESSAGING_TEXT_LIMIT } from '../../shared/messaging'
+import { ATHENA_APPS, type AthenaApp, MESSAGING_ATTACHMENT_COUNT, isMessagingGroupAssistant, MESSAGING_GROUP_TASK_LIMIT, MESSAGING_TEXT_LIMIT } from '../../shared/messaging'
 import { label as workbookName } from '../../shared/spreadsheet/workbook'
-import { allowsAthenaApp, allowsAthenaScheduleMessage, allowsAthenaSendMessage } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
+import { allowsAthenaDelegate, allowsAthenaApp, allowsAthenaScheduleMessage, allowsAthenaSendMessage } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
 import { packageAttachment } from './attachments'
 import { GroupFileRequestError, GroupFileSelectionRequired, groupFileShareInput, readGroupTaskFiles, shareGroupTaskFile } from './group-task-files'
 import { harnessRpc } from '../scheduled/task-runner'
@@ -78,12 +78,18 @@ type Turn = {
   group?: undefined
   messages: MessagingStore['searchMessages']
   searchHistory: MessagingStore['athenaHistory']
+  groupTaskStatus?(messageId: string, signal: AbortSignal): Promise<unknown>
+  listGroupAssistants?(targetId: string): { group: string; assistants: Array<{ id: string; name: string; enabled: boolean }> }
+  delegate?(targetId: string, seat: string, task: string, signal: AbortSignal): Promise<{
+    status: 'dispatched' | 'queued' | 'unavailable'; messageId: string; group: string; assistant: string
+  }>
   images(): Array<{ id: string; name: string; context?: string }>
   image(id: string): StoredAttachment | undefined
 })
 type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?: string; inserted: Map<string, unknown>;
   receipts: Map<string, { fingerprint: string; receipt: unknown }>
   messagingReceipts: Map<string, { fingerprint: string; receipt: Promise<unknown> }>
+  groupCandidates?: Map<string, Set<string>>
   groupSchedule?: { taskId: string; nextRun: number; timezone: string; groupReminder?: true }
   groupPresentation?: StoredAttachment
   sharedLocalFile?: StoredAttachment
@@ -98,6 +104,7 @@ type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?:
 }
 type BoundGroupWork = {
   sessionId: string; outputFolder: string; reference: string; signal: AbortSignal
+  privateProfile?: Turn['profile']
   isCurrent(): boolean
   readHistory?(options: GroupHistoryRequest, signal: AbortSignal): Promise<GroupHistoryResult>
 }
@@ -237,7 +244,7 @@ export class AthenaService {
       const signal = AbortSignal.any([requestSignal, scope.signal])
       signal.throwIfAborted()
       if (operation === 'group-work-context')
-        return { outputFolder: scope.outputFolder, reference: scope.reference, canReadHistory: !!scope.readHistory }
+        return { outputFolder: scope.outputFolder, reference: scope.reference, canReadHistory: !!scope.readHistory, privateProfile: scope.privateProfile }
       if (!scope.readHistory) throw Error('只能检索本轮所在的群聊。')
       const history = await scope.readHistory(groupHistoryRequest(args), signal)
       signal.throwIfAborted()
@@ -384,6 +391,33 @@ export class AthenaService {
       return active.groupSchedule = await this.options.groupSchedule({
         owner: turn.owner, messageId: turn.groupRequestId, text: turn.text, title, schedule, groupReminder
       }, assertCurrent, signal)
+    }
+    if (operation === 'messaging-delegation-status') {
+      const { messageId } = (args ?? {}) as Record<string, unknown>
+      if (turn.group || !turn.groupTaskStatus || !validIdentifier(messageId)) throw Error('请提供私聊中的派单消息编号。')
+      return turn.groupTaskStatus(messageId, signal)
+    }
+    if (operation === 'messaging-group-assistants' || operation === 'messaging-delegate') {
+      if (turn.group || turn.groupTools?.length) throw Error('请在与自己智能体的私聊中派单。')
+      const { targetId, assistantId, task } = (args ?? {}) as Record<string, unknown>
+      if (typeof targetId !== 'string' || !targetId.startsWith('group:') || targetId.length > 220)
+        throw Error('请先核实目标群聊。')
+      if (operation === 'messaging-group-assistants') {
+        if (!turn.listGroupAssistants) throw Error('当前会话无法读取群智能体名单。')
+        const result = turn.listGroupAssistants(targetId)
+        active.groupCandidates ??= new Map()
+        active.groupCandidates.set(targetId, new Set(result.assistants.filter(seat => seat.enabled).map(seat => seat.id)))
+        return result
+      }
+      if (!turn.delegate || !allowsAthenaDelegate(turn.text, turn.recentUserTexts))
+        throw Error('请由用户明确授权在目标群派单。')
+      if (!isMessagingGroupAssistant(assistantId) || typeof task !== 'string' || !task.trim() ||
+          task.length > MESSAGING_GROUP_TASK_LIMIT || typeof requestId !== 'string' || !requestId.trim() || requestId.length > 100)
+        throw Error('请提供有效的群智能体、任务和请求编号。')
+      if (!active.groupCandidates?.get(targetId)?.has(assistantId)) throw Error('请先核实该群里已启用的智能体。')
+      const text = task.trim()
+      const fingerprint = JSON.stringify(['delegate', targetId, assistantId, text])
+      return this.deliverOnce(active, requestId, fingerprint, () => turn.delegate!(targetId, assistantId, text, signal))
     }
     const isMessagingOperation = operation === 'messaging-recipients' || operation === 'messaging-send' || operation === 'messaging-schedule-send'
     if (isMessagingOperation && (turn.group || turn.groupTools?.length)) this.groupAction(active, 'athena_messaging')
