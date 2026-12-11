@@ -966,6 +966,13 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 
 .im-workspace .im-private-result-button { display: block; margin-top: 8px; }
+.im-group-task { display: grid; gap: 6px; margin-block-start: 10px; padding-block-start: 8px; border-block-start: 1px solid var(--im-line); font-size: 12px; }
+.im-group-task-progress { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.im-group-task-progress strong { font-weight: 600; }
+.im-group-task-progress small { color: var(--im-muted); font-size: inherit; }
+.im-group-task-reports { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.im-group-task-link { justify-self: start; color: var(--im-muted); padding: 0; border: 0; background: transparent; font: inherit; text-align: start; cursor: pointer; }
+.im-group-task-link:hover { color: inherit; text-decoration: underline; }
 .im-private-result-summary { display: grid; gap: 5px; min-width: min(220px, 50vw); }
 .im-private-result-summary ul { margin: 3px 0 0; padding: 0 0 0 15px; overflow-wrap: anywhere; }
 .im-private-result-summary small, .im-private-result-source { display: block; color: var(--im-muted); }
@@ -1056,6 +1063,11 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   padding: 10px; border: 1px solid var(--im-line); border-radius: 7px; background: var(--im-panel);
 }
 .im-assistant-memory-preview article + article { border-top: 1px solid var(--im-line); padding-top: 10px; }
+.im-workspace .im-assistant-memory-search {
+  width: 100%; padding: 8px 10px; border: 1px solid var(--im-line); border-radius: 7px;
+  background: var(--im-panel); color: inherit; font: inherit;
+}
+.im-assistant-memory-preview small { display: block; margin-top: 2px; color: var(--im-muted); font-size: 11px; }
 .im-assistant-memory-preview p { margin: 4px 0 10px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .im-assistant-memory-preview > p, .im-assistant-memory-edit > span:last-child { color: var(--im-muted); font-size: 12px; }
 .im-assistant-memory .im-assistant-memory-edit textarea { min-height: 100px; height: 32dvh; max-height: 42dvh; }

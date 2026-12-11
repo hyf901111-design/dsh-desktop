@@ -159,7 +159,8 @@ describe('group assistant assignments', () => {
   })
 
   it('assigns remaining participants different work when the lead only reports missing information', () => {
-    for (const instruction of ['你让大家分工讨论下', '帮我把这件事分给其他几个智能体一起复核', '请大家在群里分工讨论']) {
+    for (const instruction of ['你让大家分工讨论下', '帮我把这件事分给其他几个智能体一起复核', '请大家在群里分工讨论',
+      '和其他 agent 一起做个汇报材料，总结下群里的讨论', '拉上群里其他智能体各自核查数据', 'Collaborate with other assistants on the review']) {
       const request = requestedGroupCollaboration(`@群主的Apollo ${instruction}`, lead, participants)
       const result = groupAssistantReply(JSON.stringify({ status: 'needs_input', reply: '缺原始文件，先讨论可以推进的部分。' }), participants, eligible, request)
       expect(result.mentions).toEqual(expect.arrayContaining(['two', 'three']))
@@ -168,7 +169,7 @@ describe('group assistant assignments', () => {
   })
 
   it('keeps status-only answers and requests for advice from starting another group discussion', () => {
-    for (const instruction of ['@群主的Apollo 不要让大家分工讨论', '@群主的Apollo 分工方案应该怎么写']) {
+    for (const instruction of ['@群主的Apollo 不要让大家分工讨论', '@群主的Apollo 分工方案应该怎么写', '@群主的Apollo 怎么和其他 agent 一起做汇报？']) {
       expect(requestedGroupCollaboration(instruction, lead, participants)).toBeUndefined()
     }
     const reply = JSON.stringify({ status: 'resolved', reply: '感谢 @群主的Artemis 提供数据。' })

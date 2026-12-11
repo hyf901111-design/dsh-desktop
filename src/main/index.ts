@@ -90,6 +90,8 @@ import { AccountService } from './account-service'
 import { AccountAvatars, isAccountAvatarAction } from './account-avatars'
 import { registerMessaging } from './messaging/ipc'
 import { limitedResponse, packageAttachment, readAttachment } from './messaging/attachments'
+import { classifyResearchCreationRequest } from '../../packages/dsh-research-task-runtime/component-delivery-intent.js'
+import { requestedVideo } from '../../packages/dsh-research-task-runtime/seedance-profile.js'
 import { readAssistantDeliverables, runAssistantWork, settleGroupWork } from './messaging/assistant-work'
 import { workRequest } from './messaging/group-assistant-turn'
 import { MessagingCloud } from './messaging/cloud'
@@ -2037,7 +2039,7 @@ async function bootstrap(): Promise<void> {
       const path = join(app.getPath('userData'), 'assistant-workspaces', createHash('sha256').update(turn.owner).digest('hex'))
       const outputFolder = '交付-' + turn.id
       await mkdir(join(path, outputFolder), { recursive: true, mode: 0o700 })
-      const root = join(await realpath(path), outputFolder)
+      const workspaceRoot = await realpath(path)
       check()
       const { workspace, created } = await taskRpc<{ workspace: { workspaceId: string }; created: boolean }>('workspace.create', { path }, undefined, signal)
       check()
@@ -2046,7 +2048,7 @@ async function bootstrap(): Promise<void> {
         ? 'athena-work-' + createHash('sha256').update(randomUUID()).digest('hex') : undefined
       if (memorySessionId) assistantMemories.bindWork(turn.sessionId, memorySessionId)
       const inputs: Array<{ path: string; name: string; mime: string }> = []
-      if (turn.group && turn.files.length) {
+      if (turn.files.length) {
         const inputFolder = '素材-' + turn.id
         await mkdir(join(path, inputFolder), { mode: 0o700 })
         for (const { attachment, bytes } of turn.files) {
@@ -2057,18 +2059,35 @@ async function bootstrap(): Promise<void> {
           inputs.push({ path: relative, name: attachment.name, mime: attachment.mime })
         }
       }
-      const reference = turn.group ? [turn.source, inputs.length && '本轮可读取的群聊附件 ' + JSON.stringify(inputs)].filter(Boolean).join('\n') : undefined
+      const reference = [turn.source, inputs.length && '本轮可读取的附件 ' + JSON.stringify(inputs)].filter(Boolean).join('\n')
       const result = await runAssistantWork(taskRpc, workspace.workspaceId, task, check, signal, turn.progress,
-        { outputFolder, sessionId: memorySessionId, model: turn.model, bindGroupContext: turn.group ? (sessionId, requestId) => {
-          check()
-          return athena!.bindGroupWorkContext(requestId, { sessionId, outputFolder, reference: reference ?? '',
-            isCurrent: turn.isCurrent, signal, readHistory: turn.readGroupHistory })
-        } : undefined })
+        { outputFolder, sessionId: memorySessionId, model: turn.model,
+          ...(!turn.group && turn.workRevision && { revision: turn.workRevision, finalize: turn.finalizeWork,
+            async prepareRevision(revision) {
+              check()
+              const folder = '交付-' + revision.id
+              await mkdir(join(workspaceRoot, folder), { recursive: true, mode: 0o700 })
+              return folder
+            } }),
+          bindGroupContext: (sessionId, requestId, revisedFolder) => {
+            check()
+            const revisedReference = revisedFolder
+              ? [reference, '原始任务：' + task, '本轮用户消息为最新要求。'].filter(Boolean).join('\n') : reference
+            return athena!.bindGroupWorkContext(requestId, {
+              sessionId, outputFolder: revisedFolder ?? outputFolder, reference: revisedReference, isCurrent: turn.isCurrent, signal,
+              ...(turn.group ? { readHistory: turn.readGroupHistory } : { privateProfile: turn.profile ?? { name: 'Athena', persona: '' } })
+            })
+          }
+        })
       check()
+      const root = join(workspaceRoot, result.outputFolder ?? outputFolder)
       const { files, omitted } = result.completed ? await readAssistantDeliverables(root, check) : { files: [], omitted: false }
-      if (turn.group) return settleGroupWork(task, result, files, omitted)
-      const text = result.text
-      return { files, text: omitted ? text + '部分文件超出聊天附件限制，可在工作中查看。' : text }
+      const delivery = settleGroupWork(result.revision?.text ?? task, result, files, omitted,
+        !!result.revision && (classifyResearchCreationRequest(task, 'file') || requestedVideo(task)))
+      if (turn.group) return delivery
+      return { files: delivery.files, text: delivery.groupWorkResult.completed
+        ? '工作已完成。' + (delivery.files.length ? '\n' + delivery.text : '') + '\n\n' + result.text
+        : delivery.text }
     },
     async groupPresentation(input, check) {
       const deck = assistantPresentation(input)

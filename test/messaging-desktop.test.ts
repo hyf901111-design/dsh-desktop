@@ -327,6 +327,97 @@ describe('desktop messaging', () => {
     expect(current!.searchHistory('旧话题的要求')).toMatchObject([{ text: '旧话题的要求' }])
   })
 
+  it('lets a second personal assistant answer while keeping each assistant’s turns in order', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test', retrieve: vi.fn(),
+      navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false, workspace: vi.fn(), insertImage: vi.fn() })
+    let finish!: (value: { text: string; files: [] }) => void
+    const run = vi.spyOn(athena, 'run').mockImplementation(turn => turn.text === '较长的工作'
+      ? new Promise(resolve => { finish = resolve })
+      : Promise.resolve({ text: '已回复：' + turn.text, files: [] }))
+    const service = setup(root, identity, async () => Response.json(directory(identity.accountId)), { athena })
+    const child = await service.request({ action: 'create-assistant', accountId: identity.accountId,
+      profile: { name: 'Apollo', character: 'apollo', persona: '专注证据' } }) as MessagingConversation
+    const send = (conversationId: string, text: string) => service.request({ action: 'send', conversationId, text })
+    await send(MESSAGING_ATHENA, '较长的工作')
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1))
+    await send(MESSAGING_ATHENA, '同一智能体的追问')
+    await send(child.id, '另一个智能体的问答')
+    try {
+      await vi.waitFor(() => expect(run.mock.calls.map(([turn]) => turn.text)).toEqual(['较长的工作', '另一个智能体的问答']))
+    } finally {
+      finish({ text: '较长的工作完成', files: [] })
+    }
+    await vi.waitFor(() => expect(run.mock.calls.map(([turn]) => turn.text)).toEqual([
+      '较长的工作', '另一个智能体的问答', '同一智能体的追问'
+    ]))
+    expect(run.mock.calls[0]![0].sessionId).toBe(run.mock.calls[2]![0].sessionId)
+    expect(run.mock.calls[1]![0].sessionId).not.toBe(run.mock.calls[0]![0].sessionId)
+  })
+
+  it('dispatches a personal file request with the quoted attachment to Work and returns its artifact', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test', retrieve: vi.fn(),
+      navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false, workspace: vi.fn(), insertImage: vi.fn() })
+    const output = packageAttachment('交付.md', Buffer.from('完成的简报'))
+    const run = vi.spyOn(athena, 'run').mockResolvedValueOnce({ text: '资料已收到', files: [] })
+      .mockResolvedValue({ text: '工作已完成', files: [output] })
+    const service = setup(root, identity, async () => Response.json(directory(identity.accountId)), { athena })
+    const conversationId = MESSAGING_ATHENA
+    await service.request({ action: 'set-visible-thread', conversationId })
+    const input = await service.request({ action: 'attach-data', conversationId,
+      files: [{ name: '原始资料.txt', bytes: Buffer.from('编号：MAGPIE-230') }] }) as MessagingDraft
+    const source = await service.request({ action: 'send', conversationId, text: '项目背景，以附件里的编号为准。',
+      attachmentIds: [input.attachments[0]!.id] }) as MessagingMessage
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1))
+    const task = await service.request({ action: 'send', conversationId, text: '按这份资料生成一个 Markdown 文件', replyTo: source.id }) as MessagingMessage
+    await vi.waitFor(async () => {
+      expect(run.mock.calls[1]?.[0]).toMatchObject({ groupTools: ['athena_work'], source: source.text,
+        files: [{ attachment: input.attachments[0] }] })
+      const thread = await service.request({ action: 'thread', conversationId }) as MessagingThread
+      expect(thread.messages.at(-1)).toMatchObject({ replyTo: task.id, attachments: [output.attachment] })
+    })
+    await service.request({ action: 'send', conversationId, text: '把我们刚才讨论的材料做成 Markdown 文件发给我' })
+    await vi.waitFor(() => expect(run.mock.calls[2]?.[0]).toMatchObject({
+      groupTools: ['athena_work'], source: expect.stringContaining('项目背景，以附件里的编号为准。')
+    }))
+    await service.request({ action: 'send', conversationId, text: '/新话题' })
+    await service.request({ action: 'send', conversationId, text: '把上一条的讨论做成 Markdown 文件' })
+    await vi.waitFor(() => expect(run.mock.calls[3]?.[0]).toMatchObject({
+      groupTools: ['athena_work'], source: undefined, files: []
+    }))
+  })
+
+  it('steers the active personal work and attaches its only result to the revised request', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test', retrieve: vi.fn(),
+      navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false, workspace: vi.fn(), insertImage: vi.fn() })
+    let resolveWork!: (result: Awaited<ReturnType<typeof athena.run>>) => void
+    const run = vi.spyOn(athena, 'run').mockImplementation(() => new Promise(resolve => { resolveWork = resolve }))
+    const service = setup(root, identity, async () => Response.json(directory(identity.accountId)), { athena })
+    const conversationId = MESSAGING_ATHENA
+    await service.request({ action: 'set-visible-thread', conversationId })
+    const original = await service.request({ action: 'send', conversationId,
+      text: '做一个叫草稿.txt的文本文件' }) as MessagingMessage
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+    const revision = await service.request({ action: 'send', conversationId, replyTo: original.id,
+      text: '改成终稿.md，先只保留行动项' }) as MessagingMessage
+    const turn = run.mock.calls[0]?.[0]
+    expect(turn && !turn.group && turn.workRevision?.()).toEqual({ id: revision.id, text: revision.text })
+    const pending = await service.request({ action: 'thread', conversationId }) as MessagingThread
+    expect(pending.groupAssistantProgress?.label).toBe('正在按新要求继续')
+    const file = packageAttachment('终稿.md', Buffer.from('# 行动项'))
+    resolveWork({ files: [file], text: '已按新要求完成。' })
+    await vi.waitFor(async () => {
+      const thread = await service.request({ action: 'thread', conversationId }) as MessagingThread
+      expect(thread.messages.at(-1)).toMatchObject({ replyTo: revision.id, attachments: [file.attachment] })
+      expect(run).toHaveBeenCalledOnce()
+    })
+  })
+
   it('keeps direct assistant topic context isolated when an earlier turn finishes late and the runtime renews after reopening', async () => {
     const root = makeRoot()
     const identity = account()
@@ -538,6 +629,67 @@ describe('desktop messaging', () => {
     } finally { store.close() }
   })
 
+  it('waits for every accepted report when the continuation arrives before an earlier report', async () => {
+    const identity = account()
+    const root = makeRoot()
+    const lead = { id: 'assistant-' + randomUUID(), ownerId: identity.accountId, name: '群主的Athena',
+      profileId: MESSAGING_ATHENA, character: 'athena' }
+    const room = { id: randomUUID(), name: '群协作', memberIds: [identity.accountId, 'contact-b'], assistants: [lead] }
+    const conversationId = 'group:' + room.id
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test', retrieve: vi.fn(),
+      navigate: vi.fn(), isWorkspaceCurrent: () => false, workspace: vi.fn(), insertImage: vi.fn() })
+    const file = packageAttachment('行动项.md', Buffer.from('ALPHA BETA'))
+    const run = vi.spyOn(athena, 'run').mockResolvedValue({ files: [file], text: '已生成以下文件。', groupWorkResult: { completed: true } })
+    let inbox: MessagingWireMessage[] = [{ id: 'welcome', roomId: room.id, senderId: 'contact-b', senderName: '同事',
+      mentions: [], attachments: [], text: '开始验收', createdAt: 1 }]
+    const sent = vi.fn()
+    const service = setup(root, identity, async (route, init) => {
+      if (route === '/directory') return Response.json({ ...directory(identity.accountId), rooms: [room] })
+      if (route === '/inbox') return Response.json({ messages: inbox })
+      if (route === '/ack') { inbox = []; return Response.json({ ok: true }) }
+      if (route === '/rooms/assistant-typing') return Response.json({ ok: true })
+      if (route.startsWith('/attachments/')) return Response.json({ attachment: file.attachment })
+      if (route === '/messages') {
+        const payload = jsonRequest(init)
+        sent(payload)
+        return Response.json({ message: { ...payload, senderId: payload.assistantId ?? identity.accountId,
+          senderName: payload.assistantId ? lead.name : '群主', createdAt: Date.now(),
+          ...(!payload.assistantId && { groupKnowledgeAssignments: [lead.id] }) } })
+      }
+      throw Error('Unexpected route ' + route)
+    }, { athena })
+    await service.request({ action: 'refresh' })
+    await service.request({ action: 'set-visible-thread', conversationId })
+    const original = await service.request({ action: 'send', conversationId,
+      text: '@群主的Athena 和其他智能体一起汇总，生成一个 Markdown 文件', mentions: [lead.id] }) as MessagingMessage
+    const helperIds = ['assistant-' + randomUUID(), 'assistant-' + randomUUID()] as const
+    const [alphaId, betaId] = helperIds
+    const base = { senderName: '同伴', roomId: room.id, mentions: [], attachments: [], createdAt: original.createdAt + 10 }
+    const dispatch = { ...base, id: 'dispatch', senderId: lead.id, replyTo: original.id, text: '请分别核对。',
+      mentions: [alphaId, betaId], groupAssignments: [
+        { assistantId: alphaId, task: '核对第一项' }, { assistantId: betaId, task: '核对第二项' }
+      ], groupKnowledgeAssignments: [alphaId, betaId] }
+    const alpha = { ...base, id: 'report-alpha', replyTo: dispatch.id, senderId: alphaId, text: '第一项 ALPHA' }
+    const beta = { ...base, id: 'report-beta', replyTo: dispatch.id, senderId: betaId, text: '第二项 BETA',
+      groupContinuation: original.id, groupReportIds: [alpha.id, 'report-beta'], mentions: [lead.id], createdAt: base.createdAt + 1 }
+    inbox = [dispatch, beta]
+    await service.request({ action: 'refresh' })
+    expect(run).not.toHaveBeenCalled()
+    inbox = [alpha]
+    await service.request({ action: 'refresh' })
+    await vi.waitFor(() => {
+      expect(run).toHaveBeenCalledOnce()
+      expect(sent).toHaveBeenCalledWith(expect.objectContaining({ replyTo: beta.id, attachments: [file.attachment] }))
+    })
+    const turn = run.mock.calls[0]![0]
+    expect(turn.groupTools).toEqual(['athena_work'])
+    const reports = JSON.parse(turn.source!).progress.reports
+    expect(reports.map((report: { messageId: string }) => report.messageId).sort()).toEqual([alpha.id, beta.id])
+    inbox = [alpha, beta]
+    await service.request({ action: 'refresh' })
+    expect(sent.mock.calls.filter(([message]) => message.replyTo === beta.id)).toHaveLength(1)
+  })
+
   it.each([true, false])('replies to group mentions using only group context (Worker assignment metadata: %s)', async workerAssignments => {
     const root = makeRoot()
     const identity = account()
@@ -551,6 +703,7 @@ describe('desktop messaging', () => {
     let inbox: MessagingWireMessage[] = []
     const sent: Record<string, unknown>[] = []
     const typing: Record<string, unknown>[] = []
+    let hostedContributors = false
     const generated = { attachment: { id: 'b17b274d-ff96-4610-948c-c4f1d5e0f7a8', name: '验收交付.pptx',
       mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', size: 3 }, bytes: Buffer.from([1, 2, 3]) }
     const transport = vi.fn<MessagingTransport>(async (route, init) => {
@@ -592,8 +745,9 @@ describe('desktop messaging', () => {
         sent.push(payload)
         const seat = room?.assistants?.find(item => item.id === payload.assistantId)
         const { groupAssignments, ...wire } = payload
-        return Response.json({ message: { ...wire, ...(workerAssignments && { groupAssignments }), senderId: payload.assistantId ?? accountId,
-          senderName: seat?.name ?? '群主', createdAt: Date.now() } })
+        return Response.json({ message: { ...wire, ...(workerAssignments && { groupAssignments }),
+          ...(hostedContributors && groupAssignments && { groupKnowledgeAssignments: wire.mentions }),
+          senderId: payload.assistantId ?? accountId, senderName: seat?.name ?? '群主', createdAt: Date.now() } })
       }
       throw Error('Unexpected route ' + route)
     })
@@ -899,6 +1053,39 @@ describe('desktop messaging', () => {
     const incomplete = await checkTurn('用工作模式生成青松项目的演示文稿', originalReply.id)
     expect(sent.find(item => item.assistantId === agent.id && item.replyTo === incomplete.sentMessage.id))
       .toMatchObject({ roomId: room!.id, attachments: [], text: '工作未完成，未生成可交付的 PPTX 文件。' })
+
+    hostedContributors = true
+    const collaborativeFile = '和其他 agent 一起做个青松项目 PPT，汇总本群讨论'
+    run.mockResolvedValueOnce({ text: JSON.stringify({ status: 'handoff', reply: '先核对结论。', handoffs: [
+      { id: peer.id, task: '核对青松项目的决定。' }
+    ] }), files: [] })
+    const collaborativeRequest = await service.request({ action: 'send', conversationId: group.id,
+      text: `@${agent.name} ${collaborativeFile}`, mentions: [agent.id] }) as MessagingMessage
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sent.find(item => item.assistantId === agent.id && item.replyTo === collaborativeRequest.id)?.attachments).toEqual([])
+    })
+    const delegation = sent.find(item => item.assistantId === agent.id && item.replyTo === collaborativeRequest.id)!
+    expect(run.mock.calls.find(([turn]) => turn.text.includes(collaborativeFile))?.[0]).toMatchObject({
+      collaborationRequested: true, groupWork: undefined, groupTools: undefined
+    })
+    expect(delegation.groupAssignments).toEqual(expect.arrayContaining([{ assistantId: peer.id, task: '核对青松项目的决定。' }]))
+    hostedContributors = false
+    const roundResult: MessagingWireMessage = {
+      id: 'cloud-round-contribution', roomId: room!.id, senderId: peer.id, senderName: peer.name,
+      replyTo: String(delegation.id), groupContinuation: collaborativeRequest.id,
+      text: '青松项目两项结论已核对，可纳入汇报。', mentions: [agent.id], attachments: [], createdAt: Date.now() + 10
+    }
+    run.mockResolvedValueOnce({ text: '已汇总结果并生成附件', files: [generated], groupWorkResult: { completed: true } })
+    inbox = [roundResult]
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sent.find(item => item.assistantId === agent.id && item.replyTo === roundResult.id)).toMatchObject({
+        attachments: [generated.attachment], text: '已汇总结果并生成附件', mentions: []
+      })
+    })
+    expect(run.mock.lastCall?.[0]).toMatchObject({ groupWork: collaborativeFile, roundPhase: 'closing',
+      source: expect.stringContaining('青松项目两项结论已核对，可纳入汇报。') })
 
     await service.request({ action: 'set-visible-thread', conversationId: null })
     run.mockResolvedValueOnce({ text: '来源：https://example.test/poster', files: [generated] })

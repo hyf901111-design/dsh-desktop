@@ -1,6 +1,7 @@
 import type { AthenaIdentity, AthenaProfile } from './athena-profile'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-host-apiproxy/api'
 import type { KnowledgeFolder } from './knowledge-library'
+import type { MemoryKind } from './memory'
 
 export const MESSAGING_ATHENA = 'athena:personal'
 export const ATHENA_PERSON = { id: MESSAGING_ATHENA, name: 'Athena' } as const
@@ -104,6 +105,9 @@ export type MessagingWireMessage = {
   mentions: string[]
   groupAssignments?: MessagingGroupAssignment[]
   groupKnowledgeAssignments?: string[]
+  groupContinuation?: string
+  groupReportIds?: string[]
+  groupRunFailed?: true
   attachments: MessagingAttachment[]
   replyTo?: string
   forwarded?: MessagingForwardedBundle
@@ -186,7 +190,7 @@ export type AssistantMemoryDocument = {
   content: string
   hash: string
   error?: string
-  rows: { id: string; title: string; content: string }[]
+  rows: { id: string; title: string; content: string; kind: MemoryKind; lastConfirmedAt: number }[]
 }
 
 export type MessagingRequests = {

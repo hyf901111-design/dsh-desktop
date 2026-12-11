@@ -49,6 +49,7 @@ export function groupEvidence(message: MessagingMessage, limit: number) {
     messageId: message.id, sender: message.senderName.slice(0, 120),
     text: message.text.slice(0, limit), createdAt: message.createdAt, replyTo: message.replyTo,
     ...(message.text.length > limit && { textTruncated: true }),
+    ...(message.groupRunFailed && { failed: true }),
     attachments: message.status === 'sent' && !message.recalled && !message.groupPrivateResult
       ? message.attachments.map(({ id, name, mime, size }) => ({ id, name, mime, size })) : []
   }
@@ -68,7 +69,7 @@ export function selectGroupReference(options: {
   mode: 'current' | 'reference' | 'summary' | 'handoff'; syncIncomplete: boolean
   request: MessagingMessage; original?: MessagingMessage; quote?: MessagingMessage; replyChain: MessagingMessage[]
   recent: MessagingMessage[]; related: MessagingMessage[]; candidates: Array<{ key: string; name: string; alias?: string }>
-  progress?: { awaiting: string[]; reports: MessagingMessage[] }
+  progress?: { awaiting: string[]; reports: MessagingMessage[]; final?: boolean }
 }) {
   const expanded = options.mode === 'summary'
   const budget = expanded ? 9 * 1024 : 6 * 1024
@@ -93,9 +94,15 @@ export function selectGroupReference(options: {
     if (!fits()) { evidence.candidates.pop(); break }
   }
   if (options.progress) {
-    evidence.progress = { awaiting: options.progress.awaiting.slice(0, 8),
-      reports: options.progress.reports.slice(-3).map(item => groupEvidence(item, 160)) }
-    if (!fits()) evidence.progress = undefined
+    const { reports, awaiting, final } = options.progress
+    evidence.progress = { awaiting: awaiting.slice(0, 8), reports: [] }
+    for (const report of reports.slice(final ? -8 : -3)) {
+      evidence.progress.reports.push(groupEvidence(report, final ? 420 : 160))
+      if (!fits()) {
+        evidence.progress.reports.pop()
+        break
+      }
+    }
   }
   const seen = new Set([options.request.id, options.original?.id, options.quote?.id])
   const add = (records: MessagingMessage[], target: typeof evidence.recent, limit: number, textLimit: number) => {

@@ -1,3 +1,4 @@
+import type { AssistantWorkRevision } from './assistant-work'
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
@@ -6,9 +7,9 @@ import { defaultAthenaModel, type AthenaModel } from '../../../packages/dsh-rese
 import type { KnowledgeFolder } from '../../shared/knowledge-library'
 import { cloudKnowledgeTextLimit } from '../../shared/cloud-knowledge'
 import type { KnowledgeSearch } from '../knowledge/search'
-import { ATHENA_APPS, type AthenaApp, MESSAGING_ATTACHMENT_COUNT, MESSAGING_TEXT_LIMIT } from '../../shared/messaging'
+import { ATHENA_APPS, type AthenaApp, MESSAGING_ATTACHMENT_COUNT, isMessagingGroupAssistant, MESSAGING_GROUP_TASK_LIMIT, MESSAGING_TEXT_LIMIT } from '../../shared/messaging'
 import { label as workbookName } from '../../shared/spreadsheet/workbook'
-import { allowsAthenaApp, allowsAthenaScheduleMessage, allowsAthenaSendMessage } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
+import { allowsAthenaDelegate, allowsAthenaApp, allowsAthenaScheduleMessage, allowsAthenaSendMessage } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
 import { packageAttachment } from './attachments'
 import { GroupFileRequestError, GroupFileSelectionRequired, groupFileShareInput, readGroupTaskFiles, shareGroupTaskFile } from './group-task-files'
 import { harnessRpc } from '../scheduled/task-runner'
@@ -40,6 +41,38 @@ type GroupKnowledge =
   | { status: 'ready'; citations?: { name: string; excerpt: string; page?: number }[] }
 type GroupFileIssue = { actionError: string; fileCandidates?: string[] }
 type AthenaRunResult = { text: string; files: StoredAttachment[]; rotate?: boolean; groupWorkResult?: { completed: boolean; needsPreview?: boolean; privateText?: string } } & Partial<GroupFileIssue>
+type DelegationDispatch = { messageId: string; status: 'dispatched' | 'queued' | 'unavailable'; group: string; assistant: string }
+type DelegationStatus = {
+  messageId: string
+  status: 'queued' | 'waiting' | 'replied' | 'unavailable'
+  group?: string
+  reports?: Array<{ messageId: string; assistant: string; text: string; attachments: string[] }>
+  refreshed: boolean
+}
+type DelegationReceipt = DelegationDispatch | DelegationStatus
+
+const delegationLabels = {
+  dispatched: '已派单', queued: '待发送', waiting: '等待回报', replied: '已收到回报', unavailable: '暂无法确认任务'
+}
+
+function delegationText(receipt: DelegationReceipt) {
+  const group = receipt.group ? `「${receipt.group}」` : '原群'
+  if ('assistant' in receipt) {
+    if (receipt.status === 'queued') return `待发送。发给${group}的 ${receipt.assistant} 的任务已排队，连网后会继续发送。`
+    if (receipt.status === 'unavailable') return `派单未确认发出。请到${group}核对发给 ${receipt.assistant} 的任务。`
+    return `已派单。任务已发给${group}的 ${receipt.assistant}。你可以问我“这单有回报了吗？”`
+  }
+  const stale = receipt.refreshed ? '' : '暂时无法同步群消息，以下是本机已查到的进展。\n'
+  if (receipt.status === 'queued') return stale + `待发送。${group}的任务仍在发送队列中。`
+  if (receipt.status === 'waiting') return stale + `等待回报。本机还没有收到${group}这项任务的回报。`
+  if (receipt.status === 'unavailable') return stale + `暂无法确认任务。可在${group}核对原消息是否仍在。`
+  const reports = receipt.reports ?? []
+  return [stale + `已收到回报。来源是${group}。`, ...reports.map(report => [
+    report.assistant,
+    report.text.replaceAll(receipt.messageId, '原派单').replaceAll(report.messageId, '本条回报'),
+    report.attachments.length ? `群内附件 ${report.attachments.join('、')}` : ''
+  ].filter(Boolean).join('\n'))].join('\n\n')
+}
 
 type Turn = {
   sessionId: string
@@ -78,12 +111,19 @@ type Turn = {
   group?: undefined
   messages: MessagingStore['searchMessages']
   searchHistory: MessagingStore['athenaHistory']
+  groupTaskStatus?(messageId: string, signal: AbortSignal): Promise<DelegationStatus>
+  listGroupAssistants?(targetId: string): { group: string; assistants: Array<{ id: string; name: string; enabled: boolean }> }
+  delegate?(targetId: string, seat: string, task: string, signal: AbortSignal): Promise<DelegationDispatch>
+  workRevision?(): AssistantWorkRevision | undefined
+  finalizeWork?(): void
   images(): Array<{ id: string; name: string; context?: string }>
   image(id: string): StoredAttachment | undefined
 })
 type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?: string; inserted: Map<string, unknown>;
   receipts: Map<string, { fingerprint: string; receipt: unknown }>
   messagingReceipts: Map<string, { fingerprint: string; receipt: Promise<unknown> }>
+  delegationReceipts: Map<string, DelegationReceipt>
+  groupCandidates?: Map<string, Set<string>>
   groupSchedule?: { taskId: string; nextRun: number; timezone: string; groupReminder?: true }
   groupPresentation?: StoredAttachment
   sharedLocalFile?: StoredAttachment
@@ -98,6 +138,7 @@ type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?:
 }
 type BoundGroupWork = {
   sessionId: string; outputFolder: string; reference: string; signal: AbortSignal
+  privateProfile?: Turn['profile']
   isCurrent(): boolean
   readHistory?(options: GroupHistoryRequest, signal: AbortSignal): Promise<GroupHistoryResult>
 }
@@ -237,7 +278,7 @@ export class AthenaService {
       const signal = AbortSignal.any([requestSignal, scope.signal])
       signal.throwIfAborted()
       if (operation === 'group-work-context')
-        return { outputFolder: scope.outputFolder, reference: scope.reference, canReadHistory: !!scope.readHistory }
+        return { outputFolder: scope.outputFolder, reference: scope.reference, canReadHistory: !!scope.readHistory, privateProfile: scope.privateProfile }
       if (!scope.readHistory) throw Error('只能检索本轮所在的群聊。')
       const history = await scope.readHistory(groupHistoryRequest(args), signal)
       signal.throwIfAborted()
@@ -384,6 +425,39 @@ export class AthenaService {
       return active.groupSchedule = await this.options.groupSchedule({
         owner: turn.owner, messageId: turn.groupRequestId, text: turn.text, title, schedule, groupReminder
       }, assertCurrent, signal)
+    }
+    if (operation === 'messaging-delegation-status') {
+      const { messageId } = (args ?? {}) as Record<string, unknown>
+      if (turn.group || !turn.groupTaskStatus || !validIdentifier(messageId)) throw Error('请先从当前会话确认要查的派单记录。')
+      const receipt = await turn.groupTaskStatus(messageId, signal)
+      active.delegationReceipts.set(receipt.messageId, receipt)
+      return { ...receipt, displayStatus: delegationLabels[receipt.status] }
+    }
+    if (operation === 'messaging-group-assistants' || operation === 'messaging-delegate') {
+      if (turn.group || turn.groupTools?.length) throw Error('请在与自己智能体的私聊中派单。')
+      const { targetId, assistantId, task } = (args ?? {}) as Record<string, unknown>
+      if (typeof targetId !== 'string' || !targetId.startsWith('group:') || targetId.length > 220)
+        throw Error('请先核实目标群聊。')
+      if (operation === 'messaging-group-assistants') {
+        if (!turn.listGroupAssistants) throw Error('当前会话无法读取群智能体名单。')
+        const result = turn.listGroupAssistants(targetId)
+        active.groupCandidates ??= new Map()
+        active.groupCandidates.set(targetId, new Set(result.assistants.filter(seat => seat.enabled).map(seat => seat.id)))
+        return result
+      }
+      if (!turn.delegate || !allowsAthenaDelegate(turn.text, turn.recentUserTexts))
+        throw Error('请由用户明确授权在目标群派单。')
+      if (!isMessagingGroupAssistant(assistantId) || typeof task !== 'string' || !task.trim() ||
+          task.length > MESSAGING_GROUP_TASK_LIMIT || typeof requestId !== 'string' || !requestId.trim() || requestId.length > 100)
+        throw Error('请提供有效的群智能体、任务和请求编号。')
+      if (!active.groupCandidates?.get(targetId)?.has(assistantId)) throw Error('请先核实该群里已启用的智能体。')
+      const text = task.trim()
+      const fingerprint = JSON.stringify(['delegate', targetId, assistantId, text])
+      return this.deliverOnce(active, requestId, fingerprint, async () => {
+        const receipt = await turn.delegate!(targetId, assistantId, text, signal)
+        active.delegationReceipts.set(receipt.messageId, receipt)
+        return { ...receipt, displayStatus: delegationLabels[receipt.status] }
+      })
     }
     const isMessagingOperation = operation === 'messaging-recipients' || operation === 'messaging-send' || operation === 'messaging-schedule-send'
     if (isMessagingOperation && (turn.group || turn.groupTools?.length)) this.groupAction(active, 'athena_messaging')
@@ -561,7 +635,7 @@ export class AthenaService {
     const sessionId = turn.sessionId
     const cwd = join(this.options.root, sessionId)
     const transfer = await mkdtemp(join(tmpdir(), 'ework-athena-'))
-    const active: ActiveTurn = { turn, transfer, inserted: new Map(), receipts: new Map(), messagingReceipts: new Map() }
+    const active: ActiveTurn = { turn, transfer, inserted: new Map(), receipts: new Map(), messagingReceipts: new Map(), delegationReceipts: new Map() }
     this.active.set(turn.id, active)
     try {
       const requestedFile = turn.group && turn.groupTools?.includes('athena_share_local_file') && groupFileShareInput(turn.text)
@@ -638,7 +712,21 @@ export class AthenaService {
         const bytes = await readFile(path, { signal: turn.signal })
         files.push(packageAttachment(media.name, bytes, outputLimit))
       }
-      const text = typeof result.text === 'string' ? result.text : ''
+      const receipts = [...active.delegationReceipts.values()]
+      let text = typeof result.text === 'string' ? result.text : ''
+      if (receipts.length) {
+        const mixed = files.length || active.inserted.size || active.receipts.size ||
+          [...active.messagingReceipts.values()].some(item => !item.fingerprint.startsWith('["delegate",'))
+        if (mixed) {
+          // Preserve results of other operations performed in this turn.
+          for (const receipt of receipts) {
+            text = text.replaceAll(receipt.messageId, '原派单')
+            if ('refreshed' in receipt) for (const report of receipt.reports ?? []) text = text.replaceAll(report.messageId, '群内回报')
+          }
+          text = text.replace(/\b(?:dispatched|queued|waiting|replied|unavailable)\b/gu,
+            status => delegationLabels[status as keyof typeof delegationLabels])
+        } else text = receipts.map(delegationText).join('\n\n')
+      }
       if (!text.trim() && !files.length) throw Error('Athena 没有返回可显示的内容。')
       return { text, files, ...(result.rotate === true && { rotate: true }) }
     } catch (error) {
@@ -646,6 +734,8 @@ export class AthenaService {
       if (!turn.signal.aborted && turn.isCurrent()) {
         const publicReply = publicGroupFileReply(active)
         if (publicReply) return publicReply
+        if (active.delegationReceipts.size)
+          return { text: [...active.delegationReceipts.values()].map(delegationText).join('\n\n'), files: [] }
         if (artifact) return { text: active.groupPresentation ? '演示文稿已生成。' : '已找到指定文件。', files: [artifact] }
         if (active.groupFileIssue) return { text: '', files: [], ...active.groupFileIssue }
       }

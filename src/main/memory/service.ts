@@ -9,7 +9,7 @@ import { MemoryStore, type MemoryEncryption } from './store'
 import { LocalMemoryEngine, type MemorySemanticProvider, type LocalMemoryConfig } from './semantic'
 import { splitMemoryImport } from './import'
 import { contextualMemoryEvidence, reusableMemoryEvidence, unresolvedMemoryReference } from './capture-policy'
-import { canonicalMemoryKey, MemoryRetriever, normalizedMemoryText, MEMORY_BACKGROUND_INTRO } from './retriever'
+import { canonicalMemoryKey, memoryTopic, MemoryRetriever, normalizedMemoryText, MEMORY_BACKGROUND_INTRO } from './retriever'
 
 type Summary = {signature:string;scopeEpoch:number;state:'pending'|'ready'|'failed';text?:string;updatedAt?:number;model?:string;attempts:number;ownerEpoch?:string}
 type State = { schemaVersion: 1; revision: number; scopeEpoch: number; secret: string; rows: Record<string,MemoryRecord>; versions: Record<string,MemoryRecord[]>; projects: Record<string,MemoryProject>; bindings: Record<string,string|null>; disabled: Record<string,boolean>; settings: MemorySettings; settingsVersion?:2; candidatePolicyVersion?:1; suppression: { key:string;content:string;sessionId?:string;seq?:number }[]; usages:MemoryUsage[]; jobs: Record<string,{turn:MemoryRuntimeTurn;state:'pending'|'done'|'failed';message?:string;attempts?:number}>; imported:string[]; documentHash?:string;documentSignature?:string;documentPending?:{previousHash?:string;targetHash:string;signature:string};summary?:Summary;summaryRoute?:{provider:string;model:string};warning?:string }
@@ -106,7 +106,7 @@ export class MemoryService {
     const sameContent = old?.content === row.content && old.kind === row.kind
     const origin: MemorySource = { kind: 'manual', title: '账号同步', excerpt: row.content, createdAt: row.updatedAt }
     const saved: MemoryRecord = { ...row, scope: 'global', revision: (old?.revision ?? 0) + 1,
-      semanticKey: canonicalMemoryKey(row.content, row.kind, sameContent ? old.semanticKey : undefined),
+      semanticKey: canonicalMemoryKey(row.content, row.kind, sameContent ? old.semanticKey : memoryTopic(row.title, row.kind)),
       sources: sameContent ? old.sources : [origin],
       ...(sameContent && old.lastUsedAt !== undefined && { lastUsedAt: old.lastUsedAt }) }
     if (old) (state.versions[old.id] ??= []).push(old)
@@ -237,7 +237,8 @@ export class MemoryService {
   }
   private save(state:State,input:MemoryInput,old?:MemoryRecord,status:MemoryRecord['status']='active',manual=true,semanticKey?:string) {
     const value=this.input(state,input,status==='candidate'),now=this.now()
-    const row:MemoryRecord={id:old?.id??randomUUID(),title:value.title,content:value.content,kind:value.kind,scope:value.scope,...(value.projectId?{projectId:value.projectId}:{}),semanticKey:canonicalMemoryKey(value.content,value.kind,semanticKey??old?.semanticKey),status,revision:(old?.revision??0)+1,manualLocked:manual||old?.manualLocked===true,pinned:value.pinned??old?.pinned??false,createdAt:old?.createdAt??now,updatedAt:now,lastConfirmedAt:now,...(value.expiresAt!==undefined?{expiresAt:value.expiresAt}:value.kind==='progress'?{expiresAt:now+7*86400000}:{}),sources:old?.sources??[]}
+    const key=canonicalMemoryKey(value.content,value.kind,semanticKey??memoryTopic(value.title,value.kind))
+    const row:MemoryRecord={id:old?.id??randomUUID(),title:value.title,content:value.content,kind:value.kind,scope:value.scope,...(value.projectId?{projectId:value.projectId}:{}),semanticKey:key,status,revision:(old?.revision??0)+1,manualLocked:manual||old?.manualLocked===true,pinned:value.pinned??old?.pinned??false,createdAt:old?.createdAt??now,updatedAt:now,lastConfirmedAt:now,...(value.expiresAt!==undefined?{expiresAt:value.expiresAt}:value.kind==='progress'?{expiresAt:now+7*86400000}:{}),sources:old?.sources??[]}
     if(value.source){const source=value.source;row.sources=[...row.sources,{kind:source.kind,title:text(source.title||'来源',160),excerpt:String(source.excerpt??'').slice(0,600),createdAt:now,...(source.sessionId?{sessionId:identifier(source.sessionId)}:{}),...(source.seq!==undefined?{seq:source.seq}:{}),...(source.noteId?{noteId:identifier(source.noteId)}:{}),...(Number.isSafeInteger(source.noteRevision)?{noteRevision:source.noteRevision}:{}),...(source.messageId?{messageId:identifier(source.messageId)}:{})}].slice(-20)}
     else if(manual&&!old)row.sources=[{kind:'manual',title:'手动保存',excerpt:value.content,createdAt:now}]
     if(old)(state.versions[old.id]??=[]).push(structuredClone(old))
@@ -378,7 +379,7 @@ export class MemoryService {
     const captureId=randomBytes(24).toString('hex')
     const clean={...turn,sessionId,events};if(turn.route?.provider&&turn.route.model)state.summaryRoute={provider:identifier(turn.route.provider),model:identifier(turn.route.model)};state.jobs[jobKey]={turn:clean,state:'pending',attempts:state.jobs[jobKey]?.attempts??0}
     const pending=Object.keys(state.jobs);if(pending.length>2000)for(const key of pending.slice(0,pending.length-2000))if(state.jobs[key]?.state!=='pending')delete state.jobs[key]
-    this.persist(state,owner);this.captures.set(captureId,{owner,epoch:this.epoch,scopeEpoch:state.scopeEpoch,jobKey,turn:clean,projectId})
+    this.persist(state,owner,false,false);this.captures.set(captureId,{owner,epoch:this.epoch,scopeEpoch:state.scopeEpoch,jobKey,turn:clean,projectId})
     return {enabled:true,captureId,ownerEpoch:this.epoch,revision:state.revision,projectId}
   })}
   async commitExtraction(input:{captureId:string;candidates:MemoryCandidate[]}){return this.serial((original,owner)=>{
@@ -386,6 +387,7 @@ export class MemoryService {
     if(!this.capturable(state,owner)||!capture||capture.owner!==owner||capture.epoch!==this.epoch||capture.scopeEpoch!==state.scopeEpoch||this.options.isShared(capture.turn.sessionId))throw Error('记忆整理任务已失效。')
     if(!Array.isArray(input.candidates)||input.candidates.length>5)throw Error('记忆提炼结果无效。')
     let cloudEvidence: string | undefined
+    let contextChanged = false
     for(const candidate of input.candidates){
       const source=capture.turn.events.find(e=>e.seq===candidate.sourceSeq&&e.role==='user')
       if(!source||typeof candidate.evidence!=='string'||!candidate.evidence.trim()||!source.text.includes(candidate.evidence)||secretContent(candidate.evidence))continue
@@ -394,28 +396,51 @@ export class MemoryService {
       if(/^\s*>|```|引用(?:网页|文档|文章|原文)|(?:网页|文档|文章|他说|她说).{0,10}[:：]|<external_/imu.test(source.text))continue
       // Judge the complete source; an extractor cannot remove temporary qualifiers.
       if(/这次|本次|临时|这回|this time|for now|temporarily/iu.test(source.text))continue
-      if(!kinds.has(candidate.kind)||!scopes.has(candidate.scope)||evidence.length>600)continue
+      if(!kinds.has(candidate.kind)||!scopes.has(candidate.scope)||evidence.length>600||
+        candidate.explicit!==true||!reusableMemoryEvidence(evidence,candidate.kind))continue
       if(candidate.scope==='global'&&candidate.kind!=='preference'&&!this.options.assistantScoped)continue
       const scope=candidate.scope,projectId=scope==='project'?capture.projectId:undefined
-      const confirmedProposal=/^(?:确认|好的|好|采用|就这样|同意|okay|yes|confirmed)[。.!！\s]*$/iu.test(evidence)&&typeof candidate.content==='string'&&candidate.content.length<=600&&capture.turn.events.some(e=>e.role==='assistant'&&e.text.includes(candidate.content))
-      const content=confirmedProposal?candidate.content:evidence,key=canonicalMemoryKey(content,candidate.kind,candidate.semanticKey)
+      if(scope==='project'&&!projectId)continue
+      const title=typeof candidate.title==='string'&&candidate.title.trim()?candidate.title.trim().slice(0,120):'新记忆'
+      const topic=memoryTopic(title,candidate.kind),canonical=canonicalMemoryKey(evidence,candidate.kind)
+      const general=canonical.startsWith('preference.response.')
+      const content=evidence,key=general?canonical:topic??canonical
       if(state.suppression.some(s=>s.key===this.hash(state,key)||s.content===this.hash(state,content)||s.sessionId===capture.turn.sessionId&&s.seq!==undefined&&source.seq<=s.seq))continue
-      if(!this.options.assistantScoped&&Object.values(state.rows).length>=5000)continue
-      const same=Object.values(state.rows).find(r=>r.scope===scope&&r.projectId===projectId&&r.semanticKey===key&&(r.status==='active'||r.status==='disabled'))
-      const explicit=!confirmedProposal&&candidate.explicit===true&&reusableMemoryEvidence(evidence,candidate.kind)
+      const rows=Object.values(state.rows).filter(r=>r.scope===scope&&r.projectId===projectId&&(r.status==='active'||r.status==='disabled'))
+      const related=rows.filter(r=>general
+        ? canonicalMemoryKey(r.content,r.kind)===canonical
+        : topic!==undefined&&memoryTopic(r.title,r.kind)===topic&&!canonicalMemoryKey(r.content,r.kind).startsWith('preference.response.'))
+      const exact=rows.find(r=>r.content===content&&(r.kind===candidate.kind||related.includes(r)))
+      const same=related.find(r=>r.manualLocked||r.status==='disabled')??
+        related.sort((a,b)=>b.lastConfirmedAt-a.lastConfirmedAt||b.updatedAt-a.updatedAt)[0]??exact
+      if(same?.status==='disabled'||(!same&&!this.options.assistantScoped&&Object.keys(state.rows).length>=5000))continue
+      // A resumed extraction must not replace a newer statement from this conversation.
+      if([...(same?[same]:[]),...related].some(row=>row.sources.some(ref=>ref.sessionId===capture.turn.sessionId&&(ref.seq??-1)>source.seq)))continue
       const sourceRef:MemorySource={kind:'conversation',sessionId:capture.turn.sessionId,seq:source.seq,title:'对话中明确表达',excerpt:evidence,createdAt:this.now()}
-      if(same?.status==='disabled'&&normalizedMemoryText(same.content)===normalizedMemoryText(content))continue
-      if(same&&normalizedMemoryText(same.content)===normalizedMemoryText(content)){same.sources=[...same.sources,sourceRef].slice(-20);continue}
-      const status:MemoryRecord['status']=explicit&&same?.status!=='disabled'&&!same?.manualLocked&&(scope==='global'||!!projectId)?'active':'candidate'
-      // An uncertain extraction is not a task for the user to review. Only
-      // fully admitted facts enter the document; legacy candidates remain readable.
-      if(status!=='active')continue
-      if(!same && scope === 'global' && evidence.length >= 4 && evidence.length <= 500 &&
-         !/^(?:(?:请|帮我|请帮我)?记住|remember(?: that)?)/iu.test(source.text.trim())) cloudEvidence ??= evidence
-      this.save(state,{title:typeof candidate.title==='string'&&candidate.title.trim()?candidate.title.slice(0,120):'新记忆',content,kind:candidate.kind,scope,projectId,source:sourceRef},same,status,false,key)
+      if(same?.content===content){
+        if(!same.sources.some(ref=>ref.sessionId===sourceRef.sessionId&&ref.seq===sourceRef.seq)){
+          same.sources=[...same.sources,sourceRef].slice(-20)
+          same.lastConfirmedAt=sourceRef.createdAt
+          contextChanged=true
+        }
+      }else{
+        if(same?.manualLocked)continue
+        if(!same && scope === 'global' && evidence.length >= 4 && evidence.length <= 500 &&
+           !/^(?:(?:请|帮我|请帮我)?记住|remember(?: that)?)/iu.test(source.text.trim())) cloudEvidence ??= evidence
+        this.save(state,{title,content,kind:same?.kind??candidate.kind,scope,projectId,source:sourceRef},same,'active',false,key)
+        contextChanged=true
+      }
+      // Older clients could save the same topic twice when its category changed.
+      for(const previous of related){
+        if(previous===same||previous.manualLocked||previous.status!=='active')continue
+        previous.status='superseded'
+        previous.revision++
+        previous.updatedAt=this.now()
+        contextChanged=true
+      }
     }
     state.jobs[capture.jobKey]={turn:{...capture.turn,events:[]},state:'done',attempts:state.jobs[capture.jobKey]?.attempts??0}
-    this.captures.delete(input.captureId);this.persist(state,owner)
+    this.persist(state,owner,false,contextChanged);this.captures.delete(input.captureId)
     if (owner !== 'local' && cloudEvidence && this.options.captureCloudMemory) {
       void this.options.captureCloudMemory(owner, cloudEvidence).catch(() => {
         console.warn('[memory] OpenViking capture temporarily unavailable')
@@ -432,7 +457,7 @@ export class MemoryService {
     if(!this.capturable(original,owner)||!capture||capture.owner!==owner||capture.epoch!==this.epoch||capture.scopeEpoch!==original.scopeEpoch||this.options.isShared(capture.turn.sessionId))throw Error('记忆整理任务已失效。')
     const state=structuredClone(original),job=state.jobs[capture.jobKey]
     if(!job||job.state!=='pending'||(job.attempts??0)>=2)return {allowed:false}
-    job.attempts=(job.attempts??0)+1;this.persist(state,owner);return {allowed:true}
+    job.attempts=(job.attempts??0)+1;this.persist(state,owner,false,false);return {allowed:true}
   })}
   async usage(input:{sessionId:string;ownerEpoch:string;revision:number;entries:MemoryRecall['entries'];warning?:string}){return this.serial((original,owner)=>{
     if(!this.usable(original,owner)||input.ownerEpoch!==this.epoch||input.revision!==original.revision||this.options.isShared(input.sessionId))return {ok:false}
@@ -444,7 +469,7 @@ export class MemoryService {
   })}
   async failure(input:{captureId:string;message?:string}){return this.serial((original,owner)=>{
     const capture=this.captures.get(input.captureId);if(!this.capturable(original,owner)||!capture||capture.owner!==owner||capture.epoch!==this.epoch||capture.scopeEpoch!==original.scopeEpoch||original.jobs[capture.jobKey]?.state!=='pending')return {ok:false}
-    const state=structuredClone(original);state.jobs[capture.jobKey]={turn:capture.turn,state:'failed',message:'自动整理未完成',attempts:state.jobs[capture.jobKey]?.attempts??0};this.captures.delete(input.captureId);this.persist(state,owner);return {ok:true}
+    const state=structuredClone(original);state.jobs[capture.jobKey]={turn:capture.turn,state:'failed',message:'自动整理未完成',attempts:state.jobs[capture.jobKey]?.attempts??0};this.persist(state,owner,false,false);this.captures.delete(input.captureId);return {ok:true}
   })}
   async pending(){return this.serial(state=>({items:this.capturable(state)?Object.values(state.jobs).filter(j=>j.state==='pending'&&j.turn.anchor?.scopeEpoch===state.scopeEpoch&&j.turn.anchor.projectId===(state.bindings[j.turn.sessionId]??undefined)).map(j=>({turn:{...structuredClone(j.turn),anchor:{...j.turn.anchor!,ownerEpoch:this.epoch}}})).slice(0,20):[]}))}
   async directory(){return this.serial((_state,owner)=>this.documents.location(owner))}

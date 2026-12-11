@@ -11,12 +11,12 @@ const encryption = {
   encryptString(value: string) { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', key, iv); return Buffer.concat([iv,c.update(value,'utf8'),c.final(),c.getAuthTag()]) },
   decryptString(value: Buffer) { const c = createDecipheriv('aes-256-gcm',key,value.subarray(0,12)); c.setAuthTag(value.subarray(-16)); return Buffer.concat([c.update(value.subarray(12,-16)),c.final()]).toString('utf8') }
 }
-async function setup(root?: string, semantic?: any) {
+async function setup(root?: string, semantic?: any, assistantScoped = false) {
   root ??= await mkdtemp(join(tmpdir(),'ework-memory-test-')); if (!roots.includes(root)) roots.push(root)
   let now=1_800_000_000_000
   let owner = 'local', shared = false, workspace:string|null='/tmp/ework-project-a'
   const { MemoryService } = await import('../src/main/memory/service')
-  const service = await MemoryService.open({root,encryption,owner:()=>owner,isShared:()=>shared,workspaceRoot:async()=>workspace,now:()=>now,semantic})
+  const service = await MemoryService.open({root,encryption,owner:()=>owner,isShared:()=>shared,workspaceRoot:async()=>workspace,now:()=>now,semantic,assistantScoped})
   stores.push(service)
   return { service,root,setNow:(value:number)=>{now=value},setOwner:(v:string)=>{owner=v;service.rotateIdentity()},setShared:(v:boolean)=>{shared=v},setWorkspace:(v:string|null)=>{workspace=v} }
 }
@@ -87,6 +87,51 @@ describe('长期记忆真实行为',()=>{
     expect(snapshot.rows).toEqual([expect.objectContaining({id:original.id,revision:2,content:'以后默认用英文回答。',status:'active'})])
     expect(snapshot.document!.content).not.toMatch(/中文|待确认|已替代/)
     expect((await service.validate({sessionId:'daily',ownerEpoch:recall.ownerEpoch,revision:recall.revision,scopeEpoch:recall.scopeEpoch,entries:recall.candidates})).valid).toBe(false)
+  })
+
+  it('keeps different preferences and applies only the latest evidence for the same topic', async () => {
+    const { service } = await setup(undefined, undefined, true)
+    const capture = (seq: number, evidence: string) => authorizedCapture(service, {
+      sessionId: 'preferences', turnId: String(seq), events: [{ seq, role: 'user', text: evidence }]
+    })
+    const save = async (job: ReturnType<typeof capture>, sourceSeq: number, title: string, evidence: string,
+      kind: 'preference' | 'decision' = 'preference') =>
+      service.commitExtraction({ captureId: (await job).captureId, candidates: [{
+        title, content: evidence, kind, scope: 'global', sourceSeq, evidence,
+        semanticKey: 'preference.response.language', explicit: true
+      }] })
+    const previous = '以后周报默认用中文。'
+    const queued = await capture(1, previous)
+    const email = '以后客户邮件默认用中文。'
+    await save(capture(2, email), 2, '客户邮件语言', email)
+    const current = '以后周报默认用英文。'
+    const result = await save(capture(3, current), 3, '周报语言', current)
+    await save(Promise.resolve(queued), 1, '周报语言', previous)
+    await save(capture(4, current), 4, '英文周报写作', current)
+    const revised = '以后周报默认用双语。'
+    await save(capture(5, revised), 5, '周报语言', revised, 'decision')
+    const next = await service.recall({ sessionId: 'new-session', query: '周报用什么语言？' })
+    expect(next.candidates).toHaveLength(2)
+    expect(next.candidates[0]).toMatchObject({ id: result.rows.find(row => row.title === '周报语言')!.id, content: revised })
+    expect(next.candidates.map(row => row.content)).toContain(email)
+  })
+
+  it('keeps an in-flight recall valid while an unrelated turn has nothing to save', async () => {
+    const { service } = await setup()
+    await service.request({ type: 'save', input: preference() })
+    await service.recall({ sessionId: 'second', query: '' })
+    const recall = await service.recall({ sessionId: 'first', query: '回答用什么语言？' })
+    const evidence = '这次回答简短一点'
+    const pending = await authorizedCapture(service, {
+      sessionId: 'second', turnId: '2', events: [{ seq: 3, role:'user', text: evidence }]
+    })
+    await service.attempt({ captureId: pending.captureId })
+    await service.commitExtraction({ captureId: pending.captureId, candidates: [{
+      title: '回答篇幅', content: evidence, kind: 'preference', scope: 'global', sourceSeq: 3, evidence, explicit: true
+    }] })
+    expect(await service.validate({ sessionId: 'first', ownerEpoch: recall.ownerEpoch,
+      revision: recall.revision, scopeEpoch: recall.scopeEpoch, entries: recall.candidates
+    })).toEqual({ valid: true })
   })
 
   it('backs up old candidates once, preserves saved memories and pauses, and cancels old jobs',async()=>{

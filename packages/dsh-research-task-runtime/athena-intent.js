@@ -1,3 +1,5 @@
+import { authoredInstruction } from './client-web-scope.js'
+
 const appNames = {
   browser: /浏览器|网页|browser|web page/iu,
   knowledge: /知识库|knowledge/iu,
@@ -20,6 +22,7 @@ const sendVerb = /(?:发(?:送|条|个|一条|一下)?(?:消息|信息|私信|�
 const scheduleCue = /(?:定时|计划|稍后|待会|一会|过会|明天|后天|大后天|今晚|今早|今天|上午|下午|晚上|凌晨|中午|每天|每日|每周|每月|工作日|每隔|定期|下周|周[一二三四五六日天]|星期[一二三四五六日天]|\d+\s*(?:分钟|小时|天)[后之]|(?:\d{1,2}|[一二两三四五六七八九十]+)\s*点|\d{1,2}[:：]\d{2}|\d{4}[-/年]\d{1,2}[-/月]\d{1,2}|\b(?:schedule|scheduled|daily|weekly|weekdays|tomorrow|every|later|at\s+\d|in\s+\d+\s*(?:min|minute|hour)s?)\b)/iu
 const confirmCue = /^(?:确认|确定|好(?:的)?|可以|行|嗯|是的?|对|没问题|发吧|发送|发出|发出去|就(?:发|选|用)?这个|ok|yes|yep|sure|confirm|send(?:\s+it)?|go ahead)$/iu
 const recipientCue = /^(?:收件人\s*(?:是|[:：])|选第|就(?:发|选|用)第)[^。！？!?\n]+$/u
+const delegationTask = /(?:委派|派给|派单|分派|交办|交给|交由|分给|分配给|\bdelegate\b|\bassign\b.{0,36}\bto\b)|(?:群里|群内|群聊|在.{1,24}群).{0,24}(?:@|让|找|请|叫).{1,50}(?:做|处理|核对|查|整理|评审|复核|负责|回答|完成)/iu
 
 function strippedClauses(text) {
   if (typeof text !== 'string') return []
@@ -42,6 +45,7 @@ function isFollowUpReply(clauses, previous) {
 
 export function allowsAthenaSendMessage(text, recentHumanTexts = []) {
   // Authorization comes strictly from human messages, never from tool results or quoted blocks.
+  if (athenaDelegationDraft(text)) return false
   const clauses = strippedClauses(text)
   if (isDenied(clauses)) return false
   if (clauses.some(clause => sendVerb.test(clause))) return true
@@ -74,4 +78,29 @@ export function allowsAthenaApp(text, app, access) {
         target.test(clause.slice(source.index + source[0].length, destination.index)) && !target.test(clause.slice(destination.index))
       return access === 'read' ? open.test(clause) || write.test(clause) : !sourceIsTarget && write.test(clause)
     })
+}
+
+export function allowsAthenaDelegate(text, recentHumanTexts = []) {
+  const clauses = strippedClauses(authoredInstruction(text))
+  const withheld = /^(?:(?:请|帮我|这次)\s*)*(?:别|不要|不用|先不|先等|取消|do not|don't)/iu
+  if (athenaDelegationDraft(text) || !clauses.length || clauses.some(clause => delegationTask.test(clause) && withheld.test(clause) ||
+      /^(?:(?:请|帮我)\s*)*(?:仅起草|只起草|先起草|取消这|如何|怎么|怎样|为什么|how\b|why\b)/iu.test(clause))) return false
+  if (clauses.some(clause => delegationTask.test(clause))) return true
+  const previous = recentHumanTexts.at(-1)
+  const selected = clauses.length === 1 && /^(?:就选|就找|我指的是|群是|用这个群)[^。！？!?\n]{1,48}$/u.test(clauses[0])
+  return typeof previous === 'string' && allowsAthenaDelegate(previous) && (isFollowUpReply(clauses, previous) || selected)
+}
+
+export function athenaDelegationDraft(text, quoted = false) {
+  const instruction = authoredInstruction(text)
+  if (!delegationTask.test(instruction) && !/任务分配|分工/u.test(instruction)) return undefined
+  const compose = /起草|草拟|拟(?:好|写|定|一[条份版个]|个|条|份)|(?:写|改|润色|出|给我|准备|整理|生成).{0,26}草稿|草稿(?:里|中|的)?.{0,18}(?:改|替换|调整|增加)|\b(?:draft a|write a draft|revise (?:the )?draft|draft only)\b/iu
+  if (!compose.test(instruction) || /^(?:请问|如何|怎么|怎样|什么是|what is\b|how (?:to|do)\b)/iu.test(instruction.trim())) return undefined
+  // A separate, explicit send step can follow composition. Text describing
+  // what the recipient should later post is part of the drafted assignment.
+  const sendAfterDraft = /(?:然后|随后|并(?:且)?|写完后?|拟好后?|草稿完成后|and then)\s*(?:帮我|替我|请)?\s*(?:直接|立即|马上)?\s*(?:发(?:送)?(?:给|到|去|群里|出去)|派给|send (?:it|the draft))/iu
+  if (sendAfterDraft.test(instruction) && !/只(?:给|要|写|拟|出|起草)|(?:不要|不用|别|先不)(?:再)?发|\b(?:draft only|don'?t send|do not send)\b/iu.test(instruction))
+    return undefined
+  const reference = /(?:上一(?:条|份|版|个)|上次|前一(?:条|份|版)|上面|刚才|刚刚|前面|此前|原(?:来|有|先|本)的)(?:.{0,18})(?:草稿|派单|交办|任务|编号|改|继续)|(?:这|那)(?:条|份|版)(?:派单|交办|分工)草稿|(?:继续|沿用|接着|修改|改写|补充|润色)(?:.{0,18})(?:这(?:条|份|版|个)|刚才|上一|已有|现有)|\b(?:previous|earlier|last|existing)\s+(?:draft|assignment|task)\b/iu
+  return quoted || reference.test(instruction) ? 'continuation' : 'fresh'
 }

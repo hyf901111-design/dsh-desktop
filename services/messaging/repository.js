@@ -455,7 +455,8 @@ export async function setAssistantTyping(db, actor, { roomId, assistantId, messa
       AND EXISTS (SELECT 1 FROM yigoutong_send_receipts source
         WHERE source.id=?4 AND source.recalled_at IS NULL AND source.expires_at>?6)
       AND EXISTS (SELECT 1 FROM yigoutong_send_receipts root
-        WHERE root.id=COALESCE(root_message_id, message_id) AND root.recalled_at IS NULL AND root.expires_at>?6)
+        WHERE root.id=COALESCE(root_message_id, (SELECT source.group_continuation
+          FROM yigoutong_send_receipts source WHERE source.id=?4), message_id) AND root.recalled_at IS NULL AND root.expires_at>?6)
   `).bind(active ? now + 40_000 : null, roomId, assistantId, messageId, actor.membership_id, now).run()
   return meta.changes > 0
 }
@@ -464,7 +465,7 @@ export async function readAssistantTyping(db, actor, roomId, now) {
   const { results } = await db.prepare(`
     SELECT DISTINCT task.assistant_id AS assistantId FROM yigoutong_room_assistant_mentions task
     JOIN yigoutong_send_receipts source ON source.id=task.message_id
-    JOIN yigoutong_send_receipts root ON root.id=COALESCE(task.root_message_id, task.message_id)
+    JOIN yigoutong_send_receipts root ON root.id=COALESCE(task.root_message_id, source.group_continuation, task.message_id)
     JOIN yigoutong_room_members member ON member.room_id=task.room_id AND member.membership_id=?1
     JOIN yigoutong_room_assistants seat ON seat.room_id=task.room_id AND seat.id=task.assistant_id
     WHERE task.room_id=?2 AND task.typing_until>?3 AND task.reply_id IS NULL
@@ -517,6 +518,41 @@ const audience = `
   )
 `
 
+// Complete a round only when a real, accepted contributor reply settles its last
+// outstanding assignment. These statements run in the same D1 batch as that reply.
+function continueGroupRound(db, message, assistantId, attempt) {
+  return [
+    db.prepare(`UPDATE yigoutong_send_receipts SET group_continuation=(
+      SELECT contribution.root_message_id
+      FROM yigoutong_room_assistant_mentions contribution
+      JOIN yigoutong_history_messages delegation ON delegation.id=contribution.message_id
+      JOIN yigoutong_room_assistants lead ON lead.room_id=contribution.room_id
+        AND lead.id=json_extract(delegation.payload, '$.senderId')
+      JOIN yigoutong_organization_members member ON member.membership_id=lead.owner_membership_id
+      JOIN users user ON user.id=member.user_id AND user.disabled=0
+      WHERE contribution.message_id=?3 AND contribution.assistant_id=?4 AND contribution.reply_id=?1
+        AND contribution.root_message_id IS NOT NULL AND ${permitsGroupMention('lead')}
+        AND EXISTS (SELECT 1 FROM json_each(delegation.payload, '$.groupAssignments')
+          WHERE json_extract(value, '$.assistantId')=contribution.assistant_id)
+        AND NOT EXISTS (
+          SELECT 1 FROM yigoutong_room_assistant_mentions pending
+          JOIN yigoutong_room_assistants seat ON seat.id=pending.assistant_id AND seat.room_id=pending.room_id
+          JOIN yigoutong_organization_members participant ON participant.membership_id=seat.owner_membership_id
+          JOIN users active ON active.id=participant.user_id AND active.disabled=0
+          WHERE pending.message_id=contribution.message_id AND pending.reply_id IS NULL AND ${permitsGroupMention('seat')}
+        )
+    ) WHERE id=?1 AND attempt_id=?2`).bind(message.id, attempt, message.replyTo, assistantId),
+    db.prepare(`INSERT OR IGNORE INTO yigoutong_room_assistant_mentions (message_id, room_id, assistant_id)
+      SELECT receipt.id, ?4, json_extract(delegation.payload, '$.senderId')
+      FROM yigoutong_send_receipts receipt JOIN yigoutong_history_messages delegation ON delegation.id=?3
+      WHERE receipt.id=?1 AND receipt.attempt_id=?2 AND receipt.group_continuation IS NOT NULL
+    `).bind(message.id, attempt, message.replyTo, message.roomId),
+    db.prepare(`UPDATE yigoutong_send_receipts SET assistant_mentions=(
+      SELECT json_group_array(assistant_id) FROM yigoutong_room_assistant_mentions WHERE message_id=?1
+    ) WHERE id=?1 AND attempt_id=?2 AND group_continuation IS NOT NULL`).bind(message.id, attempt)
+  ]
+}
+
 export async function sendMessage(db, actor, message, fingerprint, reminder, knowledge) {
   const attempt = crypto.randomUUID()
   const now = message.createdAt
@@ -526,7 +562,13 @@ export async function sendMessage(db, actor, message, fingerprint, reminder, kno
   const route = [actor.membership_id, message.recipientId ?? null, message.roomId ?? null]
   const assistantId = message.senderId === actor.user_id ? null : message.senderId
   const knowledgeAssignments = `SELECT json_group_array(assistant_id) FROM ework_group_knowledge_tasks WHERE message_id=receipt.id`
-  const payload = "CASE WHEN assistant_mentions IS NULL THEN ?1 ELSE json_set(?1, '$.mentions', json(assistant_mentions)) END"
+  const addressed = "CASE WHEN assistant_mentions IS NULL THEN ?1 ELSE json_set(?1, '$.mentions', json(assistant_mentions)) END"
+  const reportIds = `SELECT json_group_array(mention.reply_id)
+    FROM yigoutong_room_assistant_mentions mention
+    JOIN yigoutong_send_receipts report ON report.id=mention.reply_id AND report.recalled_at IS NULL
+    WHERE mention.message_id=json_extract(?1, '$.replyTo') AND mention.root_message_id=receipt.group_continuation`
+  const payload = `CASE WHEN group_continuation IS NULL THEN (${addressed})
+    ELSE json_set((${addressed}), '$.groupContinuation', group_continuation, '$.groupReportIds', json((${reportIds}))) END`
   const results = await db.batch([
     db.prepare(`
       WITH ${audience}
@@ -547,7 +589,7 @@ export async function sendMessage(db, actor, message, fingerprint, reminder, kno
         SELECT 1 FROM yigoutong_room_assistants a
         JOIN yigoutong_room_assistant_mentions mention ON mention.room_id=a.room_id AND mention.assistant_id=a.id
         JOIN yigoutong_send_receipts source ON source.id=mention.message_id AND source.expires_at>?7 AND source.recalled_at IS NULL
-        JOIN yigoutong_send_receipts root ON root.id=COALESCE(mention.root_message_id, mention.message_id)
+        JOIN yigoutong_send_receipts root ON root.id=COALESCE(mention.root_message_id, source.group_continuation, mention.message_id)
           AND root.expires_at>?7 AND root.recalled_at IS NULL
         WHERE a.room_id=?3 AND a.id=?11 AND a.owner_membership_id=actor.membership_id AND ${permitsGroupMention('a')}
           AND mention.message_id=?12 AND mention.reply_id IS NULL
@@ -555,7 +597,10 @@ export async function sendMessage(db, actor, message, fingerprint, reminder, kno
             SELECT 1 FROM ework_group_knowledge_tasks task WHERE task.message_id=mention.message_id AND task.assistant_id=a.id
           )` : ''}
           AND (json_array_length(?10)=0 OR (
-            source.sender_membership_id=actor.membership_id AND mention.root_message_id IS NULL
+            mention.root_message_id IS NULL AND (
+              (source.group_continuation IS NULL AND source.sender_membership_id=actor.membership_id)
+              OR (source.group_continuation IS NOT NULL AND root.sender_membership_id=actor.membership_id)
+            )
           ))
       )`})
       AND (?11 IS NOT NULL OR NOT EXISTS (
@@ -591,8 +636,10 @@ export async function sendMessage(db, actor, message, fingerprint, reminder, kno
       JOIN json_each(?4) mention ON mention.value=a.id
       LEFT JOIN yigoutong_room_assistant_mentions parent ON parent.room_id=?3 AND parent.assistant_id=?5 AND parent.message_id=?6
       WHERE receipt.id=?1 AND receipt.attempt_id=?2 AND (?5 IS NULL OR (a.id<>?5 AND parent.message_id IS NOT NULL))
-        AND ${permitsGroupMention('a')}
-    `).bind(message.id, attempt, message.roomId, mentions, assistantId, message.replyTo ?? null)] : []),
+        AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM yigoutong_send_receipts source
+          WHERE source.id=?6 AND source.group_continuation IS NOT NULL))
+        AND (?7=0 OR parent.root_message_id IS NULL) AND ${permitsGroupMention('a')}
+    `).bind(message.id, attempt, message.roomId, mentions, assistantId, message.replyTo ?? null, message.groupAssignments?.length ? 1 : 0)] : []),
     ...(assistantId && message.mentions.length ? [db.prepare(`
       UPDATE yigoutong_send_receipts SET assistant_mentions=(
         SELECT json_group_array(assistant_id) FROM (
@@ -615,11 +662,17 @@ export async function sendMessage(db, actor, message, fingerprint, reminder, kno
       WHERE room_id=?3 AND assistant_id=?4 AND message_id=?5
         AND EXISTS (SELECT 1 FROM yigoutong_send_receipts WHERE id=?1 AND attempt_id=?2)
     `).bind(message.id, attempt, message.roomId, assistantId, message.replyTo)] : []),
-    ...(knowledge?.questions && !assistantId && message.roomId && message.mentions.length
+    ...(knowledge?.continuationClient && message.groupAssignments?.length ? [db.prepare(
+      'UPDATE yigoutong_send_receipts SET group_local_synthesis=1 WHERE id=? AND attempt_id=?'
+    ).bind(message.id, attempt)] : []),
+    ...(knowledge?.enabled && assistantId && !reminder ? continueGroupRound(db, message, assistantId, attempt) : []),
+    ...(knowledge?.enabled && message.roomId && (knowledge.questions || assistantId)
       ? enqueueGroupKnowledge(db, message, attempt, knowledge.questions) : []),
     db.prepare(`
       INSERT INTO yigoutong_mail (id, payload, created_at, expires_at)
-      SELECT id, ${knowledge?.questions ? `json_set(${payload}, '$.groupKnowledgeAssignments', json((${knowledgeAssignments})))` : payload},
+      SELECT id, ${knowledge?.enabled && message.roomId ? `CASE WHEN EXISTS (
+        SELECT 1 FROM ework_group_knowledge_tasks WHERE message_id=receipt.id
+      ) THEN json_set(${payload}, '$.groupKnowledgeAssignments', json((${knowledgeAssignments}))) ELSE (${payload}) END` : payload},
         created_at, expires_at FROM yigoutong_send_receipts receipt
       WHERE id = ?2 AND attempt_id = ?3
     `).bind(JSON.stringify({ ...message, recallUntil: expires }), message.id, attempt),
@@ -644,10 +697,11 @@ export async function sendMessage(db, actor, message, fingerprint, reminder, kno
     `).bind(message.id, expires, attachments, attempt),
     db.prepare(`
       SELECT receipt.sender_membership_id, receipt.created_at, receipt.fingerprint, receipt.expires_at, receipt.recalled_at, receipt.assistant_mentions,
-        ${knowledge?.enabled && !assistantId && message.roomId && message.mentions.length ? `(${knowledgeAssignments})` : 'NULL'} AS knowledge_assignments,
+        ${knowledge?.enabled && message.roomId ? `(${knowledgeAssignments})` : 'NULL'} AS knowledge_assignments,
         EXISTS (SELECT 1 FROM yigoutong_recall_audience WHERE message_id = receipt.id
-          AND membership_id = receipt.sender_membership_id) AS can_recall
-      FROM yigoutong_send_receipts receipt WHERE receipt.id = ?
+          AND membership_id = receipt.sender_membership_id) AS can_recall,
+        receipt.group_continuation, json_extract(history.payload, '$.groupReportIds') AS group_report_ids
+      FROM yigoutong_send_receipts receipt LEFT JOIN yigoutong_history_messages history ON history.id=receipt.id WHERE receipt.id = ?
     `).bind(message.id)
   ])
   const saved = results.at(-1).results[0]
@@ -655,6 +709,8 @@ export async function sendMessage(db, actor, message, fingerprint, reminder, kno
   if (saved.fingerprint !== fingerprint) return { result: 'conflict' }
   if (saved.recalled_at !== null) return { result: 'recalled' }
   return { result: 'accepted', createdAt: saved.created_at, recallUntil: saved.can_recall ? saved.expires_at : undefined,
+    groupContinuation: saved.group_continuation ?? undefined,
+    groupReportIds: saved.group_report_ids === null ? undefined : JSON.parse(saved.group_report_ids),
     assistantMentions: saved.assistant_mentions === null ? undefined : JSON.parse(saved.assistant_mentions),
     knowledgeAssignments: saved.knowledge_assignments === null ? undefined : JSON.parse(saved.knowledge_assignments) }
 }

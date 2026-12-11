@@ -90,6 +90,39 @@ it('keeps group work evidence out of history and authorizes retrieval only for t
   } finally { dispose(); release() }
 })
 
+it('binds the personal role and quote only to the dispatched Work turn', async () => {
+  const tools = new Map(), hooks = new Map()
+  const ctx = {
+    tools: { register(tool) { tools.set(tool.name, tool); return () => tools.delete(tool.name) }, guard: () => () => {} },
+    on(name, hook) { hooks.set(name, hook); return () => hooks.delete(name) },
+    webServer: { register: () => () => {} }
+  }
+  const signal = new AbortController().signal
+  const service = new AthenaService({ runtime: () => undefined })
+  const requestId = '32345678-1234-1234-1234-123456789abc'
+  const message = { id: 'private-work-user', role: 'user', source: { kind: 'user', clientMode: 'group-work', rpcId: requestId },
+    content: [{ type: 'text', text: '按上一条做文件' }] }
+  const agent = { id: 'private-work-session', session: { header: {}, events: [{ type: 'user/message', data: message }] } }
+  const release = service.bindGroupWorkContext(requestId, { sessionId: agent.id, outputFolder: '交付-42345678-1234-1234-1234-123456789abc',
+    reference: '本轮引用：MAPLE-42', privateProfile: { name: 'Apollo', persona: '按证据分组' },
+    signal, isCurrent: () => true })
+  const dispose = registerAthenaRuntime(ctx, { env: { SHERLOCK_RESEARCH_CONTEXT_TOKEN: 'test',
+    SHERLOCK_RESEARCH_CONTEXT_URL: 'http://127.0.0.1:1234' },
+    request: async (_url, init) => Response.json(await service.action(JSON.parse(init.body), init.signal)) })
+  try {
+    const context = await hooks.get('agent/request-context')({ agent }, async () => ({
+      system: 'base', messages: [message], tools: [{ name: 'athena_group_history' }, { name: 'athena_messaging' }, { name: 'bash' }]
+    }))
+    expect(context.system).toContain('Apollo')
+    expect(context.system).toContain('按证据分组')
+    expect(context.tools.map(tool => tool.name)).toEqual(['bash'])
+    expect(context.messages[0].content[1].text).toContain('本轮引用：MAPLE-42')
+    expect(message.content).toEqual([{ type: 'text', text: '按上一条做文件' }])
+    await expect(service.action({ turnId: requestId, sessionId: agent.id, operation: 'group-work-history' }, signal))
+      .rejects.toThrow('只能检索本轮所在的群聊')
+  } finally { dispose(); release() }
+})
+
 it('keeps a named source read-only when the request names a different delivery application', () => {
   const text = '请用知识库资料整理成一份演示文稿。'
   expect(allowsAthenaApp(text, 'knowledge', 'read')).toBe(true)
@@ -306,6 +339,8 @@ it('keeps one task authorized from a chat image to a saved presentation, then a 
 it.each([
   { title: 'default vision model', selected: undefined, inputModalities: ['text', 'image'] },
   { title: 'configured text-only model', selected: { provider: 'custom/provider', model: 'text/assistant-v2' }, inputModalities: ['text'] },
+  { title: 'new delegation draft scoped to the current request', draftMode: 'fresh', inputModalities: ['text'] },
+  { title: 'delegation draft that revises the quoted task', draftMode: 'continuation', inputModalities: ['text'] },
   { title: 'group model with the current room context', selected: undefined, inputModalities: ['text'], group: true },
   { title: 'group model with owner-authorized memory', group: true, groupMemory: true, inputModalities: ['text'] },
   { title: 'owner task delegated to Work with verified group evidence', group: true, groupWork: true, inputModalities: ['text'] },
@@ -317,7 +352,7 @@ it.each([
   { title: 'group browser claim without a tool receipt', group: true, groupTool: 'browser_use', skipDeviceOperation: true, inputModalities: ['text', 'image'] },
   ...['athena_group_schedule', 'browser_use', 'computer_use'].map(groupTool =>
     ({ title: 'authorized group ' + groupTool, group: true, groupTool, inputModalities: ['text', 'image'] }))
-])('routes Athena through the $title', async ({ selected, inputModalities, group, groupTool, groupReminder, groupMemory, groupWork, skipDeviceOperation, imageCatalog }) => {
+])('routes Athena through the $title', async ({ selected, inputModalities, group, groupTool, groupReminder, groupMemory, groupWork, skipDeviceOperation, imageCatalog, draftMode }) => {
   const root = await mkdtemp(join(tmpdir(), 'athena-runtime-test-'))
   const hooks = new Map()
   const tools = new Map()
@@ -398,11 +433,28 @@ it.each([
           const turn = clientModeTurn(this.session)
           const specs = [{ name: 'athena_context' }, { name: 'athena_client' }, { name: 'image_generate' }, { name: 'bash' }, ...['athena_group_schedule', 'computer_use', 'browser_use', 'athena_group_presentation', 'athena_group_public_file', ...(publicPosterTurn ? ['web_search', 'web_fetch'] : []), 'athena_group_history', 'athena_group_work'].map(name => ({ name }))]
           const { data: message } = this.session.events.at(-1)
-          const prior = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '上轮的资料' }, { type: 'image', attachment: image }] }
+          const prior = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '上轮的资料 TKT-201' }, { type: 'image', attachment: image }] }
           const memory = { role: 'user', source: { kind: 'plugin', plugin: 'dsh-memory-runtime' },
             content: [{ type: 'text', text: '本人授权使用的相关记忆' }] }
           captured = await hooks.get('agent/request-context')({ agent: this },
-            async () => routeModeTools({ system: '上轮私有系统上下文', messages: [prior, message, ...(group ? [memory] : [])], tools: specs }, turn))
+            async () => routeModeTools({ system: '上轮私有系统上下文', messages: [prior, message, ...(group || draftMode ? [memory] : [])], tools: specs }, turn))
+          if (draftMode) {
+            const json = JSON.stringify(captured.messages)
+            expect(captured.tools).toEqual([])
+            expect(guard({ agent: this, name: 'athena_messaging', arguments: { operation: 'send' } })).toContain('只撰写')
+            if (draftMode === 'fresh') {
+              expect(captured.messages).toHaveLength(1)
+              expect(json).not.toMatch(/TKT-201|旧编号 TKT-202|本人授权使用的相关记忆/)
+              expect(json).toContain('TKT-203')
+            } else {
+              expect(json).toContain('已引用的派单 TKT-204')
+              expect(captured.system).toContain('明确引用')
+            }
+            this.session.events.push(
+              { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '派单草稿' }] } } },
+              { type: 'turn/end', data: { reason: { kind: 'completed' } } })
+            return
+          }
           const implicitWrite = { agent: this, name: 'athena_client', arguments: { operation: 'create', app: 'spreadsheet' } }
           if (group) {
             expect(guard(implicitWrite)).toContain('只使用本群')
@@ -551,6 +603,9 @@ it.each([
       images: () => [], messages: () => [], searchHistory: () => [], model: selected,
       profile: { name: 'Achilles', persona: '先给结论，再列证据。每轮默认新建表格。' },
       isVisible: () => true, isCurrent: () => true, signal,
+      ...(draftMode && { files: [], history: [{ id: 'old', speaker: '用户', text: '旧编号 TKT-202' }],
+        source: draftMode === 'continuation' ? '已引用的派单 TKT-204' : undefined,
+        text: draftMode === 'continuation' ? '把上一条派单草稿改成明天回报。' : '先起草一条新派单给 Apollo，请在群里核对库存，编号 TKT-203。' }),
       ...(groupWork && { groupWork: '把青松项目讨论整理成可下载的 Markdown 和 CSV',
         isGroupWorkCurrent: () => current, loadGroupWorkFiles: async () => [{ attachment: { name: '本群附件.txt' }, bytes: Buffer.from('fixture') }] }),
       ...(group && { group: true, groupMemory, text: '@验收群主的Achilles 群内提问', source: '仅当前群的历史记录' + '项'.repeat(8100), files: [],
@@ -582,6 +637,11 @@ it.each([
       return
     }
     expect(work).not.toHaveBeenCalled()
+    if (draftMode) {
+      expect(result.text).toBe('派单草稿')
+      expect(result.files).toEqual([])
+      return
+    }
     if (publicPosterTurn) {
       if (imageCatalog) {
         expect(result.text).toBe('公开附件来源：' + imageSource + '\nExample author · CC BY 4.0')
@@ -628,7 +688,7 @@ it.each([
       expect(captured.messages[0].content.at(-1).text).toContain('"citations"')
       expect(captured.messages[0].content.at(-1).text).not.toContain('internal-id')
       expect(captured.system).toContain('用文件名注明依据')
-      expect(captured.system).toContain('本轮最后一位待答复的智能体')
+      expect(captured.system).toContain('结合原始请求和本轮智能体已实际提交的结果完成交付')
       expect(searchKnowledgeFolder).toHaveBeenCalledWith('room-library', '航标编号', 0, 'test', expect.any(AbortSignal))
       expect(captured.system).not.toContain('私有系统上下文')
       expect(captured.system).not.toContain(turn.profile.persona)
