@@ -303,6 +303,93 @@ describe('desktop messaging', () => {
     await expect(service.request({ ...saveProfile, profile: { ...profile, model: undefined } })).resolves.not.toHaveProperty('model')
   })
 
+  it.each(['/new', '/新话题', '/新主题', '/new-topic'])('starts an independent direct assistant topic with %s', async command => {
+    const root = makeRoot()
+    const identity = account()
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test',
+      retrieve: async () => ({}), navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false,
+      workspace: async () => ({}), insertImage: async () => ({}) })
+    const run = vi.spyOn(athena, 'run').mockResolvedValue({ text: '助手回复', files: [] })
+    const service = setup(root, identity, async () => Response.json(directory(identity.accountId)), { athena })
+    const send = (text: string) => service.request({ action: 'send', conversationId: MESSAGING_ATHENA, text })
+    const thread = () => service.request({ action: 'thread', conversationId: MESSAGING_ATHENA }) as Promise<MessagingThread>
+    await send('旧话题的要求')
+    await vi.waitFor(async () => expect((await thread()).messages.map(message => message.text)).toEqual(['旧话题的要求', '助手回复']))
+    await send(command)
+    await vi.waitFor(async () => expect((await thread()).messages.at(-1)?.text).toBe('已开始新话题。仍可随时让我查之前的聊天。'))
+    expect(run).toHaveBeenCalledTimes(1)
+    await send('新话题的要求')
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
+    const [previous, current] = run.mock.calls.map(([turn]) => personalTurn(turn))
+    expect(current!.sessionId).not.toBe(previous!.sessionId)
+    expect(current!.recentUserTexts).toEqual([])
+    expect(current!.history).toBeUndefined()
+    expect(current!.searchHistory('旧话题的要求')).toMatchObject([{ text: '旧话题的要求' }])
+  })
+
+  it('keeps direct assistant topic context isolated when an earlier turn finishes late and the runtime renews after reopening', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test',
+      retrieve: async () => ({}), navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false,
+      workspace: async () => ({}), insertImage: async () => ({}) })
+    const lateFile = packageAttachment('旧回复图片.png', png)
+    let finishOld!: (value: Awaited<ReturnType<typeof athena.run>>) => void
+    const run = vi.spyOn(athena, 'run')
+      .mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve }))
+      .mockResolvedValueOnce({ text: '新话题第一条回复', files: [], rotate: true })
+      .mockRejectedValueOnce(new AthenaSessionRenewal())
+      .mockResolvedValue({ text: '新话题后续回复', files: [] })
+    const transport = async () => Response.json(directory(identity.accountId))
+    const service = setup(root, identity, transport, { athena })
+    const profile = { name: 'Apollo', character: 'apollo', persona: '' }
+    const { id: conversationId } = await service.request({ action: 'create-assistant', accountId: identity.accountId, profile }) as MessagingConversation
+    const attach = (name: string) => service.request({ action: 'attach-data', conversationId, files: [{ name, bytes: png }] }) as Promise<MessagingDraft>
+    const send = (text: string, attachmentIds: string[], target = service, replyTo?: string) => target.request({ action: 'send', conversationId, text, attachmentIds, replyTo })
+    const thread = (target = service) => target.request({ action: 'thread', conversationId }) as Promise<MessagingThread>
+    const oldImage = (await attach('旧话题图片.png')).attachments[0]!
+    const old = await send('旧话题第一条', [oldImage.id]) as MessagingMessage
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1))
+    const newImage = (await attach('新话题图片.png')).attachments[0]!
+    await send('/新话题 新话题第一条', [newImage.id])
+    finishOld({ text: '旧话题迟到的回复', files: [lateFile] })
+    await vi.waitFor(async () => {
+      const current = await thread()
+      expect(current.athenaPending).toBeUndefined()
+      expect(current.messages.map(message => message.text)).toEqual(expect.arrayContaining(['旧话题迟到的回复', '新话题第一条回复']))
+    })
+    const firstCurrent = personalTurn(run.mock.calls[1]![0])
+    expect(firstCurrent.text).toBe('新话题第一条')
+    expect(firstCurrent.sessionId).not.toBe(run.mock.calls[0]![0].sessionId)
+    expect(firstCurrent.recentUserTexts).toEqual([])
+    expect(firstCurrent.images().map(file => file.id)).toEqual([newImage.id])
+    expect(firstCurrent.image(oldImage.id)).toBeUndefined()
+    expect(firstCurrent.image(lateFile.attachment.id)).toBeUndefined()
+    service.stop()
+
+    const reopened = setup(root, identity, transport, { athena })
+    await send('新话题第二条', [], reopened)
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(4))
+    const [beforeRenewal, renewed] = run.mock.calls.slice(2).map(([turn]) => personalTurn(turn))
+    expect(beforeRenewal!.sessionId).not.toBe(firstCurrent.sessionId)
+    expect(renewed!.sessionId).not.toBe(beforeRenewal!.sessionId)
+    expect(renewed!.id).toBe(beforeRenewal!.id)
+    for (const turn of [beforeRenewal!, renewed!]) {
+      expect(turn.history?.map(message => message.text)).toEqual(['新话题第一条', '新话题第一条回复'])
+      expect(turn.recentUserTexts).toEqual(['新话题第一条'])
+      expect(turn.images().map(file => file.id)).toEqual([newImage.id])
+    }
+    expect((await thread(reopened)).messages.map(message => message.text)).toContain('旧话题迟到的回复')
+
+    await send('用这张明确引用的图片', [], reopened, old.id)
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(5))
+    const quoted = personalTurn(run.mock.calls[4]![0])
+    expect(quoted.source).toBe('旧话题第一条')
+    expect(quoted.images().map(file => file.id)).toEqual([oldImage.id, newImage.id])
+    expect(quoted.image(oldImage.id)?.attachment).toEqual(oldImage)
+    expect(quoted.image(lateFile.attachment.id)).toBeUndefined()
+  })
+
   it('keeps Athena local, sends without an organization, and drops a reply from a signed-out account', async () => {
     const root = makeRoot()
     const identity = account()

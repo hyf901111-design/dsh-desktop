@@ -98,6 +98,8 @@ type Options = {
   showRecordingPreview?(): void
 }
 
+const athenaTopicCommand = /^\s*\/(?:新话题|新主题|new-topic|new)(?=\s|$)\s*/iu
+
 function requireId(value: unknown) {
   if (!validIdentifier(value)) throw Error('标识无效。')
   return value
@@ -1519,11 +1521,12 @@ export class MessagingService {
       const latest = store.athenaProfile(assistantId)
       return !!latest && latest.knowledgeFolderId === knowledgeFolderId && !!latest.cloudKnowledge === !!cloudKnowledge
     }
-    const requestedTools = session.visibleThread === assistantId && this.options.foreground() ? ownerActionTools(message.text) : []
+    const topic = athenaTopicCommand.exec(message.text)
+    const instruction = topic ? message.text.slice(topic[0].length) : message.text
+    const requestedTools = session.visibleThread === assistantId && this.options.foreground() ? ownerActionTools(instruction) : []
     const needsOwnerScope = requestedTools.some(tool => !['athena_client', 'web_search', 'web_fetch'].includes(tool))
     const files = sticker ? [sticker] : message.attachments.map(file => store.attachment(file.id)).filter(file => file !== undefined)
-    const quoted = message.replyTo ? store.message(message.replyTo) : undefined
-    const source = quoted?.text
+    const topicOnly = !!topic && !instruction && !files.length
     store.enqueue(message, !sticker, sticker && [sticker])
     this.checkNow()
     const abort = assistantTurns.get(assistantId)?.abort ?? new AbortController()
@@ -1536,12 +1539,18 @@ export class MessagingService {
       const active = AbortSignal.any([signal, AbortSignal.timeout(15 * 60_000)])
       let reply: Awaited<ReturnType<typeof athena.run>>
       let executingSession: string | undefined
+      let topicId: string | undefined
       try {
-        const topic = /^\s*\/(?:新话题|新主题|new-topic)(?=\s|$)\s*/iu.exec(message.text)
-        const instruction = topic ? message.text.slice(topic[0].length) : message.text
-        const sessionId = store.athenaSessionId(topic ? 'fresh' : undefined, assistantId)
+        const sessionId = store.athenaSessionId(topic ? 'fresh' : undefined, assistantId, topic ? message.id : undefined)
         executingSession = sessionId
-        const recent = store.thread(assistantId).messages
+        topicId = topic ? message.id : store.athenaTopicId(assistantId)
+        // Record a turn only as it runs, so queued messages and late replies stay in their own topic.
+        if (topicId && !topicOnly) store.recordAthenaTopicMessage(topicId, message.id)
+        const recent = store.athenaRecentMessages(assistantId, topicId).map(item =>
+          item.id === topicId ? { ...item, text: item.text.replace(athenaTopicCommand, '') } : item)
+        const quote = message.replyTo ? store.message(message.replyTo) : undefined
+        const quoted = quote?.conversationId === assistantId && !quote.recalled ? quote : undefined
+        const source = quoted?.text
         const imageRefs = new Map<string, { id: string; name: string; context?: string; messageId: string }>()
         const addImages = (item: MessagingMessage, context?: string) => {
           if (item.recalled) return
@@ -1616,7 +1625,7 @@ export class MessagingService {
             signal: active
           })
         }
-        if (topic && !instruction && !files.length) reply = { text: '已开始新话题。仍可随时让我查之前的聊天。', files: [] }
+        if (topicOnly) reply = { text: '已开始新话题。仍可随时让我查之前的聊天。', files: [] }
         else {
           try { reply = await request(sessionId) }
           catch (error) {
@@ -1641,7 +1650,7 @@ export class MessagingService {
         createdAt: Math.max(Date.now(), message.createdAt + 1), status: 'sent', mentions: [],
         text: reply.text.slice(0, MESSAGING_TEXT_LIMIT),
         attachments: reply.files.map(file => file.attachment)
-      }, { id, title, kind, memberIds }, reply.files, session.visibleThread !== id)
+      }, { id, title, kind, memberIds }, reply.files, session.visibleThread !== id, topicOnly ? undefined : topicId)
       if (received && reply.rotate) store.athenaSessionId('resume', assistantId)
     }).catch(error => {
       if (!signal.aborted) console.warn('[messaging] could not store Athena reply', error instanceof Error ? error.message : 'unknown error')
