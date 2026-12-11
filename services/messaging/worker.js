@@ -125,12 +125,22 @@ async function runHostedKnowledge(env) {
       { enabled: true, replyTask: task.id, questions })
     return saved.result === 'accepted' || saved.result === 'recalled'
   }
-  try {
-    // A completed turn can create the next stage during the same queue drain.
-    for (let stage = 0; stage < 3; stage++) {
-      if (!await runGroupKnowledgeTasks(db, env.HOSTED_GROUP_AI, send)) break
-    }
-  } catch (error) { console.warn('Group knowledge processing failed', error?.name ?? 'Error') }
+  // A completed turn can create the next stage during the same queue drain.
+  for (let stage = 0; stage < 3; stage++) {
+    if (!await runGroupKnowledgeTasks(db, env.HOSTED_GROUP_AI, send)) break
+  }
+}
+
+async function wakeHostedKnowledge(env, ctx, allowDeviceRelay = false) {
+  const queue = env.GROUP_KNOWLEDGE_QUEUE
+  if (!queue) return
+  // HTTP waitUntil can expire before inference completes. D1 holds the tasks
+  // and the scheduled handler can pick them up if the queue signal is lost.
+  const wake = (allowDeviceRelay
+    ? queue.sendBatch([{ body: 'drain' }, { body: 'drain', delaySeconds: 15 }])
+    : queue.send('drain')).catch(error => console.warn('Group knowledge wake failed', error?.name ?? 'Error'))
+  if (ctx) ctx.waitUntil(wake)
+  else await wake
 }
 
 function supportsGroupContinuation(request) {
@@ -183,13 +193,7 @@ async function postMessage(request, db, user, actor, path, env, ctx) {
   if (saved.result === 'conflict') return authError('MESSAGE_ID_CONFLICT', 409)
   if (saved.result === 'unavailable') return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
   if (saved.result === 'recalled') return authError('MESSAGE_RECALLED', 409)
-  if (saved.knowledgeAssignments?.length) {
-    const processing = runHostedKnowledge(env)
-    if (ctx) {
-      ctx.waitUntil(processing)
-      ctx.waitUntil(new Promise(resolve => setTimeout(resolve, 14_250)).then(() => runHostedKnowledge(env)))
-    } else await processing
-  }
+  if (saved.knowledgeAssignments?.length) await wakeHostedKnowledge(env, ctx, true)
   return json({ message: projectGroupAssignments({ ...message, mentions: saved.assistantMentions ?? message.mentions,
     ...(saved.knowledgeAssignments?.length && { groupKnowledgeAssignments: saved.knowledgeAssignments }),
     ...(saved.groupContinuation && { groupContinuation: saved.groupContinuation, groupReportIds: saved.groupReportIds }),
@@ -559,11 +563,7 @@ export async function handleMessaging(request, env, ctx) {
         (available || items.length === 0))
       if (available && !await answerGroupKnowledgeRequest(db, actor, groupKnowledgeId,
         items.map(({ title, text }) => ({ title, text })), Date.now())) return authError('CLOUD_KNOWLEDGE_NOT_FOUND', 404)
-      if (available) {
-        const processing = runHostedKnowledge(env)
-        if (ctx) ctx.waitUntil(processing)
-        else await processing
-      }
+      if (available) await wakeHostedKnowledge(env, ctx)
       return json({ ok: true })
     }
     if (contactRequest && !env.MESSAGING_WRITE_LIMITER) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
@@ -639,6 +639,9 @@ export async function handleMessaging(request, env, ctx) {
 
 export default {
   fetch: handleMessaging,
+  queue(_batch, env) {
+    return runHostedKnowledge(env)
+  },
   scheduled(controller, env, ctx) {
     const now = Date.now()
     if (controller.cron === '*/5 * * * *') ctx.waitUntil(Promise.all([

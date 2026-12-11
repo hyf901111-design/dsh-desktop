@@ -450,19 +450,25 @@ export function Messages({ messages, accountId, conversationId, group, people, d
       report: reports.find(report => report.senderId === assistantId && report.status === 'sent')
     }))
     const received = expected.filter(item => item.report)
+    const failed = received.filter(item => item.report?.groupRunFailed).length
+    const allFailed = failed === expected.length
     const ready = received.length === expected.length
     const trigger = reports.find(report => report.status === 'sent' && report.groupContinuation)
     const final = trigger && replies.get(trigger.id)?.find(reply => reply.senderId === message.senderId)
     const phase = message.status === 'queued' ? '正在派单'
       : message.status === 'failed' ? '派单未完成'
-        : final?.status === 'failed' ? '发送未完成'
-          : final?.status === 'sent' ? final.groupRunFailed ? '汇总未完成'
-            : final.attachments.length ? `已交付 · ${final.attachments.length} 个附件` : '已汇总'
-            : final?.status === 'queued' ? '正在发送结果'
-              : ready ? '已收齐回报 · 等待汇总' : '已派单 · 等待回报'
+        : allFailed ? '协作未完成'
+          : final?.status === 'failed' ? '发送未完成'
+            : final?.status === 'sent' ? final.groupRunFailed ? '汇总未完成'
+              : final.attachments.length ? `${failed ? '部分完成' : '已交付'} · ${final.attachments.length} 个附件`
+                : failed ? '部分完成 · 已汇总' : '已汇总'
+              : final?.status === 'queued' ? '正在发送结果'
+                : ready ? '已收齐回报 · 等待汇总' : '已派单 · 等待回报'
     return <div className="im-group-task" aria-label="协作进度">
       <div className="im-group-task-progress" role="status"><strong>{phase}</strong>
-        {message.status === 'sent' && <small>已回报 {received.length}/{expected.length}</small>}</div>
+        {message.status === 'sent' && <small>{failed
+          ? `完成 ${received.length - failed}/${expected.length} · 未完成 ${failed} 项`
+          : `已回报 ${received.length}/${expected.length}`}</small>}</div>
       {received.length > 0 && <div className="im-group-task-reports" aria-label="协作者回报">
         {received.map(({ assistantId, name, report }) => <button type="button" key={assistantId} className="im-group-task-link"
           onClick={() => void jumpToReply(report!.id)}>
@@ -470,7 +476,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
         </button>)}
       </div>}
       {final?.status === 'sent' && <button type="button" className="im-group-task-link" onClick={() => void jumpToReply(final.id)}>
-        {final.attachments.length ? '定位附件' : '查看汇总回复'}
+        {final.attachments.length ? '定位附件' : allFailed ? '查看处理结果' : '查看汇总回复'}
       </button>}
     </div>
   }

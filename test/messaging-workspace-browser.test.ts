@@ -1717,9 +1717,12 @@ it('shows accepted reports and jumps from group progress to the delivered attach
     const final = { ...defaults, id: 'final', senderId: lead.id, senderName: lead.name, replyTo: trigger.id,
       text: '任务已交付', attachments: [{ id: 'artifact', name: '汇总.md', mime: 'text/markdown', size: 100 }] }
     const root = createRoot(document.getElementById('root'))
-    window.stage = stage => root.render(React.createElement(Messages, {
+    window.stage = (stage, failures = 0) => root.render(React.createElement(Messages, {
       group:true, accountId:'self', conversationId, people:[lead, first, second], active:true, canSend:true,
-      messages:[dispatch, report, ...[trigger, final].slice(0, stage)],
+      messages:[dispatch, { ...report, groupRunFailed: failures === 2 }, ...[
+        { ...trigger, groupRunFailed: failures > 0 },
+        failures === 2 ? { ...final, text: '两位协作者超时，我先提供一份备选文字。', attachments: [] } : final,
+      ].slice(0, stage)],
       canLoadEarlier:false, loadingEarlier:false, load:async()=>({bytes:null}), locateReply:async()=>false
     }))
     window.stage(0)
@@ -1741,5 +1744,12 @@ it('shows accepted reports and jumps from group progress to the delivered attach
     await progress.getByRole('button', { name: '定位附件' }).click()
     await page.locator('[data-message-id="final"]').getByRole('button', { name: '预览 汇总.md' }).waitFor()
     await expect.poll(() => page.locator('[data-message-id="final"]').getAttribute('data-reply-highlight')).toBe('true')
+    await page.evaluate(() => Reflect.get(window, 'stage')(2, 2))
+    await progress.getByText('协作未完成', { exact: true }).waitFor()
+    await progress.getByText('完成 0/2 · 未完成 2 项').waitFor()
+    await progress.getByRole('button', { name: '查看处理结果' }).waitFor()
+    await page.evaluate(() => Reflect.get(window, 'stage')(2, 1))
+    await progress.getByText('部分完成 · 1 个附件').waitFor()
+    await progress.getByText('完成 1/2 · 未完成 1 项').waitFor()
   } finally { await browser.close() }
 }, 15000)

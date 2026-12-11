@@ -9,14 +9,28 @@ import { hash } from '../services/accounts/auth.js'
 const names = { asker: 'aso', owner: 'owner', stranger: 'stranger' }
 const token = { asker: 'a'.repeat(64), owner: 'b'.repeat(64), stranger: 'c'.repeat(64), ownerOtherDevice: 'd'.repeat(64) }
 const sentToModel = []
-const models = await build({ entryPoints: ['services/messaging/worker.js', 'services/hosted-ai/cloudflare-worker.js'],
+const slowAssignments = ['核对松塔资料中的口令', '给出松塔共享背景']
+const models = await build({ entryPoints: ['services/hosted-ai/cloudflare-worker.js'],
   bundle: true, write: false, format: 'esm', platform: 'neutral', outdir: '/bundles', external: ['node:*', 'cloudflare:*'] })
-const bundle = name => models.outputFiles.find(file => file.path.endsWith(name)).text
+const messaging = await build({ stdin: { resolveDir: process.cwd(), contents: `
+  import worker from './services/messaging/worker.js'
+  export default {
+    ...worker,
+    fetch(request, env, ctx) {
+      if (request.headers.get('x-fixture-http-budget-exhausted') === '1') {
+        env = { ...env, HOSTED_GROUP_AI: { answer() { throw Error('HTTP execution expired') } } }
+      }
+      return worker.fetch(request, env, ctx)
+    },
+  }
+` }, bundle: true, write: false, format: 'esm', platform: 'neutral', external: ['node:*', 'cloudflare:*'] })
 const workerd = { modules: true, compatibilityDate: '2026-08-27', compatibilityFlags: ['nodejs_compat'], d1Databases: { ACCOUNTS_DB: 'knowledge-matrix' } }
 const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
-  { ...workerd, name: 'messaging', script: bundle('/messaging/worker.js'), r2Buckets: ['MESSAGING_ATTACHMENTS'],
+  { ...workerd, name: 'messaging', script: messaging.outputFiles[0].text, r2Buckets: ['MESSAGING_ATTACHMENTS'],
+    queueProducers: { GROUP_KNOWLEDGE_QUEUE: 'group-knowledge-matrix' },
+    queueConsumers: { 'group-knowledge-matrix': { maxBatchTimeout: 0, maxBatchSize: 8 } },
     serviceBindings: { HOSTED_GROUP_AI: { name: 'hosted', entrypoint: 'GroupKnowledgeInference' } } },
-  { ...workerd, name: 'hosted', script: bundle('/hosted-ai/cloudflare-worker.js'),
+  { ...workerd, name: 'hosted', script: models.outputFiles[0].text,
     bindings: { ARK_HOSTED_MODE: 'authorized-agent-plan', ARK_AGENT_PLAN_KEY: 'fixture-provider-key' },
     ratelimits: { ARK_LIMITER: { namespace_id: '2026111202', simple: { limit: 60, period: 60 } } },
     outboundService: async request => {
@@ -34,6 +48,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
       const first = { choices: [{ index: 0, delta: { content }, finish_reason: null }] }
       const end = { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }
       const usage = { choices: [], usage: { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 } }
+      if (slowAssignments.some(task => text.endsWith('\n\n问题：' + task))) await wait(31_000)
       return new Response([first, end, usage].map(frame => 'data: ' + JSON.stringify(frame) + '\n\n').join('') + 'data: [DONE]\n\n',
         { headers: { 'content-type': 'text/event-stream' } })
     }
@@ -49,8 +64,8 @@ const json = async (response, status = 200) => {
   assert.equal(result.status, status, JSON.stringify(body))
   return body
 }
-const send = (path, who, data, method = 'POST') => request(path, who, {
-  method, headers: { 'content-type': 'application/json', 'x-ework-im-knowledge-relay': '1', 'x-ework-im-group-continuation': '1' }, body: JSON.stringify(data)
+const send = (path, who, data, method = 'POST', headers = {}) => request(path, who, {
+  method, headers: { 'content-type': 'application/json', 'x-ework-im-knowledge-relay': '1', 'x-ework-im-group-continuation': '1', ...headers }, body: JSON.stringify(data)
 })
 const inbox = who => json(request('/inbox', who, { headers: { 'x-ework-im-knowledge-relay': '1', 'x-ework-im-group-continuation': '1', ...(room && { 'x-ework-im-visible-room': room.id }) } }))
 let room
@@ -108,8 +123,9 @@ try {
 
   const question = () => ({ id: randomUUID(), roomId: room.id, mentions: [agent.id], text: '@owner的Apollo 知识库里松塔计划的验收口令是什么？' })
   const post = message => json(send('/messages', 'asker', message)).then(result => result.message)
-  const reply = async (original, assistantId = agent.id) => {
-    for (let round = 0; round < 100; round++) {
+  const reply = async (original, assistantId = agent.id, timeout = 6_000) => {
+    const deadline = Date.now() + timeout
+    while (Date.now() < deadline) {
       const found = (await inbox('asker')).messages.filter(message => message.replyTo === original && message.senderId === assistantId)
       assert.ok(found.length <= 1)
       if (found.length) return found[0]
@@ -259,14 +275,28 @@ try {
   const localRound = { ...question(), mentions: [localLead.id],
     text: '@aso的Achilles 请拉上其他智能体一起整理松塔，最后做成演示文稿' }
   assert.equal((await post(localRound)).groupKnowledgeAssignments, undefined)
-  const localDispatch = { ...question(), replyTo: localRound.id, assistantId: localLead.id, mentions: [agent.id],
-    text: '@owner的Apollo 核对松塔资料中的口令',
-    groupAssignments: [{ assistantId: agent.id, task: '核对松塔资料中的口令' }] }
-  const localDispatchReceipt = await post(localDispatch)
-  assert.deepEqual(localDispatchReceipt.groupKnowledgeAssignments, [agent.id])
-  const localContribution = await reply(localDispatch.id, agent.id)
+  const localDispatch = { ...question(), replyTo: localRound.id, assistantId: localLead.id, mentions: [agent.id, extra.id],
+    text: `@owner的Apollo ${slowAssignments[0]}\n@stranger的Zeus ${slowAssignments[1]}`,
+    groupAssignments: [
+      { assistantId: agent.id, task: slowAssignments[0] },
+      { assistantId: extra.id, task: slowAssignments[1] }
+    ] }
+  const beforeSlow = (await bill()).length
+  const startedSlow = Date.now()
+  const { message: localDispatchReceipt } = await json(send('/messages', 'asker', localDispatch, 'POST',
+    { 'x-fixture-http-budget-exhausted': '1' }))
+  assert.deepEqual(new Set(localDispatchReceipt.groupKnowledgeAssignments), new Set([agent.id, extra.id]))
+  assert.equal((await post(localDispatch)).id, localDispatch.id, 'replaying the accepted send can wake the same tasks')
+  const localReports = await Promise.all([reply(localDispatch.id, agent.id, 39_000), reply(localDispatch.id, extra.id, 39_000)])
+  assert.ok(Date.now() - startedSlow >= 30_000, 'both offline contributors outlasted the HTTP background budget')
+  assert.match(localReports[0].text, /分工回报：CLOUD-FOXTROT/u)
+  assert.match(localReports[1].text, /分工回报：MEMORY-PAPAYA/u)
+  assert.ok(localReports.every(report => !report.groupRunFailed))
+  assert.deepEqual((await bill()).slice(beforeSlow).map(row => row.user_id), [names.asker, names.asker])
+  const localContribution = localReports.find(report => report.groupContinuation)
+  assert.ok(localContribution)
   assert.equal(localContribution.groupContinuation, localRound.id)
-  assert.deepEqual(localContribution.groupReportIds, [localContribution.id])
+  assert.deepEqual(new Set(localContribution.groupReportIds), new Set(localReports.map(report => report.id)))
   assert.deepEqual(localContribution.mentions, [localLead.id])
   assert.equal(localContribution.groupKnowledgeAssignments, undefined)
   const oldClient = (await json(request('/inbox', 'asker', { headers: { 'x-ework-im-knowledge-relay': '1' } })))

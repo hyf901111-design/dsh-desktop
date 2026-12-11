@@ -11,6 +11,10 @@
   ],
   "observability": { "enabled": false },
   "services": [{ "binding": "HOSTED_GROUP_AI", "service": "sherlock-hosted-ai", "entrypoint": "GroupKnowledgeInference" }],
+  "queues": {
+    "producers": [{ "binding": "GROUP_KNOWLEDGE_QUEUE", "queue": "sherlock-messaging-group-knowledge" }],
+    "consumers": [{ "queue": "sherlock-messaging-group-knowledge", "max_batch_size": 8, "max_batch_timeout": 0 }]
+  },
   "triggers": { "crons": ["*/5 * * * *", "* * * * *"] },
   "ratelimits": [
     { "name": "MESSAGING_WRITE_LIMITER", "namespace_id": "2026120501", "simple": { "limit": 40, "period": 60 } }
