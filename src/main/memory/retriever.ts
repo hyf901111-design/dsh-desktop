@@ -22,8 +22,9 @@ export function canonicalMemoryKey(content: string, kind: string, supplied?: str
 // Older extractors emitted these generic keys for unrelated task-specific preferences.
 export function memoryTopic(title: string, kind: string) {
   const subject = normalizedMemoryText(title).replace(/[:：]/gu, '')
+  const category = kind === 'preference' || kind === 'decision' ? 'convention' : kind
   return subject.length >= 4 && !/^(?:(?:我的|用户)?(?:长期|个人|项目|新)?(?:偏好|事实|约定|决定|记忆)|表达习惯|回复方式|新记忆)$/u.test(subject)
-    ? `${kind}.topic.${createHash('sha256').update(subject).digest('hex')}` : undefined
+    ? `${category}.topic.${createHash('sha256').update(subject).digest('hex')}` : undefined
 }
 export function normalizedMemoryText(text: string) { return text.normalize('NFKC').toLowerCase().replace(/\s|[，。！？、,.!?]/gu, '') }
 export function chooseMemories(rows: MemoryRecord[], query: string, projectId: string | undefined, now: number, indexedMatches=new Set<string>(),candidatesOnly=false) {

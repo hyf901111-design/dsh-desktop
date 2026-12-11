@@ -11,12 +11,12 @@ const encryption = {
   encryptString(value: string) { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', key, iv); return Buffer.concat([iv,c.update(value,'utf8'),c.final(),c.getAuthTag()]) },
   decryptString(value: Buffer) { const c = createDecipheriv('aes-256-gcm',key,value.subarray(0,12)); c.setAuthTag(value.subarray(-16)); return Buffer.concat([c.update(value.subarray(12,-16)),c.final()]).toString('utf8') }
 }
-async function setup(root?: string, semantic?: any) {
+async function setup(root?: string, semantic?: any, assistantScoped = false) {
   root ??= await mkdtemp(join(tmpdir(),'ework-memory-test-')); if (!roots.includes(root)) roots.push(root)
   let now=1_800_000_000_000
   let owner = 'local', shared = false, workspace:string|null='/tmp/ework-project-a'
   const { MemoryService } = await import('../src/main/memory/service')
-  const service = await MemoryService.open({root,encryption,owner:()=>owner,isShared:()=>shared,workspaceRoot:async()=>workspace,now:()=>now,semantic})
+  const service = await MemoryService.open({root,encryption,owner:()=>owner,isShared:()=>shared,workspaceRoot:async()=>workspace,now:()=>now,semantic,assistantScoped})
   stores.push(service)
   return { service,root,setNow:(value:number)=>{now=value},setOwner:(v:string)=>{owner=v;service.rotateIdentity()},setShared:(v:boolean)=>{shared=v},setWorkspace:(v:string|null)=>{workspace=v} }
 }
@@ -90,13 +90,14 @@ describe('长期记忆真实行为',()=>{
   })
 
   it('keeps different preferences and applies only the latest evidence for the same topic', async () => {
-    const { service } = await setup()
+    const { service } = await setup(undefined, undefined, true)
     const capture = (seq: number, evidence: string) => authorizedCapture(service, {
       sessionId: 'preferences', turnId: String(seq), events: [{ seq, role: 'user', text: evidence }]
     })
-    const save = async (job: ReturnType<typeof capture>, sourceSeq: number, title: string, evidence: string) =>
+    const save = async (job: ReturnType<typeof capture>, sourceSeq: number, title: string, evidence: string,
+      kind: 'preference' | 'decision' = 'preference') =>
       service.commitExtraction({ captureId: (await job).captureId, candidates: [{
-        title, content: evidence, kind: 'preference', scope: 'global', sourceSeq, evidence,
+        title, content: evidence, kind, scope: 'global', sourceSeq, evidence,
         semanticKey: 'preference.response.language', explicit: true
       }] })
     const previous = '以后周报默认用中文。'
@@ -108,7 +109,7 @@ describe('长期记忆真实行为',()=>{
     await save(Promise.resolve(queued), 1, '周报语言', previous)
     await save(capture(4, current), 4, '英文周报写作', current)
     const revised = '以后周报默认用双语。'
-    await save(capture(5, revised), 5, '周报语言', revised)
+    await save(capture(5, revised), 5, '周报语言', revised, 'decision')
     const next = await service.recall({ sessionId: 'new-session', query: '周报用什么语言？' })
     expect(next.candidates).toHaveLength(2)
     expect(next.candidates[0]).toMatchObject({ id: result.rows.find(row => row.title === '周报语言')!.id, content: revised })

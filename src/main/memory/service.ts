@@ -406,28 +406,38 @@ export class MemoryService {
       const general=canonical.startsWith('preference.response.')
       const content=evidence,key=general?canonical:topic??canonical
       if(state.suppression.some(s=>s.key===this.hash(state,key)||s.content===this.hash(state,content)||s.sessionId===capture.turn.sessionId&&s.seq!==undefined&&source.seq<=s.seq))continue
-      const rows=Object.values(state.rows).filter(r=>r.kind===candidate.kind&&r.scope===scope&&r.projectId===projectId&&(r.status==='active'||r.status==='disabled'))
-      const exact=rows.find(r=>r.content===content)
-      const same=exact??rows.find(r=>general
+      const rows=Object.values(state.rows).filter(r=>r.scope===scope&&r.projectId===projectId&&(r.status==='active'||r.status==='disabled'))
+      const related=rows.filter(r=>general
         ? canonicalMemoryKey(r.content,r.kind)===canonical
         : topic!==undefined&&memoryTopic(r.title,r.kind)===topic&&!canonicalMemoryKey(r.content,r.kind).startsWith('preference.response.'))
+      const exact=rows.find(r=>r.content===content&&(r.kind===candidate.kind||related.includes(r)))
+      const same=related.find(r=>r.manualLocked||r.status==='disabled')??
+        related.sort((a,b)=>b.lastConfirmedAt-a.lastConfirmedAt||b.updatedAt-a.updatedAt)[0]??exact
       if(same?.status==='disabled'||(!same&&!this.options.assistantScoped&&Object.keys(state.rows).length>=5000))continue
       // A resumed extraction must not replace a newer statement from this conversation.
-      if(same?.sources.some(ref=>ref.sessionId===capture.turn.sessionId&&(ref.seq??-1)>source.seq))continue
+      if([...(same?[same]:[]),...related].some(row=>row.sources.some(ref=>ref.sessionId===capture.turn.sessionId&&(ref.seq??-1)>source.seq)))continue
       const sourceRef:MemorySource={kind:'conversation',sessionId:capture.turn.sessionId,seq:source.seq,title:'对话中明确表达',excerpt:evidence,createdAt:this.now()}
-      if(exact){
-        if(!exact.sources.some(ref=>ref.sessionId===sourceRef.sessionId&&ref.seq===sourceRef.seq)){
-          exact.sources=[...exact.sources,sourceRef].slice(-20)
-          exact.lastConfirmedAt=sourceRef.createdAt
+      if(same?.content===content){
+        if(!same.sources.some(ref=>ref.sessionId===sourceRef.sessionId&&ref.seq===sourceRef.seq)){
+          same.sources=[...same.sources,sourceRef].slice(-20)
+          same.lastConfirmedAt=sourceRef.createdAt
           contextChanged=true
         }
-        continue
+      }else{
+        if(same?.manualLocked)continue
+        if(!same && scope === 'global' && evidence.length >= 4 && evidence.length <= 500 &&
+           !/^(?:(?:请|帮我|请帮我)?记住|remember(?: that)?)/iu.test(source.text.trim())) cloudEvidence ??= evidence
+        this.save(state,{title,content,kind:same?.kind??candidate.kind,scope,projectId,source:sourceRef},same,'active',false,key)
+        contextChanged=true
       }
-      if(same?.manualLocked)continue
-      if(!same && scope === 'global' && evidence.length >= 4 && evidence.length <= 500 &&
-         !/^(?:(?:请|帮我|请帮我)?记住|remember(?: that)?)/iu.test(source.text.trim())) cloudEvidence ??= evidence
-      this.save(state,{title,content,kind:candidate.kind,scope,projectId,source:sourceRef},same,'active',false,key)
-      contextChanged=true
+      // Older clients could save the same topic twice when its category changed.
+      for(const previous of related){
+        if(previous===same||previous.manualLocked||previous.status!=='active')continue
+        previous.status='superseded'
+        previous.revision++
+        previous.updatedAt=this.now()
+        contextChanged=true
+      }
     }
     state.jobs[capture.jobKey]={turn:{...capture.turn,events:[]},state:'done',attempts:state.jobs[capture.jobKey]?.attempts??0}
     this.persist(state,owner,false,contextChanged);this.captures.delete(input.captureId)
