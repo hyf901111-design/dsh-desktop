@@ -943,11 +943,7 @@ export class MessagingService {
           !!entry && entry.conversationId === conversationId && entry.status === 'sent' && !entry.recalled &&
           !entry.groupPrivateResult && entry.createdAt <= message.createdAt && entry.id !== id
         const quote = readable(quoted) ? quoted : undefined
-        const task = assistant && isMessagingGroupAssistant(message.senderId) &&
-          (message.groupAssignments?.find(item => item.assistantId === assistantId)?.task ?? assignedGroupTask(message.text, assistant.name))
-        const instruction = task || message.text.trim() || (quote && message.attachments.length
-          ? `用附件回复了这条消息：${message.attachments.map(file => file.name).join('、')}` : '')
-        if (!assistant || !profile || !roomId || !instruction || message.recalled || store.message(replyId)) {
+        if (!assistant || !profile || !roomId || message.recalled || store.message(replyId)) {
           store.finishGroupAssistantRequest(id, assistantId)
           return true
         }
@@ -959,10 +955,26 @@ export class MessagingService {
           if (!parent || parent.recalled || parent.conversationId !== conversationId) break
           root = parent
         }
+        const continuation = message.groupContinuation === root.id && root.id !== id
+        if (message.groupContinuation && !continuation) {
+          // The inbox can arrive before history on a newly signed-in device.
+          if (session.historySyncIncomplete !== false && !store.message(message.groupContinuation)) return false
+          store.finishGroupAssistantRequest(id, assistantId)
+          return true
+        }
+        const task = isMessagingGroupAssistant(message.senderId) &&
+          (message.groupAssignments?.find(item => item.assistantId === assistantId)?.task ?? assignedGroupTask(message.text, assistant.name))
+        const instruction = continuation ? root.text : task || message.text.trim() || (quote && message.attachments.length
+          ? `用附件回复了这条消息：${message.attachments.map(file => file.name).join('、')}` : '')
+        if (!instruction) {
+          store.finishGroupAssistantRequest(id, assistantId)
+          return true
+        }
         const roundReplies = store.groupAssistantRoundReplies(conversationId, root.id)
         // Wait for the Worker to accept contributors’ replies before summarizing.
         if (job.summary && roundReplies.some(entry => entry.status === 'queued')) return false
-        const reports = roundReplies.filter(entry => entry.status === 'sent' && !entry.recalled)
+        const reports = roundReplies.filter(entry => entry.status === 'sent' && !entry.recalled &&
+          (!continuation || entry.replyTo === message.replyTo))
         const alreadyAsked = new Set([assistantId, ...root.mentions])
         for (const report of reports) {
           alreadyAsked.add(report.senderId)
@@ -976,9 +988,10 @@ export class MessagingService {
         const activeSeats = new Set(room.assistants?.filter(canParticipate).map(item => item.id))
         const participants = groupParticipants(room, store.directory()).filter(participant => activeSeats.has(participant.id))
         const lead = participants.find(item => item.id === assistantId)!
-        const addressed = groupAssistantInstructions(message.text, participants, quote?.senderId)
+        const addressed = groupAssistantInstructions(continuation ? root.text : message.text, participants,
+          continuation ? undefined : quote?.senderId)
         const direct = addressed.get(assistantId)
-        const addressedAction = direct ? groupActionRequest('@' + lead.name + ' ' + direct, participants)
+        const addressedAction = continuation ? undefined : direct ? groupActionRequest('@' + lead.name + ' ' + direct, participants)
           : groupActionRequest(message.text, participants, quote?.senderId)
         const localRequests = session.localGroupActions.get(id)
         const local = localRequests?.get(assistantId)
@@ -989,8 +1002,7 @@ export class MessagingService {
         if (localRequests && !localRequests.size) session.localGroupActions.delete(id)
         const publicAction = addressedAction?.assistantId === assistantId && usesPublicGroupTools(addressedAction.tools)
           ? addressedAction : undefined
-        const groupAction = ownerRequest ? localRequest?.action ?? publicAction : undefined
-        const permissionProblem = groupAction && groupPermissionProblem(profile, groupAction.tools)
+        const candidateAction = ownerRequest ? localRequest?.action ?? publicAction : undefined
         const memories = this.options.assistantMemories
         const messageBody = direct ?? instruction.replaceAll(`@${assistant.name}`, '').trim()
         const knowledgeQuery = groupKnowledgeQuery(messageBody)
@@ -999,27 +1011,35 @@ export class MessagingService {
         // Keep owner-addressed turns out of the runtime session used for other members and handoffs.
         const runtimeSeat = groupMemory || (localKnowledgeFolder && knowledgeQuery) ? 'group-memory:' + assistantId : assistantId
         const primary = message.mentions.find(target => isMessagingGroupAssistant(target))
-        const requested = !isMessagingGroupAssistant(message.senderId) && primary === assistantId && addressed.size <= 1
+        const canPlan = !groupResultIsPrivateOnly(messageBody) && !groupWorkNeedsPreview(messageBody) &&
+          (!candidateAction || candidateAction.tools.some(tool => tool === 'athena_work' || tool === 'athena_group_presentation'))
+        const requested = !continuation && canPlan && !isMessagingGroupAssistant(message.senderId) && primary === assistantId && addressed.size <= 1
           ? requestedGroupCollaboration(message.text, lead, participants) : undefined
-        const explicitWork = groupAction?.tools.includes('athena_work')
-        const groupWork = !explicitWork && !permissionProblem && !requested && !groupPermissionProblem(profile, ['athena_work'])
-          ? localRequest?.text : undefined
-        const publicLookup = !groupAction && addressedAction?.assistantId === assistantId &&
-          !addressedAction.tools.includes('athena_group_public_file') && usesPublicGroupTools(addressedAction.tools)
-        const eligibleIds = () => new Set((groupRoom()?.assistants ?? []).filter(item => canParticipate(item) &&
+        const eligibleIds = () => new Set((groupRoom()?.assistants ?? []).filter(item => !continuation && canParticipate(item) &&
           this.groupMentionAllowed(session, item) && !alreadyAsked.has(item.id) &&
           (!requested || requested === 'everyone' || requested.has(item.id))).map(item => item.id))
         const eligible = eligibleIds()
+        const planning = !!requested && eligible.size > 0
+        const groupAction = planning ? undefined : candidateAction
+        const permissionProblem = groupAction && groupPermissionProblem(profile, groupAction.tools)
+        const explicitWork = groupAction?.tools.includes('athena_work')
+        const continuedAction = continuation && root.senderId === accountId && root.mentions.includes(assistantId) &&
+          !groupWorkNeedsPreview(messageBody) && groupActionRequest('@' + lead.name + ' ' + messageBody, participants)
+        const continuedWork = continuedAction && continuedAction.tools.some(tool => tool === 'athena_work' || tool === 'athena_group_presentation')
+        const groupWork = !explicitWork && !permissionProblem && !planning && !groupPermissionProblem(profile, ['athena_work'])
+          ? continuedWork ? messageBody : localRequest?.text : undefined
+        const publicLookup = !groupAction && addressedAction?.assistantId === assistantId &&
+          !addressedAction.tools.includes('athena_group_public_file') && usesPublicGroupTools(addressedAction.tools)
         const candidates = participants.filter(item => eligible.has(item.id)).map(({ key, name, alias }) => ({ key, name, alias }))
         const activeMembers = participants.filter(item => alreadyAsked.has(item.id))
         const responded = new Set(reports.map(report => report.senderId))
         if (isMessagingGroupAssistant(root.senderId)) responded.add(root.senderId)
         if (isMessagingGroupAssistant(message.senderId)) responded.add(message.senderId)
         const awaiting = activeMembers.filter(item => item.id !== assistantId && !responded.has(item.id)).map(item => item.name)
-        const roundPhase = activeMembers.length > 1 ? awaiting.length ? 'working' : 'closing' : undefined
+        const roundPhase = continuation ? 'closing' : activeMembers.length > 1 ? awaiting.length ? 'working' : 'closing' : undefined
         const presentation = groupAction?.tools.includes('athena_group_presentation')
         const publicFile = groupAction?.tools.includes('athena_group_public_file')
-        const groupContext = task ? 'handoff' : asksForGroupHistory(messageBody) ? 'summary' : groupContextMode(messageBody, quote)
+        const groupContext = !continuation && task ? 'handoff' : asksForGroupHistory(messageBody) ? 'summary' : groupContextMode(messageBody, quote)
         let source: string | undefined
         let summaryFallback: string | undefined
         const canReadHistory = !groupAction || presentation || explicitWork || !publicFile && usesPublicGroupTools(groupAction.tools)
@@ -1043,7 +1063,7 @@ export class MessagingService {
             store.groupAssistantHistory(message, 3, undefined, query))
           const evidence = selectGroupReference({ mode: groupContext, request: message, original: root.id !== id ? root : undefined,
             quote: greeting ? undefined : quote, replyChain, recent, related, candidates, syncIncomplete: historySyncIncomplete(),
-            progress: roundPhase ? { awaiting, reports } : undefined })
+            progress: roundPhase ? { awaiting, reports, final: continuation } : undefined })
           if (expanded) summaryFallback = fallbackGroupSummary(evidence.recent, evidence.olderMessagesOmitted || evidence.historySyncIncomplete)
           if (!greeting || candidates.length) source = JSON.stringify(evidence)
         }
@@ -1056,7 +1076,7 @@ export class MessagingService {
         const isCurrent = () => {
           if (signal.aborted || !member() || !scopeCurrent()) return false
           const current = store.message(id)
-          return !!current && !current.recalled
+          return !!current && !current.recalled && (!continuation || !!store.message(root.id) && !store.message(root.id)?.recalled)
         }
         const isGroupWorkCurrent = () => {
           const latest = store.athenaProfile(assistant.profileId)
@@ -1064,7 +1084,7 @@ export class MessagingService {
         }
         const loadGroupWorkFiles = async () => {
           if (!isGroupWorkCurrent()) throw Error('群聊工作任务的授权已结束。')
-          const files = [...message.attachments, ...(quote?.attachments ?? [])]
+          const files = continuation ? root.attachments : [...message.attachments, ...(quote?.attachments ?? [])]
           const ids = [...new Set(files.map(file => file.id))].slice(0, MESSAGING_ATTACHMENT_COUNT)
           return Promise.all(ids.map(fileId => this.readChatAttachment(session, fileId)))
         }
@@ -1121,7 +1141,7 @@ export class MessagingService {
                 return this.sendProactiveMessage(accountId, targetId, text, sendSignal, profile.name)
               }
             } : {}),
-            collaborationRequested: !groupAction && !!requested && eligible.size > 0 || undefined,
+            collaborationRequested: planning || undefined,
             roundPhase: groupAction ? undefined : roundPhase,
             profile: { name: profile.name, persona: '' }, model: profile.model, signal: active,
             isVisible: () => session.visibleThread === conversationId && this.options.foreground(),
@@ -1164,7 +1184,7 @@ export class MessagingService {
               response = { text: '请在私聊中打开结果，预览内容后确认分享到本群。', mentions: [] }
             } else if (!groupAction && addressedAction?.tools.includes('athena_group_public_file')) {
               response = { text: '查找并发布公开附件需要由这位智能体的主人直接委托。', mentions: [] }
-            } else if (!groupAction && !groupWork && requestsLocalGroupAccess(addressedAction?.tools ?? ownerActionTools(messageBody))) {
+            } else if (!planning && !groupAction && !groupWork && requestsLocalGroupAccess(addressedAction?.tools ?? ownerActionTools(messageBody))) {
               response = { text: '本机操作需由此智能体的所有者在本机打开本群，直接提交并授权本轮请求。', mentions: [] }
             } else if (groupAction?.tools.includes('athena_group_screenshot')) {
               typing.progress(groupDeviceStatus(groupAction.tools))
@@ -1185,7 +1205,7 @@ export class MessagingService {
                 if (!(error instanceof AthenaSessionRenewal) || active.aborted) throw error
                 result = await request(store.athenaSessionId('fresh', runtimeSeat))
               }
-              response = groupAssistantReply(result.text, participants, groupAction ? new Set() : eligibleIds(), groupAction ? undefined : requested)
+              response = groupAssistantReply(result.text, participants, groupAction ? new Set() : eligibleIds(), planning ? requested : undefined)
               if (result.groupWorkResult) {
                 workExecuted = true
                 const { completed, needsPreview, privateText } = result.groupWorkResult

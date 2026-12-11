@@ -12,7 +12,7 @@ import { deleteHistory, deleteHistoryConversation, findHistoryFile, importHistor
 import { groupReminderRequest, sendDueGroupReminders } from './group-reminders.js'
 import { assistantSyncRoute, listAssistantSync, loadAssistantSync, readAssistantSyncValue, writeAssistantSync } from './assistant-sync.js'
 import { cloudKnowledgeRoute, handleCloudKnowledge, pruneCloudKnowledge } from './cloud-knowledge.js'
-import { answerGroupKnowledgeRequest, groupKnowledgeQuestions, readGroupKnowledgeRequests, runGroupKnowledgeTasks } from './group-knowledge.js'
+import { answerGroupKnowledgeRequest, hostedGroupRequests, readGroupKnowledgeRequests, runGroupKnowledgeTasks } from './group-knowledge.js'
 import {
   commitAssistantMemoryUpload, isAssistantMemoryManifest, loadAssistantMemoryPage, pruneExpiredAssistantMemoryUploads,
   stageAssistantMemoryPage
@@ -104,17 +104,31 @@ function readAttachment(value) {
   return { id: value.id, name: value.name, mime: value.mime, size: value.size }
 }
 
-function runHostedKnowledge(env) {
+async function runHostedKnowledge(env) {
   const db = env.ACCOUNTS_DB
-  return runGroupKnowledgeTasks(db, env.HOSTED_GROUP_AI, async (task, id) => {
+  const send = async (task, id) => {
     const actor = await getMembership(db, task.ownerId)
     if (actor?.membership_id !== task.owner_membership_id) return false
     const senderName = `${messagingDisplayName({ display_name: task.ownerName, username: task.ownerUsername })}的${task.assistantName}`
+    const groupAssignments = JSON.parse(task.assignments ?? '[]')
     const message = { id, roomId: task.room_id, replyTo: task.message_id, senderId: task.assistant_id, senderName,
-      text: task.answer, mentions: [], attachments: [], createdAt: Date.now() }
-    const saved = await sendMessage(db, actor, message, hash(JSON.stringify([id, task.answer])), undefined, { enabled: true, replyTask: task.id })
+      text: task.answer, mentions: groupAssignments.map(item => item.assistantId), attachments: [], createdAt: Date.now(),
+      ...(groupAssignments.length && { groupAssignments }) }
+    const questions = groupAssignments.length ? hostedGroupRequests(message, [], true) : undefined
+    const saved = await sendMessage(db, actor, message, hash(JSON.stringify([id, task.answer])), undefined,
+      { enabled: true, replyTask: task.id, questions })
     return saved.result === 'accepted' || saved.result === 'recalled'
-  }).catch(error => console.warn('Group knowledge processing failed', error?.name ?? 'Error'))
+  }
+  try {
+    // A completed turn can create the next stage during the same queue drain.
+    for (let stage = 0; stage < 3; stage++) {
+      if (!await runGroupKnowledgeTasks(db, env.HOSTED_GROUP_AI, send)) break
+    }
+  } catch (error) { console.warn('Group knowledge processing failed', error?.name ?? 'Error') }
+}
+
+function supportsGroupContinuation(request) {
+  return request.headers.get('x-ework-im-group-continuation') === '1'
 }
 
 function supportsGroupKnowledgeRelay(request) {
@@ -154,14 +168,11 @@ async function postMessage(request, db, user, actor, path, env, ctx) {
   const message = { ...content, senderId: assistantId ?? user.id, senderName: assistant ? `${displayName}的${assistant.name}` : displayName, createdAt: Date.now() }
   const enabled = !!env.HOSTED_GROUP_AI
   let questions
-  const assistantMentionIds = mentionIds.filter(isAssistantId)
-  if (enabled && !assistantId && roomId && !merged && assistantMentionIds.length) {
-    const participants = assistantMentionIds.length > 1 || /[@＠][\s\S]*[@＠]/u.test(text)
-      ? await roomKnowledgeParticipants(db, actor, roomId) : undefined
-    const assigned = groupKnowledgeQuestions(text, assistantMentionIds, participants)
-    if (Object.keys(assigned).length) questions = assigned
+  if (enabled && roomId && !merged && mentionIds.some(isAssistantId)) {
+    const participants = assistantId ? [] : await roomKnowledgeParticipants(db, actor, roomId)
+    questions = hostedGroupRequests(message, participants, !!assistantId)
   }
-  const saved = await sendMessage(db, actor, message, hash(JSON.stringify({ ...content, assistantId })), undefined, { enabled, questions })
+  const saved = await sendMessage(db, actor, message, hash(JSON.stringify({ ...content, assistantId })), undefined, { enabled, questions, continuationClient: enabled && supportsGroupContinuation(request) })
   if (saved.result === 'conflict') return authError('MESSAGE_ID_CONFLICT', 409)
   if (saved.result === 'unavailable') return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
   if (saved.result === 'recalled') return authError('MESSAGE_RECALLED', 409)
@@ -174,13 +185,19 @@ async function postMessage(request, db, user, actor, path, env, ctx) {
   }
   return json({ message: projectGroupAssignments({ ...message, mentions: saved.assistantMentions ?? message.mentions,
     ...(saved.knowledgeAssignments?.length && { groupKnowledgeAssignments: saved.knowledgeAssignments }),
-    createdAt: saved.createdAt, recallUntil: saved.recallUntil }, supportsGroupKnowledgeRelay(request)) })
+    ...(saved.groupContinuation && { groupContinuation: saved.groupContinuation }),
+    createdAt: saved.createdAt, recallUntil: saved.recallUntil }, supportsGroupKnowledgeRelay(request), supportsGroupContinuation(request)) })
 }
 
-function projectGroupAssignments(message, relay = true) {
+function projectGroupAssignments(message, relay = true, continuation = false) {
   if (message.groupKnowledgeAssignments?.length && !relay) {
     const { groupKnowledgeAssignments, ...body } = message
     message = { ...body, mentions: body.mentions.filter(id => !groupKnowledgeAssignments.includes(id)) }
+  }
+  if (!continuation && message.groupContinuation) {
+    const { groupContinuation, ...body } = message
+    // Pre-continuation clients cannot resume the authoring task on a server-created mention.
+    message = { ...body, mentions: [] }
   }
   if (!message.groupAssignments) return message
   const { groupAssignments, ...body } = message
@@ -188,14 +205,14 @@ function projectGroupAssignments(message, relay = true) {
   return { ...body, ...(accepted.length && { groupAssignments: accepted }) }
 }
 
-function inboxResponse(messages, recalls, assistantTyping, knowledgeRequests, relay) {
+function inboxResponse(messages, recalls, assistantTyping, knowledgeRequests, relay, continuation) {
   const opening = '{"messages":['
   const closing = `],"recalls":${JSON.stringify(recalls)}${assistantTyping ? `,"assistantTyping":${JSON.stringify(assistantTyping)}` : ''}${knowledgeRequests?.length ? `,"knowledgeRequests":${JSON.stringify(knowledgeRequests)}` : ''}}`
   let remaining = MAX_INBOX_BYTES - Buffer.byteLength(opening) - Buffer.byteLength(closing)
   const page = []
   // Keep older clients below their response limit. Unacknowledged messages stay in order for the next poll.
   for (const message of messages) {
-    const item = JSON.stringify(projectGroupAssignments(message, relay))
+    const item = JSON.stringify(projectGroupAssignments(message, relay, continuation))
     remaining -= Buffer.byteLength(item) + Number(page.length > 0)
     if (remaining < 0) break
     page.push(item)
@@ -371,7 +388,7 @@ async function historyRequest(request, db, bucket, owner, path, url) {
     requireRequest([...url.searchParams.keys()].every(key => key === 'after') && url.searchParams.getAll('after').length <= 1 &&
       /^\d+$/.test(after) && Number.isSafeInteger(Number(after)))
     const items = await readHistory(db, owner, Number(after))
-    return json({ items: items.map(item => 'message' in item ? { ...item, message: projectGroupAssignments(item.message) } : item) })
+    return json({ items: items.map(item => 'message' in item ? { ...item, message: projectGroupAssignments(item.message, true, supportsGroupContinuation(request)) } : item) })
   }
   if (path === '/history/import') return postHistory(request, db, owner)
   if (path === '/history/delete') {
@@ -596,7 +613,7 @@ export async function handleMessaging(request, env, ctx) {
         const [messages, recalls, assistantTyping, knowledgeRequests] = await Promise.all([readInbox(db, actor, now), readRecalls(db, actor, now),
           visibleRoom ? readAssistantTyping(db, actor, visibleRoom, now) : undefined,
           relay && env.HOSTED_GROUP_AI ? readGroupKnowledgeRequests(db, actor, now) : undefined])
-        return inboxResponse(messages, recalls, assistantTyping, knowledgeRequests, relay)
+        return inboxResponse(messages, recalls, assistantTyping, knowledgeRequests, relay, supportsGroupContinuation(request))
       }
       case '/ack': {
         const { ids, recalls = [] } = await readJson(request)

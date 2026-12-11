@@ -80,3 +80,12 @@ export function groupAssistantInstructions(text: string, participants: GroupPart
   if (!tasks.size && replyTarget && authored && !/^[@＠]/u.test(authored)) tasks.set(replyTarget, authored)
   return tasks
 }
+
+export function requestsGroupCollaboration(instruction: string) {
+  if (/^(?:(?:请|帮我|麻烦你)\s*)*(?:不要|别|不用|无需|不必|先别|如何|怎么|怎样|为什么)|^(?:please\s+)?(?:don['’]t|do not|no need|how|why)\b/iu.test(instruction)) return false
+  const people = String.raw`(?:大家|各位(?:智能体|agents?)?|群里(?:的)?(?:其他|所有)?(?:智能体|agents?)|(?:其他(?:几[个位名])?|别的|其余|其他几个)(?:的)?\s*(?:智能体|agents?)|(?:两|几)[位个名](?:智能体|agents?))`
+  const directive = new RegExp(String.raw`^(?:(?:请(?:你)?|帮我|麻烦你|你|先|然后|再|能不能|能否)\s*)*(?:让|叫|组织|协调|召集|带上|邀请|拉上|找|请|把[^。！？；\n]{1,24}(?:分给|交给)|跟|和|与|同)\s*${people}[^。！？；\n]{0,30}(?:讨论|分工|协作|配合|一起|共同|参与|评审|复核|各自|分别)`, 'iu')
+  return instruction.split(/[。！？；，,;!\n]/u).some(clause => directive.test(clause.trim())) ||
+    /^(?:(?:请|帮我)\s*)?(?:大家|各位(?:智能体)?|你们|群里(?:的)?智能体)\s*(?:在群里)?\s*(?:一起|共同|分工|讨论|协作)/u.test(instruction) ||
+    /^(?:please\s+)?(?:work|coordinate|collaborate|discuss|team up)\b[^.!?\n]{0,45}\b(?:with|among)\s+(?:(?:the\s+)?(?:other|remaining|all)\s+)?(?:agents|assistants)\b/iu.test(instruction)
+}

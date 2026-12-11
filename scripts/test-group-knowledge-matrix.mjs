@@ -24,9 +24,13 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
       const input = await request.json()
       const text = input.messages.at(-1).content
       const context = JSON.parse(text.slice(text.indexOf('\n') + 1, text.indexOf('\n\n问题：')))
-      sentToModel.push(context)
+      sentToModel.push({ ...context, system: input.messages[0].content })
       const evidence = context.knowledge.map(item => item.text).join('\n')
-      const content = /(?:CLOUD-FOXTROT|LOCAL-TANGO)/u.exec(evidence)?.[0] ?? context.memory.match(/MEMORY-PAPAYA/u)?.[0] ?? '资料不足'
+      const concrete = /(?:CLOUD-FOXTROT|LOCAL-TANGO)/u.exec(evidence)?.[0] ?? context.memory.match(/MEMORY-PAPAYA/u)?.[0] ?? '资料不足'
+      const content = context.collaborators ? JSON.stringify({ status: 'handoff', reply: '先按下列分工处理。', handoffs:
+        context.collaborators.map(({ key }, index) => ({ to: key, task: index ? '列出松塔讨论中的下一步' : '核对松塔的口令并报告出处' })) })
+        : context.contributions ? '汇总：' + context.contributions.map(({ sender, text }) => sender + ' ' + text).join('；')
+          : context.originalRequest ? '分工回报：' + concrete : concrete
       const first = { choices: [{ index: 0, delta: { content }, finish_reason: null }] }
       const end = { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }
       const usage = { choices: [], usage: { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 } }
@@ -46,9 +50,9 @@ const json = async (response, status = 200) => {
   return body
 }
 const send = (path, who, data, method = 'POST') => request(path, who, {
-  method, headers: { 'content-type': 'application/json', 'x-ework-im-knowledge-relay': '1' }, body: JSON.stringify(data)
+  method, headers: { 'content-type': 'application/json', 'x-ework-im-knowledge-relay': '1', 'x-ework-im-group-continuation': '1' }, body: JSON.stringify(data)
 })
-const inbox = who => json(request('/inbox', who, { headers: { 'x-ework-im-knowledge-relay': '1', ...(room && { 'x-ework-im-visible-room': room.id }) } }))
+const inbox = who => json(request('/inbox', who, { headers: { 'x-ework-im-knowledge-relay': '1', 'x-ework-im-group-continuation': '1', ...(room && { 'x-ework-im-visible-room': room.id }) } }))
 let room
 
 try {
@@ -60,7 +64,7 @@ try {
     '0019_yigoutong_account_avatars.sql', '0020_yigoutong_group_assistants.sql', '0021_yigoutong_assistant_typing.sql',
     '0022_yigoutong_reactions.sql', '0023_yigoutong_group_reminders.sql', '0024_yigoutong_room_join_notices.sql',
     '0025_yigoutong_account_history.sql', '0026_yigoutong_assistant_sync.sql', '0027_yigoutong_assistant_memory_pages.sql',
-    '0028_yigoutong_room_history.sql', '0029_cloud_knowledge.sql', '0030_group_knowledge_tasks.sql'
+    '0028_yigoutong_room_history.sql', '0029_cloud_knowledge.sql', '0030_group_knowledge_tasks.sql', '0031_group_collaboration.sql'
   ]) await db.exec((await readFile('services/accounts/migrations/' + name, 'utf8')).replaceAll('\n', ' '))
   const now = Date.now()
   await db.prepare('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,?,3)').bind('test-invite', Math.floor(now / 1000) + 3600).run()
@@ -80,7 +84,7 @@ try {
   const profilePath = '/assistant-sync/profile/' + encodeURIComponent(agent.profileId)
   const configure = async scope => {
     revision = (await json(send(profilePath, 'owner', { revision, value: {
-      name: agent.name, character: agent.character, persona: 'PRIVATE-PERSONA-DO-NOT-SEND',
+      name: agent.name, character: agent.character, persona: 'ROLE-TONE-CALM：用简明中性的语气',
       shareGroupKnowledge: true, groupSharedMemory: '共享的松塔项目口令 MEMORY-PAPAYA', ...scope
     } }, 'PUT'))).revision
   }
@@ -111,7 +115,9 @@ try {
       if (found.length) return found[0]
       await wait(50)
     }
-    throw Error('Missing hosted group reply for ' + original)
+    const task = await db.prepare('SELECT kind, scope, state FROM ework_group_knowledge_tasks WHERE message_id=? AND assistant_id=?')
+      .bind(original, assistantId).first()
+    throw Error('Missing hosted group reply for ' + original + ' ' + JSON.stringify(task))
   }
   const bill = async () => (await db.prepare('SELECT user_id, billed_units FROM ai_quota_requests WHERE step=1 ORDER BY rowid').all()).results
   const expectReply = async (sent, match, label) => {
@@ -171,8 +177,10 @@ try {
 
   await configure({ cloudKnowledge: true, groupMentionEnabled: true, shareGroupKnowledge: false })
   const memberWithoutAccess = question()
-  assert.equal((await post(memberWithoutAccess)).groupKnowledgeAssignments, undefined)
-  assert.equal(await db.prepare('SELECT id FROM ework_group_knowledge_tasks WHERE message_id=?').bind(memberWithoutAccess.id).first(), null)
+  const roleAndMemory = await expectReply(memberWithoutAccess, /MEMORY-PAPAYA/u, 'sharing off uses group memory, not knowledge')
+  assert.doesNotMatch(roleAndMemory.text, /CLOUD-FOXTROT|ROLE-TONE-CALM/u)
+  assert.deepEqual(sentToModel.at(-1).knowledge, [])
+  assert.match(sentToModel.at(-1).system, /ROLE-TONE-CALM/u)
   const ownerOnly = question()
   const ownMessage = (await json(send('/messages', 'ownerOtherDevice', ownerOnly))).message
   assert.deepEqual(ownMessage.groupKnowledgeAssignments, [agent.id])
@@ -209,8 +217,75 @@ try {
   const questions = Object.fromEntries(tasks.results.map(task => [task.seat, task.question]))
   assert.deepEqual(questions, { [agent.id]: '松塔项目的口令是什么？', [peer.id]: '青杉项目的流程怎么规定？' })
 
+  // The primary assistant and two helpers belong to three account seats.
+  // The requester polls for results while the other accounts remain offline.
+  const extra = { id: 'assistant-' + randomUUID(), name: 'Zeus', character: 'zeus', profileId: 'athena:' + randomUUID() }
+  await json(send('/rooms/manage', 'owner', { id: room.id, operation: 'invite', memberIds: [names.stranger] }))
+  await json(send('/rooms/invite-with-assistants', 'stranger', { id: room.id, memberIds: [], assistants: [extra] }))
+  await json(send('/assistant-sync/profile/' + encodeURIComponent(extra.profileId), 'stranger', { revision: 0, value: {
+    name: extra.name, persona: 'ROLE-ANALYST：先核对证据', character: extra.character,
+    groupSharedMemory: '松塔共享背景 MEMORY-PAPAYA'
+  } }, 'PUT'))
+  await db.prepare('UPDATE ework_group_knowledge_presence SET seen_at=0').run()
+  const tally = (await bill()).length
+  const beforeContext = sentToModel.length
+  const coordinate = { ...question(), mentions: [peer.id],
+    text: '@owner的Athena 和其他 agent 一起整理松塔项目汇报，核对口令并给出下一步' }
+  assert.deepEqual((await post(coordinate)).groupKnowledgeAssignments, [peer.id])
+  const dispatch = await reply(coordinate.id, peer.id)
+  assert.deepEqual(new Set(dispatch.mentions), new Set([agent.id, extra.id]))
+  assert.equal(dispatch.groupAssignments.length, 2)
+  const contributions = await Promise.all([reply(dispatch.id, agent.id), reply(dispatch.id, extra.id)])
+  assert.match(contributions[0].text, /分工回报：CLOUD-FOXTROT/u)
+  assert.match(contributions[1].text, /分工回报：MEMORY-PAPAYA/u)
+  const last = contributions.find(message => message.groupContinuation === coordinate.id)
+  assert.ok(last)
+  assert.equal(contributions.filter(message => message.groupContinuation).length, 1)
+  const summary = await reply(last.id, peer.id)
+  assert.match(summary.text, /汇总：/u)
+  assert.match(summary.text, /CLOUD-FOXTROT/u)
+  assert.match(summary.text, /MEMORY-PAPAYA/u)
+  assert.equal(summary.groupAssignments, undefined)
+  assert.ok(sentToModel.slice(beforeContext).some(context => /ROLE-ANALYST/u.test(context.system)))
+  assert.deepEqual((await bill()).slice(tally).map(row => row.user_id), Array(4).fill(names.asker))
+  assert.deepEqual((await post(coordinate)).groupKnowledgeAssignments, [peer.id])
+  assert.equal((await reply(coordinate.id, peer.id)).id, dispatch.id)
+  assert.equal((await reply(last.id, peer.id)).id, summary.id)
+  assert.equal((await bill()).length, tally + 4)
+
+  const localLead = { id: 'assistant-' + randomUUID(), name: 'Achilles', character: 'achilles', profileId: 'athena:personal' }
+  await json(send('/rooms/invite-with-assistants', 'asker', { id: room.id, memberIds: [], assistants: [localLead] }))
+  const localRound = { ...question(), mentions: [localLead.id],
+    text: '@aso的Achilles 请拉上其他智能体一起整理松塔，最后做成演示文稿' }
+  assert.equal((await post(localRound)).groupKnowledgeAssignments, undefined)
+  const localDispatch = { ...question(), replyTo: localRound.id, assistantId: localLead.id, mentions: [agent.id],
+    text: '@owner的Apollo 核对松塔资料中的口令',
+    groupAssignments: [{ assistantId: agent.id, task: '核对松塔资料中的口令' }] }
+  const localDispatchReceipt = await post(localDispatch)
+  assert.deepEqual(localDispatchReceipt.groupKnowledgeAssignments, [agent.id])
+  const localContribution = await reply(localDispatch.id, agent.id)
+  assert.equal(localContribution.groupContinuation, localRound.id)
+  assert.deepEqual(localContribution.mentions, [localLead.id])
+  assert.equal(localContribution.groupKnowledgeAssignments, undefined)
+  const oldClient = (await json(request('/inbox', 'asker', { headers: { 'x-ework-im-knowledge-relay': '1' } })))
+    .messages.find(message => message.id === localContribution.id)
+  assert.equal(oldClient.groupContinuation, undefined)
+  assert.deepEqual(oldClient.mentions, [])
+  const outputName = '松塔汇报.md'
+  const output = '汇总：本轮回报确认 CLOUD-FOXTROT。'
+  const { attachment } = await json(request('/attachments/' + randomUUID() + '?name=' + encodeURIComponent(outputName), 'asker', {
+    method: 'PUT', headers: { 'content-type': 'text/plain' }, body: output
+  }))
+  const localFinal = { ...question(), replyTo: localContribution.id, assistantId: localLead.id,
+    mentions: [], text: '汇总后完成交付。', attachments: [attachment] }
+  const finishedRound = await post(localFinal)
+  assert.equal(finishedRound.replyTo, localContribution.id)
+  assert.deepEqual(finishedRound.attachments, [attachment])
+  assert.equal(await (await request('/attachments/' + attachment.id, 'owner')).text(), output)
+  assert.equal((await bill()).at(-1).user_id, names.asker)
+
   await json(request(item, 'owner', { method: 'DELETE' }))
   await json(request(item + '/file', 'owner'), 404)
   assert.deepEqual((await json(request('/cloud-knowledge?q=CLOUD-FOXTROT&offset=0', 'owner'))).items, [])
-  console.log('Cloud library and cross-account matrix passed: private file lifecycle, cloud/local × owner online/offline, scoped evidence, blocked @, caller-only billing and replay.')
+  console.log('Cloud group matrix passed: online/offline knowledge, scoped roles and memory, cross-account handoffs, one synthesis, attachment delivery, blocked mentions, caller-only billing and replay.')
 } finally { await mf.dispose() }

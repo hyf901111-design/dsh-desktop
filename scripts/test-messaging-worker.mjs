@@ -131,6 +131,7 @@ try {
   await applyMigration('0027_yigoutong_assistant_memory_pages.sql')
   await applyMigration('0029_cloud_knowledge.sql')
   await applyMigration('0030_group_knowledge_tasks.sql')
+  await applyMigration('0031_group_collaboration.sql')
   const roomHistory = process.argv.includes('--room-history')
   if (!roomHistory) await applyMigration('0028_yigoutong_room_history.sql')
   if (roomHistory) {

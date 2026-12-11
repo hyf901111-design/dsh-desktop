@@ -104,6 +104,7 @@ export type MessagingWireMessage = {
   mentions: string[]
   groupAssignments?: MessagingGroupAssignment[]
   groupKnowledgeAssignments?: string[]
+  groupContinuation?: string
   attachments: MessagingAttachment[]
   replyTo?: string
   forwarded?: MessagingForwardedBundle

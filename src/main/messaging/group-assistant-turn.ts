@@ -2,11 +2,12 @@ import { allowsWorkspaceAttachment, authoredInstruction, requestsWebLookup, rest
 import { allowsAthenaApp, allowsAthenaSendMessage } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
 import { classifyResearchCreationRequest } from '../../../packages/dsh-research-task-runtime/component-delivery-intent.js'
 import { requestedVideo } from '../../../packages/dsh-research-task-runtime/seedance-profile.js'
-import { ATHENA_APPS, MESSAGING_GROUP_TASK_LIMIT, MESSAGING_TEXT_LIMIT, messagingDirectContacts,
-  type MessagingDirectory, type MessagingGroupAssignment, type MessagingRoom } from '../../shared/messaging'
+import { ATHENA_APPS, MESSAGING_TEXT_LIMIT, messagingDirectContacts,
+  type MessagingDirectory, type MessagingRoom } from '../../shared/messaging'
 import { namesByPrefix, normalizeGroupMentions as normalizeAddresses, recipient, takeName, type GroupParticipant } from '../../shared/group-assistant-addresses'
 import { groupDirectoryListIntent, groupFileShareInput, isGroupFileReference } from './group-task-files'
 
+export { groupAssistantReply, groupResultIsPrivateOnly, requestedGroupCollaboration } from '../../shared/group-assistant-replies'
 export { groupDirectoryRequest, groupFileShareInput } from './group-task-files'
 
 export { explicitlyMentionsGroupAssistant, groupAssistantInstructions } from '../../shared/group-assistant-addresses'
@@ -14,7 +15,6 @@ export { explicitlyMentionsGroupAssistant, groupAssistantInstructions } from '..
 export function normalizeGroupMentions(text: string, participants: GroupParticipant[]) {
   return normalizeAddresses(text, participants, MESSAGING_TEXT_LIMIT)
 }
-type Handoffs = Map<string, string>
 
 export function groupParticipants(room: MessagingRoom | undefined, directory: MessagingDirectory | null) {
   const members = [...messagingDirectContacts(directory), ...(room?.externalMembers ?? [])]
@@ -80,11 +80,6 @@ const pdfAsset = /\bpdf\b/iu
 const acquireAsset = /找|搜|下载|获取|收集|选一|\b(?:find|search|download|get|locate|look for)\b/iu
 const publicUrl = /https:\/\/[^\s<>「」“”"'，。；！？、（）]+/giu
 const privateWorkspaceSource = /知识库|(?:工作区|看板|笔记|工作簿|表格|演示|PPTX?|文档|文件)(?:里|内|中)的|(?:当前|现有|已有|原有|选中|正在(?:打开|编辑)的)\s*(?:的)?(?:工作区|看板|笔记|工作簿|表格|演示|PPTX?|文档|文件)|\b(?:knowledge base|(?:my|current|existing|open|selected)\s+(?:workspace|board|note|workbook|spreadsheet|presentation|document|file))\b/iu
-
-export function groupResultIsPrivateOnly(text: string) {
-  const task = authoredInstruction(text)
-  return /(?:只|仅).{0,8}(?:我可见|我私聊|发给我|私下|私聊)|(?:不要|不用|无需|禁止|别|请勿).{0,15}(?:发|分享到|上传到)(?:到|给)?(?:本群|群里|群内|这个群|群聊)|\b(?:only to me|do not share with the group)\b/iu.test(task)
-}
 
 export function groupWorkNeedsPreview(text: string) {
   const task = authoredInstruction(text).replace(workRequest, '').trim()
@@ -180,50 +175,6 @@ export function ownerActionTools(text: string): GroupActionTool[] {
   return tools
 }
 
-function assignmentsInText(text: string, participants: GroupParticipant[], includeNamedAssignments: boolean, scanInlineMentions = true): Handoffs {
-  const names = namesByPrefix(participants)
-  const assignments: Handoffs = new Map()
-  for (const raw of text.split(/[\n。！？；]+/u)) {
-    let line = raw.trim().replace(/^(?:\d+[.、)]|[-*•])\s*/u, '')
-    if (!takeName(line, names) && !/^(?:请|让|交给|由|安排)/u.test(line))
-      line = line.replace(/^[^，、：:]{1,16}[：:]\s*/u, '')
-    const directive = /^(?:请|让|交给|由|安排)\s*/u.exec(line)?.[0] ?? ''
-    let rest = line.slice(directive.length)
-    let target = takeName(rest, names)
-    const ids: string[] = []
-    while (target) {
-      const seat = recipient(target.name, participants, false)
-      if (seat) ids.push(seat.id)
-      rest = target.rest
-      const next = /^(?:以及|和|与|及|、|，|,)\s*/u.exec(rest)?.[0]
-      target = next ? takeName(rest.slice(next.length), names) : undefined
-    }
-    const task = rest.replace(/^[:：,，]\s*/u, '').trim()
-    const explicit = /^[＠@]/u.test(line.slice(directive.length))
-    if (!task || !(explicit || includeNamedAssignments && (directive || /^负责/u.test(task)))) continue
-    for (const id of ids) if (!assignments.has(id)) assignments.set(id, task)
-  }
-  // Older model replies can put an explicit @ in the middle of a sentence.
-  for (const marker of scanInlineMentions ? text.matchAll(/[@＠]/gu) : []) {
-    const target = takeName(text.slice(marker.index + 1), names)
-    if (!target) continue
-    const seat = recipient(target.name, participants, false)
-    const task = target.rest.split(/[\n。！？；@＠]/u)[0]?.replace(/^[:：,，]\s*/u, '').trim()
-    if (seat && task && !assignments.has(seat.id)) assignments.set(seat.id, task)
-  }
-  return assignments
-}
-
-export function requestedGroupCollaboration(text: string, lead: GroupParticipant, participants: GroupParticipant[]) {
-  const instruction = text.replaceAll(`@${lead.name}`, '').replaceAll(`＠${lead.name}`, '').replace(/^[\s,，:：]+/u, '').trim()
-  if (/^(?:请)?(?:不要|别|不用|无需|不必|先别)/u.test(instruction)) return
-  if (/^(?:请(?:你)?|帮我|你)?\s*(?:让|叫|组织|协调|召集|带上|邀请|把[^。！？；\n]{1,24}(?:分给|交给))\s*(?:大家|各位(?:智能体)?|群里(?:的)?(?:其他|所有)?智能体|其他(?:几[个位名])?智能体)[^。！？；\n]{0,32}(?:讨论|分工|协作|一起|共同|参与|评审|复核)/u.test(instruction) ||
-    /^(?:请|帮我)?\s*(?:大家|各位(?:智能体)?|你们|群里(?:的)?智能体)\s*(?:在群里)?\s*(?:一起|共同|分工|讨论|协作)/u.test(instruction))
-    return 'everyone' as const
-  const named = assignmentsInText(instruction.replace(/^你(?=让|请|安排)/u, ''), participants, true, false)
-  return named.size ? named : undefined
-}
-
 export function assignedGroupTask(text: string, name: string) {
   const prefix = `@${name} `
   return text.split('\n').reverse().find(line => line.startsWith(prefix))?.slice(prefix.length).trim()
@@ -231,67 +182,4 @@ export function assignedGroupTask(text: string, name: string) {
 
 export function isGroupSummaryTask(task: string | undefined) {
   return !!task && /(?:汇总|综合|整合)(?:本轮|最后|最终|大家|各方|所有|其他|同伴|结果|结论|排版)|(?:讨论|意见|结果|结论|排版)(?:的)?(?:汇总|综合|整合)|(?:负责收口|给出最终结论)/u.test(task)
-}
-
-export function groupAssistantReply(output: string, participants: GroupParticipant[], eligible: ReadonlySet<string>,
-  requested?: 'everyone' | Handoffs) {
-  const raw = output.trim()
-  const json = raw.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/iu)?.[1] ?? raw
-  let text = raw
-  let status: unknown
-  const handoffs: Handoffs = new Map()
-  if (json.startsWith('{')) {
-    try {
-      const decision = JSON.parse(json)
-      status = decision.status
-      text = typeof decision.reply === 'string' ? decision.reply.trim() : ''
-      if ((status === 'handoff' || requested) && Array.isArray(decision.handoffs)) {
-        for (const entry of decision.handoffs) {
-          const member = recipient(entry?.to ?? entry?.id, participants)
-          if (member && eligible.has(member.id) && typeof entry?.task === 'string' && entry.task.trim() && !handoffs.has(member.id))
-            handoffs.set(member.id, entry.task)
-        }
-      }
-    } catch { text = '' }
-  }
-
-  if (!json.startsWith('{') || status === 'handoff' || requested) {
-    for (const [id, task] of assignmentsInText(text, participants, !!requested || status === 'handoff')) {
-      if (eligible.has(id) && !handoffs.has(id)) handoffs.set(id, task)
-    }
-  }
-  if (requested === 'everyone') {
-    const fallbackTasks = [
-      '请围绕原始请求，提出一个已有分工尚未覆盖的具体做法。',
-      '请从依据和可行性角度核对方案，补充容易遗漏的问题。',
-      '请梳理可执行的下一步、先后顺序和仍需确认的事项。'
-    ]
-    let fallback = 0
-    for (const id of eligible) if (!handoffs.has(id))
-      handoffs.set(id, fallbackTasks[fallback++] ?? '请补充一项同伴尚未覆盖的具体意见，说明依据和影响。')
-  } else if (requested) {
-    for (const [id, task] of requested) if (eligible.has(id) && !handoffs.has(id)) handoffs.set(id, task)
-  }
-
-  const lines: string[] = []
-  const groupAssignments: MessagingGroupAssignment[] = []
-  let length = 0
-  for (const member of participants) {
-    const task = handoffs.get(member.id)?.replace(/\s+/gu, ' ').trim().slice(0, MESSAGING_GROUP_TASK_LIMIT)
-    if (!task) continue
-    const line = `@${member.name} ${task}`
-    if (length + line.length + 1 > MESSAGING_TEXT_LIMIT - MESSAGING_GROUP_TASK_LIMIT) break
-    length += line.length + 1
-    groupAssignments.push({ assistantId: member.id, task })
-    lines.push(line)
-  }
-  if (!lines.length) {
-    if (status === 'handoff' || requested)
-      return { text: `${text.slice(0, MESSAGING_TEXT_LIMIT - 24)}\n\n本轮没有可接续处理的智能体。`.trim(), mentions: [] }
-    return { text: (text || '这次没能整理出可靠结论，请稍后再试。').slice(0, MESSAGING_TEXT_LIMIT), mentions: [] }
-  }
-  const tasks = lines.join('\n')
-  const intro = text || '请各位按下面的分工处理并汇报。'
-  return { text: `${intro.slice(0, MESSAGING_TEXT_LIMIT - tasks.length - 2)}\n\n${tasks}`,
-    mentions: groupAssignments.map(item => item.assistantId), groupAssignments }
 }

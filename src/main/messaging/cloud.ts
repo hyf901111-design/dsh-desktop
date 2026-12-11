@@ -131,6 +131,8 @@ const wireMessage = (value: unknown, assistantConversation?: string): value is M
     (item.recallUntil === undefined || validTime(item.recallUntil)) &&
     (item.replyTo === undefined || validIdentifier(item.replyTo)) && Array.isArray(item.mentions) &&
     item.mentions.length <= MESSAGING_GROUP_MEMBER_LIMIT && item.mentions.every(validIdentifier) &&
+    (item.groupContinuation === undefined || (item.roomId !== undefined && isMessagingGroupAssistant(item.senderId) &&
+      validIdentifier(item.groupContinuation))) &&
     (item.groupKnowledgeAssignments === undefined || (item.roomId !== undefined && Array.isArray(item.groupKnowledgeAssignments) &&
       item.groupKnowledgeAssignments.length <= item.mentions.length &&
       item.groupKnowledgeAssignments.every(id => isMessagingGroupAssistant(id) && item.mentions!.includes(id)))) &&
@@ -317,7 +319,7 @@ export class MessagingCloud {
   async inbox(signal: AbortSignal, visibleRoom?: string) {
     type KnowledgeRequest = { id: string; assistantId: string; profileId: string; query: string; folderId: string; roomId: string; requesterId: string }
     const result = await this.json<{ messages: unknown; recalls?: unknown; assistantTyping?: unknown; knowledgeRequests?: KnowledgeRequest[] }>('/inbox', signal,
-      undefined, { 'x-ework-im-knowledge-relay': '1', ...(visibleRoom && { 'x-ework-im-visible-room': visibleRoom }) })
+      undefined, { 'x-ework-im-knowledge-relay': '1', 'x-ework-im-group-continuation': '1', ...(visibleRoom && { 'x-ework-im-visible-room': visibleRoom }) })
     const recalls = result?.recalls ?? []
     const assistantTyping = result?.assistantTyping ?? []
     const knowledgeRequests = result?.knowledgeRequests ?? []
@@ -469,7 +471,7 @@ export class MessagingCloud {
     if (forwarded !== undefined) validateMergedMessage(message)
     const payload = sendPayload(message)
     const result = await this.json<{ message: unknown }>(path, signal, payload,
-      roomId ? { 'x-ework-im-knowledge-relay': '1' } : undefined).catch(error => {
+      roomId ? { 'x-ework-im-knowledge-relay': '1', 'x-ework-im-group-continuation': '1' } : undefined).catch(error => {
       if (payload.assistantId && payload.mentions.length && error instanceof MessagingCloudError &&
         error.status === 400 && error.code === 'INVALID_REQUEST') {
         return this.json<{ message: unknown }>(path, signal, { ...payload, mentions: [], groupAssignments: undefined })

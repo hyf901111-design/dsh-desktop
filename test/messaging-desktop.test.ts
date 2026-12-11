@@ -551,6 +551,7 @@ describe('desktop messaging', () => {
     let inbox: MessagingWireMessage[] = []
     const sent: Record<string, unknown>[] = []
     const typing: Record<string, unknown>[] = []
+    let hostedContributors = false
     const generated = { attachment: { id: 'b17b274d-ff96-4610-948c-c4f1d5e0f7a8', name: '验收交付.pptx',
       mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', size: 3 }, bytes: Buffer.from([1, 2, 3]) }
     const transport = vi.fn<MessagingTransport>(async (route, init) => {
@@ -592,8 +593,9 @@ describe('desktop messaging', () => {
         sent.push(payload)
         const seat = room?.assistants?.find(item => item.id === payload.assistantId)
         const { groupAssignments, ...wire } = payload
-        return Response.json({ message: { ...wire, ...(workerAssignments && { groupAssignments }), senderId: payload.assistantId ?? accountId,
-          senderName: seat?.name ?? '群主', createdAt: Date.now() } })
+        return Response.json({ message: { ...wire, ...(workerAssignments && { groupAssignments }),
+          ...(hostedContributors && groupAssignments && { groupKnowledgeAssignments: wire.mentions }),
+          senderId: payload.assistantId ?? accountId, senderName: seat?.name ?? '群主', createdAt: Date.now() } })
       }
       throw Error('Unexpected route ' + route)
     })
@@ -899,6 +901,39 @@ describe('desktop messaging', () => {
     const incomplete = await checkTurn('用工作模式生成青松项目的演示文稿', originalReply.id)
     expect(sent.find(item => item.assistantId === agent.id && item.replyTo === incomplete.sentMessage.id))
       .toMatchObject({ roomId: room!.id, attachments: [], text: '工作未完成，未生成可交付的 PPTX 文件。' })
+
+    hostedContributors = true
+    const collaborativeFile = '和其他 agent 一起做个青松项目 PPT，汇总本群讨论'
+    run.mockResolvedValueOnce({ text: JSON.stringify({ status: 'handoff', reply: '先核对结论。', handoffs: [
+      { id: peer.id, task: '核对青松项目的决定。' }
+    ] }), files: [] })
+    const collaborativeRequest = await service.request({ action: 'send', conversationId: group.id,
+      text: `@${agent.name} ${collaborativeFile}`, mentions: [agent.id] }) as MessagingMessage
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sent.find(item => item.assistantId === agent.id && item.replyTo === collaborativeRequest.id)?.attachments).toEqual([])
+    })
+    const delegation = sent.find(item => item.assistantId === agent.id && item.replyTo === collaborativeRequest.id)!
+    expect(run.mock.calls.find(([turn]) => turn.text.includes(collaborativeFile))?.[0]).toMatchObject({
+      collaborationRequested: true, groupWork: undefined, groupTools: undefined
+    })
+    expect(delegation.groupAssignments).toEqual(expect.arrayContaining([{ assistantId: peer.id, task: '核对青松项目的决定。' }]))
+    hostedContributors = false
+    const roundResult: MessagingWireMessage = {
+      id: 'cloud-round-contribution', roomId: room!.id, senderId: peer.id, senderName: peer.name,
+      replyTo: String(delegation.id), groupContinuation: collaborativeRequest.id,
+      text: '青松项目两项结论已核对，可纳入汇报。', mentions: [agent.id], attachments: [], createdAt: Date.now() + 10
+    }
+    run.mockResolvedValueOnce({ text: '已汇总结果并生成附件', files: [generated], groupWorkResult: { completed: true } })
+    inbox = [roundResult]
+    await vi.waitFor(async () => {
+      await service.request({ action: 'refresh' })
+      expect(sent.find(item => item.assistantId === agent.id && item.replyTo === roundResult.id)).toMatchObject({
+        attachments: [generated.attachment], text: '已汇总结果并生成附件', mentions: []
+      })
+    })
+    expect(run.mock.lastCall?.[0]).toMatchObject({ groupWork: collaborativeFile, roundPhase: 'closing',
+      source: expect.stringContaining('青松项目两项结论已核对，可纳入汇报。') })
 
     await service.request({ action: 'set-visible-thread', conversationId: null })
     run.mockResolvedValueOnce({ text: '来源：https://example.test/poster', files: [generated] })
