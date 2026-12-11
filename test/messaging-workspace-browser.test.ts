@@ -654,6 +654,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       registerTab:()=>()=>{}, getSnapshot:()=>({state,sessionId:undefined}),
       subscribeState:callback=>{subscriptions.add(callback);return()=>subscriptions.delete(callback)},
       openTab:tab=>{tabs.set(tab.id,tab);state.splits.active=tab.id;sync()},
+      closeTab:id=>{tabs.delete(id);if(state.splits.active===id)state.splits.active=[...tabs.keys()].at(-1)??null;sync()},
       activateTab:id=>{state.splits.active=id;sync()},
       setPanelState:next=>{state.panelOpen=next.open;sync()},
       getTab:()=>undefined,
@@ -1374,6 +1375,18 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     }
     await dock.getByRole('button', { name: '工作', exact: true }).click()
     expect(await editor.getAttribute('aria-pressed')).toBe('false')
+    await editor.click()
+    await sidebar.getByRole('button', { name: '林知夏', exact: true }).click()
+    await heading.getByText('林知夏', { exact: true }).waitFor()
+    expect(await editor.count()).toBe(0)
+    expect(await dock.getByRole('button', { name: '工作', exact: true }).getAttribute('aria-pressed')).toBe('true')
+    await sidebar.getByRole('button', { name: '产品体验小组', exact: true }).click()
+    await heading.getByText('产品体验小组', { exact: true }).waitFor()
+    expect(await editor.count()).toBe(0)
+    await fileTab.click()
+    await filePreview.click()
+    expect(await editor.getAttribute('aria-pressed')).toBe('true')
+    await dock.getByRole('button', { name: '工作', exact: true }).click()
     await localTabs.getByRole('tab', { name: '聊天', exact: true }).click()
     if (evidence) await page.screenshot({ path: join(evidence, 'chat.png') })
 

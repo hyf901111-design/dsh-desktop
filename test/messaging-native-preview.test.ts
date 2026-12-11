@@ -68,17 +68,18 @@ it('uses native editor and chat tabs, reports active right splits, and closes at
   const attachment = { id: randomUUID(), name: '评审.pdf', mime: 'application/pdf', size: 20 }
   const chat = 'sherlock-research-conversation'
   const tabs: Array<{ id: string; type: string; title: string; path: string; meta: unknown }> = []
-  const closed: string[] = []
+  const closed: Array<{ id: string; scope: { sessionId: string } }> = []
+  let sessionId = 'attachment-owner'
   const callbacks = new Set<() => void>()
   const pane = { kind: 'leaf', active: '' }
   const state = { splits: { kind: 'split', children: [{ kind: 'leaf', active: 'files' }, pane] } }
   const changed = () => { for (const callback of callbacks) callback() }
   const service = {
     registerTab: () => () => {},
-    getSnapshot: () => ({ sessionId: 'active', state }),
+    getSnapshot: () => ({ sessionId, state }),
     subscribeState: (callback: () => void) => { callbacks.add(callback); return () => callbacks.delete(callback) },
     openTab: (tab: typeof tabs[number]) => { tabs.push(tab) },
-    closeTab: (id: string) => { closed.push(id) },
+    closeTab: (id: string, scope: { sessionId: string }) => { closed.push({ id, scope }) },
     activateTab: (id: string) => { pane.active = id; changed() },
     setPanelState: () => {
       doc.body.dataset.odysseyGlobalRightOpen = 'true'
@@ -102,8 +103,9 @@ it('uses native editor and chat tabs, reports active right splits, and closes at
   })
   expect(doc.body.dataset.eworkMessagingAiVisible).toBeUndefined()
   expect(seen).toEqual([true, false])
+  sessionId = 'active-work'
   doc.dispatchEvent(new window.Event('sherlock:knowledge-account-changed'))
-  expect(closed).toEqual(['knowledge-file:messaging:' + attachment.id])
+  expect(closed).toEqual([{ id: 'knowledge-file:messaging:' + attachment.id, scope: { sessionId: 'attachment-owner' } }])
   delete doc.body.dataset.workspaceSurface
   expect(openMessagingAttachmentPreview(doc as unknown as Document, attachment)).toBe(false)
 })
