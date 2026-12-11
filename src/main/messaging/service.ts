@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
-import { allowsAthenaDelegate, allowsAthenaSendMessage } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
+import { allowsAthenaDelegate, allowsAthenaSendMessage, athenaDelegationDraft } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
 import { classifyResearchCreationRequest } from '../../../packages/dsh-research-task-runtime/component-delivery-intent.js'
 import { isKnowledgeFileId } from '../../shared/knowledge-drag'
 import { assistantGroupPermissions, athenaKnowledgeFields, normalizeAthenaProfile, type AthenaProfile } from '../../shared/athena-profile'
@@ -552,13 +552,13 @@ export class MessagingService {
     const message = session.store.message(messageId)
     const room = session.store.activeRoom(sent.conversationId)
     if (!room || !message || message.recalled || message.status === 'failed' || !message.mentions.some(isMessagingGroupAssistant))
-      return { messageId, status: 'unavailable', refreshed }
+      return { messageId, status: 'unavailable' as const, refreshed }
     const reports = session.store.groupAssistantRoundReplies(sent.conversationId, messageId)
       .filter(reply => reply.status === 'sent' && !reply.recalled).slice(-8)
       .map(reply => ({ messageId: reply.id, assistant: reply.senderName, text: reply.text.slice(0, 640),
         attachments: reply.attachments.map(file => file.name) }))
-    return { messageId, group: room.name, status: message.status === 'queued' ? 'queued' : reports.length ? 'replied' : 'waiting',
-      reports, refreshed }
+    const status = message.status === 'queued' ? 'queued' as const : reports.length ? 'replied' as const : 'waiting' as const
+    return { messageId, group: room.name, status, reports, refreshed }
   }
 
   private current(session: Session) {
@@ -1619,10 +1619,11 @@ export class MessagingService {
     const instruction = topic ? message.text.slice(topic[0].length) : message.text
     const visible = session.visibleThread === assistantId && this.options.foreground()
     const delegation = allowsAthenaDelegate(instruction)
+    const delegationDraft = athenaDelegationDraft(instruction, !!message.replyTo)
     const outbound = instruction.replace(/(?:发给我|发到这里|发到当前私聊)(?=[。！？，,\s]*$)/u, '')
     const ordinaryFile = classifyResearchCreationRequest(instruction, 'file') && !delegation &&
       !allowsAthenaSendMessage(outbound) && !/(?:在|用)\s*(?:EWork|当前(?:演示|表格|工作簿|笔记))|现有(?:演示|表格|工作簿)/iu.test(instruction)
-    const requestedTools: GroupActionTool[] = visible && !delegation
+    const requestedTools: GroupActionTool[] = visible && !delegation && !delegationDraft
       ? ordinaryFile ? ['athena_work'] : ownerActionTools(instruction)
       : []
     const privateWork = requestedTools.includes('athena_work')
@@ -1632,7 +1633,7 @@ export class MessagingService {
     const pendingTurn = assistantTurns.get(assistantId)
     const currentWork = pendingTurn?.work
     const quotedWork = message.replyTo && (message.replyTo === currentWork?.id || message.replyTo === currentWork?.revision?.id)
-    const canRevise = visible && currentWork && !currentWork.finalizing && !topic && !files.length && !delegation &&
+    const canRevise = visible && currentWork && !currentWork.finalizing && !topic && !files.length && !delegation && !delegationDraft &&
       !allowsAthenaSendMessage(outbound) && (!message.replyTo || quotedWork) && isAssistantWorkRevision(instruction)
     store.enqueue(message, !sticker, sticker && [sticker])
     this.checkNow()
@@ -1720,8 +1721,8 @@ export class MessagingService {
             sessionId: target, id: message.id, owner: session.accountId, text: instruction,
             source: privateWork ? workSource || undefined : needsOwnerScope ? undefined : quoted?.text,
             files: privateWork ? workFiles : files,
-            history: needsOwnerScope ? undefined : history,
-            recentUserTexts: needsOwnerScope ? undefined : recentUserTexts,
+            history: needsOwnerScope || delegationDraft === 'fresh' ? undefined : history,
+            recentUserTexts: needsOwnerScope || delegationDraft === 'fresh' ? undefined : recentUserTexts,
             groupTools: needsOwnerScope ? requestedTools.filter(tool => !(quoted?.text || files.length) || !['web_search', 'web_fetch'].includes(tool)) : undefined,
             groupRequestId: needsOwnerScope ? message.id : undefined,
             ...(work && { workRevision: () => work?.revision, finalizeWork: () => { work!.finalizing = true } }),

@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { allowsAthenaDelegate, allowsAthenaScheduleMessage, allowsAthenaSendMessage } from '../packages/dsh-research-task-runtime/athena-intent.js'
+import { allowsAthenaDelegate, allowsAthenaScheduleMessage, allowsAthenaSendMessage, athenaDelegationDraft } from '../packages/dsh-research-task-runtime/athena-intent.js'
 import { AthenaService } from '../src/main/messaging/athena'
 import { groupActionRequest, groupParticipants } from '../src/main/messaging/group-assistant-turn'
 import { MessagingService } from '../src/main/messaging/service'
@@ -57,6 +57,18 @@ it('recognizes a personal delegation, including a confirmation in the same topic
   expect(allowsAthenaDelegate('请翻译「把任务交给 Apollo」')).toBe(false)
   expect(allowsAthenaDelegate('把验收表的核对交给项目群的 Apollo，不要附上私聊原文')).toBe(true)
   expect(allowsAthenaDelegate('就选项目群的 Apollo', [task])).toBe(true)
+})
+
+it('keeps a new delegation draft separate and resumes only a referenced draft', () => {
+  const draft = '先起草一条给 Apollo 的派单，请核对仓储清单并回群。只给我草稿，编号 PLAN-202。'
+  expect(athenaDelegationDraft(draft)).toBe('fresh')
+  expect(athenaDelegationDraft(draft, true)).toBe('continuation')
+  expect(allowsAthenaDelegate(draft)).toBe(false)
+  expect(allowsAthenaSendMessage(draft)).toBe(false)
+  expect(allowsAthenaSendMessage('帮我给 Apollo 写一份派单草稿，让他回群')).toBe(false)
+  expect(athenaDelegationDraft('把上一份派单草稿改一下，沿用它的编号。')).toBe('continuation')
+  expect(athenaDelegationDraft('把派单草稿现在发给 Apollo。')).toBeUndefined()
+  expect(athenaDelegationDraft('现在派单给 Apollo 核对库存。')).toBeUndefined()
 })
 const apolloSeat = 'assistant-aaaa0000-1111-4222-8333-444455556666'
 const zeusSeat = 'assistant-bbbb0000-1111-4222-8333-444455556666'
@@ -251,6 +263,67 @@ it('handles AthenaService messaging actions with idempotency, rate limit, and sc
       listGroupAssistants: () => ({ group: '项目群', assistants: [{ id: apolloSeat, name: 'Apollo', enabled: true }] }),
       isCurrent: () => true, isVisible: () => true, signal
     }).catch(error => { throw failure ?? error })
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('renders verified delegation receipts without exposing model-written status codes or message IDs', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'ework-receipt-'))
+  const messageId = '87654321-1234-1234-1234-123456789abc'
+  const replyId = '87654321-1234-1234-1234-123456789abd'
+  const targetId = 'group:r-1'
+  const id = '12345678-1234-1234-1234-123456789abc'
+  const signal = new AbortController().signal
+  let service!: AthenaService
+  let operation: 'dispatch' | 'lookup' = 'dispatch'
+  let failure: unknown
+  const server = createServer(async (req, res) => {
+    try {
+      for await (const _chunk of req) { /* drain request body */ }
+      const call = (value: Record<string, unknown>) => service.action({ turnId: id, ...value }, signal)
+      if (operation === 'dispatch') {
+        await call({ operation: 'messaging-group-assistants', arguments: { targetId } })
+        await call({ operation: 'messaging-delegate', requestId: 'task-1',
+          arguments: { targetId, assistantId: apolloSeat, task: '核对资料 DRAFT-203' } })
+      } else {
+        await call({ operation: 'messaging-delegation-status', arguments: { messageId } })
+      }
+      res.end(JSON.stringify({ text: `状态 replied，消息编号 ${messageId}，回报 ${replyId}` }))
+    } catch (error) {
+      failure = error
+      res.writeHead(500).end()
+    }
+  })
+  try {
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    service = new AthenaService({
+      root, token: 'test', runtime: () => `http://127.0.0.1:${(server.address() as { port: number }).port}`,
+      retrieve: vi.fn(), navigate: vi.fn(), isWorkspaceCurrent: () => true, insertImage: vi.fn(), workspace: vi.fn()
+    })
+    const common = {
+      id, sessionId: 'athena-' + 'c'.repeat(64), owner: 'u-self', files: [],
+      messages: () => [], searchHistory: () => [], images: () => [], image: () => undefined,
+      isCurrent: () => true, isVisible: () => true, signal
+    }
+    const group = '验收群'
+    const assistant = 'Apollo'
+    const dispatch = await service.run({ ...common, text: '现在派单给 Apollo 核对资料 DRAFT-203',
+      listGroupAssistants: () => ({ group, assistants: [{ id: apolloSeat, name: assistant, enabled: true }] }),
+      delegate: async () => ({ group, assistant, messageId, status: 'dispatched' })
+    }).catch(error => { throw failure ?? error })
+    expect(dispatch.text).toBe('已派单。任务已发给「验收群」的 Apollo。你可以问我“这单有回报了吗？”')
+    operation = 'lookup'
+    const lookup = await service.run({ ...common, text: '刚才那单有回报了吗',
+      groupTaskStatus: async () => ({ status: 'replied', messageId, group, refreshed: true,
+        reports: [{ messageId: replyId, assistant, text: '资料 DRAFT-203 已核对，有一处待确认。', attachments: ['清单.pdf'] }]
+      })
+    }).catch(error => { throw failure ?? error })
+    expect(lookup.text).toContain('已收到回报。来源是「验收群」。')
+    expect(lookup.text).toContain('资料 DRAFT-203 已核对，有一处待确认。')
+    expect(lookup.text).toContain('群内附件 清单.pdf')
+    expect(lookup.text).not.toMatch(/replied|87654321|已完成任务/)
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()))
     await rm(root, { recursive: true, force: true })

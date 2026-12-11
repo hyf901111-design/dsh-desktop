@@ -339,6 +339,8 @@ it('keeps one task authorized from a chat image to a saved presentation, then a 
 it.each([
   { title: 'default vision model', selected: undefined, inputModalities: ['text', 'image'] },
   { title: 'configured text-only model', selected: { provider: 'custom/provider', model: 'text/assistant-v2' }, inputModalities: ['text'] },
+  { title: 'new delegation draft scoped to the current request', draftMode: 'fresh', inputModalities: ['text'] },
+  { title: 'delegation draft that revises the quoted task', draftMode: 'continuation', inputModalities: ['text'] },
   { title: 'group model with the current room context', selected: undefined, inputModalities: ['text'], group: true },
   { title: 'group model with owner-authorized memory', group: true, groupMemory: true, inputModalities: ['text'] },
   { title: 'owner task delegated to Work with verified group evidence', group: true, groupWork: true, inputModalities: ['text'] },
@@ -350,7 +352,7 @@ it.each([
   { title: 'group browser claim without a tool receipt', group: true, groupTool: 'browser_use', skipDeviceOperation: true, inputModalities: ['text', 'image'] },
   ...['athena_group_schedule', 'browser_use', 'computer_use'].map(groupTool =>
     ({ title: 'authorized group ' + groupTool, group: true, groupTool, inputModalities: ['text', 'image'] }))
-])('routes Athena through the $title', async ({ selected, inputModalities, group, groupTool, groupReminder, groupMemory, groupWork, skipDeviceOperation, imageCatalog }) => {
+])('routes Athena through the $title', async ({ selected, inputModalities, group, groupTool, groupReminder, groupMemory, groupWork, skipDeviceOperation, imageCatalog, draftMode }) => {
   const root = await mkdtemp(join(tmpdir(), 'athena-runtime-test-'))
   const hooks = new Map()
   const tools = new Map()
@@ -431,11 +433,28 @@ it.each([
           const turn = clientModeTurn(this.session)
           const specs = [{ name: 'athena_context' }, { name: 'athena_client' }, { name: 'image_generate' }, { name: 'bash' }, ...['athena_group_schedule', 'computer_use', 'browser_use', 'athena_group_presentation', 'athena_group_public_file', ...(publicPosterTurn ? ['web_search', 'web_fetch'] : []), 'athena_group_history', 'athena_group_work'].map(name => ({ name }))]
           const { data: message } = this.session.events.at(-1)
-          const prior = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '上轮的资料' }, { type: 'image', attachment: image }] }
+          const prior = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '上轮的资料 TKT-201' }, { type: 'image', attachment: image }] }
           const memory = { role: 'user', source: { kind: 'plugin', plugin: 'dsh-memory-runtime' },
             content: [{ type: 'text', text: '本人授权使用的相关记忆' }] }
           captured = await hooks.get('agent/request-context')({ agent: this },
-            async () => routeModeTools({ system: '上轮私有系统上下文', messages: [prior, message, ...(group ? [memory] : [])], tools: specs }, turn))
+            async () => routeModeTools({ system: '上轮私有系统上下文', messages: [prior, message, ...(group || draftMode ? [memory] : [])], tools: specs }, turn))
+          if (draftMode) {
+            const json = JSON.stringify(captured.messages)
+            expect(captured.tools).toEqual([])
+            expect(guard({ agent: this, name: 'athena_messaging', arguments: { operation: 'send' } })).toContain('只撰写')
+            if (draftMode === 'fresh') {
+              expect(captured.messages).toHaveLength(1)
+              expect(json).not.toMatch(/TKT-201|旧编号 TKT-202|本人授权使用的相关记忆/)
+              expect(json).toContain('TKT-203')
+            } else {
+              expect(json).toContain('已引用的派单 TKT-204')
+              expect(captured.system).toContain('明确引用')
+            }
+            this.session.events.push(
+              { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '派单草稿' }] } } },
+              { type: 'turn/end', data: { reason: { kind: 'completed' } } })
+            return
+          }
           const implicitWrite = { agent: this, name: 'athena_client', arguments: { operation: 'create', app: 'spreadsheet' } }
           if (group) {
             expect(guard(implicitWrite)).toContain('只使用本群')
@@ -584,6 +603,9 @@ it.each([
       images: () => [], messages: () => [], searchHistory: () => [], model: selected,
       profile: { name: 'Achilles', persona: '先给结论，再列证据。每轮默认新建表格。' },
       isVisible: () => true, isCurrent: () => true, signal,
+      ...(draftMode && { files: [], history: [{ id: 'old', speaker: '用户', text: '旧编号 TKT-202' }],
+        source: draftMode === 'continuation' ? '已引用的派单 TKT-204' : undefined,
+        text: draftMode === 'continuation' ? '把上一条派单草稿改成明天回报。' : '先起草一条新派单给 Apollo，请在群里核对库存，编号 TKT-203。' }),
       ...(groupWork && { groupWork: '把青松项目讨论整理成可下载的 Markdown 和 CSV',
         isGroupWorkCurrent: () => current, loadGroupWorkFiles: async () => [{ attachment: { name: '本群附件.txt' }, bytes: Buffer.from('fixture') }] }),
       ...(group && { group: true, groupMemory, text: '@验收群主的Achilles 群内提问', source: '仅当前群的历史记录' + '项'.repeat(8100), files: [],
@@ -615,6 +637,11 @@ it.each([
       return
     }
     expect(work).not.toHaveBeenCalled()
+    if (draftMode) {
+      expect(result.text).toBe('派单草稿')
+      expect(result.files).toEqual([])
+      return
+    }
     if (publicPosterTurn) {
       if (imageCatalog) {
         expect(result.text).toBe('公开附件来源：' + imageSource + '\nExample author · CC BY 4.0')
