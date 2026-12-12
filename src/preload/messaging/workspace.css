@@ -554,6 +554,15 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-profile dl > div { display: grid; grid-template-columns: 52px minmax(0,1fr); gap: 9px; }
 .im-profile dt { color: var(--im-muted); }
 .im-profile dd { margin: 0; }
+.im-profile > .im-profile-assistant {
+  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 42px; padding: 5px 8px;
+  text-align: left; border: 1px solid var(--im-line); border-radius: 8px; background: var(--im-control);
+}
+.im-profile-assistant:hover { background: var(--im-hover); }
+.im-profile-assistant > span:nth-child(2) { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.im-profile-assistant strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.im-profile-assistant small { color: var(--im-muted); font-size: 11px; }
+.im-profile-assistant > .im-icon { width: 15px; height: 15px; color: var(--im-muted); }
 .im-emojis { width: min(340px,calc(100% - 10px)); padding: 6px; box-sizing: border-box; }
 .im-sticker-tabs { display: flex; gap: 2px; padding-bottom: 5px; border-bottom: 1px solid var(--im-line); overflow-x: auto; }
 .im-sticker-tabs > button {
@@ -909,6 +918,14 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 .im-athena-contact[aria-current="true"] { background: var(--im-hover, rgb(127 127 127 / 14%)); }
 .im-assistant-contact-row { position: relative; }
+.im-contact-assistant-row { position: relative; }
+.im-contact-assistant-row > .im-person-row { padding-right: 36px !important; }
+.im-contact-assistant-row > .im-contact-assistant-shortcut {
+  position: absolute; right: 3px; top: 4px; width: 32px; height: 32px; padding: 2px;
+  opacity: 0; pointer-events: none;
+}
+.im-contact-assistant-row:is(:hover,:has(:focus-visible)) > .im-contact-assistant-shortcut { opacity: 1; pointer-events: auto; }
+.im-contact-assistant-shortcut > .im-avatar, .im-profile-assistant > .im-avatar { width: 26px; height: 26px; }
 .im-assistant-contact-row .im-athena-contact { padding-right: 32px !important; }
 .im-assistant-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .im-assistant-name > :is(span,strong) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -927,6 +944,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-assistant-contact-row:is(:hover,:has(:focus-visible)) .im-assistant-gear { opacity: 1; pointer-events: auto; }
 @media (hover: none) {
   .im-assistant-contact-row .im-assistant-gear { opacity: 1; pointer-events: auto; }
+  .im-contact-assistant-row > .im-contact-assistant-shortcut { opacity: 1; pointer-events: auto; }
 }
 .im-assistant-settings { width: min(592px,calc(100vw - 32px)); max-height: min(700px,86dvh); overflow: hidden; }
 .im-assistant-settings > .im-dialog-body {

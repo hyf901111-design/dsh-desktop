@@ -79,7 +79,8 @@ try {
     '0019_yigoutong_account_avatars.sql', '0020_yigoutong_group_assistants.sql', '0021_yigoutong_assistant_typing.sql',
     '0022_yigoutong_reactions.sql', '0023_yigoutong_group_reminders.sql', '0024_yigoutong_room_join_notices.sql',
     '0025_yigoutong_account_history.sql', '0026_yigoutong_assistant_sync.sql', '0027_yigoutong_assistant_memory_pages.sql',
-    '0028_yigoutong_room_history.sql', '0029_cloud_knowledge.sql', '0030_group_knowledge_tasks.sql', '0031_group_collaboration.sql'
+    '0028_yigoutong_room_history.sql', '0029_cloud_knowledge.sql', '0030_group_knowledge_tasks.sql', '0031_group_collaboration.sql',
+    '0032_yigoutong_contact_assistants.sql'
   ]) await db.exec((await readFile('services/accounts/migrations/' + name, 'utf8')).replaceAll('\n', ' '))
   const now = Date.now()
   await db.prepare('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,?,3)').bind('test-invite', Math.floor(now / 1000) + 3600).run()
@@ -339,6 +340,46 @@ try {
     assert.equal((await post(dispatch)).id, dispatch.id)
   }
   assert.deepEqual((await bill()).slice(beforeDispatch).map(row => row.user_id), [names.asker, names.asker])
+
+  const assistantChat = who => json(send('/contacts/assistant-chat', who, { ownerId: names.owner })).then(result => result.room)
+  assert.deepEqual((await json(request('/directory', 'asker'))).contactAssistants.find(item => item.ownerId === names.owner),
+    { ownerId: names.owner, name: agent.name, character: agent.character })
+  const [privateRoom, repeatedRoom] = await Promise.all([assistantChat('asker'), assistantChat('asker')])
+  assert.equal(privateRoom.id, repeatedRoom.id, 'opening either entry reuses one conversation')
+  assert.deepEqual(privateRoom.memberIds, [names.asker])
+  assert.equal(privateRoom.assistants, undefined)
+  const directQuestion = { id: randomUUID(), roomId: privateRoom.id, text: '松塔计划的验收口令是什么？', mentions: [] }
+  assert.deepEqual((await post(directQuestion)).groupKnowledgeAssignments, [privateRoom.contactAssistant.id])
+  const directReply = await reply(directQuestion.id, privateRoom.contactAssistant.id)
+  assert.match(directReply.text, /资料不足/u)
+  assert.deepEqual(sentToModel.at(-1).knowledge, [], 'group knowledge sharing does not grant access from a private chat')
+  assert.equal(sentToModel.at(-1).memory, '')
+  assert.match(sentToModel.at(-1).system, /ROLE-TONE-CALM/u)
+  assert.equal((await bill()).at(-1).user_id, names.asker)
+  const followup = { ...directQuestion, id: randomUUID(), text: '复述一下刚才的回答。', replyTo: directReply.id }
+  await post(followup)
+  await reply(followup.id, privateRoom.contactAssistant.id)
+  const privateContext = sentToModel.at(-1).recent.map(item => item.text)
+  assert.deepEqual(privateContext, [directQuestion.text, directReply.text])
+  const privateHistory = (await json(request('/history?after=0', 'asker'))).items.filter(item => item.message?.roomId === privateRoom.id)
+  assert.ok(privateHistory.some(item => item.id === directQuestion.id))
+  assert.ok(privateHistory.some(item => item.id === directReply.id))
+  assert.notEqual((await assistantChat('stranger')).id, privateRoom.id)
+  for (const who of ['owner', 'stranger']) {
+    assert.ok(!(await json(request('/directory', who))).rooms.some(item => item.id === privateRoom.id))
+    assert.ok(!(await inbox(who)).messages.some(item => item.roomId === privateRoom.id))
+    assert.ok(!(await json(request('/history?after=0', who))).items.some(item => item.message?.roomId === privateRoom.id))
+    await json(send('/messages', who, { ...directQuestion, id: randomUUID() }), 403)
+  }
+  await json(send('/messages', 'asker', { ...directQuestion, id: randomUUID(), assistantId: privateRoom.contactAssistant.id,
+    replyTo: directQuestion.id }), 403)
+  await json(send('/rooms/manage', 'asker', { id: privateRoom.id, operation: 'invite', memberIds: [names.owner] }), 404)
+  await configure({ groupMentionEnabled: false })
+  await json(send('/contacts/assistant-chat', 'asker', { ownerId: names.owner }), 403)
+  await json(send('/messages', 'asker', { ...directQuestion, id: randomUUID() }), 403)
+  const afterDisable = await json(request('/directory', 'asker'))
+  assert.ok(!afterDisable.contactAssistants.some(item => item.ownerId === names.owner))
+  assert.equal(afterDisable.rooms.find(item => item.id === privateRoom.id).contactAssistant.unavailable, true)
 
   await json(request(item, 'owner', { method: 'DELETE' }))
   await json(request(item + '/file', 'owner'), 404)

@@ -162,6 +162,8 @@ if (resume) {
     await applyMigration('0030_group_knowledge_tasks.sql')
     if (!(await db.prepare("PRAGMA table_info(ework_group_knowledge_tasks)").all()).results.some(column => column.name === 'kind'))
       await applyMigration('0031_group_collaboration.sql')
+    if (!await db.prepare("SELECT 1 FROM sqlite_master WHERE name='yigoutong_contact_assistant_rooms'").first())
+      await applyMigration('0032_yigoutong_contact_assistants.sql')
   }
 }
 if (!resume) {
@@ -173,7 +175,7 @@ if (!resume) {
     '0020_yigoutong_group_assistants.sql', '0021_yigoutong_assistant_typing.sql', '0022_yigoutong_reactions.sql',
     '0023_yigoutong_group_reminders.sql', '0024_yigoutong_room_join_notices.sql', '0025_yigoutong_account_history.sql',
     '0026_yigoutong_assistant_sync.sql', '0027_yigoutong_assistant_memory_pages.sql', '0028_yigoutong_room_history.sql',
-    '0029_cloud_knowledge.sql', '0030_group_knowledge_tasks.sql', '0031_group_collaboration.sql')
+    '0029_cloud_knowledge.sql', '0030_group_knowledge_tasks.sql', '0031_group_collaboration.sql', '0032_yigoutong_contact_assistants.sql')
   for (const name of migrations) await applyMigration(name)
   const invite = 'local-acceptance-20260911'
   // Four seeded identities plus enough UI registrations for the 11-member

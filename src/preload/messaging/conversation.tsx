@@ -6,7 +6,7 @@ import { EworkGalleryImage, EworkImageLightbox, IMAGE_PREVIEW_CSS } from '../../
 import { canRecallMessagingMessage, messagingContactOrganizations, messagingOrganizations,
   type MessagingAttachment, type MessagingDirectory, type MessagingForwardedBundle, type MessagingForwardedChild,
   type MessagingGroupJoinNotice, type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
-import { AttachmentCard, Avatar, IconButton, InlineVideoAttachment, imageMime, messageText, Modal, summary, timeLabel, videoMime, type ReadAttachment, type ThumbnailSizes } from './components'
+import { AttachmentCard, Avatar, ContactAssistantButton, IconButton, InlineVideoAttachment, imageMime, messageText, Modal, summary, timeLabel, videoMime, type ReadAttachment, type ThumbnailSizes } from './components'
 import { MessagingIcon, type IconName } from './icons'
 import { MessageReactionPicker, ReactionChips, useMessageReactions, type MessageReactionApi } from './reactions'
 
@@ -151,10 +151,11 @@ function ForwardedDetails({ bundle, children, attachments, load, preview, dismis
   </>
 }
 
-function MessageProfile({ name, self, image, athena, character, personId, organization, username, anchor, dismiss }: {
+function MessageProfile({ name, self, image, athena, character, personId, organization, username, anchor, dismiss, contactAssistant, contactChat }: {
   character?: string; personId: string;
   name: string; self: boolean; image?: string; athena: boolean; organization?: string; username?: string;
   anchor: HTMLButtonElement; dismiss: () => void
+  contactAssistant?: { identity: AthenaIdentity; open: () => void }; contactChat?: boolean
 }) {
   const card = useRef<HTMLDivElement>(null)
   const close = useRef<HTMLButtonElement>(null)
@@ -208,18 +209,20 @@ function MessageProfile({ name, self, image, athena, character, personId, organi
     </button>
     <Avatar name={name} self={self} image={image} athena={athena} character={character} personId={personId} />
     <div className="im-profile-person"><strong>{name}</strong>{self && <span>你</span>}</div>
-    {athena && <p className="im-athena-description">{isMessagingGroupAssistant(personId) ? '在群聊中 @ 智能体或引用它的消息即可继续提问。'
+    {athena && !contactChat && <p className="im-athena-description">{isMessagingGroupAssistant(personId) ? '在群聊中 @ 智能体或引用它的消息即可继续提问。'
       : '检索知识库、记忆和聊天记录，生成图片或视频，打开应用或新建文档。'}</p>}
     {(organization || username) && <dl>
       {organization && <div><dt>所属组织</dt><dd>{organization}</dd></div>}
       {username && <div><dt>用户名</dt><dd>{username}</dd></div>}
     </dl>}
+    {contactAssistant && <ContactAssistantButton identity={contactAssistant.identity} open={() => { dismiss(); contactAssistant.open() }} />}
   </div>
 }
 
 export function Messages({ messages, accountId, conversationId, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
   athenaPending = false, groupAssistantTyping, groupAssistantProgress, groupAssistantProgressById, assistant = DEFAULT_ATHENA_PROFILE, joinNotice, joinNotices, selectedMenu, selectedMessages, toggleMessage, load, preview, save, menu, perform, earlier, locateReply,
-  loading = false, readingPosition, onReadingPosition, thumbnailSizes, reactionApi, report, previewGroupResult, openGroupPrivateChat, videoSource }: {
+  loading = false, readingPosition, onReadingPosition, thumbnailSizes, reactionApi, report, previewGroupResult, openGroupPrivateChat, videoSource,
+  contactChat, openContactAssistant }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
   directory: MessagingDirectory | null; accountProfile?: MessageAccountProfile; active: boolean;
   athenaPending?: boolean; canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
@@ -238,6 +241,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   previewGroupResult?: (message: MessagingMessage) => void
   openGroupPrivateChat?: (message: MessagingMessage, conversationId: string) => void
   videoSource?: (id: string) => Promise<string | undefined>
+  contactChat?: boolean; openContactAssistant: (id: string) => void
 }) {
   const view = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
@@ -284,6 +288,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   const profileMessage = activeProfile && 'messageId' in activeProfile ? byId.get(activeProfile.messageId) : undefined
   const profilePerson = activeProfile && 'person' in activeProfile ? activeProfile.person : undefined
   const profilePersonId = profilePerson?.id ?? profileMessage?.senderId
+  const contactAssistant = directory?.contactAssistants?.find(item => item.ownerId === profilePersonId)
   const author = profilePerson ?? people.find(person => person.id === profilePersonId)
   const groupAssistantCharacters = new Map(people.filter(person => person.assistantCharacter).map(person => [person.id, person.assistantCharacter]))
   const typingPeople = group ? people.filter(person => groupAssistantTyping?.includes(person.id))
@@ -656,7 +661,8 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     {!selecting && activeProfile && profilePersonId && <MessageProfile key={profileMessage?.id ?? profilePersonId} anchor={activeProfile.anchor} dismiss={dismissProfile}
       self={profileIsMine} athena={isMessagingAssistant(profilePersonId) || isMessagingGroupAssistant(profilePersonId)} name={profileName}
       image={profileIsMine ? ownProfile?.image : undefined} character={group ? author?.assistantCharacter : assistant.character} personId={profilePersonId}
-      organization={profileOrganization} username={username} />}
+      organization={profileOrganization} username={username} contactChat={contactChat}
+      contactAssistant={contactAssistant && { identity: contactAssistant, open: () => openContactAssistant(contactAssistant.ownerId) }} />}
   </div>
 }
 

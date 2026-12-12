@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { nextRun } from '../../src/shared/scheduled-tasks.ts'
 import { messagingDisplayName, sendMessage } from './repository.js'
+import { regularRoom } from './contact-assistants.js'
 
 const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u
 const validId = value => typeof value === 'string' && idPattern.test(value)
@@ -103,6 +104,7 @@ export async function groupReminderRequest(db, actor, payload, now) {
         JOIN yigoutong_room_assistant_mentions mention ON mention.message_id=source.id AND mention.room_id=?3 AND mention.assistant_id=?4
         JOIN yigoutong_room_assistants agent ON agent.room_id=mention.room_id AND agent.id=mention.assistant_id
         WHERE source.id=?1 AND source.sender_membership_id=?2 AND agent.owner_membership_id=?2
+          AND ${regularRoom('agent.room_id')}
           AND source.expires_at>?9 AND source.recalled_at IS NULL AND mention.root_message_id IS NULL
           AND (SELECT count(*) FROM yigoutong_group_reminders WHERE owner_membership_id=?2 AND state<>'deleted')<60
       `).bind(id, actor.membership_id, roomId, assistantId, payload.title.trim(), payload.body.trim(), JSON.stringify(schedule), next, now).run()

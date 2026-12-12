@@ -780,7 +780,8 @@ export class MessagingService {
     // Yield to the next refresh after three full pages, keeping local actions responsive.
     for (let page = 0; page < 3; page++) {
       const visible = session.visibleThread
-      const watchedRoom = visible && directory.rooms.find(room => room.assistants?.length && messagingConversationId('group', room.id) === visible)
+      const watchedRoom = visible && directory.rooms.find(room => (room.assistants?.length || room.contactAssistant) &&
+        messagingConversationId('group', room.id) === visible)
       const result = await this.options.cloud.inbox(signal, watchedRoom ? watchedRoom.id : undefined).catch(error => {
         if (!signal.aborted) this.updateRemoteGroupTyping(session, visible, [])
         throw error
@@ -1525,6 +1526,8 @@ export class MessagingService {
     if (replyTo && (source?.conversationId !== conversationId || source.recalled))
       throw Error('只能回复当前会话中的消息。')
     const room = conversation.kind === 'group' ? session.store.activeRoom(conversationId) : undefined
+    if (room?.contactAssistant?.unavailable) throw Error('对方的主智能体暂不可聊天。')
+    if (room?.contactAssistant && (attachments.length || mentions.length)) throw Error('智能体私聊目前支持文字消息。')
     const roomAssistants = room?.assistants ?? []
     if (mentions.some(id => !conversation.memberIds.includes(id) && !roomAssistants.some(assistant => assistant.id === id)))
       throw Error('只能提及当前会话中的成员。')
@@ -2141,6 +2144,23 @@ export class MessagingService {
         this.options.changed()
         return conversation
       }
+      case 'open-contact-assistant': {
+        if (request.accountId !== session.accountId) throw Error('登录账号已切换。')
+        const ownerId = requireId(request.ownerId)
+        const directory = store.directory()
+        if (!directory?.organization || !directory.contactAssistants?.some(assistant => assistant.ownerId === ownerId))
+          throw Error('对方的主智能体暂不可聊天。')
+        const room = await this.options.cloud.openContactAssistant(ownerId, session.abort.signal)
+        this.current(session)
+        const latest = store.directory()
+        if (latest?.organization?.id !== directory.organization.id || room.memberIds[0] !== session.accountId)
+          throw Error('通讯录已变化，请刷新后重试。')
+        this.updateDirectory(session, { ...latest, rooms: [...latest.rooms.filter(item => item.id !== room.id), room] })
+        const conversation = store.openConversation({ id: messagingConversationId('group', room.id), title: room.name,
+          kind: 'group', memberIds: room.memberIds }, Date.now())
+        this.options.changed()
+        return conversation
+      }
       case 'create-group': {
         const directory = store.directory()
         const title = requireText(request.title, 120, '群聊名称').trim()
@@ -2181,6 +2201,8 @@ export class MessagingService {
           thread.groupHistorySyncIncomplete = true
         if (!before && conversationId?.startsWith('group:')) {
           const remote = session.remoteGroupTyping
+          if (room?.contactAssistant && remote?.conversationId === conversationId && remote.assistantIds.includes(room.contactAssistant.id))
+            thread.athenaPending = true
           const progressById: Record<string, string> = {}
           const typing = room?.assistants?.filter(assistant => {
             if (assistant.ownerId !== session.accountId)

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import {
   isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_FORWARD_BYTES,
   MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_GROUP_TASK_LIMIT, MESSAGING_REACTION_LIMIT, MESSAGING_TEXT_LIMIT,
-  type MessagingAttachment, type MessagingDirectory, type MessagingMessage,
+  type MessagingAttachment, type MessagingContactAssistant, type MessagingDirectory, type MessagingMessage,
   type MessagingGroupChange, type MessagingGroupJoinNotice, type MessagingOrganizationContact, type MessagingPerson,
   type MessagingReaction, type MessagingReactionState, type MessagingRoom, type MessagingRoomAssistantInput, type MessagingWireMessage
 } from '../../shared/messaging'
@@ -16,7 +16,7 @@ import { limitedResponse } from './attachments'
 import type { StoredAttachment } from './store'
 import type { AssistantSyncKind, AssistantSyncRemote, AssistantSyncMetadata } from './assistant-sync'
 
-export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/invite-with-assistants' | '/rooms/assistant-typing' | '/rooms/assistant-reminders' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/messages/react' | '/messages/reactions' | '/history/import' | '/history/delete' | '/history/conversation/delete' | `/history?after=${number}` | `/history/attachments/${string}` | '/assistant-sync' | `/assistant-sync/${AssistantSyncKind}/${string}` | '/avatar' | `/avatars/${string}` | `/attachments/${string}` | '/cloud-knowledge' | `/cloud-knowledge?${string}` | `/cloud-knowledge/${string}` | `/group-knowledge/${string}`
+export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/contacts/assistant-chat' | '/inbox' | '/ack' | '/rooms' | '/rooms/with-assistants' | '/rooms/manage' | '/rooms/invite-with-assistants' | '/rooms/assistant-typing' | '/rooms/assistant-reminders' | '/messages' | '/messages/merged' | '/messages/merged/nested' | '/messages/recall' | '/messages/react' | '/messages/reactions' | '/history/import' | '/history/delete' | '/history/conversation/delete' | `/history?after=${number}` | `/history/attachments/${string}` | '/assistant-sync' | `/assistant-sync/${AssistantSyncKind}/${string}` | '/avatar' | `/avatars/${string}` | `/attachments/${string}` | '/cloud-knowledge' | `/cloud-knowledge?${string}` | `/cloud-knowledge/${string}` | `/group-knowledge/${string}`
 type MessagingHistoryEntryMessage = MessagingWireMessage & { recalled?: boolean; conversationId?: string }
 export type MessagingHistoryEntry = { seq: number } & (
   { conversationId: string; before: number } |
@@ -30,6 +30,7 @@ export class MessagingCloudError extends Error {
       MESSAGING_ORGANIZATION_REQUIRED: '当前账号尚未加入组织。',
       MESSAGING_CONTACT_UNAVAILABLE: '找不到该用户，请核对用户 ID。',
       MESSAGING_CONTACT_SELF: '这是你自己的用户 ID。',
+      CONTACT_ASSISTANT_UNAVAILABLE: '对方的主智能体暂不可聊天。',
       ROOM_MEMBERS_UNAVAILABLE: '部分群聊成员已不可用，请刷新通讯录。',
       ROOM_MANAGEMENT_FORBIDDEN: '只有群主可以管理群聊。',
       ROOM_MEMBER_LIMIT_REACHED: '群聊人数已达上限，最多 30 人。',
@@ -78,6 +79,10 @@ const organizationContact = (value: unknown): value is MessagingOrganizationCont
   const ids = (value as Partial<MessagingOrganizationContact>).organizationIds
   return ids === undefined || (Array.isArray(ids) && ids.length > 0 && ids.every(validIdentifier))
 }
+const assistantIdentity = (value: unknown): value is Pick<MessagingContactAssistant, 'name' | 'character'> => {
+  const item = value as Partial<MessagingContactAssistant> | null
+  return bounded(item?.name, 48) && !!item.name && typeof item.character === 'string' && /^[a-z-]{1,24}$/u.test(item.character)
+}
 const groupJoinNotice = (value: unknown): value is MessagingGroupJoinNotice => {
   const item = value as Partial<MessagingGroupJoinNotice> | null
   return validIdentifier(item?.id) && validTime(item.createdAt) && Array.isArray(item.people) &&
@@ -92,8 +97,12 @@ const room = (value: unknown): value is MessagingRoom => {
   const owner = item?.ownerId
   const assistants = item?.assistants
   const joinNotices = item?.joinNotices
+  const contact = item?.contactAssistant
   return person(item) && Array.isArray(members) && members.length <= MESSAGING_GROUP_MEMBER_LIMIT &&
     members.every(validIdentifier) && (owner === undefined || validIdentifier(owner)) &&
+    (contact === undefined || (members.length === 1 && assistants === undefined && assistantIdentity(contact) &&
+      isMessagingGroupAssistant(contact.id) && (contact.ownerId === null || validIdentifier(contact.ownerId)) &&
+      (contact.unavailable === undefined || contact.unavailable === true))) &&
     (joinNotices === undefined || (Array.isArray(joinNotices) && joinNotices.length <= 50 && joinNotices.every(groupJoinNotice))) &&
     (assistants === undefined || (Array.isArray(assistants) && members.length + assistants.length <= MESSAGING_GROUP_MEMBER_LIMIT &&
       new Set(assistants.map(assistant => assistant?.id)).size === assistants.length && assistants.every(assistant =>
@@ -264,6 +273,8 @@ export class MessagingCloud {
       (value.externalContacts !== undefined && (!Array.isArray(value.externalContacts) ||
         !value.externalContacts.every(contact => person(contact) && typeof contact.added === 'boolean'))) ||
       (value.personalContacts !== undefined && (!Array.isArray(value.personalContacts) || !value.personalContacts.every(person))) ||
+      (value.contactAssistants !== undefined && (!Array.isArray(value.contactAssistants) || !value.contactAssistants.every(contact =>
+        validIdentifier(contact?.ownerId) && assistantIdentity(contact)))) ||
       !Array.isArray(value.rooms) || !value.rooms.every(room)) throw Error('通讯录返回了无效数据。')
     return value
   }
@@ -300,6 +311,13 @@ export class MessagingCloud {
     if (!room(saved) || saved.id !== id || assistants.length !== (saved.assistants?.length ?? 0) ||
       assistants.some(assistant => !saved.assistants?.some(member => member.id === assistant.id && member.profileId === assistant.profileId)))
       throw Error('群聊创建返回了无效数据。')
+    return saved
+  }
+
+  async openContactAssistant(ownerId: string, signal: AbortSignal) {
+    const { room: saved } = await this.json<{ room: unknown }>('/contacts/assistant-chat', signal, { ownerId })
+    if (!room(saved) || saved.contactAssistant?.ownerId !== ownerId || saved.contactAssistant.unavailable)
+      throw Error('对方智能体会话返回了无效数据。')
     return saved
   }
 
