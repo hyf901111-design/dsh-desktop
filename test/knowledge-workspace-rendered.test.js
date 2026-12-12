@@ -248,6 +248,11 @@ beforeAll(async () => {
       }
       mountKnowledgeWorkspace(document, host, {
         cloudRequest: document.body.hasAttribute('data-test-cloud-library') ? command => window.cloudBridge(command) : undefined,
+        primaryAssistant: async () => window.libraryAssistant ?? null,
+        subscribeAssistant(listener) {
+          document.addEventListener('test-assistant-changed', listener)
+          return () => document.removeEventListener('test-assistant-changed', listener)
+        },
         memory,
         async openFileInEditor(source, mode) { window.openFileRequest = { source, mode } },
         async openImageProject(id) { window.openImageRequest = { id, action: 'project' } },
@@ -360,9 +365,11 @@ it('manages cloud knowledge files and clears pending content when the account ch
       const uploaded = make('uploaded', '上传的研究笔记.md', '', '本次上传的正文。')
       const nextAccount = make('next', '第二个账号的资料.md', '', '第二个账号的正文。')
       let records = [market, project]
+      window.libraryAssistant = { name: '蓝图', avatar: 'data:image/svg+xml,%3Csvg%20xmlns="http://www.w3.org/2000/svg"/%3E' }
       window.cloudActions = []
       window.changeCloudAccount = () => {
         records = [nextAccount]
+        window.libraryAssistant = { name: '另一位主智能体' }
         document.dispatchEvent(new Event('sherlock:knowledge-account-changed'))
       }
       const summarize = ({ text, ...summary }) => summary
@@ -390,9 +397,16 @@ it('manages cloud knowledge files and clears pending content when the account ch
     })
     await page.addScriptTag({ content: bundle })
     const library = page.getByRole('region', { name: '知识库', exact: true })
-    const cloud = library.getByRole('button', { name: '云端知识库', exact: true })
+    const cloud = library.getByRole('button', { name: '蓝图的知识库', exact: true })
     await cloud.click()
     expect(await cloud.getAttribute('aria-current')).toBe('page')
+    expect(await cloud.locator('img').getAttribute('src')).toMatch(/^data:image\/svg\+xml,/u)
+    await page.evaluate(() => {
+      window.libraryAssistant = { ...window.libraryAssistant, name: '新蓝图' }
+      document.dispatchEvent(new Event('test-assistant-changed'))
+    })
+    await library.getByRole('heading', { name: '新蓝图的知识库', exact: true }).waitFor()
+    await library.getByRole('button', { name: '新蓝图的知识库', exact: true }).waitFor()
     expect(await page.title()).toBe('Cloud Knowledge QA')
     expect(page.url()).toBe('https://knowledge.test/')
     await library.getByText('行业研究.md', { exact: true }).waitFor()
@@ -409,7 +423,7 @@ it('manages cloud knowledge files and clears pending content when the account ch
     await preview.getByText('仅显示文件的部分正文。').waitFor()
     if (process.env.CLOUD_KNOWLEDGE_QA_SCREENSHOT) await page.screenshot({ path: process.env.CLOUD_KNOWLEDGE_QA_SCREENSHOT })
     await page.setViewportSize({ width: 780, height: 700 })
-    expect(await library.getByRole('heading', { name: '云端知识库' }).evaluate(node => node.clientWidth >= node.scrollWidth)).toBe(true)
+    expect(await library.getByRole('heading', { name: '新蓝图的知识库' }).evaluate(node => node.clientWidth >= node.scrollWidth)).toBe(true)
     expect(await library.getByRole('button', { name: '上传文件' }).isVisible()).toBe(true)
     expect(await preview.getByRole('button', { name: '下载', exact: true }).isVisible()).toBe(true)
     await page.setViewportSize({ width: 1260, height: 760 })
@@ -442,6 +456,7 @@ it('manages cloud knowledge files and clears pending content when the account ch
       window.releaseCloudPreview()
     })
     await library.getByText('第二个账号的资料.md', { exact: true }).waitFor()
+    await library.getByRole('heading', { name: '另一位主智能体的知识库', exact: true }).waitFor()
     expect(await preview.count()).toBe(0)
     expect(await library.getByText('本次上传的正文。').count()).toBe(0)
 

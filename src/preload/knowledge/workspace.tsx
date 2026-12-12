@@ -26,13 +26,17 @@ import { knowledgeSessionDirectoryLabels, KnowledgeSessionDirectory, openKnowled
 import { KnowledgePagination, useKnowledgePagination } from './pagination'
 import { listKnowledgeRows, usePublishedKnowledgeSessions, type KnowledgeListRow } from './published-sessions'
 import { CloudKnowledgeLibrary } from './cloud-library'
-import type { CloudKnowledgeClient } from '../../shared/cloud-knowledge'
+import { cloudKnowledgeDisplayName, type CloudKnowledgeClient } from '../../shared/cloud-knowledge'
 import dropUploadIcon from './drop-upload.svg?inline'
 import css from './workspace.css?raw'
+
+type LibraryAssistant = { name: string; avatar?: string }
 
 interface Bridge {
   memory?: MemoryBridge
   cloudRequest?: CloudKnowledgeClient
+  primaryAssistant?(): Promise<LibraryAssistant | null>
+  subscribeAssistant?(listener: () => void): () => void
   openFileInEditor?(source: FileEditorSource, mode: FileEditorMode): Promise<void>
   openImageFactorySource?(sessionId: string): Promise<void>
   openImageFactoryCopy?(id: string): Promise<void>
@@ -122,8 +126,25 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
   const [tab, setTab] = useState<'files' | 'memory'>('files')
   const [cloudActive, setCloudActive] = useState(false)
   const [cloudIdentity, setCloudIdentity] = useState(0)
+  const [primaryAssistant, setPrimaryAssistant] = useState<LibraryAssistant | null>(null)
+  const cloudName = cloudKnowledgeDisplayName(primaryAssistant?.name)
   const [sessionMode, setSessionMode] = useState<KnowledgeSessionMode>()
   const [surfaceVisible, setSurfaceVisible] = useState(() => host.current()?.surface === 'knowledge')
+  useEffect(() => {
+    const identityFor = bridge.primaryAssistant
+    if (!surfaceVisible || !identityFor) return
+    let revision = 0
+    const load = () => {
+      const request = ++revision
+      void identityFor().then(identity => {
+        if (request !== revision) return
+        setPrimaryAssistant(previous => previous?.name === identity?.name && previous?.avatar === identity?.avatar ? previous : identity)
+      }).catch(() => {})
+    }
+    const off = bridge.subscribeAssistant?.(load)
+    load()
+    return () => { revision++; off?.() }
+  }, [bridge, cloudIdentity, surfaceVisible])
   const evidenceFor = useCallback(async (mode: KnowledgeSessionMode, ids: string[], signal: AbortSignal) => {
     const records: KnowledgeSessionEvidence[] = []
     for (let start = 0; start < ids.length; start += 32) {
@@ -405,7 +426,10 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
         if (section === 'files') setCloudActive(false)
       }
     }
-    const cloudAccountChanged = () => flushSync(() => setCloudIdentity(identity => identity + 1))
+    const cloudAccountChanged = () => flushSync(() => {
+      setPrimaryAssistant(null)
+      setCloudIdentity(identity => identity + 1)
+    })
     const catalogChanged = (event: Event) => {
       receivedSequence.current++
       setReceived((event as CustomEvent<KnowledgeDocument[]>).detail)
@@ -973,14 +997,16 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
               }}>{buttonIcon(icon, knowledgeSessionDirectoryLabels[mode])}<small><span>{sessionDirectories[mode]?.entries?.length ?? '—'}</span></small></button>)}
           </div>}
         </React.Fragment>)}
-        {bridge.cloudRequest && <button type="button" aria-current={cloudActive ? 'page' : undefined} onClick={() => {
+        {bridge.cloudRequest && <button type="button" aria-current={cloudActive ? 'page' : undefined} title={cloudName} onClick={() => {
           setCloudActive(true)
           setSessionMode(undefined)
           setMenu(undefined)
           setDraftFilter(undefined)
           setNotice(undefined)
           closePreview()
-        }}>{buttonIcon('cloud', '云端知识库')}</button>}
+        }}>{primaryAssistant?.avatar ? <img className="knowledge-cloud-avatar" alt="" draggable={false}
+            src={primaryAssistant.avatar} /> : <KnowledgeIcon name="cloud" />}
+          <span>{cloudName}</span></button>}
         <div className="knowledge-folder-heading"><span>文件夹</span>
           <button className="knowledge-square" type="button" aria-label="新建文件夹" disabled={busy || !ready}
             onClick={() => openDialog({ type: 'create-folder' })}><KnowledgeIcon name="add" /></button>
@@ -998,7 +1024,7 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
           </button>
         </div>)}
       </nav>
-      {cloudActive && bridge.cloudRequest ? surfaceVisible && <CloudKnowledgeLibrary key={cloudIdentity} request={bridge.cloudRequest} /> :
+      {cloudActive && bridge.cloudRequest ? surfaceVisible && <CloudKnowledgeLibrary key={cloudIdentity} request={bridge.cloudRequest} name={cloudName} /> :
       sessionMode ? <KnowledgeSessionDirectory key={sessionMode} mode={sessionMode} entries={sessions?.entries ?? []}
         loading={sessions?.loading ?? true} error={sessions?.error ?? false} open={openSession}
         shares={local.sessionShares} share={(row, mode) => openDialog({ type: 'share-session', row, mode })} /> :

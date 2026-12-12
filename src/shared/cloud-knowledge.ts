@@ -5,6 +5,8 @@ export const cloudKnowledgeTextLimit = 240_000
 export const cloudKnowledgePageSize = 50
 export const cloudKnowledgeQueryLimit = 160
 
+export const cloudKnowledgeDisplayName = (assistantName?: string) => assistantName ? `${assistantName}的知识库` : '云端知识库'
+
 export function validCloudKnowledgeName(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= 180 &&
     !/[\/\\\p{Cc}]/u.test(value) && !['.', '..'].includes(value.trim())

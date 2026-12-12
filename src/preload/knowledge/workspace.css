@@ -652,6 +652,7 @@
 .knowledge-dialog footer button { padding-inline: 14px; }
 .knowledge-dialog .knowledge-stop-sharing { margin-inline-end: auto; }
 .knowledge-cloud-inline-size { display: none; }
+.knowledge-cloud-avatar { display: block; width: 20px; height: 20px; flex: none; object-fit: contain; }
 .knowledge-cloud-search { min-width: min(210px, 100%); }
 .knowledge-cloud-search input::-webkit-search-cancel-button { appearance: none; }
 .knowledge-workspace .knowledge-cloud-refresh { width: 32px; padding: 0; }

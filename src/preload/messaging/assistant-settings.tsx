@@ -3,6 +3,7 @@ import { defaultAthenaModel, type AthenaModel } from '../../../packages/dsh-rese
 import { ATHENA_CHARACTERS, ATHENA_GROUP_MEMORY_LIMIT, ATHENA_NAME_LIMIT, ATHENA_PERSONA_LIMIT, DEFAULT_ATHENA_PROFILE, assistantGroupPermissions, athenaCharacter, type AthenaGroupPermissions, type AthenaProfile } from '../../shared/athena-profile'
 import type { AssistantMemoryCommand, AssistantMemoryDocument, MessagingConversation, MessagingRequest, MessagingResult, MessagingSnapshot } from '../../shared/messaging'
 import { MESSAGING_ATHENA } from '../../shared/messaging'
+import { cloudKnowledgeDisplayName } from '../../shared/cloud-knowledge'
 import { Avatar, IconButton, Modal } from './components'
 import { MessagingIcon } from './icons'
 
@@ -296,12 +297,13 @@ function AssistantMemorySettings({ accountId, assistantId, request, accountSync,
   </Modal>
 }
 
-export function AssistantSettings({ accountId, assistantId, request, accountSync, cloudKnowledgeAvailable, dismiss, remove, saved }: {
+export function AssistantSettings({ accountId, assistantId, request, accountSync, cloudKnowledgeAvailable, primaryAssistantName, dismiss, remove, saved }: {
   accountId: string
   assistantId?: string
   request: ProfileRequest
   accountSync?: MessagingSnapshot['assistantAccountSync']
   cloudKnowledgeAvailable: boolean
+  primaryAssistantName: string
   dismiss: () => void
   remove?: () => void
   saved: (created?: MessagingConversation) => void
@@ -386,7 +388,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
               }}>
                 <option value="">全部知识库</option>
                 {(cloudKnowledgeAvailable || profile.cloudKnowledge) &&
-                  <option value="cloud" disabled={!cloudKnowledgeAvailable}>云端知识库{cloudKnowledgeAvailable ? '（主人离线可用）' : '（暂不可用）'}</option>}
+                  <option value="cloud" disabled={!cloudKnowledgeAvailable}>{cloudKnowledgeDisplayName(primaryAssistantName)}{!cloudKnowledgeAvailable && '（暂不可用）'}</option>}
                 {profile.knowledgeFolderId && !selectedLocalFolder &&
                   <option value={profile.knowledgeFolderId} disabled>{folders ? '已选文件夹在本机不可用' : '已选文件夹'}</option>}
                 {folders?.map(folder => <option value={folder.id} key={folder.id}>{`${folder.name}（需主人在线）`}</option>)}

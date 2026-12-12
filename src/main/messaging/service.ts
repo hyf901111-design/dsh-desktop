@@ -1999,6 +1999,11 @@ export class MessagingService {
     const request = raw as MessagingRequest
     const session = this.ensureSession()
     if (request.action === 'snapshot') return this.snapshot(session)
+    if (request.action === 'primary-assistant-identity') {
+      if (!session) return null
+      const { name, character } = session.store.athenaProfile()
+      return { name, character }
+    }
     if (request.action === 'refresh') {
       if (session) {
         await this.synchronize(session, true)

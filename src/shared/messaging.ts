@@ -199,6 +199,7 @@ export type AssistantMemoryDocument = {
 
 export type MessagingRequests = {
   snapshot: [{}, MessagingSnapshot]
+  'primary-assistant-identity': [{}, AthenaIdentity | null]
   refresh: [{}, MessagingSnapshot]
   'athena-profile': [{ accountId: string; assistantId?: string }, AthenaProfile]
   'athena-models': [{ accountId: string }, ModelProviderGroup[]]

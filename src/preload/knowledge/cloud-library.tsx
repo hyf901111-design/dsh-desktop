@@ -16,7 +16,7 @@ const fileSize = (size: number) => size < 1024 ? `${size} B` : size < 1024 * 102
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
   .replace(/^Error invoking remote method '[^']+': Error: /u, '')
 
-export function CloudKnowledgeLibrary({ request }: { request: CloudKnowledgeClient }) {
+export function CloudKnowledgeLibrary({ request, name }: { request: CloudKnowledgeClient; name: string }) {
   const [search, setSearch] = useState('')
   const query = search.trim()
   const [revision, setRevision] = useState(0)
@@ -171,7 +171,7 @@ export function CloudKnowledgeLibrary({ request }: { request: CloudKnowledgeClie
   return <>
     <main className="knowledge-file-list knowledge-cloud-library">
       <div className="knowledge-tools">
-        <h2>云端知识库</h2>
+        <h2 title={name}>{name}</h2>
         <div className="knowledge-toolbar">
           <div className="knowledge-search-wrap knowledge-cloud-search">
             <label className="knowledge-search">
@@ -246,7 +246,7 @@ export function CloudKnowledgeLibrary({ request }: { request: CloudKnowledgeClie
           <label>文件夹<input maxLength={180} value={edit.folder} placeholder="未分类" list="knowledge-cloud-folders" disabled={Boolean(busy)}
             onChange={event => setEdit({ ...edit, folder: event.target.value })} /></label>
           <datalist id="knowledge-cloud-folders">{folders.map(folder => <option key={folder} value={folder} />)}</datalist>
-        </> : <p>从云端知识库删除「{edit.row.name}」？</p>}
+        </> : <p>从「{name}」删除「{edit.row.name}」？</p>}
         {noticeLine}
         <footer>
           <button type="button" disabled={Boolean(busy)} autoFocus={edit.kind === 'remove'} onClick={() => setEdit(undefined)}>取消</button>
