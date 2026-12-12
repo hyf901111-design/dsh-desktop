@@ -507,5 +507,44 @@ export function patchFigmaFinalLayout(source) {
   } else {
     source = exact(source, 'clampWidth(sidebar, 264, 420)', 'clampWidth(sidebar, 240, 420)')
   }
-  return exact(source, 'clampWidth(px, 264, 420)', 'clampWidth(px, 240, 420)')
+  source = exact(source, 'clampWidth(px, 264, 420)', 'clampWidth(px, 240, 420)')
+  source = exact(source, '!sidebarCollapsed && !sidebarOverlay && (0, react_jsx_runtime.jsx)(SidebarDragHandle,',
+    '/* ODYSSEY_ALWAYS_MOUNT_SIDEBAR_HANDLE */ (0, react_jsx_runtime.jsx)(SidebarDragHandle,')
+  if (source.includes('/* ODYSSEY_LABELLED_SIDEBAR_RAIL */')) return source
+  const labelledWidth = 152
+  source = exact(source, 'const s = sidebar === 0 ? COLLAPSED_SIDEBAR_WIDTH : clampWidth(sidebar, 240, 420);',
+    `const s = sidebar === 0 ? COLLAPSED_SIDEBAR_WIDTH : sidebar === ${labelledWidth} ? sidebar : clampWidth(sidebar, 240, 420);`)
+  source = exact(source, 'const sidebarWidth = sidebarCollapsed ? COLLAPSED_SIDEBAR_WIDTH',
+    `const sidebarLabelled = sidebarCollapsed && panels.sidebarLabelled;
+      const sidebarWidth = sidebarLabelled ? ${labelledWidth} : sidebarCollapsed ? COLLAPSED_SIDEBAR_WIDTH`)
+  source = exact(source, 'sidebarOverlay || sidebarCollapsed ? 0 : sidebarWidth',
+    'sidebarOverlay || (sidebarCollapsed && !sidebarLabelled) ? 0 : sidebarWidth')
+  source = exact(source, '"data-odyssey-sidebar-overlay": sidebarOverlay || void 0,',
+    '"data-odyssey-sidebar-overlay": sidebarOverlay || void 0,\n        "data-sidebar-labelled": sidebarLabelled || void 0,')
+  source = exact(source, 'frameRef,\n\t\t\t\t\t\tleft: cols.sidebar,', 'frameRef,\n\t\t\t\t\t\tleft: sidebarWidth,')
+  source = exact(source, "'.pI_x6G_sidebarCol,[data-shell-overlay]", "'.pI_x6G_sidebarCol,.pI_x6G_handle[data-side=sidebar],[data-shell-overlay]")
+  source = exact(source, 'const sidebarBase = (0, react.useRef)(0);',
+    'const sidebarBase = (0, react.useRef)(0);\n            const sidebarMoved = (0, react.useRef)(false);')
+  source = exact(source, 'sidebarBase.current = colsRef.current.sidebar;',
+    'sidebarBase.current = frameRef.current.querySelector(".pI_x6G_sidebarCol").getBoundingClientRect().width;\n                sidebarMoved.current = false;')
+  source = exact(source, 'actions.setSidebar(sidebarBase.current + dx);',
+    `if (!sidebarMoved.current && Math.abs(dx) < 3) return;
+                sidebarMoved.current = true;
+                actions.dragSidebar(sidebarBase.current + dx);`)
+  source = exact(source, 'sidebarManuallyExpanded: false', 'sidebarLabelled: false, sidebarManuallyExpanded: false')
+  source = exact(source, 'setSidebar: (d, px) => {',
+    `dragSidebar: (d, px) => { /* ODYSSEY_LABELLED_SIDEBAR_RAIL */
+                        // Snap to the compact rail after a short pull; full navigation starts
+                        // midway between the labelled rail and the 240px expanded minimum.
+                        const full = px >= (${labelledWidth} + 240) / 2;
+                        d.sidebarLabelled = !full && px >= COLLAPSED_SIDEBAR_WIDTH + 24;
+                        d.sidebar = full ? clampWidth(px, 240, 420) : 0;
+                        d.narrowExpanded = full;
+                        d.sidebarManuallyExpanded = full || d.sidebarLabelled;
+                        if (full) d.sidebarExpandedWidth = d.sidebar;
+                    },
+                    setSidebar: (d, px) => {
+                        d.sidebarLabelled = false;`)
+  source = exact(source, 'toggleSidebar: (d) => {', 'toggleSidebar: (d) => {\n                        d.sidebarLabelled = false;')
+  return exact(source, 'd.narrowExpanded = d.sidebarManuallyExpanded;', 'd.narrowExpanded = d.sidebarManuallyExpanded && !d.sidebarLabelled;')
 }

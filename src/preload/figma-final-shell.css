@@ -67,6 +67,7 @@ body[data-ds-dark-theme] .hHd-Xa_root:not(.hHd-Xa_collapsed) .hHd-Xa_newSession 
 .pI_x6G_sidebarCol { background: transparent !important; border: 0; }
 /* The native left handle is a body portal above Notes and overlay scrollbars.
    Reserve a continuous 12px hit strip while keeping window dragging outside it. */
+.pI_x6G_handle[data-side="sidebar"][data-dragging] { transition: none; }
 .pI_x6G_handle[data-side="sidebar"] { width:12px; margin-left:-6px; z-index:89; pointer-events:auto; -webkit-app-region:no-drag; }
 .pI_x6G_centerCol { --odyssey-workspace-radius:16px; margin:10px 10px 10px 0; border-radius:var(--odyssey-workspace-radius); background:var(--odyssey-workspace) !important; isolation:isolate; }
 .wSkVaW_root { background:var(--odyssey-workspace); border-radius:inherit; position:relative; }
