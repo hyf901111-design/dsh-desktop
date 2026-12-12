@@ -41,7 +41,7 @@ describe('EWork Odyssey sidebar branding', () => {
     expect(patch).toContain('.hHd-Xa_brand:hover{background:transparent}')
     expect(patch).toContain('padding-top:32px')
     expect(patch).toContain('navigator.userAgent.includes("Macintosh")')
-    expect(patch).toContain('.hHd-Xa_root.hHd-Xa_collapsed{padding:46px 22px 6px}')
+    expect(patch).toContain('.hHd-Xa_root.hHd-Xa_collapsed{padding:28px 22px 6px}')
   })
 
   it('keeps the Dock icon artwork within the standard macOS visual bounds', async () => {
