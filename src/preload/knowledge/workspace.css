@@ -143,6 +143,7 @@
   text-overflow: ellipsis;
 }
 .knowledge-navigation button > small, .knowledge-folder-heading > button {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
