@@ -283,7 +283,8 @@ export function patchFigmaFinalConversation(source) {
 }
 
 export function patchFigmaFinalLayout(source) {
-  if (source.includes('/* ODYSSEY_SIDEBAR_DRAG_PREVIEW */')) return patchNarrowSidebarTracks(source)
+  if (source.includes('/* ODYSSEY_TWO_POSITION_SIDEBAR */')) return source
+  if (source.includes('/* ODYSSEY_LABELLED_SIDEBAR_RAIL */')) return patchSidebarResize(source)
   // Reserve canvas space on smaller windows, using the native layout store so
   // the sidebar width, resize handles and user toggle all stay in sync.
   if (!source.includes('/* ODYSSEY_RESEARCH_SIDEBAR_POLICY */')) {
@@ -511,118 +512,83 @@ export function patchFigmaFinalLayout(source) {
   source = exact(source, 'clampWidth(px, 264, 420)', 'clampWidth(px, 240, 420)')
   source = exact(source, '!sidebarCollapsed && !sidebarOverlay && (0, react_jsx_runtime.jsx)(SidebarDragHandle,',
     '/* ODYSSEY_ALWAYS_MOUNT_SIDEBAR_HANDLE */ (0, react_jsx_runtime.jsx)(SidebarDragHandle,')
-  const labelledWidth = 128
-  if (source.includes('/* ODYSSEY_LABELLED_SIDEBAR_RAIL */')) {
-    // Upgrade layouts patched with the first, wider label rail.
-    source = exact(source, 'sidebar === 152 ? sidebar', `sidebar === ${labelledWidth} ? sidebar`)
-    source = exact(source, 'sidebarLabelled ? 152 :', `sidebarLabelled ? ${labelledWidth} :`)
-    source = exact(source, 'const full = px >= (152 + 240) / 2;', `const full = px >= (${labelledWidth} + 240) / 2;`)
-    return patchSidebarDragPreview(source)
-  }
-  source = exact(source, 'const s = sidebar === 0 ? COLLAPSED_SIDEBAR_WIDTH : clampWidth(sidebar, 240, 420);',
-    `const s = sidebar === 0 ? COLLAPSED_SIDEBAR_WIDTH : sidebar === ${labelledWidth} ? sidebar : clampWidth(sidebar, 240, 420);`)
-  source = exact(source, 'const sidebarWidth = sidebarCollapsed ? COLLAPSED_SIDEBAR_WIDTH',
-    `const sidebarLabelled = sidebarCollapsed && panels.sidebarLabelled;
-      const sidebarWidth = sidebarLabelled ? ${labelledWidth} : sidebarCollapsed ? COLLAPSED_SIDEBAR_WIDTH`)
-  source = exact(source, 'sidebarOverlay || sidebarCollapsed ? 0 : sidebarWidth',
-    'sidebarOverlay || (sidebarCollapsed && !sidebarLabelled) ? 0 : sidebarWidth')
-  source = exact(source, '"data-odyssey-sidebar-overlay": sidebarOverlay || void 0,',
-    '"data-odyssey-sidebar-overlay": sidebarOverlay || void 0,\n        "data-sidebar-labelled": sidebarLabelled || void 0,')
-  source = exact(source, 'frameRef,\n\t\t\t\t\t\tleft: cols.sidebar,', 'frameRef,\n\t\t\t\t\t\tleft: sidebarWidth,')
-  source = exact(source, "'.pI_x6G_sidebarCol,[data-shell-overlay]", "'.pI_x6G_sidebarCol,.pI_x6G_handle[data-side=sidebar],[data-shell-overlay]")
-  source = exact(source, 'const sidebarBase = (0, react.useRef)(0);',
-    'const sidebarBase = (0, react.useRef)(0);\n            const sidebarMoved = (0, react.useRef)(false);')
-  source = exact(source, 'sidebarBase.current = colsRef.current.sidebar;',
-    'sidebarBase.current = frameRef.current.querySelector(".pI_x6G_sidebarCol").getBoundingClientRect().width;\n                sidebarMoved.current = false;')
-  source = exact(source, 'actions.setSidebar(sidebarBase.current + dx);',
-    `if (!sidebarMoved.current && Math.abs(dx) < 3) return;
-                sidebarMoved.current = true;
-                actions.dragSidebar(sidebarBase.current + dx);`)
-  source = exact(source, 'sidebarManuallyExpanded: false', 'sidebarLabelled: false, sidebarManuallyExpanded: false')
-  source = exact(source, 'setSidebar: (d, px) => {',
-    `dragSidebar: (d, px) => { /* ODYSSEY_LABELLED_SIDEBAR_RAIL */
-                        // Snap to the compact rail after a short pull; full navigation starts
-                        // midway between the labelled rail and the 240px expanded minimum.
-                        const full = px >= (${labelledWidth} + 240) / 2;
-                        d.sidebarLabelled = !full && px >= COLLAPSED_SIDEBAR_WIDTH + 24;
-                        d.sidebar = full ? clampWidth(px, 240, 420) : 0;
-                        d.narrowExpanded = full;
-                        d.sidebarManuallyExpanded = full || d.sidebarLabelled;
-                        if (full) d.sidebarExpandedWidth = d.sidebar;
-                    },
-                    setSidebar: (d, px) => {
-                        d.sidebarLabelled = false;`)
-  source = exact(source, 'toggleSidebar: (d) => {', 'toggleSidebar: (d) => {\n                        d.sidebarLabelled = false;')
-  source = exact(source, 'd.narrowExpanded = d.sidebarManuallyExpanded;', 'd.narrowExpanded = d.sidebarManuallyExpanded && !d.sidebarLabelled;')
-  return patchSidebarDragPreview(source)
+  return patchSidebarResize(source)
 }
 
-// A drag previews geometry in AppFrame. Only pointer-up changes the shared
-// sidebar preference; cancelling the gesture simply discards the preview.
-function patchSidebarDragPreview(source) {
-  const compactWidth = 108
-  source = exact(source, 'function computeColumns(viewport, sidebar, details) {',
-    'function computeColumns(viewport, sidebar, details, previewWidth) {')
-  source = exact(source, 'const s = sidebar === 0 ? COLLAPSED_SIDEBAR_WIDTH : sidebar === 128 ? sidebar : clampWidth(sidebar, 240, 420);',
-    `const s = previewWidth ?? (sidebar === 0 ? COLLAPSED_SIDEBAR_WIDTH : sidebar === ${compactWidth} ? sidebar : clampWidth(sidebar, 240, 420));`)
-  source = exact(source, 'const sidebarCollapsed = narrow ? !panels.narrowExpanded : panels.sidebar === 0;',
-    `const [previewWidth, setPreviewWidth] = (0, react.useState)(null); /* ODYSSEY_SIDEBAR_DRAG_PREVIEW */
-      const settledCollapsed = narrow ? !panels.narrowExpanded : panels.sidebar === 0;
-      const sidebarCollapsed = previewWidth === null ? settledCollapsed : previewWidth < 240;`)
-  // Keep the narrow window's underlying workspace in its original layout
-  // until release, even as the rail's contents respond to the available width.
-  source = exact(source, 'const sidebarOverlay = viewport <= 840 && !sidebarCollapsed;', 'const sidebarOverlay = viewport <= 840 && !settledCollapsed;')
-  source = exact(source, 'const sidebarLabelled = sidebarCollapsed && panels.sidebarLabelled;',
-    `const sidebarLabelled = sidebarCollapsed && (previewWidth === null ? panels.sidebarLabelled : previewWidth >= ${compactWidth});`)
-  source = exact(source, 'const sidebarWidth = sidebarLabelled ? 128 : sidebarCollapsed ? COLLAPSED_SIDEBAR_WIDTH : clampWidth(panels.sidebar || 280, 240, 420);',
-    `const sidebarWidth = previewWidth ?? (sidebarLabelled ? ${compactWidth} : sidebarCollapsed ? COLLAPSED_SIDEBAR_WIDTH : clampWidth(panels.sidebar || 280, 240, 420));`)
-  // The right sidebar patch runs later on a fresh install, but has already
-  // replaced the details argument on an existing checkout.
-  const details = source.includes('sidebarWidth, detailsSession === void 0 ? 0 : panels.details);') ? 'detailsSession === void 0 ? 0 : panels.details' : '0'
-  source = exact(source, `sidebarWidth, ${details});`, `sidebarWidth, ${details}, sidebarOverlay ? null : previewWidth);`)
-  source = exact(source, 'sidebarMoved.current = false;', 'sidebarMoved.current = false;\n                setPreviewWidth(sidebarBase.current);')
-  source = exact(source, `if (!sidebarMoved.current && Math.abs(dx) < 3) return;
-                sidebarMoved.current = true;
-                actions.dragSidebar(sidebarBase.current + dx);
-			}, [actions]);`,
-    `if (dx !== 0) sidebarMoved.current = true;
+// Both pristine vendor modules and previously patched checkouts go through
+// this path. Replace the variable-sized old blocks between stable anchors.
+function patchSidebarResize(source) {
+  function replaceBlock(start, end, replacement) {
+    const from = source.indexOf(start)
+    const until = source.indexOf(end, from)
+    if (from < 0 || until <= from || source.indexOf(start, from + start.length) >= 0) {
+      throw Error('Sidebar layout anchor drifted: ' + start)
+    }
+    source = source.slice(0, from) + replacement + source.slice(until)
+  }
+  const preview = source.includes('/* ODYSSEY_SIDEBAR_DRAG_PREVIEW */')
+  const legacyRail = source.includes('/* ODYSSEY_LABELLED_SIDEBAR_RAIL */')
+  const inspectMarker = '/* sherlock:single-global-right-sidebar:v1 */'
+  const details = source.includes(inspectMarker) ? '0' : 'detailsSession === void 0 ? 0 : panels.details'
+
+  source = exact(source, 'function computeColumns(viewport, sidebar, details) {', 'function computeColumns(viewport, sidebar, details, previewWidth) {')
+  replaceBlock('const s = ', 'const d0 = ', 'const s = previewWidth ?? (sidebar === 0 ? COLLAPSED_SIDEBAR_WIDTH : clampWidth(sidebar, 240, 420));\n\t\t\t')
+  replaceBlock(preview ? 'const [previewWidth,' : 'const sidebarCollapsed =', 'const restoreSidebarFocus =',
+    `const [previewWidth, setPreviewWidth] = (0, react.useState)(null); /* ODYSSEY_TWO_POSITION_SIDEBAR */
+      const sidebarCollapsed = narrow ? !panels.narrowExpanded : panels.sidebar === 0;
+      const narrowTrack = viewport <= 840;
+      const sidebarOverlay = narrowTrack && !sidebarCollapsed; /* ODYSSEY_LEFT_SIDEBAR_OVERLAY */
+      const sidebarWidth = previewWidth ?? (sidebarCollapsed ? COLLAPSED_SIDEBAR_WIDTH : clampWidth(panels.sidebar || 280, 240, 420));
+      const sidebarContentWidth = sidebarCollapsed ? COLLAPSED_SIDEBAR_WIDTH : Math.max(240, sidebarWidth);
+      const cols = computeColumns(viewport, narrowTrack || sidebarCollapsed ? 0 : sidebarWidth, ${details}, narrowTrack ? null : previewWidth);${details === '0' ? ' ' + inspectMarker : ''}
+      `)
+
+  source = exact(source, 'const sidebarBase = (0, react.useRef)(0);', 'const sidebarBase = (0, react.useRef)(0);\n            const sidebarMoved = (0, react.useRef)(false);')
+  replaceBlock('const onSidebarStart =', 'const onDetailsStart =',
+    `const onSidebarStart = (0, react.useCallback)(() => {
+                sidebarBase.current = frameRef.current.querySelector(".pI_x6G_sidebarCol").getBoundingClientRect().width;
+                sidebarMoved.current = false;
+                setPreviewWidth(sidebarBase.current);
+                setDragging(true);
+            }, []);
+            `)
+  replaceBlock('const onSidebarDrag =', 'const onDetailsDrag =',
+    `const onSidebarDrag = (0, react.useCallback)((dx) => {
+                if (dx !== 0) sidebarMoved.current = true;
                 setPreviewWidth(clampWidth(sidebarBase.current + dx, COLLAPSED_SIDEBAR_WIDTH, 420));
             }, []);
             const onSidebarEnd = (0, react.useCallback)((dx) => {
                 if (dx !== undefined && sidebarMoved.current) actions.dragSidebar(sidebarBase.current + dx);
                 setPreviewWidth(null);
                 setDragging(false);
-            }, [actions]);`)
-  source = exact(source, 'onDrag: onSidebarDrag,\n\t\t\t\t\t\tonEnd: onDragEnd', 'onDrag: onSidebarDrag,\n\t\t\t\t\t\tonEnd: onSidebarEnd')
+            }, [actions]);
+            `)
   source = exact(source, 'callbacks.current.onDrag(latest.current - origin.current);\n\t\t\t\tsetDragging(false);\n\t\t\t\tcallbacks.current.onEnd();',
     'const dx = latest.current - origin.current;\n\t\t\t\tcallbacks.current.onDrag(dx);\n\t\t\t\tsetDragging(false);\n\t\t\t\tcallbacks.current.onEnd(dx);')
-  source = exact(source, 'const full = px >= (128 + 240) / 2;', `const full = px >= (${compactWidth} + 240) / 2;`)
-  source = exact(source, 'px >= COLLAPSED_SIDEBAR_WIDTH + 24;', `px >= (COLLAPSED_SIDEBAR_WIDTH + ${compactWidth}) / 2;`)
-  return patchNarrowSidebarTracks(source)
-}
-
-// In the narrow shell the grid reserves one icon rail. Give the sidebar and
-// pane inset explicit widths at every tier so release animates from the actual
-// pointer position, including when crossing between docked and overlay modes.
-function patchNarrowSidebarTracks(source) {
-  source = exact(source, 'const sidebarOverlay = viewport <= 840 && !settledCollapsed;',
-    'const narrowTrack = viewport <= 840;\n      const sidebarOverlay = narrowTrack && !settledCollapsed;')
-  source = exact(source, 'computeColumns(viewport, sidebarOverlay || (sidebarCollapsed && !sidebarLabelled)', 'computeColumns(viewport, narrowTrack || (sidebarCollapsed && !sidebarLabelled)')
-  source = exact(source, 'sidebarOverlay ? null : previewWidth)', 'narrowTrack ? null : previewWidth)')
-  source = exact(source, 'sidebarOverlay ? Math.max(0, sidebarWidth - cols.sidebar) : 0',
-    'narrowTrack ? Math.max(0, sidebarWidth - cols.sidebar) : 0')
-  source = exact(source, '"data-sidebar-labelled": sidebarLabelled || void 0,',
-    '"data-sidebar-labelled": sidebarLabelled || void 0,\n        "data-sidebar-narrow-track": narrowTrack || void 0,')
+  source = exact(source, 'frameRef,\n\t\t\t\t\t\tleft: cols.sidebar,', 'frameRef,\n\t\t\t\t\t\tleft: sidebarWidth,')
+  source = exact(source, 'onDrag: onSidebarDrag,\n\t\t\t\t\t\tonEnd: onDragEnd', 'onDrag: onSidebarDrag,\n\t\t\t\t\t\tonEnd: onSidebarEnd')
+  source = exact(source, "'.pI_x6G_sidebarCol,[data-shell-overlay]", "'.pI_x6G_sidebarCol,.pI_x6G_handle[data-side=sidebar],[data-shell-overlay]")
   source = exact(source, 'style: sidebarOverlay ? { width: sidebarWidth, position: "relative", zIndex: 19 } : void 0,',
     'style: narrowTrack ? { width: sidebarWidth, position: "relative", zIndex: 19 } : void 0,')
-  // Resize the clipping column continuously. The sidebar's own delayed collapse
-  // remounts its buttons, so switch its content layout only on a committed drop.
-  source = exact(source, 'const sidebarCollapsed = previewWidth === null ? settledCollapsed : previewWidth < 240;', 'const sidebarCollapsed = settledCollapsed;')
-  source = exact(source, 'const sidebarLabelled = sidebarCollapsed && (previewWidth === null ? panels.sidebarLabelled : previewWidth >= 108);',
-    'const sidebarLabelled = sidebarCollapsed && panels.sidebarLabelled;')
-  source = exact(source, 'const cols = computeColumns(viewport, narrowTrack',
-    'const sidebarContentWidth = sidebarCollapsed ? (sidebarLabelled ? 108 : COLLAPSED_SIDEBAR_WIDTH) : Math.max(240, sidebarWidth);\n      const cols = computeColumns(viewport, narrowTrack')
-  source = exact(source, 'collapsed: sidebarCollapsed,\n\t\t\t\t\t\t\twidth: sidebarWidth',
-    'collapsed: sidebarCollapsed,\n\t\t\t\t\t\t\twidth: sidebarContentWidth')
-  return exact(source, '"--odyssey-left-overlay-inset":', '"--odyssey-sidebar-content-width": `${sidebarContentWidth}px`, "--odyssey-left-overlay-inset":')
+  source = exact(source, 'sidebarOverlay ? Math.max(0, sidebarWidth - cols.sidebar) : 0', 'narrowTrack ? Math.max(0, sidebarWidth - cols.sidebar) : 0')
+  source = exact(source, '"--odyssey-left-overlay-inset":', '"--odyssey-sidebar-content-width": `${sidebarContentWidth}px`, "--odyssey-left-overlay-inset":')
+  source = exact(source, 'collapsed: sidebarCollapsed,\n\t\t\t\t\t\t\twidth: sidebarWidth', 'collapsed: sidebarCollapsed,\n\t\t\t\t\t\t\twidth: sidebarContentWidth')
+  replaceBlock('"data-odyssey-sidebar-overlay":', 'onPointerDownCapture: event =>',
+    '"data-odyssey-sidebar-overlay": sidebarOverlay || void 0,\n        "data-sidebar-narrow-track": narrowTrack || void 0,\n        ')
+
+  if (legacyRail) {
+    replaceBlock('dragSidebar: (d, px) => {', 'setSidebar: (d, px) => {', '')
+    source = source.replace('sidebarLabelled: false, sidebarManuallyExpanded: false', 'sidebarManuallyExpanded: false')
+      .replaceAll('\n                        d.sidebarLabelled = false;', '')
+      .replace('d.sidebarManuallyExpanded && !d.sidebarLabelled;', 'd.sidebarManuallyExpanded;')
+  }
+  return exact(source, 'setSidebar: (d, px) => {',
+    `dragSidebar: (d, px) => {
+                        const expanded = px >= (COLLAPSED_SIDEBAR_WIDTH + 240) / 2;
+                        d.sidebar = expanded ? clampWidth(px, 240, 420) : 0;
+                        d.narrowExpanded = expanded;
+                        d.sidebarManuallyExpanded = expanded;
+                        if (expanded) d.sidebarExpandedWidth = d.sidebar;
+                    },
+                    setSidebar: (d, px) => {`)
 }

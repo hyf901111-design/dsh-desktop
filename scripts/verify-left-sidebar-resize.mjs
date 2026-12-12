@@ -122,11 +122,10 @@ try {
       assert.equal(await page.evaluate(() => window.__resizeTest.state.sidebarExpandedWidth), 320,
         'passing through the full sidebar while held must preserve the saved width')
       await page.mouse.up()
-      await expectWidth(108)
-      const labelled = await page.evaluate(() => window.__resizeTest.snapshot())
-      assert.equal(labelled.state.sidebarLabelled, true)
-      assert.equal(labelled.center.left, labelled.sidebar.right)
-      await page.mouse.move(labelled.sidebar.right, y)
+      await expectWidth(80)
+      const released = await page.evaluate(() => window.__resizeTest.snapshot())
+      assert.equal(released.center.left, released.sidebar.right)
+      await page.mouse.move(edge, y)
       await page.mouse.down()
       await dragTo(198)
       await page.mouse.up()
@@ -138,10 +137,9 @@ try {
       for (const width of [137, 83, 109, 186, 245, 143]) {
         await dragTo(width)
         assert.equal(await page.locator('[data-dsh-frame][data-sidebar-collapsed]').count(), 0,
-          'crossing the compact rails must not switch the expanded content mid-gesture')
+          'crossing the snap threshold must not switch the expanded content mid-gesture')
       }
-      // Sample every frame on release. The narrow overlay must not drop to
-      // the icon track first and then grow back to the labelled rail.
+      // Both narrow and wide windows should settle straight to the icon rail.
       const settledFrames = page.evaluate(() => new Promise(resolve => {
         const widths = []
         function measure() {
@@ -153,20 +151,20 @@ try {
       }))
       await page.mouse.up()
       const widths = await settledFrames
-      assert.ok(widths.every((width, i) => width >= 107.5 && (!i || width <= widths[i - 1] + 0.5)),
-        `release from 143 to 108 must move monotonically: ${widths}`)
-      await expectWidth(108)
-      await page.mouse.move(labelled.sidebar.right, y)
+      assert.ok(widths.every((width, i) => width >= 79.5 && (!i || width <= widths[i - 1] + 0.5)),
+        `release from 143 to 80 must move monotonically: ${widths}`)
+      await expectWidth(80)
+      await page.mouse.move(edge, y)
       await page.mouse.down()
       await dragTo(252)
       await page.evaluate(() => window.dispatchEvent(new Event('blur')))
       await page.mouse.up()
-      await expectWidth(108)
+      await expectWidth(80)
       assert.equal(await page.evaluate(() => window.__resizeTest.state.sidebarExpandedWidth), 240,
         'cancelling must retain the previous full width')
-      await page.mouse.move(labelled.sidebar.right, y)
+      await page.mouse.move(edge, y)
       await page.mouse.down()
-      await dragTo(90)
+      await dragTo(108)
       await page.mouse.up()
       await expectWidth(80)
       await page.evaluate(() => window.__resizeTest.actions.toggleSidebar())

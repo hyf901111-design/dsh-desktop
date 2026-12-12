@@ -109,14 +109,6 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
     if (element.getAttribute(name) !== next) element.setAttribute(name, next)
   }
 
-  const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
-  function setRailLabel(button: Element | null, name: string) {
-    if (!button) return
-    const fourth = name.length > 3 && /\p{Script=Han}/u.test(name) ? [...graphemes.segment(name)][3] : undefined
-    const short = fourth ? name.slice(0, fourth.index) + '…' : name
-    setAttribute(button, 'data-rail-label', short)
-  }
-
   function hideTooltip() {
     win.clearTimeout(tooltipTimer)
     tooltipAnchor = undefined
@@ -201,12 +193,6 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       if (fixedFirst && fixedFirst.nextElementSibling !== messaging) fixedFirst.after(messaging)
       else if (!fixedFirst && messaging.nextElementSibling !== rail) rail.before(messaging)
       setAttribute(messaging, 'aria-pressed', String(active === 'messaging'))
-      setRailLabel(sidebar?.querySelector('.hHd-Xa_toggle') ?? null, english() ? 'Expand' : '展开')
-      setRailLabel(sidebar?.querySelector('[data-sidebar-session-search]') ?? null, english() ? 'Search' : '搜索')
-      setRailLabel(sidebar?.querySelector('.srb-bell') ?? null, english() ? 'Notifications' : '通知')
-      setRailLabel(messaging, english() ? 'Chat' : '聊天')
-      setRailLabel(group.querySelector('[data-sidebar-home]'), english() ? 'Home' : '主页')
-      setRailLabel(more?.querySelector('button.st-more') ?? null, english() ? 'More' : '更多')
       const unread = Number(doc.body.dataset.messagingUnread ?? 0)
       const count = unread > 0 ? (unread > 99 ? '99+' : String(unread)) : ''
       if (count) setAttribute(messaging, 'data-messaging-count', count)
@@ -226,7 +212,6 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
         button.toggleAttribute('data-empty', !app)
         const name = app ? label(app) : english() ? 'Empty shortcut slot' : '空快捷位'
         setAttribute(button, 'aria-label', name)
-        setRailLabel(button, app ? name : '')
         const mask = app ? navigationAppIcon(app) : ''
         if (button.style.getPropertyValue('--navigation-glyph') !== mask) button.style.setProperty('--navigation-glyph', mask)
         if (app && (editing || app !== 'new-chat')) setAttribute(button, 'aria-pressed', String(app === (editing ? picked : active)))
