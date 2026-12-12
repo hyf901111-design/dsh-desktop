@@ -6,6 +6,7 @@ import type {
   MemorySnapshot,
   MemorySource
 } from '../../shared/memory'
+import { settingsNavIcon } from '../settings-nav-icon'
 import { memoryStyles } from './style'
 import { openMemoryDocumentEditor } from './document-editor'
 import { mountMemorySwitchStyles } from './switch'
@@ -64,7 +65,7 @@ export function mountMemoryUi(document: Document, bridge: MemoryBridge) {
     element.onclick = click
     return element
   }
-  const icon = (kind: 'memory' | 'folder' | 'arrow') => {
+  const folderIcon = () => {
     const element = document.createElementNS(
       'http://www.w3.org/2000/svg',
       'svg'
@@ -79,11 +80,7 @@ export function mountMemoryUi(document: Document, bridge: MemoryBridge) {
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
     path.setAttribute(
       'd',
-      kind === 'folder'
-        ? 'M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z'
-        : kind === 'arrow'
-          ? 'm9 6 6 6-6 6'
-          : 'M8 4a3 3 0 0 0-5 2v2a3 3 0 0 0 0 6v3a4 4 0 0 0 8 0V6a3 3 0 0 0-3-2Zm8 0a3 3 0 0 1 5 2v2a3 3 0 0 1 0 6v3a4 4 0 0 1-8 0V6a3 3 0 0 1 3-2ZM4 8h3m-4 6h4m13-6h-3m4 6h-4'
+      'M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z'
     )
     element.append(path)
     return element
@@ -201,7 +198,7 @@ export function mountMemoryUi(document: Document, bridge: MemoryBridge) {
     settings.append(settingRow('启用记忆','保存有助于后续对话的偏好和约定，在相关时使用。关闭后，已保存的内容仍会保留。',settingPending?.value??data.settings.use,checked=>void changeSetting({type:'settings',use:checked},'use',checked)))
     const row=node('div',undefined,'ew-memory-document-row'),copy=node('div',undefined,'ew-memory-row-copy'),edit=button(t('编辑'),openDocument,'ew-memory-document-edit')
     copy.append(node('strong',t('记忆.md')),node('small',t('在文档中预览、修改和删除记忆内容。')))
-    edit.setAttribute('aria-label',t('编辑记忆.md'));edit.dataset.memoryDocumentOpen='';row.append(icon('folder'),copy,edit);settings.append(row)
+    edit.setAttribute('aria-label',t('编辑记忆.md'));edit.dataset.memoryDocumentOpen='';row.append(folderIcon(),copy,edit);settings.append(row)
     if(data.document?.error){const error=node('p',data.document.error,'ew-memory-document-error');error.role='alert';settings.append(error)}
     content.append(settings,node('p',t('记忆保存在本机；使用云端模型时，相关记忆会随问题发送给模型。'),'ew-memory-privacy'))
     if(focused)page.querySelector<HTMLElement>(`[aria-label="${focused}"]`)?.focus()
@@ -261,9 +258,7 @@ export function mountMemoryUi(document: Document, bridge: MemoryBridge) {
       const nav = button('', () => activate(panel), 'VOzbGW_navCell')
       nav.dataset.memoryNav = ''
       nav.setAttribute('aria-label', t("记忆"))
-      const mark = icon('memory')
-      mark.classList.add('VOzbGW_navIcon')
-      nav.append(mark, node('span', t("记忆"), 'VOzbGW_navLabel'))
+      nav.append(settingsNavIcon(document, 'memory'), node('span', t("记忆"), 'VOzbGW_navLabel'))
       const previous = list.querySelector('[data-settings-section-id="models"]') ?? list.querySelector('[data-account-nav]')
       if (previous) previous.after(nav)
       else list.append(nav)

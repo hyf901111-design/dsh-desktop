@@ -6,7 +6,7 @@ import exploreId from './explore-assets/account-id-card.svg?raw'
 import exploreLogout from './explore-assets/account-log-out.svg?raw'
 import exploreUser from './explore-assets/account-user.svg?raw'
 import exploreAvatarEdit from './explore-assets/account-avatar-edit.svg?raw'
-import backArrow from './figma-settings-assets/back-arrow.svg?raw'
+import { settingsNavIcon } from './settings-nav-icon'
 import { publicIdLabel, installBoardUiStyles } from './research-board-dialogs'
 import type { ResearchBoardsBridge } from '../shared/research-boards'
 import sherlockLogo from '../../build/sherlock-logo.svg?raw'
@@ -873,9 +873,7 @@ export function mountAccountUi(
       trigger?.focus()
     })
     back.className = 'sherlock-settings-back'
-    const backIcon = new DOMParser().parseFromString(backArrow, 'image/svg+xml').documentElement
-    backIcon.setAttribute('aria-hidden', 'true')
-    back.prepend(document.importNode(backIcon, true))
+    back.prepend(settingsNavIcon(document, 'back'))
     const brand = document.createElement('span')
     brand.className = 'sherlock-settings-logo'
     brand.setAttribute('aria-label', 'EWork Odyssey')
@@ -884,16 +882,10 @@ export function mountAccountUi(
     nav.prepend(brand, back)
     const account = button('', () => open(true), 'VOzbGW_navCell')
     account.dataset.accountNav = ''
-    const icon = new DOMParser().parseFromString(
-      '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M11.0307 5.46369C11.0305 3.78995 9.6734 2.43357 7.99961 2.43357C6.32601 2.43379 4.96972 3.79009 4.96949 5.46369C4.96949 7.13748 6.32587 8.49455 7.99961 8.49477C9.67354 8.49477 11.0307 7.13762 11.0307 5.46369ZM12.3163 5.46369C12.3163 7.84777 10.3837 9.78042 7.99961 9.78042C5.61572 9.7802 3.68288 7.84763 3.68288 5.46369C3.6831 3.07993 5.61586 1.14718 7.99961 1.14695C10.3836 1.14695 12.3161 3.0798 12.3163 5.46369Z" fill="currentColor"/><path d="M8.00002 10.3316C11.7343 10.3316 14.1864 11.8997 15.0387 14.4445L14.4292 14.6483L13.8197 14.8531C13.1955 12.9893 11.3673 11.6182 8.00002 11.6182C4.63277 11.6182 2.80455 12.9893 2.18031 14.8531L1.5708 14.6483L0.961304 14.4445C1.81368 11.8997 4.26579 10.3316 8.00002 10.3316Z" fill="currentColor"/></svg>',
-      'image/svg+xml'
-    ).documentElement
-    icon.setAttribute('class', 'VOzbGW_navIcon')
-    icon.setAttribute('aria-hidden', 'true')
     const label = document.createElement('span')
     label.className = 'VOzbGW_navLabel'
     label.textContent = '账户信息'
-    account.append(document.importNode(icon, true), label)
+    account.append(settingsNavIcon(document, 'account'), label)
     const list = nav.querySelector('.VOzbGW_navList')
     const general = list?.querySelector('[data-settings-section-id="general"]')
     if (general) general.after(account)

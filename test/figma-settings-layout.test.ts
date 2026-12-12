@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
+import { settingsNavIcon } from '../src/preload/settings-nav-icon'
 import { Window } from 'happy-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { patchFigmaSettingsGeneral, patchFigmaSettingsModels } from '../scripts/lib/figma-settings-client.mjs'
@@ -38,6 +39,23 @@ function registry() {
   }
 }
 describe('Figma settings real slot composition', () => {
+  it('renders distinct solid icons for the native and injected sidebar controls', async () => {
+    const source = patchFigmaSettingsGeneral(await readFile(generalPath, 'utf8'))
+    expect(patchFigmaSettingsGeneral(source)).toBe(source)
+    const native = new Function('react', 'SettingsRoot_module_css_default',
+      source.slice(source.indexOf('function navIcon('), source.indexOf('function SettingsPanel(')) + '\nreturn navIcon;'
+    )(react, { navIcon: 'VOzbGW_navIcon' })
+    const doc = new Window().document as unknown as Document
+    const icons = ['general', 'session-archive', 'models', 'about', 'plugins', 'agent-presets']
+      .map(id => renderToStaticMarkup(native(id)))
+    for (const name of ['back', 'account', 'memory'] as const) icons.push(settingsNavIcon(doc, name).outerHTML)
+    doc.body.innerHTML = icons.join('')
+    const paths = [...doc.querySelectorAll('svg.VOzbGW_navIcon[aria-hidden=true][fill=currentColor] > path[fill-rule=evenodd]')]
+    expect(paths).toHaveLength(icons.length)
+    expect(new Set(paths.map(path => path.getAttribute('d'))).size).toBe(icons.length)
+    expect(doc.querySelector('[stroke]')).toBeNull()
+  })
+
   it('preserves one instance of every settings control in the correct group', async () => {
     const {GeneralSection,createFigmaGeneralItems} = await loadComposition()
     const ledger = registry(), face = createFigmaGeneralItems(ledger.ctx)
