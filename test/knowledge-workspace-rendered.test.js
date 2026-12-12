@@ -380,6 +380,18 @@ it('resizes the classification rail and preserves room for the file list', async
     expect(await divider.getAttribute('aria-valuenow')).toBe(await divider.getAttribute('aria-valuemin'))
     await divider.dblclick()
     await expect.poll(async () => (await rail.boundingBox()).width).toBe(original.width)
+
+    await page.getByRole('button', { name: /手动收藏 1/ }).click()
+    const fileName = list.locator('.knowledge-file-title > span').first()
+    for (const width of [900, 720, 480, 420]) {
+      await page.setViewportSize({ width, height: 710 })
+      await divider.press('End')
+      expect((await list.getByRole('heading', { name: '手动收藏' }).boundingBox()).width).toBeGreaterThan(60)
+      expect((await fileName.boundingBox()).width).toBeGreaterThan(72)
+      expect(await list.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    }
+    await divider.hover()
+    expect(await divider.evaluate(el => getComputedStyle(el, '::after').width)).toBe('1px')
   } finally { await page.close() }
 }, 15_000)
 

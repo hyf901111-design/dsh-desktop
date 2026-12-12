@@ -23,7 +23,8 @@ export function KnowledgeNavigationDivider({ navigationId }: { navigationId: str
       const layout = win.getComputedStyle(body)
       const min = parseFloat(layout.getPropertyValue('--knowledge-nav-min'))
       const available = body.clientWidth - parseFloat(layout.paddingLeft) - parseFloat(layout.paddingRight)
-      const max = Math.max(min, Math.min(available - parseFloat(layout.getPropertyValue('--knowledge-list-min')),
+      const max = Math.max(min, Math.min(available * parseFloat(layout.getPropertyValue('--knowledge-nav-fraction')),
+        available - parseFloat(layout.getPropertyValue('--knowledge-list-min')),
         parseFloat(layout.getPropertyValue('--knowledge-nav-max'))))
       return { min, max }
     }
