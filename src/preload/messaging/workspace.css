@@ -384,6 +384,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-emoji-section + .im-emoji-section { border-top: 1px solid var(--im-line); margin-top: 5px; padding-top: 6px; }
 .im-emoji-heading { margin: 3px 5px 4px; color: var(--im-muted); font-size: 11px; font-weight: 500; }
 .im-message-empty { margin: 36px auto; text-align: center; color: var(--im-faint); font-size: 13px; }
+.im-workspace .im-message-empty .im-empty-peer { display: flex; flex-direction: column; gap: 5px; margin: 0 auto 8px; padding: 4px 8px; }
 .im-workspace .im-message-empty .im-join-person {
   display: inline; max-width: 100%; padding-inline: 2px; border-radius: 3px; color: var(--im-accent);
   white-space: normal; overflow-wrap: anywhere;

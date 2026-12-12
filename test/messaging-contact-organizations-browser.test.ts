@@ -29,6 +29,7 @@ it('groups names by initial, independently collapses organizations and finds con
     let groupMessages = [{id:'group-reply', conversationId:groupId, senderId:roomAssistantId, senderName:'本地测试账号的资料助手',
       text:'## 方案\\n\\n1. **群里可见的回复**，见 [资料](https://example.com/reference)。', mentions:[], attachments:[], createdAt:now, status:'sent'}]
     const conversation = {id:'direct:chen', title:'陈予安', kind:'direct', memberIds:['tester','chen'], updatedAt:now, unread:0}
+    const newContactChat = {id:'direct:lin', title:'林知夏', kind:'direct', memberIds:['tester','lin'], updatedAt:now, unread:0}
     const selfChat = {id:'direct:tester', title:'本地测试账号', kind:'direct', memberIds:['tester'], updatedAt:now, unread:0}
     const selfMessages = []
     let contactPicture
@@ -89,7 +90,7 @@ it('groups names by initial, independently collapses organizations and finds con
             if (request.accountId !== 'tester' || request.personId !== 'chen' || request.revision !== people[1].avatarRevision) return {}
             return { image: contactPicture }
           case 'create-direct':
-            const direct = { chen: conversation, tester: selfChat }[request.userId]
+            const direct = { chen: conversation, lin: newContactChat, tester: selfChat }[request.userId]
             if (!direct) throw Error('Unexpected contact '+request.userId)
             snapshot.conversations = [...snapshot.conversations.filter(item => item.id !== direct.id), direct]
             return direct
@@ -129,6 +130,9 @@ it('groups names by initial, independently collapses organizations and finds con
             return outgoing
           }
           case 'thread':
+            if (request.conversationId === newContactChat.id) return {
+              conversationId:newContactChat.id, draft:{conversationId:newContactChat.id, text:'', attachments:[], mentions:[]}, messages:[]
+            }
             if (request.conversationId === groupId) return {
               conversationId:groupId, draft:{conversationId:groupId, text:'', attachments:[], mentions:[]},
               messages:groupMessages, groupAssistantTyping
@@ -206,6 +210,12 @@ it('groups names by initial, independently collapses organizations and finds con
     await tooltip.waitFor()
     await page.keyboard.press('Escape')
     await tooltip.waitFor({ state: 'hidden' })
+    await page.getByRole('button', { name: '林知夏', exact: true }).click()
+    await page.getByRole('button', { name: '查看林知夏的资料', exact: true }).click()
+    const newContactProfile = page.getByRole('dialog', { name: '用户资料' })
+    await newContactProfile.getByRole('button', { name: '与 Athena 聊天', exact: true }).waitFor()
+    await page.keyboard.press('Escape')
+    await page.getByRole('tab', { name: '联系人', exact: true }).click()
     const athena = page.locator('.im-athena-contact').filter({ hasText: '主智能体' })
     await expect.poll(() => athena.innerText()).toContain('Athena')
     const selfChat = page.locator('.im-contacts').getByRole('button', { name: '本地测试账号 自己' })

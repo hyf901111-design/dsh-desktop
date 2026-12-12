@@ -1,4 +1,4 @@
-import { isMessagingAssistant, isMessagingGroupAssistant, parseProactiveAgentMessage } from '../../shared/messaging'
+import { isMessagingAssistant, isMessagingGroupAssistant, messagingConversationId, parseProactiveAgentMessage } from '../../shared/messaging'
 import { DEFAULT_ATHENA_PROFILE, type AthenaIdentity } from '../../shared/athena-profile'
 import React, { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type UIEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -262,7 +262,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     return URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: file.mime }))
   }, [load])
   const [profile, setProfile] = useState<
-    { messageId: string; anchor: HTMLButtonElement } | { person: MessagingPerson; noticeId: string; anchor: HTMLButtonElement }
+    { messageId: string; anchor: HTMLButtonElement } | { person: MessagingPerson; noticeId?: string; anchor: HTMLButtonElement }
   >()
   const dismissProfile = React.useCallback(() => setProfile(undefined), [])
   const previous = useRef({ conversationId: '', first: '', last: '', height: 0, viewport: 0, top: 0, typing: '', active: false })
@@ -279,6 +279,8 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   }, [group, messages])
 
   const emptyMessage = !canSend ? '暂无本机消息记录' : group ? '暂无消息' : '发一条消息，开始沟通'
+  const emptyPeer = !messages.length && !group && !contactChat && people.find(person =>
+    person.id !== accountId && messagingConversationId('direct', person.id) === conversationId)
   const joinedPeople = !canLoadEarlier && !loading ? joinNotice ?? [] : []
   const firstCreatedAt = messages[0]?.createdAt ?? 0
   const visibleNotices = loading ? [] : joinNotices?.filter(notice => !canLoadEarlier || notice.createdAt >= firstCreatedAt) ?? []
@@ -509,7 +511,14 @@ export function Messages({ messages, accountId, conversationId, group, people, d
         {loadingEarlier ? '正在加载…' : '查看更早的消息'}
       </button>}
       {joinedPeople.length > 0 && renderJoinNotice('initial-join', joinedPeople)}
-      {!loading && !timeline.length && !joinedPeople.length && !typing && <p className="im-message-empty">{emptyMessage}</p>}
+      {!loading && !timeline.length && !joinedPeople.length && !typing && <div className="im-message-empty">
+        {emptyPeer && <button type="button" className="im-empty-peer" aria-label={`查看${emptyPeer.name}的资料`}
+          aria-haspopup="dialog" aria-expanded={profilePerson?.id === emptyPeer.id}
+          onClick={event => setProfile({ person: emptyPeer, anchor: event.currentTarget })}>
+          <Avatar name={emptyPeer.name} personId={emptyPeer.id} /><span>{emptyPeer.name}</span>
+        </button>}
+        {emptyMessage}
+      </div>}
       {timeline.map((entry, index) => {
         if ('people' in entry) return renderJoinNotice(entry.id, entry.people)
         const message = entry
