@@ -133,7 +133,13 @@ try {
       await expectWidth(240)
       await page.mouse.move(collapsed.sidebar.left + 240, y)
       await page.mouse.down()
-      await dragTo(143)
+      // Reverse twice without releasing the fully expanded sidebar. The edge
+      // follows each move, but the content must keep its layout until release.
+      for (const width of [137, 83, 109, 186, 245, 143]) {
+        await dragTo(width)
+        assert.equal(await page.locator('[data-dsh-frame][data-sidebar-collapsed]').count(), 0,
+          'crossing the compact rails must not switch the expanded content mid-gesture')
+      }
       // Sample every frame on release. The narrow overlay must not drop to
       // the icon track first and then grow back to the labelled rail.
       const settledFrames = page.evaluate(() => new Promise(resolve => {

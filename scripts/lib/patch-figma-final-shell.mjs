@@ -613,6 +613,16 @@ function patchNarrowSidebarTracks(source) {
     'narrowTrack ? Math.max(0, sidebarWidth - cols.sidebar) : 0')
   source = exact(source, '"data-sidebar-labelled": sidebarLabelled || void 0,',
     '"data-sidebar-labelled": sidebarLabelled || void 0,\n        "data-sidebar-narrow-track": narrowTrack || void 0,')
-  return exact(source, 'style: sidebarOverlay ? { width: sidebarWidth, position: "relative", zIndex: 19 } : void 0,',
+  source = exact(source, 'style: sidebarOverlay ? { width: sidebarWidth, position: "relative", zIndex: 19 } : void 0,',
     'style: narrowTrack ? { width: sidebarWidth, position: "relative", zIndex: 19 } : void 0,')
+  // Resize the clipping column continuously. The sidebar's own delayed collapse
+  // remounts its buttons, so switch its content layout only on a committed drop.
+  source = exact(source, 'const sidebarCollapsed = previewWidth === null ? settledCollapsed : previewWidth < 240;', 'const sidebarCollapsed = settledCollapsed;')
+  source = exact(source, 'const sidebarLabelled = sidebarCollapsed && (previewWidth === null ? panels.sidebarLabelled : previewWidth >= 108);',
+    'const sidebarLabelled = sidebarCollapsed && panels.sidebarLabelled;')
+  source = exact(source, 'const cols = computeColumns(viewport, narrowTrack',
+    'const sidebarContentWidth = sidebarCollapsed ? (sidebarLabelled ? 108 : COLLAPSED_SIDEBAR_WIDTH) : Math.max(240, sidebarWidth);\n      const cols = computeColumns(viewport, narrowTrack')
+  source = exact(source, 'collapsed: sidebarCollapsed,\n\t\t\t\t\t\t\twidth: sidebarWidth',
+    'collapsed: sidebarCollapsed,\n\t\t\t\t\t\t\twidth: sidebarContentWidth')
+  return exact(source, '"--odyssey-left-overlay-inset":', '"--odyssey-sidebar-content-width": `${sidebarContentWidth}px`, "--odyssey-left-overlay-inset":')
 }

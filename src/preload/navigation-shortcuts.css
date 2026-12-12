@@ -468,6 +468,24 @@ button[data-messaging-entry] > [data-messaging-glyph] {
   white-space: nowrap;
 }
 
+/* The expanded header gives its space to search. Keyboard users can still
+   tab to the collapse action and see it while it has keyboard focus. */
+[data-dsh-frame]:not([data-sidebar-collapsed]) [data-dsh-sidebar-wide=true] .hHd-Xa_logoRow .hHd-Xa_toggle:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+
+/* Keep compact buttons in their original column while the outside edge moves. */
+[data-dsh-frame][data-dragging] .pI_x6G_sidebarCol [data-dsh-sidebar-wide=false] {
+  width: var(--odyssey-sidebar-content-width);
+  box-sizing: border-box;
+}
+
 /* Intermediate rail: share one icon column and one label column from top to bottom. */
 body [data-sidebar-labelled] [data-dsh-sidebar-root][data-dsh-sidebar-wide=false] {
   padding-inline: 6px !important;
