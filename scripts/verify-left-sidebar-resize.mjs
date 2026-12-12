@@ -128,16 +128,32 @@ try {
       await page.mouse.move(edge, y)
       await page.mouse.down()
       await dragTo(198)
+      // At the width from the reported screenshot, both dragging directions
+      // should reveal the expanded navigation before pointer-up.
+      const expectExpandedAppearance = async direction => {
+        await page.waitForFunction(direction => {
+          const scope = document.querySelector('[data-sidebar-reveal="' + direction + '"]')
+          const root = scope?.querySelector('[data-dsh-sidebar-root]')
+          if (!root || root.dataset.dshSidebarWide !== String(direction === 'opening')) return false
+          const wide = direction === 'opening' ? 'new' : 'old'
+          const rail = direction === 'opening' ? 'old' : 'new'
+          return getComputedStyle(scope, '::view-transition-' + wide + '(root)').opacity === '1' &&
+            getComputedStyle(scope, '::view-transition-' + rail + '(root)').opacity === '0'
+        }, direction)
+        assert.equal(await page.locator('[data-dsh-sidebar-root]').count(), 1)
+      }
+      await expectExpandedAppearance('opening')
       await page.mouse.up()
       await expectWidth(240)
       await page.mouse.move(collapsed.sidebar.left + 240, y)
       await page.mouse.down()
       // Reverse twice without releasing the fully expanded sidebar. The edge
-      // follows each move, but the content must keep its layout until release.
-      for (const width of [137, 83, 109, 186, 245, 143]) {
+      // follows each move, while the saved position stays expanded until release.
+      for (const width of [137, 83, 109, 198, 245, 143]) {
         await dragTo(width)
-        assert.equal(await page.locator('[data-dsh-frame][data-sidebar-collapsed]').count(), 0,
-          'crossing the snap threshold must not switch the expanded content mid-gesture')
+        if (width === 198) await expectExpandedAppearance('closing')
+        assert.equal(await page.evaluate(() => window.__resizeTest.state.sidebar), 240,
+          'previewing either appearance must not change the saved sidebar position')
       }
       // Both narrow and wide windows should settle straight to the icon rail.
       const settledFrames = page.evaluate(() => new Promise(resolve => {

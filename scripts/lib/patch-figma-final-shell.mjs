@@ -283,8 +283,8 @@ export function patchFigmaFinalConversation(source) {
 }
 
 export function patchFigmaFinalLayout(source) {
-  if (source.includes('/* ODYSSEY_TWO_POSITION_SIDEBAR */')) return source
-  if (source.includes('/* ODYSSEY_LABELLED_SIDEBAR_RAIL */')) return patchSidebarResize(source)
+  if (source.includes('/* ODYSSEY_TWO_POSITION_SIDEBAR */')) return patchSidebarReveal(source)
+  if (source.includes('/* ODYSSEY_LABELLED_SIDEBAR_RAIL */')) return patchSidebarReveal(patchSidebarResize(source))
   // Reserve canvas space on smaller windows, using the native layout store so
   // the sidebar width, resize handles and user toggle all stay in sync.
   if (!source.includes('/* ODYSSEY_RESEARCH_SIDEBAR_POLICY */')) {
@@ -512,7 +512,7 @@ export function patchFigmaFinalLayout(source) {
   source = exact(source, 'clampWidth(px, 264, 420)', 'clampWidth(px, 240, 420)')
   source = exact(source, '!sidebarCollapsed && !sidebarOverlay && (0, react_jsx_runtime.jsx)(SidebarDragHandle,',
     '/* ODYSSEY_ALWAYS_MOUNT_SIDEBAR_HANDLE */ (0, react_jsx_runtime.jsx)(SidebarDragHandle,')
-  return patchSidebarResize(source)
+  return patchSidebarReveal(patchSidebarResize(source))
 }
 
 // Both pristine vendor modules and previously patched checkouts go through
@@ -591,4 +591,76 @@ function patchSidebarResize(source) {
                         if (expanded) d.sidebarExpandedWidth = d.sidebar;
                     },
                     setSidebar: (d, px) => {`)
+}
+
+// Keep one live navigation tree. Chromium composites its two appearances inside
+// the sidebar only; the resize handle remains outside the scoped transition.
+function useSidebarReveal(previewWidth, collapsed, compactWidth) {
+  const scope = react.useRef(null)
+  const [alternate, setAlternate] = react.useState(null)
+  const revealing = previewWidth !== null && (collapsed ? previewWidth > compactWidth : previewWidth < 240)
+  const direction = revealing ? (collapsed ? 'opening' : 'closing') : null
+  react.useLayoutEffect(() => {
+    if (!direction) return
+    const element = scope.current
+    if (typeof element?.startViewTransition !== 'function' || typeof globalThis.ViewTransition?.prototype.waitUntil !== 'function') return
+    let active = true
+    let release
+    const held = new Promise(resolve => { release = resolve })
+    const transition = element.startViewTransition(() => {
+      if (active) react_dom.flushSync(() => setAlternate(direction))
+    })
+    transition.waitUntil(held)
+    // A release or app switch can cancel capture before the first frame.
+    transition.ready.catch(() => {})
+    return () => {
+      active = false
+      release()
+      transition.skipTransition()
+      setAlternate(null)
+    }
+  }, [direction])
+  const progress = Math.max(0, Math.min(1, ((previewWidth ?? compactWidth) - compactWidth) / (240 - compactWidth)))
+  const ease = value => {
+    const t = Math.max(0, Math.min(1, value))
+    return t * t * (3 - 2 * t)
+  }
+  const strip = compactWidth * (1 - ease(progress / .83))
+  return {
+    scope, direction,
+    collapsed: direction && alternate === direction ? !collapsed : collapsed,
+    style: direction ? {
+      '--sidebar-rail-offset': (strip - compactWidth) / 2 + 'px',
+      '--sidebar-rail-clip': (compactWidth - strip) / 2 + 'px',
+      '--sidebar-rail-width': compactWidth + 'px',
+      '--sidebar-reveal-inset': strip + 'px',
+      '--sidebar-rail-opacity': 1 - ease((progress - .1) / .43),
+      '--sidebar-content-opacity': ease(progress / .53)
+    } : undefined
+  }
+}
+
+function patchSidebarReveal(source) {
+  if (source.includes('/* ODYSSEY_SCOPED_SIDEBAR_REVEAL */')) return source
+  source = exact(source, 'const sidebarContentWidth = sidebarCollapsed ?',
+    '/* ODYSSEY_SCOPED_SIDEBAR_REVEAL */ const reveal = (' + useSidebarReveal.toString() + ')(previewWidth, sidebarCollapsed, COLLAPSED_SIDEBAR_WIDTH);\n      const sidebarContentWidth = reveal.collapsed ?')
+  source = exact(source, '"data-sidebar-collapsed": sidebarCollapsed || void 0,', '"data-sidebar-collapsed": reveal.collapsed || void 0,')
+  const slot = 'children: renderSlot("sidebar", {\n\t\t\t\t\t\t\tcollapsed: sidebarCollapsed,\n\t\t\t\t\t\t\twidth: sidebarContentWidth\n\t\t\t\t\t\t})'
+  return exact(source, slot, `children: (0, react_jsx_runtime.jsx)("div", {
+              ref: reveal.scope, "data-sidebar-appearance": true,
+              "data-sidebar-resizing": previewWidth !== null || void 0,
+              "data-sidebar-reveal": reveal.direction || void 0, style: reveal.style,
+              children: renderSlot("sidebar", { collapsed: reveal.collapsed, width: sidebarContentWidth })
+            })`)
+}
+
+export function patchSidebarRevealTiming(source) {
+  const anchor = 'const column = (0, react.useRef)(null);'
+  return exact(source, anchor, anchor + `
+            const wasResizing = react.useRef(false);
+            react.useLayoutEffect(() => {
+                const resizing = !!column.current?.closest("[data-sidebar-resizing]");
+                if ((resizing || wasResizing.current) && settled !== collapsed) setSettled(collapsed);
+                wasResizing.current = resizing;
+            });`)
 }
