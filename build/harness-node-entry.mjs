@@ -3,6 +3,18 @@ import path from 'node:path'
 import { registerHooks } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+const startedAt = performance.now()
+const startupMilestones = new Map([
+  ['/dsh/lib/profile-boot-', 'profile loader'],
+  ['/dsh-app-boot/', 'application loader'],
+  ['/dsh-web-app/', 'web plugin'],
+  ['/dsh-file-drop/', 'attachment plugin'],
+  ['/dsh-better-sidebar/', 'sidebar plugin']
+])
+function logStartup(stage) {
+  process.stdout.write(`[harness-node] ${stage} +${Math.round(performance.now() - startedAt)}ms\n`)
+}
+
 const [dshEntryPath, ...dshArguments] = process.argv.slice(2)
 
 // A Finder launch can have only the system PATH. Shell tools run from the
@@ -120,7 +132,17 @@ if (installedCliUrl || bundledPackageEntries.size > 0) {
       if (installedCliUrl && harnessCorePackages.has(specifier)) {
         return nextResolve(specifier, { ...context, parentURL: installedCliUrl })
       }
-      return nextResolve(specifier, context)
+      const resolved = nextResolve(specifier, context)
+      // Emit only fixed stage names, never arbitrary plugin URLs or user paths.
+      if (startupMilestones.size) {
+        for (const [suffix, stage] of startupMilestones) {
+          if (resolved.url.includes(suffix)) {
+            startupMilestones.delete(suffix)
+            logStartup(`resolving ${stage}`)
+          }
+        }
+      }
+      return resolved
     }
   })
 }
@@ -147,9 +169,11 @@ if (!desktopParentAlive) {
   process.argv = [process.execPath, dshEntryPath, ...dshArguments]
   try {
     await import(pathToFileURL(dshEntryPath).href)
-    process.stdout.write('[harness-node] DSH entry loaded\n')
+    logStartup('DSH entry loaded')
   } catch (error) {
     report('DSH entry failed', error?.stack ?? error)
     process.exitCode = 1
+  } finally {
+    startupMilestones.clear()
   }
 }

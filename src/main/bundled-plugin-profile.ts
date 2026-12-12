@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import {
   constants,
-  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -13,7 +12,7 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs'
-import { rm, symlink } from 'node:fs/promises'
+import { cp, rm, symlink } from 'node:fs/promises'
 import path from 'node:path'
 import { copyWindowsProfile, createPrivateWindowsProfileRoot } from './windows-profile-copy'
 
@@ -24,6 +23,7 @@ export interface BundledPluginProfileInstallOptions {
   userDataPath: string
   bundledProfilePath: string
   appVersion: string
+  signal?: AbortSignal
   now?: Date
 }
 
@@ -110,12 +110,15 @@ function profileFingerprint(profilePath: string, appVersion: string): string {
   return hash.digest('hex')
 }
 
-function copyProfile(source: string, target: string): void {
-  cpSync(source, target, {
-    recursive: true,
-    force: true,
-    preserveTimestamps: true,
-    mode: constants.COPYFILE_FICLONE
+// A matching receipt describes the shipped tree, not necessarily what remains
+// on disk after a repair or a partial removal. Only inspect direct dependencies.
+function hasInstalledModules(source: string, target: string, dependencies: string[]): boolean {
+  return dependencies.every(name => {
+    const bundled = path.join(source, 'modules', name)
+    const installed = path.join(target, 'node_modules', name)
+    return existsSync(installed) && ['package.json', 'index.js', 'client.js', 'lib/index.js', 'lib/client.js'].every(file =>
+      !existsSync(path.join(bundled, file)) || existsSync(path.join(installed, file))
+    )
   })
 }
 
@@ -245,12 +248,14 @@ export async function installBundledPluginProfile(
     if (receipt.appVersion === options.appVersion && receipt.fingerprint === fingerprint) {
       return { installed: false, plugins }
     }
-    if (windowsPreparation && typeof receipt.appVersion === 'string' &&
+    if (typeof receipt.appVersion === 'string' &&
         receipt.appVersion !== options.appVersion &&
-        profileFingerprint(options.bundledProfilePath, receipt.appVersion) === receipt.fingerprint) {
+        profileFingerprint(options.bundledProfilePath, receipt.appVersion) === receipt.fingerprint &&
+        hasInstalledModules(options.bundledProfilePath, targetProfilePath, Object.keys(manifest.dependencies ?? {}))) {
       // Older receipts salt the bundled content hash with their application
       // version. Recompute that hash to recognize plugin-identical upgrades.
-      windowsPreparation.signal.throwIfAborted()
+      windowsPreparation?.signal.throwIfAborted()
+      options.signal?.throwIfAborted()
       const directory = mkdtempSync(path.join(harnessPath, '.bundled-plugin-profile-receipt-'))
       const draft = path.join(directory, RECEIPT_FILENAME)
       try {
@@ -281,7 +286,17 @@ export async function installBundledPluginProfile(
       // live profile and its receipt are committed together on the main thread.
       signal.throwIfAborted()
     } else {
-      copyProfile(options.bundledProfilePath, stagedProfilePath)
+      // Keep Electron responsive while installing a new tree on a cold disk.
+      await cp(options.bundledProfilePath, stagedProfilePath, {
+        recursive: true,
+        preserveTimestamps: true,
+        mode: constants.COPYFILE_FICLONE,
+        filter: () => {
+          options.signal?.throwIfAborted()
+          return true
+        }
+      })
+      options.signal?.throwIfAborted()
     }
     const packagedModulesPath = path.join(stagedProfilePath, 'modules')
     const installedModulesPath = path.join(stagedProfilePath, 'node_modules')
@@ -311,14 +326,13 @@ export async function installBundledPluginProfile(
       plugins,
       ...(backupDirectory ? { backupDirectory } : {})
     }
-    const receiptDestination = windowsPreparation ? path.join(stageRoot, RECEIPT_FILENAME) : receiptPath
+    const receiptDestination = path.join(stageRoot, RECEIPT_FILENAME)
     writeProfileReceipt(receiptDestination, nextReceipt)
-    if (windowsPreparation) renameSync(receiptDestination, receiptPath)
+    renameSync(receiptDestination, receiptPath)
     return { installed: true, plugins, ...(backupDirectory ? { backupDirectory } : {}) }
   } catch (error) {
     if (newProfileInstalled) {
-      if (windowsPreparation) renameSync(targetProfilePath, stagedProfilePath)
-      else rmSync(targetProfilePath, { recursive: true, force: true })
+      renameSync(targetProfilePath, stagedProfilePath)
     }
     if (oldProfileMoved && backupDirectory && existsSync(backupDirectory)) {
       renameSync(backupDirectory, targetProfilePath)
@@ -326,7 +340,6 @@ export async function installBundledPluginProfile(
     if (alternateRoot) await rm(alternateRoot, { recursive: true, force: true, maxRetries: 3 })
     throw error
   } finally {
-    if (windowsPreparation) await rm(stageRoot, { recursive: true, force: true, maxRetries: 3 })
-    else rmSync(stageRoot, { recursive: true, force: true })
+    await rm(stageRoot, { recursive: true, force: true, maxRetries: 3 })
   }
 }
