@@ -1,8 +1,9 @@
-import { ATHENA_APPS, MESSAGING_CHANGED, MESSAGING_OPEN_CONVERSATION, MESSAGING_REQUEST } from '../shared/messaging'
+import { ATHENA_APPS, MESSAGING_CHANGED, MESSAGING_OPEN_CONVERSATION, MESSAGING_REQUEST, type MessagingResult } from '../shared/messaging'
 import { MENU_BAR_OPEN, MENU_BAR_RECENCY, type MenuBarTarget } from '../shared/menu-bar-tasks'
 import { sidebarUsageTimes, subscribeSidebarUsage } from '../../scripts/lib/sidebar-session-recency.mjs'
 import { requestBoardPageAction } from './research-board-dialogs'
 import { mountMessagingWorkspace } from './messaging/workspace'
+import { assistantImages } from './messaging/assistant-images'
 import {bindFactoryGoalRequests} from './app-factory/goal'
 import { configureFactoryAssetStorage } from './app-factory/board'
 import { createNativeFactoryAssetStorage } from './app-factory/native-asset-storage'
@@ -440,6 +441,14 @@ function initializeUi(): void {
   const disposeKnowledge = mountKnowledgeWorkspace(document, workspaceSurfaceHost, {
     memory: knowledgeMemory,
     cloudRequest: (command: CloudKnowledgeCommand) => ipcRenderer.invoke('knowledge:cloud-request', command),
+    async primaryAssistant() {
+      const identity: MessagingResult<'primary-assistant-identity'> = await ipcRenderer.invoke(MESSAGING_REQUEST, { action: 'primary-assistant-identity' })
+      return identity && { name: identity.name, avatar: assistantImages[identity.character] ?? assistantImages.athena }
+    },
+    subscribeAssistant: listener => {
+      ipcRenderer.on(MESSAGING_CHANGED, listener)
+      return () => ipcRenderer.removeListener(MESSAGING_CHANGED, listener)
+    },
     openFileInEditor,
     openImageFactorySource,
     openImageFactoryCopy,

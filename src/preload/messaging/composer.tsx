@@ -3,14 +3,16 @@ import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_TEXT_
 import { AttachmentCard, IconButton, imageMime, PersonRow, summary, type ReadAttachment } from './components'
 import { MessagingIcon } from './icons'
 import { StickerPicker, type StickerLibrary } from './sticker-picker'
+import { EmojiChoices } from './emoji-choices'
 
 const popovers = ['emoji', 'capture', 'mention'] as const
 type Popover = typeof popovers[number]
 
-export function Composer({ draft, people, group, busy, reply, change, send, choose, paste, remove, preview, annotate, copyImage, capture, load, report, stickers }: {
+export function Composer({ draft, people, group, textOnly, busy, reply, change, send, choose, paste, remove, preview, annotate, copyImage, capture, load, report, stickers }: {
   draft: MessagingDraft
   people: MessagingPerson[]
   group: boolean
+  textOnly?: boolean
   busy: boolean
   reply?: MessagingMessage
   change: (update: Partial<MessagingDraft>) => void
@@ -127,7 +129,7 @@ export function Composer({ draft, people, group, busy, reply, change, send, choo
       <textarea ref={text} rows={1} maxLength={MESSAGING_TEXT_LIMIT} aria-label="输入消息" placeholder="输入消息…"
         value={draft.text} readOnly={busy} onChange={event => update(event.target.value, event.target.selectionStart)}
         onPaste={event => {
-          if (busy || full) return
+          if (textOnly || busy || full) return
           const files = Array.from(event.clipboardData.files)
           if (files.length) {
             event.preventDefault()
@@ -161,16 +163,18 @@ export function Composer({ draft, people, group, busy, reply, change, send, choo
         <IconButton icon="smile" label="表情" aria-expanded={pop === 'emoji'} disabled={busy}
           onClick={() => setPop(pop === 'emoji' ? undefined : 'emoji')} />
         {group && <IconButton icon="at" label="提及群成员" aria-expanded={pop === 'mention'} disabled={busy} onClick={showMention} />}
-        <IconButton icon="scissors" label="截图与录屏" className="im-capture-tools"
+        {!textOnly && <><IconButton icon="scissors" label="截图与录屏" className="im-capture-tools"
           disabled={busy || full} aria-expanded={pop === 'capture'} onClick={() => setPop(pop === 'capture' ? undefined : 'capture')}>
           <MessagingIcon name="down" />
         </IconButton>
-        <IconButton icon="clip" label={full ? '最多添加 4 个附件' : '添加图片或文件'} disabled={busy || full} onClick={choose} />
+        <IconButton icon="clip" label={full ? '最多添加 4 个附件' : '添加图片或文件'} disabled={busy || full} onClick={choose} /></>}
         <IconButton icon="arrow" label="发送消息" className="im-send" disabled={!valid} onClick={() => { setPop(undefined); send() }} />
       </div>
     </div>
-    {pop === 'emoji' && <StickerPicker busy={busy} insertEmoji={item => insert(item)} report={report}
-      dismiss={() => setPop(undefined)} library={{ ...stickers, send: image => { setPop(undefined); stickers.send(image) } }} />}
+    {pop === 'emoji' && (textOnly ? <div className="im-popover im-emojis" aria-label="表情">
+      <div className="im-sticker-scroll"><EmojiChoices select={item => insert(item)} disabled={busy} /></div>
+    </div> : <StickerPicker busy={busy} insertEmoji={item => insert(item)} report={report}
+      dismiss={() => setPop(undefined)} library={{ ...stickers, send: image => { setPop(undefined); stickers.send(image) } }} />)}
     {pop === 'capture' && <div className="im-popover im-capture-menu" aria-label="截图与录屏">
       <button type="button" onClick={() => { setPop(undefined); capture(false) }}><MessagingIcon name="scissors" />截图</button>
       <button type="button" onClick={() => { setPop(undefined); capture(true) }}><MessagingIcon name="recording" />录屏</button>

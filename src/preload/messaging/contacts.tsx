@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { pinyin } from 'pinyin-pro'
+import type { AthenaIdentity } from '../../shared/athena-profile'
 import { isMessagingPublicId, type MessagingContactMatch, type MessagingPerson } from '../../shared/messaging'
 import { Avatar, IconButton, Modal, PersonRow } from './components'
 import { MessagingIcon } from './icons'
@@ -23,8 +24,9 @@ function contactGroups(people: MessagingPerson[]) {
   return groups
 }
 
-export function OrganizationContacts({ name, people, expanded = true, toggle, open }: {
+export function OrganizationContacts({ name, people, expanded = true, toggle, open, contactAssistants, openAssistant }: {
   name: string; people: MessagingPerson[]; expanded?: boolean; toggle?: () => void; open: (id: string) => void
+  contactAssistants: ReadonlyMap<string, AthenaIdentity>; openAssistant: (id: string) => void
 }) {
   const membersId = useId()
   return <section className="im-organization-contacts" aria-label={name}>
@@ -36,7 +38,11 @@ export function OrganizationContacts({ name, people, expanded = true, toggle, op
     <div id={membersId} className="im-organized-members" hidden={!expanded}>
       {expanded && [...contactGroups(people)].map(([letter, members]) => <div className="im-contact-letter-group" key={letter}>
         <h4 className="im-contact-letter">{letter}</h4>
-        {members.map(person => <PersonRow key={person.id} person={person} onClick={() => open(person.id)} />)}
+        {members.map(person => {
+          const identity = contactAssistants.get(person.id)
+          return <PersonRow key={person.id} person={person} onClick={() => open(person.id)}
+            assistant={identity && { identity, open: () => openAssistant(person.id) }} />
+        })}
       </div>)}
     </div>
   </section>

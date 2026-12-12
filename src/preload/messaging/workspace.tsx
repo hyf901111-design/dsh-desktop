@@ -64,24 +64,25 @@ function AssistantBadge({ id }: { id: string }) {
   return <small className="im-assistant-badge" data-main={main}>{main ? '主智能体' : '子智能体'}</small>
 }
 
-function SessionRowContent({ conversation, namesById, selfAvatar, assistant }: {
+function SessionRowContent({ conversation, namesById, selfAvatar, assistant, contactAssistant }: {
   conversation: MessagingConversation
   namesById: ReadonlyMap<string, string>
   selfAvatar: { conversationId: string | null; image?: string }
   assistant?: AthenaIdentity
+  contactAssistant?: AthenaIdentity
 }) {
   const { title, kind, lastMessage, unread, updatedAt } = conversation
   const self = conversation.id === selfAvatar.conversationId
   return <span className="im-session-content">
     <span className="im-session-avatar" aria-hidden="true">
-      <Avatar name={title} group={kind === 'group'} athena={!!assistant}
+      <Avatar name={title} group={kind === 'group' && !contactAssistant} athena={!!(assistant ?? contactAssistant)}
         personId={conversation.id.startsWith('direct:') ? conversation.id.slice('direct:'.length) : undefined}
-        character={assistant?.character} self={self} image={self ? selfAvatar.image : undefined} />
+        character={(assistant ?? contactAssistant)?.character} self={self} image={self ? selfAvatar.image : undefined} />
       {unread > 0 && <span className="im-session-unread">{unread > 99 ? '99+' : unread}</span>}
     </span>
     <span className="im-session-text">
       {assistant ? <span className="im-assistant-name"><strong>{title}</strong><AssistantBadge id={conversation.id} /></span> : <strong>{title}</strong>}
-      <small>{lastMessage && kind === 'group' ? `${namesById.get(lastMessage.senderId) ?? lastMessage.senderName}：` : ''}{summary(lastMessage) || '开始沟通'}</small>
+      <small>{lastMessage && kind === 'group' && !contactAssistant ? `${namesById.get(lastMessage.senderId) ?? lastMessage.senderName}：` : ''}{summary(lastMessage) || '开始沟通'}</small>
     </span>
     <span className="im-session-meta"><time>{timeLabel(updatedAt)}</time></span>
   </span>
@@ -562,6 +563,12 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     const created = await run(() => bridge.request({ action: 'create-direct', userId }), '暂时无法打开会话')
     if (created) { setDialog(undefined); selectView('recent'); await select(created.id) }
   }
+  async function openContactAssistant(ownerId: string) {
+    const accountId = snapshot.accountId
+    if (!accountId) return
+    const created = await run(() => bridge.request({ action: 'open-contact-assistant', accountId, ownerId }), '暂时无法打开对方的主智能体')
+    if (created && activeRef.current) { selectView('recent'); await select(created.id) }
+  }
   async function createGroup(title: string, userIds: string[], assistantIds: string[]) {
     const epoch = accountEpoch.current
     const created = await bridge.request({ action: 'create-group', title, userIds, ...(assistantIds.length && { assistantIds }) })
@@ -808,6 +815,9 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const contacts = directory?.contacts ?? []
   const externalContacts = directory?.externalContacts ?? []
   const directContacts = messagingDirectContacts(directory)
+  const contactAssistants = useMemo(() => new Map(directory?.contactAssistants?.map(item => [item.ownerId, item])), [directory])
+  const contactChats = useMemo(() => new Map(directory?.rooms.flatMap(room => room.contactAssistant
+    ? [[messagingConversationId('group', room.id), room.contactAssistant] as const] : [])), [directory])
   const assistants = useMemo(() => new Map<string, AthenaIdentity>([
     [MESSAGING_ATHENA, snapshot.assistant ?? DEFAULT_ATHENA_PROFILE],
     ...(snapshot.subAssistants ?? []).map(item => [item.id, item] as const)
@@ -888,7 +898,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     }
   }, [accountId, bridge, current?.id])
   const conversationTitle = current?.id === selfId ? self?.name ?? current.title : current?.title ?? '聊天'
-  const groupRoom = current?.kind === 'group'
+  const contactChat = current && contactChats.get(current.id)
+  const groupRoom = current?.kind === 'group' && !contactChat
     ? directory?.rooms.find(room => messagingConversationId('group', room.id) === current.id) : undefined
   const people = groupRoom ? [
     ...contacts.filter(person => groupRoom.memberIds.includes(person.id)),
@@ -921,7 +932,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const organizationTitle = athena ? `选择 ${athena.title} 开始对话` : '加入组织后开始沟通'
   const showWelcome = !current && permitted && snapshot.status !== 'connecting'
   const canCompose = assistant || current?.id === selfId ? !!snapshot.accountId : permitted &&
-    (current?.kind === 'group' ? !!groupRoom :
+    (contactChat ? !contactChat.unavailable : current?.kind === 'group' ? !!groupRoom :
       snapshot.status !== 'online' || directContacts.some(person => messagingConversationId('direct', person.id) === current?.id))
 
   useEffect(() => {
@@ -941,7 +952,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     if (staged.length < files.length) tell('部分附件超过数量或大小限制')
     return updated ?? rendered.current.draft
   }, '添加附件失败')
-  const dropScope = active && mode === 'dialogue' && canCompose && !busy && !selectedMessages && !dialog &&
+  const dropScope = active && mode === 'dialogue' && canCompose && !contactChat && !busy && !selectedMessages && !dialog &&
     thread.draft.attachments.length < MESSAGING_ATTACHMENT_COUNT ? current?.id : undefined
   const showDrop = !!dropScope && dropConversation === dropScope
 
@@ -1027,7 +1038,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   return <ContactAvatars.Provider value={accountId ? { accountId, revisions: contactAvatarRevisions, load: loadContactAvatar } : null}>
     {quickRows.map(({ host, key }) => {
       const item = quickConversations?.get(key)
-      return item && createPortal(<SessionRowContent conversation={item} namesById={namesById} selfAvatar={selfAvatar} assistant={assistants.get(item.id)} />, host, key)
+      return item && createPortal(<SessionRowContent conversation={item} namesById={namesById} selfAvatar={selfAvatar}
+        assistant={assistants.get(item.id)} contactAssistant={contactChats.get(item.id)} />, host, key)
     })}
     {createPortal(active && <div className="im-sidebar" aria-label="聊天会话和联系人">
       <div className="im-sidebar-heading">
@@ -1058,7 +1070,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
         {recent.map(item => <button key={item.id} type="button" className="im-session" aria-current={item.id === selection ? 'true' : undefined}
           aria-label={item.unread ? `${item.title}，${item.unread} 条未读` : item.title} onClick={() => void select(item.id)}
           {...conversationMenuProps(item.id)}>
-          <SessionRowContent conversation={item} namesById={namesById} selfAvatar={selfAvatar} assistant={assistants.get(item.id)} />
+          <SessionRowContent conversation={item} namesById={namesById} selfAvatar={selfAvatar}
+            assistant={assistants.get(item.id)} contactAssistant={contactChats.get(item.id)} />
         </button>)}
         {!recent.length && <p className="im-sidebar-empty">{snapshot.status === 'connecting' ? '正在加载…' : '暂无会话'}</p>}
       </div> : <>
@@ -1103,7 +1116,9 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
             <p className="im-org-label">已添加</p>
             {addedContacts.map(person => <PersonRow key={person.id} person={person}
               detail={externalIds.has(person.id) ? '跨组织' : undefined} disabled={!permitted || !directIds.has(person.id)}
-              onClick={() => void createDirect(person.id)} />)}
+              onClick={() => void createDirect(person.id)} assistant={contactAssistants.has(person.id) ? {
+                identity: contactAssistants.get(person.id)!, open: () => void openContactAssistant(person.id)
+              } : undefined} />)}
           </section>}
           {organizations.map(({ id, name }) => {
             const members = byOrganization.get(id) ?? []
@@ -1115,10 +1130,12 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
                 if (next.has(id)) next.delete(id)
                 else next.add(id)
                 return next
-              })} open={personId => void createDirect(personId)} />
+              })} open={personId => void createDirect(personId)} contactAssistants={contactAssistants}
+              openAssistant={personId => void openContactAssistant(personId)} />
           })}
           {ungroupedContacts.length > 0 && <OrganizationContacts name="组织联系人" people={ungroupedContacts}
-            open={personId => void createDirect(personId)} />}
+            open={personId => void createDirect(personId)} contactAssistants={contactAssistants}
+            openAssistant={personId => void openContactAssistant(personId)} />}
           {!assistantContacts.length && !showSelfContact && !addedContacts.length && !organizationContacts.length && <p className="im-sidebar-empty">{searchTerm ? '没有匹配的联系人' : '暂无联系人'}</p>}
         </div>
       </>}
@@ -1134,7 +1151,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       <div className="im-conversation">
         <header className="im-header workspace-app-topbar" ref={header}>
           <div className="workspace-app-title workspace-app-heading" title={conversationTitle}>
-            <MessagingIcon name={current?.kind === 'group' ? 'people' : 'chat'} /><span>{conversationTitle}</span>
+            <MessagingIcon name={groupRoom || current?.kind === 'group' && !contactChat ? 'people' : 'chat'} /><span>{conversationTitle}</span>
           </div>
           {snapshot.status === 'offline' && <button type="button" className="im-network-status" onClick={() => void refresh(true)}>离线 · 重连</button>}
           {snapshot.recording && <button type="button" className="im-recording-stop"
@@ -1142,7 +1159,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           {snapshot.recordingPreview && <button type="button" className="im-recording-preview"
             onClick={() => void run(() => bridge.request({ action: 'show-recording-preview' }), '暂时无法打开录屏预览')}>录屏预览</button>}
           <span className="im-window-move" data-odyssey-window-move="" aria-hidden="true" />
-          {current && <div className="im-header-tabs odyssey-segmented-tabs" role="tablist" aria-label="会话内容"
+          {current && !contactChat && <div className="im-header-tabs odyssey-segmented-tabs" role="tablist" aria-label="会话内容"
             onKeyDown={event => handleSegmentedTabKey(event, event.currentTarget)}>
             <span className="odyssey-segmented-thumb" aria-hidden="true" />
             <button type="button" role="tab" id={`${tabsId}-dialogue`} aria-controls={`${tabsId}-panel`}
@@ -1158,8 +1175,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           {current && groupRoom && <IconButton icon="people" label="群资料和成员" className="im-members-button"
             onClick={() => setDialog({ type: 'group-details', conversationId: current.id })} />}
         </header>
-        <div className="im-conversation-content" id={`${tabsId}-panel`} role={current && 'tabpanel'}
-          aria-labelledby={current ? `${tabsId}-${mode}` : undefined}
+        <div className="im-conversation-content" id={`${tabsId}-panel`} role={current && !contactChat ? 'tabpanel' : undefined}
+          aria-labelledby={current && !contactChat ? `${tabsId}-${mode}` : undefined}
           onDragOver={overConversation}
           onDragLeave={event => {
             if (!(event.relatedTarget instanceof win.Node) || !event.currentTarget.contains(event.relatedTarget))
@@ -1169,14 +1186,15 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           {showDrop && <div className="im-drop-hint" aria-hidden="true">
             <MessagingIcon name="clip" />松开鼠标添加附件
           </div>}
-          {current && signedIn ? mode === 'dialogue' ? <>
+          {current && signedIn ? mode === 'dialogue' || contactChat ? <>
             <Messages key={`${accountId}:${current.id}`} messages={displayedMessages} accountId={snapshot.accountId ?? directory?.self.id}
-              conversationId={current.id} group={current.kind === 'group'} people={allPeople} directory={directory}
+              conversationId={current.id} group={current.kind === 'group' && !contactChat} people={allPeople} directory={directory}
               joinNotice={thread.joinNotice} joinNotices={thread.joinNotices}
               groupAssistantTyping={thread.groupAssistantTyping} groupAssistantProgress={thread.groupAssistantProgress}
               groupAssistantProgressById={thread.groupAssistantProgressById}
               reactionApi={reactionApi} report={error => tell(errorMessage(error, '暂时无法添加表情回应。'))}
-              accountProfile={accountProfile} active={active} canSend={canCompose} athenaPending={thread.athenaPending} assistant={assistant}
+              accountProfile={accountProfile} active={active} canSend={canCompose} athenaPending={thread.athenaPending} assistant={contactChat ?? assistant}
+              contactChat={!!contactChat} openContactAssistant={id => void openContactAssistant(id)}
               canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} loading={loadingThread} selectedMenu={chosenMessage?.id} load={load} videoSource={bridge.videoSource}
               selectedMessages={selectedMessages} toggleMessage={toggleMessage}
               readingPosition={readingPositions.current.get(current.id)?.position} onReadingPosition={rememberReadingPosition} thumbnailSizes={thumbnailSizes.current}
@@ -1195,7 +1213,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
                 <MessagingIcon name="trash" />删除
               </button>
             </div> : canCompose && accountId ? <div className="im-composer-wrap im-reading">
-              <Composer key={current.id} draft={thread.draft} busy={busy} people={people} group={current.kind === 'group'}
+              <Composer key={current.id} draft={thread.draft} busy={busy} people={people} group={current.kind === 'group' && !contactChat} textOnly={!!contactChat}
                 reply={displayedMessages.find(message => message.id === thread.draft.replyTo)}
                 change={updateDraft} send={() => void send()} choose={() => void draftWork(id => bridge.request({ action: 'choose-files', conversationId: id }), '暂时无法选择附件')}
                 paste={files => void addFiles(files)}
@@ -1209,7 +1227,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
                   remove: stickerId => bridge.request({ action: 'remove-sticker', accountId, stickerId }),
                   send: image => void sendSticker(current.id, accountId, image)
                 }} />
-            </div> : <div className="im-composer-wrap im-reading im-read-only">仅可查看这台设备上的会话记录</div>}
+            </div> : <div className="im-composer-wrap im-reading im-read-only">{contactChat ? '对方的主智能体暂不可聊天' : '仅可查看这台设备上的会话记录'}</div>}
           </> : <ConversationFiles messages={displayedMessages} load={load} preview={preview} save={saveAttachment} earlier={() => void earlier()} canLoadEarlier={canLoadEarlier} /> :
             <div className="im-empty">
               {showWelcome ? <WelcomeOrbs />
@@ -1250,6 +1268,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     {settings && settings.accountId === accountId &&
       <AssistantSettings key={settings.assistantId ?? 'new'} accountId={settings.accountId} assistantId={settings.assistantId} request={bridge.request}
         accountSync={snapshot.assistantAccountSync} cloudKnowledgeAvailable={!!snapshot.directory?.cloudKnowledge}
+        primaryAssistantName={(snapshot.assistant ?? DEFAULT_ATHENA_PROFILE).name}
         dismiss={() => setDialog(current => current === settings ? undefined : current)}
         remove={settingsAssistant ? () => setDialog({ type: 'remove-assistant', conversation: settingsAssistant, settings }) : undefined}
         saved={created => {
@@ -1296,7 +1315,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
         contacts={groupContacts} assistants={myAssistants} externalIds={groupExternalIds}
         online={snapshot.status === 'online'} manage={change => manageGroup(dialog.conversationId, change)}
         errorText={error => errorMessage(error, '暂时无法更新群组，请重试。')} dismiss={() => setDialog(undefined)} />}
-    {(dialog?.type === 'forward' || dialog?.type === 'forward-many') && <ForwardDialog conversations={recent.filter(item => !item.readOnly && !isMessagingAssistant(item.id))}
+    {(dialog?.type === 'forward' || dialog?.type === 'forward-many') && <ForwardDialog conversations={recent.filter(item =>
+      !item.readOnly && !isMessagingAssistant(item.id) && !contactChats.has(item.id))}
       additional={[...(self ? [self] : []), ...directContacts].filter(person => !recent.some(item => item.id === messagingConversationId('direct', person.id)))}
       target={dialog} forward={(destination, mode) => forward(dialog, destination, mode)}
       errorText={error => errorMessage(error, '暂时无法转发，请重试。')} dismiss={() => setDialog(undefined)} />}

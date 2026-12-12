@@ -27,6 +27,8 @@ export const MESSAGING_FORWARD_LIMIT = 30
 export const MESSAGING_FORWARD_BYTES = 64 * 1024
 
 export type MessagingPerson = { id: string; name: string; avatarRevision?: string; assistantCharacter?: string; groupMentionEnabled?: false }
+export type MessagingContactAssistant = AthenaIdentity & { ownerId: string }
+export type MessagingContactAssistantChat = AthenaIdentity & { id: string; ownerId: string | null; unavailable?: true }
 export type MessagingOrganizationContact = MessagingPerson & { organizationIds?: string[] }
 export type MessagingContactMatch = { contact: MessagingPerson; external: boolean; added: boolean }
 export type MessagingExternalContact = MessagingPerson & { added: boolean }
@@ -36,6 +38,7 @@ export type MessagingGroupJoinNotice = { id: string; createdAt: number; people: 
 export type MessagingRoom = {
   id: string; name: string; memberIds: string[]; ownerId?: string; externalMembers?: MessagingPerson[];
   assistants?: MessagingRoomAssistant[]; joinNotices?: MessagingGroupJoinNotice[];
+  contactAssistant?: MessagingContactAssistantChat;
 }
 export function messagingRoomAssistantPeople(room: MessagingRoom | undefined): MessagingPerson[] {
   return (room?.assistants ?? []).map(({ id, name, character, groupMentionEnabled }) =>
@@ -57,6 +60,7 @@ export type MessagingDirectory = {
   contacts: MessagingOrganizationContact[]
   externalContacts?: MessagingExternalContact[]
   personalContacts?: MessagingPerson[]
+  contactAssistants?: MessagingContactAssistant[]
   rooms: MessagingRoom[]
 }
 
@@ -195,6 +199,7 @@ export type AssistantMemoryDocument = {
 
 export type MessagingRequests = {
   snapshot: [{}, MessagingSnapshot]
+  'primary-assistant-identity': [{}, AthenaIdentity | null]
   refresh: [{}, MessagingSnapshot]
   'athena-profile': [{ accountId: string; assistantId?: string }, AthenaProfile]
   'athena-models': [{ accountId: string }, ModelProviderGroup[]]
@@ -208,6 +213,7 @@ export type MessagingRequests = {
   'lookup-contact': [{ publicId: string }, MessagingContactMatch]
   'add-contact': [{ publicId: string; contactId: string }, MessagingContactMatch]
   'create-direct': [{ userId: string }, MessagingConversation]
+  'open-contact-assistant': [{ accountId: string; ownerId: string }, MessagingConversation]
   'create-group': [{ title: string; userIds: string[]; assistantIds?: string[] }, MessagingConversation]
   'manage-group': [{ conversationId: string; change: MessagingGroupChange }, MessagingRoom | null]
   thread: [MessagingTarget & { before?: { createdAt: number; id: string }; reconcileSince?: number; reconcileIds?: string[] }, MessagingThread]

@@ -6,6 +6,7 @@ it('groups names by initial, independently collapses organizations and finds con
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
     import {mountMessagingWorkspace} from './src/preload/messaging/workspace'
+    import {mountFloatingSurfaces} from './src/preload/floating-surfaces'
     import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host'
 
     const primary = {id:'fund', name:'易方达基金管理有限公司'}
@@ -28,12 +29,13 @@ it('groups names by initial, independently collapses organizations and finds con
     let groupMessages = [{id:'group-reply', conversationId:groupId, senderId:roomAssistantId, senderName:'本地测试账号的资料助手',
       text:'## 方案\\n\\n1. **群里可见的回复**，见 [资料](https://example.com/reference)。', mentions:[], attachments:[], createdAt:now, status:'sent'}]
     const conversation = {id:'direct:chen', title:'陈予安', kind:'direct', memberIds:['tester','chen'], updatedAt:now, unread:0}
+    const newContactChat = {id:'direct:lin', title:'林知夏', kind:'direct', memberIds:['tester','lin'], updatedAt:now, unread:0}
     const selfChat = {id:'direct:tester', title:'本地测试账号', kind:'direct', memberIds:['tester'], updatedAt:now, unread:0}
     const selfMessages = []
     let contactPicture
     const snapshot = {status:'online', accountId:'tester', addedContactIds:[], conversations:[athena], refreshedAt:now, unread:0,
       directory:{self:{id:'tester', name:'本地测试账号'}, organization:primary, organizations:[primary, secondary], cloudKnowledge:true,
-        contacts:people, externalContacts:[], rooms:[]}}
+        contacts:people, externalContacts:[], rooms:[], contactAssistants:[{ ownerId:'lin', name:'Athena', character:'athena' }]}}
     window.addEventListener('sherlock:account-state-request', () => {
       window.dispatchEvent(new CustomEvent('sherlock:account-state', { detail: { accountId: 'tester' } }))
       window.accountListening = true
@@ -88,7 +90,7 @@ it('groups names by initial, independently collapses organizations and finds con
             if (request.accountId !== 'tester' || request.personId !== 'chen' || request.revision !== people[1].avatarRevision) return {}
             return { image: contactPicture }
           case 'create-direct':
-            const direct = { chen: conversation, tester: selfChat }[request.userId]
+            const direct = { chen: conversation, lin: newContactChat, tester: selfChat }[request.userId]
             if (!direct) throw Error('Unexpected contact '+request.userId)
             snapshot.conversations = [...snapshot.conversations.filter(item => item.id !== direct.id), direct]
             return direct
@@ -128,6 +130,9 @@ it('groups names by initial, independently collapses organizations and finds con
             return outgoing
           }
           case 'thread':
+            if (request.conversationId === newContactChat.id) return {
+              conversationId:newContactChat.id, draft:{conversationId:newContactChat.id, text:'', attachments:[], mentions:[]}, messages:[]
+            }
             if (request.conversationId === groupId) return {
               conversationId:groupId, draft:{conversationId:groupId, text:'', attachments:[], mentions:[]},
               messages:groupMessages, groupAssistantTyping
@@ -166,6 +171,7 @@ it('groups names by initial, independently collapses organizations and finds con
       snapshot.directory.contacts = people.map(({id, name}) => ({id, name}))
       app.changed()
     }
+    mountFloatingSurfaces(document)
     app.open()
   ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.webp': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
   const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
@@ -197,6 +203,19 @@ it('groups names by initial, independently collapses organizations and finds con
     await expect.poll(() => page.locator('.im-contacts .im-org-label').allTextContents()).toEqual([
       '我的智能体', '易方达基金管理有限公司', '炸鸡汉堡研究所'
     ])
+    const shortcut = page.getByRole('button', { name: '林知夏的主智能体', exact: true })
+    await page.getByRole('button', { name: '林知夏', exact: true }).hover()
+    await shortcut.hover()
+    const tooltip = page.getByRole('tooltip', { name: '林知夏的主智能体', exact: true })
+    await tooltip.waitFor()
+    await page.keyboard.press('Escape')
+    await tooltip.waitFor({ state: 'hidden' })
+    await page.getByRole('button', { name: '林知夏', exact: true }).click()
+    await page.getByRole('button', { name: '查看林知夏的资料', exact: true }).click()
+    const newContactProfile = page.getByRole('dialog', { name: '用户资料' })
+    await newContactProfile.getByRole('button', { name: '与 Athena 聊天', exact: true }).waitFor()
+    await page.keyboard.press('Escape')
+    await page.getByRole('tab', { name: '联系人', exact: true }).click()
     const athena = page.locator('.im-athena-contact').filter({ hasText: '主智能体' })
     await expect.poll(() => athena.innerText()).toContain('Athena')
     const selfChat = page.locator('.im-contacts').getByRole('button', { name: '本地测试账号 自己' })
@@ -340,6 +359,7 @@ it('groups names by initial, independently collapses organizations and finds con
     const permissions = settings.getByRole('group', { name: '群聊权限' })
     const permissionSwitches = permissions.getByRole('switch')
     const knowledgePermission = permissions.getByRole('switch', { name: '允许群成员查阅所选知识库' })
+    const contactKnowledge = permissions.getByRole('switch', { name: '允许联系人私聊查云端知识库' })
     const screenshotPermission = permissions.getByRole('switch', { name: '截图并私聊预览' })
     const settingsSpacing = await settings.evaluate((node: HTMLElement) => {
       const fields = node.querySelector('.im-assistant-settings-fields')!
@@ -455,7 +475,7 @@ it('groups names by initial, independently collapses organizations and finds con
       permissionBounds.y + permissionBounds.height < entryBounds.y).toBe(true)
     expect(permissionBounds.x + permissionBounds.width).toBeCloseTo(entryBounds.x + entryBounds.width, 0)
     expect(await permissionSwitches.allTextContents()).toEqual([
-      '允许群成员 @', '允许群成员查阅所选知识库', '读取文件和文件夹', '操作电脑和应用', '截图并私聊预览', '确认后分享结果到群'
+      '允许被 @ 或私聊', '允许群成员查阅所选知识库', '允许联系人私聊查云端知识库', '读取文件和文件夹', '操作电脑和应用', '截图并私聊预览', '确认后分享结果到群'
     ])
     expect(await permissionSwitches.evaluateAll((nodes: HTMLElement[]) => nodes.every(row => {
       const [label, toggle] = Array.from(row.children, node => node.getBoundingClientRect())
@@ -463,8 +483,9 @@ it('groups names by initial, independently collapses organizations and finds con
         Math.abs(label.y + label.height / 2 - toggle.y - toggle.height / 2) < 1
     }))).toBe(true)
     expect(await permissionSwitches.evaluateAll((nodes: HTMLElement[]) =>
-      nodes.map(node => node.getAttribute('aria-checked')))).toEqual(['true', 'false', 'true', 'true', 'true', 'true'])
+      nodes.map(node => node.getAttribute('aria-checked')))).toEqual(['true', 'false', 'false', 'true', 'true', 'true', 'true'])
     expect(await knowledgePermission.isDisabled()).toBe(true)
+    expect(await contactKnowledge.isDisabled()).toBe(true)
     await screenshotPermission.press('Space')
     expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
     await screenshotPermission.press('Escape')
@@ -472,12 +493,14 @@ it('groups names by initial, independently collapses organizations and finds con
     expect(await permissionEntry.evaluate((node: HTMLElement) => node === document.activeElement)).toBe(true)
     await permissionEntry.click()
     expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
-    await settings.getByLabel('助手名称').click()
+    await settings.getByLabel('助手名称').click({ position: { x: 8, y: 10 } })
     await permissions.waitFor({ state: 'hidden' })
-    await library.selectOption({ label: '云端知识库（主人离线可用）' })
+    await library.selectOption('cloud')
     await permissionEntry.click()
     expect(await knowledgePermission.isEnabled()).toBe(true)
     expect(await knowledgePermission.getAttribute('aria-checked')).toBe('true')
+    expect(await contactKnowledge.getAttribute('aria-checked')).toBe('false')
+    await contactKnowledge.click()
     await knowledgePermission.press('Escape')
     expect(await persona.inputValue()).toBe('先给结论，再列证据。')
     await saveSettings.click()
@@ -492,11 +515,12 @@ it('groups names by initial, independently collapses organizations and finds con
     await settings.getByLabel('角色设定').waitFor()
     expect(await settings.getByLabel('角色设定').inputValue()).toBe('先给结论，再列证据。')
     await expect.poll(() => model.locator('option:checked').textContent()).toBe('自定义聊天模型')
-    expect(await library.locator('option:checked').textContent()).toBe('云端知识库（主人离线可用）')
+    expect(await library.locator('option:checked').textContent()).toBe('我的研究助理的知识库')
     expect(await achilles.getAttribute('aria-pressed')).toBe('true')
     await permissionEntry.click()
     expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
     expect(await knowledgePermission.getAttribute('aria-checked')).toBe('true')
+    expect(await contactKnowledge.getAttribute('aria-checked')).toBe('true')
     await screenshotPermission.press('Escape')
     await settings.getByRole('button', { name: '取消', exact: true }).click()
     await page.getByRole('button', { name: '会话操作', exact: true }).click()
@@ -638,7 +662,7 @@ it('groups names by initial, independently collapses organizations and finds con
     expect(await secondary.locator('.im-person-row').count()).toBe(0)
     const ungrouped = page.getByRole('region', { name: '组织联系人', exact: true })
     await ungrouped.getByRole('button', { name: '陈予安', exact: true }).waitFor()
-    expect(await ungrouped.getByRole('button').count()).toBe(7)
+    expect(await ungrouped.locator('.im-person-row').count()).toBe(7)
   } finally {
     await browser.close()
   }

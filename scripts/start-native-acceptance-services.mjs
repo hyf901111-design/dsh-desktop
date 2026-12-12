@@ -30,7 +30,14 @@ const source = await build({
     ${hostedAi ? "import hostedAi, {answerGroupKnowledge} from './services/hosted-ai/worker.js';" : ''}
     ${messaging ? "import messaging from './services/messaging/worker.js';" : ''}
     export {ResearchBoardRoom,ResearchNotifications} from './services/collaboration/worker.js';
-    export default {async fetch(request,env,ctx){
+    ${messaging && hostedAi ? `const messagingEnv = env => ({
+      ...env, HOSTED_GROUP_AI: { answer: args => answerGroupKnowledge(args, {
+        ...env, ARK_HOSTED_MODE: 'authorized-agent-plan', ARK_AGENT_PLAN_KEY: 'synthetic-fixture-marker'
+      }) }
+    });` : ''}
+    export default {
+      ${messaging && hostedAi ? 'queue(batch,env,ctx) { return messaging.queue(batch,messagingEnv(env),ctx); },' : ''}
+      async fetch(request,env,ctx){
       const path=new URL(request.url).pathname;
       if(path.startsWith('/v1/account/')){
         const headers=new Headers(request.headers);headers.set('cf-connecting-ip','127.0.0.1');
@@ -46,11 +53,7 @@ const source = await build({
         });
       }
       ` : ''}
-      ${messaging ? `if(path.startsWith('/v1/messaging/')) return messaging.fetch(request,{
-        ...env,${hostedAi ? `HOSTED_GROUP_AI:{answer:args=>answerGroupKnowledge(args,{
-          ...env,ARK_HOSTED_MODE:'authorized-agent-plan',ARK_AGENT_PLAN_KEY:'synthetic-fixture-marker'
-        })}` : ''}
-      },ctx);` : ''}
+      ${messaging ? `if(path.startsWith('/v1/messaging/')) return messaging.fetch(request,${hostedAi ? 'messagingEnv(env)' : 'env'},ctx);` : ''}
       return collaboration.fetch(request,env,ctx);
     }};` },
   bundle: true, write: false, format: 'esm', platform: 'neutral', external: ['cloudflare:*', 'node:*']
@@ -62,6 +65,10 @@ const mf = new Miniflare(convertV4MiniflareOptions({
     d1Databases: { ACCOUNTS_DB: 'native-acceptance' },
     durableObjects: { RESEARCH_ROOMS: { className: 'ResearchBoardRoom', useSQLite: true }, RESEARCH_NOTIFICATIONS: { className: 'ResearchNotifications', useSQLite: true } },
     r2Buckets: ['RESEARCH_ASSETS', ...(messaging ? ['MESSAGING_ATTACHMENTS'] : [])],
+    ...(messaging && hostedAi ? {
+      queueProducers: { GROUP_KNOWLEDGE_QUEUE: 'native-group-knowledge' },
+      queueConsumers: { 'native-group-knowledge': { maxBatchTimeout: 0 } }
+    } : {}),
     ratelimits: {
       ...(hostedAi ? { ARK_LIMITER: { namespace_id: '2026111202', simple: { limit: 60, period: 60 } } } : {}),
       ...(messaging ? { MESSAGING_WRITE_LIMITER: { namespace_id: '2026120501', simple: { limit: 40, period: 60 } } } : {})
@@ -155,6 +162,8 @@ if (resume) {
     await applyMigration('0030_group_knowledge_tasks.sql')
     if (!(await db.prepare("PRAGMA table_info(ework_group_knowledge_tasks)").all()).results.some(column => column.name === 'kind'))
       await applyMigration('0031_group_collaboration.sql')
+    if (!await db.prepare("SELECT 1 FROM sqlite_master WHERE name='yigoutong_contact_assistant_rooms'").first())
+      await applyMigration('0032_yigoutong_contact_assistants.sql')
   }
 }
 if (!resume) {
@@ -166,7 +175,7 @@ if (!resume) {
     '0020_yigoutong_group_assistants.sql', '0021_yigoutong_assistant_typing.sql', '0022_yigoutong_reactions.sql',
     '0023_yigoutong_group_reminders.sql', '0024_yigoutong_room_join_notices.sql', '0025_yigoutong_account_history.sql',
     '0026_yigoutong_assistant_sync.sql', '0027_yigoutong_assistant_memory_pages.sql', '0028_yigoutong_room_history.sql',
-    '0029_cloud_knowledge.sql', '0030_group_knowledge_tasks.sql', '0031_group_collaboration.sql')
+    '0029_cloud_knowledge.sql', '0030_group_knowledge_tasks.sql', '0031_group_collaboration.sql', '0032_yigoutong_contact_assistants.sql')
   for (const name of migrations) await applyMigration(name)
   const invite = 'local-acceptance-20260911'
   // Four seeded identities plus enough UI registrations for the 11-member

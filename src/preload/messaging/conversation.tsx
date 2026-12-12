@@ -1,4 +1,4 @@
-import { isMessagingAssistant, isMessagingGroupAssistant, parseProactiveAgentMessage } from '../../shared/messaging'
+import { isMessagingAssistant, isMessagingGroupAssistant, messagingConversationId, parseProactiveAgentMessage } from '../../shared/messaging'
 import { DEFAULT_ATHENA_PROFILE, type AthenaIdentity } from '../../shared/athena-profile'
 import React, { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type UIEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -6,7 +6,7 @@ import { EworkGalleryImage, EworkImageLightbox, IMAGE_PREVIEW_CSS } from '../../
 import { canRecallMessagingMessage, messagingContactOrganizations, messagingOrganizations,
   type MessagingAttachment, type MessagingDirectory, type MessagingForwardedBundle, type MessagingForwardedChild,
   type MessagingGroupJoinNotice, type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
-import { AttachmentCard, Avatar, IconButton, InlineVideoAttachment, imageMime, messageText, Modal, summary, timeLabel, videoMime, type ReadAttachment, type ThumbnailSizes } from './components'
+import { AttachmentCard, Avatar, ContactAssistantButton, IconButton, InlineVideoAttachment, imageMime, messageText, Modal, summary, timeLabel, videoMime, type ReadAttachment, type ThumbnailSizes } from './components'
 import { MessagingIcon, type IconName } from './icons'
 import { MessageReactionPicker, ReactionChips, useMessageReactions, type MessageReactionApi } from './reactions'
 
@@ -151,10 +151,11 @@ function ForwardedDetails({ bundle, children, attachments, load, preview, dismis
   </>
 }
 
-function MessageProfile({ name, self, image, athena, character, personId, organization, username, anchor, dismiss }: {
+function MessageProfile({ name, self, image, athena, character, personId, organization, username, anchor, dismiss, contactAssistant, contactChat }: {
   character?: string; personId: string;
   name: string; self: boolean; image?: string; athena: boolean; organization?: string; username?: string;
   anchor: HTMLButtonElement; dismiss: () => void
+  contactAssistant?: { identity: AthenaIdentity; open: () => void }; contactChat?: boolean
 }) {
   const card = useRef<HTMLDivElement>(null)
   const close = useRef<HTMLButtonElement>(null)
@@ -208,18 +209,20 @@ function MessageProfile({ name, self, image, athena, character, personId, organi
     </button>
     <Avatar name={name} self={self} image={image} athena={athena} character={character} personId={personId} />
     <div className="im-profile-person"><strong>{name}</strong>{self && <span>你</span>}</div>
-    {athena && <p className="im-athena-description">{isMessagingGroupAssistant(personId) ? '在群聊中 @ 智能体或引用它的消息即可继续提问。'
+    {athena && !contactChat && <p className="im-athena-description">{isMessagingGroupAssistant(personId) ? '在群聊中 @ 智能体或引用它的消息即可继续提问。'
       : '检索知识库、记忆和聊天记录，生成图片或视频，打开应用或新建文档。'}</p>}
     {(organization || username) && <dl>
       {organization && <div><dt>所属组织</dt><dd>{organization}</dd></div>}
       {username && <div><dt>用户名</dt><dd>{username}</dd></div>}
     </dl>}
+    {contactAssistant && <ContactAssistantButton identity={contactAssistant.identity} open={() => { dismiss(); contactAssistant.open() }} />}
   </div>
 }
 
 export function Messages({ messages, accountId, conversationId, group, people, directory, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
   athenaPending = false, groupAssistantTyping, groupAssistantProgress, groupAssistantProgressById, assistant = DEFAULT_ATHENA_PROFILE, joinNotice, joinNotices, selectedMenu, selectedMessages, toggleMessage, load, preview, save, menu, perform, earlier, locateReply,
-  loading = false, readingPosition, onReadingPosition, thumbnailSizes, reactionApi, report, previewGroupResult, openGroupPrivateChat, videoSource }: {
+  loading = false, readingPosition, onReadingPosition, thumbnailSizes, reactionApi, report, previewGroupResult, openGroupPrivateChat, videoSource,
+  contactChat, openContactAssistant }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
   directory: MessagingDirectory | null; accountProfile?: MessageAccountProfile; active: boolean;
   athenaPending?: boolean; canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
@@ -238,6 +241,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   previewGroupResult?: (message: MessagingMessage) => void
   openGroupPrivateChat?: (message: MessagingMessage, conversationId: string) => void
   videoSource?: (id: string) => Promise<string | undefined>
+  contactChat?: boolean; openContactAssistant: (id: string) => void
 }) {
   const view = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
@@ -258,7 +262,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     return URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: file.mime }))
   }, [load])
   const [profile, setProfile] = useState<
-    { messageId: string; anchor: HTMLButtonElement } | { person: MessagingPerson; noticeId: string; anchor: HTMLButtonElement }
+    { messageId: string; anchor: HTMLButtonElement } | { person: MessagingPerson; noticeId?: string; anchor: HTMLButtonElement }
   >()
   const dismissProfile = React.useCallback(() => setProfile(undefined), [])
   const previous = useRef({ conversationId: '', first: '', last: '', height: 0, viewport: 0, top: 0, typing: '', active: false })
@@ -275,6 +279,8 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   }, [group, messages])
 
   const emptyMessage = !canSend ? '暂无本机消息记录' : group ? '暂无消息' : '发一条消息，开始沟通'
+  const emptyPeer = !messages.length && !group && !contactChat && people.find(person =>
+    person.id !== accountId && messagingConversationId('direct', person.id) === conversationId)
   const joinedPeople = !canLoadEarlier && !loading ? joinNotice ?? [] : []
   const firstCreatedAt = messages[0]?.createdAt ?? 0
   const visibleNotices = loading ? [] : joinNotices?.filter(notice => !canLoadEarlier || notice.createdAt >= firstCreatedAt) ?? []
@@ -284,6 +290,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   const profileMessage = activeProfile && 'messageId' in activeProfile ? byId.get(activeProfile.messageId) : undefined
   const profilePerson = activeProfile && 'person' in activeProfile ? activeProfile.person : undefined
   const profilePersonId = profilePerson?.id ?? profileMessage?.senderId
+  const contactAssistant = directory?.contactAssistants?.find(item => item.ownerId === profilePersonId)
   const author = profilePerson ?? people.find(person => person.id === profilePersonId)
   const groupAssistantCharacters = new Map(people.filter(person => person.assistantCharacter).map(person => [person.id, person.assistantCharacter]))
   const typingPeople = group ? people.filter(person => groupAssistantTyping?.includes(person.id))
@@ -450,19 +457,25 @@ export function Messages({ messages, accountId, conversationId, group, people, d
       report: reports.find(report => report.senderId === assistantId && report.status === 'sent')
     }))
     const received = expected.filter(item => item.report)
+    const failed = received.filter(item => item.report?.groupRunFailed).length
+    const allFailed = failed === expected.length
     const ready = received.length === expected.length
     const trigger = reports.find(report => report.status === 'sent' && report.groupContinuation)
     const final = trigger && replies.get(trigger.id)?.find(reply => reply.senderId === message.senderId)
     const phase = message.status === 'queued' ? '正在派单'
       : message.status === 'failed' ? '派单未完成'
-        : final?.status === 'failed' ? '发送未完成'
-          : final?.status === 'sent' ? final.groupRunFailed ? '汇总未完成'
-            : final.attachments.length ? `已交付 · ${final.attachments.length} 个附件` : '已汇总'
-            : final?.status === 'queued' ? '正在发送结果'
-              : ready ? '已收齐回报 · 等待汇总' : '已派单 · 等待回报'
+        : allFailed ? '协作未完成'
+          : final?.status === 'failed' ? '发送未完成'
+            : final?.status === 'sent' ? final.groupRunFailed ? '汇总未完成'
+              : final.attachments.length ? `${failed ? '部分完成' : '已交付'} · ${final.attachments.length} 个附件`
+                : failed ? '部分完成 · 已汇总' : '已汇总'
+              : final?.status === 'queued' ? '正在发送结果'
+                : ready ? '已收齐回报 · 等待汇总' : '已派单 · 等待回报'
     return <div className="im-group-task" aria-label="协作进度">
       <div className="im-group-task-progress" role="status"><strong>{phase}</strong>
-        {message.status === 'sent' && <small>已回报 {received.length}/{expected.length}</small>}</div>
+        {message.status === 'sent' && <small>{failed
+          ? `完成 ${received.length - failed}/${expected.length} · 未完成 ${failed} 项`
+          : `已回报 ${received.length}/${expected.length}`}</small>}</div>
       {received.length > 0 && <div className="im-group-task-reports" aria-label="协作者回报">
         {received.map(({ assistantId, name, report }) => <button type="button" key={assistantId} className="im-group-task-link"
           onClick={() => void jumpToReply(report!.id)}>
@@ -470,7 +483,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
         </button>)}
       </div>}
       {final?.status === 'sent' && <button type="button" className="im-group-task-link" onClick={() => void jumpToReply(final.id)}>
-        {final.attachments.length ? '定位附件' : '查看汇总回复'}
+        {final.attachments.length ? '定位附件' : allFailed ? '查看处理结果' : '查看汇总回复'}
       </button>}
     </div>
   }
@@ -498,7 +511,14 @@ export function Messages({ messages, accountId, conversationId, group, people, d
         {loadingEarlier ? '正在加载…' : '查看更早的消息'}
       </button>}
       {joinedPeople.length > 0 && renderJoinNotice('initial-join', joinedPeople)}
-      {!loading && !timeline.length && !joinedPeople.length && !typing && <p className="im-message-empty">{emptyMessage}</p>}
+      {!loading && !timeline.length && !joinedPeople.length && !typing && <div className="im-message-empty">
+        {emptyPeer && <button type="button" className="im-empty-peer" aria-label={`查看${emptyPeer.name}的资料`}
+          aria-haspopup="dialog" aria-expanded={profilePerson?.id === emptyPeer.id}
+          onClick={event => setProfile({ person: emptyPeer, anchor: event.currentTarget })}>
+          <Avatar name={emptyPeer.name} personId={emptyPeer.id} /><span>{emptyPeer.name}</span>
+        </button>}
+        {emptyMessage}
+      </div>}
       {timeline.map((entry, index) => {
         if ('people' in entry) return renderJoinNotice(entry.id, entry.people)
         const message = entry
@@ -650,7 +670,8 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     {!selecting && activeProfile && profilePersonId && <MessageProfile key={profileMessage?.id ?? profilePersonId} anchor={activeProfile.anchor} dismiss={dismissProfile}
       self={profileIsMine} athena={isMessagingAssistant(profilePersonId) || isMessagingGroupAssistant(profilePersonId)} name={profileName}
       image={profileIsMine ? ownProfile?.image : undefined} character={group ? author?.assistantCharacter : assistant.character} personId={profilePersonId}
-      organization={profileOrganization} username={username} />}
+      organization={profileOrganization} username={username} contactChat={contactChat}
+      contactAssistant={contactAssistant && { identity: contactAssistant, open: () => openContactAssistant(contactAssistant.ownerId) }} />}
   </div>
 }
 

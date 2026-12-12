@@ -325,9 +325,10 @@ export async function answerGroupKnowledge(args, env) {
       !messages.some(message => message.role === 'user' && nonempty(message.content))) {
     throw new GroupKnowledgeInferenceError('INVALID_REQUEST')
   }
+  const groupModel = modelMap.has(model) ? model : 'doubao-seed-2.1-lite'
   let input
   try {
-    input = chatInput({ model: modelMap.has(model) ? model : 'doubao-seed-2.1-lite',
+    input = chatInput({ model: groupModel,
       stream: true, max_completion_tokens: 2048, messages: messages.map(({ role, content }) => ({ role, content })) })
   } catch {
     throw new GroupKnowledgeInferenceError('INVALID_REQUEST')
@@ -353,10 +354,11 @@ export async function answerGroupKnowledge(args, env) {
     if (duplicate) throw new GroupKnowledgeInferenceError('HOSTED_AI_DUPLICATE')
 
     const settle = actualUnits => ledger.settle({ ...key, actualUnits })
-    // The job has a finite messaging lease. Even continuous model output
-    // must not keep its provider call open beyond this budget.
-    absolute = AbortSignal.timeout(40_000)
-    deadline = createHostedChatIdleDeadline(40_000)
+    // Allow reasoning models to finish while leaving time to save the reply
+    // before the messaging job's 90-second lease expires.
+    const timeoutMs = groupModel === 'kimi-k3.1-pro' ? 75_000 : 40_000
+    absolute = AbortSignal.timeout(timeoutMs)
+    deadline = createHostedChatIdleDeadline(timeoutMs)
     const signal = AbortSignal.any([absolute, deadline.signal])
     const response = await fetch(ARK_PLAN_BASE + '/chat/completions', {
       method: 'POST', redirect: 'manual', signal,

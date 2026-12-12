@@ -33,7 +33,7 @@
 
 最后一份分工回报会触发一次主办智能体汇总。云端可以整理实际回报并完成文字交付。由发起人自己在线的智能体接办文件制作时，它在收到回报后用工作模式生成并发回原群。调用对方的云端智能体只能取得云端文字交付，操作设备和生成本机附件仍需要授权的客户端。
 
-部署新版消息 Worker 前，先应用消息服务数据库迁移 `0031_group_collaboration.sql`。
+部署消息 Worker 前，须已应用 `0031_group_collaboration.sql`，并创建 `sherlock-messaging-group-knowledge` 队列。消息请求将任务存入 D1，只给队列发唤醒信号。队列消费者执行推理，定时任务继续接管遗漏的唤醒和过期的任务。 [Cloudflare Queues 配置](https://developers.cloudflare.com/queues/configuration/configure-queues/)
 
 验收覆盖同一组两个账号与四种组合。云端库在所有者在线、离线时都能检索；本机库在线时可提取授权片段，离线时提示库暂不可用并使用共享记忆。另测原群回复、调用方单独计费、消息重放去重、旧客户端提及防重复、未授权账号无法下载云端原文、删除后不再命中，以及关闭 @ 权限后菜单置灰和服务端移除提及。可通过 `node scripts/test-group-knowledge-matrix.mjs` 运行隔离的消息、R2、D1 和托管推理验收。
 

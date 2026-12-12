@@ -248,6 +248,11 @@ beforeAll(async () => {
       }
       mountKnowledgeWorkspace(document, host, {
         cloudRequest: document.body.hasAttribute('data-test-cloud-library') ? command => window.cloudBridge(command) : undefined,
+        primaryAssistant: async () => window.libraryAssistant ?? null,
+        subscribeAssistant(listener) {
+          document.addEventListener('test-assistant-changed', listener)
+          return () => document.removeEventListener('test-assistant-changed', listener)
+        },
         memory,
         async openFileInEditor(source, mode) { window.openFileRequest = { source, mode } },
         async openImageProject(id) { window.openImageRequest = { id, action: 'project' } },
@@ -343,6 +348,53 @@ beforeAll(async () => {
 
 afterAll(async () => { await browser?.close() })
 
+it('resizes the classification rail and preserves room for the file list', async () => {
+  const page = await browser.newPage({ viewport: { width: 1260, height: 760 } })
+  try {
+    await page.route('https://knowledge.test/', route => route.fulfill({ contentType: 'text/html', body:
+      '<!doctype html><main class="pI_x6G_centerCol" style="position:fixed;inset:10px"></main>' }))
+    await page.goto('https://knowledge.test/')
+    await page.addScriptTag({ content: bundle })
+    const rail = page.getByRole('navigation', { name: '知识库分类' })
+    const divider = page.getByRole('separator', { name: '调整知识库分类栏宽度' })
+    const list = page.locator('.knowledge-file-list')
+    const original = await rail.boundingBox()
+    const originalList = await list.boundingBox()
+    const drag = async delta => {
+      const box = await divider.boundingBox()
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(box.x + box.width / 2 + delta, box.y + box.height / 2, { steps: 5 })
+      await page.mouse.up()
+    }
+    await drag(100)
+    await expect.poll(async () => (await rail.boundingBox()).width).toBe(original.width + 100)
+    expect((await list.boundingBox()).x).toBe(originalList.x + 100)
+    await page.setViewportSize({ width: 420, height: 710 })
+    await expect.poll(async () => (await list.boundingBox()).width).toBeGreaterThanOrEqual(240)
+    await page.setViewportSize({ width: 1260, height: 760 })
+    await expect.poll(async () => (await rail.boundingBox()).width).toBe(original.width + 100)
+    await drag(-50)
+    await expect.poll(async () => (await rail.boundingBox()).width).toBe(original.width + 50)
+    await divider.press('Home')
+    expect(await divider.getAttribute('aria-valuenow')).toBe(await divider.getAttribute('aria-valuemin'))
+    await divider.dblclick()
+    await expect.poll(async () => (await rail.boundingBox()).width).toBe(original.width)
+
+    await page.getByRole('button', { name: /手动收藏 1/ }).click()
+    const fileName = list.locator('.knowledge-file-title > span').first()
+    for (const width of [900, 720, 480, 420]) {
+      await page.setViewportSize({ width, height: 710 })
+      await divider.press('End')
+      expect((await list.getByRole('heading', { name: '手动收藏' }).boundingBox()).width).toBeGreaterThan(60)
+      expect((await fileName.boundingBox()).width).toBeGreaterThan(72)
+      expect(await list.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    }
+    await divider.hover()
+    expect(await divider.evaluate(el => getComputedStyle(el, '::after').width)).toBe('1px')
+  } finally { await page.close() }
+}, 15_000)
+
 it('manages cloud knowledge files and clears pending content when the account changes', async () => {
   const page = await browser.newPage({ viewport: { width: 1260, height: 760 } })
   const errors = []
@@ -360,9 +412,11 @@ it('manages cloud knowledge files and clears pending content when the account ch
       const uploaded = make('uploaded', '上传的研究笔记.md', '', '本次上传的正文。')
       const nextAccount = make('next', '第二个账号的资料.md', '', '第二个账号的正文。')
       let records = [market, project]
+      window.libraryAssistant = { name: '蓝图', avatar: 'data:image/svg+xml,%3Csvg%20xmlns="http://www.w3.org/2000/svg"/%3E' }
       window.cloudActions = []
       window.changeCloudAccount = () => {
         records = [nextAccount]
+        window.libraryAssistant = { name: '另一位主智能体' }
         document.dispatchEvent(new Event('sherlock:knowledge-account-changed'))
       }
       const summarize = ({ text, ...summary }) => summary
@@ -390,9 +444,16 @@ it('manages cloud knowledge files and clears pending content when the account ch
     })
     await page.addScriptTag({ content: bundle })
     const library = page.getByRole('region', { name: '知识库', exact: true })
-    const cloud = library.getByRole('button', { name: '云端知识库', exact: true })
+    const cloud = library.getByRole('button', { name: '蓝图的知识库', exact: true })
     await cloud.click()
     expect(await cloud.getAttribute('aria-current')).toBe('page')
+    expect(await cloud.locator('img').getAttribute('src')).toMatch(/^data:image\/svg\+xml,/u)
+    await page.evaluate(() => {
+      window.libraryAssistant = { ...window.libraryAssistant, name: '新蓝图' }
+      document.dispatchEvent(new Event('test-assistant-changed'))
+    })
+    await library.getByRole('heading', { name: '新蓝图的知识库', exact: true }).waitFor()
+    await library.getByRole('button', { name: '新蓝图的知识库', exact: true }).waitFor()
     expect(await page.title()).toBe('Cloud Knowledge QA')
     expect(page.url()).toBe('https://knowledge.test/')
     await library.getByText('行业研究.md', { exact: true }).waitFor()
@@ -409,7 +470,7 @@ it('manages cloud knowledge files and clears pending content when the account ch
     await preview.getByText('仅显示文件的部分正文。').waitFor()
     if (process.env.CLOUD_KNOWLEDGE_QA_SCREENSHOT) await page.screenshot({ path: process.env.CLOUD_KNOWLEDGE_QA_SCREENSHOT })
     await page.setViewportSize({ width: 780, height: 700 })
-    expect(await library.getByRole('heading', { name: '云端知识库' }).evaluate(node => node.clientWidth >= node.scrollWidth)).toBe(true)
+    expect(await library.getByRole('heading', { name: '新蓝图的知识库' }).evaluate(node => node.clientWidth >= node.scrollWidth)).toBe(true)
     expect(await library.getByRole('button', { name: '上传文件' }).isVisible()).toBe(true)
     expect(await preview.getByRole('button', { name: '下载', exact: true }).isVisible()).toBe(true)
     await page.setViewportSize({ width: 1260, height: 760 })
@@ -442,6 +503,7 @@ it('manages cloud knowledge files and clears pending content when the account ch
       window.releaseCloudPreview()
     })
     await library.getByText('第二个账号的资料.md', { exact: true }).waitFor()
+    await library.getByRole('heading', { name: '另一位主智能体的知识库', exact: true }).waitFor()
     expect(await preview.count()).toBe(0)
     expect(await library.getByText('本次上传的正文。').count()).toBe(0)
 
@@ -2761,7 +2823,7 @@ it.each([260, 360, 540])('aligns knowledge panel placeholders with file and shar
         if (directory) window.finishSharedPanel([{ id: 'received', name: '资料.pdf', received: { owner: '同事', category: '研究' } }])
         else window.finishLocalPanel(structuredClone(window.data))
       }, directory)
-      const ready = list.locator(directory ? '.knowledge-panel-directory' : '.knowledge-panel-row').first()
+      const ready = list.locator(directory ? 'button.knowledge-panel-directory' : '.knowledge-panel-row[data-knowledge-file-id]').first()
       await ready.waitFor()
       expect(await measure(ready, directory, false)).toEqual(placeholder)
       expect(await placeholders.count()).toBe(0)

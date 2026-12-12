@@ -1,17 +1,12 @@
 import { accountDeletedMessage, hasArchivedAudience, removeUnusedHistory } from './history.js'
 import { authorizedHostedReply, enqueueGroupKnowledge } from './group-knowledge.js'
+import { addedExternalContact, canChatWithContactAssistant, contactAssistantEnabled, primaryAssistant, regularRoom, sharesOrganization } from './contact-assistants.js'
 
 export const MAIL_TTL_MS = 7 * 24 * 60 * 60 * 1000
 export const UPLOAD_TTL_MS = 24 * 60 * 60 * 1000
 
 export const messagingDisplayName = user => user.display_name?.trim() || user.username
 const displayNameColumn = alias => `COALESCE(NULLIF(TRIM(${alias}.display_name), ''), ${alias}.username)`
-
-const sharesOrganization = (from, to) => `EXISTS (
-  SELECT 1 FROM yigoutong_org_assignments own
-  JOIN yigoutong_org_assignments peer ON peer.organization_id = own.organization_id
-  WHERE own.user_id = ${from}.user_id AND peer.user_id = ${to}.user_id
-)`
 
 const memberScope = `
   SELECT m.user_id, m.organization_id, m.membership_id
@@ -96,26 +91,26 @@ export async function addPersonalContact(db, userId, publicId, contactId) {
   return result.results[0] ?? null
 }
 
-const addedExternalContact = (from, to) => `EXISTS (
-  SELECT 1 FROM yigoutong_external_contacts contact
-  WHERE contact.owner_membership_id = ${from}.membership_id AND contact.contact_membership_id = ${to}.membership_id
-)`
-
 const canAddRoomMember = (actor, member) =>
   `(${sharesOrganization(actor, member)} OR ${addedExternalContact(actor, member)})`
 
 const permitsGroupMention = seat => `NOT EXISTS (
   SELECT 1 FROM yigoutong_organization_members membership
-  JOIN yigoutong_assistant_sync profile ON profile.user_id=membership.user_id
+  LEFT JOIN yigoutong_contact_assistant_rooms private_chat ON private_chat.room_id=${seat}.room_id
+  JOIN yigoutong_assistant_sync profile ON profile.user_id=coalesce(private_chat.owner_user_id, membership.user_id)
     AND profile.kind='profile' AND profile.assistant_id=${seat}.profile_id
   WHERE membership.membership_id=${seat}.owner_membership_id
     AND json_extract(profile.payload, '$.groupMentionEnabled')=0
 )`
 
 const roomRows = `
-  SELECT r.id, r.name, u.id AS memberId, owner.user_id AS ownerId,
+  SELECT r.id, coalesce(substr(${displayNameColumn('peer_user')} || '的' || json_extract(profile.payload, '$.name'), 1, 160), r.name) AS name,
+    u.id AS memberId, owner.user_id AS ownerId,
     CASE WHEN NOT ${sharesOrganization('actor', 'm')} THEN ${displayNameColumn('u')} END AS externalMemberName,
-    avatar.revision AS avatarRevision
+    avatar.revision AS avatarRevision, private_seat.id AS contactAssistantId, private_chat.owner_user_id AS contactOwnerId,
+    coalesce(json_extract(profile.payload, '$.name'), private_seat.name) AS contactAssistantName,
+    coalesce(json_extract(profile.payload, '$.character'), private_seat.character) AS contactAssistantCharacter,
+    peer_user.disabled=0 AND ${contactAssistantEnabled} AND ${canChatWithContactAssistant('actor', 'peer')} AS contactAssistantAvailable
   FROM (${memberScope}) actor
   JOIN yigoutong_room_members own ON own.membership_id = actor.membership_id
   JOIN yigoutong_rooms r ON r.id = own.room_id
@@ -125,6 +120,12 @@ const roomRows = `
   LEFT JOIN yigoutong_account_avatars avatar ON avatar.user_id = u.id
   LEFT JOIN yigoutong_room_owners owners ON owners.room_id = r.id
   LEFT JOIN yigoutong_organization_members owner ON owner.membership_id = owners.membership_id
+  LEFT JOIN yigoutong_contact_assistant_rooms private_chat ON private_chat.room_id=r.id
+  LEFT JOIN yigoutong_room_assistants private_seat ON private_seat.room_id=private_chat.room_id
+  LEFT JOIN users peer_user ON peer_user.id=private_chat.owner_user_id
+  LEFT JOIN yigoutong_organization_members peer ON peer.user_id=peer_user.id
+  LEFT JOIN yigoutong_assistant_sync profile ON profile.user_id=peer_user.id AND profile.kind='profile'
+    AND profile.assistant_id='${primaryAssistant}'
 `
 
 const roomAssistantRows = `
@@ -136,7 +137,7 @@ const roomAssistantRows = `
   JOIN yigoutong_room_assistants a ON a.room_id = own.room_id
   JOIN yigoutong_organization_members owner ON owner.membership_id = a.owner_membership_id
   JOIN users u ON u.id = owner.user_id AND u.disabled = 0
-  WHERE (?2 IS NULL OR a.room_id = ?2) ORDER BY a.id
+  WHERE (?2 IS NULL OR a.room_id = ?2) AND ${regularRoom('a.room_id')} ORDER BY a.id
 `
 
 const roomJoinRows = `
@@ -153,8 +154,11 @@ const roomJoinRows = `
 
 function collectRooms(rows, assistants, joins = []) {
   const roomById = new Map()
-  for (const { id, name, memberId, ownerId, externalMemberName, avatarRevision } of rows) {
-    if (!roomById.has(id)) roomById.set(id, { id, name, memberIds: [], ...(ownerId ? { ownerId } : {}) })
+  for (const { id, name, memberId, ownerId, externalMemberName, avatarRevision,
+    contactAssistantId, contactOwnerId, contactAssistantName, contactAssistantCharacter, contactAssistantAvailable } of rows) {
+    if (!roomById.has(id)) roomById.set(id, { id, name, memberIds: [], ...(ownerId ? { ownerId } : {}),
+      ...(contactAssistantId && { contactAssistant: { id: contactAssistantId, ownerId: contactOwnerId, name: contactAssistantName,
+        character: contactAssistantCharacter, ...(contactAssistantAvailable ? {} : { unavailable: true }) } }) })
     const room = roomById.get(id)
     room.memberIds.push(memberId)
     if (externalMemberName) (room.externalMembers ??= []).push({ id: memberId, name: externalMemberName, ...withAvatar(avatarRevision) })
@@ -201,8 +205,48 @@ export async function writeAccountAvatar(db, owner, revision, png, ifMissing = f
   return result.meta.changes > 0
 }
 
-export async function readDirectory(db, user) {
-  const [organizations, contacts, externalContacts, rooms, personalContacts, assistants, joins] = await db.batch([
+const contactAssistantProfiles = `
+  SELECT peer.user_id AS ownerId, ${displayNameColumn('target')} AS ownerName, actor.organization_id AS organizationId,
+    json_extract(profile.payload, '$.name') AS name, json_extract(profile.payload, '$.character') AS character
+  FROM (${memberScope}) actor
+  JOIN yigoutong_assistant_sync profile ON profile.kind='profile' AND profile.assistant_id='${primaryAssistant}'
+  JOIN users target ON target.id=profile.user_id AND target.disabled=0
+  JOIN yigoutong_organization_members peer ON peer.user_id=target.id
+  WHERE ${contactAssistantEnabled} AND ${canChatWithContactAssistant('actor', 'peer')}
+`
+
+export async function openContactAssistant(db, actor, ownerId, now) {
+  const id = crypto.randomUUID()
+  const [, , , , rows] = await db.batch([
+    db.prepare(`INSERT INTO yigoutong_rooms (id, organization_id, name, created_at, creation_id)
+      SELECT ?3, assistant.organizationId, substr(assistant.ownerName || '的' || assistant.name, 1, 160), ?5, ?3
+      FROM (${contactAssistantProfiles}) assistant WHERE assistant.ownerId=?2 AND NOT EXISTS (
+        SELECT 1 FROM yigoutong_contact_assistant_rooms WHERE requester_membership_id=?4 AND owner_user_id=?2
+      )`).bind(actor.user_id, ownerId, id, actor.membership_id, now),
+    db.prepare(`INSERT INTO yigoutong_contact_assistant_rooms (room_id, requester_membership_id, owner_user_id)
+      SELECT id, ?2, ?3 FROM yigoutong_rooms WHERE id=?1`).bind(id, actor.membership_id, ownerId),
+    db.prepare(`INSERT INTO yigoutong_room_members (room_id, membership_id)
+      SELECT room_id, requester_membership_id FROM yigoutong_contact_assistant_rooms WHERE room_id=?`).bind(id),
+    // The caller is the sole room member. The contact supplies the hosted profile.
+    db.prepare(`INSERT INTO yigoutong_room_assistants (room_id, owner_membership_id, id, profile_id, name, character)
+      SELECT private_chat.room_id, private_chat.requester_membership_id, 'assistant-' || private_chat.room_id,
+        '${primaryAssistant}', assistant.name, assistant.character
+      FROM yigoutong_contact_assistant_rooms private_chat
+      JOIN (${contactAssistantProfiles}) assistant ON assistant.ownerId=private_chat.owner_user_id
+      WHERE private_chat.room_id=?2`).bind(actor.user_id, id),
+    db.prepare(`${roomRows} WHERE private_chat.owner_user_id=?2`).bind(actor.user_id, ownerId)
+  ])
+  const saved = collectRooms(rows.results, [])[0]
+  return saved?.contactAssistant && !saved.contactAssistant.unavailable ? saved : null
+}
+
+export async function readContactAssistantRoom(db, actor, roomId) {
+  const row = await db.prepare(`${roomRows} WHERE r.id=?2 AND private_chat.room_id IS NOT NULL`).bind(actor.user_id, roomId).first()
+  return collectRooms(row ? [row] : [], [])[0]?.contactAssistant
+}
+
+export async function readDirectory(db, user, hostedAssistants = false) {
+  const [organizations, contacts, externalContacts, rooms, personalContacts, assistants, joins, contactAssistants] = await db.batch([
     db.prepare(`
       SELECT o.id, o.name FROM (${memberScope}) actor
       JOIN yigoutong_org_assignments assignment ON assignment.user_id = actor.user_id
@@ -245,7 +289,9 @@ export async function readDirectory(db, user) {
       WHERE contact.owner_user_id = ?1 ORDER BY name COLLATE NOCASE, target.id
     `).bind(user.id),
     db.prepare(roomAssistantRows).bind(user.id, null),
-    db.prepare(roomJoinRows).bind(user.id, null)
+    db.prepare(roomJoinRows).bind(user.id, null),
+    db.prepare(`SELECT ownerId, name, character FROM (${contactAssistantProfiles}) WHERE ?2 ORDER BY ownerId`)
+      .bind(user.id, Number(hostedAssistants))
   ])
   const hasMultipleOrganizations = organizations.results.length > 1
   return {
@@ -261,6 +307,7 @@ export async function readDirectory(db, user) {
     ...(personalContacts.results.length && { personalContacts: personalContacts.results.map(({ avatarRevision, ...contact }) => ({
       ...contact, ...withAvatar(avatarRevision)
     })) }),
+    ...(hostedAssistants && { contactAssistants: contactAssistants.results }),
     rooms: collectRooms(rooms.results, assistants.results, joins.results)
   }
 }
@@ -313,7 +360,7 @@ const manageableRoom = `
   JOIN yigoutong_organization_members actor ON actor.membership_id = seat.membership_id
   JOIN users u ON u.id = actor.user_id AND u.disabled = 0
   LEFT JOIN yigoutong_room_owners owners ON owners.room_id = r.id
-  WHERE r.id = ?1
+  WHERE r.id = ?1 AND ${regularRoom('r.id')}
 `
 
 const ownedRoom = `SELECT id FROM (${manageableRoom}) WHERE is_owner`
@@ -430,7 +477,8 @@ export async function manageRoom(db, actor, change, maxMembers, now) {
 }
 
 export function ownedRoomAssistant(db, actor, roomId, id) {
-  return db.prepare(`SELECT name FROM yigoutong_room_assistants WHERE room_id=? AND id=? AND owner_membership_id=?`)
+  return db.prepare(`SELECT name FROM yigoutong_room_assistants
+    WHERE room_id=? AND id=? AND owner_membership_id=? AND ${regularRoom('yigoutong_room_assistants.room_id')}`)
     .bind(roomId, id, actor.membership_id).first()
 }
 
@@ -575,7 +623,15 @@ export async function sendMessage(db, actor, message, fingerprint, reminder, kno
       INSERT OR IGNORE INTO yigoutong_send_receipts
         (id, sender_membership_id, attempt_id, fingerprint, created_at, expires_at, reaction_room)
       SELECT ?4, actor.membership_id, ?5, ?6, ?7, ?8, coalesce(?3, '') FROM actor
-      WHERE (EXISTS (SELECT 1 FROM audience) OR EXISTS (
+      WHERE (${regularRoom('?3')} OR ${knowledge?.replyTask ? '1' : knowledge?.privateChat ? `(?11 IS NULL AND EXISTS (
+        SELECT 1 FROM yigoutong_contact_assistant_rooms private_chat
+        JOIN yigoutong_organization_members peer ON peer.user_id=private_chat.owner_user_id
+        JOIN users target ON target.id=peer.user_id AND target.disabled=0
+        JOIN yigoutong_assistant_sync profile ON profile.user_id=target.id AND profile.kind='profile' AND profile.assistant_id='${primaryAssistant}'
+        WHERE private_chat.room_id=?3 AND private_chat.requester_membership_id=actor.membership_id
+          AND ${contactAssistantEnabled} AND ${canChatWithContactAssistant('actor', 'peer')}
+      ))` : '0'})
+      AND (EXISTS (SELECT 1 FROM audience) OR EXISTS (
         SELECT 1 FROM yigoutong_room_assistants WHERE room_id=?3 AND owner_membership_id=actor.membership_id
       ))
       AND (?11 IS NULL OR ${reminder ? `EXISTS (

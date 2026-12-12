@@ -2,6 +2,8 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'reac
 import { defaultAthenaModel, type AthenaModel } from '../../../packages/dsh-research-task-runtime/athena-model.js'
 import { ATHENA_CHARACTERS, ATHENA_GROUP_MEMORY_LIMIT, ATHENA_NAME_LIMIT, ATHENA_PERSONA_LIMIT, DEFAULT_ATHENA_PROFILE, assistantGroupPermissions, athenaCharacter, type AthenaGroupPermissions, type AthenaProfile } from '../../shared/athena-profile'
 import type { AssistantMemoryCommand, AssistantMemoryDocument, MessagingConversation, MessagingRequest, MessagingResult, MessagingSnapshot } from '../../shared/messaging'
+import { MESSAGING_ATHENA } from '../../shared/messaging'
+import { cloudKnowledgeDisplayName } from '../../shared/cloud-knowledge'
 import { Avatar, IconButton, Modal } from './components'
 import { MessagingIcon } from './icons'
 
@@ -104,13 +106,15 @@ function AssistantModelSelect({ accountId, request, model, onChange }: {
   </>
 }
 
-function AssistantPermissionMenu({ permissions, mentionEnabled, toggleMention, knowledgeShared, canToggleKnowledge, toggleKnowledge, togglePermission }: {
+function AssistantPermissionMenu({ permissions, mentionEnabled, contactChat, toggleMention, knowledgeShared, canToggleKnowledge, toggleKnowledge, contactKnowledge, togglePermission }: {
   permissions: AthenaGroupPermissions
   mentionEnabled: boolean
+  contactChat: boolean
   toggleMention(): void
   knowledgeShared: boolean
   canToggleKnowledge: boolean
   toggleKnowledge(): void
+  contactKnowledge: { enabled: boolean; available: boolean; toggle(): void }
   togglePermission(key: keyof AthenaGroupPermissions): void
 }) {
   const id = useId()
@@ -169,7 +173,7 @@ function AssistantPermissionMenu({ permissions, mentionEnabled, toggleMention, k
     </button>
     <div ref={menu} id={id} className="im-group-permissions" role="group" aria-label="群聊权限">
       <button type="button" role="switch" className="im-group-permission-row" aria-checked={mentionEnabled} onClick={toggleMention}>
-        <span>允许群成员 @</span>
+        <span>{contactChat ? '允许被 @ 或私聊' : '允许群成员 @'}</span>
         <span className="im-assistant-switch" aria-hidden="true" />
       </button>
       <button type="button" role="switch" className="im-group-permission-row" aria-checked={knowledgeShared}
@@ -177,6 +181,13 @@ function AssistantPermissionMenu({ permissions, mentionEnabled, toggleMention, k
         <span>允许群成员查阅所选知识库</span>
         <span className="im-assistant-switch" aria-hidden="true" />
       </button>
+      {contactChat && <button type="button" role="switch" className="im-group-permission-row"
+        aria-checked={contactKnowledge.enabled} disabled={!contactKnowledge.available && !contactKnowledge.enabled}
+        title={contactKnowledge.available ? undefined : '请先选择可用的云端知识库'}
+        onClick={contactKnowledge.toggle}>
+        <span>允许联系人私聊查云端知识库</span>
+        <span className="im-assistant-switch" aria-hidden="true" />
+      </button>}
       <p>以下权限仅在本机生效，只有你能发起。</p>
       <div className="im-group-permission-list">
         {groupPermissionFields.map(([key, label]) => <button key={key} type="button" role="switch"
@@ -294,12 +305,13 @@ function AssistantMemorySettings({ accountId, assistantId, request, accountSync,
   </Modal>
 }
 
-export function AssistantSettings({ accountId, assistantId, request, accountSync, cloudKnowledgeAvailable, dismiss, remove, saved }: {
+export function AssistantSettings({ accountId, assistantId, request, accountSync, cloudKnowledgeAvailable, primaryAssistantName, dismiss, remove, saved }: {
   accountId: string
   assistantId?: string
   request: ProfileRequest
   accountSync?: MessagingSnapshot['assistantAccountSync']
   cloudKnowledgeAvailable: boolean
+  primaryAssistantName: string
   dismiss: () => void
   remove?: () => void
   saved: (created?: MessagingConversation) => void
@@ -380,11 +392,12 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
                   const choice = event.currentTarget.value
                   setProfile({ ...profile, cloudKnowledge: choice === 'cloud',
                     knowledgeFolderId: choice && choice !== 'cloud' ? choice : undefined,
+                    shareContactCloudKnowledge: choice === 'cloud' ? profile.shareContactCloudKnowledge : undefined,
                     shareGroupKnowledge: !!choice && (!(profile.cloudKnowledge || profile.knowledgeFolderId) || profile.shareGroupKnowledge !== false) })
               }}>
                 <option value="">全部知识库</option>
                 {(cloudKnowledgeAvailable || profile.cloudKnowledge) &&
-                  <option value="cloud" disabled={!cloudKnowledgeAvailable}>云端知识库{cloudKnowledgeAvailable ? '（主人离线可用）' : '（暂不可用）'}</option>}
+                  <option value="cloud" disabled={!cloudKnowledgeAvailable}>{cloudKnowledgeDisplayName(primaryAssistantName)}{!cloudKnowledgeAvailable && '（暂不可用）'}</option>}
                 {profile.knowledgeFolderId && !selectedLocalFolder &&
                   <option value={profile.knowledgeFolderId} disabled>{folders ? '已选文件夹在本机不可用' : '已选文件夹'}</option>}
                 {folders?.map(folder => <option value={folder.id} key={folder.id}>{`${folder.name}（需主人在线）`}</option>)}
@@ -397,9 +410,15 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
               </button>
             </div>}
             <AssistantPermissionMenu permissions={assistantGroupPermissions(profile)} mentionEnabled={profile.groupMentionEnabled !== false}
+              contactChat={assistantId === MESSAGING_ATHENA}
               toggleMention={() => setProfile(current => current && { ...current, groupMentionEnabled: current.groupMentionEnabled === false })}
               knowledgeShared={knowledgeShared} canToggleKnowledge={knowledgeShared || !!selectedLocalFolder || (!!profile.cloudKnowledge && cloudKnowledgeAvailable)}
               toggleKnowledge={() => setProfile(current => current && { ...current, shareGroupKnowledge: current.shareGroupKnowledge !== true })}
+              contactKnowledge={{
+                enabled: profile.shareContactCloudKnowledge === true,
+                available: !!profile.cloudKnowledge && cloudKnowledgeAvailable,
+                toggle: () => setProfile(current => current && { ...current, shareContactCloudKnowledge: !current.shareContactCloudKnowledge })
+              }}
               togglePermission={key => {
               setProfile(current => {
                 if (!current) return current
@@ -410,7 +429,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
           </div>
           <p id={knowledgeHint}>{profile.cloudKnowledge || profile.knowledgeFolderId
             ? knowledgeShared ? '群成员可通过 @ 查询，群聊回复可能引用相关原文。' : '可在群聊权限中允许群成员查阅，群聊回复可能引用相关原文。'
-            : '私聊可用全部知识库。群聊查阅需选择云端知识库或本机文件夹。'}</p>
+            : '你与自己智能体的私聊可用全部知识库。群聊查阅需选择云端知识库或本机文件夹。'}</p>
           {folderError && <div className="im-assistant-model-status" role="status">暂时无法加载知识库
             <button type="button" onClick={() => { setFolderError(false); setFolderAttempt(value => value + 1) }}>重试</button>
           </div>}
