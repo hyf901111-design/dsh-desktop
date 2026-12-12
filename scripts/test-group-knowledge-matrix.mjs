@@ -6,8 +6,8 @@ import { build } from 'esbuild'
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import { hash } from '../services/accounts/auth.js'
 
-const names = { asker: 'aso', owner: 'owner', stranger: 'stranger' }
-const token = { asker: 'a'.repeat(64), owner: 'b'.repeat(64), stranger: 'c'.repeat(64), ownerOtherDevice: 'd'.repeat(64) }
+const names = { asker: 'aso', owner: 'owner', stranger: 'stranger', independent: 'independent' }
+const token = { asker: 'a'.repeat(64), owner: 'b'.repeat(64), stranger: 'c'.repeat(64), ownerOtherDevice: 'd'.repeat(64), independent: 'e'.repeat(64) }
 const sentToModel = []
 const slowAssignments = ['核对松塔资料中的口令', '给出松塔共享背景']
 const models = await build({ entryPoints: ['services/hosted-ai/cloudflare-worker.js'],
@@ -83,14 +83,16 @@ try {
     '0032_yigoutong_contact_assistants.sql'
   ]) await db.exec((await readFile('services/accounts/migrations/' + name, 'utf8')).replaceAll('\n', ' '))
   const now = Date.now()
-  await db.prepare('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,?,3)').bind('test-invite', Math.floor(now / 1000) + 3600).run()
+  await db.prepare('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,?,?)').bind('test-invite', Math.floor(now / 1000) + 3600, Object.keys(names).length).run()
   await db.prepare("INSERT INTO yigoutong_organizations VALUES ('group-org','验收组织',?1,?1)").bind(now).run()
+  await db.prepare("INSERT INTO yigoutong_organizations VALUES ('independent-org','独立组织',?1,?1)").bind(now).run()
   for (const [role, id] of Object.entries(names)) {
     await db.prepare('INSERT INTO users(id,username,password_hash,created_at,invite_hash) VALUES(?,?,?,?,?)')
       .bind(id, id, 'test-only', Math.floor(now / 1000), 'test-invite').run()
     await db.prepare('INSERT INTO sessions(hash,user_id,expires_at) VALUES(?,?,?)')
       .bind(hash(token[role]), id, Math.floor(now / 1000) + 3600).run()
-    await db.prepare("INSERT INTO yigoutong_organization_members(user_id,organization_id,created_at) VALUES (?,'group-org',?)").bind(id, now).run()
+    await db.prepare('INSERT INTO yigoutong_organization_members(user_id,organization_id,created_at) VALUES (?,?,?)')
+      .bind(id, role === 'independent' ? 'independent-org' : 'group-org', now).run()
   }
   await db.prepare('INSERT INTO sessions(hash,user_id,expires_at) VALUES(?,?,?)')
     .bind(hash(token.ownerOtherDevice), names.owner, Math.floor(now / 1000) + 3600).run()
@@ -342,6 +344,7 @@ try {
   assert.deepEqual((await bill()).slice(beforeDispatch).map(row => row.user_id), [names.asker, names.asker])
 
   const assistantChat = who => json(send('/contacts/assistant-chat', who, { ownerId: names.owner })).then(result => result.room)
+  assert.deepEqual((await json(request('/directory', 'independent'))).contactAssistants, [], 'a separate organization has no contact assistants until a relationship exists')
   assert.deepEqual((await json(request('/directory', 'asker'))).contactAssistants.find(item => item.ownerId === names.owner),
     { ownerId: names.owner, name: agent.name, character: agent.character })
   const [privateRoom, repeatedRoom] = await Promise.all([assistantChat('asker'), assistantChat('asker')])

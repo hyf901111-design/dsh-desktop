@@ -1,9 +1,9 @@
 export const primaryAssistant = 'athena:personal'
 
 export const sharesOrganization = (from, to) => `EXISTS (
-  SELECT 1 FROM yigoutong_org_assignments own
-  JOIN yigoutong_org_assignments peer ON peer.organization_id = own.organization_id
-  WHERE own.user_id = ${from}.user_id AND peer.user_id = ${to}.user_id
+  SELECT 1 FROM yigoutong_org_assignments from_assignment
+  JOIN yigoutong_org_assignments to_assignment ON to_assignment.organization_id = from_assignment.organization_id
+  WHERE from_assignment.user_id = ${from}.user_id AND to_assignment.user_id = ${to}.user_id
 )`
 
 export const addedExternalContact = (from, to) => `EXISTS (
