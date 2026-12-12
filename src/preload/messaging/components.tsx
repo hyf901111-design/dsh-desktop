@@ -206,10 +206,12 @@ export function InlineVideoAttachment({ attachment, load, videoSource, open }: {
   </div>
 }
 
-export function ContactAssistantButton({ identity, compact, open }: { identity: AthenaIdentity; compact?: boolean; open: () => void }) {
+export function ContactAssistantButton({ identity, contactName, open }: { identity: AthenaIdentity; contactName?: string; open: () => void }) {
   const label = `与 ${identity.name} 聊天`
+  const compact = contactName !== undefined
   return <button type="button" className={compact ? 'im-contact-assistant-shortcut' : 'im-profile-assistant'}
-    aria-label={label} title={label} onClick={open}>
+    aria-label={compact ? `${contactName}的主智能体` : label} aria-description={compact ? label : undefined}
+    title={compact ? undefined : label} onClick={open}>
     <Avatar name={identity.name} athena character={identity.character} />
     {!compact && <><span><strong>{identity.name}</strong><small>主智能体</small></span><MessagingIcon name="chat" /></>}
   </button>
@@ -226,7 +228,7 @@ export function PersonRow({ person, detail, selected, disabled, onClick, assista
     {selected !== undefined && <span className="im-check">{selected && <MessagingIcon name="check" />}</span>}
   </button>
   return assistant ? <div className="im-contact-assistant-row">{row}
-    <ContactAssistantButton identity={assistant.identity} compact open={assistant.open} />
+    <ContactAssistantButton identity={assistant.identity} contactName={person.name} open={assistant.open} />
   </div> : row
 }
 

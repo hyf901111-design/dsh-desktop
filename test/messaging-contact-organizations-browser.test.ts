@@ -6,6 +6,7 @@ it('groups names by initial, independently collapses organizations and finds con
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
     import {mountMessagingWorkspace} from './src/preload/messaging/workspace'
+    import {mountFloatingSurfaces} from './src/preload/floating-surfaces'
     import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host'
 
     const primary = {id:'fund', name:'易方达基金管理有限公司'}
@@ -33,7 +34,7 @@ it('groups names by initial, independently collapses organizations and finds con
     let contactPicture
     const snapshot = {status:'online', accountId:'tester', addedContactIds:[], conversations:[athena], refreshedAt:now, unread:0,
       directory:{self:{id:'tester', name:'本地测试账号'}, organization:primary, organizations:[primary, secondary], cloudKnowledge:true,
-        contacts:people, externalContacts:[], rooms:[]}}
+        contacts:people, externalContacts:[], rooms:[], contactAssistants:[{ ownerId:'lin', name:'Athena', character:'athena' }]}}
     window.addEventListener('sherlock:account-state-request', () => {
       window.dispatchEvent(new CustomEvent('sherlock:account-state', { detail: { accountId: 'tester' } }))
       window.accountListening = true
@@ -166,6 +167,7 @@ it('groups names by initial, independently collapses organizations and finds con
       snapshot.directory.contacts = people.map(({id, name}) => ({id, name}))
       app.changed()
     }
+    mountFloatingSurfaces(document)
     app.open()
   ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.webp': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
   const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
@@ -197,6 +199,13 @@ it('groups names by initial, independently collapses organizations and finds con
     await expect.poll(() => page.locator('.im-contacts .im-org-label').allTextContents()).toEqual([
       '我的智能体', '易方达基金管理有限公司', '炸鸡汉堡研究所'
     ])
+    const shortcut = page.getByRole('button', { name: '林知夏的主智能体', exact: true })
+    await page.getByRole('button', { name: '林知夏', exact: true }).hover()
+    await shortcut.hover()
+    const tooltip = page.getByRole('tooltip', { name: '林知夏的主智能体', exact: true })
+    await tooltip.waitFor()
+    await page.keyboard.press('Escape')
+    await tooltip.waitFor({ state: 'hidden' })
     const athena = page.locator('.im-athena-contact').filter({ hasText: '主智能体' })
     await expect.poll(() => athena.innerText()).toContain('Athena')
     const selfChat = page.locator('.im-contacts').getByRole('button', { name: '本地测试账号 自己' })
@@ -455,7 +464,7 @@ it('groups names by initial, independently collapses organizations and finds con
       permissionBounds.y + permissionBounds.height < entryBounds.y).toBe(true)
     expect(permissionBounds.x + permissionBounds.width).toBeCloseTo(entryBounds.x + entryBounds.width, 0)
     expect(await permissionSwitches.allTextContents()).toEqual([
-      '允许群成员 @', '允许群成员查阅所选知识库', '读取文件和文件夹', '操作电脑和应用', '截图并私聊预览', '确认后分享结果到群'
+      '允许被 @ 或私聊', '允许群成员查阅所选知识库', '读取文件和文件夹', '操作电脑和应用', '截图并私聊预览', '确认后分享结果到群'
     ])
     expect(await permissionSwitches.evaluateAll((nodes: HTMLElement[]) => nodes.every(row => {
       const [label, toggle] = Array.from(row.children, node => node.getBoundingClientRect())
@@ -474,7 +483,7 @@ it('groups names by initial, independently collapses organizations and finds con
     expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
     await settings.getByLabel('助手名称').click()
     await permissions.waitFor({ state: 'hidden' })
-    await library.selectOption({ label: '云端知识库（主人离线可用）' })
+    await library.selectOption('cloud')
     await permissionEntry.click()
     expect(await knowledgePermission.isEnabled()).toBe(true)
     expect(await knowledgePermission.getAttribute('aria-checked')).toBe('true')
@@ -492,7 +501,7 @@ it('groups names by initial, independently collapses organizations and finds con
     await settings.getByLabel('角色设定').waitFor()
     expect(await settings.getByLabel('角色设定').inputValue()).toBe('先给结论，再列证据。')
     await expect.poll(() => model.locator('option:checked').textContent()).toBe('自定义聊天模型')
-    expect(await library.locator('option:checked').textContent()).toBe('云端知识库（主人离线可用）')
+    expect(await library.locator('option:checked').textContent()).toBe('我的研究助理的知识库')
     expect(await achilles.getAttribute('aria-pressed')).toBe('true')
     await permissionEntry.click()
     expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
@@ -638,7 +647,7 @@ it('groups names by initial, independently collapses organizations and finds con
     expect(await secondary.locator('.im-person-row').count()).toBe(0)
     const ungrouped = page.getByRole('region', { name: '组织联系人', exact: true })
     await ungrouped.getByRole('button', { name: '陈予安', exact: true }).waitFor()
-    expect(await ungrouped.getByRole('button').count()).toBe(7)
+    expect(await ungrouped.locator('.im-person-row').count()).toBe(7)
   } finally {
     await browser.close()
   }

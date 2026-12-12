@@ -17,7 +17,8 @@ export function mountFloatingSurfaces(doc: Document) {
   const customTriggers = '.rScV5Q_containerMenuTrigger,.rScV5Q_containerExpand,.srb-favorite-button,.srb-create-collaboration,.srb-preview-toggle,.srb-header-more,[data-odyssey-board-directory]'
   const truncatedTrigger = '[data-odyssey-truncated-tooltip]'
   const homeAppTrigger = '[data-home-app-shortcuts] button[data-home-app]'
-  const triggers = [customTriggers, truncatedTrigger, homeAppTrigger].join(',')
+  const contactAssistantTrigger = '.im-contact-assistant-shortcut'
+  const triggers = [customTriggers, truncatedTrigger, homeAppTrigger, contactAssistantTrigger].join(',')
   const tracked = new Map<HTMLElement, HTMLElement | null>()
   let active: HTMLElement | null = null, frame = 0
   const style = doc.createElement('style')
@@ -86,7 +87,7 @@ ${customTriggers.split(',').map(s => s + '[data-odyssey-floating-anchor]::after'
     const homeApp = el.matches(homeAppTrigger)
     if (homeApp && (el.closest('[inert]') || doc.body.hasAttribute('data-navigation-editing'))) return
     bubble.toggleAttribute('data-home-app-tooltip', homeApp)
-    bubble.toggleAttribute('data-ui-preserve', truncated)
+    bubble.toggleAttribute('data-ui-preserve', truncated || el.matches(contactAssistantTrigger))
     bubble.textContent = truncated ? el.textContent : el.hasAttribute('data-odyssey-board-directory') ? '此看板当前的文件目录\n' + el.getAttribute('data-odyssey-board-directory') : el.getAttribute('aria-label') ?? el.title
     if (!bubble.textContent) return
     active = el
