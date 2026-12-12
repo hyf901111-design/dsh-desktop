@@ -575,6 +575,40 @@ describe('bundled Sherlock plugin profile', () => {
     expect(preparation.showStartupWindow).toHaveBeenCalledTimes(1)
   })
 
+  it('reuses an unchanged profile on Mac upgrades and repairs a missing plugin entry', async () => {
+    const root = await temporaryDirectory('sherlock-mac-profile-upgrade')
+    const options = { bundledProfilePath: await makeBundledProfile(root), userDataPath: path.join(root, 'user-data'), appVersion: '1.9.12' }
+    await installBundledPluginProfile(options)
+    const harness = path.join(options.userDataPath, 'harness')
+    const installed = path.join(harness, 'profiles/web')
+    const entry = path.join(installed, 'node_modules/dsh-file-drop/index.js')
+    await writeFile(path.join(installed, 'marker'), 'preserved')
+    const update = { ...options, appVersion: '1.9.13' }
+    expect((await installBundledPluginProfile(update)).installed).toBe(false)
+    expect(await readFile(path.join(installed, 'marker'), 'utf8')).toBe('preserved')
+    expect(existsSync(path.join(harness, 'profile-sync-backups'))).toBe(false)
+    expect(JSON.parse(await readFile(path.join(harness, 'bundled-plugin-profile.json'), 'utf8')).appVersion).toBe(update.appVersion)
+    rmSync(entry)
+    const repair = await installBundledPluginProfile({ ...update, appVersion: '1.9.14' })
+    expect(repair.installed).toBe(true)
+    expect(existsSync(entry)).toBe(true)
+    expect(await readFile(path.join(repair.backupDirectory!, 'marker'), 'utf8')).toBe('preserved')
+  })
+
+  it('reinstalls changed locked dependencies even when the vendor digest is unchanged', async () => {
+    const root = await temporaryDirectory('sherlock-profile-lock-upgrade')
+    const bundledProfilePath = await makeBundledProfile(root)
+    const userDataPath = path.join(root, 'user-data')
+    await writeFile(path.join(bundledProfilePath, 'sherlock-profile-content.sha256'), 'a'.repeat(64))
+    await installBundledPluginProfile({ bundledProfilePath, userDataPath, appVersion: '1.9.12' })
+    const lock = 'lockfileVersion: 9\npackages:\n  example@2.0.0: {}\n'
+    await writeFile(path.join(bundledProfilePath, 'pnpm-lock.yaml'), lock)
+    const update = await installBundledPluginProfile({ bundledProfilePath, userDataPath, appVersion: '1.9.13' })
+    expect(update.installed).toBe(true)
+    expect(await readFile(path.join(userDataPath, 'harness/profiles/web/pnpm-lock.yaml'), 'utf8')).toBe(lock)
+    expect(await readFile(path.join(update.backupDirectory!, 'pnpm-lock.yaml'), 'utf8')).toBe('lockfileVersion: 9\n')
+  })
+
   it('reuses a complete Windows profile across an application-only update', async () => {
     vi.stubEnv('SystemRoot', undefined)
     const root = await temporaryDirectory('sherlock-windows-profile-reuse')

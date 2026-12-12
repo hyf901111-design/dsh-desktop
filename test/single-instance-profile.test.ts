@@ -44,7 +44,9 @@ function runStartup({
     destroy() { this.destroyed = true; this.emit('closed') }
   }
   const globals = {
+    desktopAppId: 'com.evanarts.sherlock',
     app: {
+      setAppUserModelId: vi.fn(),
       isPackaged: true,
       commandLine: { getSwitchValue: () => '' },
       getPath: (name: string) => paths[name],
@@ -61,13 +63,14 @@ function runStartup({
       })
     },
     BrowserWindow: TestWindow, AbortController, beginLinuxUpgradeSwitch: () => undefined, dialog: {}, harnessLocale: vi.fn(),
-    windowsStartupWindow: undefined, windowsProfileAbort: undefined, windowsProfileInstall: undefined, runtime: undefined, quitting: false,
+    windowsStartupWindow: undefined, profileAbort: undefined, profileInstall: undefined, runtime: undefined, quitting: false,
     desktopIconPath: vi.fn(), desktopResourcePath: (name: string) => name, nativeTheme: { shouldUseDarkColors: false },
     process: { platform, env: {}, resourcesPath: '/tmp/resources' },
     desktopChannel: 'notarized', resolveDesktopIdentity, configureDesktopName: vi.fn(), configureApplicationLocale: vi.fn(),
     migrateLegacyUserData: () => events.push('migrate'), ResearchBoardsStore: { prepareFreshInstallation: vi.fn() },
     preparePostUpdateIntro: vi.fn(), initializeFirstLaunchAppearance: vi.fn(),
     synchronizeBundledESkillOverrides: () => { events.push('skills'); return { upgraded: [] } },
+    bundledPluginProfileVersion: () => undefined, startupProfile: undefined,
     installBundledPluginProfile: (...args: Parameters<typeof install>) => { events.push('plugins'); return install(...args) },
     bootstrap: () => events.push('bootstrap'), homedir: () => '/tmp/home', dirname, isAbsolute, normalize, join, resolve, console
   }
@@ -86,6 +89,27 @@ describe('desktop single-instance profile ownership', () => {
       }
     })
   }
+
+  it('keeps the Mac lock until a cancelled plugin copy has settled', async () => {
+    let finish!: () => void
+    const pending = new Promise<void>(resolve => { finish = resolve })
+    const app = runStartup({ install: async options => {
+      await pending
+      const { signal } = options as { signal: AbortSignal }
+      signal.throwIfAborted()
+      return { installed: true }
+    } })
+    const start = app.ready()
+    await vi.waitFor(() => expect(app.events).toContain('plugins'))
+    const preventDefault = vi.fn()
+    app.listeners.emit('before-quit', { preventDefault })
+    expect(preventDefault).toHaveBeenCalledOnce()
+    expect(app.quit).not.toHaveBeenCalled()
+    finish()
+    await start
+    expect(app.quit).toHaveBeenCalledOnce()
+    expect(app.events).not.toContain('bootstrap')
+  })
 
   it('refocuses the only preparing window and hands off without quitting Windows', async () => {
     let complete!: () => void

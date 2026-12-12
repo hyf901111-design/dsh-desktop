@@ -193,7 +193,7 @@ import { claimPostUpdateIntro, preparePostUpdateIntro } from './post-update-intr
 import { buildPluginRecoveryViewModel } from './plugin-recovery-view'
 import { configureDesktopName, resolveDesktopIdentity, type DesktopChannel } from './app-identity'
 import { migrateLegacyUserData } from './app-data-migration'
-import { installBundledPluginProfile, type WindowsProfilePreparation } from './bundled-plugin-profile'
+import { bundledPluginProfileVersion, installBundledPluginProfile, type WindowsProfilePreparation } from './bundled-plugin-profile'
 import { synchronizeBundledESkillOverrides } from './bundled-skill-sync'
 import {
   configureBrowserSearchSecurity,
@@ -282,8 +282,8 @@ let researchBoardsService: ResearchBoardsService | undefined
 let disposeResearchBoardsHandlers: (() => void) | undefined
 let mainWindow: BrowserWindow | undefined
 let windowsStartupWindow: BrowserWindow | undefined
-let windowsProfileAbort: AbortController | undefined
-let windowsProfileInstall: Promise<void> | undefined
+let profileAbort: AbortController | undefined
+let profileInstall: Promise<void> | undefined
 let factoryBundles: ReturnType<typeof registerFactoryBundles> | undefined
 let componentDataService: Awaited<ReturnType<typeof createComponentDataService>> | undefined
 let noteComponentDataService: Awaited<ReturnType<typeof createComponentDataService>> | undefined
@@ -292,6 +292,7 @@ let integrationEndpoint: Awaited<ReturnType<typeof startIntegrationBridge>> | un
 let memoryService: MemoryService | undefined
 let memoryEndpoint: Awaited<ReturnType<typeof startMemoryBridge>> | undefined
 let stopIntegrationIdentity = () => {}
+let startupProfile: { upgraded: boolean; installed: boolean; durationMs: number } | undefined
 let runtime: HarnessRuntime
 let desktopComputer: ReturnType<typeof createComputerCandidates> | undefined
 let localSearchRuntime: LocalSearchRuntime | undefined
@@ -485,16 +486,24 @@ function configureAppIdentity(): (windowsPreparation?: WindowsProfilePreparation
 
       const bundledProfilePath = join(process.resourcesPath, 'sherlock-plugin-profile')
       try {
+        const previousVersion = bundledPluginProfileVersion(identity.userData)
+        const profileStarted = Date.now()
         const result = await installBundledPluginProfile({
           userDataPath: identity.userData,
           bundledProfilePath,
-          appVersion: app.getVersion()
+          appVersion: app.getVersion(),
+          signal: profileAbort?.signal
         }, windowsPreparation)
+        startupProfile = {
+          upgraded: !!previousVersion && previousVersion !== app.getVersion(),
+          installed: result.installed,
+          durationMs: Date.now() - profileStarted
+        }
         if (result.installed) {
           console.info('[desktop] installed bundled EWork Odyssey plugin profile', result.plugins)
         }
       } catch (error) {
-        if (!windowsPreparation?.signal.aborted) console.error('[desktop] failed to install bundled EWork Odyssey plugin profile', error)
+        if (!profileAbort?.signal.aborted) console.error('[desktop] failed to install bundled EWork Odyssey plugin profile', error)
         throw error
       }
     }
@@ -866,7 +875,7 @@ async function showWindowsStartupWindow(): Promise<void> {
     app.quit()
   })
   await window.loadFile(desktopResourcePath('splash.html'))
-  if (!window.isDestroyed() && !windowsProfileAbort?.signal.aborted) window.show()
+  if (!window.isDestroyed() && !profileAbort?.signal.aborted) window.show()
 }
 
 function dismissWindowsStartupWindow(): void {
@@ -2606,6 +2615,7 @@ async function bootstrap(): Promise<void> {
   if (accountService.authenticated && !accountService.accountId) void accountService.invoke('me', undefined).catch(() => {})
   const dependencyIndex = integrationService ? new DependencyIndex(integrationService.store) : undefined
   runtime = new HarnessRuntime({
+    startupProfile,
     dshEntryPath: dshEntryPath(),
     nodeExecutablePath: bundledNodePath(),
     nodeEntryPath: harnessNodeEntryPath(),
@@ -2958,25 +2968,25 @@ if (upgradeSwitch) {
     }
   })
   app.whenReady().then(async () => {
-    if (app.isPackaged && process.platform === 'win32') {
-      windowsProfileAbort = new AbortController()
-      windowsProfileInstall = initializeAppData({
-        signal: windowsProfileAbort.signal,
+    if (app.isPackaged) {
+      profileAbort = new AbortController()
+      profileInstall = initializeAppData(process.platform === 'win32' ? {
+        signal: profileAbort.signal,
         showStartupWindow: showWindowsStartupWindow,
         installationDirectory: dirname(app.getPath('exe'))
-      })
+      } : undefined)
       try {
-        await windowsProfileInstall
+        await profileInstall
       } finally {
-        windowsProfileInstall = undefined
+        profileInstall = undefined
       }
-      if (windowsProfileAbort.signal.aborted) return
+      if (profileAbort.signal.aborted) return
     } else {
       await initializeAppData()
     }
     if (!quitting) await bootstrap()
   }).catch(async (error: unknown) => {
-    if (quitting || windowsProfileAbort?.signal.aborted) return
+    if (quitting || profileAbort?.signal.aborted) return
     showUnexpectedError(error)
     await localSearchRuntime?.stop()
     disposeResearchContextHandlers?.()
@@ -3000,11 +3010,11 @@ if (upgradeSwitch) {
   app.on('before-quit', (event) => {
     // Hold the single-instance lock until the cancelled copy has unwound and
     // its own staging directory has been removed, even on a repeated Quit.
-    if (windowsProfileInstall && windowsProfileAbort) {
+    if (profileInstall && profileAbort) {
       event.preventDefault()
-      if (!windowsProfileAbort.signal.aborted) {
-        windowsProfileAbort.abort()
-        void windowsProfileInstall.then(() => app.quit(), () => app.quit())
+      if (!profileAbort.signal.aborted) {
+        profileAbort.abort()
+        void profileInstall.then(() => app.quit(), () => app.quit())
       }
       return
     }

@@ -35,6 +35,7 @@ export interface HarnessRuntimeOptions {
     options: SpawnOptionsWithoutStdio
   ): ChildProcessWithoutNullStreams
   startupTimeoutMs?: number
+  startupProfile?: { upgraded: boolean; installed: boolean; durationMs: number }
   onChanged(snapshot: RuntimeSnapshot): void
 }
 
@@ -136,7 +137,16 @@ export function updateReadyStability(
   }
 }
 
+export function harnessStartupTimeout(platform: NodeJS.Platform, upgraded: boolean): number {
+  if (platform === 'win32') return 120_000
+  if (platform === 'darwin' && upgraded) return 90_000
+  return 45_000
+}
+
 export class HarnessRuntime {
+  private generation = 0
+  private firstLaunch = true
+  private stopping?: Promise<boolean>
   private child?: ChildProcessWithoutNullStreams
   private logStream?: WriteStream
   private phase: RuntimePhase = 'idle'
@@ -158,7 +168,10 @@ export class HarnessRuntime {
   }
 
   async start(launchDirectory: string): Promise<void> {
-    await this.stop()
+    const stopped = this.stop()
+    const generation = this.generation
+    await stopped
+    if (generation !== this.generation || this.child) return
     this.launchDirectory = launchDirectory
     this.url = undefined
 
@@ -181,6 +194,7 @@ export class HarnessRuntime {
 
     await mkdir(this.options.dshHome, { recursive: true })
     await mkdir(dirname(this.options.logPath), { recursive: true })
+    if (generation !== this.generation) return
     this.logStream = createWriteStream(this.options.logPath, { flags: 'a' })
 
     try {
@@ -197,7 +211,25 @@ export class HarnessRuntime {
       this.writeLog(`[desktop] failed to apply dsh-file-drop compatibility: ${message}`)
     }
 
-    const port = await reservePort()
+    if (generation !== this.generation) return
+    const profile = this.firstLaunch ? this.options.startupProfile : undefined
+    this.firstLaunch = false
+    await this.startAttempt(launchDirectory, generation, profile)
+  }
+
+  private async startAttempt(
+    launchDirectory: string,
+    generation: number,
+    profile?: HarnessRuntimeOptions['startupProfile'],
+    previousPort?: number
+  ): Promise<void> {
+    let port = await reservePort()
+    if (port === previousPort) port = await reservePort()
+    if (generation !== this.generation) return
+    if (port === previousPort) {
+      this.setState('failed', 'Could not reserve a different local port for Harness.')
+      return
+    }
     const url = `http://127.0.0.1:${port}`
     const args = buildNodeArguments(
       this.options.nodeEntryPath,
@@ -206,9 +238,14 @@ export class HarnessRuntime {
       this.options.dshPatchPath
     )
     const startupTimeoutMs =
-      this.options.startupTimeoutMs ?? (process.platform === 'win32' ? 120_000 : 45_000)
+      this.options.startupTimeoutMs ?? harnessStartupTimeout(process.platform, !!profile?.upgraded)
 
     this.writeLog(`\n[desktop] starting ${new Date().toISOString()}`)
+    const startedAt = Date.now()
+    if (profile) {
+      this.writeLog(`[desktop] profile ${profile.installed ? 'installed' : 'reused'} in ${profile.durationMs}ms, upgrade=${profile.upgraded}`)
+    }
+    this.writeLog(`[desktop] attempt=${previousPort ? 2 : 1} timeout=${startupTimeoutMs}ms`)
     this.writeLog(`[desktop] launch directory ${launchDirectory}`)
     this.writeLog(`[desktop] endpoint ${url}`)
     this.setState('starting', 'Starting EWork Odyssey…')
@@ -249,19 +286,23 @@ export class HarnessRuntime {
     }
     this.child = child
 
-    child.stdout.on('data', (chunk: Buffer) => this.writeChunk('stdout', chunk))
-    child.stderr.on('data', (chunk: Buffer) => this.writeChunk('stderr', chunk))
+    child.stdout.on('data', (chunk: Buffer) => {
+      if (this.child === child) this.writeChunk('stdout', chunk)
+    })
+    child.stderr.on('data', (chunk: Buffer) => {
+      if (this.child === child) this.writeChunk('stderr', chunk)
+    })
     child.once('spawn', () => this.writeLog('[desktop] Bundled Node.js Harness process started'))
     child.once('error', (error) => {
       this.writeLog(`[node] ${error.stack ?? error.message}`)
-      if (this.child !== child) return
+      if (this.child !== child || this.stopping) return
       this.child = undefined
       this.setState('failed', `Harness could not start: ${error.message}`)
     })
     child.once('exit', (code, signal) => {
       const detail = signal ? `signal ${signal}` : formatExitCode(code ?? -1)
       this.writeLog(`[node] Harness process exited (${detail})`)
-      if (this.child !== child) return
+      if (this.child !== child || this.stopping) return
       this.child = undefined
       const cause = extractFailureCause(this.logLines)
       this.setState(
@@ -273,58 +314,71 @@ ${cause}`
       )
     })
 
-    const startedAt = Date.now()
+    const stages = new Set<string>()
+    const recordStage = (stage: string) => {
+      if (generation !== this.generation || stages.has(stage)) return
+      stages.add(stage)
+      this.writeLog(`[desktop] ${stage} +${Date.now() - startedAt}ms`)
+    }
     const progressTimer = setInterval(
       () => this.writeLog(`[desktop] waiting for Harness (${Math.round((Date.now() - startedAt) / 1000)}s)`),
       10_000
     )
     const ready = await waitUntilReady(
       url,
-      () => this.child === child && child.exitCode === null,
-      startupTimeoutMs
+      () => generation === this.generation && this.child === child && child.exitCode === null,
+      startupTimeoutMs,
+      recordStage
     ).finally(() => clearInterval(progressTimer))
 
-    if (this.child !== child) return
-    if (!ready) {
-      await this.stopChild(child)
-      this.setState(
-        'failed',
-        `Harness did not become ready within ${Math.round(startupTimeoutMs / 1000)} seconds.`
-      )
+    if (generation !== this.generation || this.child !== child) return
+    if (ready) {
+      recordStage('Harness ready')
+      this.url = url
+      this.setState('ready', 'Harness is ready.')
       return
     }
 
-    this.url = url
-    this.setState('ready', 'Harness is ready.')
+    recordStage('Harness startup timed out')
+    const fatal = latestHarnessAttemptLogs(this.logLines).some(line =>
+      /^\[stderr\] \[harness-node\] (?:DSH entry failed|startup error|uncaught exception):/.test(line)
+    )
+    const cause = fatal ? extractFailureCause(this.logLines) : undefined
+    await this.stopChild(child)
+    if (generation !== this.generation || this.child) return
+    if (!previousPort && !cause) {
+      this.writeLog('[desktop] retrying timed-out Harness once on a new port')
+      await this.startAttempt(launchDirectory, generation, undefined, port)
+      return
+    }
+    this.setState('failed', cause ?? `Harness did not become ready within ${Math.round(startupTimeoutMs / 1000)} seconds.`)
   }
 
   async stop(): Promise<void> {
+    const generation = ++this.generation
     const child = this.child
-    if (!child) {
-      this.closeLog()
-      if (this.phase !== 'failed') this.setState('idle', 'Harness is not running.')
-      return
+    if (child) {
+      this.setState('stopping', 'Stopping Harness…')
+      await this.stopChild(child)
     }
-
-    this.setState('stopping', 'Stopping Harness…')
-    this.child = undefined
-    await this.stopChild(child)
+    if (generation !== this.generation || this.child) return
     this.closeLog()
     this.url = undefined
-    this.setState('idle', 'Harness is not running.')
+    if (this.phase !== 'failed') this.setState('idle', 'Harness is not running.')
   }
 
+  // Quit and timeout can race. Both must wait for the same exit before
+  // another process may open the profile, including after a forced kill.
   private async stopChild(child: ChildProcessWithoutNullStreams): Promise<void> {
-    if (child.exitCode !== null) return
-    const exitPromise = new Promise<boolean>((resolve) =>
-      child.once('exit', () => resolve(true))
-    )
-    child.kill('SIGTERM')
-    const exited = await Promise.race([
-      exitPromise,
-      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 4_000))
-    ])
-    if (!exited && child.exitCode === null) child.kill('SIGKILL')
+    if (this.stopping) {
+      await this.stopping
+      return
+    }
+    this.stopping = Promise.resolve().then(() => terminateHarness(child))
+    const exited = await this.stopping
+    this.stopping = undefined
+    if (exited) this.child = undefined
+    else this.setState('failed', 'Harness did not exit. Restart was cancelled to protect the existing session.')
   }
 
   private setState(phase: RuntimePhase, message: string): void {
@@ -349,6 +403,24 @@ ${cause}`
     this.logStream?.end()
     this.logStream = undefined
   }
+}
+
+async function terminateHarness(child: ChildProcessWithoutNullStreams): Promise<boolean> {
+  if (child.exitCode !== null || child.signalCode != null) return true
+  return new Promise(resolve => {
+    const finish = (exited: boolean) => {
+      clearTimeout(timer)
+      child.off('exit', onExit)
+      resolve(exited)
+    }
+    const onExit = () => finish(true)
+    child.once('exit', onExit)
+    let timer = setTimeout(() => {
+      timer = setTimeout(() => finish(false), 4_000)
+      child.kill('SIGKILL')
+    }, 4_000)
+    child.kill('SIGTERM')
+  })
 }
 
 function latestHarnessAttemptLogs(logLines: readonly string[]): readonly string[] {
@@ -532,12 +604,18 @@ async function reservePort(): Promise<number> {
 }
 
 // The web server listens before the frontend and RPC routes are registered.
-export async function probeHarnessReady(url: string, request: typeof fetch = fetch): Promise<boolean> {
+export async function probeHarnessReady(
+  url: string,
+  request: typeof fetch = fetch,
+  recordStage?: (stage: string) => void
+): Promise<boolean> {
   const signal = AbortSignal.timeout(2_000)
   const page = await request(url, { redirect: 'manual', signal })
+  recordStage?.('HTTP responding')
   await page.body?.cancel()
   if (!page.ok || !/^text\/html\b/i.test(page.headers.get('content-type') ?? '')) return false
 
+  recordStage?.('HTML ready')
   const method = 'host.describe'
   const rpcId = randomUUID()
   const response = await request(new URL('/api/' + method, url), {
@@ -559,16 +637,19 @@ export async function probeHarnessReady(url: string, request: typeof fetch = fet
 async function waitUntilReady(
   url: string,
   isAlive: () => boolean,
-  timeoutMs: number
+  timeoutMs: number,
+  recordStage: (stage: string) => void
 ): Promise<boolean> {
   const deadline = Date.now() + timeoutMs
   const stabilityWindowMs = 500
   let readySince: number | undefined
   while (Date.now() < deadline && isAlive()) {
     try {
+      const healthy = await probeHarnessReady(url, fetch, recordStage)
+      if (healthy) recordStage('host.describe ready')
       const stability = updateReadyStability(
         readySince,
-        await probeHarnessReady(url),
+        healthy,
         Date.now(),
         stabilityWindowMs
       )
