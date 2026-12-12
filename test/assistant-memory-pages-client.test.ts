@@ -21,11 +21,22 @@ it('resumes a multi-megabyte upload and downloads only pages from the committed 
   const staged = new Map<number, AssistantMemorySyncValue>()
   const uploaded: Array<{ id: string; part: number }> = []
   const reads: URLSearchParams[] = []
+  let profile: unknown
   let rateLimited = false, published = false
   const cloud = new MessagingCloud(async (route, init) => {
     const url = new URL(route, 'https://ework.test')
-    if (route === '/assistant-sync') return Response.json({ items: published
-      ? [{ assistantId: MESSAGING_ATHENA, kind: 'memory', revision: 1, deleted: false }] : [] })
+    if (route === '/assistant-sync') return Response.json({ items:
+      [profile && 'profile', published && 'memory'].filter(Boolean).map(kind =>
+        ({ assistantId: MESSAGING_ATHENA, kind, revision: 1, deleted: false })) })
+    if (url.pathname.startsWith('/assistant-sync/profile/')) {
+      if (init.method === 'PUT') {
+        expect(profile).toBeUndefined()
+        profile = JSON.parse(String(init.body)).value
+        expect(profile).toEqual({ name: 'Athena', character: 'athena', persona: '' })
+        return Response.json({ revision: 1 })
+      }
+      return Response.json({ revision: 1, value: profile })
+    }
     if (url.pathname.endsWith('/commit')) {
       const body = JSON.parse(String(init.body))
       expect(body.parts).toBe(staged.size)

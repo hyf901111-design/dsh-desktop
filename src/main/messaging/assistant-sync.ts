@@ -156,7 +156,6 @@ async function syncProfile(options: Options, id: string, item: AssistantSyncMeta
     store.recordAssistantSync('profile', id, { revision, hashes: {} })
     return true
   }
-  if (!item && (local === undefined || id === MESSAGING_ATHENA && hash(local) === hash(DEFAULT_ATHENA_PROFILE))) return true
   let desired = local
   let currentHashes = checkpoint?.hashes
   if (item && revision !== checkpoint?.revision) {
