@@ -244,8 +244,9 @@ try {
     await waitFor(() => evaluate(`(() => {
       const rail = document.querySelector('.hHd-Xa_collapsed')
       const host = ${host}
-      return !!rail && rail.getBoundingClientRect().width >= host.getBoundingClientRect().right &&
-        rail.querySelector('.hHd-Xa_toggle').getBoundingClientRect().top >= host.getBoundingClientRect().bottom
+      const search = rail?.querySelector('[data-sidebar-session-search]')
+      return !!search && rail.getBoundingClientRect().width >= host.getBoundingClientRect().right &&
+        search.getBoundingClientRect().top >= host.getBoundingClientRect().bottom
     })()`), 'All three controls must fit above the collapsed sidebar actions')
     assert.equal(await evaluate(`getComputedStyle(${host}).webkitAppRegion`), 'no-drag')
 

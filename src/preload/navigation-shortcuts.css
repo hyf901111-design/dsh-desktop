@@ -468,9 +468,9 @@ button[data-messaging-entry] > [data-messaging-glyph] {
   white-space: nowrap;
 }
 
-/* The expanded header gives its space to search. Keyboard users can still
-   tab to the collapse action and see it while it has keyboard focus. */
-[data-dsh-frame]:not([data-sidebar-collapsed]) [data-dsh-sidebar-wide=true] .hHd-Xa_logoRow .hHd-Xa_toggle:not(:focus-visible) {
+/* Drag the edge to open or close the sidebar. Keep its keyboard action
+   visible on focus and out of the header layout otherwise. */
+[data-dsh-frame] [data-dsh-sidebar-root] .hHd-Xa_logoRow .hHd-Xa_toggle:not(:focus-visible) {
   position: absolute;
   width: 1px;
   height: 1px;
