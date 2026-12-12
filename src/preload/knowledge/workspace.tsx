@@ -429,6 +429,7 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
       }
     }
     const cloudAccountChanged = () => flushSync(() => {
+      setMenu(undefined)
       setPrimaryAssistant(null)
       setCloudIdentity(identity => identity + 1)
     })
@@ -1027,7 +1028,8 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
         </div>)}
       </nav>
       <KnowledgeNavigationDivider navigationId={navigationId} />
-      {cloudActive && bridge.cloudRequest ? surfaceVisible && <CloudKnowledgeLibrary key={cloudIdentity} request={bridge.cloudRequest} name={cloudName} /> :
+      {cloudActive && bridge.cloudRequest ? surfaceVisible && <CloudKnowledgeLibrary key={cloudIdentity} request={bridge.cloudRequest} name={cloudName}
+        document={document} menuId={menu?.id} menuRef={actionMenu} showMenu={showMenu} closeMenu={() => setMenu(undefined)} /> :
       sessionMode ? <KnowledgeSessionDirectory key={sessionMode} mode={sessionMode} entries={sessions?.entries ?? []}
         loading={sessions?.loading ?? true} error={sessions?.error ?? false} open={openSession}
         shares={local.sessionShares} share={(row, mode) => openDialog({ type: 'share-session', row, mode })} /> :

@@ -22,7 +22,7 @@ export const knowledgeFileCitationUrl = (id: string) => 'sherlock-knowledge://fi
 
 export function knowledgeRequestError(error: unknown): string {
   const message = typeof (error as Error)?.message === 'string' ? (error as Error).message : String(error ?? '')
-  return message.replace(/^Error invoking remote method (['"])knowledge:request\1:\s*(?:Error:\s*)?/u, '')
+  return message.replace(/^Error invoking remote method (['"])knowledge:(?:cloud-)?request\1:\s*(?:Error:\s*)?/u, '')
 }
 
 export function knowledgeSharedCatalogError(error: unknown): string {

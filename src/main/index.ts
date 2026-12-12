@@ -2422,7 +2422,7 @@ async function bootstrap(): Promise<void> {
       check: () => runtime?.snapshot().url === url && knowledgeIdentity().generation === generation
     }).catch(error => console.warn('[knowledge] unable to check saved copies', error))
   }
-  installCloudKnowledgeIpc({ account: accountService, window: () => mainWindow, content: knowledgeContent })
+  installCloudKnowledgeIpc({ account: accountService, window: () => mainWindow, content: knowledgeContent, filePreview: knowledgeFilePreview })
   installKnowledgeIpc({
     store: knowledge, sharing: knowledgeShared, content: knowledgeContent, window: () => mainWindow,
     identity: knowledgeIdentity, filePreview: knowledgeFilePreview, imageCanvases: factoryCanvases,

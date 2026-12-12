@@ -334,13 +334,37 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
  }
  const visibilitySubscription=service.subscribeState?.(publishMessagingAiVisibility)
  const openLibrary=()=>service.openTab({type:libraryId,meta:{sherlockPanel:'right'}},scope())
+ const cloudTabs=new Map()
+ const validCloudName=name=>typeof name==='string'&&name.trim()&&name.length<=180&&!/[\\/\p{Cc}]/u.test(name)&&name.trim()!=='.'&&name.trim()!=='..'
+ const updateCloudTabs=event=>{
+  for(const [key,{fileId,tabId,target}] of cloudTabs){
+   if(event?.type==='sherlock:knowledge-cloud-file-changed'){
+    if(event.detail?.id!==fileId)continue
+    if(validCloudName(event.detail.name)){
+     service.updateTab?.(tabId,{title:event.detail.name,path:'knowledge/'+fileId+'/'+event.detail.name},target)
+     doc.dispatchEvent(new win.CustomEvent('sherlock:knowledge-preview-reopen',{detail:fileId}))
+     continue
+    }
+   }
+   cloudTabs.delete(key)
+   service.closeTab?.(tabId,target)
+  }
+ }
  const preview=event=>{
   const detail=event.detail
-  if(!detail||!/^([a-f0-9]{32}|[a-f0-9-]{36})$/.test(detail.id))return
+  const cloud=typeof detail?.id==='string'&&/^cloud:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(detail.id)
+  if(!cloud&&(!detail||!/^([a-f0-9]{32}|[a-f0-9-]{36})$/.test(detail.id)))return
   const native=typeof doc.defaultView?.dshDesktop?.knowledgeFilePreview==='function'
   const target=scope()
+  if(cloud&&(!native||!validCloudName(detail.name)))return
   service.openTab({id:'knowledge-file:'+detail.id,type:native?'editor':'sherlock-knowledge-file',title:detail.name,
    ...(native?{path:'knowledge/'+detail.id+'/'+detail.name}:{}),meta:{fileId:detail.id,sherlockPanel:'right',treeOpen:false}},target)
+  if(cloud){
+   const tabId='knowledge-file:'+detail.id
+   service.activateTab?.(tabId,target)
+   cloudTabs.set(JSON.stringify([target.sessionId,tabId]),{fileId:detail.id,tabId,target})
+   revealNativeToggle()
+  }
   if(native)doc.dispatchEvent(new doc.defaultView.CustomEvent('sherlock:knowledge-preview-reopen',{detail:detail.id}))
   if(typeof service.setPanelState==='function')service.setPanelState({open:true},target)
   else {
@@ -387,6 +411,8 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
  doc.addEventListener('sherlock:image-factory-show-chat',openAppChat)
  doc.addEventListener('sherlock:knowledge-session-chat',openSessionChat)
  doc.addEventListener('sherlock:knowledge-preview-file',preview)
+ doc.addEventListener('sherlock:knowledge-account-changed',updateCloudTabs)
+ doc.addEventListener('sherlock:knowledge-cloud-file-changed',updateCloudTabs)
  doc.addEventListener('sherlock:knowledge-library-open-tab',openLibrary)
  doc.addEventListener('sherlock:knowledge-activate-chat',activate)
  doc.addEventListener('sherlock:messaging-show-chat',openAppChat)
@@ -399,6 +425,7 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
  publishMessagingAiVisibility()
  return()=>{
   visibilitySubscription?.()
+  updateCloudTabs()
   closeMessagingPreviews()
   delete doc.body.dataset.eworkMessagingAiVisible
   off()
@@ -408,6 +435,8 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   doc.removeEventListener('sherlock:image-factory-show-chat',openAppChat)
   doc.removeEventListener('sherlock:knowledge-session-chat',openSessionChat)
   doc.removeEventListener('sherlock:knowledge-preview-file',preview)
+ doc.removeEventListener('sherlock:knowledge-account-changed',updateCloudTabs)
+ doc.removeEventListener('sherlock:knowledge-cloud-file-changed',updateCloudTabs)
   doc.removeEventListener('sherlock:knowledge-library-open-tab',openLibrary)
   doc.removeEventListener('sherlock:knowledge-activate-chat',activate)
   doc.removeEventListener('sherlock:messaging-show-chat',openAppChat)

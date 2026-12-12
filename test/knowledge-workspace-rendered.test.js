@@ -145,6 +145,9 @@ beforeAll(async () => {
             active = tab
             renderTab()
           },
+          closeTab(id) {
+            if (id === active?.id) { active = undefined; tabRoot.render(null) }
+          },
           setPanelState(patch, targetScope) {
             if (targetScope !== scope && targetScope.sessionId !== scope.sessionId) throw Error('wrong scope')
             nativeTabs.dataset.panelOpen = String(patch.open)
@@ -375,21 +378,22 @@ it('resizes the classification rail and preserves room for the file list', async
   } finally { await page.close() }
 }, 15_000)
 
-it('manages cloud knowledge files and clears pending content when the account changes', async () => {
+it('manages cloud knowledge files in narrow layouts and opens scoped right-hand tabs', async () => {
   const page = await browser.newPage({ viewport: { width: 1260, height: 760 } })
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   try {
     await page.route('https://knowledge.test/', route => route.fulfill({ contentType: 'text/html', body: `
       <!doctype html><title>Cloud Knowledge QA</title><body data-test-cloud-library>
+        <aside data-test-knowledge-native-tabs data-test-real-viewer style="position:fixed;right:0"></aside>
         <main class="pI_x6G_centerCol" style="position:fixed;inset:10px"></main>
       </body>` }))
     await page.goto('https://knowledge.test/')
     await page.evaluate(() => {
       const make = (id, name, folder, text) => ({ id, name, folder, text, updatedAt: 1788000000000, size: 1536, indexed: true })
-      const market = make('market', '行业研究.md', '研究资料', '模拟资料。正文包含特征词赤道样本。')
+      const market = make('10000000-0000-4000-8000-000000000001', '行业研究.md', '研究资料', '模拟资料。正文包含特征词赤道样本。')
       const project = make('project', '项目复盘.md', '', '项目复盘正文。')
-      const uploaded = make('uploaded', '上传的研究笔记.md', '', '本次上传的正文。')
+      const uploaded = make('10000000-0000-4000-8000-000000000002', '上传的研究笔记.md', '', '本次上传的正文。')
       const nextAccount = make('next', '第二个账号的资料.md', '', '第二个账号的正文。')
       let records = [market, project]
       window.libraryAssistant = { name: '蓝图', avatar: 'data:image/svg+xml,%3Csvg%20xmlns="http://www.w3.org/2000/svg"/%3E' }
@@ -413,11 +417,6 @@ it('manages cloud knowledge files and clears pending content when the account ch
           return { added: 1, failed: [] }
         }
         const row = records.find(row => row.id === command.id)
-        if (command.action === 'preview') {
-          const preview = { document: summarize(row), text: row.text, truncated: row.id === 'market' }
-          if (window.holdCloudPreview) await new Promise(resolve => { window.releaseCloudPreview = resolve })
-          return preview
-        }
         if (command.action === 'edit') Object.assign(row, { name: command.name, folder: command.folder })
         if (command.action === 'remove') records = records.filter(row => row.id !== command.id)
       }
@@ -444,47 +443,74 @@ it('manages cloud knowledge files and clears pending content when the account ch
     await search.fill('赤道样本')
     await library.getByText('行业研究.md', { exact: true }).waitFor()
     expect(await library.getByText('项目复盘.md', { exact: true }).count()).toBe(0)
-    await library.getByRole('button', { name: '行业研究.md 研究资料' }).click()
-    const preview = library.getByRole('complementary', { name: '云端文件预览' })
-    await preview.getByText('模拟资料。正文包含特征词赤道样本。').waitFor()
-    await preview.getByText('仅显示文件的部分正文。').waitFor()
-    if (process.env.CLOUD_KNOWLEDGE_QA_SCREENSHOT) await page.screenshot({ path: process.env.CLOUD_KNOWLEDGE_QA_SCREENSHOT })
-    await page.setViewportSize({ width: 780, height: 700 })
-    expect(await library.getByRole('heading', { name: '新蓝图的知识库' }).evaluate(node => node.clientWidth >= node.scrollWidth)).toBe(true)
-    expect(await library.getByRole('button', { name: '上传文件' }).isVisible()).toBe(true)
-    expect(await preview.getByRole('button', { name: '下载', exact: true }).isVisible()).toBe(true)
+    const list = library.locator('.knowledge-cloud-library')
+    const tab = page.locator('[data-test-knowledge-native-tabs]')
+    const menu = library.getByRole('group', { name: '更多操作' })
+    const more = name => list.getByRole('button', { name: name + '的更多操作' })
+    const divider = library.getByRole('separator')
+    await list.getByRole('columnheader', { name: '操作' }).waitFor()
+    for (const width of [1260, 760, 700, 530, 420]) {
+      await page.setViewportSize({ width, height: 760 })
+      for (const key of ['Home', 'End']) {
+        await divider.press(key)
+        await expect.poll(() => list.evaluate(el => {
+          const box = node => node.getBoundingClientRect()
+          const controls = [...el.querySelectorAll('h2, .knowledge-search, .knowledge-toolbar > button')]
+          const bounds = box(el)
+          return controls.every((node, i) => {
+            const a = box(node)
+            return a.width > 0 && a.left >= bounds.left && a.right <= bounds.right + 1 &&
+              controls.slice(i + 1).every(other => {
+                const b = box(other)
+                return a.right <= b.left || a.bottom <= b.top || b.right <= a.left || b.bottom <= a.top
+              })
+          }) && el.querySelector('.knowledge-file-title').clientWidth >= 72 &&
+            box(el.querySelector('td:last-child button')).right <= bounds.right &&
+            [...el.querySelectorAll('.knowledge-table-wrap,.knowledge-toolbar')].every(n => n.scrollWidth <= n.clientWidth + 1)
+        })).toBe(true)
+      }
+    }
+    await list.getByText('行业研究.md').click()
+    await tab.getByRole('tab', { name: '行业研究.md' }).waitFor()
+    expect(await tab.getAttribute('data-panel-open')).toBe('true')
+    expect(await tab.locator('output').innerText()).toBe('editor knowledge/cloud:10000000-0000-4000-8000-000000000001/行业研究.md')
+    expect(await library.locator('.knowledge-preview').count()).toBe(0)
+    await more('行业研究.md').click()
+    await menu.getByRole('button', { name: '打开文件' }).click()
+    await list.getByText('行业研究.md').click({ button: 'right' })
+    await menu.getByRole('button', { name: '下载', exact: true }).click()
+    expect(await page.evaluate(() => window.cloudActions.find(command => command.action === 'download'))).toEqual({
+      action: 'download', id: '10000000-0000-4000-8000-000000000001'
+    })
     await page.setViewportSize({ width: 1260, height: 760 })
-    await preview.getByRole('button', { name: '下载', exact: true }).click()
-    expect(await page.evaluate(() => window.cloudActions.find(command => command.action === 'download'))).toEqual({ action: 'download', id: 'market' })
-
-    await preview.getByRole('button', { name: '重命名或移动', exact: true }).click()
+    await more('行业研究.md').click()
+    await menu.getByRole('button', { name: '重命名或移动', exact: true }).click()
     const edit = page.getByRole('dialog', { name: '重命名或移动文件' })
     await edit.getByLabel('文件名').fill('行业研究更新.md')
     await edit.getByLabel('文件夹').fill('档案')
     await edit.getByRole('button', { name: '保存', exact: true }).click()
-    await preview.getByText('行业研究更新.md').waitFor()
-    await preview.getByText('档案').waitFor()
-    await preview.getByRole('button', { name: '删除', exact: true }).click()
+    await tab.getByText('行业研究更新.md', { exact: true }).waitFor()
+    await list.getByTitle('档案', { exact: true }).waitFor()
+    await more('行业研究更新.md').click()
+    await menu.getByRole('button', { name: '删除', exact: true }).click()
     const remove = page.getByRole('dialog', { name: '删除云端文件' })
     await remove.getByRole('button', { name: '取消', exact: true }).click()
-    await preview.getByRole('button', { name: '删除', exact: true }).click()
+    await more('行业研究更新.md').click()
+    await menu.getByRole('button', { name: '删除', exact: true }).click()
     await remove.getByRole('button', { name: '删除', exact: true }).click()
     await library.getByText('没有符合条件的云端文件。').waitFor()
+    expect(await tab.getByRole('tab').count()).toBe(0)
 
     await library.getByRole('button', { name: '清除搜索' }).click()
     await library.getByRole('button', { name: '上传文件' }).click()
     await library.getByText('已上传 1 个文件。').waitFor()
     await library.getByText('上传的研究笔记.md', { exact: true }).waitFor()
-    await page.evaluate(() => { window.holdCloudPreview = true })
     await library.getByText('上传的研究笔记.md', { exact: true }).click()
-    await page.waitForFunction(() => typeof window.releaseCloudPreview === 'function')
-    await page.evaluate(() => {
-      window.changeCloudAccount()
-      window.releaseCloudPreview()
-    })
+    await tab.getByRole('tab', { name: '上传的研究笔记.md' }).waitFor()
+    await page.evaluate(() => window.changeCloudAccount())
     await library.getByText('第二个账号的资料.md', { exact: true }).waitFor()
     await library.getByRole('heading', { name: '另一位主智能体的知识库', exact: true }).waitFor()
-    expect(await preview.count()).toBe(0)
+    expect(await tab.getByRole('tab').count()).toBe(0)
     expect(await library.getByText('本次上传的正文。').count()).toBe(0)
 
     await page.evaluate(() => { window.cloudOffline = true })

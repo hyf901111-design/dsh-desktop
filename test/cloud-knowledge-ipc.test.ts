@@ -4,6 +4,9 @@ import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { installCloudKnowledgeIpc } from '../src/main/knowledge/cloud-knowledge-ipc'
+import { KnowledgeFilePreview } from '../src/main/knowledge/file-preview'
+import { KnowledgeStore } from '../src/main/knowledge/store'
+import type { KnowledgeSharing } from '../src/main/knowledge/sharing'
 import { KnowledgeContent } from '../src/main/knowledge/content'
 import type { MessagingTransport } from '../src/main/messaging/cloud'
 
@@ -33,10 +36,14 @@ function fixture(messagingRequest: MessagingTransport) {
   const mainFrame = { processId: 1, routingId: 1 }
   const webContents = { mainFrame }
   const window = { isDestroyed: () => false, webContents } as unknown as BrowserWindow
-  installCloudKnowledgeIpc({ account, window: () => window, content: new KnowledgeContent(() => { throw Error('no PDF fixture') }) })
+  const identity = () => ({ owner: account.accountId, generation: account.generation })
+  const store = new KnowledgeStore(join(directory, 'library'), identity, () => {})
+  const filePreview = new KnowledgeFilePreview(join(directory, 'cache'), identity, store, {} as KnowledgeSharing)
+  installCloudKnowledgeIpc({ account, filePreview, window: () => window, content: new KnowledgeContent(() => { throw Error('no PDF fixture') }) })
   expect(electron.handle).toHaveBeenCalledWith('knowledge:cloud-request', expect.any(Function))
   const handle = electron.handle.mock.calls[0]?.[1] as (event: unknown, command: unknown) => Promise<unknown>
   return {
+    filePreview,
     invoke: (command: unknown) => handle({ sender: webContents, senderFrame: mainFrame }, command),
     childFrame: (command: unknown) => handle({ sender: webContents, senderFrame: { ...mainFrame, routingId: 2 } }, command),
     switchAccount() {
@@ -99,4 +106,55 @@ it('rejects the open and save picker results after an account switch', async () 
   await expect(client.invoke({ action: 'download', id })).rejects.toThrow('账号已切换')
   expect(transport.mock.calls.map(call => call[0])).toEqual([`/cloud-knowledge/${id}`])
   await expect(readFile(saved)).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('previews original cloud files read-only in the native viewer and revokes media on deletion', async () => {
+  const pdf = '%PDF-1.7\n%test\n%%EOF'
+  let data = body
+  let name = '雾桥交接单.md'
+  const client = fixture(async (route, init) => {
+    if (init.method === 'DELETE') return Response.json({ ok: true })
+    if (route.endsWith('/file')) return new Response(data)
+    return Response.json({ document: { ...document, name, size: Buffer.byteLength(data) }, text: '索引节选', truncated: true })
+  })
+  const command = { action: 'file-preview', id, sessionId: 'test' }
+  await expect(client.invoke(command)).resolves.toMatchObject({ kind: 'text', text: body, revision: undefined })
+  await expect(client.invoke({ action: 'file-preview-status', id })).resolves.toMatchObject({ id: 'cloud:' + id, name })
+  data = pdf
+  name = '文档.pdf'
+  const source = await client.invoke(command) as { url: string }
+  expect(source).toMatchObject({ kind: 'media', editablePresentation: false })
+  const read = () => client.filePreview.registry.handle(new Request(source.url))
+  expect(await (await read()).text()).toBe(pdf)
+  await client.invoke({ action: 'remove', id })
+  expect((await read()).status).toBe(403)
+})
+
+it('does not deliver partial bytes or bytes received after a cloud account switch', async () => {
+  let switchAccount = false
+  const client = fixture(async route => {
+    if (!route.endsWith('/file')) return Response.json({ document, text: body, truncated: false })
+    if (switchAccount) client.switchAccount()
+    return new Response(switchAccount ? body : 'x')
+  })
+  const command = { action: 'file-preview', id, sessionId: '' }
+  await expect(client.invoke(command)).rejects.toThrow('不完整')
+  switchAccount = true
+  await expect(client.invoke(command)).rejects.toThrow('账号已切换')
+})
+
+it('discards an in-flight original when the file is removed before preview completes', async () => {
+  let deliver!: (response: Response) => void
+  const pending = new Promise<Response>(resolve => { deliver = resolve })
+  const client = fixture(async (route, init) => {
+    if (init.method === 'DELETE') return Response.json({ ok: true })
+    if (route.endsWith('/file')) return pending
+    return Response.json({ document, text: body, truncated: false })
+  })
+  const open = vi.spyOn(client.filePreview, 'openCloud')
+  const preview = client.invoke({ action: 'file-preview', id, sessionId: '' })
+  await client.invoke({ action: 'remove', id })
+  deliver(new Response(body))
+  await expect(preview).rejects.toThrow('文件已变化')
+  expect(open).not.toHaveBeenCalled()
 })
