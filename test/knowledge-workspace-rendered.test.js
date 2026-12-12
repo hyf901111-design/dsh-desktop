@@ -2823,7 +2823,7 @@ it.each([260, 360, 540])('aligns knowledge panel placeholders with file and shar
         if (directory) window.finishSharedPanel([{ id: 'received', name: '资料.pdf', received: { owner: '同事', category: '研究' } }])
         else window.finishLocalPanel(structuredClone(window.data))
       }, directory)
-      const ready = list.locator(directory ? '.knowledge-panel-directory' : '.knowledge-panel-row').first()
+      const ready = list.locator(directory ? 'button.knowledge-panel-directory' : '.knowledge-panel-row[data-knowledge-file-id]').first()
       await ready.waitFor()
       expect(await measure(ready, directory, false)).toEqual(placeholder)
       expect(await placeholders.count()).toBe(0)

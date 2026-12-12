@@ -748,8 +748,8 @@
 
 /* The file pane also shrinks when the classification rail or a preview grows. */
 @container knowledge-files (max-width: 548px) {
-  .knowledge-tools { flex-direction: column; align-items: stretch; gap: 6px; }
-  .knowledge-tools h2 { flex: none; }
+  .knowledge-tools { flex-flow: column nowrap; align-items: stretch; gap: 6px; }
+  .knowledge-tools h2 { flex: none; max-width: 100%; }
   .knowledge-toolbar { width: 100%; flex-wrap: wrap; }
   .knowledge-search-wrap { flex: 1 1 128px; min-width: min(128px, 100%); }
 }
