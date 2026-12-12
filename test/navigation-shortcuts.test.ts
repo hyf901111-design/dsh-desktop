@@ -297,6 +297,26 @@ it('offers Messaging in the top editor and keeps the owning chat when switching 
   }
 })
 
+it('labels compact sidebar controls including a notification button mounted later', async () => {
+  const win = new Window({url: 'https://odyssey.test/'})
+  const doc = win.document as unknown as Document
+  doc.body.innerHTML = `<aside data-dsh-sidebar-root data-dsh-sidebar-wide="false">
+    <button class="hHd-Xa_toggle"></button><button data-sidebar-session-search></button>
+    <div class="hHd-Xa_newSessionGroup"></div><footer></footer></aside>`
+  const nav = mountNavigationShortcuts(doc, { read: () => normalizeNavigationShortcuts({}), save: () => true, open: () => {} })
+  try {
+    expect(doc.querySelector('.hHd-Xa_toggle')?.getAttribute('data-rail-label')).toBe('展开')
+    expect(doc.querySelector('[data-sidebar-session-search]')?.getAttribute('data-rail-label')).toBe('搜索')
+    const bell = doc.createElement('button')
+    bell.className = 'srb-bell'
+    doc.querySelector('footer')!.append(bell)
+    await vi.waitFor(() => expect(bell.getAttribute('data-rail-label')).toBe('通知'))
+  } finally {
+    nav.dispose()
+    await win.happyDOM.abort()
+  }
+})
+
 it('publishes into the home tray, both slot pickers and account-scoped storage', async () => {
   const win = new Window({url: 'https://odyssey.test/'})
   const doc = win.document as unknown as Document
@@ -335,7 +355,7 @@ it('publishes into the home tray, both slot pickers and account-scoped storage',
 
     nav.pinSidebar(id)
     expect(doc.querySelector(`[data-navigation-app="${id}"]`)?.getAttribute('aria-label')).toBe(published.name)
-    expect(doc.querySelector(`[data-navigation-app="${id}"]`)?.getAttribute('data-rail-label')).toBe('投资研究资…')
+    expect(doc.querySelector(`[data-navigation-app="${id}"]`)?.getAttribute('data-rail-label')).toBe('投资研究…')
     doc.querySelector<HTMLButtonElement>('.eb-workspace-toggle')!.click()
     doc.querySelector<HTMLButtonElement>('[data-workspace-view-customize]')!.click()
     doc.querySelector<HTMLButtonElement>(`.workspace-view-palette [data-workspace-editor-app="${id}"]`)!.click()

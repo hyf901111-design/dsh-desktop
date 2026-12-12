@@ -510,8 +510,13 @@ export function patchFigmaFinalLayout(source) {
   source = exact(source, 'clampWidth(px, 264, 420)', 'clampWidth(px, 240, 420)')
   source = exact(source, '!sidebarCollapsed && !sidebarOverlay && (0, react_jsx_runtime.jsx)(SidebarDragHandle,',
     '/* ODYSSEY_ALWAYS_MOUNT_SIDEBAR_HANDLE */ (0, react_jsx_runtime.jsx)(SidebarDragHandle,')
-  if (source.includes('/* ODYSSEY_LABELLED_SIDEBAR_RAIL */')) return source
-  const labelledWidth = 152
+  const labelledWidth = 128
+  if (source.includes('/* ODYSSEY_LABELLED_SIDEBAR_RAIL */')) {
+    // Upgrade layouts patched with the first, wider label rail.
+    source = exact(source, 'sidebar === 152 ? sidebar', `sidebar === ${labelledWidth} ? sidebar`)
+    source = exact(source, 'sidebarLabelled ? 152 :', `sidebarLabelled ? ${labelledWidth} :`)
+    return exact(source, 'const full = px >= (152 + 240) / 2;', `const full = px >= (${labelledWidth} + 240) / 2;`)
+  }
   source = exact(source, 'const s = sidebar === 0 ? COLLAPSED_SIDEBAR_WIDTH : clampWidth(sidebar, 240, 420);',
     `const s = sidebar === 0 ? COLLAPSED_SIDEBAR_WIDTH : sidebar === ${labelledWidth} ? sidebar : clampWidth(sidebar, 240, 420);`)
   source = exact(source, 'const sidebarWidth = sidebarCollapsed ? COLLAPSED_SIDEBAR_WIDTH',

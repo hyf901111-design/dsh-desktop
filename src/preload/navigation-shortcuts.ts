@@ -112,8 +112,8 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
   function setRailLabel(button: Element | null, name: string) {
     if (!button) return
-    const sixth = name.length > 5 && /\p{Script=Han}/u.test(name) ? [...graphemes.segment(name)][5] : undefined
-    const short = sixth ? name.slice(0, sixth.index) + '…' : name
+    const fifth = name.length > 4 && /\p{Script=Han}/u.test(name) ? [...graphemes.segment(name)][4] : undefined
+    const short = fifth ? name.slice(0, fifth.index) + '…' : name
     setAttribute(button, 'data-rail-label', short)
   }
 
@@ -201,6 +201,9 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       if (fixedFirst && fixedFirst.nextElementSibling !== messaging) fixedFirst.after(messaging)
       else if (!fixedFirst && messaging.nextElementSibling !== rail) rail.before(messaging)
       setAttribute(messaging, 'aria-pressed', String(active === 'messaging'))
+      setRailLabel(sidebar?.querySelector('.hHd-Xa_toggle') ?? null, english() ? 'Expand' : '展开')
+      setRailLabel(sidebar?.querySelector('[data-sidebar-session-search]') ?? null, english() ? 'Search' : '搜索')
+      setRailLabel(sidebar?.querySelector('.srb-bell') ?? null, english() ? 'Notifications' : '通知')
       setRailLabel(messaging, english() ? 'Chat' : '聊天')
       setRailLabel(group.querySelector('[data-sidebar-home]'), english() ? 'Home' : '主页')
       setRailLabel(more?.querySelector('button.st-more') ?? null, english() ? 'More' : '更多')
@@ -640,7 +643,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   // Message tokens, grid cells and card children do not affect shortcut state.
   // Geometry changes are delivered by ResizeObserver. Still track replacement
   // of the native header, its active tab, and the sidebar/footer themselves.
-  const inputs = '[data-navigation-rail], button.st-more, .hHd-Xa_newSessionGroup, .hHd-Xa_footArea, [data-sidebar-home], [data-sidebar-chat-entry], .st-more-zone, [data-srb-session-header], [data-srb-tabs], [data-conversation-view-id], .wSkVaW_root[data-odyssey-page]'
+  const inputs = '.hHd-Xa_toggle, [data-sidebar-session-search], .srb-bell, [data-navigation-rail], button.st-more, .hHd-Xa_newSessionGroup, .hHd-Xa_footArea, [data-sidebar-home], [data-sidebar-chat-entry], .st-more-zone, [data-srb-session-header], [data-srb-tabs], [data-conversation-view-id], .wSkVaW_root[data-odyssey-page]'
   const hasInput = (node: Node) => node instanceof win.Element && (node.matches(inputs) || !!node.querySelector(inputs))
   const observer = new win.MutationObserver(records => {
     if (menuAnchor && !menuAnchor.isConnected || tooltipAnchor && !tooltipAnchor.isConnected) { sync(); return }
