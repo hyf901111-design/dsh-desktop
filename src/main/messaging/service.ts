@@ -1003,6 +1003,8 @@ export class MessagingService {
           return true
         }
         const excerpt = groupEvidence
+        let correctionTargets: Set<string> | undefined
+        let priorDispatch: MessagingMessage | undefined
         let root = message
         if (message.groupContinuation) {
           const original = store.message(message.groupContinuation)
@@ -1015,9 +1017,29 @@ export class MessagingService {
           // The final contribution, original request and earlier reports can arrive in separate inbox pages.
           if (!original || !delegation) return false
           if (original.conversationId !== conversationId || delegation.conversationId !== conversationId ||
-              delegation.replyTo !== original.id || delegation.senderId !== assistantId || !delegation.groupAssignments?.length) {
+              delegation.senderId !== assistantId || !delegation.groupAssignments?.length) {
             store.finishGroupAssistantRequest(id, assistantId)
             return true
+          }
+          if (delegation.replyTo === original.id) {
+            correctionTargets = new Set(delegation.groupAssignments.map(item => item.assistantId))
+          } else {
+            // A correction is tied to the preceding round's final report.
+            const previous = delegation.replyTo && store.message(delegation.replyTo)
+            const first = previous && previous.replyTo && store.message(previous.replyTo)
+            if (!previous || !first) {
+              if (delegation.replyTo && !store.removed(delegation.replyTo) &&
+                  (!previous || previous.replyTo && !store.removed(previous.replyTo))) return false
+              store.finishGroupAssistantRequest(id, assistantId)
+              return true
+            }
+            if (previous.groupContinuation !== original.id || first.replyTo !== original.id || first.senderId !== assistantId ||
+                previous.conversationId !== conversationId || first.conversationId !== conversationId || previous.recalled || first.recalled ||
+                !first.groupAssignments?.length) {
+              store.finishGroupAssistantRequest(id, assistantId)
+              return true
+            }
+            priorDispatch = first
           }
           root = original
         } else for (let hop = 0; hop < MESSAGING_GROUP_MEMBER_LIMIT; hop++) {
@@ -1042,6 +1064,12 @@ export class MessagingService {
         if (acceptedReports?.some(reportId => !store.message(reportId) && !store.removed(reportId))) return false
         const reports = roundReplies.filter(entry => entry.status === 'sent' && !entry.recalled &&
           (!continuation || entry.replyTo === message.replyTo && (!acceptedReports || acceptedReports.includes(entry.id))))
+        if (priorDispatch) {
+          const prior = priorDispatch
+          const updated = new Set(reports.map(entry => entry.senderId))
+          reports.unshift(...roundReplies.filter(entry => entry.replyTo === prior.id && entry.status === 'sent' &&
+            !entry.recalled && !updated.has(entry.senderId) && prior.groupAssignments?.some(item => item.assistantId === entry.senderId)))
+        }
         const alreadyAsked = new Set([assistantId, ...root.mentions])
         for (const report of reports) {
           alreadyAsked.add(report.senderId)
@@ -1082,8 +1110,9 @@ export class MessagingService {
           (!candidateAction || candidateAction.tools.some(tool => tool === 'athena_work' || tool === 'athena_group_presentation'))
         const requested = !continuation && canPlan && !isMessagingGroupAssistant(message.senderId) && primary === assistantId && addressed.size <= 1
           ? requestedGroupCollaboration(message.text, lead, participants) : undefined
-        const eligibleIds = () => new Set((groupRoom()?.assistants ?? []).filter(item => !continuation && canParticipate(item) &&
-          this.groupMentionAllowed(session, item) && !alreadyAsked.has(item.id) &&
+        const eligibleIds = () => new Set((groupRoom()?.assistants ?? []).filter(item => canParticipate(item) &&
+          this.groupMentionAllowed(session, item) && item.id !== assistantId &&
+          (continuation ? correctionTargets?.has(item.id) : !alreadyAsked.has(item.id)) &&
           (!requested || requested === 'everyone' || requested.has(item.id))).map(item => item.id))
         const eligible = eligibleIds()
         const planning = !!requested && eligible.size > 0
@@ -1277,7 +1306,8 @@ export class MessagingService {
                 if (!(error instanceof AthenaSessionRenewal) || active.aborted) throw error
                 result = await request(store.athenaSessionId('fresh', runtimeSeat))
               }
-              response = groupAssistantReply(result.text, participants, groupAction ? new Set() : eligibleIds(), planning ? requested : undefined)
+              const canDelegate = !groupAction && !result.groupWorkResult && !result.files.length && !groupResultIsPrivateOnly(messageBody)
+              response = groupAssistantReply(result.text, participants, canDelegate ? eligibleIds() : new Set(), planning ? requested : undefined)
               if (result.groupWorkResult) {
                 workExecuted = true
                 const { completed, needsPreview, privateText } = result.groupWorkResult

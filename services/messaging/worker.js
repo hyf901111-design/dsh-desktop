@@ -126,7 +126,8 @@ async function runHostedKnowledge(env) {
     return saved.result === 'accepted' || saved.result === 'recalled'
   }
   // A completed turn can create the next stage during the same queue drain.
-  for (let stage = 0; stage < 3; stage++) {
+  // Request, reports, synthesis, optional corrections, final synthesis.
+  for (let stage = 0; stage < 5; stage++) {
     if (!await runGroupKnowledgeTasks(db, env.HOSTED_GROUP_AI, send)) break
   }
 }

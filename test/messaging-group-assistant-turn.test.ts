@@ -176,6 +176,34 @@ describe('group assistant assignments', () => {
     expect(groupAssistantReply(reply, participants, eligible).mentions).toEqual([])
   })
 
+  it('recovers real multi-sentence tasks from repeated leading mentions in a resolved reply', () => {
+    const seats = [{ id: 'a', key: 'A1', name: '同事的Athena', alias: 'Athena' },
+      { id: 'z', key: 'A2', name: '同事的Zeus爹', alias: 'Zeus爹' }]
+    const text = '@同事的Zeus爹 @同事的Athena 现在把各自的工作补齐。\n' +
+      '@同事的Zeus爹 之前提到需要授权。现在请列出所需授权和校验清单。\n' +
+      '＠Athena 还有哪些缺项？赶紧把海报和演示稿的待办补完整。'
+    for (const output of [text, JSON.stringify({ status: 'resolved', reply: text, handoffs: [] })]) {
+      const result = groupAssistantReply(output, seats, new Set(['a', 'z']))
+      expect(result.mentions).toEqual(['a', 'z'])
+      expect(result.groupAssignments).toEqual([
+        { assistantId: 'a', task: '还有哪些缺项？赶紧把海报和演示稿的待办补完整。' },
+        { assistantId: 'z', task: '之前提到需要授权。现在请列出所需授权和校验清单。' }
+      ])
+      expect(result.text).toBe(text.replace('＠Athena', '@同事的Athena'))
+      const limited = groupAssistantReply(output, seats, new Set(['a']))
+      expect(limited.mentions).toEqual(['a'])
+      expect(limited.text).toContain('同事的Zeus爹 未派单')
+    }
+  })
+
+  it('does not send references, quoted examples, ambiguous names or status updates as assignments', () => {
+    for (const text of ['@Artemis 请核对', '@群主的Artemis 已收到，请稍等。', '感谢 @群主的Artemis 核对资料。',
+      '> @同事的Artemis 请核对', '\x60\x60\x60\n@同事的Artemis 请核对\n\x60\x60\x60', '邮箱 user@Apollo 需要你确认。',
+      '示例：“@同事的Artemis 请检查”。', '@同事的Artemis 不用继续核对。', '@群主的Artemis 提供了资料。']) {
+      expect(groupAssistantReply(text, participants, eligible).mentions).toEqual([])
+    }
+  })
+
   it('hands a specifically named task to that participant when the model uses prose', () => {
     const request = requestedGroupCollaboration('@群主的Apollo 你让同事的Artemis 检查资料中的数字', lead, participants)
     const result = groupAssistantReply('数字有待核实。', participants, eligible, request)

@@ -133,6 +133,7 @@ try {
   await applyMigration('0030_group_knowledge_tasks.sql')
   await applyMigration('0031_group_collaboration.sql')
   await applyMigration('0032_yigoutong_contact_assistants.sql')
+  await applyMigration('0034_group_correction_round.sql')
   const roomHistory = process.argv.includes('--room-history')
   if (!roomHistory) await applyMigration('0028_yigoutong_room_history.sql')
   if (roomHistory) {

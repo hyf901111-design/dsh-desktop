@@ -540,7 +540,7 @@ export function registerAthenaRuntime(ctx, { isTrustedRequest, readJsonBody, loa
         '已有结果足以回答时用 resolved。确有具体缺口且本轮候选智能体适合处理时用 handoff，在 handoffs 中为每位接手者写 {"to":"候选智能体的 key（如 A2）","task":"动作、原请求的对象、所需依据以及应交付的结果"}。系统会附上真实 @ 和任务。新交办不能改变原请求的对象、文件类型或动作。已经交办的任务无需重复交办。缺必要资料且没有可先推进的工作时用 needs_input。问候、致谢或确认收悉无需交办。',
         turn.collaborationRequested && '用户明确要求其他智能体参加。当前任务符合隐私和授权范围时，用 handoff 给每位候选智能体安排独立任务。先在群里发出分工，等同伴回报后再交付正文或文件。部分资料缺失时先安排能推进的分析、核查或讨论，在正文指出所缺资料。正文中的人名或分工建议不能替代 handoffs。',
         turn.roundPhase === 'working' && '同轮还有别的智能体在处理中，先汇报你负责的部分，留下可核对的结果。',
-        turn.roundPhase === 'closing' && '结合原始请求和本轮智能体已实际提交的结果完成交付，区分已确认的结论和待补充事项。',
+        turn.roundPhase === 'closing' && '结合原始请求和本轮智能体已实际提交的结果完成交付，区分已确认的结论和待补充事项。仅在确有具体缺项且尚有候选人时才用 handoff 请原协作者补充一次。没有候选人时直接汇总并说明缺项，禁止在正文里用 @ 模拟交办。催办只说明缺项和交付要求，避免指责或讽刺。',
         turn.roundPhase === 'closing' && turn.groupWork && '同伴分工已回报。现在调用 athena_group_work 制作原请求的交付物，把相关回报和可核实的依据写进成品，核对真实交付回执。',
         'reply 用纯文本段落或数字编号，避免 Markdown 标记。群成员自己确认承诺或执行外部操作。',
         turn.groupMemory && groupMemoryPolicy,

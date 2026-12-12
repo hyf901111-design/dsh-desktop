@@ -41,7 +41,10 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
       sentToModel.push({ ...context, system: input.messages[0].content })
       const evidence = context.knowledge.map(item => item.text).join('\n')
       const concrete = /(?:CLOUD-FOXTROT|LOCAL-TANGO)/u.exec(evidence)?.[0] ?? context.memory.match(/MEMORY-PAPAYA/u)?.[0] ?? '资料不足'
-      const content = context.collaborators ? JSON.stringify({ status: 'handoff', reply: '先按下列分工处理。', handoffs:
+      const correction = context.contributions && context.originalRequest.includes('补派验收')
+      const content = correction ? JSON.stringify({ status: 'resolved', handoffs: [],
+        reply: '@owner的Apollo @stranger的Zeus 请各自补充。\n@owner的Apollo 请核对松塔计划口令。注明出处。\n@stranger的Zeus 请补充项目下一步。' })
+        : context.collaborators ? JSON.stringify({ status: 'handoff', reply: '先按下列分工处理。', handoffs:
         context.collaborators.map(({ key }, index) => ({ to: key, task: index ? '列出松塔讨论中的下一步' : '核对松塔的口令并报告出处' })) })
         : context.contributions ? '汇总：' + context.contributions.map(({ sender, text }) => sender + ' ' + text).join('；')
           : context.originalRequest ? '分工回报：' + concrete : concrete
@@ -80,7 +83,7 @@ try {
     '0022_yigoutong_reactions.sql', '0023_yigoutong_group_reminders.sql', '0024_yigoutong_room_join_notices.sql',
     '0025_yigoutong_account_history.sql', '0026_yigoutong_assistant_sync.sql', '0027_yigoutong_assistant_memory_pages.sql',
     '0028_yigoutong_room_history.sql', '0029_cloud_knowledge.sql', '0030_group_knowledge_tasks.sql', '0031_group_collaboration.sql',
-    '0032_yigoutong_contact_assistants.sql'
+    '0032_yigoutong_contact_assistants.sql', '0034_group_correction_round.sql'
   ]) await db.exec((await readFile('services/accounts/migrations/' + name, 'utf8')).replaceAll('\n', ' '))
   const now = Date.now()
   await db.prepare('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,?,?)').bind('test-invite', Math.floor(now / 1000) + 3600, Object.keys(names).length).run()
@@ -272,6 +275,30 @@ try {
   assert.equal((await reply(coordinate.id, peer.id)).id, dispatch.id)
   assert.equal((await reply(last.id, peer.id)).id, summary.id)
   assert.equal((await bill()).length, tally + 4)
+
+  // A lead can ask its original contributors for corrections exactly once.
+  // Even a model that repeats the same directions at closing must stop.
+  const repair = { ...coordinate, id: randomUUID(), text: coordinate.text + '（补派验收）' }
+  await post(repair)
+  const firstDispatch = await reply(repair.id, peer.id)
+  const firstReports = await Promise.all([reply(firstDispatch.id, agent.id), reply(firstDispatch.id, extra.id)])
+  const trigger = firstReports.find(message => message.groupContinuation === repair.id)
+  const repairDispatch = await reply(trigger.id, peer.id)
+  assert.deepEqual(new Set(repairDispatch.mentions), new Set([agent.id, extra.id]))
+  assert.equal(repairDispatch.groupAssignments.length, 2)
+  assert.equal(repairDispatch.groupAssignments.find(item => item.assistantId === agent.id).task, '请核对松塔计划口令。注明出处。')
+  assert.equal(repairDispatch.groupAssignments.find(item => item.assistantId === extra.id).task, '请补充项目下一步。')
+  const corrected = await Promise.all([reply(repairDispatch.id, agent.id), reply(repairDispatch.id, extra.id)])
+  assert.match(corrected[0].text, /CLOUD-FOXTROT/u)
+  assert.match(corrected[1].text, /MEMORY-PAPAYA/u)
+  const finish = corrected.find(message => message.groupContinuation === repair.id)
+  assert.deepEqual(new Set(finish.groupReportIds), new Set(corrected.map(message => message.id)))
+  const terminal = await reply(finish.id, peer.id)
+  assert.deepEqual(terminal.mentions, [])
+  assert.equal(terminal.groupAssignments, undefined)
+  assert.match(terminal.text, /未派单/u)
+  assert.equal((await post(repair)).id, repair.id)
+  assert.deepEqual((await bill()).slice(tally + 4).map(row => row.user_id), Array(7).fill(names.asker))
 
   const localLead = { id: 'assistant-' + randomUUID(), name: 'Achilles', character: 'achilles', profileId: 'athena:personal' }
   await json(send('/rooms/invite-with-assistants', 'asker', { id: room.id, memberIds: [], assistants: [localLead] }))

@@ -683,19 +683,31 @@ export async function sendMessage(db, actor, message, fingerprint, reminder, kno
       assistantId, message.replyTo ?? null, ...(reminder ? [reminder.id, reminder.revision, reminder.dueAt, message.text]
         : knowledge?.replyTask ? [knowledge.replyTask, message.text] : [])),
     ...(message.roomId && message.mentions.length ? [db.prepare(`
-      INSERT OR IGNORE INTO yigoutong_room_assistant_mentions (message_id, room_id, assistant_id, root_message_id)
-      SELECT receipt.id, a.room_id, a.id, COALESCE(parent.root_message_id, parent.message_id)
+      INSERT OR IGNORE INTO yigoutong_room_assistant_mentions (message_id, room_id, assistant_id, root_message_id, correction)
+      SELECT receipt.id, a.room_id, a.id, COALESCE(parent.root_message_id, source.group_continuation, parent.message_id),
+        source.group_continuation IS NOT NULL
       FROM yigoutong_send_receipts receipt
       JOIN yigoutong_room_assistants a ON a.room_id=?3
       JOIN yigoutong_organization_members owner ON owner.membership_id=a.owner_membership_id
       JOIN users u ON u.id=owner.user_id AND u.disabled=0
       JOIN json_each(?4) mention ON mention.value=a.id
       LEFT JOIN yigoutong_room_assistant_mentions parent ON parent.room_id=?3 AND parent.assistant_id=?5 AND parent.message_id=?6
+      LEFT JOIN yigoutong_send_receipts source ON source.id=parent.message_id
       WHERE receipt.id=?1 AND receipt.attempt_id=?2 AND (?5 IS NULL OR (a.id<>?5 AND parent.message_id IS NOT NULL))
-        AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM yigoutong_send_receipts source
-          WHERE source.id=?6 AND source.group_continuation IS NOT NULL))
+        -- One correction round only, to accepted seats on this lead's original
+        -- dispatch. Its replyTo still has to be the human request, so a
+        -- correction cannot itself open another round.
+        AND (source.group_continuation IS NULL OR (?7=1 AND ?8=1 AND EXISTS (
+          SELECT 1 FROM yigoutong_history_messages trigger_message
+          JOIN yigoutong_history_messages first_dispatch ON first_dispatch.id=json_extract(trigger_message.payload,'$.replyTo')
+          JOIN yigoutong_room_assistant_mentions assigned ON assigned.message_id=first_dispatch.id AND assigned.assistant_id=a.id
+          JOIN yigoutong_send_receipts prior ON prior.id=first_dispatch.id AND prior.recalled_at IS NULL
+          WHERE trigger_message.id=source.id AND assigned.room_id=?3 AND assigned.root_message_id=source.group_continuation AND assigned.correction=0
+            AND json_extract(first_dispatch.payload,'$.senderId')=?5
+            AND json_extract(first_dispatch.payload,'$.replyTo')=source.group_continuation
+        )))
         AND (?7=0 OR parent.root_message_id IS NULL) AND ${permitsGroupMention('a')}
-    `).bind(message.id, attempt, message.roomId, mentions, assistantId, message.replyTo ?? null, message.groupAssignments?.length ? 1 : 0)] : []),
+    `).bind(message.id, attempt, message.roomId, mentions, assistantId, message.replyTo ?? null, message.groupAssignments?.length ? 1 : 0, knowledge?.enabled ? 1 : 0)] : []),
     ...(assistantId && message.mentions.length ? [db.prepare(`
       UPDATE yigoutong_send_receipts SET assistant_mentions=(
         SELECT json_group_array(assistant_id) FROM (

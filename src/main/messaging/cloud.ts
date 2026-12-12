@@ -493,7 +493,8 @@ export class MessagingCloud {
     const payload = sendPayload(message)
     const result = await this.json<{ message: unknown }>(path, signal, payload,
       roomId ? { 'x-ework-im-knowledge-relay': '1', 'x-ework-im-group-continuation': '1' } : undefined).catch(error => {
-      if (payload.assistantId && payload.mentions.length && error instanceof MessagingCloudError &&
+      // Never turn a rejected delegation into a sent-looking text-only @.
+      if (payload.assistantId && !payload.groupAssignments?.length && payload.mentions.length && error instanceof MessagingCloudError &&
         error.status === 400 && error.code === 'INVALID_REQUEST') {
         return this.json<{ message: unknown }>(path, signal, { ...payload, mentions: [], groupAssignments: undefined })
       }
