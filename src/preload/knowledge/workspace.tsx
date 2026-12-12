@@ -1,7 +1,7 @@
 import { fileEditorLabel, fileEditorMode, type FileEditorMode, type FileEditorSource } from '../../shared/file-editor.mjs'
 import { sharedKnowledgeSessionFile, knowledgeSessionLabels as sharedModeLabels } from '../../shared/knowledge-sessions'
 import { openSharedKnowledgeSession } from './session-directory'
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import {
@@ -26,6 +26,7 @@ import { knowledgeSessionDirectoryLabels, KnowledgeSessionDirectory, openKnowled
 import { KnowledgePagination, useKnowledgePagination } from './pagination'
 import { listKnowledgeRows, usePublishedKnowledgeSessions, type KnowledgeListRow } from './published-sessions'
 import { CloudKnowledgeLibrary } from './cloud-library'
+import { KnowledgeNavigationDivider } from './navigation-divider'
 import { cloudKnowledgeDisplayName, type CloudKnowledgeClient } from '../../shared/cloud-knowledge'
 import dropUploadIcon from './drop-upload.svg?inline'
 import css from './workspace.css?raw'
@@ -123,6 +124,7 @@ export function mountKnowledgeWorkspace(document: Document, host: WorkspaceSurfa
 }
 
 function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: WorkspaceSurfaceHost; document: Document }) {
+  const navigationId = useId()
   const [tab, setTab] = useState<'files' | 'memory'>('files')
   const [cloudActive, setCloudActive] = useState(false)
   const [cloudIdentity, setCloudIdentity] = useState(0)
@@ -974,7 +976,7 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
       </div>
     </header>
     {tab === 'memory' ? bridge.memory && <KnowledgeMemory document={document} bridge={bridge.memory} /> : <div className="knowledge-body">
-      <nav className="knowledge-navigation" aria-label="知识库分类">
+      <nav id={navigationId} className="knowledge-navigation" aria-label="知识库分类">
         {(Object.keys(knowledgeCategories) as KnowledgeCategory[]).filter(category => category !== 'images').map(category => <React.Fragment key={category}>
           <button type="button" aria-current={!cloudActive && !sessionMode && !filter.folderId && selection === category && !filter.filesOnly ? 'page' : undefined}
             onClick={() => selectCategory(category)}>
@@ -1024,6 +1026,7 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
           </button>
         </div>)}
       </nav>
+      <KnowledgeNavigationDivider navigationId={navigationId} />
       {cloudActive && bridge.cloudRequest ? surfaceVisible && <CloudKnowledgeLibrary key={cloudIdentity} request={bridge.cloudRequest} name={cloudName} /> :
       sessionMode ? <KnowledgeSessionDirectory key={sessionMode} mode={sessionMode} entries={sessions?.entries ?? []}
         loading={sessions?.loading ?? true} error={sessions?.error ?? false} open={openSession}

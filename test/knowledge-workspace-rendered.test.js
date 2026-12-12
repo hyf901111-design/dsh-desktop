@@ -348,6 +348,41 @@ beforeAll(async () => {
 
 afterAll(async () => { await browser?.close() })
 
+it('resizes the classification rail and preserves room for the file list', async () => {
+  const page = await browser.newPage({ viewport: { width: 1260, height: 760 } })
+  try {
+    await page.route('https://knowledge.test/', route => route.fulfill({ contentType: 'text/html', body:
+      '<!doctype html><main class="pI_x6G_centerCol" style="position:fixed;inset:10px"></main>' }))
+    await page.goto('https://knowledge.test/')
+    await page.addScriptTag({ content: bundle })
+    const rail = page.getByRole('navigation', { name: '知识库分类' })
+    const divider = page.getByRole('separator', { name: '调整知识库分类栏宽度' })
+    const list = page.locator('.knowledge-file-list')
+    const original = await rail.boundingBox()
+    const originalList = await list.boundingBox()
+    const drag = async delta => {
+      const box = await divider.boundingBox()
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(box.x + box.width / 2 + delta, box.y + box.height / 2, { steps: 5 })
+      await page.mouse.up()
+    }
+    await drag(100)
+    await expect.poll(async () => (await rail.boundingBox()).width).toBe(original.width + 100)
+    expect((await list.boundingBox()).x).toBe(originalList.x + 100)
+    await page.setViewportSize({ width: 420, height: 710 })
+    await expect.poll(async () => (await list.boundingBox()).width).toBeGreaterThanOrEqual(240)
+    await page.setViewportSize({ width: 1260, height: 760 })
+    await expect.poll(async () => (await rail.boundingBox()).width).toBe(original.width + 100)
+    await drag(-50)
+    await expect.poll(async () => (await rail.boundingBox()).width).toBe(original.width + 50)
+    await divider.press('Home')
+    expect(await divider.getAttribute('aria-valuenow')).toBe(await divider.getAttribute('aria-valuemin'))
+    await divider.dblclick()
+    await expect.poll(async () => (await rail.boundingBox()).width).toBe(original.width)
+  } finally { await page.close() }
+}, 15_000)
+
 it('manages cloud knowledge files and clears pending content when the account changes', async () => {
   const page = await browser.newPage({ viewport: { width: 1260, height: 760 } })
   const errors = []

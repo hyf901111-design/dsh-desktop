@@ -83,7 +83,13 @@
 }
 @media (prefers-reduced-motion: reduce) {
 }
-.knowledge-body { display: flex; flex: 1; min-height: 0; padding: 20px 16px 16px 10px; }
+.knowledge-body {
+  --knowledge-nav-min: 138px;
+  --knowledge-nav-max: 460px;
+  --knowledge-nav-default: clamp(138px, 19%, 208px);
+  --knowledge-list-min: 240px;
+  display: flex; flex: 1; min-height: 0; padding: 20px 16px 16px 10px;
+}
 .knowledge-navigation {
   --knowledge-nav-padding: 10px;
   --knowledge-nav-trailing: 26px;
@@ -91,11 +97,21 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  flex: 0 0 clamp(138px, 19%, 208px);
+  flex: 0 0 clamp(var(--knowledge-nav-min), var(--knowledge-nav-width, var(--knowledge-nav-default)),
+    min(var(--knowledge-nav-max), calc(100% - var(--knowledge-list-min))));
   min-width: 0;
-  border-right: 1px solid var(--knowledge-line);
   padding: 8px 15px 8px 4px;
   overflow: auto;
+}
+.knowledge-navigation-divider {
+  position: relative; z-index: 1; flex: 0 0 10px; margin-inline: -5px;
+  cursor: col-resize; touch-action: none; -webkit-app-region: no-drag;
+}
+.knowledge-navigation-divider::after {
+  content: ''; position: absolute; inset: 0 4px 0 5px; background: var(--knowledge-line); pointer-events: none;
+}
+.knowledge-navigation-divider:is(:hover, :focus-visible, [data-resizing])::after {
+  inset-inline: 4px; background: var(--knowledge-accent);
 }
 .knowledge-navigation > button, .knowledge-session-sections > button, .knowledge-folder > button:first-child, .knowledge-shared-folders > button {
   display: flex;
@@ -709,8 +725,8 @@
   .knowledge-table :is(th, td):nth-child(3) { width: 76px; }
 }
 @container (max-width: 510px) {
-  .knowledge-body { padding: 10px 8px; }
-  .knowledge-navigation { --knowledge-nav-padding: 3px; padding: 4px 4px 4px 0; flex-basis: 106px; }
+  .knowledge-body { --knowledge-nav-min: 106px; --knowledge-nav-default: 106px; padding: 10px 8px; }
+  .knowledge-navigation { --knowledge-nav-padding: 3px; padding: 4px 4px 4px 0; }
   .knowledge-navigation > button, .knowledge-folder > button:first-child { gap: 3px; font-size: 12px; }
   .knowledge-tools h2 { flex-basis: 100%; }
   .knowledge-toolbar { width: 100%; }
