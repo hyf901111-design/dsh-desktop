@@ -628,7 +628,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   // Message tokens, grid cells and card children do not affect shortcut state.
   // Geometry changes are delivered by ResizeObserver. Still track replacement
   // of the native header, its active tab, and the sidebar/footer themselves.
-  const inputs = '[data-navigation-rail], button.st-more, .hHd-Xa_newSessionGroup, .hHd-Xa_footArea, [data-sidebar-home], [data-sidebar-chat-entry], .st-more-zone, [data-srb-session-header], [data-srb-tabs], [data-conversation-view-id], .wSkVaW_root[data-odyssey-page]'
+  const inputs = '.hHd-Xa_toggle, [data-sidebar-session-search], .srb-bell, [data-navigation-rail], button.st-more, .hHd-Xa_newSessionGroup, .hHd-Xa_footArea, [data-sidebar-home], [data-sidebar-chat-entry], .st-more-zone, [data-srb-session-header], [data-srb-tabs], [data-conversation-view-id], .wSkVaW_root[data-odyssey-page]'
   const hasInput = (node: Node) => node instanceof win.Element && (node.matches(inputs) || !!node.querySelector(inputs))
   const observer = new win.MutationObserver(records => {
     if (menuAnchor && !menuAnchor.isConnected || tooltipAnchor && !tooltipAnchor.isConnected) { sync(); return }

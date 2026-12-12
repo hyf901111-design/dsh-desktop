@@ -37,7 +37,6 @@ beforeAll(async () => {
       import { openHomePresentationReference } from './scripts/lib/home-guide-presentation-native.mjs'
       import { installKnowledgeSidebar, installKnowledgeSourceNavigation } from './scripts/lib/knowledge-client.mjs'
       import React from 'react'
-      import { Menu } from '@deepseek-ai/dsh-client-ui-primitives'
       import { createRoot } from 'react-dom/client'
       if (document.body.hasAttribute('data-test-native-drops')) {
         window.installComposerDrop = source => {
@@ -125,7 +124,7 @@ beforeAll(async () => {
       if (nativeTabs) {
         const tabRoot = createRoot(nativeTabs)
         const registered = new Map()
-        const scope = { sessionId: 'preview-session' }
+        const scope = { sessionId: nativeTabs.dataset.testKnowledgeNativeTabs || 'preview-session' }
         const nativeEditor = nativeTabs.hasAttribute('data-test-real-viewer')
         if (nativeEditor) window.dshDesktop = { knowledgeFilePreview: async () => ({}) }
         let active
@@ -213,25 +212,6 @@ beforeAll(async () => {
         style.textContent = guideStyles
         document.head.append(style)
         window.presentationReplay = { createHomeGuidePointer, openHomePresentationReference }
-        window.renderPresentationTabMenu = (host, onOpen, onSelect) => {
-          const h = React.createElement
-          function Tabs() {
-            const [open, setOpen] = React.useState(false)
-            return h(Menu, {
-              open, portal: true, align: 'end', className: 'odyssey-file-new-tab-menu',
-              anchor: h('button', { className: 't8lSSG_tabBarPlus', 'aria-expanded': open,
-                onClick: () => { onOpen(); setOpen(!open) } }, '＋'),
-              items: [
-                { id: 'files', label: h('span', { 'data-odyssey-file-menu-label': 'files' }, '文件') },
-                { id: 'sherlock-knowledge-library',
-                  label: h('span', { 'data-odyssey-file-menu-label': 'sherlock-knowledge-library' }, '知识库') },
-              ],
-              onSelect: id => { setOpen(false); onSelect(id) },
-              onClose: () => setOpen(false)
-            })
-          }
-          createRoot(host).render(h(Tabs))
-        }
       }
       const uploads = new Map()
       const recentSearches = []
@@ -523,7 +503,6 @@ it('opens the animated PPT sidebar and keeps its knowledge reference visible aft
   const page = await browser.newPage({ viewport: { width: 980, height: 820 }, reducedMotion: 'reduce' })
   try {
     await page.setContent(`
-      <style>body > [role="menu"] { position:fixed; z-index:10; background:white; padding:8px }</style>
       <body data-test-ppt-reference data-ds-dark-theme>
         <button data-odyssey-panel-entry="right" aria-expanded="false">展开右侧栏</button>
         <section data-home-guide="ppt-run" data-kind="ppt"><div id="guide"></div></section>
@@ -531,7 +510,7 @@ it('opens the animated PPT sidebar and keeps its knowledge reference visible aft
         <aside id="odyssey-right-workspace-panel" aria-hidden="true"
           style="position:fixed;right:0;top:0;width:310px;height:620px;
             transform:translateX(100%);transition:transform 240ms ease;visibility:hidden">
-          <div id="tabs"></div>
+          <div data-test-knowledge-native-tabs="ppt-session"></div>
         </aside>
         <div id="other" data-knowledge-panel-host data-knowledge-panel-session="other-session"
           style="width:395px;margin-top:360px"></div>
@@ -546,7 +525,7 @@ it('opens the animated PPT sidebar and keeps its knowledge reference visible aft
       guide.dataset.homePresentationReferenceFile = id
       const toggle = document.querySelector('[data-odyssey-panel-entry]')
       const panel = document.querySelector('#odyssey-right-workspace-panel')
-      let openAt, plusAt, portalAtBody
+      let openAt
       toggle.onclick = () => {
         const opening = toggle.getAttribute('aria-expanded') === 'false'
         if (opening) openAt = performance.now()
@@ -555,21 +534,12 @@ it('opens the animated PPT sidebar and keeps its knowledge reference visible aft
         panel.style.visibility = opening ? 'visible' : 'hidden'
         panel.style.transform = opening ? 'translateX(0)' : 'translateX(100%)'
       }
-      window.renderPresentationTabMenu(panel.querySelector('#tabs'), () => { plusAt = performance.now() }, type => {
-        if (type !== 'sherlock-knowledge-library') throw Error('打开了错误页签')
-        portalAtBody = document.querySelector('body > [role="menu"]')?.parentElement === document.body &&
-          !document.querySelector('.odyssey-file-new-tab-menu [role="menu"]')
-        const host = document.createElement('div')
-        host.dataset.knowledgePanelHost = ''
-        host.dataset.knowledgePanelSession = 'ppt-session'
-        panel.append(host)
-      })
       const { createHomeGuidePointer, openHomePresentationReference } = window.presentationReplay
       const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
-      const waitFor = async predicate => {
+      const waitFor = async (predicate, message) => {
         const deadline = performance.now() + 3500
         while (!predicate()) {
-          if (performance.now() >= deadline) throw Error('右侧栏参考资料未就绪')
+          if (performance.now() >= deadline) throw Error(message)
           await delay(20)
         }
       }
@@ -585,6 +555,7 @@ it('opens the animated PPT sidebar and keeps its knowledge reference visible aft
           return pointer.perform({ target, action: 'click' })
         }
       })
+      const transitionDelay = performance.now() - openAt
       const format = 'application/x-ework-knowledge-file'
       const dataTransfer = new DataTransfer()
       file.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer }))
@@ -627,16 +598,15 @@ it('opens the animated PPT sidebar and keeps its knowledge reference visible aft
       target.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer }))
       pointer.dispose()
       return {
-        knowledgeOpen: toggle.getAttribute('aria-expanded') === 'true' && file.checkVisibility({checkVisibilityCSS:true}), labels, dropped, portalAtBody, beforeDrag, previewStyle, originalWidth, release,
+        knowledgeOpen: toggle.getAttribute('aria-expanded') === 'true' && file.checkVisibility({checkVisibilityCSS:true}), labels, dropped, beforeDrag, previewStyle, originalWidth, release,
         phasesWithPreview: [...phasesWithPreview], previewAfterDrop: !!findPreview(),
         firstId: file.parentElement.firstElementChild.dataset.knowledgeFileId,
         otherFirstId: document.querySelector('#other .knowledge-panel-row').dataset.knowledgeFileId,
-        transitionDelay: plusAt - openAt
+        transitionDelay
       }
     })
-    expect(result.portalAtBody).toBe(true)
     expect(result.knowledgeOpen).toBe(true)
-    expect(result.labels).toEqual(['展开右侧栏', '打开右侧栏页签菜单', '打开知识库'])
+    expect(result.labels).toEqual(['展开右侧栏'])
     expect(result.firstId).toBe('bbbbbbbb-1234-1234-1234-123456789abc')
     expect(result.otherFirstId).toBe('c')
     expect(result.dropped).toEqual({ id: result.firstId, label: 'Vanguard-2026经济与市场展望.pdf' })
@@ -1228,7 +1198,7 @@ it('hides the native add actions on Images and Browser while keeping the other r
   }
 })
 
-it('centers Image Factory notices in the workspace', async () => {
+it('centers Image Factory notices horizontally below the workspace header', async () => {
   const page = await browser.newPage()
   try {
     await page.setContent(`
@@ -1237,9 +1207,13 @@ it('centers Image Factory notices in the workspace', async () => {
       </section>`)
     await page.addStyleTag({ content: await readFile('src/preload/image-factory/style.css', 'utf8') })
     const workspace = await page.locator('.if-work').boundingBox()
-    const toast = await page.getByRole('status').boundingBox()
-    expect(toast.x + toast.width / 2).toBeCloseTo(workspace.x + workspace.width / 2)
-    expect(toast.y + toast.height / 2).toBeCloseTo(workspace.y + workspace.height / 2)
+    for (const headerHeight of [44, 56]) {
+      await page.locator('.if-work').evaluate((work, height) =>
+        work.style.setProperty('--odyssey-workspace-header-height', height + 'px'), headerHeight)
+      const toast = await page.getByRole('status').boundingBox()
+      expect(toast.x + toast.width / 2).toBeCloseTo(workspace.x + workspace.width / 2)
+      expect(toast.y - workspace.y - headerHeight).toBeCloseTo(8)
+    }
   } finally {
     await page.close()
   }
@@ -1378,7 +1352,7 @@ it.each([true, false])('keeps the full top-bar editor clear of the knowledge tab
     const slots = header.locator('[data-workspace-editor-slot]')
     const palette = dialog.getByRole('group')
     expect(await slots.allTextContents()).toEqual(['表格', '图像', '研究', '知识库'])
-    const availableApps = ['笔记', '演示', '浏览器']
+    const availableApps = ['笔记', '演示', '浏览器', '聊天']
     expect(await palette.getByRole('button').allTextContents()).toEqual(availableApps)
     const headerBottom = (await header.boundingBox()).y + (await header.boundingBox()).height
     expect((await dialog.boundingBox()).y).toBeGreaterThanOrEqual(headerBottom + 4)
@@ -1399,7 +1373,7 @@ it.each([true, false])('keeps the full top-bar editor clear of the knowledge tab
     expect(await palette.getByRole('button').allTextContents()).toEqual(availableApps)
     await palette.getByRole('button', { name: '浏览器' }).dragTo(slots.nth(1))
     expect(await slots.allTextContents()).toEqual(['表格', '浏览器', '图像', '研究'])
-    expect(await palette.getByRole('button').allTextContents()).toEqual(['笔记', '演示', '知识库'])
+    expect(await palette.getByRole('button').allTextContents()).toEqual(['笔记', '演示', '知识库', '聊天'])
     const currentFiles = await files.boundingBox()
     await page.mouse.click(currentFiles.x + currentFiles.width / 2, currentFiles.y + currentFiles.height / 2)
     await dialog.waitFor({ state: 'detached' })
@@ -1485,7 +1459,7 @@ it('keeps the workspace shortcuts open across the draggable knowledge header', a
     expect(await shortcuts.count()).toBe(0)
     await toggle.click()
     await shortcuts.waitFor()
-    expect(await shortcuts.locator('[data-workspace-native-view]').allTextContents()).toEqual(['对话', '研究', '笔记', '表格'])
+    expect(await shortcuts.locator('[data-workspace-native-view]').allTextContents()).toEqual(['工作', '研究', '笔记', '表格'])
     expect(await shortcuts.getByRole('button', { name: '切换到笔记' }).evaluate(region)).toBe('no-drag')
     await title.hover()
     await files.hover()

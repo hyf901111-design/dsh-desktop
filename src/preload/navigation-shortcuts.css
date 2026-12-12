@@ -467,3 +467,21 @@ button[data-messaging-entry] > [data-messaging-glyph] {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+/* Drag the edge to open or close the sidebar. Keep its keyboard action
+   visible on focus and out of the header layout otherwise. */
+[data-dsh-frame] [data-dsh-sidebar-root] .hHd-Xa_logoRow .hHd-Xa_toggle:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+
+/* Keep compact buttons in their original column while the outside edge moves. */
+[data-dsh-frame][data-dragging] .pI_x6G_sidebarCol [data-dsh-sidebar-wide=false] {
+  width: var(--odyssey-sidebar-content-width);
+  box-sizing: border-box;
+}

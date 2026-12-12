@@ -51,11 +51,12 @@ const cases = [
   { name: 'visible scrollbar inner edge', y: 'middle', x: -2, notes: false },
   { name: 'Notes outer edge', y: 'middle', x: 2, notes: true },
   { name: 'footer inner edge', y: 'footer', x: -2, notes: true },
+  { name: 'narrow overlay edge', y: 'middle', x: -2, narrow: true, notes: true },
   { name: 'moved frame with Notes', y: 'middle', x: 2, notes: true, offset: [37, 23] }
 ]
 try {
   for (const dark of [false, true]) for (const spec of cases) {
-    const page = await browser.newPage({ viewport: { width: dark ? 1704 : 1693, height: dark ? 981 : 896 } })
+    const page = await browser.newPage({ viewport: { width: spec.narrow ? 810 : dark ? 1704 : 1693, height: dark ? 981 : 896 } })
     const errors = []; page.on('pageerror', error => errors.push(error.message))
     const name = `${dark ? 'dark' : 'light'} / ${spec.name}`
     try {
@@ -64,6 +65,15 @@ try {
       assert.equal(await page.title(), 'Left sidebar resize regression')
       await page.evaluate(({ dark, spec }) => { if (dark) document.body.setAttribute('data-ds-dark-theme',''); if (spec.notes) window.__resizeTest.surfaces.open('notes'); if (spec.offset) window.__resizeTest.moveFrame(...spec.offset) }, { dark, spec })
       await page.waitForTimeout(320)
+      if (spec.narrow) {
+        await page.waitForSelector('[data-sidebar-collapsed=true]')
+        await page.evaluate(() => {
+          document.documentElement.style.setProperty('--ds-transition-duration-slow', '180ms')
+          document.documentElement.style.setProperty('--ds-ease-in-out', 'ease-in-out')
+          window.__resizeTest.actions.toggleSidebar()
+        })
+        await page.waitForTimeout(250)
+      }
       const before = await page.evaluate(() => window.__resizeTest.snapshot())
       const y = spec.y === 'header' ? before.sidebar.top + 20 : spec.y === 'footer' ? before.sidebar.bottom - 30 : before.port.top + before.port.height / 2
       const x = before.sidebar.right + spec.x
@@ -93,27 +103,103 @@ try {
       assert.ok(wheeled.scrollTop>0,'neighboring wheel must scroll sidebar')
       assert.equal(wheeled.state.sidebar,320,'wheel must not resize')
       await page.evaluate(() => window.__resizeTest.actions.toggleSidebar())
-      await page.waitForFunction(() => window.__resizeTest.state.sidebar === 0 && !document.querySelector('.pI_x6G_handle[data-side=sidebar]'))
+      await page.waitForFunction(() => document.querySelector('[data-sidebar-collapsed=true]') && document.querySelector('body > .pI_x6G_handle[data-side=sidebar]'))
       await page.waitForTimeout(320)
       const collapsed = await page.evaluate(() => window.__resizeTest.snapshot())
-      assert.equal(collapsed.sidebar.width,80,'collapse must remove the portal and show the rail')
+      assert.equal(collapsed.sidebar.width,80,'collapse must retain the handle on the icon rail')
+      const edge = collapsed.sidebar.right
+      const expectWidth = width => page.waitForFunction(value => {
+        const {sidebar, handle} = window.__resizeTest.snapshot()
+        return Math.abs(sidebar.width - value) < 0.6 && Math.abs(handle.left + handle.width / 2 - sidebar.right) < 0.6
+      }, width)
+      const dragTo = async width => {
+        await page.mouse.move(collapsed.sidebar.left + width, y, {steps: 4})
+        await expectWidth(width)
+      }
+      await page.mouse.move(edge, y)
+      await page.mouse.down()
+      for (const width of [86, 101, 142, 195, 262, 137]) await dragTo(width)
+      assert.equal(await page.evaluate(() => window.__resizeTest.state.sidebarExpandedWidth), 320,
+        'passing through the full sidebar while held must preserve the saved width')
+      await page.mouse.up()
+      await expectWidth(80)
+      const released = await page.evaluate(() => window.__resizeTest.snapshot())
+      assert.equal(released.center.left, released.sidebar.right)
+      await page.mouse.move(edge, y)
+      await page.mouse.down()
+      await dragTo(198)
+      // At the width from the reported screenshot, both dragging directions
+      // should reveal the expanded navigation before pointer-up.
+      const expectExpandedAppearance = async direction => {
+        await page.waitForFunction(direction => {
+          const scope = document.querySelector('[data-sidebar-reveal="' + direction + '"]')
+          const root = scope?.querySelector('[data-dsh-sidebar-root]')
+          if (!root || root.dataset.dshSidebarWide !== String(direction === 'opening')) return false
+          const wide = direction === 'opening' ? 'new' : 'old'
+          const rail = direction === 'opening' ? 'old' : 'new'
+          return getComputedStyle(scope, '::view-transition-' + wide + '(root)').opacity === '1' &&
+            getComputedStyle(scope, '::view-transition-' + rail + '(root)').opacity === '0'
+        }, direction)
+        assert.equal(await page.locator('[data-dsh-sidebar-root]').count(), 1)
+      }
+      await expectExpandedAppearance('opening')
+      await page.mouse.up()
+      await expectWidth(240)
+      await page.mouse.move(collapsed.sidebar.left + 240, y)
+      await page.mouse.down()
+      // Reverse twice without releasing the fully expanded sidebar. The edge
+      // follows each move, while the saved position stays expanded until release.
+      for (const width of [137, 83, 109, 198, 245, 143]) {
+        await dragTo(width)
+        if (width === 198) await expectExpandedAppearance('closing')
+        assert.equal(await page.evaluate(() => window.__resizeTest.state.sidebar), 240,
+          'previewing either appearance must not change the saved sidebar position')
+      }
+      // Both narrow and wide windows should settle straight to the icon rail.
+      const settledFrames = page.evaluate(() => new Promise(resolve => {
+        const widths = []
+        function measure() {
+          widths.push(window.__resizeTest.snapshot().sidebar.width)
+          if (widths.length < 24) requestAnimationFrame(measure)
+          else resolve(widths)
+        }
+        measure()
+      }))
+      await page.mouse.up()
+      const widths = await settledFrames
+      assert.ok(widths.every((width, i) => width >= 79.5 && (!i || width <= widths[i - 1] + 0.5)),
+        `release from 143 to 80 must move monotonically: ${widths}`)
+      await expectWidth(80)
+      await page.mouse.move(edge, y)
+      await page.mouse.down()
+      await dragTo(252)
+      await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+      await page.mouse.up()
+      await expectWidth(80)
+      assert.equal(await page.evaluate(() => window.__resizeTest.state.sidebarExpandedWidth), 240,
+        'cancelling must retain the previous full width')
+      await page.mouse.move(edge, y)
+      await page.mouse.down()
+      await dragTo(108)
+      await page.mouse.up()
+      await expectWidth(80)
       await page.evaluate(() => window.__resizeTest.actions.toggleSidebar())
-      await page.waitForFunction(() => window.__resizeTest.state.sidebar === 320 && document.querySelector('body > .pI_x6G_handle[data-side=sidebar]'))
+      await page.waitForFunction(() => window.__resizeTest.state.sidebar >= 240 && document.querySelector('body > .pI_x6G_handle[data-side=sidebar]'))
       await page.waitForTimeout(320)
       const restored = await page.evaluate(() => window.__resizeTest.snapshot())
-      assert.equal(restored.sidebar.width,320,'expand must restore the last width')
+      assert.equal(restored.sidebar.width,restored.state.sidebarExpandedWidth,'expand must restore the last expanded width')
       assert.equal(restored.handle.left,restored.sidebar.right-6,'restored hit strip must follow the sidebar')
       await page.evaluate(() => window.__resizeTest.remount())
       await page.waitForFunction(() => document.querySelector('body > .pI_x6G_handle[data-side=sidebar]'))
       await page.waitForTimeout(320)
       const remounted = await page.evaluate(() => window.__resizeTest.snapshot())
-      assert.equal(remounted.sidebar.width,320,'a component remount must preserve the existing store width')
+      assert.equal(remounted.sidebar.width,restored.sidebar.width,'a component remount must preserve the existing store width')
       assert.equal(await page.locator('body > .pI_x6G_handle[data-side=sidebar]').count(),1,'remount must leave exactly one native portal')
       if(spec.notes) assert.equal(remounted.notes.left,remounted.center.left,'Notes must follow collapse and remount')
       assert.deepEqual(errors,[])
       if(process.env.SHERLOCK_TEST_SCREENSHOT) await page.screenshot({path:process.env.SHERLOCK_TEST_SCREENSHOT})
       console.log(`PASS ${name}`)
-    } catch(error) { failures.push(error.message); console.error(`FAIL ${name}: ${error.message}`); if(process.env.SHERLOCK_TEST_SCREENSHOT) await page.screenshot({path:process.env.SHERLOCK_TEST_SCREENSHOT}) }
+    } catch(error) { failures.push(error.message); console.error(`FAIL ${name}: ${error.stack}`); if(process.env.SHERLOCK_TEST_SCREENSHOT) await page.screenshot({path:process.env.SHERLOCK_TEST_SCREENSHOT}) }
     finally { await page.close() }
   }
 } finally { await browser.close(); await new Promise(resolve=>server.close(resolve)) }

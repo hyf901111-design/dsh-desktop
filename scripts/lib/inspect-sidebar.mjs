@@ -37,7 +37,8 @@ class ResearchSidebarCoordinator {
 export function patchInspectLayout(source) {
   const marker='/* sherlock:single-global-right-sidebar:v1 */'
   if(source.includes(marker))return source
-  source=exact(source,'detailsSession === void 0 ? 0 : panels.details);',`0); ${marker}`)
+  const preview=source.includes('panels.details, narrowTrack ? null : previewWidth);') ? ', narrowTrack ? null : previewWidth' : ''
+  source=exact(source,`detailsSession === void 0 ? 0 : panels.details${preview});`,`0${preview}); ${marker}`)
   return exact(source,', (0, react_jsx_runtime.jsx)(DetailsColumn, { children: renderSlot("details", {}) })','')
 }
 

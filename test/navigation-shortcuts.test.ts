@@ -309,7 +309,7 @@ it('publishes into the home tray, both slot pickers and account-scoped storage',
     <aside data-dsh-sidebar-root data-dsh-sidebar-wide="false"><div class="hHd-Xa_newSessionGroup"></div></aside>`
   const id = 'factory-app-45dd3841-6402-42e5-b35c-01868e8c34ce'
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/></svg>'
-  const published = { id, name: '我的工具', description: '本地测试', icon: 'data:image/svg+xml,' + encodeURIComponent(svg) }
+  const published = { id, name: '投资研究资料整理', description: '本地测试', icon: 'data:image/svg+xml,' + encodeURIComponent(svg) }
   const open = vi.fn()
   let saved = normalizeNavigationShortcuts({ side: [], top: [] })
   setFactoryProfile('account-one', owner)

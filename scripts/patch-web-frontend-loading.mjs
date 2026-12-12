@@ -103,7 +103,7 @@ import { patchFigmaProviderMenu } from './lib/figma-provider-menu.mjs'
 import { patchFigmaMenuPlacement } from './lib/figma-menu-placement.mjs'
 import { patchFigmaRefinementPreset, patchFigmaRefinementConversation, patchFigmaRefinementSubagent, patchFigmaRefinementInputTrigger, patchFigmaNavigationTitles, patchFigmaContextDirectory } from './lib/figma-refinements-client.mjs'
 import { patchTurnModeConversation, patchTurnModeTransport, stripTurnModeConversation } from './lib/turn-client-mode.mjs'
-import { patchComposerWorkspaceBar, patchFigmaFinalLayout, stripComposerWorkspaceBar } from './lib/patch-figma-final-shell.mjs'
+import { patchComposerWorkspaceBar, patchFigmaFinalLayout, patchSidebarRevealTiming, stripComposerWorkspaceBar } from './lib/patch-figma-final-shell.mjs'
 import { patchFigmaSettingsGeneral, patchFigmaSettingsModels, patchFigmaSettingsAppearance, patchFigmaSettingsPreset } from './lib/figma-settings-client.mjs'
 import { patchFigmaAboutUpdates, patchFigmaUpdateWorkspace } from './lib/figma-updates-client.mjs'
 import { patchFigmaInlineReferences } from './lib/figma-inline-references-client.mjs'
@@ -268,7 +268,7 @@ for (const [name, patch] of [
   ['dsh-client-ui-input-trigger', source => patchSlashFlyoutPrimary(patchSkillCommandLabels(source))],
   ['dsh-client-ui-permission-presets', source => patchFigmaPermissionMenu(source, true)],
   ['dsh-client-ui-workspace', source => patchWorkspaceDragFeedback(patchFigmaWorkspaceMenus(patchFigmaNavigationTitles(source)))],
-  ['dsh-client-ui-sidebar', patchNewChatSidebar],
+  ['dsh-client-ui-sidebar', source => patchSidebarRevealTiming(patchNewChatSidebar(source))],
   ['dsh-client-ui-conversation', source => patchDesktopResearchDefaults(patchFigmaEnterDescription(patchFigmaContainerMenu(patchFigmaCanvasContextMenu(patchFigmaPermissionMenu(patchFigmaReadingConversation(patchFigmaContextDirectory(source)))))))],
   ['dsh-client-ui-settings-general', (source) => patchFigmaAboutUpdates(patchFigmaSettingsGeneral(source))],
   ['dsh-client-ui-settings-models', source => patchFigmaProviderMenu(patchFigmaSettingsModels(source))],

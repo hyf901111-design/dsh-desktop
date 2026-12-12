@@ -25,7 +25,7 @@ it('removes the legacy details mount and its reserved column even for persisted 
  const out=patchInspectLayout(readFileSync('node_modules/@deepseek-ai/dsh-client-ui-layout/lib/client.js','utf8'))
  expect(patchInspectLayout(out)).toBe(out)
  expect(out).not.toContain('jsx)(DetailsColumn,')
- expect(out).toContain('sidebarWidth, 0);')
+ expect(out).toContain('sidebarWidth, 0, narrowTrack ? null : previewWidth);')
  new Function(out)
 })
 

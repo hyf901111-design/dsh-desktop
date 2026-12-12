@@ -37,8 +37,16 @@ body[data-workspace-surface="shared-session"] [data-dsh-panel-host] {
 /* The native narrow sidebar paints beyond its 80 px rail. Reserve that
    extension in the shared pane so its header, notes and portaled toolbar all
    follow the same visible bounds when the user explicitly reopens the sidebar. */
-#root [data-dsh-frame][data-odyssey-sidebar-overlay="true"]>[data-pane="conversation"] {
+#root [data-dsh-frame][data-sidebar-narrow-track]>[data-pane="conversation"] {
   margin-left:var(--odyssey-left-overlay-inset,0px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #root [data-sidebar-narrow-track]:not([data-dragging]) > .pI_x6G_sidebarCol {
+    transition: width var(--ds-transition-duration-slow) var(--ds-ease-in-out);
+  }
+  #root [data-sidebar-narrow-track]:not([data-dragging]) > [data-pane="conversation"] {
+    transition: margin-left var(--ds-transition-duration-slow) var(--ds-ease-in-out);
+  }
 }
 .wSkVaW_root[data-odyssey-page] {
   height:calc(100% - var(--dsh-sidebar-height, 0px));
@@ -570,4 +578,53 @@ body .sRp_composer .wSkVaW_composerStack [data-odyssey-composer-workspace][data-
   28% {--ew-skeleton-light-x:91%;--ew-skeleton-light-y:63%}
   53% {--ew-skeleton-light-x:111%;--ew-skeleton-light-y:68%}
   76% {--ew-skeleton-light-x:99%;--ew-skeleton-light-y:19%}
+}
+
+[data-sidebar-appearance] { display: contents; }
+.pI_x6G_sidebarCol:has(> [data-sidebar-reveal]) { overflow: clip; }
+[data-sidebar-appearance][data-sidebar-reveal] {
+  display: block;
+  width: max(240px, 100%);
+  height: 100%;
+  position: relative;
+  isolation: isolate;
+}
+[data-sidebar-reveal] [data-dsh-sidebar-wide=false] {
+  width: var(--sidebar-rail-width);
+  box-sizing: border-box;
+}
+[data-sidebar-resizing] :is(.hHd-Xa_railIn, .hHd-Xa_fading, .hHd-Xa_wide) { animation: none !important; }
+
+/* Both images keep native glyph sizes. The edge controls the clip and the
+   blend directly, so reversing a gesture retraces the same appearance. */
+[data-sidebar-reveal]::view-transition,
+[data-sidebar-reveal]::view-transition-group(root),
+[data-sidebar-reveal]::view-transition-image-pair(root) {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  animation: none;
+  transform: none;
+  pointer-events: none;
+}
+[data-sidebar-reveal]::view-transition-old(root),
+[data-sidebar-reveal]::view-transition-new(root) {
+  animation: none;
+  width: 100%;
+  height: 100%;
+  object-fit: none;
+  object-position: left top;
+  mix-blend-mode: normal;
+  pointer-events: none;
+}
+[data-sidebar-reveal=opening]::view-transition-old(root),
+[data-sidebar-reveal=closing]::view-transition-new(root) {
+  opacity: var(--sidebar-rail-opacity);
+  transform: translateX(var(--sidebar-rail-offset));
+  clip-path: inset(0 calc(100% - var(--sidebar-rail-width) + var(--sidebar-rail-clip)) 0 var(--sidebar-rail-clip));
+}
+[data-sidebar-reveal=opening]::view-transition-new(root),
+[data-sidebar-reveal=closing]::view-transition-old(root) {
+  opacity: var(--sidebar-content-opacity);
+  transform: translateX(var(--sidebar-reveal-inset));
 }
