@@ -16,6 +16,8 @@ const mentionsAllowed = `coalesce(json_extract(profile.payload, '$.groupMentionE
 const allowedSource = (caller, owner) => `CASE WHEN ${optedIn} OR ${caller}=${owner}
   THEN coalesce(${sourceFor('profile')}, 'shared') ELSE 'shared' END`
 const requestedSource = (caller, owner) => `CASE WHEN private_chat.room_id IS NULL THEN ${allowedSource(caller, owner)}
+  WHEN seat.profile_id='athena:personal' AND json_extract(profile.payload, '$.cloudKnowledge')=1
+    AND json_extract(profile.payload, '$.shareContactCloudKnowledge')=1 THEN 'cloud'
   ELSE 'shared' END`
 const roomScope = `FROM ework_group_knowledge_tasks task
   JOIN yigoutong_room_assistants seat ON seat.room_id=task.room_id AND seat.id=task.assistant_id AND seat.owner_membership_id=task.owner_membership_id

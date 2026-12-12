@@ -106,7 +106,7 @@ function AssistantModelSelect({ accountId, request, model, onChange }: {
   </>
 }
 
-function AssistantPermissionMenu({ permissions, mentionEnabled, contactChat, toggleMention, knowledgeShared, canToggleKnowledge, toggleKnowledge, togglePermission }: {
+function AssistantPermissionMenu({ permissions, mentionEnabled, contactChat, toggleMention, knowledgeShared, canToggleKnowledge, toggleKnowledge, contactKnowledge, togglePermission }: {
   permissions: AthenaGroupPermissions
   mentionEnabled: boolean
   contactChat: boolean
@@ -114,6 +114,7 @@ function AssistantPermissionMenu({ permissions, mentionEnabled, contactChat, tog
   knowledgeShared: boolean
   canToggleKnowledge: boolean
   toggleKnowledge(): void
+  contactKnowledge: { enabled: boolean; available: boolean; toggle(): void }
   togglePermission(key: keyof AthenaGroupPermissions): void
 }) {
   const id = useId()
@@ -180,6 +181,13 @@ function AssistantPermissionMenu({ permissions, mentionEnabled, contactChat, tog
         <span>允许群成员查阅所选知识库</span>
         <span className="im-assistant-switch" aria-hidden="true" />
       </button>
+      {contactChat && <button type="button" role="switch" className="im-group-permission-row"
+        aria-checked={contactKnowledge.enabled} disabled={!contactKnowledge.available && !contactKnowledge.enabled}
+        title={contactKnowledge.available ? undefined : '请先选择可用的云端知识库'}
+        onClick={contactKnowledge.toggle}>
+        <span>允许联系人私聊查云端知识库</span>
+        <span className="im-assistant-switch" aria-hidden="true" />
+      </button>}
       <p>以下权限仅在本机生效，只有你能发起。</p>
       <div className="im-group-permission-list">
         {groupPermissionFields.map(([key, label]) => <button key={key} type="button" role="switch"
@@ -384,6 +392,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
                   const choice = event.currentTarget.value
                   setProfile({ ...profile, cloudKnowledge: choice === 'cloud',
                     knowledgeFolderId: choice && choice !== 'cloud' ? choice : undefined,
+                    shareContactCloudKnowledge: choice === 'cloud' ? profile.shareContactCloudKnowledge : undefined,
                     shareGroupKnowledge: !!choice && (!(profile.cloudKnowledge || profile.knowledgeFolderId) || profile.shareGroupKnowledge !== false) })
               }}>
                 <option value="">全部知识库</option>
@@ -405,6 +414,11 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
               toggleMention={() => setProfile(current => current && { ...current, groupMentionEnabled: current.groupMentionEnabled === false })}
               knowledgeShared={knowledgeShared} canToggleKnowledge={knowledgeShared || !!selectedLocalFolder || (!!profile.cloudKnowledge && cloudKnowledgeAvailable)}
               toggleKnowledge={() => setProfile(current => current && { ...current, shareGroupKnowledge: current.shareGroupKnowledge !== true })}
+              contactKnowledge={{
+                enabled: profile.shareContactCloudKnowledge === true,
+                available: !!profile.cloudKnowledge && cloudKnowledgeAvailable,
+                toggle: () => setProfile(current => current && { ...current, shareContactCloudKnowledge: !current.shareContactCloudKnowledge })
+              }}
               togglePermission={key => {
               setProfile(current => {
                 if (!current) return current
@@ -415,7 +429,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
           </div>
           <p id={knowledgeHint}>{profile.cloudKnowledge || profile.knowledgeFolderId
             ? knowledgeShared ? '群成员可通过 @ 查询，群聊回复可能引用相关原文。' : '可在群聊权限中允许群成员查阅，群聊回复可能引用相关原文。'
-            : '私聊可用全部知识库。群聊查阅需选择云端知识库或本机文件夹。'}</p>
+            : '你与自己智能体的私聊可用全部知识库。群聊查阅需选择云端知识库或本机文件夹。'}</p>
           {folderError && <div className="im-assistant-model-status" role="status">暂时无法加载知识库
             <button type="button" onClick={() => { setFolderError(false); setFolderAttempt(value => value + 1) }}>重试</button>
           </div>}

@@ -28,7 +28,8 @@ export function readAssistantSyncValue(kind, assistantId, value) {
   if (kind === 'memory') return parseAssistantSyncMemory(value)
   if (value === null && assistantId !== primaryAssistant) return null
   if (!objectWithKeys(value, ['name', 'character', 'persona', 'model', 'knowledgeFolderId', 'groupMentionEnabled',
-    'cloudKnowledge', 'shareGroupKnowledge', 'groupSharedMemory']) ||
+    'cloudKnowledge', 'shareGroupKnowledge', 'shareContactCloudKnowledge', 'groupSharedMemory']) ||
+      (value.shareContactCloudKnowledge === true && assistantId !== primaryAssistant) ||
       (value.model !== undefined && !objectWithKeys(value.model, ['provider', 'model']))) return
   try { return normalizeAthenaProfile(value) } catch { /* Reject invalid or unknown profile fields. */ }
 }
@@ -74,6 +75,9 @@ export function writeAssistantSync(db, userId, { kind, assistantId }, revision, 
         'groupSharedMemory', json(payload -> '$.groupSharedMemory'),
         'cloudKnowledge', CASE WHEN json_extract(payload, '$.knowledgeFolderId') IS json_extract(?4, '$.knowledgeFolderId')
           THEN json(payload -> '$.cloudKnowledge') END,
+        'shareContactCloudKnowledge', CASE WHEN json_extract(payload, '$.cloudKnowledge') = 1
+          AND json_extract(?4, '$.knowledgeFolderId') IS NULL AND coalesce(json_extract(?4, '$.cloudKnowledge'), 1) = 1
+          THEN json(payload -> '$.shareContactCloudKnowledge') END,
         'shareGroupKnowledge', CASE WHEN json_extract(payload, '$.knowledgeFolderId') IS json_extract(?4, '$.knowledgeFolderId')
           AND (json_type(?4, '$.cloudKnowledge') IS NULL OR
             coalesce(json_extract(payload, '$.cloudKnowledge'), 0) = json_extract(?4, '$.cloudKnowledge'))

@@ -2099,7 +2099,10 @@ export class MessagingService {
             throw Error('所选模型已不在模型列表中，请重新选择。')
         }
         const enablingKnowledgeShare = profile.shareGroupKnowledge === true && (creating || existing?.shareGroupKnowledge !== true)
-        if (profile.cloudKnowledge && (creating || !existing?.cloudKnowledge || enablingKnowledgeShare) && !store.directory()?.cloudKnowledge)
+        const enablingContactShare = profile.shareContactCloudKnowledge === true && existing?.shareContactCloudKnowledge !== true
+        if (profile.shareContactCloudKnowledge && (creating || assistantId !== MESSAGING_ATHENA))
+          throw Error('只有主智能体支持联系人私聊查库。')
+        if (profile.cloudKnowledge && (creating || !existing?.cloudKnowledge || enablingKnowledgeShare || enablingContactShare) && !store.directory()?.cloudKnowledge)
           throw Error('聊天服务暂未开通云端知识库。')
         if (profile.knowledgeFolderId && (creating || profile.knowledgeFolderId !== existing?.knowledgeFolderId || enablingKnowledgeShare)) {
           const folders = await this.options.athena.knowledgeFolders(session.accountId, session.abort.signal)

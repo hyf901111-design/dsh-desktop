@@ -349,6 +349,7 @@ it('groups names by initial, independently collapses organizations and finds con
     const permissions = settings.getByRole('group', { name: '群聊权限' })
     const permissionSwitches = permissions.getByRole('switch')
     const knowledgePermission = permissions.getByRole('switch', { name: '允许群成员查阅所选知识库' })
+    const contactKnowledge = permissions.getByRole('switch', { name: '允许联系人私聊查云端知识库' })
     const screenshotPermission = permissions.getByRole('switch', { name: '截图并私聊预览' })
     const settingsSpacing = await settings.evaluate((node: HTMLElement) => {
       const fields = node.querySelector('.im-assistant-settings-fields')!
@@ -464,7 +465,7 @@ it('groups names by initial, independently collapses organizations and finds con
       permissionBounds.y + permissionBounds.height < entryBounds.y).toBe(true)
     expect(permissionBounds.x + permissionBounds.width).toBeCloseTo(entryBounds.x + entryBounds.width, 0)
     expect(await permissionSwitches.allTextContents()).toEqual([
-      '允许被 @ 或私聊', '允许群成员查阅所选知识库', '读取文件和文件夹', '操作电脑和应用', '截图并私聊预览', '确认后分享结果到群'
+      '允许被 @ 或私聊', '允许群成员查阅所选知识库', '允许联系人私聊查云端知识库', '读取文件和文件夹', '操作电脑和应用', '截图并私聊预览', '确认后分享结果到群'
     ])
     expect(await permissionSwitches.evaluateAll((nodes: HTMLElement[]) => nodes.every(row => {
       const [label, toggle] = Array.from(row.children, node => node.getBoundingClientRect())
@@ -472,8 +473,9 @@ it('groups names by initial, independently collapses organizations and finds con
         Math.abs(label.y + label.height / 2 - toggle.y - toggle.height / 2) < 1
     }))).toBe(true)
     expect(await permissionSwitches.evaluateAll((nodes: HTMLElement[]) =>
-      nodes.map(node => node.getAttribute('aria-checked')))).toEqual(['true', 'false', 'true', 'true', 'true', 'true'])
+      nodes.map(node => node.getAttribute('aria-checked')))).toEqual(['true', 'false', 'false', 'true', 'true', 'true', 'true'])
     expect(await knowledgePermission.isDisabled()).toBe(true)
+    expect(await contactKnowledge.isDisabled()).toBe(true)
     await screenshotPermission.press('Space')
     expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
     await screenshotPermission.press('Escape')
@@ -481,12 +483,14 @@ it('groups names by initial, independently collapses organizations and finds con
     expect(await permissionEntry.evaluate((node: HTMLElement) => node === document.activeElement)).toBe(true)
     await permissionEntry.click()
     expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
-    await settings.getByLabel('助手名称').click()
+    await settings.getByLabel('助手名称').click({ position: { x: 8, y: 10 } })
     await permissions.waitFor({ state: 'hidden' })
     await library.selectOption('cloud')
     await permissionEntry.click()
     expect(await knowledgePermission.isEnabled()).toBe(true)
     expect(await knowledgePermission.getAttribute('aria-checked')).toBe('true')
+    expect(await contactKnowledge.getAttribute('aria-checked')).toBe('false')
+    await contactKnowledge.click()
     await knowledgePermission.press('Escape')
     expect(await persona.inputValue()).toBe('先给结论，再列证据。')
     await saveSettings.click()
@@ -506,6 +510,7 @@ it('groups names by initial, independently collapses organizations and finds con
     await permissionEntry.click()
     expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
     expect(await knowledgePermission.getAttribute('aria-checked')).toBe('true')
+    expect(await contactKnowledge.getAttribute('aria-checked')).toBe('true')
     await screenshotPermission.press('Escape')
     await settings.getByRole('button', { name: '取消', exact: true }).click()
     await page.getByRole('button', { name: '会话操作', exact: true }).click()

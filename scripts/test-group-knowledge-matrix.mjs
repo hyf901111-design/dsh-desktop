@@ -364,6 +364,30 @@ try {
   const privateHistory = (await json(request('/history?after=0', 'asker'))).items.filter(item => item.message?.roomId === privateRoom.id)
   assert.ok(privateHistory.some(item => item.id === directQuestion.id))
   assert.ok(privateHistory.some(item => item.id === directReply.id))
+  await db.prepare('UPDATE ework_group_knowledge_presence SET seen_at=0 WHERE owner_id=?').bind(names.owner).run()
+  await configure({ cloudKnowledge: true, shareGroupKnowledge: false, shareContactCloudKnowledge: true })
+  await configure({ cloudKnowledge: true, shareGroupKnowledge: false }) // Older clients omit the contact grant.
+  const lookup = { ...directQuestion, id: randomUUID() }
+  await post(lookup)
+  const cloudAnswer = await reply(lookup.id, privateRoom.contactAssistant.id)
+  assert.match(cloudAnswer.text, /CLOUD-FOXTROT/u)
+  assert.match(cloudAnswer.text, /松塔计划新标题.txt/u)
+  assert.deepEqual(sentToModel.at(-1).knowledge, [{ title: '松塔计划新标题.txt', text: original }])
+  assert.equal(sentToModel.at(-1).memory, '')
+  assert.equal((await bill()).at(-1).user_id, names.asker)
+  await json(request(item, 'asker'), 404)
+  const next = { ...directQuestion, id: randomUUID(), text: '刚才查到的编号是什么？' }
+  await post(next)
+  await reply(next.id, privateRoom.contactAssistant.id)
+  assert.deepEqual(sentToModel.at(-1).recent.slice(-2).map(item => item.text), [lookup.text, cloudAnswer.text])
+  await configure({ cloudKnowledge: true, shareContactCloudKnowledge: false })
+  const revoked = { ...directQuestion, id: randomUUID() }
+  await post(revoked)
+  await reply(revoked.id, privateRoom.contactAssistant.id)
+  assert.deepEqual(sentToModel.at(-1).knowledge, [])
+  await configure({ cloudKnowledge: true, shareContactCloudKnowledge: true })
+  await configure({ cloudKnowledge: false, knowledgeFolderId: folder })
+  assert.equal((await json(request(profilePath, 'owner'))).value.shareContactCloudKnowledge, undefined)
   assert.notEqual((await assistantChat('stranger')).id, privateRoom.id)
   for (const who of ['owner', 'stranger']) {
     assert.ok(!(await json(request('/directory', who))).rooms.some(item => item.id === privateRoom.id))
