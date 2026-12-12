@@ -51,11 +51,12 @@ const cases = [
   { name: 'visible scrollbar inner edge', y: 'middle', x: -2, notes: false },
   { name: 'Notes outer edge', y: 'middle', x: 2, notes: true },
   { name: 'footer inner edge', y: 'footer', x: -2, notes: true },
+  { name: 'narrow overlay edge', y: 'middle', x: -2, narrow: true, notes: true },
   { name: 'moved frame with Notes', y: 'middle', x: 2, notes: true, offset: [37, 23] }
 ]
 try {
   for (const dark of [false, true]) for (const spec of cases) {
-    const page = await browser.newPage({ viewport: { width: dark ? 1704 : 1693, height: dark ? 981 : 896 } })
+    const page = await browser.newPage({ viewport: { width: spec.narrow ? 810 : dark ? 1704 : 1693, height: dark ? 981 : 896 } })
     const errors = []; page.on('pageerror', error => errors.push(error.message))
     const name = `${dark ? 'dark' : 'light'} / ${spec.name}`
     try {
@@ -64,6 +65,15 @@ try {
       assert.equal(await page.title(), 'Left sidebar resize regression')
       await page.evaluate(({ dark, spec }) => { if (dark) document.body.setAttribute('data-ds-dark-theme',''); if (spec.notes) window.__resizeTest.surfaces.open('notes'); if (spec.offset) window.__resizeTest.moveFrame(...spec.offset) }, { dark, spec })
       await page.waitForTimeout(320)
+      if (spec.narrow) {
+        await page.waitForSelector('[data-sidebar-collapsed=true]')
+        await page.evaluate(() => {
+          document.documentElement.style.setProperty('--ds-transition-duration-slow', '180ms')
+          document.documentElement.style.setProperty('--ds-ease-in-out', 'ease-in-out')
+          window.__resizeTest.actions.toggleSidebar()
+        })
+        await page.waitForTimeout(250)
+      }
       const before = await page.evaluate(() => window.__resizeTest.snapshot())
       const y = spec.y === 'header' ? before.sidebar.top + 20 : spec.y === 'footer' ? before.sidebar.bottom - 30 : before.port.top + before.port.height / 2
       const x = before.sidebar.right + spec.x
@@ -93,29 +103,66 @@ try {
       assert.ok(wheeled.scrollTop>0,'neighboring wheel must scroll sidebar')
       assert.equal(wheeled.state.sidebar,320,'wheel must not resize')
       await page.evaluate(() => window.__resizeTest.actions.toggleSidebar())
-      await page.waitForFunction(() => window.__resizeTest.state.sidebar === 0 && !!document.querySelector('body > .pI_x6G_handle[data-side=sidebar]'))
+      await page.waitForFunction(() => document.querySelector('[data-sidebar-collapsed=true]') && document.querySelector('body > .pI_x6G_handle[data-side=sidebar]'))
       await page.waitForTimeout(320)
       const collapsed = await page.evaluate(() => window.__resizeTest.snapshot())
       assert.equal(collapsed.sidebar.width,80,'collapse must retain the handle on the icon rail')
       const edge = collapsed.sidebar.right
+      const expectWidth = width => page.waitForFunction(value => {
+        const {sidebar, handle} = window.__resizeTest.snapshot()
+        return Math.abs(sidebar.width - value) < 0.6 && Math.abs(handle.left + handle.width / 2 - sidebar.right) < 0.6
+      }, width)
+      const dragTo = async width => {
+        await page.mouse.move(collapsed.sidebar.left + width, y, {steps: 4})
+        await expectWidth(width)
+      }
       await page.mouse.move(edge, y)
       await page.mouse.down()
-      await page.mouse.move(edge + 36, y, {steps: 4})
-      await page.waitForSelector('[data-sidebar-labelled=true]')
+      for (const width of [86, 101, 142, 195, 262, 137]) await dragTo(width)
+      assert.equal(await page.evaluate(() => window.__resizeTest.state.sidebarExpandedWidth), 320,
+        'passing through the full sidebar while held must preserve the saved width')
       await page.mouse.up()
+      await expectWidth(108)
       const labelled = await page.evaluate(() => window.__resizeTest.snapshot())
-      assert.equal(labelled.sidebar.width, 128)
+      assert.equal(labelled.state.sidebarLabelled, true)
       assert.equal(labelled.center.left, labelled.sidebar.right)
-      const grip = labelled.sidebar.right
-      await page.mouse.move(grip, y)
+      await page.mouse.move(labelled.sidebar.right, y)
       await page.mouse.down()
-      await page.mouse.move(grip + 134, y, {steps: 6})
-      await page.waitForFunction(() => window.__resizeTest.state.sidebar === 262)
-      await page.mouse.move(grip, y, {steps: 6})
-      await page.waitForSelector('[data-sidebar-labelled=true]')
-      await page.mouse.move(edge, y, {steps: 6})
+      await dragTo(198)
       await page.mouse.up()
-      await page.waitForFunction(() => window.__resizeTest.state.sidebar === 0 && !window.__resizeTest.state.sidebarLabelled)
+      await expectWidth(240)
+      await page.mouse.move(collapsed.sidebar.left + 240, y)
+      await page.mouse.down()
+      await dragTo(143)
+      // Sample every frame on release. The narrow overlay must not drop to
+      // the icon track first and then grow back to the labelled rail.
+      const settledFrames = page.evaluate(() => new Promise(resolve => {
+        const widths = []
+        function measure() {
+          widths.push(window.__resizeTest.snapshot().sidebar.width)
+          if (widths.length < 24) requestAnimationFrame(measure)
+          else resolve(widths)
+        }
+        measure()
+      }))
+      await page.mouse.up()
+      const widths = await settledFrames
+      assert.ok(widths.every((width, i) => width >= 107.5 && (!i || width <= widths[i - 1] + 0.5)),
+        `release from 143 to 108 must move monotonically: ${widths}`)
+      await expectWidth(108)
+      await page.mouse.move(labelled.sidebar.right, y)
+      await page.mouse.down()
+      await dragTo(252)
+      await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+      await page.mouse.up()
+      await expectWidth(108)
+      assert.equal(await page.evaluate(() => window.__resizeTest.state.sidebarExpandedWidth), 240,
+        'cancelling must retain the previous full width')
+      await page.mouse.move(labelled.sidebar.right, y)
+      await page.mouse.down()
+      await dragTo(90)
+      await page.mouse.up()
+      await expectWidth(80)
       await page.evaluate(() => window.__resizeTest.actions.toggleSidebar())
       await page.waitForFunction(() => window.__resizeTest.state.sidebar >= 240 && document.querySelector('body > .pI_x6G_handle[data-side=sidebar]'))
       await page.waitForTimeout(320)

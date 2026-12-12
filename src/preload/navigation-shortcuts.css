@@ -470,7 +470,7 @@ button[data-messaging-entry] > [data-messaging-glyph] {
 
 /* Intermediate rail: share one icon column and one label column from top to bottom. */
 body [data-sidebar-labelled] [data-dsh-sidebar-root][data-dsh-sidebar-wide=false] {
-  padding-inline: 8px !important;
+  padding-inline: 6px !important;
 
   :is(.hHd-Xa_logoRow, .hHd-Xa_newSessionGroup, [data-navigation-rail], .st-more-zone,
       .hHd-Xa_footArea, .hHd-Xa_settingsArea, .srb-account-controls) {
@@ -487,11 +487,11 @@ body [data-sidebar-labelled] [data-dsh-sidebar-root][data-dsh-sidebar-wide=false
     grid-template-columns: 26px minmax(0, 1fr);
     align-items: center;
     justify-items: center;
-    gap: 6px;
+    gap: 5px;
     box-sizing: border-box;
     width: 100% !important;
     max-width: none !important;
-    padding: 0 6px !important;
+    padding: 0 5px !important;
   }
   button[data-rail-label]:not(.srb-bell, [data-empty])::after,
   .srb-bell[data-rail-label]::before {

@@ -355,7 +355,7 @@ it('publishes into the home tray, both slot pickers and account-scoped storage',
 
     nav.pinSidebar(id)
     expect(doc.querySelector(`[data-navigation-app="${id}"]`)?.getAttribute('aria-label')).toBe(published.name)
-    expect(doc.querySelector(`[data-navigation-app="${id}"]`)?.getAttribute('data-rail-label')).toBe('投资研究…')
+    expect(doc.querySelector(`[data-navigation-app="${id}"]`)?.getAttribute('data-rail-label')).toBe('投资研…')
     doc.querySelector<HTMLButtonElement>('.eb-workspace-toggle')!.click()
     doc.querySelector<HTMLButtonElement>('[data-workspace-view-customize]')!.click()
     doc.querySelector<HTMLButtonElement>(`.workspace-view-palette [data-workspace-editor-app="${id}"]`)!.click()

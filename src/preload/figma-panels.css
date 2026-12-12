@@ -37,8 +37,16 @@ body[data-workspace-surface="shared-session"] [data-dsh-panel-host] {
 /* The native narrow sidebar paints beyond its 80 px rail. Reserve that
    extension in the shared pane so its header, notes and portaled toolbar all
    follow the same visible bounds when the user explicitly reopens the sidebar. */
-#root [data-dsh-frame][data-odyssey-sidebar-overlay="true"]>[data-pane="conversation"] {
+#root [data-dsh-frame][data-sidebar-narrow-track]>[data-pane="conversation"] {
   margin-left:var(--odyssey-left-overlay-inset,0px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #root [data-sidebar-narrow-track]:not([data-dragging]) > .pI_x6G_sidebarCol {
+    transition: width var(--ds-transition-duration-slow) var(--ds-ease-in-out);
+  }
+  #root [data-sidebar-narrow-track]:not([data-dragging]) > [data-pane="conversation"] {
+    transition: margin-left var(--ds-transition-duration-slow) var(--ds-ease-in-out);
+  }
 }
 .wSkVaW_root[data-odyssey-page] {
   height:calc(100% - var(--dsh-sidebar-height, 0px));

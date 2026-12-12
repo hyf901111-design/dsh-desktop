@@ -112,8 +112,8 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
   function setRailLabel(button: Element | null, name: string) {
     if (!button) return
-    const fifth = name.length > 4 && /\p{Script=Han}/u.test(name) ? [...graphemes.segment(name)][4] : undefined
-    const short = fifth ? name.slice(0, fifth.index) + '…' : name
+    const fourth = name.length > 3 && /\p{Script=Han}/u.test(name) ? [...graphemes.segment(name)][3] : undefined
+    const short = fourth ? name.slice(0, fourth.index) + '…' : name
     setAttribute(button, 'data-rail-label', short)
   }
 
