@@ -8,7 +8,8 @@ describe('EWork Odyssey sidebar branding', () => {
   it('matches the native window surface to the initial Harness theme', async () => {
     const main = await readFile(path.join(projectRoot, 'src', 'main', 'index.ts'), 'utf8')
 
-    expect(main).toContain('frame: !isMacOS && !isLinux')
+    expect(main).toContain('const useDesktopWindowControls = isWindows || isLinux')
+    expect(main).toContain('frame: !isMacOS && !useDesktopWindowControls')
     expect(main).toContain("document.body.hasAttribute('data-ds-dark-theme')")
     expect(main).toContain("window.setBackgroundColor(isDark ? '#141416' : '#ffffff')")
     expect(main).toContain('window.setWindowButtonVisibility(true)')
