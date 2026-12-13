@@ -311,6 +311,7 @@ ${profile.persona}`] : []),
     ...(skill ? [skill.prompt] : [])
   ].join('\n')
   const body = await inference.answer({ requestId: replyId(task), userId: task.requesterId,
+    ...(task.contactChat && { contactChat: true, deadlineAt: task.due_at - 12_000 }),
     ...(profile.model?.provider === 'ework-ark' && { model: profile.model.model }),
     messages: [
       { role: 'system', content: role },
@@ -352,13 +353,17 @@ export async function runGroupKnowledgeTasks(db, inference, sendReply) {
       await db.prepare("UPDATE ework_group_knowledge_tasks SET state='answered', answer=? WHERE id=? AND state='running' AND due_at<=?")
         .bind('本次处理超时。你可以重新发起这一步。', task.id, Date.now()).run()
     } else if (task.state === 'waiting') {
-      const claimed = await db.prepare("UPDATE ework_group_knowledge_tasks SET state='running', due_at=? WHERE id=? AND state='waiting' AND due_at<=? RETURNING evidence")
+      const claimed = await db.prepare("UPDATE ework_group_knowledge_tasks SET state='running', due_at=? WHERE id=? AND state='waiting' AND due_at<=? RETURNING evidence, due_at")
         .bind(Date.now() + lease, task.id, Date.now()).first()
       if (!claimed) return
       let result
-      try { result = await generateAnswer(db, inference, { ...task, evidence: claimed.evidence }) }
+      try { result = await generateAnswer(db, inference, { ...task, ...claimed }) }
       catch (error) {
-        result = { text: /quota|额度|balance/i.test(String(error?.message)) ? '发起人的模型额度不足，本次未能完成。' : '这一步暂时未能完成，请重试。' }
+        const code = String(error?.message)
+        result = { text: /quota|额度|balance/i.test(code) ? '发起人的模型额度不足，本次未能完成。' :
+          /HOSTED_AI_UPSTREAM_TIMEOUT/.test(code) ? '本次处理超时。你可以重新发起这一步。' :
+          /HOSTED_AI_STREAM_INTERRUPTED/.test(code) ? '模型回复中断，请稍后重试。' :
+          /HOSTED_AI_BUSY/.test(code) ? '模型服务繁忙，请稍后重试。' : '这一步暂时未能完成，请重试。' }
       }
       await db.prepare("UPDATE ework_group_knowledge_tasks SET state='answered', answer=?, assignments=?, evidence=NULL, due_at=? WHERE id=? AND state='running'")
         .bind(result.text || '本次没有生成可显示的答复。', JSON.stringify(result.groupAssignments ?? result.artifact ?? result.guard) ?? null,

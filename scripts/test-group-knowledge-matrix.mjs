@@ -9,6 +9,7 @@ import { hash } from '../services/accounts/auth.js'
 
 const names = { asker: 'aso', owner: 'owner', stranger: 'stranger', independent: 'independent' }
 const token = { asker: 'a'.repeat(64), owner: 'b'.repeat(64), stranger: 'c'.repeat(64), ownerOtherDevice: 'd'.repeat(64), independent: 'e'.repeat(64) }
+let privateFailures = 0
 let revokeDuringAnswer
 const sentToModel = []
 const slowAssignments = ['核对松塔资料中的口令', '给出松塔共享背景']
@@ -44,6 +45,10 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
       const evidence = context.knowledge.map(item => item.text).join('\n')
       const concrete = /(?:CLOUD-FOXTROT|LOCAL-TANGO)/u.exec(evidence)?.[0] ?? context.memory.match(/MEMORY-PAPAYA/u)?.[0] ?? '资料不足'
       const correction = context.contributions && context.originalRequest.includes('补派验收')
+      if (privateFailures > 0) {
+        privateFailures--
+        return new Response(null, { status: 504 })
+      }
       if (revokeDuringAnswer) await revokeDuringAnswer()
       const content = context.instructionSkill?.instructions === '按决策和行动两段输出。' ? '决策：通过。行动：记录。' :
         input.messages[0].content.includes('本轮已调用云端技能') ? JSON.stringify({
@@ -490,6 +495,23 @@ try {
     assert.match((await reply(message.id, seat)).text, /决策：通过。行动：记录。/)
     assert.equal(sentToModel.at(-1).instructionSkill.name, custom.name)
     assert.ok(!sentToModel.at(-1).system.includes(custom.instructions))
+  }
+  for (const failures of [1, 2]) {
+    const message = { ...directQuestion, id: randomUUID(), text: '请调用会议小结整理讨论' }
+    const previous = sentToModel.length
+    const entries = (await bill()).length
+    privateFailures = failures
+    await post(message)
+    const result = await reply(message.id, privateRoom.contactAssistant.id)
+    if (failures === 1) assert.match(result.text, /决策：通过。行动：记录。/)
+    else {
+      assert.match(result.text, /超时/)
+      assert.equal(result.groupRunFailed, true)
+    }
+    await post(message)
+    assert.equal((await reply(message.id, privateRoom.contactAssistant.id)).id, result.id)
+    assert.equal(sentToModel.length, previous + 2)
+    assert.equal((await bill()).length, entries + 1)
   }
   const revokedSkill = { ...directQuestion, id: randomUUID(), text: '调用会议小结处理本次讨论' }
   revokeDuringAnswer = () => configure({ instructionSkills: [] })
