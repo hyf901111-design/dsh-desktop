@@ -37,12 +37,14 @@ function scheduleInput(payload, now) {
 
 const owned = `SELECT * FROM yigoutong_group_reminders WHERE id=?1 AND owner_membership_id=?2 AND state<>'deleted'`
 const eligible = `
-  SELECT task.*, member.user_id, member.organization_id, user.username, user.display_name, agent.name AS assistant_name
+  SELECT task.*, member.user_id, member.organization_id, user.username, user.display_name, coalesce(json_extract(profile.payload, '$.name'), agent.name) AS assistant_name
   FROM yigoutong_group_reminders task
   JOIN yigoutong_room_assistants agent ON agent.room_id=task.room_id AND agent.id=task.assistant_id
     AND agent.owner_membership_id=task.owner_membership_id
   JOIN yigoutong_organization_members member ON member.membership_id=task.owner_membership_id
-  JOIN users user ON user.id=member.user_id AND user.disabled=0`
+  JOIN users user ON user.id=member.user_id AND user.disabled=0
+  LEFT JOIN yigoutong_assistant_sync profile ON profile.user_id=member.user_id AND profile.kind='profile'
+    AND profile.assistant_id=agent.profile_id`
 
 async function deliver(db, row, slot, now, automatic) {
   const actor = { user_id: row.user_id, organization_id: row.organization_id, membership_id: row.owner_membership_id }

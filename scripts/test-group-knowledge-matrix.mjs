@@ -237,10 +237,13 @@ try {
   assert.deepEqual(searchAccepted.mentions, [agent.id])
   assert.equal(await db.prepare('SELECT id FROM ework_group_knowledge_tasks WHERE message_id=?').bind(search.id).first(), null)
 
+  await configure({ cloudKnowledge: true, name: 'Paris', character: 'paris' })
   const separate = { ...question(), mentions: [agent.id, peer.id],
     text: '@owner的Apollo 松塔项目的口令是什么？@owner的Athena 青杉项目的流程怎么规定？' }
   assert.deepEqual(new Set((await post(separate)).groupKnowledgeAssignments), new Set(separate.mentions))
-  await Promise.all([reply(separate.id), reply(separate.id, peer.id)])
+  const responses = await Promise.all([reply(separate.id), reply(separate.id, peer.id)])
+  assert.deepEqual(responses.map(row => row.senderName), ['owner的Paris', 'owner的Athena'])
+  await configure({ cloudKnowledge: true })
   const tasks = await db.prepare('SELECT assistant_id AS seat, question FROM ework_group_knowledge_tasks WHERE message_id=?').bind(separate.id).all()
   const questions = Object.fromEntries(tasks.results.map(task => [task.seat, task.question]))
   assert.deepEqual(questions, { [agent.id]: '松塔项目的口令是什么？', [peer.id]: '青杉项目的流程怎么规定？' })
@@ -434,6 +437,20 @@ try {
   await json(send('/messages', 'asker', { ...directQuestion, id: randomUUID(), assistantId: privateRoom.contactAssistant.id,
     replyTo: directQuestion.id }), 403)
   await json(send('/rooms/manage', 'asker', { id: privateRoom.id, operation: 'invite', memberIds: [names.owner] }), 404)
+  // An existing group keeps its seat across edits and a rename back. Exercise both
+  // a sender using a cached directory and one who has picked the refreshed name.
+  for (const [name, character, label] of [['Paris', 'paris', 'Apollo'], ['Paris', 'paris', 'Paris'], ['Apollo', 'apollo', 'Paris']]) {
+    await configure({ name, character, cloudKnowledge: true })
+    const directory = await json(request('/directory', 'asker'))
+    const seat = directory.rooms.find(item => item.id === room.id).assistants.find(item => item.id === agent.id)
+    assert.equal(seat.name, 'owner的' + name)
+    assert.equal(seat.character, character)
+    const query = question()
+    query.text = query.text.replace('Apollo', label)
+    const result = await expectReply(query, /CLOUD-FOXTROT/u, 'existing group after profile edit')
+    assert.equal(result.senderName, seat.name)
+    assert.ok(sentToModel.at(-1).system.includes('角色名称：' + name))
+  }
   const skillIds = ['builtin:efund-ppt-maker', 'builtin:ework-equity-research']
   await configure({ skillIds })
   await configure({}) // legacy write must not remove configured skills

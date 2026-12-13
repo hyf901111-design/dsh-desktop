@@ -1246,6 +1246,39 @@ describe('desktop messaging', () => {
       expect(sent.find(item => item.id === mutedRedirect.id)).toMatchObject({ replyTo: originalReply.id, mentions: [] })
     })
     expect(sent.some(item => item.assistantId && item.replyTo === mutedRedirect.id)).toBe(false)
+
+    // Leave the mock Worker on its original roster throughout, as on a second device before refresh.
+    run.mockResolvedValue({ text: '收到改名后的群内提问', files: [] })
+    const groupSessions = new Set<string>()
+    for (const [name, character, stale] of [['Paris', 'paris', peer.name], ['Achilles', 'achilles', '群主的Paris'],
+      ['Paris', 'paris', '群主的Achilles'], ['Achilles', 'achilles', '群主的Paris']] as const) {
+      await service.request({ action: 'save-draft', conversationId: group.id, mentions: [peer.id], text: '@' + stale + ' 继续' })
+      await service.request({ action: 'save-athena-profile', accountId, assistantId: MESSAGING_ATHENA,
+        profile: { name, character, persona: '' } })
+      const current = await service.request({ action: 'refresh' }) as MessagingSnapshot
+      const label = '群主的' + name
+      expect(current.directory?.rooms.find(row => row.id === room!.id)?.assistants?.filter(item => item.id === peer.id))
+        .toMatchObject([{ name: label, character, profileId: MESSAGING_ATHENA }])
+      expect((await thread()).draft).toMatchObject({ text: '@' + label + ' 继续', mentions: [peer.id] })
+      const turnIndex = run.mock.calls.length
+      const query = await service.request({ action: 'send', conversationId: group.id,
+        text: '@' + label + ' 你咋不理我', mentions: [] }) as MessagingMessage
+      expect(query.mentions).toEqual([peer.id])
+      const remote = { ...groupLine, id: randomUUID(), text: '@' + stale + ' ？', mentions: [peer.id], createdAt: Date.now() }
+      inbox = [remote]
+      await vi.waitFor(async () => {
+        await service.request({ action: 'refresh' })
+        for (const id of [query.id, remote.id])
+          expect(sent.filter(item => item.assistantId === peer.id && item.replyTo === id)).toMatchObject([{ text: '收到改名后的群内提问' }])
+      })
+      const turns = run.mock.calls.slice(turnIndex).map(([turn]) => turn)
+      expect(turns).toHaveLength(2)
+      for (const turn of turns) {
+        expect(turn.profile?.name).toBe(name)
+        expect(groupSessions.has(turn.sessionId)).toBe(false)
+        groupSessions.add(turn.sessionId)
+      }
+    }
   })
 
   it('previews a directory on the owner device and shares once, only after the owner confirms', async () => {

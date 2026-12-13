@@ -661,7 +661,7 @@ export class MessagingService {
       this.current(session)
     } while (revision !== session.directoryRevision)
     if (directory.self.id !== session.accountId) throw Error('聊天账号与当前账号不一致。')
-    const previous = session.store.directory()
+    const previous = session.store.storedDirectory()
     const changed = JSON.stringify(previous) !== JSON.stringify(directory)
     if (changed) {
       if (directory.historySync && directory.rooms.some(room => !previous?.rooms.some(prior => prior.id === room.id)))
@@ -790,7 +790,12 @@ export class MessagingService {
       this.current(session)
       this.updateRemoteGroupTyping(session, visible, assistantTyping)
       // Group delivery and newly joined members can arrive before the next directory refresh.
-      const needsGroupDirectory = messages.some(wire => wire.roomId && !directory.rooms.some(room => room.id === wire.roomId)) ||
+      const needsGroupDirectory = messages.some(wire => {
+        if (!wire.roomId) return false
+        const room = directory.rooms.find(item => item.id === wire.roomId)
+        return !room || wire.mentions.some(id => isMessagingGroupAssistant(id) &&
+          !room.assistants?.some(seat => seat.id === id) && room.contactAssistant?.id !== id)
+      }) ||
         knowledgeRequests.some(request => !directory.rooms.some(room => room.id === request.roomId &&
           room.memberIds.includes(request.requesterId) && room.assistants?.some(seat =>
             seat.id === request.assistantId && seat.profileId === request.profileId && seat.ownerId === session.accountId)))

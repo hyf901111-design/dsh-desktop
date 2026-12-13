@@ -100,7 +100,7 @@ const permitsGroupMention = seat => `NOT EXISTS (
   JOIN yigoutong_assistant_sync profile ON profile.user_id=coalesce(private_chat.owner_user_id, membership.user_id)
     AND profile.kind='profile' AND profile.assistant_id=${seat}.profile_id
   WHERE membership.membership_id=${seat}.owner_membership_id
-    AND json_extract(profile.payload, '$.groupMentionEnabled')=0
+    AND (profile.payload IS NULL OR json_extract(profile.payload, '$.groupMentionEnabled')=0)
 )`
 
 const roomRows = `
@@ -129,14 +129,17 @@ const roomRows = `
 `
 
 const roomAssistantRows = `
-  SELECT a.room_id, a.id, a.profile_id AS profileId, a.name AS shortName, a.character, u.id AS ownerId,
+  SELECT a.room_id, a.id, a.profile_id AS profileId, a.name AS shortName, a.character AS initialCharacter,
+    coalesce(json_extract(identity.payload, '$.character'), a.character) AS character, u.id AS ownerId,
     NOT (${permitsGroupMention('a')}) AS groupMentionDisabled,
-    ${displayNameColumn('u')} || '的' || a.name AS name
+    ${displayNameColumn('u')} || '的' || coalesce(json_extract(identity.payload, '$.name'), a.name) AS name
   FROM (${memberScope}) actor
   JOIN yigoutong_room_members own ON own.membership_id = actor.membership_id
   JOIN yigoutong_room_assistants a ON a.room_id = own.room_id
   JOIN yigoutong_organization_members owner ON owner.membership_id = a.owner_membership_id
   JOIN users u ON u.id = owner.user_id AND u.disabled = 0
+  LEFT JOIN yigoutong_assistant_sync identity ON identity.user_id=owner.user_id
+    AND identity.kind='profile' AND identity.assistant_id=a.profile_id
   WHERE (?2 IS NULL OR a.room_id = ?2) AND ${regularRoom('a.room_id')} ORDER BY a.id
 `
 
@@ -163,7 +166,7 @@ function collectRooms(rows, assistants, joins = []) {
     room.memberIds.push(memberId)
     if (externalMemberName) (room.externalMembers ??= []).push({ id: memberId, name: externalMemberName, ...withAvatar(avatarRevision) })
   }
-  for (const { room_id, shortName, groupMentionDisabled, ...assistant } of assistants) {
+  for (const { room_id, shortName, initialCharacter, groupMentionDisabled, ...assistant } of assistants) {
     const room = roomById.get(room_id)
     if (room) (room.assistants ??= []).push({ ...assistant, ...(groupMentionDisabled && { groupMentionEnabled: false }) })
   }
@@ -349,7 +352,7 @@ export async function createRoom(db, actor, room, now) {
   if (!saved) return { result: 'unavailable' }
   if (created.meta.changes) return { result: 'created', room: saved }
   const matches = saved.name === room.name && JSON.stringify(saved.memberIds) === expectedMembers &&
-    JSON.stringify(assistants.results.map(({ id, profileId, shortName, character }) => ({ id, profileId, name: shortName, character }))) === expectedAssistants
+    JSON.stringify(assistants.results.map(({ id, profileId, shortName, initialCharacter: character }) => ({ id, profileId, name: shortName, character }))) === expectedAssistants
   return matches ? { result: 'exists', room: saved } : { result: 'conflict' }
 }
 
@@ -477,21 +480,25 @@ export async function manageRoom(db, actor, change, maxMembers, now) {
 }
 
 export function ownedRoomAssistant(db, actor, roomId, id) {
-  return db.prepare(`SELECT name FROM yigoutong_room_assistants
-    WHERE room_id=? AND id=? AND owner_membership_id=? AND ${regularRoom('yigoutong_room_assistants.room_id')}`)
+  return db.prepare(`SELECT coalesce(json_extract(profile.payload, '$.name'), seat.name) AS name
+    FROM yigoutong_room_assistants seat
+    JOIN yigoutong_organization_members membership ON membership.membership_id=seat.owner_membership_id
+    LEFT JOIN yigoutong_assistant_sync profile ON profile.user_id=membership.user_id AND profile.kind='profile' AND profile.assistant_id=seat.profile_id
+    WHERE seat.room_id=? AND seat.id=? AND seat.owner_membership_id=? AND ${regularRoom('seat.room_id')}`)
     .bind(roomId, id, actor.membership_id).first()
 }
 
 export async function roomKnowledgeParticipants(db, actor, roomId) {
   const { results } = await db.prepare(`
-    SELECT seat.id, seat.name AS alias, ${displayNameColumn('owner')} AS ownerName
+    SELECT seat.id, seat.name AS original, coalesce(json_extract(profile.payload, '$.name'), seat.name) AS alias, ${displayNameColumn('owner')} AS ownerName
     FROM yigoutong_room_members member
     JOIN yigoutong_room_assistants seat ON seat.room_id=member.room_id
     JOIN yigoutong_organization_members membership ON membership.membership_id=seat.owner_membership_id
     JOIN users owner ON owner.id=membership.user_id AND owner.disabled=0
+    LEFT JOIN yigoutong_assistant_sync profile ON profile.user_id=membership.user_id AND profile.kind='profile' AND profile.assistant_id=seat.profile_id
     WHERE member.room_id=? AND member.membership_id=? ORDER BY seat.id
   `).bind(roomId, actor.membership_id).all()
-  return results.map(({ id, alias, ownerName }, index) => ({ id, alias, name: `${ownerName}的${alias}`, key: `A${index + 1}` }))
+  return results.map(({ id, alias, original, ownerName }, index) => ({ id, alias, originalName: `${ownerName}的${original}`, name: `${ownerName}的${alias}`, key: `A${index + 1}` }))
 }
 
 export async function setAssistantTyping(db, actor, { roomId, assistantId, messageId, active }, now) {

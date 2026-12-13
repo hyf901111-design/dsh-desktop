@@ -137,6 +137,28 @@ export type MessagingDraft = {
   replyTo?: string
   mentions: string[]
 }
+// Only update selected, unambiguous mention tokens in editable drafts. Leave
+// quoted examples, unselected names and already-sent message text intact.
+export function refreshDraftMentions(draft: MessagingDraft, before: MessagingPerson[], after: MessagingPerson[]) {
+  const labels = before.filter(person => isMessagingGroupAssistant(person.id) && draft.mentions.includes(person.id))
+    .sort((a, b) => b.name.length - a.name.length)
+  if (!labels.length) return draft.text
+  let text = ''
+  let end = 0
+  for (const marker of draft.text.matchAll(/\x60{3}[\s\S]*?(?:\x60{3}|(?![\s\S]))|^[\t ]*>[^\n]*$|\x60[^\x60\n]*\x60|(@)/gmu)) {
+    if (!marker[1] || marker.index < end) continue
+    const tail = draft.text.slice(marker.index + 1)
+    const old = labels.find(item => tail.startsWith(item.name) && !/^[\w-]/u.test(tail.slice(item.name.length)))
+    if (!old || labels.some(item => item.id !== old.id && item.name === old.name)) continue
+    const current = after.find(item => item.id === old.id)
+    if (!current || current.name === old.name) continue
+    text += draft.text.slice(end, marker.index + 1) + current.name
+    end = marker.index + 1 + old.name.length
+  }
+  text += draft.text.slice(end)
+  return text.length <= MESSAGING_TEXT_LIMIT ? text : draft.text
+}
+
 export type MessagingConversation = {
   id: string
   kind: 'direct' | 'group'

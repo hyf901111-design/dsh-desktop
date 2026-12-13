@@ -72,8 +72,13 @@ export function hostedGroupRequests(message, participants, isAssistant) {
   if (isAssistant) return Object.fromEntries((message.groupAssignments ?? []).map(({ assistantId, task }) =>
     [assistantId, { text: task, kind: 'contribution' }]))
   const ids = message.mentions.filter(id => participants.some(seat => seat.id === id))
-  const addressed = groupAssistantInstructions(message.text, participants)
-  const questions = groupKnowledgeQuestions(message.text, ids, participants)
+  // An older directory may still be open. Only accept the join-time label for a seat
+  // explicitly selected by ID, never to infer a new recipient or grant access.
+  const recipients = participants.map(seat => ids.includes(seat.id) && seat.originalName && seat.originalName !== seat.name &&
+    message.text.includes('@' + seat.originalName) && !message.text.includes('@' + seat.name)
+    ? { ...seat, name: seat.originalName } : seat)
+  const addressed = groupAssistantInstructions(message.text, recipients)
+  const questions = groupKnowledgeQuestions(message.text, ids, recipients)
   return Object.fromEntries(ids.flatMap(id => {
     const text = (addressed.size ? addressed.get(id) : ids.length === 1 ? message.text : '')?.trim()
     if (!text || groupResultIsPrivateOnly(text)) return []
@@ -183,7 +188,7 @@ async function findCloudEvidence(db, owner, question) {
 async function currentTask(db, id) {
   return db.prepare(`SELECT task.*, employee.id AS ownerId, owner.user_id AS deliveryUserId, requester.user_id AS requesterId,
     private_chat.room_id IS NOT NULL AS contactChat, employee.display_name AS ownerName, employee.username AS ownerUsername,
-    CASE WHEN private_chat.room_id IS NULL THEN seat.name ELSE json_extract(profile.payload, '$.name') END AS assistantName,
+    coalesce(json_extract(profile.payload, '$.name'), seat.name) AS assistantName,
     profile.revision AS profileRevision, profile.payload AS profile, origin.id AS originId ${roomScope} AND task.id=?`).bind(id).first()
 }
 
@@ -201,8 +206,8 @@ async function finish(db, task) {
 }
 
 async function collaborationParticipants(db, task) {
-  const { results } = await db.prepare(`SELECT seat.id, seat.name AS alias,
-    coalesce(nullif(user.display_name, ''), user.username) || '的' || seat.name AS name
+  const { results } = await db.prepare(`SELECT seat.id, coalesce(json_extract(profile.payload, '$.name'), seat.name) AS alias,
+    coalesce(nullif(user.display_name, ''), user.username) || '的' || coalesce(json_extract(profile.payload, '$.name'), seat.name) AS name
     FROM yigoutong_room_assistants seat
     JOIN yigoutong_organization_members member ON member.membership_id=seat.owner_membership_id
     JOIN users user ON user.id=member.user_id AND user.disabled=0

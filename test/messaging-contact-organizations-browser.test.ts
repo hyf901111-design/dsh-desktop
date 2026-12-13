@@ -162,6 +162,12 @@ it('groups names by initial, independently collapses organizations and finds con
       }
     })
     window.finishAthenaReply = () => finishAthenaReply()
+    window.renameGroupAssistant = (name, character) => {
+      snapshot.directory = { ...snapshot.directory, rooms:snapshot.directory.rooms.map(room => ({
+        ...room, assistants:room.assistants.map(seat => ({ ...seat, name:'本地测试账号的'+name, character }))
+      })) }
+      app.changed()
+    }
     window.finishGroupReply = () => {
       groupAssistantTyping = []
       groupMessages = [...groupMessages, {...groupMessages[0], id:'group-answer', replyTo:'group-follow-up', text:'**收到引用回复。**', createdAt:now+2}]
@@ -621,6 +627,12 @@ it('groups names by initial, independently collapses organizations and finds con
     await page.getByRole('button', { name: '提及群成员', exact: true }).click()
     await page.getByRole('button', { name: '本地测试账号的资料助手', exact: true }).click()
     expect(await page.locator('.im-composer textarea').inputValue()).toBe('@本地测试账号的资料助手 ')
+    for (const [name, character] of [['Paris', 'paris'], ['资料助手', 'apollo']] as const) {
+      await page.evaluate(([name, character]: [string, string]) => Reflect.get(window, 'renameGroupAssistant')(name, character), [name, character])
+      await expect.poll(() => page.locator('.im-composer textarea').inputValue()).toBe('@本地测试账号的' + name + ' ')
+      const avatar = page.getByRole('button', { name: '查看本地测试账号的' + name + '的资料' })
+      expect(await avatar.locator('[data-character="' + character + '"]').count()).toBeGreaterThan(0)
+    }
     await page.locator('.im-composer textarea').fill('')
     await page.getByRole('tab', { name: '联系人', exact: true }).click()
     await child.hover()

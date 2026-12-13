@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
-import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_TEXT_LIMIT, type MessagingAttachment, type MessagingDraft, type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
+import { refreshDraftMentions, MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_TEXT_LIMIT, type MessagingAttachment, type MessagingDraft, type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
 import { AttachmentCard, IconButton, imageMime, PersonRow, summary, type ReadAttachment } from './components'
 import { MessagingIcon } from './icons'
 import { StickerPicker, type StickerLibrary } from './sticker-picker'
@@ -71,6 +71,15 @@ export function Composer({ draft, people, group, textOnly, busy, reply, change, 
     doc.addEventListener('pointerdown', dismiss, true)
     return () => doc.removeEventListener('pointerdown', dismiss, true)
   }, [pop])
+
+  const lastRoster = useRef({ id: draft.conversationId, people })
+  useLayoutEffect(() => {
+    const prior = lastRoster.current
+    lastRoster.current = { id: draft.conversationId, people }
+    if (!group || prior.id !== draft.conversationId || !draft.mentions.length) return
+    const updated = refreshDraftMentions(draft, prior.people, people)
+    if (updated !== draft.text) change({ text: updated })
+  }, [group, draft, people, change])
 
   function update(value: string, index: number) {
     const mentions = draft.mentions.filter(id => {
