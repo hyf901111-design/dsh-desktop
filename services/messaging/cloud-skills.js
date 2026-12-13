@@ -25,7 +25,7 @@ const registry = {
 export function selectCloudSkill(profile, text) {
   const question = authoredInstruction(text.replace(/[「“](PPT\s*制作助手|研报写作)[」”]/giu, '$1'))
   if (!Array.isArray(profile.skillIds) || /(?:不要|无需|不用|不必|禁止|别)(?:再|实际)?(?:生成|制作|写|做|调用|使用|发|给|交付)|不(?:要|用|需|需要)?(?:附件|文件)|只(?:需|要)?(?:回复|给文字|给大纲|写提纲|发文字|文字|大纲|提纲|文本)|怎么(?:写|制作|做)|如何(?:写|制作|做)/u.test(question)) return
-  if (!/生成|做|制作|交付|撰写|写|导出|产出|整理成|输出|帮我出|调用|给我|create|make|write|generate/iu.test(question)) return
+  if (!/生成|做|制作|交付|撰写|写|修改|修订|导出|产出|整理成|输出|帮我出|调用|给我|create|make|write|generate/iu.test(question)) return
   const matches = Object.keys(registry).filter(id => profile.skillIds.includes(id) && registry[id].matches.test(question))
   if (matches.length !== 1) return
   const id = matches[0], skill = registry[id]

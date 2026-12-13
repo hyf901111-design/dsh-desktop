@@ -110,7 +110,15 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
   }
 
   if (scope === 'read-only') return readOnlyComponentDelivery(raw)
-  if (scope === 'file') return deliveryClauses(authoredDeliveryText(raw)).some(clause=>documentDeliveryClause(clause,true))
+  if (scope === 'file') {
+    const text = authoredDeliveryText(raw)
+    const clauses = deliveryClauses(text)
+    if (clauses.some(clause => documentDeliveryClause(clause, true))) return true
+    // An edit request can specify the deliverable separately from the verb.
+    const revision = /^(?:(?:请|麻烦|帮我|再)\s*)*(?:修改|修订|更新|改写)(?:这份|刚才的|上面的)?(?:研报|报告|演示稿|文稿)/u
+    return revision.test(text.trim()) && !clauses.some(creationDenied) &&
+      clauses.some(clause => /^(?:单页|一页|\d+页)?\s*可编辑(?:的)?\s*(?:DOCX|PPTX)\s*(?:文件|附件)?$/iu.test(clause.trim()))
+  }
   const {request,documentOnly}=deliveryScope(raw)
   if (scope === 'document') return documentOnly
   if (!request) return null
