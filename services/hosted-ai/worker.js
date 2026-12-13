@@ -97,7 +97,7 @@ async function downloadArkImage(send, response, signal) {
   throw Error('image download failed')
 }
 
-function chatInput(input) {
+function chatInput(input, directAnswer = false) {
   if (!object(input) || !modelMap.has(input.model) || input.stream !== true ||
     !Array.isArray(input.messages) || !input.messages.length || input.messages.length > 512) throw Error('input')
   const model = modelMap.get(input.model)
@@ -159,6 +159,9 @@ function chatInput(input) {
     })
     if (out.tools.length) out.tool_choice = 'auto'
   }
+  // Only the messaging RPC selects this mode. Keep the skill's response
+  // budget available for its visible output instead of hidden reasoning.
+  if (directAnswer === true && model.id === 'doubao-seed-2.1-lite') out.thinking = { type: 'disabled' }
   const requested = Math.min(max, model.maxOutputTokens)
   // Serialize images and history once. The final token count is available after quota admission.
   const wirePrefix = JSON.stringify(out).slice(0, -1) + ',"max_tokens":'
@@ -328,8 +331,9 @@ export async function answerGroupKnowledge(args, env) {
   const groupModel = modelMap.has(model) ? model : 'doubao-seed-2.1-lite'
   let input
   try {
-    input = chatInput({ model: groupModel,
-      stream: true, max_completion_tokens: 2048, messages: messages.map(({ role, content }) => ({ role, content })) })
+    input = chatInput({ model: groupModel, stream: true, max_completion_tokens: 2048,
+      messages: messages.map(({ role, content }) => ({ role, content })) },
+      args.contactChat === true && args.instructionSkill === true)
   } catch {
     throw new GroupKnowledgeInferenceError('INVALID_REQUEST')
   }
@@ -338,54 +342,90 @@ export async function answerGroupKnowledge(args, env) {
   // A client can supply any public request ID, but only public ledger step 0.
   // Keep the trusted messaging assignment in a separate idempotency namespace.
   const key = { userId, requestId, step: 1 }
-  let deadline, absolute
+  // Only the private messaging binding can request contact-chat retries.
+  // The original task lease also covers prompt construction and delivery.
+  const contact = args.contactChat === true
+  const started = Date.now()
+  const end = Math.min(started + (contact || groupModel === 'kimi-k3.1-pro' ? 75_000 : 40_000),
+    Number.isSafeInteger(args.deadlineAt) ? args.deadlineAt : Infinity)
   const diagnostic = (code, detail = {}) => console.warn({
-    event: 'hosted_ai_failure', action: 'group-knowledge', requestId, code, ...detail
+    event: 'hosted_ai_failure', action: 'group-knowledge', requestId, code, model: groupModel,
+    elapsedMs: Date.now() - started, ...detail
   })
-  try {
+  const allowAttempt = async () => {
     if (env.ARK_HOSTED_MODE !== 'authorized-agent-plan' || !nonempty(env.ARK_AGENT_PLAN_KEY) ||
         !(await ledger.eligible(userId))) throw new GroupKnowledgeInferenceError('HOSTED_AI_NOT_ENABLED')
     if (!env.ARK_LIMITER || !(await env.ARK_LIMITER.limit({ key: userId })).success) {
       throw new GroupKnowledgeInferenceError('HOSTED_AI_BUSY')
     }
+  }
+  try {
+    await allowAttempt()
+    if (end <= Date.now()) throw new GroupKnowledgeInferenceError('HOSTED_AI_UPSTREAM_TIMEOUT')
     const { duplicate, heldUnits } = await ledger.reserve({
       ...key, amountUnits: input.amountUnits, minimumUnits: input.minimumUnits
     })
     if (duplicate) throw new GroupKnowledgeInferenceError('HOSTED_AI_DUPLICATE')
 
-    const settle = actualUnits => ledger.settle({ ...key, actualUnits })
-    // Allow reasoning models to finish while leaving time to save the reply
-    // before the messaging job's 90-second lease expires.
-    const timeoutMs = groupModel === 'kimi-k3.1-pro' ? 75_000 : 40_000
-    absolute = AbortSignal.timeout(timeoutMs)
-    deadline = createHostedChatIdleDeadline(timeoutMs)
-    const signal = AbortSignal.any([absolute, deadline.signal])
-    const response = await fetch(ARK_PLAN_BASE + '/chat/completions', {
-      method: 'POST', redirect: 'manual', signal,
-      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + env.ARK_AGENT_PLAN_KEY },
-      body: input.wireForUnits(heldUnits)
-    })
-    if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) {
-      void response.body?.cancel().catch(() => {})
-      if (definitiveUpstreamRejection(response.status)) await settle(0)
-      const code = upstreamTimedOut(response.status) ? 'HOSTED_AI_UPSTREAM_TIMEOUT' : 'HOSTED_AI_UPSTREAM'
-      diagnostic(code, { upstreamStatus: response.status })
-      throw new GroupKnowledgeInferenceError(code)
+    // Both attempts are buffered text generation. Never replay a delivery,
+    // a tool, or a call whose settlement might already be running.
+    let settling = false
+    const settle = actualUnits => {
+      settling = true
+      return ledger.settle({ ...key, actualUnits })
     }
-    const stream = chatStream(response.body, settle, input, diagnostic, requestId, deadline)
-    const chunks = await readBounded(new Response(stream), 2_000_000, signal)
-    let answer = '', completed = false
-    for (const line of chunks.toString('utf8').split('\n')) {
-      if (!line.startsWith('data: ')) continue
-      const data = line.slice(6)
-      if (data === '[DONE]') { completed = true; break }
-      const frame = JSON.parse(data)
-      if (frame.error) throw new GroupKnowledgeInferenceError('HOSTED_AI_STREAM_INTERRUPTED')
-      const choice = frame.choices.find(value => value.index === 0)
-      if (typeof choice?.delta?.content === 'string') answer += choice.delta.content
+    const wire = input.wireForUnits(heldUnits)
+    for (let attempt = 1; ; attempt++) {
+      const remaining = end - Date.now()
+      if (remaining <= 0) throw new GroupKnowledgeInferenceError('HOSTED_AI_UPSTREAM_TIMEOUT')
+      const idleMs = contact && groupModel !== 'kimi-k3.1-pro' ? (attempt === 1 ? 30_000 : 40_000) : remaining
+      const deadline = createHostedChatIdleDeadline(idleMs)
+      const signal = AbortSignal.any([AbortSignal.timeout(remaining), deadline.signal])
+      let status, streamFailure, retryAfter, stage = 'connect'
+      try {
+        const response = await fetch(ARK_PLAN_BASE + '/chat/completions', {
+          method: 'POST', redirect: 'manual', signal,
+          headers: { 'content-type': 'application/json', authorization: 'Bearer ' + env.ARK_AGENT_PLAN_KEY },
+          body: wire
+        })
+        status = response.status
+        stage = 'headers'
+        if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) {
+          void response.body?.cancel().catch(() => {})
+          retryAfter = response.headers.get('retry-after')
+          throw new GroupKnowledgeInferenceError(upstreamTimedOut(status) ? 'HOSTED_AI_UPSTREAM_TIMEOUT' :
+            status === 429 ? 'HOSTED_AI_BUSY' : 'HOSTED_AI_UPSTREAM')
+        }
+        stage = 'stream'
+        const stream = chatStream(response.body, units => {
+          signal.throwIfAborted()
+          return settle(units)
+        }, input, (_code, detail) => { streamFailure = detail.reason }, requestId, deadline)
+        const chunks = await readBounded(new Response(stream), 2_000_000, signal)
+        const answer = parseGroupAnswer(chunks)
+        if (attempt > 1) console.info({ event: 'hosted_ai_recovered', requestId, attempt, elapsedMs: Date.now() - started })
+        return answer
+      } catch (error) {
+        const code = signal.aborted ? 'HOSTED_AI_UPSTREAM_TIMEOUT' :
+          error instanceof GroupKnowledgeInferenceError ? error.message : 'HOSTED_AI_UNAVAILABLE'
+        const transient = signal.aborted || stage === 'connect' ||
+          [408, 429, 500, 502, 503, 504, 524].includes(status) ||
+          ['upstream-read', 'upstream-eof'].includes(streamFailure)
+        const delay = Math.max(300 + Math.floor(Math.random() * 300), retryAfter == null ? 0 :
+          /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now())
+        const retry = contact && attempt === 1 && transient && !settling && end - Date.now() - delay >= 15_000 && delay <= 5000
+        diagnostic(code, { attempt, stage, upstreamStatus: status, streamFailure, settling, retry })
+        if (!retry) {
+          if (!settling && definitiveUpstreamRejection(status)) await settle(0)
+          throw new GroupKnowledgeInferenceError(code)
+        }
+        deadline.dispose()
+        await new Promise(resolve => setTimeout(resolve, delay))
+        await allowAttempt()
+      } finally {
+        deadline.dispose()
+      }
     }
-    if (!completed || !nonempty(answer)) throw new GroupKnowledgeInferenceError('HOSTED_AI_STREAM_INTERRUPTED')
-    return answer.trim()
   } catch (error) {
     // RPC transports the error message, not arbitrary properties. Return
     // stable codes without provider bodies, credentials, prompts, or answers.
@@ -393,12 +433,24 @@ export async function answerGroupKnowledge(args, env) {
     if (error instanceof AiQuotaError) {
       throw new GroupKnowledgeInferenceError(error.code === 'AI_QUOTA_USER_MISSING' ? 'HOSTED_AI_NOT_ENABLED' : error.code)
     }
-    const code = absolute?.aborted || deadline?.signal.aborted ? 'HOSTED_AI_UPSTREAM_TIMEOUT' : 'HOSTED_AI_UNAVAILABLE'
-    diagnostic(code)
-    throw new GroupKnowledgeInferenceError(code)
-  } finally {
-    deadline?.dispose()
+    diagnostic('HOSTED_AI_UNAVAILABLE')
+    throw new GroupKnowledgeInferenceError('HOSTED_AI_UNAVAILABLE')
   }
+}
+
+function parseGroupAnswer(chunks) {
+  let answer = '', completed = false
+  for (const line of chunks.toString('utf8').split('\n')) {
+    if (!line.startsWith('data: ')) continue
+    const data = line.slice(6)
+    if (data === '[DONE]') { completed = true; break }
+    const frame = JSON.parse(data)
+    if (frame.error) throw new GroupKnowledgeInferenceError('HOSTED_AI_STREAM_INTERRUPTED')
+    const choice = frame.choices.find(value => value.index === 0)
+    if (typeof choice?.delta?.content === 'string') answer += choice.delta.content
+  }
+  if (!completed || !nonempty(answer)) throw new GroupKnowledgeInferenceError('HOSTED_AI_STREAM_INTERRUPTED')
+  return answer.trim()
 }
 
 export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQuotaLedger(db) } = {}) {

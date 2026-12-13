@@ -25,6 +25,9 @@ type WorkEvent = {
 const privateWorkTools = new Set(['computer_use', 'browser_use', 'session_search', 'history_search'])
 
 const progressLabels: Record<string, string> = {
+  athena_skill: '正在读取所选技能',
+  research_report: '正在编制研报',
+  read_image: '正在检查图片',
   web_search: '正在查找公开资料',
   web_fetch: '正在核对公开来源',
   browser_use: '正在操作浏览器',
@@ -37,7 +40,7 @@ const progressLabels: Record<string, string> = {
 export type AssistantWorkRevision = { id: string; text: string }
 
 export function isAssistantWorkRevision(text: string) {
-  return /^(?:请\s*|麻烦\s*|帮我\s*|等一下[，,、\s]*|那个[，,、\s]*|刚才(?:那份|那个|的任务)[，,、\s]*)*(?:先(?:别|不要|只|把|做|用|保留)|改(?:成|为|用|一下|下|个|写|.{1,12}(?:格式|内容|标题|语气|颜色|日期|版本))|换(?:成|为|个)|把.{1,30}(?:改|换|去掉|删|补)|补(?:上|充|个|一)|加(?:上|个|一)|删|去掉|只(?:要|留|做)|再(?:补|加)|不用.{1,20}(?:改|做|写)|在.{1,24}(?:里|中|上).{0,10}(?:加|补|删|改))/u.test(text.trim())
+  return /^(?:请\s*|麻烦\s*|帮我\s*|等一下[，,、\s]*|那个[，,、\s]*|刚才(?:那份|那个|的任务)[，,、\s]*)*(?:先(?:别|不要|只|把|做|用|保留)|修?改(?:成|为|用|一下|下|个|写|.{1,12}(?:格式|内容|标题|语气|颜色|日期|版本))|换(?:成|为|个)|把.{1,30}(?:改|换|去掉|删|补)|补(?:上|充|个|一)|加(?:上|个|一)|删|去掉|只(?:要|留|做)|再(?:补|加)|不用.{1,20}(?:改|做|写)|在.{1,24}(?:里|中|上).{0,10}(?:加|补|删|改))/u.test(text.trim())
 }
 
 export async function runAssistantWork(rpc: Rpc, workspaceId: string, text: string,

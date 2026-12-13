@@ -821,6 +821,33 @@ export class IntegrationService {
     }
     dependencies(entityId: string): string[] { const state = this.store.snapshot(), tasks = Object.entries(state.taskBindings).filter(([, bindings]) => bindings.some(b => b.entityId === entityId)); return [...tasks.map(([task]) => `定时任务 ${task} 使用此能力`), '未显式绑定的对话或任务仍会在执行时检查权限；已有内容会保留']; }
     runtimeSnapshot() { this.runtimeSeenAt = Date.now(); const owner = this.options.getOwnerId(), state = this.store.snapshot(); return { revision: state.revision, runtimeEpoch: this.runtimeEpoch, ownerAccountId: owner ?? '', managedSkillSources: this.managedSkillSources, connections: Object.values(state.connections).filter(c => c.ownerAccountId === owner).map(({ id, revision, enabled, ownerAccountId, workspaceGrant, authState, toolGrants, unattendedToolGrants }) => ({ id, revision, enabled, ownerAccountId, workspaceGrant, authState, toolGrants, unattendedToolGrants })), tools: Object.values(state.tools).filter(tool => state.connections[tool.connectionId]?.ownerAccountId === owner), skills: [...Object.values(state.skills).filter(skill => !skill.ownerAccountId || skill.ownerAccountId === owner), ...(owner ? [...this.bundledSkills.keys()].map(id => this.bundledSkill(id, state)!) : [])], plugins: [...Object.values(state.plugins), ...COMPUTER_USE_PLUGINS.map(candidate => this.computerUse(state, candidate.id)).filter((item): item is PluginInstall => !!item)].filter(p => !p.ownerAccountId || p.ownerAccountId === owner).map(({ id, enabled }) => ({ id, enabled })) }; }
+    assistantSkills(owner: string) {
+        if (owner !== this.owner()) throw new IntegrationError('ACCESS_DENIED', '账户已切换');
+        const state = this.store.snapshot();
+        const owned = (item: { ownerAccountId?: string }) => !item.ownerAccountId || item.ownerAccountId === owner;
+        const skills = [...this.bundledSkills.keys()].map(id => this.bundledSkill(id, state)!);
+        return skills.concat(Object.values(state.skills).filter(owned)).map(skill => {
+            const plugin = skill.ownerPluginId && state.plugins[skill.ownerPluginId];
+            return { id: skill.id, name: skill.name, description: skill.description,
+                portableInstructions: ['managed', 'managed-plugin'].includes(skill.provider) && !skill.connectionRequirements.length,
+                enabled: skill.enabled && (!skill.ownerPluginId || !!plugin && plugin.enabled && owned(plugin)) };
+        });
+    }
+    async readAssistantSkill(owner: string, id: string, work?: { sessionId: string; workspaceId: string }) {
+        if (owner !== this.owner()) throw new IntegrationError('ACCESS_DENIED', '账户已切换');
+        const skill = this.entity('skill', id) as SkillInstall;
+        const revision = skill.revision;
+        if (work) {
+            const result = await this.readSkill({ id, revision, context: { ...work, rootSessionId: work.sessionId,
+                ownerAccountId: owner, runtimeEpoch: this.runtimeEpoch, unattended: false } });
+            return { content: result.content, directory: result.directory };
+        }
+        // Personal chat has no workspace grant. Connected skills must go through work mode.
+        if (skill.connectionRequirements.length) throw new IntegrationError('DEPENDENCY_BLOCKED', '此技能需要在已授权的工作区使用，请用工作模式。');
+        const detail = await this.skillDetail({ type: 'skill-detail', id, revision });
+        if (!detail.enabled || detail.usable === false) throw new IntegrationError('ACCESS_DENIED', '技能已停用或移除');
+        return { content: detail.content };
+    }
     private async skillDetail(input: unknown): Promise<SkillDetail> {
         if (!isSkillDetailCommand(input)) throw new IntegrationError('INVALID_CONFIG', '技能详情请求无效');
         const owner = this.owner(), epoch = this.runtimeEpoch;

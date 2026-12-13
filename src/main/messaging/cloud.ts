@@ -1,3 +1,4 @@
+import { isSkillId } from '../../shared/integration-ui'
 import { validateSchedule, type ScheduledTask } from '../../shared/scheduled-tasks'
 import { isDeepStrictEqual } from 'node:util'
 import { createHash } from 'node:crypto'
@@ -265,6 +266,9 @@ export class MessagingCloud {
     const value = await this.json<MessagingDirectory>('/directory', signal)
     if (!person(value?.self) || (value.historySync !== undefined && value.historySync !== true) ||
         (value.assistantSync !== undefined && value.assistantSync !== true) ||
+        (value.assistantCloudSkills !== undefined && value.assistantCloudSkills !== true) ||
+        (value.assistantSkillCatalog !== undefined && (!value.assistantCloudSkills || value.assistantSkillCatalog?.instructions !== true ||
+          !Array.isArray(value.assistantSkillCatalog.native) || !value.assistantSkillCatalog.native.every(id => isSkillId(id) && id.startsWith('builtin:')))) ||
         (value.assistantMemoryPages !== undefined && value.assistantMemoryPages !== true) ||
         (value.cloudKnowledge !== undefined && value.cloudKnowledge !== true) ||
         !(value.organization === null || person(value.organization)) ||

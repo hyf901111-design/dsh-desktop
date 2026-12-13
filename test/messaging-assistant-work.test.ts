@@ -2,13 +2,18 @@ import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { readAssistantDeliverables, runAssistantWork, settleGroupWork } from '../src/main/messaging/assistant-work'
+import { isAssistantWorkRevision, readAssistantDeliverables, runAssistantWork, settleGroupWork } from '../src/main/messaging/assistant-work'
 import { readGroupTaskFiles, shareGroupTaskFile } from '../src/main/messaging/group-task-files'
 import { packageAttachment } from '../src/main/messaging/attachments'
 import type { Rpc } from '../src/main/scheduled/task-runner'
 import { groupReferenceQueries, selectGroupReference } from '../src/main/messaging/group-context'
 import type { MessagingMessage } from '../src/shared/messaging'
 import { visibleGroupWorkMessage } from '../packages/dsh-research-task-runtime/group-work-display.js'
+
+it('recognizes corrections to a running report without capturing a new request', () => {
+  expect(isAssistantWorkRevision('请修改研报内容，只保留可验证的数据')).toBe(true)
+  expect(isAssistantWorkRevision('请写一份新研报')).toBe(false)
+})
 
 it.each([undefined, 'athena-work-' + 'e'.repeat(64)])('runs the original owner task and reports real tool progress with session %s', async requestedSessionId => {
   const workSessionId = requestedSessionId ?? 'work-session'

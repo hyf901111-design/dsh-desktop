@@ -35,6 +35,7 @@ it('groups names by initial, independently collapses organizations and finds con
     let contactPicture
     const snapshot = {status:'online', accountId:'tester', addedContactIds:[], conversations:[athena], refreshedAt:now, unread:0,
       directory:{self:{id:'tester', name:'本地测试账号'}, organization:primary, organizations:[primary, secondary], cloudKnowledge:true,
+        assistantCloudSkills:true, assistantSkillCatalog:{ native:['builtin:report'], instructions:true },
         contacts:people, externalContacts:[], rooms:[], contactAssistants:[{ ownerId:'lin', name:'Athena', character:'athena' }]}}
     window.addEventListener('sherlock:account-state-request', () => {
       window.dispatchEvent(new CustomEvent('sherlock:account-state', { detail: { accountId: 'tester' } }))
@@ -49,6 +50,11 @@ it('groups names by initial, independently collapses organizations and finds con
             {id:'ework-ark', name:'EWork', models:[{id:'deepseek-v4.1-flash',name:'DeepSeek V4.1 Flash'},{id:'doubao-test',name:'豆包验收模型'}]},
             {id:'custom/provider', name:'本地模型', models:[{id:'doubao-test',name:'自定义聊天模型'}]}
           ]
+          case 'athena-skills': return [
+            { id:'builtin:report', name:'报告制作', description:'生成报告', enabled:true },
+            { id:'builtin:analysis', name:'数据分析', description:'核对数据', enabled:true },
+            { id:'skill-notes', name:'会议小结', description:'整理会议纪要', enabled:true, portableInstructions:true },
+            { id:'builtin:disabled', name:'已停用技能', description:'', enabled:false }]
           case 'athena-knowledge-folders': return [{ id:'33333333-3333-4333-8333-333333333333', name:'群用参考资料' }]
           case 'save-athena-profile':
             if (request.accountId !== snapshot.accountId) throw Error('Account has changed')
@@ -79,12 +85,19 @@ it('groups names by initial, independently collapses organizations and finds con
             return { ...snapshot }
           case 'create-group': {
             if (request.userIds.join() !== 'chen' || request.assistantIds.join() !== childId) throw Error('Wrong room roster')
-            const room = { id:'room-test', name:request.title, memberIds:['tester','chen'], ownerId:'tester',
+            const room = { id:'room-test', name:request.title, memberIds:['tester','chen'], ownerId:'chen',
               assistants:[{ id:roomAssistantId, name:'本地测试账号的'+childProfile.name, profileId:childId, character:childProfile.character, ownerId:'tester' }] }
             snapshot.directory = { ...snapshot.directory, rooms:[room] }
             const group = { id:groupId, title:room.name, kind:'group', memberIds:room.memberIds, ownerId:room.ownerId, updatedAt:now, unread:0 }
             snapshot.conversations = [...snapshot.conversations, group]
             return group
+          }
+          case 'manage-group': {
+            if (request.change.operation !== 'remove' || request.change.memberId !== roomAssistantId)
+              throw Error('Expected removal of own assistant only')
+            const room = { ...snapshot.directory.rooms[0], assistants:[] }
+            snapshot.directory = { ...snapshot.directory, rooms:[room] }
+            return room
           }
           case 'contact-avatar':
             if (request.accountId !== 'tester' || request.personId !== 'chen' || request.revision !== people[1].avatarRevision) return {}
@@ -156,6 +169,12 @@ it('groups names by initial, independently collapses organizations and finds con
       }
     })
     window.finishAthenaReply = () => finishAthenaReply()
+    window.renameGroupAssistant = (name, character) => {
+      snapshot.directory = { ...snapshot.directory, rooms:snapshot.directory.rooms.map(room => ({
+        ...room, assistants:room.assistants.map(seat => ({ ...seat, name:'本地测试账号的'+name, character }))
+      })) }
+      app.changed()
+    }
     window.finishGroupReply = () => {
       groupAssistantTyping = []
       groupMessages = [...groupMessages, {...groupMessages[0], id:'group-answer', replyTo:'group-follow-up', text:'**收到引用回复。**', createdAt:now+2}]
@@ -350,7 +369,10 @@ it('groups names by initial, independently collapses organizations and finds con
     const permissionEntry = settings.getByRole('button', { name: '设置群聊权限' })
     const memoryEntry = settings.getByRole('button', { name: '查看与编辑记忆' })
     const libraryBox = (await library.boundingBox())!
-    for (const control of [memoryEntry, permissionEntry]) {
+    const skillEntry = settings.getByRole('button', { name: '设置技能' })
+    const skillList = settings.getByRole('group', { name: '智能体技能' })
+    expect((await skillEntry.boundingBox())!.x).toBeLessThan((await permissionEntry.boundingBox())!.x)
+    for (const control of [memoryEntry, skillEntry, permissionEntry]) {
       const box = (await control.boundingBox())!
       expect(box.y).toBeCloseTo(libraryBox.y, 0)
       expect(box.width).toBeCloseTo(libraryBox.width, 0)
@@ -396,6 +418,14 @@ it('groups names by initial, independently collapses organizations and finds con
     await settings.getByRole('textbox', { name: '角色设定' }).scrollIntoViewIfNeeded()
     expect(await settings.locator('.im-assistant-settings-fields').evaluate((node: HTMLElement) => node.scrollTop)).toBeGreaterThan(0)
     expect(await dialogBounds()).toEqual(shortBounds)
+    await page.setViewportSize({ width: 510, height: 600 })
+    await skillEntry.click()
+    await skillList.getByLabel('搜索技能').waitFor()
+    const narrowBox = (await skillList.boundingBox())!
+    expect(narrowBox.x).toBeGreaterThanOrEqual(0)
+    expect(narrowBox.x + narrowBox.width).toBeLessThanOrEqual(510)
+    expect(narrowBox.y + narrowBox.height).toBeLessThanOrEqual(600)
+    await skillList.getByLabel('搜索技能').press('Escape')
     await page.setViewportSize({ width: 1200, height: 800 })
     const expressionCoverage = await roles.locator('[data-character]').evaluateAll((avatars: HTMLElement[]) =>
       avatars.map(avatar => ({ role: avatar.dataset.character, eyes: avatar.querySelectorAll('.im-assistant-eye, .im-athena-gaze').length })))
@@ -463,6 +493,26 @@ it('groups names by initial, independently collapses organizations and finds con
       persona.boundingBox(), saveSettings.boundingBox(),
       settingsFields.evaluate((node: HTMLElement) => node.scrollTop)
     ])
+    await skillEntry.click()
+    const report = skillList.getByRole('switch', { name: '报告制作' })
+    expect(await report.innerText()).toContain('云端')
+    const notes = skillList.getByRole('switch', { name: '会议小结' })
+    await notes.click()
+    const share = skillList.getByRole('button', { name: '会议小结同步指令到云端' })
+    expect(await share.getAttribute('aria-pressed')).toBe('true')
+    await share.click()
+    expect(await share.innerText()).toBe('仅本机')
+    await share.click()
+    await notes.click()
+    expect(await share.count()).toBe(0)
+    await report.click()
+    expect(await skillList.getByRole('switch', { name: /已停用技能/ }).isDisabled()).toBe(true)
+    await skillList.getByLabel('搜索技能').fill('核对')
+    expect(await skillList.getByRole('switch').count()).toBe(1)
+    await skillList.getByRole('switch', { name: '数据分析' }).click()
+    await page.keyboard.press('Escape')
+    await skillList.waitFor({ state: 'hidden' })
+    expect(await skillEntry.innerText()).toContain('已选 2 项')
     const layoutBefore = await settingsLayout()
     await permissionEntry.click()
     await permissions.waitFor()
@@ -517,6 +567,11 @@ it('groups names by initial, independently collapses organizations and finds con
     await expect.poll(() => model.locator('option:checked').textContent()).toBe('自定义聊天模型')
     expect(await library.locator('option:checked').textContent()).toBe('我的研究助理的知识库')
     expect(await achilles.getAttribute('aria-pressed')).toBe('true')
+    await skillEntry.click()
+    await report.waitFor()
+    expect(await skillList.getByRole('switch', { checked: true }).count()).toBe(2)
+    await report.click()
+    await report.press('Escape')
     await permissionEntry.click()
     expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
     expect(await knowledgePermission.getAttribute('aria-checked')).toBe('true')
@@ -526,6 +581,7 @@ it('groups names by initial, independently collapses organizations and finds con
     await page.getByRole('button', { name: '会话操作', exact: true }).click()
     await page.getByRole('menuitem', { name: '创建智能体', exact: true }).click()
     const create = page.getByRole('dialog', { name: '创建智能体', exact: true })
+    expect(await create.getByRole('button', { name: '设置技能' }).innerText()).toContain('设置技能')
     await create.getByRole('button', { name: 'Apollo', exact: true }).click()
     expect(await create.getByLabel('助手名称').inputValue()).toBe('Apollo')
     await create.getByLabel('助手名称').fill('资料助手')
@@ -578,6 +634,12 @@ it('groups names by initial, independently collapses organizations and finds con
     await page.getByRole('button', { name: '提及群成员', exact: true }).click()
     await page.getByRole('button', { name: '本地测试账号的资料助手', exact: true }).click()
     expect(await page.locator('.im-composer textarea').inputValue()).toBe('@本地测试账号的资料助手 ')
+    for (const [name, character] of [['Paris', 'paris'], ['资料助手', 'apollo']] as const) {
+      await page.evaluate(([name, character]: [string, string]) => Reflect.get(window, 'renameGroupAssistant')(name, character), [name, character])
+      await expect.poll(() => page.locator('.im-composer textarea').inputValue()).toBe('@本地测试账号的' + name + ' ')
+      const avatar = page.getByRole('button', { name: '查看本地测试账号的' + name + '的资料' })
+      expect(await avatar.locator('[data-character="' + character + '"]').count()).toBeGreaterThan(0)
+    }
     await page.locator('.im-composer textarea').fill('')
     await page.getByRole('tab', { name: '联系人', exact: true }).click()
     await child.hover()
@@ -592,6 +654,25 @@ it('groups names by initial, independently collapses organizations and finds con
     expect(await page.getByRole('button', { name: '本地测试账号的资料助手 已关闭 @', exact: true }).isDisabled()).toBe(true)
     await page.locator('.im-composer textarea').press('Enter')
     expect(await page.locator('.im-composer textarea').inputValue()).toBe('@陈予安 ')
+    await page.getByRole('button', { name: '群资料和成员' }).click()
+    expect(await roomDetails.getByRole('button', { name: '移除 陈予安' }).count()).toBe(0)
+    const removeSeat = roomDetails.getByRole('button', { name: '将本地测试账号的资料助手移出群聊' })
+    await removeSeat.click()
+    const removeConfirm = page.getByRole('dialog', { name: '移出智能体' })
+    expect(await removeSeat.count()).toBe(0)
+    expect(await removeConfirm.locator('.im-group-heading strong').textContent()).toBe('本地测试账号的资料助手')
+    expect(await removeConfirm.locator('.im-group-heading small').textContent()).toBe('智能体群聊验收')
+    expect(await removeConfirm.locator('[data-character="apollo"]').count()).toBe(1)
+    await removeConfirm.getByRole('button', { name: '取消' }).click()
+    await removeSeat.click()
+    await removeConfirm.getByRole('button', { name: '移出群聊' }).click()
+    await expect.poll(() => roomDetails.getByText('2 位成员').count()).toBe(1)
+    expect(await removeSeat.count()).toBe(0)
+    await roomDetails.getByRole('button', { name: '邀请成员' }).click()
+    const invite = page.getByRole('dialog', { name: '邀请成员' })
+    expect(await invite.getByRole('button', { name: '资料助手', exact: true }).count()).toBe(1)
+    await page.keyboard.press('Escape')
+    expect(await child.count()).toBe(1)
     await child.click({ button: 'right' })
     await page.getByRole('menuitem', { name: '删除智能体', exact: true }).click()
     const deletion = page.getByRole('dialog', { name: '删除智能体', exact: true })

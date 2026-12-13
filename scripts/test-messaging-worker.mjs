@@ -791,7 +791,17 @@ try {
   }])
   assert.deepEqual(await expectJson(await inviteAssistants('bob', { assistants: [{ ...assistant, id: 'assistant-' + randomUUID() }] })),
     { room: withAssistant })
-  await expectJson(await manage('alice', managedRoom.id, 'remove', { memberId: assistant.id }))
+  await error(manage('carla', managedRoom.id, 'remove', { memberId: assistant.id }), 403, 'ROOM_MANAGEMENT_FORBIDDEN')
+  await error(manage('outsider', managedRoom.id, 'remove', { memberId: assistant.id }), 404, 'ROOM_NOT_FOUND')
+  const withoutOwn = (await expectJson(await manage('bob', managedRoom.id, 'remove', { memberId: assistant.id }))).room
+  assert.deepEqual(withoutOwn.memberIds, withAssistant.memberIds)
+  assert.equal(withoutOwn.assistants?.length ?? 0, 0)
+  await error(send('carla', { id: randomUUID(), roomId: managedRoom.id, text: '旧席位', mentions: [assistant.id] }),
+    403, 'MESSAGE_TARGET_UNAVAILABLE')
+  const again = { ...assistant, id: 'assistant-' + randomUUID() }
+  const rejoined = (await expectJson(await inviteAssistants('bob', { assistants: [again] }))).room
+  assert.deepEqual(rejoined.assistants.map(item => item.id), [again.id])
+  await expectJson(await manage('alice', managedRoom.id, 'remove', { memberId: again.id }))
   assert.deepEqual(await inbox('bob'), [independentDirect])
   await error(request('/attachments/' + groupFile.id, 'bob'), 404, 'ATTACHMENT_NOT_FOUND')
   assert.equal((await request('/history/attachments/' + groupFile.id, 'bob')).status, 200)
@@ -1059,8 +1069,16 @@ try {
   assert.equal((await getDirectory('neighbor')).rooms.find(item => item.id === newGroup.id).assistants.find(item => item.id === member.id).groupMentionEnabled, undefined)
   const alone = (await expectJson(await post('/rooms/with-assistants', 'dave', { name: '自己和智能体', memberIds: [], assistants: [member] }), 201)).room
   const soloMention = { id: randomUUID(), roomId: alone.id, text: '@验收群主的Apollo 你好。', mentions: [member.id] }
+  await expectJson(await saveProfile(3, { ...assistantProfile, character: 'paris', name: 'Paris' }))
+  const renamedRooms = (await getDirectory('dave')).rooms
+  for (const id of [newGroup.id, alone.id]) {
+    const seat = renamedRooms.find(room => room.id === id).assistants.find(seat => seat.id === member.id)
+    assert.equal(seat.name, '验收群主的Paris')
+    assert.equal(seat.character, 'paris')
+  }
   await expectJson(await send('dave', soloMention))
-  await expectJson(await send('dave', { ...reply, id: randomUUID(), roomId: alone.id, replyTo: soloMention.id, mentions: [] }))
+  const soloResponse = await expectJson(await send('dave', { ...reply, id: randomUUID(), roomId: alone.id, replyTo: soloMention.id, mentions: [] }))
+  assert.equal(soloResponse.message.senderName, '验收群主的Paris')
   await error(send('dave', { ...reply, id: randomUUID(), roomId: alone.id }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
   const reminders = (user, action, fields = {}) => action === 'list'
     ? request('/rooms/assistant-reminders', user) : post('/rooms/assistant-reminders', user, { action, ...fields })
@@ -1090,7 +1108,8 @@ try {
   await Promise.all([sendDueGroupReminders(db, planned.nextRun), sendDueGroupReminders(db, planned.nextRun)])
   const [newsReminder] = await reminderInbox('neighbor')
   assert.equal(newsReminder.senderId, member.id)
-  assert.equal(newsReminder.senderName, '验收群主的Apollo')
+  assert.equal(newsReminder.senderName, '验收群主的Paris')
+  await expectJson(await saveProfile(4, { ...assistantProfile, groupMentionEnabled: true }))
   assert.equal(newsReminder.replyTo, undefined)
   assert.deepEqual(newsReminder.mentions, [])
   assert.deepEqual(await reminderInbox('neighbor'), [newsReminder])

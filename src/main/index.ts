@@ -1931,6 +1931,14 @@ async function bootstrap(): Promise<void> {
     root: join(app.getPath('userData'), 'athena'),
     runtime: () => runtime?.snapshot().url,
     token: researchContext.token,
+    skills(owner) {
+      if (!integrationService) throw Error('技能服务尚未就绪。')
+      return integrationService.assistantSkills(owner)
+    },
+    async readSkill(owner, id, work) {
+      if (!integrationService) throw Error('技能服务尚未就绪。')
+      return integrationService.readAssistantSkill(owner, id, work)
+    },
     async knowledgeFolders(owner, signal) {
       const check = assistantKnowledgeGuard(owner, signal)
       const { folders } = await knowledge.snapshot()
@@ -2083,6 +2091,7 @@ async function bootstrap(): Promise<void> {
             const revisedReference = revisedFolder
               ? [reference, '原始任务：' + task, '本轮用户消息为最新要求。'].filter(Boolean).join('\n') : reference
             return athena!.bindGroupWorkContext(requestId, {
+              owner: turn.owner, workspaceId: workspace.workspaceId, skillIds: turn.skillIds,
               sessionId, outputFolder: revisedFolder ?? outputFolder, reference: revisedReference, isCurrent: turn.isCurrent, signal,
               ...(turn.group ? { readHistory: turn.readGroupHistory } : { privateProfile: turn.profile ?? { name: 'Athena', persona: '' } })
             })

@@ -1,6 +1,6 @@
 import React, { useState, type FormEvent } from 'react'
 import {
-  isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_GROUP_MEMBER_LIMIT, type MessagingGroupChange, type MessagingPerson, type MessagingRoom
+  isMessagingAssistant, isMessagingGroupAssistant, ownsRoomAssistant, MESSAGING_GROUP_MEMBER_LIMIT, type MessagingGroupChange, type MessagingPerson, type MessagingRoom
 } from '../../shared/messaging'
 import { Avatar, IconButton, Modal, PersonRow } from './components'
 import { MessagingIcon } from './icons'
@@ -95,7 +95,8 @@ export function GroupDetailsDialog({ room, self, people, contacts, assistants, e
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const owner = room.ownerId === self.id
-  const editable = online && !!room.ownerId
+  const canRemove = (id: string) => id !== self.id && (owner || ownsRoomAssistant(room, self.id, id))
+  const editable = online && (!!room.ownerId || (view.type === 'remove' && canRemove(view.target.id)))
   const memberIds = new Set(room.memberIds)
   const members = [self, ...people].filter(person => matches(person.name, query))
   const joinedProfiles = new Set(room.assistants?.filter(seat => seat.ownerId === self.id).map(seat => seat.profileId))
@@ -129,7 +130,8 @@ export function GroupDetailsDialog({ room, self, people, contacts, assistants, e
     }
   }
 
-  return <Modal name={groupDialogTitles[view.type]} dismiss={() => { if (!busy) dismiss() }}>
+  const removingAssistant = view.type === 'remove' && isMessagingGroupAssistant(view.target.id) ? view.target : undefined
+  return <Modal name={removingAssistant ? '移出智能体' : groupDialogTitles[view.type]} dismiss={() => { if (!busy) dismiss() }}>
     {view.type === 'details' ? <>
       <div className="im-group-heading">
         <Avatar name={room.name} group /><div><strong>{room.name}</strong><small>{totalMembers} 位成员</small></div>
@@ -139,13 +141,15 @@ export function GroupDetailsDialog({ room, self, people, contacts, assistants, e
         {members.map(person => <div key={person.id} className="im-member">
           <Avatar name={person.name} personId={person.id} self={person.id === self.id}
             athena={isMessagingGroupAssistant(person.id)} character={person.assistantCharacter} />
-          <span className="im-member-name">{person.name}</span>
+          <span className="im-member-name" title={person.name}>{person.name}</span>
           {person.id === self.id && <small>我</small>}
-          {isMessagingGroupAssistant(person.id) && <small>智能体</small>}
+          {isMessagingGroupAssistant(person.id) && <small>{ownsRoomAssistant(room, self.id, person.id) ? '我的智能体' : '智能体'}</small>}
           {externalIds.has(person.id) && <small>跨组织</small>}
           {person.id === room.ownerId && <small>群主</small>}
-          {editable && owner && person.id !== self.id &&
-            <IconButton icon="close" label={`移除 ${person.name}`} onClick={() => show({ type: 'remove', target: person })} />}
+          {online && canRemove(person.id) && (isMessagingGroupAssistant(person.id)
+            ? <button type="button" className="im-member-remove" aria-label={`将${person.name}移出群聊`}
+                onClick={() => show({ type: 'remove', target: person })}>移出群聊</button>
+            : <IconButton icon="close" label={`移除 ${person.name}`} onClick={() => show({ type: 'remove', target: person })} />)}
         </div>)}
         {!members.length && <p className="im-dialog-text">没有匹配的群成员</p>}
       </div>
@@ -173,18 +177,26 @@ export function GroupDetailsDialog({ room, self, people, contacts, assistants, e
         onChange={event => setName(event.target.value)} /></label>}
       {view.type === 'invite' && <MemberPicker contacts={invitees} externalIds={externalIds} selected={eligible} limit={capacity} change={setSelected} autoFocus />}
       {view.type === 'invite' && eligible.some(isMessagingAssistant) && <p className="im-dialog-text">{assistantAccess}</p>}
-      {view.type === 'remove' && <p className="im-dialog-text">将「{view.target.name}」移出群组后，对方将停止接收这个群组的新消息。</p>}
+      {removingAssistant ? <div className="im-remove-assistant">
+        <div className="im-group-heading">
+          <Avatar name={removingAssistant.name} athena character={removingAssistant.assistantCharacter} />
+          <div><strong title={removingAssistant.name}>{removingAssistant.name}</strong>
+            <small title={room.name}>{room.name}</small></div>
+        </div>
+        <p>移出后，智能体将停止在本群回复，它在本群的定时提醒也会取消。</p>
+        <p>智能体设置、其他群聊和历史消息会保留。它的主人可重新邀请它。</p>
+      </div> : view.type === 'remove' && <p className="im-dialog-text">将「{view.target.name}」移出群组后，对方将停止接收这个群组的新消息。</p>}
       {view.type === 'leave' && <p className="im-dialog-text">
         退出「{room.name}」后，已保存的消息仍可在本机查看。{owner && room.memberIds.length > 1 && '群主将移交给其他群成员。'}
       </p>}
       {error && <p className="im-group-error" role="alert">{error}</p>}
       <footer>
         {view.type === 'invite' && <span>已选 {eligible.length} 人 · 还可邀请 {capacity} 人</span>}
-        <button type="button" className="im-secondary" disabled={busy} onClick={() => show({ type: 'details' })}>返回群资料</button>
+        <button type="button" className="im-secondary" disabled={busy} onClick={() => show({ type: 'details' })}>{removingAssistant ? '取消' : '返回群资料'}</button>
         <button type="submit" className={`im-primary${view.type === 'leave' || view.type === 'remove' ? ' im-danger' : ''}`}
-          disabled={busy || !editable || ((view.type === 'rename' || view.type === 'remove') && !owner) ||
+          disabled={busy || !editable || (view.type === 'rename' && !owner) || (view.type === 'remove' && !canRemove(view.target.id)) ||
             (view.type === 'invite' && !eligible.length) || (view.type === 'rename' && (!name.trim() || name.trim() === room.name))}>
-          {busy ? '处理中…' : view.type === 'rename' ? '保存' : view.type === 'invite' ? '确认邀请' : view.type === 'remove' ? '确认移除' : '确认退出'}
+          {busy ? '处理中…' : view.type === 'rename' ? '保存' : view.type === 'invite' ? '确认邀请' : removingAssistant ? '移出群聊' : view.type === 'remove' ? '确认移除' : '确认退出'}
         </button>
       </footer>
     </form>}

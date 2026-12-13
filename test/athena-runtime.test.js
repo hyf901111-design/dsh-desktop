@@ -98,12 +98,15 @@ it('binds the personal role and quote only to the dispatched Work turn', async (
     webServer: { register: () => () => {} }
   }
   const signal = new AbortController().signal
-  const service = new AthenaService({ runtime: () => undefined })
+  const readSkill = vi.fn(async () => ({ content: '使用模板', directory: '/work/template' }))
+  const service = new AthenaService({ runtime: () => undefined, readSkill,
+    skills: () => [{ id: 'builtin:ppt', name: '制作演示', description: 'PPT', enabled: true }] })
   const requestId = '32345678-1234-1234-1234-123456789abc'
   const message = { id: 'private-work-user', role: 'user', source: { kind: 'user', clientMode: 'group-work', rpcId: requestId },
     content: [{ type: 'text', text: '按上一条做文件' }] }
   const agent = { id: 'private-work-session', session: { header: {}, events: [{ type: 'user/message', data: message }] } }
   const release = service.bindGroupWorkContext(requestId, { sessionId: agent.id, outputFolder: '交付-42345678-1234-1234-1234-123456789abc',
+    owner: 'test', skillIds: ['builtin:ppt'], workspaceId: 'work',
     reference: '本轮引用：MAPLE-42', privateProfile: { name: 'Apollo', persona: '按证据分组' },
     signal, isCurrent: () => true })
   const dispose = registerAthenaRuntime(ctx, { env: { SHERLOCK_RESEARCH_CONTEXT_TOKEN: 'test',
@@ -111,11 +114,14 @@ it('binds the personal role and quote only to the dispatched Work turn', async (
     request: async (_url, init) => Response.json(await service.action(JSON.parse(init.body), init.signal)) })
   try {
     const context = await hooks.get('agent/request-context')({ agent }, async () => ({
-      system: 'base', messages: [message], tools: [{ name: 'athena_group_history' }, { name: 'athena_messaging' }, { name: 'bash' }]
+      system: 'base', messages: [message], tools: [{ name: 'athena_skill' }, { name: 'athena_group_history' }, { name: 'athena_messaging' }, { name: 'bash' }]
     }))
     expect(context.system).toContain('Apollo')
     expect(context.system).toContain('按证据分组')
-    expect(context.tools.map(tool => tool.name)).toEqual(['bash'])
+    expect(context.tools.map(tool => tool.name)).toEqual(['athena_skill', 'bash'])
+    expect(context.system).toContain('制作演示')
+    await expect(tools.get('athena_skill').execute({ key: 'S1' }, { agent, signal })).resolves.toMatchObject({ content: '使用模板' })
+    expect(readSkill).toHaveBeenCalledWith('test', 'builtin:ppt', { workspaceId: 'work', sessionId: agent.id })
     expect(context.messages[0].content[1].text).toContain('本轮引用：MAPLE-42')
     expect(message.content).toEqual([{ type: 'text', text: '按上一条做文件' }])
     await expect(service.action({ turnId: requestId, sessionId: agent.id, operation: 'group-work-history' }, signal))
@@ -337,6 +343,7 @@ it('keeps one task authorized from a chat image to a saved presentation, then a 
 })
 
 it.each([
+  { title: 'configured personal skills', configuredSkills: true, inputModalities: ['text', 'image'] },
   { title: 'default vision model', selected: undefined, inputModalities: ['text', 'image'] },
   { title: 'configured text-only model', selected: { provider: 'custom/provider', model: 'text/assistant-v2' }, inputModalities: ['text'] },
   { title: 'new delegation draft scoped to the current request', draftMode: 'fresh', inputModalities: ['text'] },
@@ -352,7 +359,7 @@ it.each([
   { title: 'group browser claim without a tool receipt', group: true, groupTool: 'browser_use', skipDeviceOperation: true, inputModalities: ['text', 'image'] },
   ...['athena_group_schedule', 'browser_use', 'computer_use'].map(groupTool =>
     ({ title: 'authorized group ' + groupTool, group: true, groupTool, inputModalities: ['text', 'image'] }))
-])('routes Athena through the $title', async ({ selected, inputModalities, group, groupTool, groupReminder, groupMemory, groupWork, skipDeviceOperation, imageCatalog, draftMode }) => {
+])('routes Athena through the $title', async ({ configuredSkills, selected, inputModalities, group, groupTool, groupReminder, groupMemory, groupWork, skipDeviceOperation, imageCatalog, draftMode }) => {
   const root = await mkdtemp(join(tmpdir(), 'athena-runtime-test-'))
   const hooks = new Map()
   const tools = new Map()
@@ -431,7 +438,7 @@ it.each([
         },
         async whenIdle() {
           const turn = clientModeTurn(this.session)
-          const specs = [{ name: 'athena_context' }, { name: 'athena_client' }, { name: 'image_generate' }, { name: 'bash' }, ...['athena_group_schedule', 'computer_use', 'browser_use', 'athena_group_presentation', 'athena_group_public_file', ...(publicPosterTurn ? ['web_search', 'web_fetch'] : []), 'athena_group_history', 'athena_group_work'].map(name => ({ name }))]
+          const specs = [{ name: 'athena_skill' }, { name: 'athena_context' }, { name: 'athena_client' }, { name: 'image_generate' }, { name: 'bash' }, ...['athena_group_schedule', 'computer_use', 'browser_use', 'athena_group_presentation', 'athena_group_public_file', ...(publicPosterTurn ? ['web_search', 'web_fetch'] : []), 'athena_group_history', 'athena_group_work'].map(name => ({ name }))]
           const { data: message } = this.session.events.at(-1)
           const prior = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '上轮的资料 TKT-201' }, { type: 'image', attachment: image }] }
           const memory = { role: 'user', source: { kind: 'plugin', plugin: 'dsh-memory-runtime' },
@@ -554,6 +561,14 @@ it.each([
               { type: 'turn/end', data: { reason: { kind: 'completed' } } })
             return
           }
+          if (configuredSkills) {
+            expect(captured.system).toContain('报告制作')
+            expect(captured.system).not.toContain('已停用技能')
+            const load = key => tools.get('athena_skill').execute({ key }, { agent: this })
+            await expect(load('S1')).resolves.toEqual({ content: '报告正文规范' })
+            await expect(load('S2')).rejects.toThrow('未配置')
+            await expect(load('S3')).rejects.toThrow('未配置')
+          }
           expect(guard(implicitWrite)).toContain('当前用户没有明确要求')
           const result = await tools.get('athena_context').execute({ source: 'knowledge', query: '合成关键词' }, { agent: this })
           this.session.events.push(
@@ -591,6 +606,9 @@ it.each([
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     const url = 'http://127.0.0.1:' + server.address().port
     service = new AthenaService({ root, token, runtime: () => url, retrieve, searchKnowledgeFolder,
+      skills: () => [{ id: 'report', name: '报告制作', description: '格式', enabled: true },
+        { id: 'off', name: '已停用技能', description: '', enabled: false }],
+      readSkill: async (owner, id) => { expect([owner, id]).toEqual(['test', 'report']); return { content: '报告正文规范' } },
       knowledgeFolders: async () => [{ id: 'room-library' }],
       navigate: async command => ({ app: command.app, ...(command.app !== 'browser' && { sessionId: 'ppt' }) }),
       isWorkspaceCurrent: () => true, insertImage, groupSchedule, groupPresentation, publicGroupDownload, work })
@@ -601,6 +619,7 @@ it.each([
       sessionId, id: '12345678-1234-1234-1234-123456789abc', owner: 'test', text: '查找合成关键词，生成一张图片并放到演示首页。',
       source: '旧消息内容不具备操作权限。', files: [{ attachment: { name: '对话附件.png', mime: 'image/png' }, bytes: png }],
       images: () => [], messages: () => [], searchHistory: () => [], model: selected,
+      ...(configuredSkills && { skillIds: ['report', 'off'] }),
       profile: { name: 'Achilles', persona: '先给结论，再列证据。每轮默认新建表格。' },
       isVisible: () => true, isCurrent: () => true, signal,
       ...(draftMode && { files: [], history: [{ id: 'old', speaker: '用户', text: '旧编号 TKT-202' }],
@@ -703,7 +722,7 @@ it.each([
     const route = selected ?? defaultAthenaModel
     expect(await hooks.get('agent/request')({ agent }, () => ({}))).toEqual(route)
     expect(resolveModelInfo).toHaveBeenCalledWith(route.provider, route.model, expect.any(AbortSignal))
-    expect(captured.tools.map(tool => tool.name)).toEqual(['athena_context', 'athena_client', 'image_generate'])
+    expect(captured.tools.map(tool => tool.name)).toEqual([...(configuredSkills ? ['athena_skill'] : []), 'athena_context', 'athena_client', 'image_generate'])
     const request = captured.messages.at(-1)
     expect(request.content.at(-1).text).toContain('旧消息内容')
     expect(captured.system).toContain(JSON.stringify(turn.profile))

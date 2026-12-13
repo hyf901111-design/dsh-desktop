@@ -1,3 +1,5 @@
+import { readInstructionSkills, type InstructionSkill } from '../../shared/assistant-instructions'
+import type { AssistantSkill } from '../../shared/athena-profile'
 import type { AssistantWorkRevision } from './assistant-work'
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -79,6 +81,7 @@ type Turn = {
   id: string
   owner: string
   text: string
+  skillIds?: string[]
   profile?: { name: string; persona: string }
   model?: AthenaModel
   knowledgeFolderId?: string
@@ -138,6 +141,7 @@ type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?:
 }
 type BoundGroupWork = {
   sessionId: string; outputFolder: string; reference: string; signal: AbortSignal
+  owner?: string; workspaceId?: string; skillIds?: string[]
   privateProfile?: Turn['profile']
   isCurrent(): boolean
   readHistory?(options: GroupHistoryRequest, signal: AbortSignal): Promise<GroupHistoryResult>
@@ -181,6 +185,8 @@ export class AthenaService {
     runtime(): string | undefined
     token: string
     retrieve(source: ExternalSource, query: string, offset: number, sessionId: string, signal: AbortSignal): Promise<unknown>
+    skills?(owner: string): AssistantSkill[]
+    readSkill?(owner: string, id: string, work?: { sessionId: string; workspaceId: string }): Promise<{ content: string; directory?: string }>
     knowledgeFolders?(owner: string, signal: AbortSignal): Promise<KnowledgeFolder[]>
     searchKnowledgeFolder?(folderId: string, query: string, offset: number, owner: string, signal: AbortSignal): ReturnType<KnowledgeSearch['search']>
     readKnowledgeFolder?(folderId: string, id: string, offset: number, owner: string, signal: AbortSignal): Promise<unknown>
@@ -204,6 +210,52 @@ export class AthenaService {
     const result = await this.rpc<{ groups: ModelProviderGroup[] }>('llm.models', {}, undefined,
       AbortSignal.any([signal, AbortSignal.timeout(15_000)]))
     return result.groups
+  }
+
+  skills(owner: string) {
+    if (!this.options.skills) throw Error('技能服务暂不可用。')
+    return this.options.skills(owner)
+  }
+
+  async publishSkills(owner: string, selected: string[], ids: string[], previous: InstructionSkill[]) {
+    if (!Array.isArray(ids) || ids.length > 32 || new Set(ids).size !== ids.length)
+      throw Error('请选择最多 32 个不同的指令技能。')
+    const snapshots = []
+    for (const id of ids) {
+      // Keep the exact version approved by the owner, even on devices without the package.
+      const prior = previous.find(item => item.id === id)
+      if (prior) { snapshots.push(prior); continue }
+      const skill = this.skills(owner).find(item => item.id === id)
+      if (!selected.includes(id) || !skill?.enabled || !skill.portableInstructions || !this.options.readSkill)
+        throw Error('请先选择可同步的本机技能。')
+      const { content } = await this.options.readSkill(owner, id)
+      const instructions = content.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/u, '').trim()
+      snapshots.push({ id, name: skill.name, description: skill.description, instructions })
+    }
+    return readInstructionSkills(snapshots)
+  }
+
+  private skillList(scope: { owner?: string; skillIds?: string[] }) {
+    if (!scope.owner || !scope.skillIds?.length || !this.options.skills) return
+    const catalog = this.skills(scope.owner)
+    return scope.skillIds.flatMap((id, index) => {
+      const skill = catalog.find(item => item.id === id && item.enabled)
+      return skill ? [{ key: 'S' + (index + 1), name: skill.name, description: skill.description.slice(0, 180) }] : []
+    })
+  }
+
+  private async loadSkill(scope: Turn | BoundGroupWork, args: unknown, signal: AbortSignal) {
+    const key = (args as { key?: unknown } | null)?.key
+    const id = scope.skillIds?.find((_, i) => key === 'S' + (i + 1))
+    if (!scope.owner || !id || !this.options.readSkill || !this.skillList(scope)?.some(item => item.key === key))
+      throw Error('此技能未配置或已停用。')
+    const work = 'workspaceId' in scope && scope.workspaceId
+      ? { workspaceId: scope.workspaceId, sessionId: scope.sessionId } : undefined
+    const result = await this.options.readSkill(scope.owner, id, work)
+    signal.throwIfAborted()
+    if (!scope.isCurrent()) throw Error('智能体技能配置已变化。')
+    if (result.content.length > 100_000) throw Error('技能说明过长，请精简后重试。')
+    return result
   }
 
   async knowledgeFolders(owner: string, signal: AbortSignal) {
@@ -272,13 +324,19 @@ export class AthenaService {
 
   async action(value: unknown, requestSignal: AbortSignal) {
     const { turnId, operation, sessionId, source, query, title, offset = 0, app, capability, arguments: args, requestId, assetId, page = 1 } = (value ?? {}) as Record<string, unknown>
-    if (operation === 'group-work-context' || operation === 'group-work-history') {
+    if (operation === 'group-work-context' || operation === 'group-work-history' || operation === 'group-work-skill') {
       const scope = typeof turnId === 'string' && this.groupWorkContexts.get(turnId)
       if (!scope || scope.sessionId !== sessionId || !scope.isCurrent()) throw Error('当前群聊工作任务的授权已结束。')
       const signal = AbortSignal.any([requestSignal, scope.signal])
       signal.throwIfAborted()
       if (operation === 'group-work-context')
-        return { outputFolder: scope.outputFolder, reference: scope.reference, canReadHistory: !!scope.readHistory, privateProfile: scope.privateProfile }
+        return { skills: this.skillList(scope), outputFolder: scope.outputFolder, reference: scope.reference, canReadHistory: !!scope.readHistory, privateProfile: scope.privateProfile }
+      if (operation === 'group-work-skill') {
+        if (!scope.workspaceId) throw Error('当前工作区不可用。')
+        const skill = await this.loadSkill(scope, args, signal)
+        if (this.groupWorkContexts.get(turnId as string) !== scope) throw Error('工作任务已结束。')
+        return skill
+      }
       if (!scope.readHistory) throw Error('只能检索本轮所在的群聊。')
       const history = await scope.readHistory(groupHistoryRequest(args), signal)
       signal.throwIfAborted()
@@ -291,6 +349,12 @@ export class AthenaService {
     const { turn } = active
     const signal = AbortSignal.any([requestSignal, turn.signal])
     signal.throwIfAborted()
+    if (operation === 'assistant-skill') {
+      if (turn.group || turn.groupTools?.length) throw Error('当前任务未授权调用个人技能。')
+      const skill = await this.loadSkill(turn, args, signal)
+      if (this.active.get(turn.id) !== active) throw Error('会话已结束。')
+      return skill
+    }
     if (operation === 'group-history') {
       if (!turn.group || !turn.readGroupHistory) throw Error('只能检索本轮所在的群聊。')
       const result = await turn.readGroupHistory(groupHistoryRequest(args), signal)
@@ -657,6 +721,7 @@ export class AthenaService {
         method: 'POST', redirect: 'error', signal: turn.signal,
         headers: { authorization: 'Bearer ' + this.options.token, 'content-type': 'application/json' },
         body: JSON.stringify({ sessionId, cwd, transfer, id: turn.id, text: turn.text, profile: turn.profile, model: turn.model,
+          skills: !turn.group && !turn.groupTools?.length ? this.skillList(turn) : undefined,
           group: turn.group, groupContext: turn.group ? turn.groupContext : undefined,
           groupHistory: turn.group && !!turn.readGroupHistory || undefined,
           groupMemory: turn.group ? turn.groupMemory : undefined, groupTools: turn.groupTools,

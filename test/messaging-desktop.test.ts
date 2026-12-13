@@ -101,6 +101,7 @@ describe('desktop messaging', () => {
 
     const data = new Map<string, MessagingHistoryEntry>()
     let sequence = 0
+    let downloads = 0
     let bytes: ArrayBuffer | undefined
     const transport = (current: ReturnType<typeof account>): MessagingTransport => async (route, init) => {
       if (route === '/directory') return Response.json({ ...directory(current.accountId), organization: null, historySync: true })
@@ -131,6 +132,7 @@ describe('desktop messaging', () => {
           bytes = await new Response(init.body).arrayBuffer()
           return Response.json({ ok: true })
         }
+        downloads++
         return new Response(bytes)
       }
       throw Error('Unexpected route: ' + route)
@@ -148,10 +150,21 @@ describe('desktop messaging', () => {
     await vi.waitFor(async () => expect(await messages(receiver)).toMatchObject([{ id, text: '原设备聊天' }]))
     expect((await receiver.request({ action: 'snapshot' }) as MessagingSnapshot).unread).toBe(0)
     expect(received).not.toHaveBeenCalled()
+    // History can deliver the card before the inbox has cached the bytes.
+    expect(downloads).toBe(0)
+    const [lease, duplicate] = await Promise.all([
+      receiver.previewAttachment(file.attachment.id), receiver.previewAttachment(file.attachment.id)
+    ])
+    expect(lease.file.bytes).toEqual(Buffer.from(png))
+    expect(duplicate.available()).toBe(true)
+    expect(downloads).toBe(1)
     await expect(receiver.request({ action: 'preview-attachment', attachmentId: file.attachment.id }))
-      .resolves.toMatchObject({ bytes: Buffer.from(png) })
+      .resolves.toMatchObject({ bytes: png })
 
+    expect(downloads).toBe(1)
     secondIdentity.switchTo('account-b')
+    expect(lease.available()).toBe(false)
+    await expect(receiver.previewAttachment(file.attachment.id)).rejects.toThrow('尚未下载')
     await receiver.request({ action: 'refresh' })
     await expect(messages(receiver)).rejects.toThrow('有效会话')
     await sender.request({ action: 'remove-messages', conversationId, accountId: owner, messageIds: [id] })
@@ -522,6 +535,33 @@ describe('desktop messaging', () => {
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(3))
     expect(run.mock.calls[2]![0].sessionId).not.toBe(old.sessionId)
     expect(personalTurn(run.mock.calls[2]![0]).searchHistory('合成测试')).toEqual([])
+  })
+
+  it('keeps skill choices scoped to each local assistant and validates newly selected skills', async () => {
+    const root = makeRoot(), identity = account(), accountId = identity.accountId
+    const skills = ['report', 'analysis', 'disabled'].map(id => ({ id, name: id, enabled: id !== 'disabled', description: '' }))
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test', skills: () => skills,
+      retrieve: async () => ({}), navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false,
+      workspace: async () => ({}), insertImage: async () => ({}) })
+    const run = vi.spyOn(athena, 'run').mockResolvedValue({ text: '收到', files: [] })
+    const service = setup(root, identity, vi.fn<MessagingTransport>(async () => Response.json(directory(accountId))), { athena })
+    await expect(service.request({ action: 'athena-skills', accountId })).resolves.toEqual(skills)
+    await expect(service.request({ action: 'athena-skills', accountId: 'other' })).rejects.toThrow('切换')
+    const profile = { character: 'apollo', name: '资料助手', persona: '' }
+    const create = (skillIds: string[]) => service.request({ action: 'create-assistant', accountId, profile: { ...profile, skillIds } })
+    await expect(create(['disabled'])).rejects.toThrow('停用')
+    await expect(create(['../report'])).rejects.toThrow('技能无效')
+    const child = await create(['report', 'analysis', 'report']) as MessagingConversation
+    const selected = { ...profile, skillIds: ['report', 'analysis'] }
+    await expect(service.request({ action: 'athena-profile', accountId, assistantId: child.id })).resolves.toEqual(selected)
+    await service.request({ action: 'send', conversationId: child.id, text: '分析报告' })
+    await vi.waitFor(() => expect(run.mock.calls[0]?.[0].skillIds).toEqual(selected.skillIds))
+    await service.request({ action: 'send', conversationId: MESSAGING_ATHENA, text: '你好' })
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
+    expect(run.mock.calls[1]![0].skillIds).toBeUndefined()
+    await service.request({ action: 'save-athena-profile', accountId, assistantId: child.id, initialProfile: selected,
+      profile: { ...selected, skillIds: [] } })
+    await expect(service.request({ action: 'athena-profile', accountId, assistantId: child.id })).resolves.toEqual(profile)
   })
 
   it('clears a personal assistant conversation and stops its current turn without deleting its profile', async () => {
@@ -1206,6 +1246,39 @@ describe('desktop messaging', () => {
       expect(sent.find(item => item.id === mutedRedirect.id)).toMatchObject({ replyTo: originalReply.id, mentions: [] })
     })
     expect(sent.some(item => item.assistantId && item.replyTo === mutedRedirect.id)).toBe(false)
+
+    // Leave the mock Worker on its original roster throughout, as on a second device before refresh.
+    run.mockResolvedValue({ text: '收到改名后的群内提问', files: [] })
+    const groupSessions = new Set<string>()
+    for (const [name, character, stale] of [['Paris', 'paris', peer.name], ['Achilles', 'achilles', '群主的Paris'],
+      ['Paris', 'paris', '群主的Achilles'], ['Achilles', 'achilles', '群主的Paris']] as const) {
+      await service.request({ action: 'save-draft', conversationId: group.id, mentions: [peer.id], text: '@' + stale + ' 继续' })
+      await service.request({ action: 'save-athena-profile', accountId, assistantId: MESSAGING_ATHENA,
+        profile: { name, character, persona: '' } })
+      const current = await service.request({ action: 'refresh' }) as MessagingSnapshot
+      const label = '群主的' + name
+      expect(current.directory?.rooms.find(row => row.id === room!.id)?.assistants?.filter(item => item.id === peer.id))
+        .toMatchObject([{ name: label, character, profileId: MESSAGING_ATHENA }])
+      expect((await thread()).draft).toMatchObject({ text: '@' + label + ' 继续', mentions: [peer.id] })
+      const turnIndex = run.mock.calls.length
+      const query = await service.request({ action: 'send', conversationId: group.id,
+        text: '@' + label + ' 你咋不理我', mentions: [] }) as MessagingMessage
+      expect(query.mentions).toEqual([peer.id])
+      const remote = { ...groupLine, id: randomUUID(), text: '@' + stale + ' ？', mentions: [peer.id], createdAt: Date.now() }
+      inbox = [remote]
+      await vi.waitFor(async () => {
+        await service.request({ action: 'refresh' })
+        for (const id of [query.id, remote.id])
+          expect(sent.filter(item => item.assistantId === peer.id && item.replyTo === id)).toMatchObject([{ text: '收到改名后的群内提问' }])
+      })
+      const turns = run.mock.calls.slice(turnIndex).map(([turn]) => turn)
+      expect(turns).toHaveLength(2)
+      for (const turn of turns) {
+        expect(turn.profile?.name).toBe(name)
+        expect(groupSessions.has(turn.sessionId)).toBe(false)
+        groupSessions.add(turn.sessionId)
+      }
+    }
   })
 
   it('previews a directory on the owner device and shares once, only after the owner confirms', async () => {
@@ -1217,7 +1290,7 @@ describe('desktop messaging', () => {
     writeFileSync(join(localDirectory, '验收清单.txt'), '合成测试')
     const identity = account()
     const accountId = identity.accountId
-    const seat = { id: 'assistant-11111111-1111-4111-8111-111111111111', name: '我的Athena',
+    const seat = { id: 'assistant-11111111-1111-4111-8111-111111111111', name: directory(accountId).self.name + '的Athena',
       profileId: MESSAGING_ATHENA, character: 'athena', ownerId: accountId }
     const room = { id: '22222222-2222-4222-8222-222222222222', name: '验收预览群', memberIds: [accountId, 'contact-b'], assistants: [seat] }
     const group = 'group:' + room.id
@@ -1290,6 +1363,7 @@ describe('desktop messaging', () => {
       profile: { ...profile, groupPermissions: { readFiles: true, device: true, share: true, screenshot: false } } })
     const ask = await service.request({ action: 'send', conversationId: group,
       text: `@${seat.name} 给我的桌面截张图发群里` }) as MessagingMessage
+    expect(ask.mentions).toEqual([seat.id])
     await vi.waitFor(async () => {
       await service.request({ action: 'refresh' })
       expect(sends.find(post => post.replyTo === ask.id)?.text).toContain('截图已关闭')
@@ -2407,6 +2481,11 @@ describe('desktop messaging', () => {
     const transport = vi.fn<MessagingTransport>(async (route, init) => {
       if (route === '/directory') return Response.json({ ...directory(accountId), rooms: [room] })
       if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/rooms/manage') {
+        expect(jsonRequest(init)).toEqual({ id: room.id, operation: 'remove', memberId: room.assistants![0]!.id })
+        room = { ...room, assistants: [] }
+        return Response.json({ room })
+      }
       if (route === '/rooms/invite-with-assistants') {
         const { assistants, memberIds } = jsonRequest(init)
         expect(memberIds).toEqual(['contact-c'])
@@ -2433,6 +2512,13 @@ describe('desktop messaging', () => {
     await manage({ operation: 'invite', memberIds: [], assistantIds: [MESSAGING_ATHENA] })
     expect(transport.mock.calls.filter(([route]) => route === '/rooms/invite-with-assistants')).toHaveLength(1)
     const notices = room.joinNotices
+    const seat = room.assistants![0]!
+    await expect(manage({ operation: 'remove', memberId: 'contact-c' })).rejects.toThrow('只有群主')
+    await expect(manage({ operation: 'remove', memberId: 'assistant-' + randomUUID() })).rejects.toThrow('只有群主')
+    await expect(manage({ operation: 'remove', memberId: seat.id })).resolves.toMatchObject({ assistants: [] })
+    await expect(service.request({ action: 'send', conversationId, text: '@旧席位 你好', mentions: [seat.id] }))
+      .rejects.toThrow('只能提及当前会话中的成员')
+    await expect(service.request({ action: 'athena-profile', accountId })).resolves.toMatchObject({ name: 'Athena' })
     room = { ...room, joinNotices: undefined, assistants: [] }
     await service.request({ action: 'refresh' })
     expect(await service.request({ action: 'thread', conversationId })).toMatchObject({ joinNotices: notices })

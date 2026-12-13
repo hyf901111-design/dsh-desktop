@@ -8,10 +8,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { hash } from '../services/accounts/auth.js'
 import { AssistantMemories } from '../src/main/memory/assistant-memories'
 import { MessagingCloud } from '../src/main/messaging/cloud'
+import { AthenaService } from '../src/main/messaging/athena'
 import { MessagingService } from '../src/main/messaging/service'
 import { MessagingStore } from '../src/main/messaging/store'
 import { assistantGroupPermissions } from '../src/shared/athena-profile'
 
+const native = ['builtin:efund-ppt-maker', 'builtin:ework-equity-research']
+const skill = { id: 'skill-0123456789abcdef01234567', name: '会议小结', description: '整理会议纪要', instructions: '按决策和行动两段输出。' }
 const accounts = { owner: '1'.repeat(64), other: '2'.repeat(64), migration: '3'.repeat(64) }
 const profile = { name: '评审助手', character: 'athena', persona: '记录明确的偏好并给出出处。',
   model: { provider: 'ework-ark', model: 'deepseek-v4.1-flash' }, knowledgeFolderId: 'a'.repeat(32) }
@@ -88,6 +91,32 @@ describe('account-bound assistant sync', () => {
     expect(await json(request(syncPath('memory')))).toEqual({ revision: 2, value: clearedMemory })
   })
 
+  it('rejects local skill IDs, preserves cloud selections from legacy clients and honors revocation', async () => {
+    const path = syncPath('profile', 'athena:' + randomUUID())
+    await json(put(path, 0, { ...profile, skillIds: ['builtin:report'] }), 400)
+    const skillIds = ['builtin:efund-ppt-maker']
+    await json(put(path, 0, { ...profile, skillIds }))
+    await json(put(path, 1, profile))
+    expect((await json(request(path))).value.skillIds).toEqual(skillIds)
+    await json(put(path, 2, { ...profile, skillIds: [] }))
+    expect((await json(request(path))).value.skillIds).toEqual([])
+    await json(put(path, 3, null))
+  })
+
+  it('keeps owner-only instruction snapshots across legacy writes and rejects raw packages', async () => {
+    const path = syncPath('profile', 'athena:' + randomUUID())
+    for (const bad of [{ ...skill, id: native[0] }, { ...skill, scripts: ['run.py'] },
+      { ...skill, instructions: 'API_KEY=abcdef1234' }, { ...skill, instructions: 'x'.repeat(16001) }])
+      await json(put(path, 0, { ...profile, instructionSkills: [bad] }), 400)
+    await json(put(path, 0, { ...profile, instructionSkills: [skill] }))
+    await json(put(path, 1, { ...profile, skillIds: [] }))
+    expect((await json(request(path))).value.instructionSkills).toEqual([skill])
+    expect((await request(path, 'other')).status).toBe(404)
+    await json(put(path, 2, { ...profile, instructionSkills: [] }))
+    expect((await json(request(path))).value.instructionSkills).toEqual([])
+    await json(put(path, 3, null))
+  })
+
   it('atomically rejects stale writes, cascades deletion to memory and prevents resurrection', async () => {
     const assistantId = 'athena:' + randomUUID()
     const profilePath = syncPath('profile', assistantId)
@@ -120,7 +149,8 @@ describe('account-bound assistant sync', () => {
     await json(put(syncPath('profile'), 1, null), 400)
     await json(put(syncPath('memory'), 1, { ...memory, records: [{ ...memory.records[0], source: { sessionId: 'private' } }] }), 400)
     await json(put(syncPath('memory'), 1, { ...memory, records: memory.records.concat(memory.records) }), 400)
-    await json(put(profilePath, 0, { ...profile, persona: 'a'.repeat(16 * 1024) }), 413)
+    await json(put(profilePath, 0, { ...profile, persona: 'a'.repeat(16 * 1024) }), 400)
+    await json(put(profilePath, 0, { ...profile, persona: 'a'.repeat(96 * 1024) }), 413)
     await json(put(syncPath('memory'), 1, { ...memory, records: ['a'.repeat(1024 * 1024)] }), 413)
   })
 
@@ -139,10 +169,13 @@ describe('account-bound assistant sync', () => {
       const memories = new AssistantMemories(join(cache, 'private-memory'), encryption)
       const service = new MessagingService({
         root: cache, account: { authenticated: true, accountId, generation: 0, subscribeSessionChanged: () => () => {} },
-        athena: { models: async () => [], knowledgeFolders: async () => [] }, assistantMemories: memories,
+        athena: new AthenaService({
+          skills: () => name === 'first' ? [{ ...skill, enabled: true, portableInstructions: true }] : [],
+          readSkill: async () => ({ content: '---\nname: test\nprivate: do-not-copy\n---\n' + skill.instructions, directory: '/private/test' })
+        }), assistantMemories: memories,
         cloud: new MessagingCloud((route, init, signal) => route === '/directory'
           ? Promise.resolve(Response.json({ self: { id: accountId, name: accountId }, organization: null,
-            contacts: [], rooms: [], assistantSync: true, assistantMemoryPages: true }))
+            contacts: [], rooms: [], assistantSync: true, assistantMemoryPages: true, assistantCloudSkills: true, assistantSkillCatalog: { native, instructions: true } }))
           : request(route, accountId, { ...init, signal })),
         changed() {}, foreground: () => true, chooseFiles: async () => [], capture: async () => null
       })
@@ -152,7 +185,14 @@ describe('account-bound assistant sync', () => {
     }
     try {
       const legacy = new MessagingStore(join(root, 'first'), owner)
-      const assistant = legacy.createAssistant({ ...profile, groupPermissions: permissions }, owner)
+      const portable = { ...profile, skillIds: ['builtin:efund-ppt-maker', 'builtin:ework-equity-research'] }
+      const local = { ...profile, groupPermissions: permissions, skillIds: [...portable.skillIds, 'builtin:report'] }
+      const assistant = legacy.createAssistant(local, owner)
+      expect(legacy.assistantSyncProfile(assistant.id, native)).toEqual(portable)
+      legacy.restoreAthenaProfile(assistant.id, profile, native)
+      expect(legacy.athenaProfile(assistant.id).skillIds).toEqual(['builtin:report'])
+      legacy.restoreAthenaProfile(assistant.id, portable, native)
+      expect(legacy.athenaProfile(assistant.id)).toEqual(local)
       legacy.close()
       const first = newDevice('first', owner)
       const session = 'athena-' + 'a'.repeat(64)
@@ -175,10 +215,22 @@ describe('account-bound assistant sync', () => {
         })
       })
       const restored = await second.service.request({ action: 'athena-profile', accountId: owner, assistantId: assistant.id })
-      expect(restored).toEqual(profile)
+      expect(restored).toEqual(portable)
       expect(assistantGroupPermissions(restored)).toEqual({ readFiles: true, device: true, share: true, screenshot: true })
       expect(await second.service.request({ action: 'athena-memory', accountId: owner, assistantId: assistant.id, command: { type: 'document-read' } }))
         .toMatchObject({ enabled: false, rows: [expect.objectContaining({ content: '先写结果再写背景。' })] })
+
+      const save = { action: 'save-athena-profile', accountId: owner, assistantId: assistant.id }
+      await first.service.request({ ...save, profile: { ...local, skillIds: [...local.skillIds, skill.id] }, publishSkillIds: [skill.id] })
+      const readRemote = async () => (await json(request(syncPath('profile', assistant.id), owner))).value
+      await vi.waitFor(async () => expect(await readRemote()).toEqual({ ...portable, instructionSkills: [skill] }))
+      const third = newDevice('third', owner)
+      await third.service.request({ action: 'refresh' })
+      await vi.waitFor(async () => expect(await third.service.request({
+        action: 'athena-profile', accountId: owner, assistantId: assistant.id
+      })).toEqual({ ...portable, instructionSkills: [skill] }))
+      await third.service.request({ ...save, profile: portable, publishSkillIds: [] })
+      await vi.waitFor(async () => expect((await readRemote()).instructionSkills).toEqual([]))
 
       const other = newDevice('second', 'other')
       await other.service.request({ action: 'refresh' })

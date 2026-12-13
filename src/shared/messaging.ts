@@ -1,4 +1,4 @@
-import type { AthenaIdentity, AthenaProfile } from './athena-profile'
+import type { AssistantSkill, AthenaIdentity, AthenaProfile } from './athena-profile'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-host-apiproxy/api'
 import type { KnowledgeFolder } from './knowledge-library'
 import type { MemoryKind } from './memory'
@@ -44,6 +44,10 @@ export function messagingRoomAssistantPeople(room: MessagingRoom | undefined): M
   return (room?.assistants ?? []).map(({ id, name, character, groupMentionEnabled }) =>
     ({ id, name, assistantCharacter: character, ...(groupMentionEnabled === false && { groupMentionEnabled }) }))
 }
+export function ownsRoomAssistant(room: MessagingRoom, userId: string, memberId: string) {
+  return isMessagingGroupAssistant(memberId) && !!room.assistants?.some(seat => seat.id === memberId && seat.ownerId === userId)
+}
+
 export type MessagingGroupChange =
   | { operation: 'rename'; name: string }
   | { operation: 'invite'; memberIds: string[]; assistantIds?: string[] }
@@ -54,6 +58,8 @@ export type MessagingDirectory = {
   historySync?: true
   assistantSync?: true
   assistantMemoryPages?: true
+  assistantCloudSkills?: true
+  assistantSkillCatalog?: { native: string[]; instructions: true }
   cloudKnowledge?: true
   organization: MessagingPerson | null
   organizations?: MessagingPerson[]
@@ -135,6 +141,28 @@ export type MessagingDraft = {
   replyTo?: string
   mentions: string[]
 }
+// Only update selected, unambiguous mention tokens in editable drafts. Leave
+// quoted examples, unselected names and already-sent message text intact.
+export function refreshDraftMentions(draft: MessagingDraft, before: MessagingPerson[], after: MessagingPerson[]) {
+  const labels = before.filter(person => isMessagingGroupAssistant(person.id) && draft.mentions.includes(person.id))
+    .sort((a, b) => b.name.length - a.name.length)
+  if (!labels.length) return draft.text
+  let text = ''
+  let end = 0
+  for (const marker of draft.text.matchAll(/\x60{3}[\s\S]*?(?:\x60{3}|(?![\s\S]))|^[\t ]*>[^\n]*$|\x60[^\x60\n]*\x60|(@)/gmu)) {
+    if (!marker[1] || marker.index < end) continue
+    const tail = draft.text.slice(marker.index + 1)
+    const old = labels.find(item => tail.startsWith(item.name) && !/^[\w-]/u.test(tail.slice(item.name.length)))
+    if (!old || labels.some(item => item.id !== old.id && item.name === old.name)) continue
+    const current = after.find(item => item.id === old.id)
+    if (!current || current.name === old.name) continue
+    text += draft.text.slice(end, marker.index + 1) + current.name
+    end = marker.index + 1 + old.name.length
+  }
+  text += draft.text.slice(end)
+  return text.length <= MESSAGING_TEXT_LIMIT ? text : draft.text
+}
+
 export type MessagingConversation = {
   id: string
   kind: 'direct' | 'group'
@@ -203,10 +231,11 @@ export type MessagingRequests = {
   refresh: [{}, MessagingSnapshot]
   'athena-profile': [{ accountId: string; assistantId?: string }, AthenaProfile]
   'athena-models': [{ accountId: string }, ModelProviderGroup[]]
+  'athena-skills': [{ accountId: string }, AssistantSkill[]]
   'athena-knowledge-folders': [{ accountId: string }, KnowledgeFolder[]]
   'athena-memory': [{ accountId: string; assistantId: string; command: AssistantMemoryCommand }, AssistantMemoryDocument]
-  'save-athena-profile': [{ accountId: string; assistantId?: string; profile: AthenaProfile; initialProfile?: AthenaProfile }, AthenaProfile]
-  'create-assistant': [{ accountId: string; profile: AthenaProfile }, MessagingConversation]
+  'save-athena-profile': [{ accountId: string; assistantId?: string; profile: AthenaProfile; publishSkillIds?: string[]; initialProfile?: AthenaProfile }, AthenaProfile]
+  'create-assistant': [{ accountId: string; profile: AthenaProfile; publishSkillIds?: string[] }, MessagingConversation]
   'remove-assistant': [{ accountId: string; assistantId: string }, MessagingSnapshot]
   directory: [{ query?: string }, MessagingDirectory | null]
   'contact-avatar': [{ accountId: string; personId: string; revision: string }, { image?: string }]

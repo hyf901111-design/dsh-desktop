@@ -1,4 +1,5 @@
 import { parseAssistantSyncMemory } from '../../src/shared/assistant-memory-sync.ts'
+import { nativeSkills } from './cloud-skills.js'
 import { normalizeAthenaProfile } from '../../src/shared/athena-profile.ts'
 
 const primaryAssistant = 'athena:personal'
@@ -28,10 +29,17 @@ export function readAssistantSyncValue(kind, assistantId, value) {
   if (kind === 'memory') return parseAssistantSyncMemory(value)
   if (value === null && assistantId !== primaryAssistant) return null
   if (!objectWithKeys(value, ['name', 'character', 'persona', 'model', 'knowledgeFolderId', 'groupMentionEnabled',
-    'cloudKnowledge', 'shareGroupKnowledge', 'shareContactCloudKnowledge', 'groupSharedMemory']) ||
+    'cloudKnowledge', 'shareGroupKnowledge', 'shareContactCloudKnowledge', 'groupSharedMemory', 'skillIds', 'instructionSkills']) ||
+      (value.skillIds !== undefined && (!Array.isArray(value.skillIds) || !value.skillIds.every(id => nativeSkills.includes(id)))) ||
       (value.shareContactCloudKnowledge === true && assistantId !== primaryAssistant) ||
       (value.model !== undefined && !objectWithKeys(value.model, ['provider', 'model']))) return
-  try { return normalizeAthenaProfile(value) } catch { /* Reject invalid or unknown profile fields. */ }
+  try {
+    const profile = normalizeAthenaProfile(value)
+    if (value.instructionSkills !== undefined && !Array.isArray(value.instructionSkills)) return
+    if (value.instructionSkills?.length === 0) profile.instructionSkills = []
+    if (value.skillIds?.length === 0) profile.skillIds = []
+    return profile
+  } catch { /* Reject invalid or unknown profile fields. */ }
 }
 
 export async function listAssistantSync(db, userId) {
@@ -71,6 +79,8 @@ export function writeAssistantSync(db, userId, { kind, assistantId }, revision, 
   return db.prepare(`
     UPDATE yigoutong_assistant_sync SET payload = CASE
       WHEN ?2 = 'profile' AND ?4 IS NOT NULL THEN json_patch(json_patch('{}', json_object(
+        'instructionSkills', json(payload -> '$.instructionSkills'),
+        'skillIds', json(payload -> '$.skillIds'),
         'groupMentionEnabled', json(payload -> '$.groupMentionEnabled'),
         'groupSharedMemory', json(payload -> '$.groupSharedMemory'),
         'cloudKnowledge', CASE WHEN json_extract(payload, '$.knowledgeFolderId') IS json_extract(?4, '$.knowledgeFolderId')

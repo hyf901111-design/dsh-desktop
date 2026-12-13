@@ -17,6 +17,12 @@ const room: MessagingRoom = {
   ]
 }
 const participants = groupParticipants(room, directory)
+it('routes explicit report revisions with a separate editable format clause to work mode', () => {
+  const task = '@群主的Apollo 请修改研报内容，只保留给定数字。正文限300字，单页可编辑 DOCX。'
+  expect(groupActionRequest(task, participants)?.tools).toEqual(['athena_work'])
+  expect(groupActionRequest(task.replace('单页可编辑', '不要生成'), participants)?.tools ?? []).not.toContain('athena_work')
+})
+
 const lead = participants.find(participant => participant.id === 'one')!
 const eligible = new Set(['two', 'three'])
 

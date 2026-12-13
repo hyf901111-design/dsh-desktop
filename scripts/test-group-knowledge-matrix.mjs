@@ -2,12 +2,15 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
+import { unzipSync, strFromU8 } from 'fflate'
 import { build } from 'esbuild'
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import { hash } from '../services/accounts/auth.js'
 
 const names = { asker: 'aso', owner: 'owner', stranger: 'stranger', independent: 'independent' }
 const token = { asker: 'a'.repeat(64), owner: 'b'.repeat(64), stranger: 'c'.repeat(64), ownerOtherDevice: 'd'.repeat(64), independent: 'e'.repeat(64) }
+let privateFailures = 0
+let revokeDuringAnswer
 const sentToModel = []
 const slowAssignments = ['核对松塔资料中的口令', '给出松塔共享背景']
 const models = await build({ entryPoints: ['services/hosted-ai/cloudflare-worker.js'],
@@ -38,11 +41,19 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
       const input = await request.json()
       const text = input.messages.at(-1).content
       const context = JSON.parse(text.slice(text.indexOf('\n') + 1, text.indexOf('\n\n问题：')))
-      sentToModel.push({ ...context, system: input.messages[0].content })
+      sentToModel.push({ ...context, thinking: input.thinking, system: input.messages[0].content })
       const evidence = context.knowledge.map(item => item.text).join('\n')
       const concrete = /(?:CLOUD-FOXTROT|LOCAL-TANGO)/u.exec(evidence)?.[0] ?? context.memory.match(/MEMORY-PAPAYA/u)?.[0] ?? '资料不足'
       const correction = context.contributions && context.originalRequest.includes('补派验收')
-      const content = correction ? JSON.stringify({ status: 'resolved', handoffs: [],
+      if (privateFailures > 0) {
+        privateFailures--
+        return new Response(null, { status: 504 })
+      }
+      if (revokeDuringAnswer) await revokeDuringAnswer()
+      const content = context.instructionSkill?.instructions === '按决策和行动两段输出。' ? '决策：通过。行动：记录。' :
+        input.messages[0].content.includes('本轮已调用云端技能') ? JSON.stringify({
+        title: '青岚模拟经营分析', subtitle: '仅作测试', sections: [{ heading: '收入增长', points: ['收入增长 25% & 毛利率 30%'] }]
+      }) : correction ? JSON.stringify({ status: 'resolved', handoffs: [],
         reply: '@owner的Apollo @stranger的Zeus 请各自补充。\n@owner的Apollo 请核对松塔计划口令。注明出处。\n@stranger的Zeus 请补充项目下一步。' })
         : context.collaborators ? JSON.stringify({ status: 'handoff', reply: '先按下列分工处理。', handoffs:
         context.collaborators.map(({ key }, index) => ({ to: key, task: index ? '列出松塔讨论中的下一步' : '核对松塔的口令并报告出处' })) })
@@ -231,10 +242,13 @@ try {
   assert.deepEqual(searchAccepted.mentions, [agent.id])
   assert.equal(await db.prepare('SELECT id FROM ework_group_knowledge_tasks WHERE message_id=?').bind(search.id).first(), null)
 
+  await configure({ cloudKnowledge: true, name: 'Paris', character: 'paris' })
   const separate = { ...question(), mentions: [agent.id, peer.id],
     text: '@owner的Apollo 松塔项目的口令是什么？@owner的Athena 青杉项目的流程怎么规定？' }
   assert.deepEqual(new Set((await post(separate)).groupKnowledgeAssignments), new Set(separate.mentions))
-  await Promise.all([reply(separate.id), reply(separate.id, peer.id)])
+  const responses = await Promise.all([reply(separate.id), reply(separate.id, peer.id)])
+  assert.deepEqual(responses.map(row => row.senderName), ['owner的Paris', 'owner的Athena'])
+  await configure({ cloudKnowledge: true })
   const tasks = await db.prepare('SELECT assistant_id AS seat, question FROM ework_group_knowledge_tasks WHERE message_id=?').bind(separate.id).all()
   const questions = Object.fromEntries(tasks.results.map(task => [task.seat, task.question]))
   assert.deepEqual(questions, { [agent.id]: '松塔项目的口令是什么？', [peer.id]: '青杉项目的流程怎么规定？' })
@@ -384,6 +398,7 @@ try {
   assert.match(directReply.text, /资料不足/u)
   assert.deepEqual(sentToModel.at(-1).knowledge, [], 'group knowledge sharing does not grant access from a private chat')
   assert.equal(sentToModel.at(-1).memory, '')
+  assert.equal(sentToModel.at(-1).thinking, undefined)
   assert.match(sentToModel.at(-1).system, /ROLE-TONE-CALM/u)
   assert.equal((await bill()).at(-1).user_id, names.asker)
   const followup = { ...directQuestion, id: randomUUID(), text: '复述一下刚才的回答。', replyTo: directReply.id }
@@ -428,6 +443,89 @@ try {
   await json(send('/messages', 'asker', { ...directQuestion, id: randomUUID(), assistantId: privateRoom.contactAssistant.id,
     replyTo: directQuestion.id }), 403)
   await json(send('/rooms/manage', 'asker', { id: privateRoom.id, operation: 'invite', memberIds: [names.owner] }), 404)
+  // An existing group keeps its seat across edits and a rename back. Exercise both
+  // a sender using a cached directory and one who has picked the refreshed name.
+  for (const [name, character, label] of [['Paris', 'paris', 'Apollo'], ['Paris', 'paris', 'Paris'], ['Apollo', 'apollo', 'Paris']]) {
+    await configure({ name, character, cloudKnowledge: true })
+    const directory = await json(request('/directory', 'asker'))
+    const seat = directory.rooms.find(item => item.id === room.id).assistants.find(item => item.id === agent.id)
+    assert.equal(seat.name, 'owner的' + name)
+    assert.equal(seat.character, character)
+    const query = question()
+    query.text = query.text.replace('Apollo', label)
+    const result = await expectReply(query, /CLOUD-FOXTROT/u, 'existing group after profile edit')
+    assert.equal(result.senderName, seat.name)
+    assert.ok(sentToModel.at(-1).system.includes('角色名称：' + name))
+  }
+  const skillIds = ['builtin:efund-ppt-maker', 'builtin:ework-equity-research']
+  await configure({ skillIds })
+  await configure({}) // legacy write must not remove configured skills
+  assert.deepEqual((await json(request(profilePath, 'owner'))).value.skillIds, skillIds)
+  for (const [message, assistantId, extension, entry] of [
+    [{ ...directQuestion, id: randomUUID(), text: '请制作2页PPTX' }, privateRoom.contactAssistant.id, '.pptx', 'ppt/slides/slide2.xml'],
+    [{ ...question(), text: '@owner的Apollo 请撰写研报并交付DOCX' }, agent.id, '.docx', 'word/document.xml']
+  ]) {
+    const previous = sentToModel.length
+    await post(message)
+    const answer = await reply(message.id, assistantId)
+    assert.equal(answer.attachments.length, 1, answer.text)
+    const [file] = answer.attachments
+    assert.ok(file.name.endsWith(extension))
+    const path = '/attachments/' + file.id
+    const download = await request(path, 'asker')
+    assert.equal(download.status, 200)
+    const bytes = new Uint8Array(await download.arrayBuffer())
+    assert.equal(bytes.byteLength, file.size)
+    assert.match(strFromU8(unzipSync(bytes)[entry]), /25% &amp; 毛利率 30%/)
+    assert.equal((await request(path, 'independent')).status, 404)
+    if (extension === '.pptx') assert.equal((await request(path, 'owner')).status, 404)
+    await post(message)
+    assert.equal((await reply(message.id, assistantId)).attachments[0].id, file.id)
+    assert.equal(sentToModel.length, previous + 1)
+    assert.equal((await bill()).at(-1).user_id, names.asker)
+  }
+  const custom = { id: 'skill-0123456789abcdef01234567', name: '会议小结', description: '整理会议纪要', instructions: '按决策和行动两段输出。' }
+  assert.deepEqual((await json(request('/directory', 'owner'))).assistantSkillCatalog, { native: skillIds, instructions: true })
+  await configure({ instructionSkills: [custom] })
+  await configure({})
+  for (const [message, seat] of [
+    [{ ...directQuestion, id: randomUUID(), text: '请调用「会议小结」处理本次讨论' }, privateRoom.contactAssistant.id],
+    [{ ...question(), text: '@owner的Apollo 请帮我整理会议纪要' }, agent.id]
+  ]) {
+    await post(message)
+    assert.match((await reply(message.id, seat)).text, /决策：通过。行动：记录。/)
+    assert.equal(sentToModel.at(-1).instructionSkill.name, custom.name)
+    assert.deepEqual(sentToModel.at(-1).thinking, seat === agent.id ? undefined : { type: 'disabled' })
+    assert.equal(sentToModel.at(-1).system.includes('ROLE-TONE-CALM'), seat === agent.id)
+    assert.equal(sentToModel.at(-1).system.includes('按本轮指令技能约定的格式'), seat !== agent.id)
+    assert.ok(!sentToModel.at(-1).system.includes(custom.instructions))
+  }
+  for (const failures of [1, 2]) {
+    const message = { ...directQuestion, id: randomUUID(), text: '请调用会议小结整理讨论' }
+    const previous = sentToModel.length
+    const entries = (await bill()).length
+    privateFailures = failures
+    await post(message)
+    const result = await reply(message.id, privateRoom.contactAssistant.id)
+    if (failures === 1) assert.match(result.text, /决策：通过。行动：记录。/)
+    else {
+      assert.match(result.text, /超时/)
+      assert.equal(result.groupRunFailed, true)
+    }
+    await post(message)
+    assert.equal((await reply(message.id, privateRoom.contactAssistant.id)).id, result.id)
+    assert.equal(sentToModel.length, previous + 2)
+    assert.equal((await bill()).length, entries + 1)
+  }
+  const revokedSkill = { ...directQuestion, id: randomUUID(), text: '调用会议小结处理本次讨论' }
+  revokeDuringAnswer = () => configure({ instructionSkills: [] })
+  await post(revokedSkill)
+  assert.match((await reply(revokedSkill.id, privateRoom.contactAssistant.id)).text, /配置已变更/)
+  revokeDuringAnswer = undefined
+  await configure({ skillIds: [] })
+  const disabledSkill = { ...directQuestion, id: randomUUID(), text: '请制作2页PPTX' }
+  await post(disabledSkill)
+  assert.equal((await reply(disabledSkill.id, privateRoom.contactAssistant.id)).attachments.length, 0)
   await configure({ groupMentionEnabled: false })
   await json(send('/contacts/assistant-chat', 'asker', { ownerId: names.owner }), 403)
   await json(send('/messages', 'asker', { ...directQuestion, id: randomUUID() }), 403)
@@ -435,6 +533,26 @@ try {
   assert.ok(!afterDisable.contactAssistants.some(item => item.ownerId === names.owner))
   assert.equal(afterDisable.rooms.find(item => item.id === privateRoom.id).contactAssistant.unavailable, true)
 
+  // The non-admin owner removes the assistant while inference is in progress.
+  // A new invitation must not revive the old task or lose its prior replies.
+  const inFlight = { ...question(), text: '@stranger的Zeus 请整理最新讨论', mentions: [extra.id] }
+  let removed
+  revokeDuringAnswer = async () => {
+    removed = (await json(send('/rooms/manage', 'stranger', { id: room.id, operation: 'remove', memberId: extra.id }))).room
+  }
+  assert.deepEqual((await post(inFlight)).groupKnowledgeAssignments, [extra.id])
+  for (let attempt = 0; attempt < 100 && !removed; attempt++) await wait(50)
+  revokeDuringAnswer = undefined
+  assert.ok(removed && !removed.assistants.some(seat => seat.id === extra.id))
+  assert.equal(await db.prepare('SELECT id FROM ework_group_knowledge_tasks WHERE message_id=?').bind(inFlight.id).first(), null)
+  const rejoined = { ...extra, id: 'assistant-' + randomUUID() }
+  await json(send('/rooms/invite-with-assistants', 'stranger', { id: room.id, memberIds: [], assistants: [rejoined] }))
+  const newRequest = { ...inFlight, id: randomUUID(), mentions: [rejoined.id] }
+  await post(newRequest)
+  assert.match((await reply(newRequest.id, rejoined.id)).text, /MEMORY-PAPAYA/u)
+  const history = (await inbox('asker')).messages
+  assert.ok(!history.some(message => message.replyTo === inFlight.id))
+  assert.ok(history.some(message => message.senderId === extra.id && message.replyTo === dispatch.id))
   await json(request(item, 'owner', { method: 'DELETE' }))
   await json(request(item + '/file', 'owner'), 404)
   assert.deepEqual((await json(request('/cloud-knowledge?q=CLOUD-FOXTROT&offset=0', 'owner'))).items, [])

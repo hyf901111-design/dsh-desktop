@@ -8,7 +8,7 @@ import { isKnowledgeFileId } from '../../shared/knowledge-drag'
 import { assistantGroupPermissions, athenaKnowledgeFields, normalizeAthenaProfile, type AthenaProfile } from '../../shared/athena-profile'
 import { isMessagingEmoji } from '../../shared/messaging-emoji'
 import {
-  ATHENA_PERSON, MESSAGING_ATHENA, canRecallMessagingMessage, formatProactiveAgentMessage, isMessagingAssistant, isMessagingGroupAssistant, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, parseProactiveAgentMessage, MESSAGING_ATTACHMENT_COUNT,
+  ATHENA_PERSON, MESSAGING_ATHENA, ownsRoomAssistant, canRecallMessagingMessage, formatProactiveAgentMessage, isMessagingAssistant, isMessagingGroupAssistant, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, parseProactiveAgentMessage, MESSAGING_ATTACHMENT_COUNT,
   MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_REACTION_BATCH, MESSAGING_REACTION_LIMIT, MESSAGING_STICKER_BYTES, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingForwardedChild,
   type MessagingForwardedEntry, type MessagingForwardedRecord, type MessagingGroupChange,
@@ -250,12 +250,12 @@ export class MessagingService {
     this.reconcile()
   }
 
-  previewAttachment(attachmentId: string) {
+  async previewAttachment(attachmentId: string) {
     const session = this.ensureSession()
     if (!session) throw Error('请登录 EWork 后查看聊天附件。')
+    // History may arrive before inbox delivery, with metadata but no local bytes.
+    const file = await this.readChatAttachment(session, requireId(attachmentId))
     this.current(session)
-    const file = session.store.attachment(requireId(attachmentId))
-    if (!file) throw Error('本机未下载该聊天附件，或附件已移除。')
     return {
       file,
       available: () => {
@@ -661,7 +661,7 @@ export class MessagingService {
       this.current(session)
     } while (revision !== session.directoryRevision)
     if (directory.self.id !== session.accountId) throw Error('聊天账号与当前账号不一致。')
-    const previous = session.store.directory()
+    const previous = session.store.storedDirectory()
     const changed = JSON.stringify(previous) !== JSON.stringify(directory)
     if (changed) {
       if (directory.historySync && directory.rooms.some(room => !previous?.rooms.some(prior => prior.id === room.id)))
@@ -723,7 +723,7 @@ export class MessagingService {
     }
     session.assistantSyncPending = syncAccountAssistants({
       owner: session.accountId, store: session.store, memories: this.options.assistantMemories,
-      memoryPages: directory.assistantMemoryPages,
+      memoryPages: directory.assistantMemoryPages, nativeSkills: directory.assistantSkillCatalog?.native,
       cloud: this.options.cloud, signal: session.abort.signal,
       current: () => this.current(session),
       memoryAvailable: id => this.assistantMemoryAvailable(session, id),
@@ -790,7 +790,12 @@ export class MessagingService {
       this.current(session)
       this.updateRemoteGroupTyping(session, visible, assistantTyping)
       // Group delivery and newly joined members can arrive before the next directory refresh.
-      const needsGroupDirectory = messages.some(wire => wire.roomId && !directory.rooms.some(room => room.id === wire.roomId)) ||
+      const needsGroupDirectory = messages.some(wire => {
+        if (!wire.roomId) return false
+        const room = directory.rooms.find(item => item.id === wire.roomId)
+        return !room || wire.mentions.some(id => isMessagingGroupAssistant(id) &&
+          !room.assistants?.some(seat => seat.id === id) && room.contactAssistant?.id !== id)
+      }) ||
         knowledgeRequests.some(request => !directory.rooms.some(room => room.id === request.roomId &&
           room.memberIds.includes(request.requesterId) && room.assistants?.some(seat =>
             seat.id === request.assistantId && seat.profileId === request.profileId && seat.ownerId === session.accountId)))
@@ -1166,7 +1171,8 @@ export class MessagingService {
         const active = AbortSignal.any([signal, AbortSignal.timeout((groupAction || groupWork ? 15 : 5) * 60_000)])
         const scopeCurrent = () => {
           const latest = store.athenaProfile(assistant.profileId)
-          return !!latest && (!localKnowledgeFolder || (latest.knowledgeFolderId === localKnowledgeFolder && !latest.cloudKnowledge)) &&
+          return !!latest && (!ownerRequest || isDeepStrictEqual(latest.skillIds, profile.skillIds)) &&
+            (!localKnowledgeFolder || (latest.knowledgeFolderId === localKnowledgeFolder && !latest.cloudKnowledge)) &&
             (!groupAction || !groupPermissionProblem(latest, groupAction.tools))
         }
         const isCurrent = () => {
@@ -1242,6 +1248,7 @@ export class MessagingService {
             } : {}),
             collaborationRequested: planning || undefined,
             roundPhase: groupAction ? undefined : roundPhase,
+            ...(ownerRequest && profile.skillIds && { skillIds: profile.skillIds }),
             profile: { name: profile.name, persona: '' }, model: profile.model, signal: active,
             isVisible: () => session.visibleThread === conversationId && this.options.foreground(),
             knowledgeFolderId: groupAction ? undefined : localKnowledgeFolder,
@@ -1420,7 +1427,8 @@ export class MessagingService {
         if (change.operation === 'leave') return null
         throw Error(inactiveRoom)
       }
-      const requiresOwner = change.operation !== 'leave' && change.operation !== 'invite'
+      const requiresOwner = change.operation === 'rename' ||
+        (change.operation === 'remove' && !ownsRoomAssistant(room, session.accountId, change.memberId))
       if (requiresOwner && room.ownerId && room.ownerId !== session.accountId)
         throw new MessagingCloudError(403, 'ROOM_MANAGEMENT_FORBIDDEN')
       if (change.operation === 'remove' && change.memberId === session.accountId)
@@ -1644,9 +1652,9 @@ export class MessagingService {
     const profile = store.athenaProfile(assistantId)
     if (!athena || !profile) throw Error('当前智能体不可用。')
     const { name, persona, model, knowledgeFolderId, cloudKnowledge } = profile
-    const sameKnowledgeScope = () => {
+    const sameAssistantScope = () => {
       const latest = store.athenaProfile(assistantId)
-      return !!latest && latest.knowledgeFolderId === knowledgeFolderId && !!latest.cloudKnowledge === !!cloudKnowledge
+      return !!latest && isDeepStrictEqual(latest.skillIds, profile.skillIds) && latest.knowledgeFolderId === knowledgeFolderId && !!latest.cloudKnowledge === !!cloudKnowledge
     }
     const topic = athenaTopicCommand.exec(message.text)
     const instruction = topic ? message.text.slice(topic[0].length) : message.text
@@ -1685,7 +1693,7 @@ export class MessagingService {
     const run = (pendingTurn?.tail ?? Promise.resolve()).then(async () => {
       if (signal.aborted) return
       this.current(session)
-      if (!store.message(message.id) || !sameKnowledgeScope()) return
+      if (!store.message(message.id) || !sameAssistantScope()) return
       const active = AbortSignal.any([signal, AbortSignal.timeout(15 * 60_000)])
       let reply: Awaited<ReturnType<typeof athena.run>>
       let executingSession: string | undefined
@@ -1765,6 +1773,7 @@ export class MessagingService {
               pending.progress = label
               this.options.changed()
             },
+            ...(profile.skillIds && { skillIds: profile.skillIds }),
             profile: { name, persona }, model, knowledgeFolderId: needsOwnerScope ? undefined : knowledgeFolderId,
             cloudKnowledge: cloudKnowledge || undefined,
             searchHistory: (query, offset) => {
@@ -1781,7 +1790,7 @@ export class MessagingService {
               const item = ref && store.message(ref.messageId)
               if (item?.conversationId === assistantId && !item.recalled && item.attachments.some(file => file.id === id)) return store.attachment(id)
             },
-            isCurrent: () => !signal.aborted && store.athenaSessionId(undefined, assistantId) === target && sameKnowledgeScope(),
+            isCurrent: () => !signal.aborted && store.athenaSessionId(undefined, assistantId) === target && sameAssistantScope(),
             messages: (query, title, offset) => {
               this.current(session)
               return store.searchMessages(query, title, offset, assistantId)
@@ -2080,6 +2089,7 @@ export class MessagingService {
         return document
       }
       case 'athena-profile':
+      case 'athena-skills':
       case 'athena-models':
       case 'athena-knowledge-folders':
       case 'create-assistant':
@@ -2087,6 +2097,7 @@ export class MessagingService {
       case 'save-athena-profile': {
         if (!this.options.athena) throw Error('个人助手当前不可用。')
         if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新打开助手设置。')
+        if (request.action === 'athena-skills') return this.options.athena.skills(session.accountId)
         if (request.action === 'athena-models') {
           const groups = await this.options.athena.models(session.abort.signal)
           this.current(session)
@@ -2114,12 +2125,30 @@ export class MessagingService {
           const before = normalizeAthenaProfile(request.initialProfile)
           const keepKnowledge = athenaKnowledgeFields.every(key => isDeepStrictEqual(profile[key], before[key]))
           profile = normalizeAthenaProfile(Object.fromEntries(
-            (['character', 'name', 'persona', 'model', 'groupPermissions', 'groupMentionEnabled', 'groupSharedMemory', ...athenaKnowledgeFields] as const)
+            (['character', 'name', 'persona', 'model', 'skillIds', 'groupPermissions', 'groupMentionEnabled', 'groupSharedMemory', ...athenaKnowledgeFields] as const)
               .map(key => [key, athenaKnowledgeFields.some(field => field === key)
                 ? (keepKnowledge ? existing[key] : profile[key])
                 : (isDeepStrictEqual(profile[key], before[key]) ? existing[key] : profile[key])])
           ))
         }
+        const addedSkills = profile.skillIds?.filter(id => creating || !existing?.skillIds?.includes(id))
+        if (addedSkills?.length) {
+          const catalog = this.options.athena.skills(session.accountId)
+          if (addedSkills.some(id => !catalog.some(skill => skill.id === id && skill.enabled)))
+            throw Error('所选技能已停用或移除，请重新选择。')
+        }
+        // Renderer input cannot supply instruction content or grant a skill to another device.
+        delete profile.instructionSkills
+        const prior = existing?.instructionSkills ?? []
+        let published = prior.filter(s => !existing?.skillIds?.includes(s.id) || profile.skillIds?.includes(s.id))
+        if (request.publishSkillIds !== undefined) {
+          if (!store.directory()?.assistantSkillCatalog?.instructions) throw Error('服务暂不支持同步指令技能。')
+          if (!creating && request.initialProfile && !isDeepStrictEqual(request.initialProfile.instructionSkills ?? [], prior))
+            throw Error('其他设备已修改云端技能，请重新打开设置。')
+          published = await this.options.athena.publishSkills(session.accountId, profile.skillIds ?? [], request.publishSkillIds, prior)
+          this.current(session)
+        }
+        if (published.length) profile.instructionSkills = published
         const previous = creating ? undefined : existing?.model
         const model = profile.model
         if (model && (model.provider !== previous?.provider || model.model !== previous.model)) {
@@ -2149,7 +2178,7 @@ export class MessagingService {
         if (!latest) throw Error('找不到该智能体。')
         if (!isDeepStrictEqual(latest, existing)) throw Error('其他设备更新了智能体设置，请再次保存以合并修改。')
         store.saveAthenaProfile(profile, assistantId)
-        if (latest.knowledgeFolderId !== profile.knowledgeFolderId || !!latest.cloudKnowledge !== !!profile.cloudKnowledge)
+        if (!isDeepStrictEqual(latest.skillIds, profile.skillIds) || latest.knowledgeFolderId !== profile.knowledgeFolderId || !!latest.cloudKnowledge !== !!profile.cloudKnowledge)
           store.athenaSessionId('fresh', assistantId)
         this.queueAssistantSync(session)
         this.options.changed()

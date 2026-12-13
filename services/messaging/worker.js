@@ -1,3 +1,4 @@
+import { nativeSkills, renderSkillArtifact } from './cloud-skills.js'
 import { createHash } from 'node:crypto'
 import { authenticate, authError, hash } from '../accounts/auth.js'
 import { readForwardedRecord } from '../../src/shared/messaging-forwarded.ts'
@@ -22,7 +23,7 @@ const PREFIX = '/v1/messaging'
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 const MAX_AVATAR_BYTES = 512 * 1024
 const MAX_JSON_BYTES = 64 * 1024
-const MAX_ASSISTANT_PROFILE_BYTES = 16 * 1024
+const MAX_ASSISTANT_PROFILE_BYTES = 96 * 1024
 const MAX_LEGACY_ASSISTANT_MEMORY_REQUEST_BYTES = 1024 * 1024
 const MAX_ASSISTANT_MEMORY_PART_BYTES = 256 * 1024
 const MAX_INBOX_BYTES = 6 * 1024 * 1024
@@ -105,23 +106,30 @@ function readAttachment(value) {
 }
 
 function failedHostedGroupReply(text) {
-  return ['本次处理超时。你可以重新发起这一步。', '发起人的模型额度不足，本次未能完成。',
+  return ['模型回复中断，请稍后重试。', '模型服务繁忙，请稍后重试。', '该技能已停用，本次未发送文件。', '本次处理超时。你可以重新发起这一步。', '发起人的模型额度不足，本次未能完成。',
     '这一步暂时未能完成，请重试。', '本次没有生成可显示的答复。'].includes(text)
 }
 
 async function runHostedKnowledge(env) {
   const db = env.ACCOUNTS_DB
-  const send = async (task, id) => {
+  const send = async (task, id, output) => {
     const actor = await getMembership(db, task.deliveryUserId)
     if (actor?.membership_id !== task.owner_membership_id) return false
     const senderName = `${messagingDisplayName({ display_name: task.ownerName, username: task.ownerUsername })}的${task.assistantName}`
-    const groupAssignments = JSON.parse(task.assignments ?? '[]')
+    const groupAssignments = Array.isArray(output) ? output : []
+    const attachments = []
+    if (!Array.isArray(output)) {
+      const { name, mime, bytes } = renderSkillArtifact(output)
+      const attachment = readAttachment({ id: output.attachmentId, name, mime, size: bytes.byteLength })
+      if (await storeAttachment(db, env.MESSAGING_ATTACHMENTS, actor, attachment, bytes) !== true) return false
+      attachments.push(attachment)
+    }
     const message = { id, roomId: task.room_id, replyTo: task.message_id, senderId: task.assistant_id, senderName,
-      text: task.answer, mentions: groupAssignments.map(item => item.assistantId), attachments: [], createdAt: Date.now(),
+      text: task.answer, mentions: groupAssignments.map(item => item.assistantId), attachments, createdAt: Date.now(),
       ...(groupAssignments.length && { groupAssignments }),
       ...(failedHostedGroupReply(task.answer) && { groupRunFailed: true }) }
     const questions = groupAssignments.length ? hostedGroupRequests(message, [], true) : undefined
-    const saved = await sendMessage(db, actor, message, hash(JSON.stringify([id, task.answer])), undefined,
+    const saved = await sendMessage(db, actor, message, hash(JSON.stringify([id, task.answer, ...attachments])), undefined,
       { enabled: true, replyTask: task.id, questions })
     return saved.result === 'accepted' || saved.result === 'recalled'
   }
@@ -318,17 +326,23 @@ async function upload(request, db, bucket, actor, id, url) {
   requireRequest(url.searchParams.getAll('name').length === 1 && isFileName(name) && isMime(mime))
   const data = await readBody(request, MAX_ATTACHMENT_BYTES, 30_000)
   const attachment = { id, name, mime, size: data.byteLength }
+  const stored = await storeAttachment(db, bucket, actor, attachment, data)
+  if (stored !== true) return authError('ATTACHMENT_UNAVAILABLE', stored)
+  return json({ attachment })
+}
+
+async function storeAttachment(db, bucket, actor, attachment, data) {
   const fingerprint = createHash('sha256').update(data).digest('hex')
   const reserved = await reserveAttachment(db, actor, attachment, fingerprint, Date.now())
-  if (!reserved) return authError('ATTACHMENT_UNAVAILABLE', 409)
+  if (!reserved) return 409
   if (reserved.ready !== 1) {
     await bucket.put(reserved.object_key, data, { onlyIf: new Headers({ 'if-none-match': '*' }), sha256: fingerprint })
     if (!await finishAttachment(db, actor, reserved.object_key, Date.now())) {
       await bucket.delete(reserved.object_key)
-      return authError('ATTACHMENT_UNAVAILABLE', 403)
+      return 403
     }
   }
-  return json({ attachment })
+  return true
 }
 
 async function download(db, bucket, actor, id) {
@@ -543,6 +557,7 @@ export async function handleMessaging(request, env, ctx) {
     }
     if (avatarRequest) return await accountAvatar(request, db, user, avatarOwner ?? user.id, privateHeaders, env.MESSAGING_WRITE_LIMITER)
     if (path === '/directory') return json({ ...await readDirectory(db, user, !!env.HOSTED_GROUP_AI), historySync: true, assistantSync: true, assistantMemoryPages: true,
+      ...(bucket && env.HOSTED_GROUP_AI && { assistantCloudSkills: true, assistantSkillCatalog: { native: nativeSkills, instructions: true } }),
       ...(bucket && env.HOSTED_GROUP_AI && { cloudKnowledge: true }) })
     if (assistantSync) {
       if (method === 'PUT' && env.MESSAGING_WRITE_LIMITER) {

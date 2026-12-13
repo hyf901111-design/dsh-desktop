@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { DEFAULT_ATHENA_PROFILE, portableAthenaProfile, type AthenaProfile, type PortableAthenaProfile } from '../../shared/athena-profile'
 import {
-  messagingConversationId, messagingDirectContacts, messagingRoomAssistantPeople, recalledMessagingMessage, isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT, MESSAGING_GROUP_MEMBER_LIMIT,
+  messagingConversationId, messagingDirectContacts, messagingRoomAssistantPeople, refreshDraftMentions, recalledMessagingMessage, isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT, MESSAGING_GROUP_MEMBER_LIMIT,
   type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft, type MessagingGroupJoinNotice, type MessagingReaction, type MessagingReactionState,
   MESSAGING_STICKER_COUNT, type MessagingMessage, type MessagingPerson, type MessagingRoom, type MessagingSticker,
   type MessagingStickerImage, type MessagingThread, type MessagingWireMessage
@@ -253,6 +253,24 @@ export class MessagingStore {
   }
 
   directory(): MessagingDirectory | null {
+    // The worker may still be syncing. Project the owner's saved profile over
+    // the raw roster, without ever matching another owner's athena:personal.
+    const directory = this.storedDirectory()
+    if (!directory) return null
+    const profiles = new Map<string, AthenaProfile | undefined>()
+    for (const room of directory.rooms) for (const seat of room.assistants ?? []) {
+      if (seat.ownerId !== this.owner) continue
+      if (!profiles.has(seat.profileId)) profiles.set(seat.profileId, this.storedAthenaProfile(seat.profileId))
+      const profile = profiles.get(seat.profileId)
+      if (profile) {
+        seat.name = directory.self.name + '的' + profile.name
+        seat.character = profile.character
+      }
+    }
+    return directory
+  }
+
+  storedDirectory(): MessagingDirectory | null {
     return this.unpack<MessagingDirectory>(this.db.prepare("SELECT payload FROM settings WHERE key='directory'").get()) ?? null
   }
 
@@ -400,12 +418,20 @@ export class MessagingStore {
   }
 
   draft(conversationId: string | null): MessagingDraft {
-    return this.unpack<MessagingDraft>(this.db.prepare('SELECT payload FROM drafts WHERE conversation=?').get(conversationId ?? '')) ??
-      { conversationId, text: '', attachments: [], mentions: [] }
+    const saved = this.unpack<MessagingDraft & { labels?: MessagingPerson[] }>(
+      this.db.prepare('SELECT payload FROM drafts WHERE conversation=?').get(conversationId ?? ''))
+    if (!saved) return { conversationId, text: '', attachments: [], mentions: [] }
+    const { labels, ...draft } = saved
+    if (conversationId && labels?.length)
+      draft.text = refreshDraftMentions(draft, labels, messagingRoomAssistantPeople(this.activeRoom(conversationId)))
+    return draft
   }
 
   saveDraft(draft: MessagingDraft) {
-    this.db.prepare('INSERT OR REPLACE INTO drafts VALUES(?, ?)').run(draft.conversationId ?? '', JSON.stringify(draft))
+    const labels = draft.conversationId && draft.mentions.some(isMessagingGroupAssistant)
+      ? messagingRoomAssistantPeople(this.activeRoom(draft.conversationId)).filter(person => draft.mentions.includes(person.id))
+      : undefined
+    this.db.prepare('INSERT OR REPLACE INTO drafts VALUES(?, ?)').run(draft.conversationId ?? '', JSON.stringify({ ...draft, labels }))
     return draft
   }
 
@@ -540,10 +566,10 @@ export class MessagingStore {
     return this.unpack<AthenaProfile>(this.db.prepare('SELECT payload FROM settings WHERE key=?').get(athenaKey('athena-profile', assistantId)))
   }
 
-  assistantSyncProfile(assistantId: string): PortableAthenaProfile | null | undefined {
+  assistantSyncProfile(assistantId: string, native: string[]): PortableAthenaProfile | null | undefined {
     if (this.assistantSyncDeleted(assistantId)) return null
     const profile = this.athenaProfile(assistantId)
-    return profile && portableAthenaProfile(profile)
+    return profile && portableAthenaProfile({ ...profile, skillIds: profile.skillIds?.filter(id => native.includes(id)) })
   }
 
   assistantSyncIds() {
@@ -579,17 +605,21 @@ export class MessagingStore {
     this.db.prepare('DELETE FROM settings WHERE key=?').run(athenaKey('assistant-memory-upload', assistantId))
   }
 
-  restoreAthenaProfile(assistantId: string, profile: PortableAthenaProfile) {
+  restoreAthenaProfile(assistantId: string, profile: PortableAthenaProfile, native: string[] | undefined) {
     const existing = this.athenaProfile(assistantId)
     const groupPermissions = existing?.groupPermissions
+    const localSkills = existing?.skillIds?.filter(id => !native?.includes(id)) ?? []
+    const skillIds = [...(profile.skillIds ?? []), ...localSkills]
     this.transaction(() => {
-      this.writeAthenaProfile({ ...profile, ...(groupPermissions && { groupPermissions }) }, assistantId)
+      this.writeAthenaProfile({ ...profile,
+        ...(!native && existing?.instructionSkills && { instructionSkills: existing.instructionSkills }),
+        ...(skillIds.length && { skillIds }), ...(groupPermissions && { groupPermissions }) }, assistantId)
       if (!this.findConversation(assistantId)) {
         this.db.prepare('DELETE FROM removed_conversations WHERE id=?').run(assistantId)
         this.upsertConversation({ id: assistantId, kind: 'direct', title: profile.name, memberIds: [this.owner, assistantId] }, 0)
       }
     })
-    if (existing && (existing.knowledgeFolderId !== profile.knowledgeFolderId || !!existing.cloudKnowledge !== !!profile.cloudKnowledge))
+    if (existing && (JSON.stringify(existing.skillIds ?? []) !== JSON.stringify(skillIds) || existing.knowledgeFolderId !== profile.knowledgeFolderId || !!existing.cloudKnowledge !== !!profile.cloudKnowledge))
       this.athenaSessionId('fresh', assistantId)
   }
 
@@ -621,6 +651,16 @@ export class MessagingStore {
   }
 
   private writeAthenaProfile(profile: AthenaProfile, assistantId: string) {
+    const before = this.athenaProfile(assistantId)
+    if (before && (before.name !== profile.name || before.character !== profile.character)) {
+      // A persistent runtime can retain the old role even after a rename back.
+      // Renew both group contexts on next use. Keep private threads, memory and pending jobs.
+      const forget = this.db.prepare('DELETE FROM settings WHERE key IN (?, ?)')
+      for (const room of this.storedDirectory()?.rooms ?? []) for (const seat of room.assistants ?? []) {
+        if (seat.ownerId === this.owner && seat.profileId === assistantId)
+          forget.run(athenaKey('athena-session', seat.id), athenaKey('athena-session', 'group-memory:' + seat.id))
+      }
+    }
     this.db.prepare('INSERT INTO settings VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET payload=excluded.payload')
       .run(athenaKey('athena-profile', assistantId), JSON.stringify(profile))
     this.db.prepare("UPDATE conversations SET payload=json_set(payload, '$.title', ?) WHERE id=?").run(profile.name, assistantId)

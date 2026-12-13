@@ -82,7 +82,7 @@ function SessionRowContent({ conversation, namesById, selfAvatar, assistant, con
     </span>
     <span className="im-session-text">
       {assistant ? <span className="im-assistant-name"><strong>{title}</strong><AssistantBadge id={conversation.id} /></span> : <strong>{title}</strong>}
-      <small>{lastMessage && kind === 'group' && !contactAssistant ? `${namesById.get(lastMessage.senderId) ?? lastMessage.senderName}：` : ''}{summary(lastMessage) || '开始沟通'}</small>
+      <small>{lastMessage && kind === 'group' && !contactAssistant ? `${namesById.get(conversation.id + '/' + lastMessage.senderId) ?? namesById.get(lastMessage.senderId) ?? lastMessage.senderName}：` : ''}{summary(lastMessage) || '开始沟通'}</small>
     </span>
     <span className="im-session-meta"><time>{timeLabel(updatedAt)}</time></span>
   </span>
@@ -825,10 +825,13 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const namesById = useMemo(() => {
     const people = directory ? [directory.self, ...messagingDirectContacts(directory),
       ...directory.rooms.flatMap(room => room.externalMembers ?? [])] : []
-    return new Map([...people.map(person => [person.id, person.name] as const), ...[...assistants].map(([id, identity]) => [id, identity.name] as const)])
+    const names = new Map([...people.map(person => [person.id, person.name] as const), ...[...assistants].map(([id, identity]) => [id, identity.name] as const)])
+    for (const room of directory?.rooms ?? []) for (const seat of room.assistants ?? [])
+      names.set(messagingConversationId('group', room.id) + '/' + seat.id, seat.name)
+    return names
   }, [directory, assistants])
   const displayedMessages = useMemo(() => thread.messages.map(message => {
-    const name = namesById.get(message.senderId)
+    const name = namesById.get(message.conversationId + '/' + message.senderId) ?? namesById.get(message.senderId)
     return name && name !== message.senderName ? { ...message, senderName: name } : message
   }), [namesById, thread.messages])
   const selectedRows = selectedMessages ? displayedMessages.filter(message => selectedMessages.has(message.id)) : []
@@ -1267,7 +1270,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     </div>, doc.body)}
     {settings && settings.accountId === accountId &&
       <AssistantSettings key={settings.assistantId ?? 'new'} accountId={settings.accountId} assistantId={settings.assistantId} request={bridge.request}
-        accountSync={snapshot.assistantAccountSync} cloudKnowledgeAvailable={!!snapshot.directory?.cloudKnowledge}
+        accountSync={snapshot.assistantAccountSync} skillCatalog={snapshot.directory?.assistantSkillCatalog}
+        cloudKnowledgeAvailable={!!snapshot.directory?.cloudKnowledge}
         primaryAssistantName={(snapshot.assistant ?? DEFAULT_ATHENA_PROFILE).name}
         dismiss={() => setDialog(current => current === settings ? undefined : current)}
         remove={settingsAssistant ? () => setDialog({ type: 'remove-assistant', conversation: settingsAssistant, settings }) : undefined}

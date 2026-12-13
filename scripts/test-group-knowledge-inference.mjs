@@ -32,7 +32,7 @@ const workers = convertV4MiniflareOptions({ workers: [{
   name: config.name,
   modules: true, script: hosted.text, compatibilityDate: config.compatibility_date, compatibilityFlags: ['nodejs_compat'],
   d1Databases: { ACCOUNTS_DB: 'group-knowledge-inference-test' },
-  ratelimits: { ARK_LIMITER: { namespace_id: '2026111202', simple: { limit: 24, period: 60 } } },
+  ratelimits: { ARK_LIMITER: { namespace_id: '2026111202', simple: { limit: 60, period: 60 } } },
   bindings: { ARK_HOSTED_MODE: 'authorized-agent-plan', ARK_AGENT_PLAN_KEY: secret },
   outboundService: async request => {
     assert.equal(request.url, 'https://ark.cn-beijing.volces.com/api/plan/v3/chat/completions')
@@ -42,11 +42,35 @@ const workers = convertV4MiniflareOptions({ workers: [{
     const content = wire.messages.at(-1).content
     assert.equal(wire.stream, true)
     assert.equal(wire.stream_options.include_usage, true)
+    const firstAttempt = providerCalls.filter(call => call.messages.at(-1).content === content).length === 1
+    if (firstAttempt && content === 'retry-timeout') return new Response(null, { status: 504 })
+    if (content === 'retry-busy') return new Response(null, { status: 429, headers: { 'Retry-After': '60' } })
     if (content === 'rejected') return Response.json({ error: secret }, { status: 400 })
     if (content === 'timeout') return Response.json({ error: secret }, { status: 524 })
     const first = { choices: [{ index: 0, delta: { content: '群资料' }, finish_reason: null }] }
     const finish = { choices: [{ index: 0, delta: { content: '里的答案' }, finish_reason: 'stop' }] }
     const usage = { choices: [], usage: { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 } }
+    const streamHeaders = { 'content-type': 'text/event-stream' }
+    if (content === 'settled-cut') return new Response(frame(usage), { headers: streamHeaders })
+    if (firstAttempt && content === 'retry-cut') return new Response(frame(first), { headers: streamHeaders })
+    if (firstAttempt && ['idle', 'progress'].includes(content)) {
+      const encoder = new TextEncoder()
+      let timer
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode(frame(first)))
+          if (content === 'idle') return
+          timer = setTimeout(() => {
+            controller.enqueue(encoder.encode(frame({ choices: [{ index: 0, delta: { reasoning_content: '继续' } }] })))
+            timer = setTimeout(() => {
+              controller.enqueue(encoder.encode(frame(finish) + frame(usage) + 'data: [DONE]\n\n'))
+              controller.close()
+            }, 21_000)
+          }, 21_000)
+        },
+        cancel() { clearTimeout(timer) }
+      }), { headers: streamHeaders })
+    }
     return new Response(content === 'cut' ? frame(first) : frame(first) + frame(finish) + frame(usage) + 'data: [DONE]\n\n',
       { headers: { 'content-type': 'text/event-stream' } })
   }
@@ -124,9 +148,29 @@ try {
     { user_id: 'asker-a', billed_units: 1500 }, { user_id: 'asker-a', billed_units: 1500 }
   ])
 
+  const contact = async (content, attempts, error, billed, extra = {}) => {
+    const requestId = extra.requestId ?? 'contact-' + content
+    const patch = { requestId, contactChat: true, messages: [{ role: 'user', content }], ...extra }
+    const before = providerCalls.filter(call => call.messages.at(-1).content === content).length
+    assert.deepEqual(await answer(patch), error ? { error } : { answer: '群资料里的答案' })
+    assert.deepEqual(await ledgerRows(requestId), [{ user_id: 'asker-a', billed_units: billed }])
+    assert.deepEqual(await answer(patch), { error: 'HOSTED_AI_DUPLICATE' })
+    assert.equal(providerCalls.filter(call => call.messages.at(-1).content === content).length - before, attempts)
+  }
+  await contact('retry-timeout', 2, null, 1500)
+  await contact('retry-cut', 2, null, 1500)
+  await contact('timeout', 2, 'HOSTED_AI_UPSTREAM_TIMEOUT', null)
+  await contact('retry-busy', 1, 'HOSTED_AI_BUSY', 0)
+  await contact('rejected', 1, 'HOSTED_AI_UPSTREAM', 0)
+  await contact('settled-cut', 1, 'HOSTED_AI_STREAM_INTERRUPTED', 1500)
+  await contact('timeout', 1, 'HOSTED_AI_UPSTREAM_TIMEOUT', null, { requestId: 'contact-short', deadlineAt: Date.now() + 10_000 })
+  if (process.env.TEST_REAL_DEADLINES) {
+    await Promise.all([contact('idle', 2, null, 1500), contact('progress', 1, null, 1500)])
+  }
+  const callsBeforeQuota = providerCalls.length
   await db.prepare('INSERT INTO ai_quota_user_settings(user_id,five_hour_limit_units,paused,version) VALUES(?,0,0,1)').bind('asker-a').run()
   assert.deepEqual(await answer({ requestId: 'group-exhausted' }), { error: 'AI_QUOTA_FIVE_HOUR' })
-  assert.equal(providerCalls.length, 7, 'quota denial never reaches the provider')
+  assert.equal(providerCalls.length, callsBeforeQuota, 'quota denial never reaches the provider')
   assert.deepEqual(await ledgerRows('group-exhausted'), [])
   assert.equal(await db.prepare('SELECT COUNT(*) AS total FROM ai_quota_requests WHERE user_id<>?').bind('asker-a').first('total'), 0)
   console.log('Group knowledge inference: private Worker RPC, caller billing, model fallback, duplicate, and failure accounting verified')

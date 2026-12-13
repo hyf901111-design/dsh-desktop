@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { groupKnowledgeQuestion, groupKnowledgeQuestions } from '../services/messaging/group-knowledge.js'
+import { groupKnowledgeQuestion, groupKnowledgeQuestions, hostedGroupRequests } from '../services/messaging/group-knowledge.js'
 
 it.each([
   '@Apollo 帮我把这份会议纪要整理成 Excel 吗？',
@@ -45,4 +45,19 @@ it('assigns separate questions and keeps another assistant’s Work request on t
     .toEqual({ 'assistant-apollo': '查一下松塔的口令？', 'assistant-athena': '青杉流程怎么规定？' })
   expect(groupKnowledgeQuestions('@Apollo 和 @Athena 你们各自的验收口令是多少？', ids, participants))
     .toEqual(Object.fromEntries(ids.map(id => [id, '你们各自的验收口令是多少？'])))
+})
+
+it('keeps a stale structured target after renaming back without adding recipients or guessing between siblings', () => {
+  const roster = [
+    { id: 'main', ownerName: '甲', alias: 'Achilles', name: '甲的Achilles', originalName: '甲的Achilles', key: 'A1' },
+    { id: 'child', ownerName: '甲', alias: 'Apollo', name: '甲的Apollo', originalName: '甲的Apollo', key: 'A2' },
+    { id: 'peer', ownerName: '乙', alias: 'Helen', name: '乙的Helen', key: 'A3' }
+  ]
+  const text = '@甲的Paris 请整理要点。\n@乙的Helen 请核对进度。'
+  const dispatch = mentions => hostedGroupRequests({ text, mentions }, roster, false)
+  expect(dispatch(['main', 'peer'])).toEqual({
+    main: { text: '请整理要点。', kind: 'request' }, peer: { text: '请核对进度。', kind: 'request' }
+  })
+  expect(Object.keys(dispatch(['peer']))).toEqual(['peer'])
+  expect(Object.keys(dispatch(['main', 'child', 'peer']))).toEqual(['peer'])
 })
