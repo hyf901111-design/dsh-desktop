@@ -498,7 +498,7 @@ export async function roomKnowledgeParticipants(db, actor, roomId) {
     LEFT JOIN yigoutong_assistant_sync profile ON profile.user_id=membership.user_id AND profile.kind='profile' AND profile.assistant_id=seat.profile_id
     WHERE member.room_id=? AND member.membership_id=? ORDER BY seat.id
   `).bind(roomId, actor.membership_id).all()
-  return results.map(({ id, alias, original, ownerName }, index) => ({ id, alias, originalName: `${ownerName}的${original}`, name: `${ownerName}的${alias}`, key: `A${index + 1}` }))
+  return results.map(({ id, alias, original, ownerName }, index) => ({ id, alias, ownerName, originalName: `${ownerName}的${original}`, name: `${ownerName}的${alias}`, key: `A${index + 1}` }))
 }
 
 export async function setAssistantTyping(db, actor, { roomId, assistantId, messageId, active }, now) {

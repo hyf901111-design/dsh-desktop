@@ -1,7 +1,7 @@
 import { selectCloudSkill, selectInstructionSkill, skillAnswer } from './cloud-skills.js'
 import { createHash } from 'node:crypto'
 import { requestsGroupKnowledge } from '../../src/main/messaging/group-context.ts'
-import { groupAssistantInstructions } from '../../src/shared/group-assistant-addresses.ts'
+import { groupAssistantInstructions, normalizeGroupMentions, unquotedGroupText } from '../../src/shared/group-assistant-addresses.ts'
 import { classifyResearchCreationRequest } from '../../packages/dsh-research-task-runtime/component-delivery-intent.js'
 import { authoredInstruction, requestsWebLookup, restrictsWebLookup } from '../../packages/dsh-research-task-runtime/client-web-scope.js'
 import { groupAssistantReply, groupResultIsPrivateOnly, requestedGroupCollaboration } from '../../src/shared/group-assistant-replies.ts'
@@ -68,15 +68,36 @@ export function groupKnowledgeQuestions(text, assistantIds, participants = []) {
   }))
 }
 
+// The structured IDs are authoritative. A sender can have a directory from
+// before either rename, including an intermediate name after a rename back.
+// Match only within the selected seats, and never guess between siblings.
+function addressedRoster(text, participants, ids) {
+  const authored = unquotedGroupText(text)
+  const selected = participants.filter(seat => ids.includes(seat.id))
+  const current = new Set(normalizeGroupMentions(authored, participants).mentions)
+  const missing = selected.filter(seat => !current.has(seat.id))
+  if (!missing.length) return participants
+  const labels = new Set(Array.from(authored.matchAll(/[@＠]([^\s@＠:：，,。？！!?、；;]+)/gu), match => match[1]))
+  const aliases = new Map()
+  for (const seat of missing) {
+    if (seat.originalName && labels.has(seat.originalName)) aliases.set(seat.id, seat.originalName)
+  }
+  for (const seat of missing) {
+    if (aliases.has(seat.id) || !seat.ownerName) continue
+    const unresolved = missing.filter(item => item.ownerName === seat.ownerName && !aliases.has(item.id))
+    if (unresolved.length !== 1) continue
+    const candidates = [...labels].filter(label => label.startsWith(seat.ownerName + '的') &&
+      !participants.some(item => item.name === label || item.originalName === label))
+    if (candidates.length === 1) aliases.set(seat.id, candidates[0])
+  }
+  return participants.map(seat => aliases.has(seat.id) ? { ...seat, name: aliases.get(seat.id) } : seat)
+}
+
 export function hostedGroupRequests(message, participants, isAssistant) {
   if (isAssistant) return Object.fromEntries((message.groupAssignments ?? []).map(({ assistantId, task }) =>
     [assistantId, { text: task, kind: 'contribution' }]))
   const ids = message.mentions.filter(id => participants.some(seat => seat.id === id))
-  // An older directory may still be open. Only accept the join-time label for a seat
-  // explicitly selected by ID, never to infer a new recipient or grant access.
-  const recipients = participants.map(seat => ids.includes(seat.id) && seat.originalName && seat.originalName !== seat.name &&
-    message.text.includes('@' + seat.originalName) && !message.text.includes('@' + seat.name)
-    ? { ...seat, name: seat.originalName } : seat)
+  const recipients = addressedRoster(message.text, participants, ids)
   const addressed = groupAssistantInstructions(message.text, recipients)
   const questions = groupKnowledgeQuestions(message.text, ids, recipients)
   return Object.fromEntries(ids.flatMap(id => {
