@@ -1,5 +1,5 @@
 import { parseAssistantSyncMemory } from '../../src/shared/assistant-memory-sync.ts'
-import { normalizeAthenaProfile } from '../../src/shared/athena-profile.ts'
+import { isCloudAssistantSkill, normalizeAthenaProfile } from '../../src/shared/athena-profile.ts'
 
 const primaryAssistant = 'athena:personal'
 const childAssistant = /^athena:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u
@@ -28,10 +28,15 @@ export function readAssistantSyncValue(kind, assistantId, value) {
   if (kind === 'memory') return parseAssistantSyncMemory(value)
   if (value === null && assistantId !== primaryAssistant) return null
   if (!objectWithKeys(value, ['name', 'character', 'persona', 'model', 'knowledgeFolderId', 'groupMentionEnabled',
-    'cloudKnowledge', 'shareGroupKnowledge', 'shareContactCloudKnowledge', 'groupSharedMemory']) ||
+    'cloudKnowledge', 'shareGroupKnowledge', 'shareContactCloudKnowledge', 'groupSharedMemory', 'skillIds']) ||
+      (value.skillIds !== undefined && (!Array.isArray(value.skillIds) || !value.skillIds.every(isCloudAssistantSkill))) ||
       (value.shareContactCloudKnowledge === true && assistantId !== primaryAssistant) ||
       (value.model !== undefined && !objectWithKeys(value.model, ['provider', 'model']))) return
-  try { return normalizeAthenaProfile(value) } catch { /* Reject invalid or unknown profile fields. */ }
+  try {
+    const profile = normalizeAthenaProfile(value)
+    if (value.skillIds?.length === 0) profile.skillIds = []
+    return profile
+  } catch { /* Reject invalid or unknown profile fields. */ }
 }
 
 export async function listAssistantSync(db, userId) {
@@ -71,6 +76,7 @@ export function writeAssistantSync(db, userId, { kind, assistantId }, revision, 
   return db.prepare(`
     UPDATE yigoutong_assistant_sync SET payload = CASE
       WHEN ?2 = 'profile' AND ?4 IS NOT NULL THEN json_patch(json_patch('{}', json_object(
+        'skillIds', json(payload -> '$.skillIds'),
         'groupMentionEnabled', json(payload -> '$.groupMentionEnabled'),
         'groupSharedMemory', json(payload -> '$.groupSharedMemory'),
         'cloudKnowledge', CASE WHEN json_extract(payload, '$.knowledgeFolderId') IS json_extract(?4, '$.knowledgeFolderId')

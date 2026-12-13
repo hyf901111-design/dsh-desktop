@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { defaultAthenaModel, type AthenaModel } from '../../../packages/dsh-research-task-runtime/athena-model.js'
-import { ATHENA_CHARACTERS, ATHENA_GROUP_MEMORY_LIMIT, ATHENA_NAME_LIMIT, ATHENA_PERSONA_LIMIT, DEFAULT_ATHENA_PROFILE, assistantGroupPermissions, athenaCharacter, type AthenaGroupPermissions, type AthenaProfile } from '../../shared/athena-profile'
+import { ATHENA_CHARACTERS, ATHENA_GROUP_MEMORY_LIMIT, ATHENA_NAME_LIMIT, ATHENA_PERSONA_LIMIT, DEFAULT_ATHENA_PROFILE, assistantGroupPermissions, athenaCharacter, isCloudAssistantSkill, type AthenaGroupPermissions, type AthenaProfile } from '../../shared/athena-profile'
 import type { AssistantMemoryCommand, AssistantMemoryDocument, MessagingConversation, MessagingRequest, MessagingResult, MessagingSnapshot } from '../../shared/messaging'
 import { MESSAGING_ATHENA } from '../../shared/messaging'
 import { cloudKnowledgeDisplayName } from '../../shared/cloud-knowledge'
@@ -172,7 +172,8 @@ function AssistantResourceMenu({ label, title, action, caption, children }: {
   </div>
 }
 
-function AssistantSkillList({ accountId, request, selected, change }: {
+function AssistantSkillList({ accountId, request, selected, change, cloudAvailable }: {
+  cloudAvailable: boolean
   accountId: string; request: ProfileRequest; selected: string[]; change(ids: string[]): void
 }) {
   const [catalog, setCatalog] = useState<MessagingResult<'athena-skills'>>()
@@ -201,13 +202,15 @@ function AssistantSkillList({ accountId, request, selected, change }: {
         return <button type="button" role="switch" className="im-group-permission-row" key={item.id}
           aria-checked={checked} disabled={!checked && !item.enabled} title={item.description}
           onClick={() => change(checked ? selected.filter(id => id !== item.id) : [...selected, item.id])}>
-          <span>{item.name}{!item.enabled && '（不可用）'}</span>
+          <span>{item.name}{cloudAvailable && isCloudAssistantSkill(item.id) && <small> · 云端</small>}{!item.enabled && '（本机不可用）'}</span>
           <span className="im-assistant-switch" aria-hidden="true" />
         </button>
       })}
       {!results.length && <p role="status">{items.length ? '没有匹配的技能' : '暂无技能，请先在插件中添加。'}</p>}
     </div>
-    <p>仅在本机生效。你私聊或在群里发起工作时，智能体会按需调用所选技能。</p>
+    <p>{cloudAvailable
+      ? '标有「云端」的技能同步后，联系人私聊和群友 @ 也可调用。你离线时可生成简版 PPTX 和 DOCX 研报。其他技能仅供本机使用。'
+      : '当前仅本机可用。服务支持后，PPT 制作助手和研报写作会同步到云端，允许联系人和群友调用。'}</p>
   </div>
 }
 
@@ -355,12 +358,13 @@ function AssistantMemorySettings({ accountId, assistantId, request, accountSync,
   </Modal>
 }
 
-export function AssistantSettings({ accountId, assistantId, request, accountSync, cloudKnowledgeAvailable, primaryAssistantName, dismiss, remove, saved }: {
+export function AssistantSettings({ accountId, assistantId, request, accountSync, cloudKnowledgeAvailable, cloudSkillsAvailable, primaryAssistantName, dismiss, remove, saved }: {
   accountId: string
   assistantId?: string
   request: ProfileRequest
   accountSync?: MessagingSnapshot['assistantAccountSync']
   cloudKnowledgeAvailable: boolean
+  cloudSkillsAvailable: boolean
   primaryAssistantName: string
   dismiss: () => void
   remove?: () => void
@@ -461,7 +465,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
             </div>}
             <AssistantResourceMenu label="技能" title="智能体技能" action="设置技能"
               caption={profile.skillIds?.length ? `已选 ${profile.skillIds.length} 项` : '设置技能'}>
-              <AssistantSkillList accountId={accountId} request={request} selected={profile.skillIds ?? []}
+              <AssistantSkillList cloudAvailable={cloudSkillsAvailable} accountId={accountId} request={request} selected={profile.skillIds ?? []}
                 change={skillIds => setProfile({ ...profile, skillIds })} />
             </AssistantResourceMenu>
             <AssistantPermissionMenu permissions={assistantGroupPermissions(profile)} mentionEnabled={profile.groupMentionEnabled !== false}

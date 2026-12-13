@@ -54,6 +54,7 @@ export type MessagingDirectory = {
   historySync?: true
   assistantSync?: true
   assistantMemoryPages?: true
+  assistantCloudSkills?: true
   cloudKnowledge?: true
   organization: MessagingPerson | null
   organizations?: MessagingPerson[]

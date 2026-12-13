@@ -18,7 +18,12 @@ export type AthenaProfile = AthenaIdentity & {
   shareContactCloudKnowledge?: boolean
   groupPermissions?: AthenaGroupPermissions; groupMentionEnabled?: boolean; groupSharedMemory?: string
 }
-export type PortableAthenaProfile = Omit<AthenaProfile, 'groupPermissions' | 'skillIds'>
+// Only identifiers with a server-side implementation may cross devices.
+export const cloudAssistantSkills = ['builtin:efund-ppt-maker', 'builtin:ework-equity-research'] as const
+export function isCloudAssistantSkill(id: string) {
+  return cloudAssistantSkills.some(skill => skill === id)
+}
+export type PortableAthenaProfile = Omit<AthenaProfile, 'groupPermissions'>
 
 const defaultGroupPermissions: AthenaGroupPermissions = { readFiles: true, device: true, share: true, screenshot: true }
 export function assistantGroupPermissions(profile: AthenaProfile): AthenaGroupPermissions {
@@ -28,9 +33,10 @@ export function assistantGroupPermissions(profile: AthenaProfile): AthenaGroupPe
 export const DEFAULT_ATHENA_PROFILE: AthenaProfile = { character: 'athena', name: 'Athena', persona: '' }
 
 export function portableAthenaProfile({
-  character, name, persona, model, knowledgeFolderId, cloudKnowledge, shareGroupKnowledge, shareContactCloudKnowledge, groupMentionEnabled, groupSharedMemory
+  character, name, persona, skillIds, model, knowledgeFolderId, cloudKnowledge, shareGroupKnowledge, shareContactCloudKnowledge, groupMentionEnabled, groupSharedMemory
 }: AthenaProfile): PortableAthenaProfile {
-  return { character, name, persona, ...(model && { model }), ...(knowledgeFolderId && { knowledgeFolderId }),
+  const skills = skillIds?.filter(isCloudAssistantSkill)
+  return { character, name, persona, ...(skills?.length && { skillIds: skills }), ...(model && { model }), ...(knowledgeFolderId && { knowledgeFolderId }),
     ...(cloudKnowledge !== undefined && { cloudKnowledge }), ...(shareGroupKnowledge !== undefined && { shareGroupKnowledge }),
     ...(shareContactCloudKnowledge !== undefined && { shareContactCloudKnowledge }),
     ...(groupMentionEnabled !== undefined && { groupMentionEnabled }), ...(groupSharedMemory !== undefined && { groupSharedMemory }) }

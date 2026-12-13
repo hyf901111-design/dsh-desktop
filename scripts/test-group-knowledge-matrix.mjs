@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
+import { unzipSync, strFromU8 } from 'fflate'
 import { build } from 'esbuild'
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import { hash } from '../services/accounts/auth.js'
@@ -42,7 +43,9 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
       const evidence = context.knowledge.map(item => item.text).join('\n')
       const concrete = /(?:CLOUD-FOXTROT|LOCAL-TANGO)/u.exec(evidence)?.[0] ?? context.memory.match(/MEMORY-PAPAYA/u)?.[0] ?? '资料不足'
       const correction = context.contributions && context.originalRequest.includes('补派验收')
-      const content = correction ? JSON.stringify({ status: 'resolved', handoffs: [],
+      const content = input.messages[0].content.includes('本轮已调用云端技能') ? JSON.stringify({
+        title: '青岚模拟经营分析', subtitle: '仅作测试', sections: [{ heading: '收入增长', points: ['收入增长 25% & 毛利率 30%'] }]
+      }) : correction ? JSON.stringify({ status: 'resolved', handoffs: [],
         reply: '@owner的Apollo @stranger的Zeus 请各自补充。\n@owner的Apollo 请核对松塔计划口令。注明出处。\n@stranger的Zeus 请补充项目下一步。' })
         : context.collaborators ? JSON.stringify({ status: 'handoff', reply: '先按下列分工处理。', handoffs:
         context.collaborators.map(({ key }, index) => ({ to: key, task: index ? '列出松塔讨论中的下一步' : '核对松塔的口令并报告出处' })) })
@@ -428,6 +431,37 @@ try {
   await json(send('/messages', 'asker', { ...directQuestion, id: randomUUID(), assistantId: privateRoom.contactAssistant.id,
     replyTo: directQuestion.id }), 403)
   await json(send('/rooms/manage', 'asker', { id: privateRoom.id, operation: 'invite', memberIds: [names.owner] }), 404)
+  const skillIds = ['builtin:efund-ppt-maker', 'builtin:ework-equity-research']
+  await configure({ skillIds })
+  await configure({}) // legacy write must not remove configured skills
+  assert.deepEqual((await json(request(profilePath, 'owner'))).value.skillIds, skillIds)
+  for (const [message, assistantId, extension, entry] of [
+    [{ ...directQuestion, id: randomUUID(), text: '请制作2页PPTX' }, privateRoom.contactAssistant.id, '.pptx', 'ppt/slides/slide2.xml'],
+    [{ ...question(), text: '@owner的Apollo 请撰写研报并交付DOCX' }, agent.id, '.docx', 'word/document.xml']
+  ]) {
+    const previous = sentToModel.length
+    await post(message)
+    const answer = await reply(message.id, assistantId)
+    assert.equal(answer.attachments.length, 1, answer.text)
+    const [file] = answer.attachments
+    assert.ok(file.name.endsWith(extension))
+    const path = '/attachments/' + file.id
+    const download = await request(path, 'asker')
+    assert.equal(download.status, 200)
+    const bytes = new Uint8Array(await download.arrayBuffer())
+    assert.equal(bytes.byteLength, file.size)
+    assert.match(strFromU8(unzipSync(bytes)[entry]), /25% &amp; 毛利率 30%/)
+    assert.equal((await request(path, 'independent')).status, 404)
+    if (extension === '.pptx') assert.equal((await request(path, 'owner')).status, 404)
+    await post(message)
+    assert.equal((await reply(message.id, assistantId)).attachments[0].id, file.id)
+    assert.equal(sentToModel.length, previous + 1)
+    assert.equal((await bill()).at(-1).user_id, names.asker)
+  }
+  await configure({ skillIds: [] })
+  const disabledSkill = { ...directQuestion, id: randomUUID(), text: '请制作2页PPTX' }
+  await post(disabledSkill)
+  assert.equal((await reply(disabledSkill.id, privateRoom.contactAssistant.id)).attachments.length, 0)
   await configure({ groupMentionEnabled: false })
   await json(send('/contacts/assistant-chat', 'asker', { ownerId: names.owner }), 403)
   await json(send('/messages', 'asker', { ...directQuestion, id: randomUUID() }), 403)

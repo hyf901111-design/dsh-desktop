@@ -265,6 +265,7 @@ export class MessagingCloud {
     const value = await this.json<MessagingDirectory>('/directory', signal)
     if (!person(value?.self) || (value.historySync !== undefined && value.historySync !== true) ||
         (value.assistantSync !== undefined && value.assistantSync !== true) ||
+        (value.assistantCloudSkills !== undefined && value.assistantCloudSkills !== true) ||
         (value.assistantMemoryPages !== undefined && value.assistantMemoryPages !== true) ||
         (value.cloudKnowledge !== undefined && value.cloudKnowledge !== true) ||
         !(value.organization === null || person(value.organization)) ||

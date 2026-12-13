@@ -17,6 +17,7 @@ type Options = {
   store: MessagingStore
   memories?: AssistantMemories
   memoryPages?: true
+  cloudSkills?: true
   cloud: MessagingCloud
   signal: AbortSignal
   current(): void
@@ -26,7 +27,7 @@ type Options = {
 }
 
 const emptyMemory: AssistantMemorySyncValue = { enabled: true, records: [] }
-const profileFields = ['character', 'name', 'persona', 'model', 'groupMentionEnabled', 'groupSharedMemory', ...athenaKnowledgeFields] as const
+const profileFields = ['character', 'name', 'persona', 'model', 'skillIds', 'groupMentionEnabled', 'groupSharedMemory', ...athenaKnowledgeFields] as const
 
 function hash(value: unknown) {
   const json = JSON.stringify(value, (_key, item) =>
@@ -141,7 +142,12 @@ async function writeMemory(options: Options, id: string, revision: number, value
 
 async function syncProfile(options: Options, id: string, item: AssistantSyncMetadata | undefined) {
   const { store, cloud, signal } = options
-  const local = store.assistantSyncProfile(id)
+  const portable = (profile: PortableAthenaProfile | undefined | null): PortableAthenaProfile | undefined | null => {
+    if (options.cloudSkills || !profile?.skillIds) return profile
+    const { skillIds, ...legacy } = profile
+    return legacy
+  }
+  const local = portable(store.assistantSyncProfile(id))
   const checkpoint = store.assistantSyncCheckpoint('profile', id)
   let revision = item?.revision ?? 0
   if (!item && checkpoint) throw Error('智能体云端同步暂不可用。')
@@ -167,19 +173,21 @@ async function syncProfile(options: Options, id: string, item: AssistantSyncMeta
       store.recordAssistantSync('profile', id, { revision, hashes: {} })
       return true
     }
-    const remote = portableAthenaProfile(normalizeAthenaProfile(incoming.value))
-    if (hash(store.assistantSyncProfile(id)) !== hash(local)) return false
+    const remote = portable(portableAthenaProfile(normalizeAthenaProfile(incoming.value)))!
+    if (hash(portable(store.assistantSyncProfile(id))) !== hash(local)) return false
     desired = mergeProfile(id, local, remote, checkpoint?.hashes)
     currentHashes = profileHashes(remote)
   }
   if (!desired) return true
   const desiredHashes = profileHashes(desired)
   if (hash(local) !== hash(desired)) {
-    store.restoreAthenaProfile(id, desired)
+    store.restoreAthenaProfile(id, desired, !!options.cloudSkills)
     options.changed()
   }
   if (hash(currentHashes) !== hash(desiredHashes)) {
-    revision = await cloud.assistantSyncWrite('profile', id, revision, desired, signal)
+    // Absence means an older client. An explicit empty list revokes cloud skills.
+    const value = options.cloudSkills && !desired.skillIds ? { ...desired, skillIds: [] } : desired
+    revision = await cloud.assistantSyncWrite('profile', id, revision, value, signal)
     options.current()
   }
   if (checkpoint?.revision !== revision || hash(checkpoint.hashes) !== hash(desiredHashes))

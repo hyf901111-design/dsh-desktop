@@ -652,12 +652,12 @@ export async function sendMessage(db, actor, message, fingerprint, reminder, kno
           ${knowledge?.enabled ? knowledge.replyTask ? `AND EXISTS (${authorizedHostedReply})` : `AND NOT EXISTS (
             SELECT 1 FROM ework_group_knowledge_tasks task WHERE task.message_id=mention.message_id AND task.assistant_id=a.id
           )` : ''}
-          AND (json_array_length(?10)=0 OR (
+          ${knowledge?.enabled && knowledge.replyTask ? '' : `AND (json_array_length(?10)=0 OR (
             mention.root_message_id IS NULL AND (
               (source.group_continuation IS NULL AND source.sender_membership_id=actor.membership_id)
               OR (source.group_continuation IS NOT NULL AND root.sender_membership_id=actor.membership_id)
             )
-          ))
+          ))`}
       )`})
       AND (?11 IS NOT NULL OR NOT EXISTS (
         SELECT 1 FROM json_each(?9) mention

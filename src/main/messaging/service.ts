@@ -723,7 +723,7 @@ export class MessagingService {
     }
     session.assistantSyncPending = syncAccountAssistants({
       owner: session.accountId, store: session.store, memories: this.options.assistantMemories,
-      memoryPages: directory.assistantMemoryPages,
+      memoryPages: directory.assistantMemoryPages, cloudSkills: directory.assistantCloudSkills,
       cloud: this.options.cloud, signal: session.abort.signal,
       current: () => this.current(session),
       memoryAvailable: id => this.assistantMemoryAvailable(session, id),

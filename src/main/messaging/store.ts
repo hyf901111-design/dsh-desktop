@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { DEFAULT_ATHENA_PROFILE, portableAthenaProfile, type AthenaProfile, type PortableAthenaProfile } from '../../shared/athena-profile'
+import { DEFAULT_ATHENA_PROFILE, isCloudAssistantSkill, portableAthenaProfile, type AthenaProfile, type PortableAthenaProfile } from '../../shared/athena-profile'
 import {
   messagingConversationId, messagingDirectContacts, messagingRoomAssistantPeople, recalledMessagingMessage, isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT, MESSAGING_GROUP_MEMBER_LIMIT,
   type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft, type MessagingGroupJoinNotice, type MessagingReaction, type MessagingReactionState,
@@ -579,17 +579,19 @@ export class MessagingStore {
     this.db.prepare('DELETE FROM settings WHERE key=?').run(athenaKey('assistant-memory-upload', assistantId))
   }
 
-  restoreAthenaProfile(assistantId: string, profile: PortableAthenaProfile) {
+  restoreAthenaProfile(assistantId: string, profile: PortableAthenaProfile, syncSkills = true) {
     const existing = this.athenaProfile(assistantId)
     const groupPermissions = existing?.groupPermissions
+    const localSkills = existing?.skillIds?.filter(id => !syncSkills || !isCloudAssistantSkill(id)) ?? []
+    const skillIds = [...(profile.skillIds ?? []), ...localSkills]
     this.transaction(() => {
-      this.writeAthenaProfile({ ...profile, ...(existing?.skillIds && { skillIds: existing.skillIds }), ...(groupPermissions && { groupPermissions }) }, assistantId)
+      this.writeAthenaProfile({ ...profile, ...(skillIds.length && { skillIds }), ...(groupPermissions && { groupPermissions }) }, assistantId)
       if (!this.findConversation(assistantId)) {
         this.db.prepare('DELETE FROM removed_conversations WHERE id=?').run(assistantId)
         this.upsertConversation({ id: assistantId, kind: 'direct', title: profile.name, memberIds: [this.owner, assistantId] }, 0)
       }
     })
-    if (existing && (existing.knowledgeFolderId !== profile.knowledgeFolderId || !!existing.cloudKnowledge !== !!profile.cloudKnowledge))
+    if (existing && (JSON.stringify(existing.skillIds ?? []) !== JSON.stringify(skillIds) || existing.knowledgeFolderId !== profile.knowledgeFolderId || !!existing.cloudKnowledge !== !!profile.cloudKnowledge))
       this.athenaSessionId('fresh', assistantId)
   }
 
