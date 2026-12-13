@@ -723,7 +723,7 @@ export class MessagingService {
     }
     session.assistantSyncPending = syncAccountAssistants({
       owner: session.accountId, store: session.store, memories: this.options.assistantMemories,
-      memoryPages: directory.assistantMemoryPages, cloudSkills: directory.assistantCloudSkills,
+      memoryPages: directory.assistantMemoryPages, nativeSkills: directory.assistantSkillCatalog?.native,
       cloud: this.options.cloud, signal: session.abort.signal,
       current: () => this.current(session),
       memoryAvailable: id => this.assistantMemoryAvailable(session, id),
@@ -2131,6 +2131,18 @@ export class MessagingService {
           if (addedSkills.some(id => !catalog.some(skill => skill.id === id && skill.enabled)))
             throw Error('所选技能已停用或移除，请重新选择。')
         }
+        // Renderer input cannot supply instruction content or grant a skill to another device.
+        delete profile.instructionSkills
+        const prior = existing?.instructionSkills ?? []
+        let published = prior.filter(s => !existing?.skillIds?.includes(s.id) || profile.skillIds?.includes(s.id))
+        if (request.publishSkillIds !== undefined) {
+          if (!store.directory()?.assistantSkillCatalog?.instructions) throw Error('服务暂不支持同步指令技能。')
+          if (!creating && request.initialProfile && !isDeepStrictEqual(request.initialProfile.instructionSkills ?? [], prior))
+            throw Error('其他设备已修改云端技能，请重新打开设置。')
+          published = await this.options.athena.publishSkills(session.accountId, profile.skillIds ?? [], request.publishSkillIds, prior)
+          this.current(session)
+        }
+        if (published.length) profile.instructionSkills = published
         const previous = creating ? undefined : existing?.model
         const model = profile.model
         if (model && (model.provider !== previous?.provider || model.model !== previous.model)) {

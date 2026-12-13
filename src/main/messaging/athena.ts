@@ -1,3 +1,4 @@
+import { readInstructionSkills, type InstructionSkill } from '../../shared/assistant-instructions'
 import type { AssistantSkill } from '../../shared/athena-profile'
 import type { AssistantWorkRevision } from './assistant-work'
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -214,6 +215,24 @@ export class AthenaService {
   skills(owner: string) {
     if (!this.options.skills) throw Error('技能服务暂不可用。')
     return this.options.skills(owner)
+  }
+
+  async publishSkills(owner: string, selected: string[], ids: string[], previous: InstructionSkill[]) {
+    if (!Array.isArray(ids) || ids.length > 32 || new Set(ids).size !== ids.length)
+      throw Error('请选择最多 32 个不同的指令技能。')
+    const snapshots = []
+    for (const id of ids) {
+      // Keep the exact version approved by the owner, even on devices without the package.
+      const prior = previous.find(item => item.id === id)
+      if (prior) { snapshots.push(prior); continue }
+      const skill = this.skills(owner).find(item => item.id === id)
+      if (!selected.includes(id) || !skill?.enabled || !skill.portableInstructions || !this.options.readSkill)
+        throw Error('请先选择可同步的本机技能。')
+      const { content } = await this.options.readSkill(owner, id)
+      const instructions = content.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/u, '').trim()
+      snapshots.push({ id, name: skill.name, description: skill.description, instructions })
+    }
+    return readInstructionSkills(snapshots)
   }
 
   private skillList(scope: { owner?: string; skillIds?: string[] }) {

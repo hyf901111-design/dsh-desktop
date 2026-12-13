@@ -35,6 +35,7 @@ it('groups names by initial, independently collapses organizations and finds con
     let contactPicture
     const snapshot = {status:'online', accountId:'tester', addedContactIds:[], conversations:[athena], refreshedAt:now, unread:0,
       directory:{self:{id:'tester', name:'本地测试账号'}, organization:primary, organizations:[primary, secondary], cloudKnowledge:true,
+        assistantCloudSkills:true, assistantSkillCatalog:{ native:['builtin:report'], instructions:true },
         contacts:people, externalContacts:[], rooms:[], contactAssistants:[{ ownerId:'lin', name:'Athena', character:'athena' }]}}
     window.addEventListener('sherlock:account-state-request', () => {
       window.dispatchEvent(new CustomEvent('sherlock:account-state', { detail: { accountId: 'tester' } }))
@@ -52,6 +53,7 @@ it('groups names by initial, independently collapses organizations and finds con
           case 'athena-skills': return [
             { id:'builtin:report', name:'报告制作', description:'生成报告', enabled:true },
             { id:'builtin:analysis', name:'数据分析', description:'核对数据', enabled:true },
+            { id:'skill-notes', name:'会议小结', description:'整理会议纪要', enabled:true, portableInstructions:true },
             { id:'builtin:disabled', name:'已停用技能', description:'', enabled:false }]
           case 'athena-knowledge-folders': return [{ id:'33333333-3333-4333-8333-333333333333', name:'群用参考资料' }]
           case 'save-athena-profile':
@@ -480,6 +482,16 @@ it('groups names by initial, independently collapses organizations and finds con
     ])
     await skillEntry.click()
     const report = skillList.getByRole('switch', { name: '报告制作' })
+    expect(await report.innerText()).toContain('云端')
+    const notes = skillList.getByRole('switch', { name: '会议小结' })
+    await notes.click()
+    const share = skillList.getByRole('button', { name: '会议小结同步指令到云端' })
+    expect(await share.getAttribute('aria-pressed')).toBe('true')
+    await share.click()
+    expect(await share.innerText()).toBe('仅本机')
+    await share.click()
+    await notes.click()
+    expect(await share.count()).toBe(0)
     await report.click()
     expect(await skillList.getByRole('switch', { name: /已停用技能/ }).isDisabled()).toBe(true)
     await skillList.getByLabel('搜索技能').fill('核对')

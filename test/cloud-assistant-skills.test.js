@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { strFromU8, unzipSync } from 'fflate'
-import { renderSkillArtifact, selectCloudSkill, skillAnswer } from '../services/messaging/cloud-skills.js'
+import { renderSkillArtifact, selectCloudSkill, selectInstructionSkill, skillAnswer } from '../services/messaging/cloud-skills.js'
 
 const ppt = 'builtin:efund-ppt-maker'
 const report = 'builtin:ework-equity-research'
@@ -8,6 +8,15 @@ const profile = { skillIds: [ppt, report] }
 const draft = { title: '模拟收入<对比>', subtitle: 'A & B', sections: [{ heading: '经营变化', points: ['收入增长25% & 毛利率30%'] }] }
 
 describe('cloud assistant skill dispatch and rendering', () => {
+  it('matches owner-defined instructions by name or description without dispatching quoted or ambiguous requests', () => {
+    const skill = { name: 'meeting-notes', description: '整理会议纪要' }
+    const owner = { instructionSkills: [skill] }
+    expect(selectInstructionSkill(owner, '请用「meeting-notes」处理')).toBe(skill)
+    expect(selectInstructionSkill(owner, '帮我整理会议纪要')).toBe(skill)
+    for (const text of ['> 用meeting-notes', '不要调用meeting-notes', '怎么调用meeting-notes', '你好'])
+      expect(selectInstructionSkill(owner, text)).toBeUndefined()
+    expect(selectInstructionSkill({ instructionSkills: [skill, skill] }, '整理会议纪要')).toBeUndefined()
+  })
   it('routes only requests for enabled skills', () => {
     expect(selectCloudSkill(profile, '调用「PPT制作助手」做2页演示文稿').id).toBe(ppt)
     expect(selectCloudSkill(profile, '帮我写一份研报').id).toBe(report)

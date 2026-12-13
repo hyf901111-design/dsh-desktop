@@ -1,5 +1,6 @@
 import { parseAssistantSyncMemory } from '../../src/shared/assistant-memory-sync.ts'
-import { isCloudAssistantSkill, normalizeAthenaProfile } from '../../src/shared/athena-profile.ts'
+import { nativeSkills } from './cloud-skills.js'
+import { normalizeAthenaProfile } from '../../src/shared/athena-profile.ts'
 
 const primaryAssistant = 'athena:personal'
 const childAssistant = /^athena:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u
@@ -28,12 +29,14 @@ export function readAssistantSyncValue(kind, assistantId, value) {
   if (kind === 'memory') return parseAssistantSyncMemory(value)
   if (value === null && assistantId !== primaryAssistant) return null
   if (!objectWithKeys(value, ['name', 'character', 'persona', 'model', 'knowledgeFolderId', 'groupMentionEnabled',
-    'cloudKnowledge', 'shareGroupKnowledge', 'shareContactCloudKnowledge', 'groupSharedMemory', 'skillIds']) ||
-      (value.skillIds !== undefined && (!Array.isArray(value.skillIds) || !value.skillIds.every(isCloudAssistantSkill))) ||
+    'cloudKnowledge', 'shareGroupKnowledge', 'shareContactCloudKnowledge', 'groupSharedMemory', 'skillIds', 'instructionSkills']) ||
+      (value.skillIds !== undefined && (!Array.isArray(value.skillIds) || !value.skillIds.every(id => nativeSkills.includes(id)))) ||
       (value.shareContactCloudKnowledge === true && assistantId !== primaryAssistant) ||
       (value.model !== undefined && !objectWithKeys(value.model, ['provider', 'model']))) return
   try {
     const profile = normalizeAthenaProfile(value)
+    if (value.instructionSkills !== undefined && !Array.isArray(value.instructionSkills)) return
+    if (value.instructionSkills?.length === 0) profile.instructionSkills = []
     if (value.skillIds?.length === 0) profile.skillIds = []
     return profile
   } catch { /* Reject invalid or unknown profile fields. */ }
@@ -76,6 +79,7 @@ export function writeAssistantSync(db, userId, { kind, assistantId }, revision, 
   return db.prepare(`
     UPDATE yigoutong_assistant_sync SET payload = CASE
       WHEN ?2 = 'profile' AND ?4 IS NOT NULL THEN json_patch(json_patch('{}', json_object(
+        'instructionSkills', json(payload -> '$.instructionSkills'),
         'skillIds', json(payload -> '$.skillIds'),
         'groupMentionEnabled', json(payload -> '$.groupMentionEnabled'),
         'groupSharedMemory', json(payload -> '$.groupSharedMemory'),

@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { defaultAthenaModel, type AthenaModel } from '../../../packages/dsh-research-task-runtime/athena-model.js'
-import { ATHENA_CHARACTERS, ATHENA_GROUP_MEMORY_LIMIT, ATHENA_NAME_LIMIT, ATHENA_PERSONA_LIMIT, DEFAULT_ATHENA_PROFILE, assistantGroupPermissions, athenaCharacter, isCloudAssistantSkill, type AthenaGroupPermissions, type AthenaProfile } from '../../shared/athena-profile'
-import type { AssistantMemoryCommand, AssistantMemoryDocument, MessagingConversation, MessagingRequest, MessagingResult, MessagingSnapshot } from '../../shared/messaging'
+import { ATHENA_CHARACTERS, ATHENA_GROUP_MEMORY_LIMIT, ATHENA_NAME_LIMIT, ATHENA_PERSONA_LIMIT, DEFAULT_ATHENA_PROFILE, assistantGroupPermissions, athenaCharacter, type AthenaGroupPermissions, type AthenaProfile } from '../../shared/athena-profile'
+import type { MessagingDirectory, AssistantMemoryCommand, AssistantMemoryDocument, MessagingConversation, MessagingRequest, MessagingResult, MessagingSnapshot } from '../../shared/messaging'
 import { MESSAGING_ATHENA } from '../../shared/messaging'
 import { cloudKnowledgeDisplayName } from '../../shared/cloud-knowledge'
 import { Avatar, IconButton, Modal } from './components'
@@ -142,12 +142,16 @@ function AssistantResourceMenu({ label, title, action, caption, children }: {
       if (visible) position()
       else panel.style.visibility = ''
     }
+    // Reposition immediately when the async catalog replaces the loading row.
+    const content = new MutationObserver(position)
+    content.observe(panel, { childList: true, subtree: true })
     const resize = new ResizeObserver(position)
     resize.observe(panel)
     panel.addEventListener('toggle', updateOpen)
     win.addEventListener('resize', position)
     doc.addEventListener('scroll', position, true)
     return () => {
+      content.disconnect()
       resize.disconnect()
       panel.removeEventListener('toggle', updateOpen)
       win.removeEventListener('resize', position)
@@ -172,8 +176,9 @@ function AssistantResourceMenu({ label, title, action, caption, children }: {
   </div>
 }
 
-function AssistantSkillList({ accountId, request, selected, change, cloudAvailable }: {
-  cloudAvailable: boolean
+function AssistantSkillList({ accountId, request, selected, change, skillCatalog, published, publish, snapshots }: {
+  skillCatalog: MessagingDirectory['assistantSkillCatalog']
+  published: string[]; publish(ids: string[]): void; snapshots: AthenaProfile['instructionSkills']
   accountId: string; request: ProfileRequest; selected: string[]; change(ids: string[]): void
 }) {
   const [catalog, setCatalog] = useState<MessagingResult<'athena-skills'>>()
@@ -189,8 +194,8 @@ function AssistantSkillList({ accountId, request, selected, change, cloudAvailab
   }, [accountId, request, attempt])
   if (failed) return <button type="button" onClick={() => { setFailed(false); setAttempt(attempt + 1) }}>技能加载失败，点击重试</button>
   if (!catalog) return <p role="status">正在加载技能…</p>
-  const missing = selected.filter(id => !catalog.some(item => item.id === id))
-  const items = [...missing.map(id => ({ id, name: '已移除的技能', description: id, enabled: false })), ...catalog]
+  const missing = [...new Set([...selected, ...published])].filter(id => !catalog.some(item => item.id === id))
+  const items = [...missing.map(id => ({ id, name: snapshots?.find(s => s.id === id)?.name ?? '已移除的技能', description: id, enabled: false, portableInstructions: false })), ...catalog]
   const results = items.filter(item => (item.name + ' ' + item.description).toLowerCase().includes(query.trim().toLowerCase()))
   return <div className="im-assistant-skills">
     <input type="search" aria-label="搜索技能" placeholder="搜索技能" value={query}
@@ -199,18 +204,32 @@ function AssistantSkillList({ accountId, request, selected, change, cloudAvailab
     <div className="im-assistant-skill-list" style={{ height: Math.max(1, items.length) * 38 }}>
       {results.map(item => {
         const checked = selected.includes(item.id)
-        return <button type="button" role="switch" className="im-group-permission-row" key={item.id}
-          aria-checked={checked} disabled={!checked && !item.enabled} title={item.description}
-          onClick={() => change(checked ? selected.filter(id => id !== item.id) : [...selected, item.id])}>
-          <span>{item.name}{cloudAvailable && isCloudAssistantSkill(item.id) && <small> · 云端</small>}{!item.enabled && '（本机不可用）'}</span>
-          <span className="im-assistant-switch" aria-hidden="true" />
-        </button>
+        const shared = published.includes(item.id)
+        const native = skillCatalog?.native.includes(item.id)
+        const canPublish = skillCatalog && item.portableInstructions && item.enabled
+        const setShared = (on: boolean) => publish(on ? [...published, item.id] : published.filter(id => id !== item.id))
+        return <div key={item.id} className="im-skill-option">
+          <button type="button" role="switch" className="im-group-permission-row"
+            aria-checked={checked} disabled={!checked && !item.enabled} title={item.description}
+            onClick={() => {
+              change(checked ? selected.filter(id => id !== item.id) : [...selected, item.id])
+              if (checked && shared) setShared(false)
+              if (!checked && canPublish && !shared) setShared(true)
+            }}>
+            <span>{item.name}{native && <small> · 云端</small>}{!item.enabled && '（本机不可用）'}</span>
+            <span className="im-assistant-switch" aria-hidden="true" />
+          </button>
+          {skillCatalog && (shared || (checked && canPublish)) && <button type="button" className="im-skill-share"
+            aria-label={item.name + '同步指令到云端'} aria-pressed={shared} onClick={() => setShared(!shared)}>
+            {shared ? '云端指令 ✓' : '仅本机'}
+          </button>}
+        </div>
       })}
       {!results.length && <p role="status">{items.length ? '没有匹配的技能' : '暂无技能，请先在插件中添加。'}</p>}
     </div>
-    <p>{cloudAvailable
-      ? '标有「云端」的技能同步后，联系人私聊和群友 @ 也可调用。你离线时可生成简版 PPTX 和 DOCX 研报。其他技能仅供本机使用。'
-      : '当前仅本机可用。服务支持后，PPT 制作助手和研报写作会同步到云端，允许联系人和群友调用。'}</p>
+    <p>{skillCatalog
+      ? '自装技能默认同步名称、说明和 SKILL.md 正文，联系人和群友可离线调用。点「云端指令」可改为仅本机。请勿包含敏感信息。脚本和本机工具仅限本机。'
+      : '当前服务未提供云端技能目录，新增技能仅在本机使用。'}</p>
   </div>
 }
 
@@ -358,13 +377,13 @@ function AssistantMemorySettings({ accountId, assistantId, request, accountSync,
   </Modal>
 }
 
-export function AssistantSettings({ accountId, assistantId, request, accountSync, cloudKnowledgeAvailable, cloudSkillsAvailable, primaryAssistantName, dismiss, remove, saved }: {
+export function AssistantSettings({ accountId, assistantId, request, accountSync, cloudKnowledgeAvailable, skillCatalog, primaryAssistantName, dismiss, remove, saved }: {
   accountId: string
   assistantId?: string
   request: ProfileRequest
   accountSync?: MessagingSnapshot['assistantAccountSync']
   cloudKnowledgeAvailable: boolean
-  cloudSkillsAvailable: boolean
+  skillCatalog?: MessagingDirectory['assistantSkillCatalog']
   primaryAssistantName: string
   dismiss: () => void
   remove?: () => void
@@ -373,6 +392,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
   const creating = assistantId === undefined
   const [showMemory, setShowMemory] = useState(false)
   const [profile, setProfile] = useState<AthenaProfile | undefined>(creating ? DEFAULT_ATHENA_PROFILE : undefined)
+  const [publishSkillIds, setPublishSkillIds] = useState<string[]>()
   const [initialProfile, setInitialProfile] = useState<AthenaProfile>()
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [saving, setSaving] = useState(false)
@@ -405,6 +425,8 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
 
   const close = () => { if (!saving) dismiss() }
   const selectedLocalFolder = profile?.knowledgeFolderId && folders?.some(folder => folder.id === profile.knowledgeFolderId)
+  const published = publishSkillIds ?? profile?.instructionSkills?.map(s => s.id) ?? []
+  const skillCount = new Set([...(profile?.skillIds ?? []), ...published]).size
   const knowledgeShared = profile?.shareGroupKnowledge === true
   return <Modal name={creating ? '创建智能体' : '助手设置'} className="im-assistant-settings" dismiss={close}>
     {profile ? <form onSubmit={async event => {
@@ -413,9 +435,9 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
       setSaving(true)
       setError('')
       try {
-        if (creating) saved(await request({ action: 'create-assistant', accountId, profile }))
+        if (creating) saved(await request({ action: 'create-assistant', accountId, profile, publishSkillIds }))
         else {
-          await request({ action: 'save-athena-profile', accountId, assistantId, profile, initialProfile })
+          await request({ action: 'save-athena-profile', accountId, assistantId, profile, initialProfile, publishSkillIds })
           saved()
         }
       } catch (error) {
@@ -464,8 +486,9 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
               </button>
             </div>}
             <AssistantResourceMenu label="技能" title="智能体技能" action="设置技能"
-              caption={profile.skillIds?.length ? `已选 ${profile.skillIds.length} 项` : '设置技能'}>
-              <AssistantSkillList cloudAvailable={cloudSkillsAvailable} accountId={accountId} request={request} selected={profile.skillIds ?? []}
+              caption={skillCount ? `已选 ${skillCount} 项` : '设置技能'}>
+              <AssistantSkillList skillCatalog={skillCatalog} snapshots={profile.instructionSkills}
+                published={published} publish={setPublishSkillIds} accountId={accountId} request={request} selected={profile.skillIds ?? []}
                 change={skillIds => setProfile({ ...profile, skillIds })} />
             </AssistantResourceMenu>
             <AssistantPermissionMenu permissions={assistantGroupPermissions(profile)} mentionEnabled={profile.groupMentionEnabled !== false}

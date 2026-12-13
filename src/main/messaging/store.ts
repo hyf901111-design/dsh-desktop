@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { DEFAULT_ATHENA_PROFILE, isCloudAssistantSkill, portableAthenaProfile, type AthenaProfile, type PortableAthenaProfile } from '../../shared/athena-profile'
+import { DEFAULT_ATHENA_PROFILE, portableAthenaProfile, type AthenaProfile, type PortableAthenaProfile } from '../../shared/athena-profile'
 import {
   messagingConversationId, messagingDirectContacts, messagingRoomAssistantPeople, recalledMessagingMessage, isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT, MESSAGING_GROUP_MEMBER_LIMIT,
   type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft, type MessagingGroupJoinNotice, type MessagingReaction, type MessagingReactionState,
@@ -540,10 +540,10 @@ export class MessagingStore {
     return this.unpack<AthenaProfile>(this.db.prepare('SELECT payload FROM settings WHERE key=?').get(athenaKey('athena-profile', assistantId)))
   }
 
-  assistantSyncProfile(assistantId: string): PortableAthenaProfile | null | undefined {
+  assistantSyncProfile(assistantId: string, native: string[]): PortableAthenaProfile | null | undefined {
     if (this.assistantSyncDeleted(assistantId)) return null
     const profile = this.athenaProfile(assistantId)
-    return profile && portableAthenaProfile(profile)
+    return profile && portableAthenaProfile({ ...profile, skillIds: profile.skillIds?.filter(id => native.includes(id)) })
   }
 
   assistantSyncIds() {
@@ -579,13 +579,15 @@ export class MessagingStore {
     this.db.prepare('DELETE FROM settings WHERE key=?').run(athenaKey('assistant-memory-upload', assistantId))
   }
 
-  restoreAthenaProfile(assistantId: string, profile: PortableAthenaProfile, syncSkills = true) {
+  restoreAthenaProfile(assistantId: string, profile: PortableAthenaProfile, native: string[] | undefined) {
     const existing = this.athenaProfile(assistantId)
     const groupPermissions = existing?.groupPermissions
-    const localSkills = existing?.skillIds?.filter(id => !syncSkills || !isCloudAssistantSkill(id)) ?? []
+    const localSkills = existing?.skillIds?.filter(id => !native?.includes(id)) ?? []
     const skillIds = [...(profile.skillIds ?? []), ...localSkills]
     this.transaction(() => {
-      this.writeAthenaProfile({ ...profile, ...(skillIds.length && { skillIds }), ...(groupPermissions && { groupPermissions }) }, assistantId)
+      this.writeAthenaProfile({ ...profile,
+        ...(!native && existing?.instructionSkills && { instructionSkills: existing.instructionSkills }),
+        ...(skillIds.length && { skillIds }), ...(groupPermissions && { groupPermissions }) }, assistantId)
       if (!this.findConversation(assistantId)) {
         this.db.prepare('DELETE FROM removed_conversations WHERE id=?').run(assistantId)
         this.upsertConversation({ id: assistantId, kind: 'direct', title: profile.name, memberIds: [this.owner, assistantId] }, 0)

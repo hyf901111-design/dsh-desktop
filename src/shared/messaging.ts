@@ -55,6 +55,7 @@ export type MessagingDirectory = {
   assistantSync?: true
   assistantMemoryPages?: true
   assistantCloudSkills?: true
+  assistantSkillCatalog?: { native: string[]; instructions: true }
   cloudKnowledge?: true
   organization: MessagingPerson | null
   organizations?: MessagingPerson[]
@@ -207,8 +208,8 @@ export type MessagingRequests = {
   'athena-skills': [{ accountId: string }, AssistantSkill[]]
   'athena-knowledge-folders': [{ accountId: string }, KnowledgeFolder[]]
   'athena-memory': [{ accountId: string; assistantId: string; command: AssistantMemoryCommand }, AssistantMemoryDocument]
-  'save-athena-profile': [{ accountId: string; assistantId?: string; profile: AthenaProfile; initialProfile?: AthenaProfile }, AthenaProfile]
-  'create-assistant': [{ accountId: string; profile: AthenaProfile }, MessagingConversation]
+  'save-athena-profile': [{ accountId: string; assistantId?: string; profile: AthenaProfile; publishSkillIds?: string[]; initialProfile?: AthenaProfile }, AthenaProfile]
+  'create-assistant': [{ accountId: string; profile: AthenaProfile; publishSkillIds?: string[] }, MessagingConversation]
   'remove-assistant': [{ accountId: string; assistantId: string }, MessagingSnapshot]
   directory: [{ query?: string }, MessagingDirectory | null]
   'contact-avatar': [{ accountId: string; personId: string; revision: string }, { image?: string }]

@@ -1267,7 +1267,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     </div>, doc.body)}
     {settings && settings.accountId === accountId &&
       <AssistantSettings key={settings.assistantId ?? 'new'} accountId={settings.accountId} assistantId={settings.assistantId} request={bridge.request}
-        accountSync={snapshot.assistantAccountSync} cloudSkillsAvailable={!!snapshot.directory?.assistantCloudSkills}
+        accountSync={snapshot.assistantAccountSync} skillCatalog={snapshot.directory?.assistantSkillCatalog}
         cloudKnowledgeAvailable={!!snapshot.directory?.cloudKnowledge}
         primaryAssistantName={(snapshot.assistant ?? DEFAULT_ATHENA_PROFILE).name}
         dismiss={() => setDialog(current => current === settings ? undefined : current)}

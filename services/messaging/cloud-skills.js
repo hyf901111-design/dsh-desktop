@@ -22,6 +22,33 @@ const registry = {
   }
 }
 
+export const nativeSkills = Object.keys(registry)
+
+// Match only the author's own request. Never dispatch from history, evidence or a quoted example.
+export function selectInstructionSkill(profile, text) {
+  const skills = profile.instructionSkills
+  if (!skills?.length) return
+  const normalize = value => value.normalize('NFKC').toLowerCase().trim()
+  const request = authoredInstruction(text.replace(/(调用|使用|用|按|通过|use\s+|run\s+)\s*[「“"]([^”」"\n]+)[”」"]/giu,
+    (full, verb, name) => skills.some(item => normalize(item.name) === normalize(name)) ? verb + name : full))
+  const query = normalize(request).replace(/[@＠]\S+/gu, '')
+  if (!query || /不要|请勿|无需|不用|别用|禁止|怎么调用|如何使用|do not use|don't use|how to use/u.test(query)) return
+  const named = skills.filter(({ name }) => {
+    const key = normalize(name)
+    return key && (query.includes(key) && (!/^[a-z0-9._-]+$/u.test(key) ||
+      query.split(/[^a-z0-9._-]+/u).includes(key)))
+  })
+  if (named.length) return named.length === 1 ? named[0] : undefined
+  // A short description phrase lets e.g. “整理会议纪要” invoke a skill named meeting-notes.
+  const terms = [...query.matchAll(/(?=([\u3400-\u9fff]{4}))|[a-z]{4,}(?: [a-z]{4,})+/gu)]
+    .slice(0, 128).map(m => m[1] ?? m[0])
+  const matches = skills.filter(s => {
+    const description = normalize(s.description)
+    return terms.some(term => description.includes(term))
+  })
+  if (matches.length === 1) return matches[0]
+}
+
 export function selectCloudSkill(profile, text) {
   const question = authoredInstruction(text.replace(/[「“](PPT\s*制作助手|研报写作)[」”]/giu, '$1'))
   if (!Array.isArray(profile.skillIds) || /(?:不要|无需|不用|不必|禁止|别)(?:再|实际)?(?:生成|制作|写|做|调用|使用|发|给|交付)|不(?:要|用|需|需要)?(?:附件|文件)|只(?:需|要)?(?:回复|给文字|给大纲|写提纲|发文字|文字|大纲|提纲|文本)|怎么(?:写|制作|做)|如何(?:写|制作|做)/u.test(question)) return

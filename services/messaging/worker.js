@@ -1,4 +1,4 @@
-import { renderSkillArtifact } from './cloud-skills.js'
+import { nativeSkills, renderSkillArtifact } from './cloud-skills.js'
 import { createHash } from 'node:crypto'
 import { authenticate, authError, hash } from '../accounts/auth.js'
 import { readForwardedRecord } from '../../src/shared/messaging-forwarded.ts'
@@ -23,7 +23,7 @@ const PREFIX = '/v1/messaging'
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 const MAX_AVATAR_BYTES = 512 * 1024
 const MAX_JSON_BYTES = 64 * 1024
-const MAX_ASSISTANT_PROFILE_BYTES = 16 * 1024
+const MAX_ASSISTANT_PROFILE_BYTES = 96 * 1024
 const MAX_LEGACY_ASSISTANT_MEMORY_REQUEST_BYTES = 1024 * 1024
 const MAX_ASSISTANT_MEMORY_PART_BYTES = 256 * 1024
 const MAX_INBOX_BYTES = 6 * 1024 * 1024
@@ -557,7 +557,7 @@ export async function handleMessaging(request, env, ctx) {
     }
     if (avatarRequest) return await accountAvatar(request, db, user, avatarOwner ?? user.id, privateHeaders, env.MESSAGING_WRITE_LIMITER)
     if (path === '/directory') return json({ ...await readDirectory(db, user, !!env.HOSTED_GROUP_AI), historySync: true, assistantSync: true, assistantMemoryPages: true,
-      ...(bucket && env.HOSTED_GROUP_AI && { assistantCloudSkills: true }),
+      ...(bucket && env.HOSTED_GROUP_AI && { assistantCloudSkills: true, assistantSkillCatalog: { native: nativeSkills, instructions: true } }),
       ...(bucket && env.HOSTED_GROUP_AI && { cloudKnowledge: true }) })
     if (assistantSync) {
       if (method === 'PUT' && env.MESSAGING_WRITE_LIMITER) {

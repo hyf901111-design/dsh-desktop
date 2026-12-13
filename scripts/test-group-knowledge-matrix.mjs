@@ -9,6 +9,7 @@ import { hash } from '../services/accounts/auth.js'
 
 const names = { asker: 'aso', owner: 'owner', stranger: 'stranger', independent: 'independent' }
 const token = { asker: 'a'.repeat(64), owner: 'b'.repeat(64), stranger: 'c'.repeat(64), ownerOtherDevice: 'd'.repeat(64), independent: 'e'.repeat(64) }
+let revokeDuringAnswer
 const sentToModel = []
 const slowAssignments = ['核对松塔资料中的口令', '给出松塔共享背景']
 const models = await build({ entryPoints: ['services/hosted-ai/cloudflare-worker.js'],
@@ -43,7 +44,9 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
       const evidence = context.knowledge.map(item => item.text).join('\n')
       const concrete = /(?:CLOUD-FOXTROT|LOCAL-TANGO)/u.exec(evidence)?.[0] ?? context.memory.match(/MEMORY-PAPAYA/u)?.[0] ?? '资料不足'
       const correction = context.contributions && context.originalRequest.includes('补派验收')
-      const content = input.messages[0].content.includes('本轮已调用云端技能') ? JSON.stringify({
+      if (context.instructionSkill && revokeDuringAnswer) await revokeDuringAnswer()
+      const content = context.instructionSkill?.instructions === '按决策和行动两段输出。' ? '决策：通过。行动：记录。' :
+        input.messages[0].content.includes('本轮已调用云端技能') ? JSON.stringify({
         title: '青岚模拟经营分析', subtitle: '仅作测试', sections: [{ heading: '收入增长', points: ['收入增长 25% & 毛利率 30%'] }]
       }) : correction ? JSON.stringify({ status: 'resolved', handoffs: [],
         reply: '@owner的Apollo @stranger的Zeus 请各自补充。\n@owner的Apollo 请核对松塔计划口令。注明出处。\n@stranger的Zeus 请补充项目下一步。' })
@@ -458,6 +461,24 @@ try {
     assert.equal(sentToModel.length, previous + 1)
     assert.equal((await bill()).at(-1).user_id, names.asker)
   }
+  const custom = { id: 'skill-0123456789abcdef01234567', name: '会议小结', description: '整理会议纪要', instructions: '按决策和行动两段输出。' }
+  assert.deepEqual((await json(request('/directory', 'owner'))).assistantSkillCatalog, { native: skillIds, instructions: true })
+  await configure({ instructionSkills: [custom] })
+  await configure({})
+  for (const [message, seat] of [
+    [{ ...directQuestion, id: randomUUID(), text: '请调用「会议小结」处理本次讨论' }, privateRoom.contactAssistant.id],
+    [{ ...question(), text: '@owner的Apollo 请帮我整理会议纪要' }, agent.id]
+  ]) {
+    await post(message)
+    assert.match((await reply(message.id, seat)).text, /决策：通过。行动：记录。/)
+    assert.equal(sentToModel.at(-1).instructionSkill.name, custom.name)
+    assert.ok(!sentToModel.at(-1).system.includes(custom.instructions))
+  }
+  const revokedSkill = { ...directQuestion, id: randomUUID(), text: '调用会议小结处理本次讨论' }
+  revokeDuringAnswer = () => configure({ instructionSkills: [] })
+  await post(revokedSkill)
+  assert.match((await reply(revokedSkill.id, privateRoom.contactAssistant.id)).text, /配置已变更/)
+  revokeDuringAnswer = undefined
   await configure({ skillIds: [] })
   const disabledSkill = { ...directQuestion, id: randomUUID(), text: '请制作2页PPTX' }
   await post(disabledSkill)

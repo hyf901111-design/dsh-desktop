@@ -829,6 +829,7 @@ export class IntegrationService {
         return skills.concat(Object.values(state.skills).filter(owned)).map(skill => {
             const plugin = skill.ownerPluginId && state.plugins[skill.ownerPluginId];
             return { id: skill.id, name: skill.name, description: skill.description,
+                portableInstructions: ['managed', 'managed-plugin'].includes(skill.provider) && !skill.connectionRequirements.length,
                 enabled: skill.enabled && (!skill.ownerPluginId || !!plugin && plugin.enabled && owned(plugin)) };
         });
     }
