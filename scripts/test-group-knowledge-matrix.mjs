@@ -44,7 +44,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
       const evidence = context.knowledge.map(item => item.text).join('\n')
       const concrete = /(?:CLOUD-FOXTROT|LOCAL-TANGO)/u.exec(evidence)?.[0] ?? context.memory.match(/MEMORY-PAPAYA/u)?.[0] ?? '资料不足'
       const correction = context.contributions && context.originalRequest.includes('补派验收')
-      if (context.instructionSkill && revokeDuringAnswer) await revokeDuringAnswer()
+      if (revokeDuringAnswer) await revokeDuringAnswer()
       const content = context.instructionSkill?.instructions === '按决策和行动两段输出。' ? '决策：通过。行动：记录。' :
         input.messages[0].content.includes('本轮已调用云端技能') ? JSON.stringify({
         title: '青岚模拟经营分析', subtitle: '仅作测试', sections: [{ heading: '收入增长', points: ['收入增长 25% & 毛利率 30%'] }]
@@ -507,6 +507,26 @@ try {
   assert.ok(!afterDisable.contactAssistants.some(item => item.ownerId === names.owner))
   assert.equal(afterDisable.rooms.find(item => item.id === privateRoom.id).contactAssistant.unavailable, true)
 
+  // The non-admin owner removes the assistant while inference is in progress.
+  // A new invitation must not revive the old task or lose its prior replies.
+  const inFlight = { ...question(), text: '@stranger的Zeus 请整理最新讨论', mentions: [extra.id] }
+  let removed
+  revokeDuringAnswer = async () => {
+    removed = (await json(send('/rooms/manage', 'stranger', { id: room.id, operation: 'remove', memberId: extra.id }))).room
+  }
+  assert.deepEqual((await post(inFlight)).groupKnowledgeAssignments, [extra.id])
+  for (let attempt = 0; attempt < 100 && !removed; attempt++) await wait(50)
+  revokeDuringAnswer = undefined
+  assert.ok(removed && !removed.assistants.some(seat => seat.id === extra.id))
+  assert.equal(await db.prepare('SELECT id FROM ework_group_knowledge_tasks WHERE message_id=?').bind(inFlight.id).first(), null)
+  const rejoined = { ...extra, id: 'assistant-' + randomUUID() }
+  await json(send('/rooms/invite-with-assistants', 'stranger', { id: room.id, memberIds: [], assistants: [rejoined] }))
+  const newRequest = { ...inFlight, id: randomUUID(), mentions: [rejoined.id] }
+  await post(newRequest)
+  assert.match((await reply(newRequest.id, rejoined.id)).text, /MEMORY-PAPAYA/u)
+  const history = (await inbox('asker')).messages
+  assert.ok(!history.some(message => message.replyTo === inFlight.id))
+  assert.ok(history.some(message => message.senderId === extra.id && message.replyTo === dispatch.id))
   await json(request(item, 'owner', { method: 'DELETE' }))
   await json(request(item + '/file', 'owner'), 404)
   assert.deepEqual((await json(request('/cloud-knowledge?q=CLOUD-FOXTROT&offset=0', 'owner'))).items, [])
