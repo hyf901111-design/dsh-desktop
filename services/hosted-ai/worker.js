@@ -97,7 +97,7 @@ async function downloadArkImage(send, response, signal) {
   throw Error('image download failed')
 }
 
-function chatInput(input) {
+function chatInput(input, directAnswer = false) {
   if (!object(input) || !modelMap.has(input.model) || input.stream !== true ||
     !Array.isArray(input.messages) || !input.messages.length || input.messages.length > 512) throw Error('input')
   const model = modelMap.get(input.model)
@@ -159,6 +159,9 @@ function chatInput(input) {
     })
     if (out.tools.length) out.tool_choice = 'auto'
   }
+  // Only the messaging RPC selects this mode. Keep the skill's response
+  // budget available for its visible output instead of hidden reasoning.
+  if (directAnswer === true && model.id === 'doubao-seed-2.1-lite') out.thinking = { type: 'disabled' }
   const requested = Math.min(max, model.maxOutputTokens)
   // Serialize images and history once. The final token count is available after quota admission.
   const wirePrefix = JSON.stringify(out).slice(0, -1) + ',"max_tokens":'
@@ -328,8 +331,9 @@ export async function answerGroupKnowledge(args, env) {
   const groupModel = modelMap.has(model) ? model : 'doubao-seed-2.1-lite'
   let input
   try {
-    input = chatInput({ model: groupModel,
-      stream: true, max_completion_tokens: 2048, messages: messages.map(({ role, content }) => ({ role, content })) })
+    input = chatInput({ model: groupModel, stream: true, max_completion_tokens: 2048,
+      messages: messages.map(({ role, content }) => ({ role, content })) },
+      args.contactChat === true && args.instructionSkill === true)
   } catch {
     throw new GroupKnowledgeInferenceError('INVALID_REQUEST')
   }

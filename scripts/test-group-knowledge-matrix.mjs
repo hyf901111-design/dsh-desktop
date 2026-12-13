@@ -41,7 +41,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
       const input = await request.json()
       const text = input.messages.at(-1).content
       const context = JSON.parse(text.slice(text.indexOf('\n') + 1, text.indexOf('\n\n问题：')))
-      sentToModel.push({ ...context, system: input.messages[0].content })
+      sentToModel.push({ ...context, thinking: input.thinking, system: input.messages[0].content })
       const evidence = context.knowledge.map(item => item.text).join('\n')
       const concrete = /(?:CLOUD-FOXTROT|LOCAL-TANGO)/u.exec(evidence)?.[0] ?? context.memory.match(/MEMORY-PAPAYA/u)?.[0] ?? '资料不足'
       const correction = context.contributions && context.originalRequest.includes('补派验收')
@@ -398,6 +398,7 @@ try {
   assert.match(directReply.text, /资料不足/u)
   assert.deepEqual(sentToModel.at(-1).knowledge, [], 'group knowledge sharing does not grant access from a private chat')
   assert.equal(sentToModel.at(-1).memory, '')
+  assert.equal(sentToModel.at(-1).thinking, undefined)
   assert.match(sentToModel.at(-1).system, /ROLE-TONE-CALM/u)
   assert.equal((await bill()).at(-1).user_id, names.asker)
   const followup = { ...directQuestion, id: randomUUID(), text: '复述一下刚才的回答。', replyTo: directReply.id }
@@ -494,6 +495,7 @@ try {
     await post(message)
     assert.match((await reply(message.id, seat)).text, /决策：通过。行动：记录。/)
     assert.equal(sentToModel.at(-1).instructionSkill.name, custom.name)
+    assert.deepEqual(sentToModel.at(-1).thinking, seat === agent.id ? undefined : { type: 'disabled' })
     assert.ok(!sentToModel.at(-1).system.includes(custom.instructions))
   }
   for (const failures of [1, 2]) {

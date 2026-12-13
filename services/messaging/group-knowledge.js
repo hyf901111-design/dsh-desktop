@@ -311,7 +311,7 @@ ${profile.persona}`] : []),
     ...(skill ? [skill.prompt] : [])
   ].join('\n')
   const body = await inference.answer({ requestId: replyId(task), userId: task.requesterId,
-    ...(task.contactChat && { contactChat: true, deadlineAt: task.due_at - 12_000 }),
+    ...(task.contactChat && { contactChat: true, instructionSkill: !!instruction && !skill, deadlineAt: task.due_at - 12_000 }),
     ...(profile.model?.provider === 'ework-ark' && { model: profile.model.model }),
     messages: [
       { role: 'system', content: role },
