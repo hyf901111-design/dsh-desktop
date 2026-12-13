@@ -30,10 +30,11 @@ afterAll(()=>browser?.close())
 it('ignores passive trusted interaction and releases only for real editing or commands in the active area',async()=>{
  const page=await browser.newPage()
  try{
-  await page.setContent('<header></header><textarea hidden></textarea><section data-test-editor><p>普通文本</p><input aria-label="笔记内容"/><button>保存</button></section><button>其他区域</button><button data-next-session hidden></button>')
+  await page.setContent('<header></header><textarea hidden></textarea><section data-test-editor><p>普通文本</p><input aria-label="笔记内容"/><button>保存</button><button class="odyssey-home-guide-resume"><span>暂停演示</span></button></section><button>其他区域</button><button data-next-session hidden></button>')
   await page.addScriptTag({content:script})
   await page.evaluate(()=>{window.guideActions=0;window.stopWatching=window.watchGuideInput(()=>window.guideActions++)})
   await page.getByText('普通文本',{exact:true}).click()
+  await page.getByText('暂停演示',{exact:true}).click()
   const input=page.getByRole('textbox',{name:'笔记内容'})
   await input.click();await input.press('ArrowLeft')
   await page.getByRole('button',{name:'其他区域'}).click()

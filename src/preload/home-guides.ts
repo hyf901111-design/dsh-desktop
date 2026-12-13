@@ -202,7 +202,8 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
  const clearRecovery=()=>{recovery?.remove();recovery=undefined}
  const recoveryHeader=()=>{
   const surface=document.body.dataset.workspaceSurface
-  return (surface&&document.querySelector(`[data-workspace-surface="${CSS.escape(surface)}"]:not([hidden]) .workspace-app-topbar`))||
+  // The body mirrors the active surface, but also contains inactive workspaces.
+  return (surface&&document.querySelector(`[data-workspace-surface="${CSS.escape(surface)}"]:not(body,[hidden]) .workspace-app-topbar`))||
     document.querySelector('.pI_x6G_centerCol [data-srb-session-header]:not([aria-hidden=true],[data-odyssey-subagent-panel] *)')||
     document.querySelector('.pI_x6G_centerCol .wSkVaW_header')
  }
@@ -264,9 +265,10 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   }
   throw aborted()
  }
- const resumeActive=(run:Run)=>{
+ const resumeActive=(run:Run,fromButton=false)=>{
   if(active!==run)return Promise.reject(aborted())
   if(run.returning)return run.returning
+  const sameView=fromButton&&!run.suspended
   run.returning=(async()=>{
    if(run.suspended){
     let view=residentView(run)
@@ -298,7 +300,9 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
     if(recovery.label==='重新播放演示')showPlaybackControl(run,false)
     else recovery.resume()
    }else run.timeline?.play({retryInterruptedStep:true})
-   visibility()
+   // A native activation click can arrive just before hasFocus() changes.
+   // A later blur still pauses playback. Recheck focus after asynchronous navigation.
+   if(!sameView||document.hidden)visibility()
   })().finally(()=>{if(transition===run.id)releaseTransition();run.returning=undefined})
   return run.returning
  }
@@ -358,8 +362,10 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
     entryPointer=createHomeGuidePointer(document,{runId:id,signal:controller.signal,initialPosition:origin,wait:ms=>mountedOptions?mountedOptions.wait(ms):new Promise(resolve=>win.setTimeout(resolve,ms)),waitUntilPlaying:()=>mountedOptions?mountedOptions.waitUntilPlaying():gate()})
     const client=await createHomeGuideEntryClient(document,{runId:id,kind,signal:controller.signal,sourceSessionId:pending.source})
     try{
-     await playExploreHomeGuideEntry(document,kind,{homeEmpty:client.homeEmpty,context:entry,signal:controller.signal,pointer:entryPointer,assert:ensurePending,nativeClick:target=>{ownedNavigation++;try{target.click()}finally{ownedNavigation--}},activate:async(target,action,click)=>{
-      const saved=adapters.flushEntrySource?.(kind)
+     let sourceSave:Promise<void>|undefined
+     const flushSource=()=>sourceSave??=adapters.flushEntrySource?.(kind)
+     await playExploreHomeGuideEntry(document,kind,{beforeWelcome:flushSource,homeEmpty:client.homeEmpty,context:entry,signal:controller.signal,pointer:entryPointer,assert:ensurePending,nativeClick:target=>{ownedNavigation++;try{target.click()}finally{ownedNavigation--}},activate:async(target,action,click)=>{
+      const saved=flushSource()
       void saved?.catch(()=>{})
       let opening:Promise<void>|undefined
       await click(()=>{
@@ -546,7 +552,7 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
    root.inert=true;root.style.display='none'
    document.body.append(root)
    if(parkedControls)document.head.append(parkedControls)
-   resize.disconnect();releaseResident();glow.settle()
+   resize.disconnect();releaseResident();glow.reset()
   }
   active=run
   if(nativeWork||planning||kind==='note')document.documentElement.dataset.homeGuideNativeSession=run.sessionId
@@ -562,11 +568,11 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
    }
    if(!run.suspended&&document.querySelector('.VOzbGW_overlay'))pauseActive()
    const phase=run.timeline.snapshot().phase
-   if(!run.returning&&!recoveryHeader()?.contains(recovery??null)&&(phase==='playing'||phase==='paused'||run.suspended))showPlaybackControl(run,phase==='playing'&&!run.suspended)
+   if(!run.returning&&!recoveryHeader()?.contains(recovery??null)&&(phase==='playing'||phase==='paused'||run.suspended||run.recovery))showPlaybackControl(run,phase==='playing'&&!run.suspended)
    blockResident()
   }
   const context=new win.MutationObserver(run.reconcile)
-  context.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-selected','data-odyssey-page','data-ework-turn-view','data-home-guide-view-session','data-ework-notes-session','data-workspace-surface']})
+  context.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-selected','data-odyssey-page','data-ework-turn-view','data-home-guide-view-session','data-ework-notes-session','data-workspace-surface','hidden']})
   run.cleanup=()=>{parkedControls?.remove();glow.reset();if(nativeWork)win.removeEventListener('sherlock:home-guide-workspace-activity',nativeActivity);resize.disconnect();context.disconnect();win.removeEventListener('resize',position);releaseResident()}
   const guideTab=homeGuideMode(kind),tab=resident.querySelector<HTMLButtonElement>('[data-srb-tabs] [data-conversation-view-id="'+guideTab+'"]')
   if(!input.entry?.demoEntry){ownedNavigation++;try{if(tab?.getAttribute('aria-selected')!=='true')tab?.click()}finally{ownedNavigation--}}
@@ -591,6 +597,13 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
     await (adapter.flush?.()??Promise.resolve());await current()
     const handoff=await adapters.prepareHandoff?.({...session,kind},controller.signal);await current()
     if(handoff)run.handoff=handoff;diagnostic(run,'handoff-end','handoff');await close(false,true,'handoff')
+   }
+   // Saving is its own checkpoint. Repeated save failures must never replay edits.
+   const finishSaved=()=>{
+    void handoffSaved(true).catch(error=>{
+     diagnostic(run,'handoff-fail',notesGuideFailureReason(error),undefined,error)
+     if(active===run)fault(error instanceof Error?error.message:'示例尚未保存，请重试。',finishSaved,'继续保存演示')
+    })
    }
    const scenes:readonly Scene[]=definition.steps
    const applied=new Set<string>()
@@ -627,9 +640,7 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
      run.diagnosticPhase=state.phase;run.pauseReason=undefined;run.resumeReason=undefined
     }
     playback(run,state.phase==='playing');root.dataset.phase=state.phase
-    if(state.phase==='completed'){hideCue();void handoffSaved(true).catch(error=>{diagnostic(run,'handoff-fail',notesGuideFailureReason(error),undefined,error);if(active===run)fault(error instanceof Error?error.message:'示例尚未保存，请重试。',()=>{
-      void handoffSaved(true).catch(next=>{if(active===run)fault(next instanceof Error?next.message:'示例尚未保存，请重试。')})
-    },'继续保存演示')})}
+    if(state.phase==='completed'){hideCue();finishSaved()}
     else if(state.holding){status.textContent=scenes[state.index]?.[2]||''}
     else if(state.index===0)status.textContent=definition.intro
    },onError:error=>{
@@ -670,7 +681,7 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   if(active!==run)return
   if(playing)pauseActive()
   else if(run.recovery?.label==='重新播放演示')run.recovery.resume()
-  else void resumeActive(run).catch(error=>{
+  else void resumeActive(run,true).catch(error=>{
    if(active!==run)return
    saveFailure(error instanceof Error?error.message:'原演示页面尚未就绪，进度已保留。','')
    showPlaybackControl(run,false)
@@ -695,7 +706,21 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
  }
  // The native note reviewer also pauses on window blur. Its actor must share
  // that gate so background time cannot consume a foreground review budget.
- const visibility=()=>{const run=active;if(!run?.timeline||run.suspended)return;if(document.hidden||!document.hasFocus()){if(run.timeline.snapshot().phase==='playing'){run.hiddenPause=true;run.pauseReason=document.hidden?'document-hidden':'window-blur';run.timeline.pause()}}else if(run.hiddenPause){run.hiddenPause=false;run.resumeReason='foreground-restored';run.timeline.play()}}
+ const visibility=()=>{
+  const run=active
+  if(!run?.timeline||run.suspended)return
+  if(document.hidden||!document.hasFocus()){
+   if(run.timeline.snapshot().phase!=='playing')return
+   run.hiddenPause=true
+   run.pauseReason=document.hidden?'document-hidden':'window-blur'
+   run.timeline.pause({retryInterruptedStep:true})
+   run.pointer?.hide()
+  }else if(run.hiddenPause){
+   run.hiddenPause=false
+   run.resumeReason='foreground-restored'
+   run.timeline.play()
+  }
+ }
  const cueTarget=(value:any,key:'target'|'fromTarget')=>{
   const token=value?.[key+'Token']
   if(token===undefined)return value?.[key]

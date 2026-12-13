@@ -2,7 +2,7 @@ import {homeGuideTargetPoint,type HomeGuidePointerAction} from './home-guide-poi
 import type {HomeOperationActionContext} from './home-operations'
 import type {HomeGuideKind} from './home-guides'
 import {homeGuideMode,homeGuideWelcomeCreate,isSidebarImageEntry,isSidebarNewSessionEntry,isSidebarNewSpreadsheetEntry,isSidebarNewPresentationEntry,sidebarHomeSelector,sidebarMoreItemSelector,type HomeGuideEntryAction} from './home-guide-entry-native'
-type Options={homeEmpty?:boolean;context:HomeOperationActionContext;signal:AbortSignal;pointer:{perform(action:HomeGuidePointerAction):Promise<void>};assert():void;nativeClick(target:HTMLElement):void;activate(target:HTMLElement,action:HomeGuideEntryAction,click:(onClick?:()=>void)=>Promise<void>):Promise<void>}
+type Options={homeEmpty?:boolean;context:HomeOperationActionContext;signal:AbortSignal;pointer:{perform(action:HomeGuidePointerAction):Promise<void>};assert():void;beforeWelcome?():Promise<void>|undefined;nativeClick(target:HTMLElement):void;activate(target:HTMLElement,action:HomeGuideEntryAction,click:(onClick?:()=>void)=>Promise<void>):Promise<void>}
 
 export async function closeExploreWithGuidePointer(document: Document, context: HomeOperationActionContext,
  pointer: Options['pointer'], check: () => void) {
@@ -80,6 +80,9 @@ export async function playExploreHomeGuideEntry(document:Document,kind:HomeGuide
     await activate(launcher,directAction)
     return
    }
+   // Opening Welcome unmounts the source editor. Confirm its draft before leaving.
+   await options.beforeWelcome?.()
+   check()
    await click(launcher)
   }
   // Opening an app from the rail does not create a session. Its Welcome
@@ -115,6 +118,8 @@ export async function waitForHomeGuideNativeView(document:Document,sessionId:str
    if(resident.closest('[data-odyssey-subagent-panel]'))return false
    const header=resident.querySelector<HTMLElement>('[data-srb-session-header][data-ework-notes-session]'),tabs=header?.querySelector('[data-srb-tabs]'),tab=tabs?.querySelector<HTMLElement>('[data-conversation-view-id="'+mode+'"]')
    if(header?.dataset.eworkNotesSession!==sessionId)return false
+   // Mode tabs can already belong to the new header while the old editor is still mounted.
+   if(resident.dataset.homeGuideViewSession!==undefined&&resident.dataset.homeGuideViewSession!==sessionId)return false
    try{
     homeGuideTargetPoint(document,resident)
     if(kind==='presentation-edit'){
