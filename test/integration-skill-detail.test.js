@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { AthenaService } from '../src/main/messaging/athena'
 import { IntegrationService } from '../src/main/integrations/service'
 import { registerIntegrationIpc } from '../src/main/integrations/ipc'
 import * as resources from '../src/main/integrations/skill-import'
@@ -37,6 +38,22 @@ async function fixture(imported = false) {
 }
 
 describe('installed skill detail from actual managed resources', () => {
+  it.each([false, true])('publishes only the selected managed instruction and refuses disabled or foreign imports (%s)', async imported => {
+    const { service, skill, setOwner } = await fixture(imported)
+    const athena = new AthenaService({
+      skills: owner => service.assistantSkills(owner),
+      readSkill: (owner, id) => service.readAssistantSkill(owner, id)
+    })
+    const publish = () => athena.publishSkills('account-one', [skill.id], [skill.id], [])
+    expect(await publish()).toEqual([{ id: skill.id, name: skill.name, description: skill.description,
+      instructions: content.slice(content.indexOf('# 核验步骤')).trim() }])
+    setOwner('account-two')
+    await expect(publish()).rejects.toThrow()
+    setOwner('account-one')
+    await mutate(service, { type: 'set-enabled', kind: 'skill', id: skill.id, enabled: false }, skill.revision)
+    await expect(publish()).rejects.toThrow()
+  })
+
   it.each([false, true])('previews %s imported skill bytes without mutation and matches the runtime invocation alias', async imported => {
     const f = await fixture(imported), before = f.service.store.snapshot()
     const result = await f.detail()
