@@ -250,12 +250,12 @@ export class MessagingService {
     this.reconcile()
   }
 
-  previewAttachment(attachmentId: string) {
+  async previewAttachment(attachmentId: string) {
     const session = this.ensureSession()
     if (!session) throw Error('请登录 EWork 后查看聊天附件。')
+    // History may arrive before inbox delivery, with metadata but no local bytes.
+    const file = await this.readChatAttachment(session, requireId(attachmentId))
     this.current(session)
-    const file = session.store.attachment(requireId(attachmentId))
-    if (!file) throw Error('本机未下载该聊天附件，或附件已移除。')
     return {
       file,
       available: () => {

@@ -47,7 +47,7 @@ export class MessagingNativePreview {
     authorizeManagedFile: async record => this.authorize(record)
   })
 
-  constructor(private readonly lease: (id: string) => MessagingAttachmentLease) {}
+  constructor(private readonly lease: (id: string) => MessagingAttachmentLease | Promise<MessagingAttachmentLease>) {}
 
   private authorize(record: ResearchPreviewAuthorizationRecord) {
     const grant = this.grants.get(record.nodeId)
@@ -87,7 +87,7 @@ export class MessagingNativePreview {
     const existing = this.grants.get(id)
     if (existing?.available()) return existing.source
     if (existing) this.release(id)
-    const { file, available } = this.lease(id)
+    const { file, available } = await this.lease(id)
     const current = () => this.generation === generation && available()
     if (!current()) throw stale()
 

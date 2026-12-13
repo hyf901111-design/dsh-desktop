@@ -101,6 +101,7 @@ describe('desktop messaging', () => {
 
     const data = new Map<string, MessagingHistoryEntry>()
     let sequence = 0
+    let downloads = 0
     let bytes: ArrayBuffer | undefined
     const transport = (current: ReturnType<typeof account>): MessagingTransport => async (route, init) => {
       if (route === '/directory') return Response.json({ ...directory(current.accountId), organization: null, historySync: true })
@@ -131,6 +132,7 @@ describe('desktop messaging', () => {
           bytes = await new Response(init.body).arrayBuffer()
           return Response.json({ ok: true })
         }
+        downloads++
         return new Response(bytes)
       }
       throw Error('Unexpected route: ' + route)
@@ -148,10 +150,21 @@ describe('desktop messaging', () => {
     await vi.waitFor(async () => expect(await messages(receiver)).toMatchObject([{ id, text: '原设备聊天' }]))
     expect((await receiver.request({ action: 'snapshot' }) as MessagingSnapshot).unread).toBe(0)
     expect(received).not.toHaveBeenCalled()
+    // History can deliver the card before the inbox has cached the bytes.
+    expect(downloads).toBe(0)
+    const [lease, duplicate] = await Promise.all([
+      receiver.previewAttachment(file.attachment.id), receiver.previewAttachment(file.attachment.id)
+    ])
+    expect(lease.file.bytes).toEqual(Buffer.from(png))
+    expect(duplicate.available()).toBe(true)
+    expect(downloads).toBe(1)
     await expect(receiver.request({ action: 'preview-attachment', attachmentId: file.attachment.id }))
-      .resolves.toMatchObject({ bytes: Buffer.from(png) })
+      .resolves.toMatchObject({ bytes: png })
 
+    expect(downloads).toBe(1)
     secondIdentity.switchTo('account-b')
+    expect(lease.available()).toBe(false)
+    await expect(receiver.previewAttachment(file.attachment.id)).rejects.toThrow('尚未下载')
     await receiver.request({ action: 'refresh' })
     await expect(messages(receiver)).rejects.toThrow('有效会话')
     await sender.request({ action: 'remove-messages', conversationId, accountId: owner, messageIds: [id] })
