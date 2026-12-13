@@ -1290,7 +1290,7 @@ describe('desktop messaging', () => {
     writeFileSync(join(localDirectory, '验收清单.txt'), '合成测试')
     const identity = account()
     const accountId = identity.accountId
-    const seat = { id: 'assistant-11111111-1111-4111-8111-111111111111', name: '我的Athena',
+    const seat = { id: 'assistant-11111111-1111-4111-8111-111111111111', name: directory(accountId).self.name + '的Athena',
       profileId: MESSAGING_ATHENA, character: 'athena', ownerId: accountId }
     const room = { id: '22222222-2222-4222-8222-222222222222', name: '验收预览群', memberIds: [accountId, 'contact-b'], assistants: [seat] }
     const group = 'group:' + room.id
@@ -1363,6 +1363,7 @@ describe('desktop messaging', () => {
       profile: { ...profile, groupPermissions: { readFiles: true, device: true, share: true, screenshot: false } } })
     const ask = await service.request({ action: 'send', conversationId: group,
       text: `@${seat.name} 给我的桌面截张图发群里` }) as MessagingMessage
+    expect(ask.mentions).toEqual([seat.id])
     await vi.waitFor(async () => {
       await service.request({ action: 'refresh' })
       expect(sends.find(post => post.replyTo === ask.id)?.text).toContain('截图已关闭')
