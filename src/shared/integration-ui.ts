@@ -108,12 +108,15 @@ export type SkillDetail = {
     usable?: false;
     unavailableReason?: string;
 };
+export function isSkillId(id: unknown): id is string {
+    return typeof id === 'string' && id.length > 0 && id.length <= 256
+        && /^[a-zA-Z0-9_.:-]+(?:\/[a-zA-Z0-9_.:-]+)*$/.test(id)
+        && !id.split('/').some(part => ['.', '..', '__proto__', 'constructor', 'prototype'].includes(part));
+}
 export function isSkillDetailCommand(value: unknown): value is SkillDetailCommand {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
     const command = value as Record<string, unknown>;
-    return command.type === 'skill-detail' && typeof command.id === 'string' && command.id.length > 0 && command.id.length <= 256
-        && /^[a-zA-Z0-9_.:-]+(?:\/[a-zA-Z0-9_.:-]+)*$/.test(command.id)
-        && !command.id.split('/').some(part => ['.', '..', '__proto__', 'constructor', 'prototype'].includes(part))
+    return command.type === 'skill-detail' && isSkillId(command.id)
         && typeof command.revision === 'number' && Number.isSafeInteger(command.revision) && command.revision >= 0
         && Object.keys(command).every(key => ['type', 'id', 'revision'].includes(key));
 }

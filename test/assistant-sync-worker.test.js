@@ -152,7 +152,11 @@ describe('account-bound assistant sync', () => {
     }
     try {
       const legacy = new MessagingStore(join(root, 'first'), owner)
-      const assistant = legacy.createAssistant({ ...profile, groupPermissions: permissions }, owner)
+      const local = { ...profile, groupPermissions: permissions, skillIds: ['builtin:report'] }
+      const assistant = legacy.createAssistant(local, owner)
+      expect(legacy.assistantSyncProfile(assistant.id)).toEqual(profile)
+      legacy.restoreAthenaProfile(assistant.id, profile)
+      expect(legacy.athenaProfile(assistant.id)).toEqual(local)
       legacy.close()
       const first = newDevice('first', owner)
       const session = 'athena-' + 'a'.repeat(64)

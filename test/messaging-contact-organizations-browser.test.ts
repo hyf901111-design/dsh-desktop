@@ -49,6 +49,10 @@ it('groups names by initial, independently collapses organizations and finds con
             {id:'ework-ark', name:'EWork', models:[{id:'deepseek-v4.1-flash',name:'DeepSeek V4.1 Flash'},{id:'doubao-test',name:'豆包验收模型'}]},
             {id:'custom/provider', name:'本地模型', models:[{id:'doubao-test',name:'自定义聊天模型'}]}
           ]
+          case 'athena-skills': return [
+            { id:'builtin:report', name:'报告制作', description:'生成报告', enabled:true },
+            { id:'builtin:analysis', name:'数据分析', description:'核对数据', enabled:true },
+            { id:'builtin:disabled', name:'已停用技能', description:'', enabled:false }]
           case 'athena-knowledge-folders': return [{ id:'33333333-3333-4333-8333-333333333333', name:'群用参考资料' }]
           case 'save-athena-profile':
             if (request.accountId !== snapshot.accountId) throw Error('Account has changed')
@@ -350,7 +354,10 @@ it('groups names by initial, independently collapses organizations and finds con
     const permissionEntry = settings.getByRole('button', { name: '设置群聊权限' })
     const memoryEntry = settings.getByRole('button', { name: '查看与编辑记忆' })
     const libraryBox = (await library.boundingBox())!
-    for (const control of [memoryEntry, permissionEntry]) {
+    const skillEntry = settings.getByRole('button', { name: '设置技能' })
+    const skillList = settings.getByRole('group', { name: '智能体技能' })
+    expect((await skillEntry.boundingBox())!.x).toBeLessThan((await permissionEntry.boundingBox())!.x)
+    for (const control of [memoryEntry, skillEntry, permissionEntry]) {
       const box = (await control.boundingBox())!
       expect(box.y).toBeCloseTo(libraryBox.y, 0)
       expect(box.width).toBeCloseTo(libraryBox.width, 0)
@@ -396,6 +403,14 @@ it('groups names by initial, independently collapses organizations and finds con
     await settings.getByRole('textbox', { name: '角色设定' }).scrollIntoViewIfNeeded()
     expect(await settings.locator('.im-assistant-settings-fields').evaluate((node: HTMLElement) => node.scrollTop)).toBeGreaterThan(0)
     expect(await dialogBounds()).toEqual(shortBounds)
+    await page.setViewportSize({ width: 510, height: 600 })
+    await skillEntry.click()
+    await skillList.getByLabel('搜索技能').waitFor()
+    const narrowBox = (await skillList.boundingBox())!
+    expect(narrowBox.x).toBeGreaterThanOrEqual(0)
+    expect(narrowBox.x + narrowBox.width).toBeLessThanOrEqual(510)
+    expect(narrowBox.y + narrowBox.height).toBeLessThanOrEqual(600)
+    await skillList.getByLabel('搜索技能').press('Escape')
     await page.setViewportSize({ width: 1200, height: 800 })
     const expressionCoverage = await roles.locator('[data-character]').evaluateAll((avatars: HTMLElement[]) =>
       avatars.map(avatar => ({ role: avatar.dataset.character, eyes: avatar.querySelectorAll('.im-assistant-eye, .im-athena-gaze').length })))
@@ -463,6 +478,16 @@ it('groups names by initial, independently collapses organizations and finds con
       persona.boundingBox(), saveSettings.boundingBox(),
       settingsFields.evaluate((node: HTMLElement) => node.scrollTop)
     ])
+    await skillEntry.click()
+    const report = skillList.getByRole('switch', { name: '报告制作' })
+    await report.click()
+    expect(await skillList.getByRole('switch', { name: /已停用技能/ }).isDisabled()).toBe(true)
+    await skillList.getByLabel('搜索技能').fill('核对')
+    expect(await skillList.getByRole('switch').count()).toBe(1)
+    await skillList.getByRole('switch', { name: '数据分析' }).click()
+    await page.keyboard.press('Escape')
+    await skillList.waitFor({ state: 'hidden' })
+    expect(await skillEntry.innerText()).toContain('已选 2 项')
     const layoutBefore = await settingsLayout()
     await permissionEntry.click()
     await permissions.waitFor()
@@ -517,6 +542,11 @@ it('groups names by initial, independently collapses organizations and finds con
     await expect.poll(() => model.locator('option:checked').textContent()).toBe('自定义聊天模型')
     expect(await library.locator('option:checked').textContent()).toBe('我的研究助理的知识库')
     expect(await achilles.getAttribute('aria-pressed')).toBe('true')
+    await skillEntry.click()
+    await report.waitFor()
+    expect(await skillList.getByRole('switch', { checked: true }).count()).toBe(2)
+    await report.click()
+    await report.press('Escape')
     await permissionEntry.click()
     expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
     expect(await knowledgePermission.getAttribute('aria-checked')).toBe('true')
@@ -526,6 +556,7 @@ it('groups names by initial, independently collapses organizations and finds con
     await page.getByRole('button', { name: '会话操作', exact: true }).click()
     await page.getByRole('menuitem', { name: '创建智能体', exact: true }).click()
     const create = page.getByRole('dialog', { name: '创建智能体', exact: true })
+    expect(await create.getByRole('button', { name: '设置技能' }).innerText()).toContain('设置技能')
     await create.getByRole('button', { name: 'Apollo', exact: true }).click()
     expect(await create.getByLabel('助手名称').inputValue()).toBe('Apollo')
     await create.getByLabel('助手名称').fill('资料助手')

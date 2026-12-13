@@ -7,7 +7,7 @@ import { cloudKnowledgeDisplayName } from '../../shared/cloud-knowledge'
 import { Avatar, IconButton, Modal } from './components'
 import { MessagingIcon } from './icons'
 
-type ProfileAction = 'athena-profile' | 'save-athena-profile' | 'athena-models' | 'athena-knowledge-folders' | 'athena-memory' | 'create-assistant'
+type ProfileAction = 'athena-skills' | 'athena-profile' | 'save-athena-profile' | 'athena-models' | 'athena-knowledge-folders' | 'athena-memory' | 'create-assistant'
 type ProfileRequest = <Action extends ProfileAction>(command: MessagingRequest<Action>) => Promise<MessagingResult<Action>>
 
 const avatarsPerPage = 12
@@ -106,16 +106,8 @@ function AssistantModelSelect({ accountId, request, model, onChange }: {
   </>
 }
 
-function AssistantPermissionMenu({ permissions, mentionEnabled, contactChat, toggleMention, knowledgeShared, canToggleKnowledge, toggleKnowledge, contactKnowledge, togglePermission }: {
-  permissions: AthenaGroupPermissions
-  mentionEnabled: boolean
-  contactChat: boolean
-  toggleMention(): void
-  knowledgeShared: boolean
-  canToggleKnowledge: boolean
-  toggleKnowledge(): void
-  contactKnowledge: { enabled: boolean; available: boolean; toggle(): void }
-  togglePermission(key: keyof AthenaGroupPermissions): void
+function AssistantResourceMenu({ label, title, action, caption, children }: {
+  label: string; title: string; action: string; caption: string; children: React.ReactNode
 }) {
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null)
@@ -150,10 +142,13 @@ function AssistantPermissionMenu({ permissions, mentionEnabled, contactChat, tog
       if (visible) position()
       else panel.style.visibility = ''
     }
+    const resize = new ResizeObserver(position)
+    resize.observe(panel)
     panel.addEventListener('toggle', updateOpen)
     win.addEventListener('resize', position)
     doc.addEventListener('scroll', position, true)
     return () => {
+      resize.disconnect()
       panel.removeEventListener('toggle', updateOpen)
       win.removeEventListener('resize', position)
       doc.removeEventListener('scroll', position, true)
@@ -167,37 +162,92 @@ function AssistantPermissionMenu({ permissions, mentionEnabled, contactChat, tog
     menu.current.hidePopover()
     trigger.current?.focus({ preventScroll: true })
   }}>
-    <span>权限</span>
-    <button type="button" ref={trigger} aria-label="设置群聊权限" aria-expanded={open} aria-controls={id}>
-      <span>设置权限</span> <MessagingIcon name="right" />
+    <span>{label}</span>
+    <button type="button" ref={trigger} aria-label={action} aria-expanded={open} aria-controls={id}>
+      <span>{caption}</span> <MessagingIcon name="right" />
     </button>
-    <div ref={menu} id={id} className="im-group-permissions" role="group" aria-label="群聊权限">
-      <button type="button" role="switch" className="im-group-permission-row" aria-checked={mentionEnabled} onClick={toggleMention}>
-        <span>{contactChat ? '允许被 @ 或私聊' : '允许群成员 @'}</span>
-        <span className="im-assistant-switch" aria-hidden="true" />
-      </button>
-      <button type="button" role="switch" className="im-group-permission-row" aria-checked={knowledgeShared}
-        disabled={!canToggleKnowledge} onClick={toggleKnowledge}>
-        <span>允许群成员查阅所选知识库</span>
-        <span className="im-assistant-switch" aria-hidden="true" />
-      </button>
-      {contactChat && <button type="button" role="switch" className="im-group-permission-row"
-        aria-checked={contactKnowledge.enabled} disabled={!contactKnowledge.available && !contactKnowledge.enabled}
-        title={contactKnowledge.available ? undefined : '请先选择可用的云端知识库'}
-        onClick={contactKnowledge.toggle}>
-        <span>允许联系人私聊查云端知识库</span>
-        <span className="im-assistant-switch" aria-hidden="true" />
-      </button>}
-      <p>以下权限仅在本机生效，只有你能发起。</p>
-      <div className="im-group-permission-list">
-        {groupPermissionFields.map(([key, label]) => <button key={key} type="button" role="switch"
-          className="im-group-permission-row" aria-checked={permissions[key]} onClick={() => togglePermission(key)}>
-          <span>{label}</span>
-          <span className="im-assistant-switch" aria-hidden="true" />
-        </button>)}
-      </div>
+    <div ref={menu} id={id} className="im-group-permissions" role="group" aria-label={title}>
+      {open && children}
     </div>
   </div>
+}
+
+function AssistantSkillList({ accountId, request, selected, change }: {
+  accountId: string; request: ProfileRequest; selected: string[]; change(ids: string[]): void
+}) {
+  const [catalog, setCatalog] = useState<MessagingResult<'athena-skills'>>()
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [query, setQuery] = useState('')
+  useEffect(() => {
+    let current = true
+    void request({ action: 'athena-skills', accountId }).then(items => {
+      if (current) setCatalog(items)
+    }, () => { if (current) setFailed(true) })
+    return () => { current = false }
+  }, [accountId, request, attempt])
+  if (failed) return <button type="button" onClick={() => { setFailed(false); setAttempt(attempt + 1) }}>技能加载失败，点击重试</button>
+  if (!catalog) return <p role="status">正在加载技能…</p>
+  const missing = selected.filter(id => !catalog.some(item => item.id === id))
+  const items = [...missing.map(id => ({ id, name: '已移除的技能', description: id, enabled: false })), ...catalog]
+  const results = items.filter(item => (item.name + ' ' + item.description).toLowerCase().includes(query.trim().toLowerCase()))
+  return <div className="im-assistant-skills">
+    <input type="search" aria-label="搜索技能" placeholder="搜索技能" value={query}
+      onChange={event => setQuery(event.currentTarget.value)}
+      onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }} />
+    <div className="im-assistant-skill-list" style={{ height: Math.max(1, items.length) * 38 }}>
+      {results.map(item => {
+        const checked = selected.includes(item.id)
+        return <button type="button" role="switch" className="im-group-permission-row" key={item.id}
+          aria-checked={checked} disabled={!checked && !item.enabled} title={item.description}
+          onClick={() => change(checked ? selected.filter(id => id !== item.id) : [...selected, item.id])}>
+          <span>{item.name}{!item.enabled && '（不可用）'}</span>
+          <span className="im-assistant-switch" aria-hidden="true" />
+        </button>
+      })}
+      {!results.length && <p role="status">{items.length ? '没有匹配的技能' : '暂无技能，请先在插件中添加。'}</p>}
+    </div>
+    <p>仅在本机生效。你私聊或在群里发起工作时，智能体会按需调用所选技能。</p>
+  </div>
+}
+
+function AssistantPermissionMenu({ permissions, mentionEnabled, contactChat, toggleMention, knowledgeShared, canToggleKnowledge, toggleKnowledge, contactKnowledge, togglePermission }: {
+  permissions: AthenaGroupPermissions
+  mentionEnabled: boolean
+  contactChat: boolean
+  toggleMention(): void
+  knowledgeShared: boolean
+  canToggleKnowledge: boolean
+  toggleKnowledge(): void
+  contactKnowledge: { enabled: boolean; available: boolean; toggle(): void }
+  togglePermission(key: keyof AthenaGroupPermissions): void
+}) {
+  return <AssistantResourceMenu label="权限" title="群聊权限" action="设置群聊权限" caption="设置权限">
+    <button type="button" role="switch" className="im-group-permission-row" aria-checked={mentionEnabled} onClick={toggleMention}>
+      <span>{contactChat ? '允许被 @ 或私聊' : '允许群成员 @'}</span>
+      <span className="im-assistant-switch" aria-hidden="true" />
+    </button>
+    <button type="button" role="switch" className="im-group-permission-row" aria-checked={knowledgeShared}
+      disabled={!canToggleKnowledge} onClick={toggleKnowledge}>
+      <span>允许群成员查阅所选知识库</span>
+      <span className="im-assistant-switch" aria-hidden="true" />
+    </button>
+    {contactChat && <button type="button" role="switch" className="im-group-permission-row"
+      aria-checked={contactKnowledge.enabled} disabled={!contactKnowledge.available && !contactKnowledge.enabled}
+      title={contactKnowledge.available ? undefined : '请先选择可用的云端知识库'}
+      onClick={contactKnowledge.toggle}>
+      <span>允许联系人私聊查云端知识库</span>
+      <span className="im-assistant-switch" aria-hidden="true" />
+    </button>}
+    <p>以下权限仅在本机生效，只有你能发起。</p>
+    <div className="im-group-permission-list">
+      {groupPermissionFields.map(([key, label]) => <button key={key} type="button" role="switch"
+        className="im-group-permission-row" aria-checked={permissions[key]} onClick={() => togglePermission(key)}>
+        <span>{label}</span>
+        <span className="im-assistant-switch" aria-hidden="true" />
+      </button>)}
+    </div>
+  </AssistantResourceMenu>
 }
 
 const memoryKindLabels = { preference: '偏好', background: '背景', decision: '约定', progress: '进度' }
@@ -409,6 +459,11 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
                 <span>查看与编辑</span> <MessagingIcon name="right" />
               </button>
             </div>}
+            <AssistantResourceMenu label="技能" title="智能体技能" action="设置技能"
+              caption={profile.skillIds?.length ? `已选 ${profile.skillIds.length} 项` : '设置技能'}>
+              <AssistantSkillList accountId={accountId} request={request} selected={profile.skillIds ?? []}
+                change={skillIds => setProfile({ ...profile, skillIds })} />
+            </AssistantResourceMenu>
             <AssistantPermissionMenu permissions={assistantGroupPermissions(profile)} mentionEnabled={profile.groupMentionEnabled !== false}
               contactChat={assistantId === MESSAGING_ATHENA}
               toggleMention={() => setProfile(current => current && { ...current, groupMentionEnabled: current.groupMentionEnabled === false })}

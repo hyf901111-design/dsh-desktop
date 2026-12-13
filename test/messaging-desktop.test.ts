@@ -524,6 +524,33 @@ describe('desktop messaging', () => {
     expect(personalTurn(run.mock.calls[2]![0]).searchHistory('合成测试')).toEqual([])
   })
 
+  it('keeps skill choices scoped to each local assistant and validates newly selected skills', async () => {
+    const root = makeRoot(), identity = account(), accountId = identity.accountId
+    const skills = ['report', 'analysis', 'disabled'].map(id => ({ id, name: id, enabled: id !== 'disabled', description: '' }))
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test', skills: () => skills,
+      retrieve: async () => ({}), navigate: async ({ app }) => ({ app }), isWorkspaceCurrent: () => false,
+      workspace: async () => ({}), insertImage: async () => ({}) })
+    const run = vi.spyOn(athena, 'run').mockResolvedValue({ text: '收到', files: [] })
+    const service = setup(root, identity, vi.fn<MessagingTransport>(async () => Response.json(directory(accountId))), { athena })
+    await expect(service.request({ action: 'athena-skills', accountId })).resolves.toEqual(skills)
+    await expect(service.request({ action: 'athena-skills', accountId: 'other' })).rejects.toThrow('切换')
+    const profile = { character: 'apollo', name: '资料助手', persona: '' }
+    const create = (skillIds: string[]) => service.request({ action: 'create-assistant', accountId, profile: { ...profile, skillIds } })
+    await expect(create(['disabled'])).rejects.toThrow('停用')
+    await expect(create(['../report'])).rejects.toThrow('技能无效')
+    const child = await create(['report', 'analysis', 'report']) as MessagingConversation
+    const selected = { ...profile, skillIds: ['report', 'analysis'] }
+    await expect(service.request({ action: 'athena-profile', accountId, assistantId: child.id })).resolves.toEqual(selected)
+    await service.request({ action: 'send', conversationId: child.id, text: '分析报告' })
+    await vi.waitFor(() => expect(run.mock.calls[0]?.[0].skillIds).toEqual(selected.skillIds))
+    await service.request({ action: 'send', conversationId: MESSAGING_ATHENA, text: '你好' })
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
+    expect(run.mock.calls[1]![0].skillIds).toBeUndefined()
+    await service.request({ action: 'save-athena-profile', accountId, assistantId: child.id, initialProfile: selected,
+      profile: { ...selected, skillIds: [] } })
+    await expect(service.request({ action: 'athena-profile', accountId, assistantId: child.id })).resolves.toEqual(profile)
+  })
+
   it('clears a personal assistant conversation and stops its current turn without deleting its profile', async () => {
     const root = makeRoot()
     const identity = account()

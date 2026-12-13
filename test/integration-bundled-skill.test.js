@@ -41,10 +41,22 @@ describe('client-owned bundled PPT skill integration', () => {
     expect(f.service.store.snapshot()).toEqual(stored)
   })
 
+  it('loads the selected skill for personal chat and work only while owned and enabled', async () => {
+    const { service, row } = await fixture()
+    expect(service.assistantSkills('account-one')).toContainEqual(expect.objectContaining({ id: builtinId, enabled: true }))
+    await expect(service.readAssistantSkill('account-one', builtinId)).resolves.toEqual({ content })
+    await expect(service.readAssistantSkill('account-one', builtinId, { sessionId: 's', workspaceId: 'w' })).resolves.toMatchObject({ content })
+    await expect(service.readAssistantSkill('account-two', builtinId)).rejects.toThrow('账户已切换')
+    await service.request({ type: 'set-enabled', kind: 'skill', id: builtinId, enabled: false,
+      meta: { requestId: randomUUID(), expectedRevision: row.revision } })
+    await vi.waitFor(() => expect(service.assistantSkills('account-one').find(skill => skill.id === builtinId)?.enabled).toBe(false))
+    await expect(service.readAssistantSkill('account-one', builtinId)).rejects.toThrow('停用')
+  })
+
   it('rejects uninstall mutations and leaves all bundle resources intact', async () => {
     const f = await fixture(), stored = f.service.store.snapshot()
     for (const command of [{ type: 'uninstall' }]) {
-      await expect(f.service.request({ ...command, kind: 'skill', id: builtinId, meta: { requestId: randomUUID(), expectedRevision: f.row?.revision ?? 0 } })).rejects.toMatchObject({ code: 'ACCESS_DENIED', message: expect.stringContaining('内置技能') })
+      await expect(f.service.request({ ...command, kind: 'skill', id: builtinId, meta: { requestId: randomUUID(), expectedRevision: f.row?.revision ?? 0 } })).rejects.toMatchObject({ code: 'ACCESS_DENIED', message: expect.stringContaining('内置能力') })
     }
     expect(f.service.store.snapshot()).toEqual(stored)
     expect(await readFile(join(f.skillRoot, 'SKILL.md'), 'utf8')).toBe(content)
@@ -104,16 +116,17 @@ describe('client-owned bundled PPT skill integration', () => {
     expect(reply.content).toContain('AUTHORING.md')
   })
 
-  it('projects the shipped component skill as an client-owned v1.39.3 skill beside PPT', async () => {
+  it('projects the shipped component skill with its installed version beside PPT', async () => {
     const root = await mkdtemp(join(tmpdir(), 'ework-real-component-skill-')), bundledSkillDirectory = resolve('skills')
     const service = await IntegrationService.open({ root, encryption, getOwnerId: () => 'account-one', bundledSkillDirectory })
     cleanups.push(async () => { await service.dispose(); await rm(root, { recursive: true, force: true }) })
     const rows = (await service.request({ type: 'snapshot' })).snapshot.rows
     expect(rows.find(item => item.id === builtinId)).toBeDefined()
     const id = 'builtin:ework-workbench-components', row = rows.find(item => item.id === id)
-    expect(row).toMatchObject({ kind: 'skill', tab: 'skills', name: '工作台组件生成', source: 'EWork 内置 · v1.39.3', enabled: true, toggleable: true, removable: false })
+    const { version } = JSON.parse(await readFile(join(bundledSkillDirectory, 'ework-workbench-components/_meta.json'), 'utf8'))
+    expect(row).toMatchObject({ kind: 'skill', tab: 'skills', name: '工作台组件生成', source: 'EWork 内置 · ' + version, enabled: true, toggleable: true, removable: false })
     const skill = service.runtimeSnapshot().skills.find(item => item.id === id)
-    expect(skill).toMatchObject({ provider: 'bundled', version: 'v1.39.3', enabled: true, sourceId: 'bundled:ework-workbench-components' })
+    expect(skill).toMatchObject({ provider: 'bundled', version, enabled: true, sourceId: 'bundled:ework-workbench-components' })
     const reply = await service.request({ type: 'skill-detail', id, revision: row.revision })
     expect(reply.content).toBe(await readFile(join(bundledSkillDirectory, 'ework-workbench-components/SKILL.md'), 'utf8'))
     for (const command of [{ type: 'uninstall' }])

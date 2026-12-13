@@ -583,7 +583,7 @@ export class MessagingStore {
     const existing = this.athenaProfile(assistantId)
     const groupPermissions = existing?.groupPermissions
     this.transaction(() => {
-      this.writeAthenaProfile({ ...profile, ...(groupPermissions && { groupPermissions }) }, assistantId)
+      this.writeAthenaProfile({ ...profile, ...(existing?.skillIds && { skillIds: existing.skillIds }), ...(groupPermissions && { groupPermissions }) }, assistantId)
       if (!this.findConversation(assistantId)) {
         this.db.prepare('DELETE FROM removed_conversations WHERE id=?').run(assistantId)
         this.upsertConversation({ id: assistantId, kind: 'direct', title: profile.name, memberIds: [this.owner, assistantId] }, 0)

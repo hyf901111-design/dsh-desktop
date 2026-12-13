@@ -1,3 +1,4 @@
+import { isSkillId } from './integration-ui'
 import avatarManifest from '../../build/brand/subagent-avatars/manifest.json'
 import { readAthenaModel, type AthenaModel } from '../../packages/dsh-research-task-runtime/athena-model.js'
 import { isKnowledgeFileId } from './knowledge-drag'
@@ -10,12 +11,14 @@ export const athenaKnowledgeFields = ['knowledgeFolderId', 'cloudKnowledge', 'sh
 
 export type AthenaIdentity = { character: string; name: string }
 export type AthenaGroupPermissions = { readFiles: boolean; device: boolean; share: boolean; screenshot: boolean }
+export type AssistantSkill = { id: string; name: string; description: string; enabled: boolean }
 export type AthenaProfile = AthenaIdentity & {
   persona: string; model?: AthenaModel; knowledgeFolderId?: string; cloudKnowledge?: boolean; shareGroupKnowledge?: boolean
+  skillIds?: string[]
   shareContactCloudKnowledge?: boolean
   groupPermissions?: AthenaGroupPermissions; groupMentionEnabled?: boolean; groupSharedMemory?: string
 }
-export type PortableAthenaProfile = Omit<AthenaProfile, 'groupPermissions'>
+export type PortableAthenaProfile = Omit<AthenaProfile, 'groupPermissions' | 'skillIds'>
 
 const defaultGroupPermissions: AthenaGroupPermissions = { readFiles: true, device: true, share: true, screenshot: true }
 export function assistantGroupPermissions(profile: AthenaProfile): AthenaGroupPermissions {
@@ -43,6 +46,10 @@ export function normalizeAthenaProfile(value: unknown): AthenaProfile {
   if (!role || typeof profile?.name !== 'string' || profile.name.length > ATHENA_NAME_LIMIT || /[\u0000-\u001f\u007f]/u.test(profile.name) ||
       typeof profile.persona !== 'string' || profile.persona.length > ATHENA_PERSONA_LIMIT || profile.persona.includes('\0'))
     throw new Error('助手设置无效，请检查名称和角色设定。')
+  const { skillIds } = profile
+  if (skillIds !== undefined && (!Array.isArray(skillIds) || skillIds.length > 128 ||
+      skillIds.some(id => !isSkillId(id))))
+    throw Error('所选技能无效，请重新选择。')
   const model = readAthenaModel(profile.model)
   const { knowledgeFolderId, cloudKnowledge, shareGroupKnowledge, shareContactCloudKnowledge, groupPermissions, groupMentionEnabled, groupSharedMemory } = profile
   if ((knowledgeFolderId !== undefined && !isKnowledgeFileId(knowledgeFolderId)) ||
@@ -59,6 +66,7 @@ export function normalizeAthenaProfile(value: unknown): AthenaProfile {
       Object.keys(defaultGroupPermissions).some(key => typeof groupPermissions[key as keyof AthenaGroupPermissions] !== 'boolean')))
     throw Error('群聊能力设置无效。')
   return { character: role.key, name: profile.name.trim() || role.englishName, persona: profile.persona.trim(),
+    ...(skillIds?.length && { skillIds: [...new Set(skillIds)] }),
     ...(model && { model }), ...(knowledgeFolderId && { knowledgeFolderId }),
     ...(cloudKnowledge !== undefined && { cloudKnowledge }), ...(shareGroupKnowledge !== undefined && { shareGroupKnowledge }),
     ...(shareContactCloudKnowledge !== undefined && { shareContactCloudKnowledge }),

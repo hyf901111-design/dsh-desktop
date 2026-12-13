@@ -1,4 +1,4 @@
-import type { AthenaIdentity, AthenaProfile } from './athena-profile'
+import type { AssistantSkill, AthenaIdentity, AthenaProfile } from './athena-profile'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-host-apiproxy/api'
 import type { KnowledgeFolder } from './knowledge-library'
 import type { MemoryKind } from './memory'
@@ -203,6 +203,7 @@ export type MessagingRequests = {
   refresh: [{}, MessagingSnapshot]
   'athena-profile': [{ accountId: string; assistantId?: string }, AthenaProfile]
   'athena-models': [{ accountId: string }, ModelProviderGroup[]]
+  'athena-skills': [{ accountId: string }, AssistantSkill[]]
   'athena-knowledge-folders': [{ accountId: string }, KnowledgeFolder[]]
   'athena-memory': [{ accountId: string; assistantId: string; command: AssistantMemoryCommand }, AssistantMemoryDocument]
   'save-athena-profile': [{ accountId: string; assistantId?: string; profile: AthenaProfile; initialProfile?: AthenaProfile }, AthenaProfile]

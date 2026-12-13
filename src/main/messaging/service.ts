@@ -1166,7 +1166,8 @@ export class MessagingService {
         const active = AbortSignal.any([signal, AbortSignal.timeout((groupAction || groupWork ? 15 : 5) * 60_000)])
         const scopeCurrent = () => {
           const latest = store.athenaProfile(assistant.profileId)
-          return !!latest && (!localKnowledgeFolder || (latest.knowledgeFolderId === localKnowledgeFolder && !latest.cloudKnowledge)) &&
+          return !!latest && (!ownerRequest || isDeepStrictEqual(latest.skillIds, profile.skillIds)) &&
+            (!localKnowledgeFolder || (latest.knowledgeFolderId === localKnowledgeFolder && !latest.cloudKnowledge)) &&
             (!groupAction || !groupPermissionProblem(latest, groupAction.tools))
         }
         const isCurrent = () => {
@@ -1242,6 +1243,7 @@ export class MessagingService {
             } : {}),
             collaborationRequested: planning || undefined,
             roundPhase: groupAction ? undefined : roundPhase,
+            ...(ownerRequest && profile.skillIds && { skillIds: profile.skillIds }),
             profile: { name: profile.name, persona: '' }, model: profile.model, signal: active,
             isVisible: () => session.visibleThread === conversationId && this.options.foreground(),
             knowledgeFolderId: groupAction ? undefined : localKnowledgeFolder,
@@ -1644,9 +1646,9 @@ export class MessagingService {
     const profile = store.athenaProfile(assistantId)
     if (!athena || !profile) throw Error('当前智能体不可用。')
     const { name, persona, model, knowledgeFolderId, cloudKnowledge } = profile
-    const sameKnowledgeScope = () => {
+    const sameAssistantScope = () => {
       const latest = store.athenaProfile(assistantId)
-      return !!latest && latest.knowledgeFolderId === knowledgeFolderId && !!latest.cloudKnowledge === !!cloudKnowledge
+      return !!latest && isDeepStrictEqual(latest.skillIds, profile.skillIds) && latest.knowledgeFolderId === knowledgeFolderId && !!latest.cloudKnowledge === !!cloudKnowledge
     }
     const topic = athenaTopicCommand.exec(message.text)
     const instruction = topic ? message.text.slice(topic[0].length) : message.text
@@ -1685,7 +1687,7 @@ export class MessagingService {
     const run = (pendingTurn?.tail ?? Promise.resolve()).then(async () => {
       if (signal.aborted) return
       this.current(session)
-      if (!store.message(message.id) || !sameKnowledgeScope()) return
+      if (!store.message(message.id) || !sameAssistantScope()) return
       const active = AbortSignal.any([signal, AbortSignal.timeout(15 * 60_000)])
       let reply: Awaited<ReturnType<typeof athena.run>>
       let executingSession: string | undefined
@@ -1765,6 +1767,7 @@ export class MessagingService {
               pending.progress = label
               this.options.changed()
             },
+            ...(profile.skillIds && { skillIds: profile.skillIds }),
             profile: { name, persona }, model, knowledgeFolderId: needsOwnerScope ? undefined : knowledgeFolderId,
             cloudKnowledge: cloudKnowledge || undefined,
             searchHistory: (query, offset) => {
@@ -1781,7 +1784,7 @@ export class MessagingService {
               const item = ref && store.message(ref.messageId)
               if (item?.conversationId === assistantId && !item.recalled && item.attachments.some(file => file.id === id)) return store.attachment(id)
             },
-            isCurrent: () => !signal.aborted && store.athenaSessionId(undefined, assistantId) === target && sameKnowledgeScope(),
+            isCurrent: () => !signal.aborted && store.athenaSessionId(undefined, assistantId) === target && sameAssistantScope(),
             messages: (query, title, offset) => {
               this.current(session)
               return store.searchMessages(query, title, offset, assistantId)
@@ -2080,6 +2083,7 @@ export class MessagingService {
         return document
       }
       case 'athena-profile':
+      case 'athena-skills':
       case 'athena-models':
       case 'athena-knowledge-folders':
       case 'create-assistant':
@@ -2087,6 +2091,7 @@ export class MessagingService {
       case 'save-athena-profile': {
         if (!this.options.athena) throw Error('个人助手当前不可用。')
         if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新打开助手设置。')
+        if (request.action === 'athena-skills') return this.options.athena.skills(session.accountId)
         if (request.action === 'athena-models') {
           const groups = await this.options.athena.models(session.abort.signal)
           this.current(session)
@@ -2114,11 +2119,17 @@ export class MessagingService {
           const before = normalizeAthenaProfile(request.initialProfile)
           const keepKnowledge = athenaKnowledgeFields.every(key => isDeepStrictEqual(profile[key], before[key]))
           profile = normalizeAthenaProfile(Object.fromEntries(
-            (['character', 'name', 'persona', 'model', 'groupPermissions', 'groupMentionEnabled', 'groupSharedMemory', ...athenaKnowledgeFields] as const)
+            (['character', 'name', 'persona', 'model', 'skillIds', 'groupPermissions', 'groupMentionEnabled', 'groupSharedMemory', ...athenaKnowledgeFields] as const)
               .map(key => [key, athenaKnowledgeFields.some(field => field === key)
                 ? (keepKnowledge ? existing[key] : profile[key])
                 : (isDeepStrictEqual(profile[key], before[key]) ? existing[key] : profile[key])])
           ))
+        }
+        const addedSkills = profile.skillIds?.filter(id => creating || !existing?.skillIds?.includes(id))
+        if (addedSkills?.length) {
+          const catalog = this.options.athena.skills(session.accountId)
+          if (addedSkills.some(id => !catalog.some(skill => skill.id === id && skill.enabled)))
+            throw Error('所选技能已停用或移除，请重新选择。')
         }
         const previous = creating ? undefined : existing?.model
         const model = profile.model
@@ -2149,7 +2160,7 @@ export class MessagingService {
         if (!latest) throw Error('找不到该智能体。')
         if (!isDeepStrictEqual(latest, existing)) throw Error('其他设备更新了智能体设置，请再次保存以合并修改。')
         store.saveAthenaProfile(profile, assistantId)
-        if (latest.knowledgeFolderId !== profile.knowledgeFolderId || !!latest.cloudKnowledge !== !!profile.cloudKnowledge)
+        if (!isDeepStrictEqual(latest.skillIds, profile.skillIds) || latest.knowledgeFolderId !== profile.knowledgeFolderId || !!latest.cloudKnowledge !== !!profile.cloudKnowledge)
           store.athenaSessionId('fresh', assistantId)
         this.queueAssistantSync(session)
         this.options.changed()
