@@ -459,9 +459,19 @@ export async function manageRoom(db, actor, change, maxMembers, now) {
       mutations.push(db.prepare(`UPDATE yigoutong_rooms SET name = ?3 WHERE id IN (${ownedRoom})`).bind(...room, change.name))
       break
     case 'remove':
-      mutations.push(change.memberId.startsWith('assistant-') ? db.prepare(`
-        DELETE FROM yigoutong_room_assistants WHERE room_id IN (${ownedRoom}) AND id = ?3
-      `).bind(...room, change.memberId) : db.prepare(`
+      if (change.memberId.startsWith('assistant-')) {
+        // Check both membership and ownership in the mutation, not just in the response.
+        const mayRemove = `is_owner OR EXISTS (
+          SELECT 1 FROM yigoutong_room_assistants target WHERE target.room_id=?1
+            AND target.owner_membership_id=?2 AND target.id=?3
+        )`
+        status = db.prepare(`SELECT CASE WHEN ${mayRemove} THEN 'accepted' ELSE 'forbidden' END AS result
+          FROM (${manageableRoom})`).bind(...room, change.memberId)
+        mutations.push(db.prepare(`DELETE FROM yigoutong_room_assistants
+          WHERE id=?3 AND room_id IN (SELECT id FROM (${manageableRoom}) WHERE ${mayRemove})`).bind(...room, change.memberId))
+        break
+      }
+      mutations.push(db.prepare(`
         DELETE FROM yigoutong_room_members WHERE room_id IN (${ownedRoom}) AND membership_id <> ?2
           AND membership_id IN (SELECT membership_id FROM yigoutong_organization_members WHERE user_id = ?3)
       `).bind(...room, change.memberId))

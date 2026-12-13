@@ -44,6 +44,10 @@ export function messagingRoomAssistantPeople(room: MessagingRoom | undefined): M
   return (room?.assistants ?? []).map(({ id, name, character, groupMentionEnabled }) =>
     ({ id, name, assistantCharacter: character, ...(groupMentionEnabled === false && { groupMentionEnabled }) }))
 }
+export function ownsRoomAssistant(room: MessagingRoom, userId: string, memberId: string) {
+  return isMessagingGroupAssistant(memberId) && !!room.assistants?.some(seat => seat.id === memberId && seat.ownerId === userId)
+}
+
 export type MessagingGroupChange =
   | { operation: 'rename'; name: string }
   | { operation: 'invite'; memberIds: string[]; assistantIds?: string[] }

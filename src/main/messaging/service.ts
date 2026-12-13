@@ -8,7 +8,7 @@ import { isKnowledgeFileId } from '../../shared/knowledge-drag'
 import { assistantGroupPermissions, athenaKnowledgeFields, normalizeAthenaProfile, type AthenaProfile } from '../../shared/athena-profile'
 import { isMessagingEmoji } from '../../shared/messaging-emoji'
 import {
-  ATHENA_PERSON, MESSAGING_ATHENA, canRecallMessagingMessage, formatProactiveAgentMessage, isMessagingAssistant, isMessagingGroupAssistant, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, parseProactiveAgentMessage, MESSAGING_ATTACHMENT_COUNT,
+  ATHENA_PERSON, MESSAGING_ATHENA, ownsRoomAssistant, canRecallMessagingMessage, formatProactiveAgentMessage, isMessagingAssistant, isMessagingGroupAssistant, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, parseProactiveAgentMessage, MESSAGING_ATTACHMENT_COUNT,
   MESSAGING_FORWARD_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_REACTION_BATCH, MESSAGING_REACTION_LIMIT, MESSAGING_STICKER_BYTES, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDirectory, type MessagingDraft, type MessagingForwardedChild,
   type MessagingForwardedEntry, type MessagingForwardedRecord, type MessagingGroupChange,
@@ -1427,7 +1427,8 @@ export class MessagingService {
         if (change.operation === 'leave') return null
         throw Error(inactiveRoom)
       }
-      const requiresOwner = change.operation !== 'leave' && change.operation !== 'invite'
+      const requiresOwner = change.operation === 'rename' ||
+        (change.operation === 'remove' && !ownsRoomAssistant(room, session.accountId, change.memberId))
       if (requiresOwner && room.ownerId && room.ownerId !== session.accountId)
         throw new MessagingCloudError(403, 'ROOM_MANAGEMENT_FORBIDDEN')
       if (change.operation === 'remove' && change.memberId === session.accountId)

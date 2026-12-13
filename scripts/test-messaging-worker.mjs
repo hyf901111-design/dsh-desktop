@@ -791,7 +791,17 @@ try {
   }])
   assert.deepEqual(await expectJson(await inviteAssistants('bob', { assistants: [{ ...assistant, id: 'assistant-' + randomUUID() }] })),
     { room: withAssistant })
-  await expectJson(await manage('alice', managedRoom.id, 'remove', { memberId: assistant.id }))
+  await error(manage('carla', managedRoom.id, 'remove', { memberId: assistant.id }), 403, 'ROOM_MANAGEMENT_FORBIDDEN')
+  await error(manage('outsider', managedRoom.id, 'remove', { memberId: assistant.id }), 404, 'ROOM_NOT_FOUND')
+  const withoutOwn = (await expectJson(await manage('bob', managedRoom.id, 'remove', { memberId: assistant.id }))).room
+  assert.deepEqual(withoutOwn.memberIds, withAssistant.memberIds)
+  assert.equal(withoutOwn.assistants?.length ?? 0, 0)
+  await error(send('carla', { id: randomUUID(), roomId: managedRoom.id, text: '旧席位', mentions: [assistant.id] }),
+    403, 'MESSAGE_TARGET_UNAVAILABLE')
+  const again = { ...assistant, id: 'assistant-' + randomUUID() }
+  const rejoined = (await expectJson(await inviteAssistants('bob', { assistants: [again] }))).room
+  assert.deepEqual(rejoined.assistants.map(item => item.id), [again.id])
+  await expectJson(await manage('alice', managedRoom.id, 'remove', { memberId: again.id }))
   assert.deepEqual(await inbox('bob'), [independentDirect])
   await error(request('/attachments/' + groupFile.id, 'bob'), 404, 'ATTACHMENT_NOT_FOUND')
   assert.equal((await request('/history/attachments/' + groupFile.id, 'bob')).status, 200)

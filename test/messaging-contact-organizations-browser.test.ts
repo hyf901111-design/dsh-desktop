@@ -85,12 +85,19 @@ it('groups names by initial, independently collapses organizations and finds con
             return { ...snapshot }
           case 'create-group': {
             if (request.userIds.join() !== 'chen' || request.assistantIds.join() !== childId) throw Error('Wrong room roster')
-            const room = { id:'room-test', name:request.title, memberIds:['tester','chen'], ownerId:'tester',
+            const room = { id:'room-test', name:request.title, memberIds:['tester','chen'], ownerId:'chen',
               assistants:[{ id:roomAssistantId, name:'本地测试账号的'+childProfile.name, profileId:childId, character:childProfile.character, ownerId:'tester' }] }
             snapshot.directory = { ...snapshot.directory, rooms:[room] }
             const group = { id:groupId, title:room.name, kind:'group', memberIds:room.memberIds, ownerId:room.ownerId, updatedAt:now, unread:0 }
             snapshot.conversations = [...snapshot.conversations, group]
             return group
+          }
+          case 'manage-group': {
+            if (request.change.operation !== 'remove' || request.change.memberId !== roomAssistantId)
+              throw Error('Expected removal of own assistant only')
+            const room = { ...snapshot.directory.rooms[0], assistants:[] }
+            snapshot.directory = { ...snapshot.directory, rooms:[room] }
+            return room
           }
           case 'contact-avatar':
             if (request.accountId !== 'tester' || request.personId !== 'chen' || request.revision !== people[1].avatarRevision) return {}
@@ -647,6 +654,21 @@ it('groups names by initial, independently collapses organizations and finds con
     expect(await page.getByRole('button', { name: '本地测试账号的资料助手 已关闭 @', exact: true }).isDisabled()).toBe(true)
     await page.locator('.im-composer textarea').press('Enter')
     expect(await page.locator('.im-composer textarea').inputValue()).toBe('@陈予安 ')
+    await page.getByRole('button', { name: '群资料和成员' }).click()
+    expect(await roomDetails.getByRole('button', { name: '移除 陈予安' }).count()).toBe(0)
+    const removeSeat = roomDetails.getByRole('button', { name: '移除 本地测试账号的资料助手' })
+    await removeSeat.click()
+    const removeConfirm = page.getByRole('dialog', { name: '移除成员' })
+    await removeConfirm.getByRole('button', { name: '返回群资料' }).click()
+    await removeSeat.click()
+    await removeConfirm.getByRole('button', { name: '确认移除' }).click()
+    await expect.poll(() => roomDetails.getByText('2 位成员').count()).toBe(1)
+    expect(await removeSeat.count()).toBe(0)
+    await roomDetails.getByRole('button', { name: '邀请成员' }).click()
+    const invite = page.getByRole('dialog', { name: '邀请成员' })
+    expect(await invite.getByRole('button', { name: '资料助手', exact: true }).count()).toBe(1)
+    await page.keyboard.press('Escape')
+    expect(await child.count()).toBe(1)
     await child.click({ button: 'right' })
     await page.getByRole('menuitem', { name: '删除智能体', exact: true }).click()
     const deletion = page.getByRole('dialog', { name: '删除智能体', exact: true })

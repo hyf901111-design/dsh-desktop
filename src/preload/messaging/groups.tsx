@@ -1,6 +1,6 @@
 import React, { useState, type FormEvent } from 'react'
 import {
-  isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_GROUP_MEMBER_LIMIT, type MessagingGroupChange, type MessagingPerson, type MessagingRoom
+  isMessagingAssistant, isMessagingGroupAssistant, ownsRoomAssistant, MESSAGING_GROUP_MEMBER_LIMIT, type MessagingGroupChange, type MessagingPerson, type MessagingRoom
 } from '../../shared/messaging'
 import { Avatar, IconButton, Modal, PersonRow } from './components'
 import { MessagingIcon } from './icons'
@@ -95,7 +95,8 @@ export function GroupDetailsDialog({ room, self, people, contacts, assistants, e
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const owner = room.ownerId === self.id
-  const editable = online && !!room.ownerId
+  const canRemove = (id: string) => id !== self.id && (owner || ownsRoomAssistant(room, self.id, id))
+  const editable = online && (!!room.ownerId || (view.type === 'remove' && canRemove(view.target.id)))
   const memberIds = new Set(room.memberIds)
   const members = [self, ...people].filter(person => matches(person.name, query))
   const joinedProfiles = new Set(room.assistants?.filter(seat => seat.ownerId === self.id).map(seat => seat.profileId))
@@ -144,7 +145,7 @@ export function GroupDetailsDialog({ room, self, people, contacts, assistants, e
           {isMessagingGroupAssistant(person.id) && <small>智能体</small>}
           {externalIds.has(person.id) && <small>跨组织</small>}
           {person.id === room.ownerId && <small>群主</small>}
-          {editable && owner && person.id !== self.id &&
+          {online && canRemove(person.id) &&
             <IconButton icon="close" label={`移除 ${person.name}`} onClick={() => show({ type: 'remove', target: person })} />}
         </div>)}
         {!members.length && <p className="im-dialog-text">没有匹配的群成员</p>}
@@ -173,7 +174,9 @@ export function GroupDetailsDialog({ room, self, people, contacts, assistants, e
         onChange={event => setName(event.target.value)} /></label>}
       {view.type === 'invite' && <MemberPicker contacts={invitees} externalIds={externalIds} selected={eligible} limit={capacity} change={setSelected} autoFocus />}
       {view.type === 'invite' && eligible.some(isMessagingAssistant) && <p className="im-dialog-text">{assistantAccess}</p>}
-      {view.type === 'remove' && <p className="im-dialog-text">将「{view.target.name}」移出群组后，对方将停止接收这个群组的新消息。</p>}
+      {view.type === 'remove' && <p className="im-dialog-text">{isMessagingGroupAssistant(view.target.id)
+        ? `将「${view.target.name}」移出本群？它将停止在本群回复和发送提醒。智能体设置、其他群聊和历史消息会保留。`
+        : `将「${view.target.name}」移出群组后，对方将停止接收这个群组的新消息。`}</p>}
       {view.type === 'leave' && <p className="im-dialog-text">
         退出「{room.name}」后，已保存的消息仍可在本机查看。{owner && room.memberIds.length > 1 && '群主将移交给其他群成员。'}
       </p>}
@@ -182,7 +185,7 @@ export function GroupDetailsDialog({ room, self, people, contacts, assistants, e
         {view.type === 'invite' && <span>已选 {eligible.length} 人 · 还可邀请 {capacity} 人</span>}
         <button type="button" className="im-secondary" disabled={busy} onClick={() => show({ type: 'details' })}>返回群资料</button>
         <button type="submit" className={`im-primary${view.type === 'leave' || view.type === 'remove' ? ' im-danger' : ''}`}
-          disabled={busy || !editable || ((view.type === 'rename' || view.type === 'remove') && !owner) ||
+          disabled={busy || !editable || (view.type === 'rename' && !owner) || (view.type === 'remove' && !canRemove(view.target.id)) ||
             (view.type === 'invite' && !eligible.length) || (view.type === 'rename' && (!name.trim() || name.trim() === room.name))}>
           {busy ? '处理中…' : view.type === 'rename' ? '保存' : view.type === 'invite' ? '确认邀请' : view.type === 'remove' ? '确认移除' : '确认退出'}
         </button>

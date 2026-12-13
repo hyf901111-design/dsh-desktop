@@ -2480,6 +2480,11 @@ describe('desktop messaging', () => {
     const transport = vi.fn<MessagingTransport>(async (route, init) => {
       if (route === '/directory') return Response.json({ ...directory(accountId), rooms: [room] })
       if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/rooms/manage') {
+        expect(jsonRequest(init)).toEqual({ id: room.id, operation: 'remove', memberId: room.assistants![0]!.id })
+        room = { ...room, assistants: [] }
+        return Response.json({ room })
+      }
       if (route === '/rooms/invite-with-assistants') {
         const { assistants, memberIds } = jsonRequest(init)
         expect(memberIds).toEqual(['contact-c'])
@@ -2506,6 +2511,13 @@ describe('desktop messaging', () => {
     await manage({ operation: 'invite', memberIds: [], assistantIds: [MESSAGING_ATHENA] })
     expect(transport.mock.calls.filter(([route]) => route === '/rooms/invite-with-assistants')).toHaveLength(1)
     const notices = room.joinNotices
+    const seat = room.assistants![0]!
+    await expect(manage({ operation: 'remove', memberId: 'contact-c' })).rejects.toThrow('只有群主')
+    await expect(manage({ operation: 'remove', memberId: 'assistant-' + randomUUID() })).rejects.toThrow('只有群主')
+    await expect(manage({ operation: 'remove', memberId: seat.id })).resolves.toMatchObject({ assistants: [] })
+    await expect(service.request({ action: 'send', conversationId, text: '@旧席位 你好', mentions: [seat.id] }))
+      .rejects.toThrow('只能提及当前会话中的成员')
+    await expect(service.request({ action: 'athena-profile', accountId })).resolves.toMatchObject({ name: 'Athena' })
     room = { ...room, joinNotices: undefined, assistants: [] }
     await service.request({ action: 'refresh' })
     expect(await service.request({ action: 'thread', conversationId })).toMatchObject({ joinNotices: notices })
