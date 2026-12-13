@@ -496,6 +496,8 @@ try {
     assert.match((await reply(message.id, seat)).text, /决策：通过。行动：记录。/)
     assert.equal(sentToModel.at(-1).instructionSkill.name, custom.name)
     assert.deepEqual(sentToModel.at(-1).thinking, seat === agent.id ? undefined : { type: 'disabled' })
+    assert.equal(sentToModel.at(-1).system.includes('ROLE-TONE-CALM'), seat === agent.id)
+    assert.equal(sentToModel.at(-1).system.includes('按本轮指令技能约定的格式'), seat !== agent.id)
     assert.ok(!sentToModel.at(-1).system.includes(custom.instructions))
   }
   for (const failures of [1, 2]) {
