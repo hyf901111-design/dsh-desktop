@@ -170,7 +170,6 @@ export function patchWorkspaceSessionManagement(source, part) {
     replace(about, about + '\n const showArchive = () => openSection("session-archive"); document.addEventListener("ework-open-session-archive", showArchive);')
     replace('return () => document.removeEventListener("ework-open-about", showAbout);',
       'return () => { document.removeEventListener("ework-open-about", showAbout); document.removeEventListener("ework-open-session-archive", showArchive); };')
-    replace('function navIcon(id) {', 'function navIcon(id) { if (id === "session-archive") return react.createElement(_deepseek_ai_dsh_client_ui_primitives.IconArchiveOutline20, { className:SettingsRoot_module_css_default.navIcon, size:16 });')
   } else throw Error('Unknown workspace patch target ' + part)
   if (part === 'registry') source += '\n' + registryVersion
   if (part === 'ui') source = updateArchiveDescription(source)

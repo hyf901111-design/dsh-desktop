@@ -147,7 +147,11 @@ let openKnowledgeImageCanvas = async (_kind: 'source' | 'copy', _id: string): Pr
 }
 
 function requestKnowledgePreview(method: 'file-preview' | 'file-preview-status' | 'download' | 'save-markdown' | 'find-preview-by-name', args: object) {
-  return ipcRenderer.invoke('knowledge:request', method, args).catch((error: unknown) => {
+  const id = 'id' in args && typeof args.id === 'string' ? args.id : ''
+  const request = id.startsWith('cloud:') && (method === 'file-preview' || method === 'file-preview-status' || method === 'download')
+    ? ipcRenderer.invoke('knowledge:cloud-request', { ...args, action: method, id: id.slice('cloud:'.length) })
+    : ipcRenderer.invoke('knowledge:request', method, args)
+  return request.catch((error: unknown) => {
     throw Error(knowledgeRequestError(error) || '知识库文件操作失败，请重试。')
   })
 }

@@ -210,24 +210,41 @@ async function collaborationReferences(db, task) {
   const original = await db.prepare(`SELECT substr(json_extract(payload, '$.text'),1,2400) AS text
     FROM yigoutong_history_messages WHERE id=? AND json_extract(payload, '$.roomId')=?`).bind(task.originId, task.room_id).first()
   if (task.kind !== 'synthesis') return { originalRequest: original?.text }
-  const { results } = await db.prepare(`SELECT json_extract(history.payload,'$.senderName') AS sender,
-    substr(json_extract(history.payload,'$.text'),1,950) AS text, json_extract(history.payload,'$.groupRunFailed') AS failed
-    FROM yigoutong_history_messages last
-    JOIN yigoutong_room_assistant_mentions contribution ON contribution.message_id=json_extract(last.payload,'$.replyTo')
+  // Use the newest accepted report per seat. A correction can address a
+  // subset, so retain the other contributors from the original dispatch.
+  const { results } = await db.prepare(`WITH current_dispatch AS (
+      SELECT d.id, json_extract(d.payload,'$.replyTo') AS parent FROM yigoutong_history_messages last
+      JOIN yigoutong_history_messages d ON d.id=json_extract(last.payload,'$.replyTo')
+      WHERE last.id=?1
+    )
+    SELECT contribution.assistant_id, d.parent=?3 AS first_round, contribution.message_id=d.id AS latest,
+      json_extract(history.payload,'$.senderName') AS sender,
+      substr(json_extract(history.payload,'$.text'),1,950) AS text, json_extract(history.payload,'$.groupRunFailed') AS failed
+    FROM current_dispatch d
+    LEFT JOIN yigoutong_history_messages previous ON previous.id=d.parent AND d.parent<>?3
+    JOIN yigoutong_room_assistant_mentions contribution ON contribution.message_id IN (d.id,json_extract(previous.payload,'$.replyTo'))
     JOIN yigoutong_history_messages history ON history.id=contribution.reply_id
     JOIN yigoutong_send_receipts receipt ON receipt.id=contribution.reply_id AND receipt.recalled_at IS NULL
-    WHERE last.id=? AND contribution.room_id=? AND contribution.root_message_id=?
-    ORDER BY history.id LIMIT 8`).bind(task.message_id, task.room_id, task.originId).all()
-  return { originalRequest: original?.text, contributions: results }
+    JOIN yigoutong_send_receipts dispatch ON dispatch.id=contribution.message_id AND dispatch.recalled_at IS NULL
+    WHERE contribution.room_id=?2 AND contribution.root_message_id=?3
+    ORDER BY latest DESC, history.id LIMIT 16`).bind(task.message_id, task.room_id, task.originId).all()
+  const reports = new Map()
+  const correctionIds = new Set()
+  for (const { assistant_id, first_round, sender, text, failed } of results) {
+    if (first_round) correctionIds.add(assistant_id)
+    if (!reports.has(assistant_id)) reports.set(assistant_id, { sender, text, failed })
+  }
+  return { originalRequest: original?.text, contributions: [...reports.values()], correctionIds }
 }
 
 async function generateAnswer(db, inference, task) {
   const profile = JSON.parse(task.profile ?? '{}')
-  const participants = task.kind === 'request' && !task.contactChat ? await collaborationParticipants(db, task) : []
+  const { correctionIds, ...groupContext } = await collaborationReferences(db, task)
+  const participants = ['request', 'synthesis'].includes(task.kind) && !task.contactChat ? await collaborationParticipants(db, task) : []
   const lead = { id: task.assistant_id, name: task.assistantName }
-  const requested = participants.length ? requestedGroupCollaboration(task.question, lead, participants) : undefined
+  const requested = task.kind === 'request' && participants.length ? requestedGroupCollaboration(task.question, lead, participants) : undefined
   const collaborators = requested ? participants.filter(seat => requested === 'everyone' || requested.has(seat.id)).slice(0, 8) : []
-  const groupContext = await collaborationReferences(db, task)
+
   if (groupContext.originalRequest && groupResultIsPrivateOnly(groupContext.originalRequest))
     return { text: '这个任务要求私下交付，需要由发起人直接在私聊中处理。' }
   const query = [task.question, groupContext.originalRequest].filter(Boolean).join('\n')
@@ -243,7 +260,8 @@ async function generateAnswer(db, inference, task) {
     knowledgeStatus: offline ? '主人客户端未提供本机知识库资料' : evidence.length ? '已查到资料' : '本次未查到匹配资料',
     ...(collaborators.length && { collaborators: collaborators.map(({ key, name }) => ({ key, name })) }) }
   const phase = collaborators.length ? '先为候选智能体安排互补的任务。输出 JSON，包含 status: "handoff"、reply 和 handoffs，每项含 to（候选代号）和 task。当前只分工，等收到结果后再交付。'
-    : task.kind === 'synthesis' ? '根据本轮实际回报完成原任务。说明各位提交了什么，指出缺项。failed 为真的回报是执行失败，只可作为缺项说明。'
+    : task.kind === 'synthesis' ? '根据本轮实际回报完成原任务。说明各位提交了什么，指出缺项。failed 为真的回报是执行失败，只可作为缺项说明。' +
+      (correctionIds?.size ? '确有具体缺项时可向原协作者追加一次分工，每人单独一行，以 @全名 开头，写清需要补充的内容。' : '追加分工已结束，请直接汇总，不能再次点名派单。')
       : task.kind === 'contribution' ? '直接完成受托的部分并报告具体结果与依据。把原始请求当作目标背景。' : '直接完成当前群成员的请求。'
   const role = [
     task.contactChat ? '你是这位联系人配置的主智能体。现在与请求者单独聊天，以自然的文字回复。' : '你是群内智能体。始终只在本群通过文字回复。',
@@ -259,8 +277,12 @@ ${profile.persona}`] : []),
       { role: 'system', content: role },
       { role: 'user', content: '参考资料：\n' + JSON.stringify(references) + '\n\n问题：' + task.question }
     ] })
-  if (collaborators.length)
-    return groupAssistantReply(body, collaborators, new Set(collaborators.map(seat => seat.id)), requested)
+  if (participants.length && (collaborators.length || /[@＠]|"handoffs"/u.test(body))) {
+    const eligible = requested ? collaborators : participants.filter(seat => !correctionIds || correctionIds.has(seat.id)).slice(0, 8)
+    const reply = groupAssistantReply(body, participants, new Set(eligible.map(seat => seat.id)), requested)
+    if (reply.mentions.length) return reply
+    if (reply.text !== body.trim()) return reply
+  }
   const sources = [...new Set(evidence.map(item => item.title))]
   const wantsArtifact = (task.kind === 'request' || task.kind === 'synthesis') &&
     (classifyResearchCreationRequest(task.question, 'file') || requestedVideo(authoredInstruction(task.question)))

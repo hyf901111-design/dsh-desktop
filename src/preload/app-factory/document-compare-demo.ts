@@ -97,10 +97,12 @@ export async function playDocumentCompareDemo(doc: Document, options: {
   const pointer = createHomeGuidePointer(doc, {
     runId, signal, initialPosition: options.entry.origin, wait, waitUntilPlaying,
   })
-  const unregisterInteraction = observeHomeGuideUserActions(doc, event => {
-    if ((event.target as Element).closest('[data-compare-demo-playback]')) return
+  let autoPaused = false
+  const pauseByUser = () => {
+    autoPaused = false
     timeline?.pause()
-  }, '.od-app-factory,#odyssey-right-workspace-panel')
+  }
+  const unregisterInteraction = observeHomeGuideUserActions(doc, pauseByUser, '.od-app-factory,#odyssey-right-workspace-panel')
   async function until<T>(read: () => T | undefined | Promise<T | undefined>, message: string, timeout = 8000): Promise<T> {
     for (let remaining = timeout; ; remaining -= 60) {
       await waitUntilPlaying()
@@ -438,8 +440,28 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     const observer = new win.MutationObserver(placeControl)
     observer.observe(root, { childList: true })
     observer.observe(root.querySelector('.af-header')!, { childList: true })
-    const pauseWhenHidden = () => { if (doc.hidden) timeline?.pause() }
-    doc.addEventListener('visibilitychange', pauseWhenHidden)
+    const visibility = () => {
+      if (!timeline || signal.aborted || !draft?.current()) return
+      if (doc.hidden || !doc.hasFocus()) {
+        if (timeline.snapshot().phase !== 'playing') return
+        autoPaused = true
+        timeline.pause({ retryInterruptedStep: true })
+      } else if (autoPaused) {
+        autoPaused = false
+        timeline.play()
+      }
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.repeat ||
+          visible('dialog[open], [role=menu], .af-board-editor, .VOzbGW_overlay') ||
+          timeline?.snapshot().phase !== 'playing') return
+      event.preventDefault()
+      pauseByUser()
+    }
+    doc.addEventListener('keydown', escape, true)
+    doc.addEventListener('visibilitychange', visibility)
+    win.addEventListener('blur', visibility)
+    win.addEventListener('focus', visibility)
     let failureText = ''
     const status = root.querySelector<HTMLElement>('.af-status')!
     try {
@@ -477,21 +499,25 @@ export async function playDocumentCompareDemo(doc: Document, options: {
         })
         playback.onclick = () => {
           const phase = timeline!.snapshot().phase
-          if (phase === 'playing') timeline!.pause()
+          if (phase === 'playing') pauseByUser()
           else {
+            autoPaused = false
             if (status.textContent === failureText) status.textContent = ''
             if (phase === 'error') timeline!.retry()
             else timeline!.play({ retryInterruptedStep: true })
           }
         }
         if (signal.aborted) abort()
-        else timeline.play()
+        else { timeline.play(); visibility() }
       })
     } finally {
       timeline?.dispose()
       observer.disconnect()
       playback.remove()
-      doc.removeEventListener('visibilitychange', pauseWhenHidden)
+      doc.removeEventListener('keydown', escape, true)
+      doc.removeEventListener('visibilitychange', visibility)
+      win.removeEventListener('blur', visibility)
+      win.removeEventListener('focus', visibility)
     }
   }
 

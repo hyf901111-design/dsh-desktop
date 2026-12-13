@@ -131,3 +131,22 @@ test('next cannot skip an operation still waiting for its real result', async ()
   timeline.next(); await vi.advanceTimersByTimeAsync(0); expect(seen).toEqual(['a', 'b'])
   timeline.dispose()
 })
+
+test('interruption during a non-repeatable action cannot resubmit or advance it', async () => {
+  vi.useFakeTimers()
+  const run = vi.fn(async () => { throw Error('unknown acknowledgement') })
+  const timeline = createHomeGuideTimeline({
+    steps: [{ id: 'send', hold: 0 }, { id: 'open', hold: 0 }],
+    run,
+    canRetryInterruptedStep: () => false,
+  })
+  timeline.play()
+  await Promise.resolve()
+  timeline.pause({ retryInterruptedStep: true })
+  await vi.runAllTimersAsync()
+  timeline.play()
+  await vi.runAllTimersAsync()
+  expect(run).toHaveBeenCalledTimes(1)
+  expect(timeline.snapshot()).toMatchObject({ phase: 'error', index: 0 })
+  timeline.dispose()
+})

@@ -5,6 +5,8 @@ export function observeHomeGuideUserActions(document: Document, onAction: (event
   const receive = (event: Event) => {
     const target = event.target as Element | null
     if (!event.isTrusted || !target?.closest || scope && !target.closest(scope)) return
+    // The poster's playback button lives inside the editable canvas toolbar.
+    if (target.closest('.odyssey-home-guide-resume')) return
     if (event.type === 'click' && !target.closest('button, a[href], [role=button], [role=menuitem], [role=option], [role=tab]')) return
     if (event.type === 'keydown') {
       const key = event as KeyboardEvent

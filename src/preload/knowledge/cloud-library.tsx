@@ -1,22 +1,32 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cloudKnowledgeQueryLimit, validCloudKnowledgeName, type CloudKnowledgeClient,
-  type CloudKnowledgeDocument, type CloudKnowledgePage, type CloudKnowledgePreview } from '../../shared/cloud-knowledge'
+  type CloudKnowledgeDocument, type CloudKnowledgePage } from '../../shared/cloud-knowledge'
 import { knowledgeFormat } from '../../shared/knowledge-library'
 import { KnowledgeIcon, KnowledgeItemIcon } from './icons'
 
 type Catalog = CloudKnowledgePage & { query: string; revision: number }
-type Preview = { row: CloudKnowledgeDocument; content?: CloudKnowledgePreview; error?: string }
 type Edit = { kind: 'edit'; row: CloudKnowledgeDocument; name: string; folder: string }
   | { kind: 'remove'; row: CloudKnowledgeDocument }
 
 const folderLabel = (row: CloudKnowledgeDocument) => row.folder || '未分类'
-const timestamp = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'numeric', day: 'numeric' })
+const timestamp = new Intl.DateTimeFormat(undefined, { month: '2-digit', day: '2-digit' })
+const previewId = (row: CloudKnowledgeDocument) => 'cloud:' + row.id
 const fileSize = (size: number) => size < 1024 ? `${size} B` : size < 1024 * 1024
   ? `${Math.round(size / 1024)} KB` : `${(size / (1024 * 1024)).toFixed(1)} MB`
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
   .replace(/^Error invoking remote method '[^']+': Error: /u, '')
 
-export function CloudKnowledgeLibrary({ request, name }: { request: CloudKnowledgeClient; name: string }) {
+type Props = {
+  request: CloudKnowledgeClient
+  name: string
+  document: Document
+  menuId?: string
+  menuRef: React.RefObject<HTMLDivElement>
+  showMenu(event: React.MouseEvent<HTMLElement>, id: string): void
+  closeMenu(): void
+}
+
+export function CloudKnowledgeLibrary({ request, name, document, menuId, menuRef, showMenu, closeMenu }: Props) {
   const [search, setSearch] = useState('')
   const query = search.trim()
   const [revision, setRevision] = useState(0)
@@ -26,13 +36,11 @@ export function CloudKnowledgeLibrary({ request, name }: { request: CloudKnowled
   const error = listError?.query === query && listError.revision === revision ? listError.text : undefined
   const listSequence = useRef(0)
   const [loadingMore, setLoadingMore] = useState(false)
-  const [preview, setPreview] = useState<Preview>()
-  const previewSequence = useRef(0)
+  const [selected, setSelected] = useState<string>()
   const [edit, setEdit] = useState<Edit>()
   const [busy, setBusy] = useState<'upload' | 'download' | 'edit' | 'remove'>()
   const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string }>()
   const dialog = useRef<HTMLDialogElement>(null)
-  const focusRow = useRef<HTMLButtonElement>()
   const lifetime = useRef(true)
 
   useLayoutEffect(() => {
@@ -72,7 +80,8 @@ export function CloudKnowledgeLibrary({ request, name }: { request: CloudKnowled
     if (query === value.trim()) return
     listSequence.current++
     setLoadingMore(false)
-    closePreview()
+    closeMenu()
+    setSelected(undefined)
   }
 
   async function more() {
@@ -92,21 +101,16 @@ export function CloudKnowledgeLibrary({ request, name }: { request: CloudKnowled
     }
   }
 
-  async function showPreview(row: CloudKnowledgeDocument) {
-    const sequence = ++previewSequence.current
-    setPreview({ row })
-    try {
-      const content = await request({ action: 'preview', id: row.id })
-      if (lifetime.current && sequence === previewSequence.current) setPreview({ row: content.document, content })
-    } catch (error) {
-      if (lifetime.current && sequence === previewSequence.current) setPreview({ row, error: errorText(error) })
+  function showPreview(row: CloudKnowledgeDocument) {
+    const event = new CustomEvent('sherlock:knowledge-preview-file', {
+      detail: { id: previewId(row), name: row.name }, cancelable: true
+    })
+    if (document.dispatchEvent(event)) {
+      setNotice({ kind: 'error', text: '暂时无法打开右侧预览，请重试或下载文件。' })
+      return
     }
-  }
-
-  function closePreview(restoreFocus = false) {
-    previewSequence.current++
-    setPreview(undefined)
-    if (restoreFocus) focusRow.current?.focus()
+    setNotice(undefined)
+    setSelected(row.id)
   }
 
   async function upload() {
@@ -147,11 +151,16 @@ export function CloudKnowledgeLibrary({ request, name }: { request: CloudKnowled
         const name = edit.name.trim(), folder = edit.folder.trim()
         await request({ action: 'edit', id: edit.row.id, name, folder })
         if (!lifetime.current) return
-        void showPreview({ ...edit.row, name, folder })
+        document.dispatchEvent(new CustomEvent('sherlock:knowledge-cloud-file-changed', {
+          detail: { id: previewId(edit.row), name }
+        }))
       } else {
         await request({ action: 'remove', id: edit.row.id })
         if (!lifetime.current) return
-        closePreview()
+        if (selected === edit.row.id) setSelected(undefined)
+        document.dispatchEvent(new CustomEvent('sherlock:knowledge-cloud-file-changed', {
+          detail: { id: previewId(edit.row) }
+        }))
       }
       setEdit(undefined)
       refresh()
@@ -163,7 +172,7 @@ export function CloudKnowledgeLibrary({ request, name }: { request: CloudKnowled
     }
   }
 
-  const row = preview?.row
+  const row = current?.items.find(item => previewId(item) === menuId)
   const folders = [...new Set(current?.items.map(row => row.folder).filter(Boolean))]
   const noticeLine = notice && <p className="knowledge-cloud-notice" role={notice.kind === 'error' ? 'alert' : 'status'}>{notice.text}</p>
   const canSave = edit?.kind === 'remove' || (edit?.kind === 'edit' && validCloudKnowledgeName(edit.name) &&
@@ -183,23 +192,27 @@ export function CloudKnowledgeLibrary({ request, name }: { request: CloudKnowled
             </label>
           </div>
           <button type="button" className="knowledge-square knowledge-cloud-refresh" aria-label="刷新云端列表" title="刷新云端列表"
-            disabled={Boolean(busy) || (!current && !error)} onClick={refresh}><KnowledgeIcon name="refresh" /></button>
+            disabled={Boolean(busy) || (!current && !error)} onClick={() => {
+              refresh()
+              document.dispatchEvent(new Event('sherlock:knowledge-cloud-refresh'))
+            }}><KnowledgeIcon name="refresh" /></button>
           <button type="button" className="knowledge-primary" disabled={Boolean(busy) || Boolean(error)} onClick={() => void upload()}>
             <KnowledgeIcon name="add" />{busy === 'upload' ? '正在上传…' : '上传文件'}
           </button>
         </div>
       </div>
       {!edit && noticeLine}
-      <div className="knowledge-table-area">
+      <div className="knowledge-table-area" data-received="false">
         <div className="knowledge-table-content">
           <div className="knowledge-table-wrap" aria-busy={!current && !error}>
             {current?.items.length ? <table className="knowledge-table knowledge-cloud-table">
-              <thead><tr><th scope="col">文件名</th><th scope="col">大小</th><th scope="col">更新时间</th></tr></thead>
-              <tbody>{current.items.map(row => <tr key={row.id} data-selected={preview?.row.id === row.id}>
-                <td><button type="button" className="knowledge-file-name" disabled={Boolean(busy)} onClick={event => {
-                  focusRow.current = event.currentTarget
-                  void showPreview(row)
+              <thead><tr><th scope="col">文件名</th><th scope="col">文件大小</th><th scope="col">更新时间</th><th scope="col">操作</th></tr></thead>
+              <tbody>{current.items.map(row => <tr key={row.id} data-selected={selected === row.id} data-knowledge-file-context-menu
+                onContextMenu={event => { if (!busy) showMenu(event, previewId(row)) }}
+                onClick={event => {
+                  if (!busy && !(event.target as Element).closest('button')) showPreview(row)
                 }}>
+                <td><button type="button" className="knowledge-file-name" title={row.name} disabled={Boolean(busy)} onClick={() => showPreview(row)}>
                   <KnowledgeItemIcon format={knowledgeFormat(row.name)} tile />
                   <span className="knowledge-file-content">
                     <span className="knowledge-file-title"><span title={row.name}>{row.name}</span></span>
@@ -207,7 +220,10 @@ export function CloudKnowledgeLibrary({ request, name }: { request: CloudKnowled
                   </span>
                 </button></td>
                 <td>{fileSize(row.size)}</td>
-                <td><time dateTime={new Date(row.updatedAt).toISOString()}>{timestamp.format(row.updatedAt)}</time></td>
+                <td><time title={new Date(row.updatedAt).toLocaleString()} dateTime={new Date(row.updatedAt).toISOString()}>{timestamp.format(row.updatedAt)}</time></td>
+                <td><button type="button" className="knowledge-square" data-knowledge-popup-trigger disabled={Boolean(busy)}
+                  aria-label={row.name + '的更多操作'} aria-expanded={menuId === previewId(row)}
+                  onClick={event => showMenu(event, previewId(row))}><KnowledgeIcon name="more" /></button></td>
               </tr>)}</tbody>
             </table> : <div className="knowledge-empty knowledge-load-error" role={error ? 'alert' : 'status'}>
               {error ?? (!current ? '正在加载云端文件…' : query ? '没有符合条件的云端文件。' : '暂无云端文件。')}
@@ -220,22 +236,14 @@ export function CloudKnowledgeLibrary({ request, name }: { request: CloudKnowled
         </div>
       </div>
     </main>
-    {row && <aside className="knowledge-preview knowledge-cloud-preview" aria-label="云端文件预览">
-      <header><strong title={row.name}>{row.name}</strong>
-        <button className="knowledge-square" type="button" aria-label="关闭云端预览" onClick={() => closePreview(true)}><KnowledgeIcon name="close" /></button>
-      </header>
-      <div className="knowledge-cloud-preview-meta"><KnowledgeIcon name="folder" /><span title={folderLabel(row)}>{folderLabel(row)}</span></div>
-      <div className="knowledge-cloud-preview-actions">
-        <button type="button" disabled={Boolean(busy)} onClick={() => void download(row)}>{busy === 'download' ? '正在下载…' : '下载'}</button>
-        <button type="button" disabled={Boolean(busy)} onClick={() => { setNotice(undefined); setEdit({ kind: 'edit', row, name: row.name, folder: row.folder }) }}>重命名或移动</button>
-        <button className="knowledge-cloud-danger" type="button" disabled={Boolean(busy)} onClick={() => { setNotice(undefined); setEdit({ kind: 'remove', row }) }}>删除</button>
-      </div>
-      {preview.error ? <div className="knowledge-cloud-preview-state" role="alert">{preview.error}<button type="button" onClick={() => void showPreview(row)}>重试预览</button></div>
-        : preview.content ? <>
-          {preview.content.truncated && <p className="knowledge-cloud-preview-state">仅显示文件的部分正文。</p>}
-          {preview.content.text ? <pre>{preview.content.text}</pre> : <p className="knowledge-cloud-preview-state">暂无可预览正文，可下载查看原文件。</p>}
-        </> : <p className="knowledge-cloud-preview-state" role="status">正在读取正文…</p>}
-    </aside>}
+    {row && <div className="knowledge-popup knowledge-action-menu" ref={menuRef} role="group" aria-label="更多操作" tabIndex={-1}
+      onClick={closeMenu}>
+      <button type="button" onClick={() => showPreview(row)}>打开文件</button>
+      <button type="button" onClick={() => void download(row)}>下载</button>
+      <button type="button" onClick={() => { setNotice(undefined); setEdit({ kind: 'edit', row, name: row.name, folder: row.folder }) }}>重命名或移动</button>
+      <hr />
+      <button type="button" className="knowledge-danger" onClick={() => { setNotice(undefined); setEdit({ kind: 'remove', row }) }}>删除</button>
+    </div>}
     {edit && <dialog className="knowledge-dialog knowledge-cloud-dialog" ref={dialog} aria-labelledby="knowledge-cloud-dialog-title"
       onCancel={event => { event.preventDefault(); if (!busy) setEdit(undefined) }}>
       <form onSubmit={event => { event.preventDefault(); if (canSave && !busy) void save(edit) }}>

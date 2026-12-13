@@ -81,8 +81,11 @@ export function createHomeGuideTimeline(options: {
       phase = 'playing'; single = false; wake(); notify()
       if (active) { if (holding) schedule() } else execute()
     },
-    pause() {
+    pause({ retryInterruptedStep = false } = {}) {
       if (phase !== 'playing') return
+      // A native popup may disappear on blur before the focus event arrives.
+      // failed() consults the adapter and defers any safe retry until play().
+      if (retryInterruptedStep && active && !holding) retryResumedStep = true
       if (timer !== undefined) { remaining = Math.max(0, deadline - Date.now()); clear() }
       stopClocks(); phase = 'paused'; single = false; notify()
     },

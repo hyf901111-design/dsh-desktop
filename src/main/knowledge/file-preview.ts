@@ -42,10 +42,18 @@ export class KnowledgeFilePreview {
     return identity.owner === now.owner && identity.generation === now.generation
   }
 
+  async invalidateCloud(id: string) {
+    for (const grant of this.grants.values()) {
+      if (grant.document.id === 'cloud:' + id) await this.remove(grant)
+    }
+  }
+
   private async authorize(record: ResearchPreviewAuthorizationRecord) {
     const grant = this.grants.get(record.sessionId)
     if (!grant || !this.current(grant.identity) || grant.path !== record.path ||
         grant.authorizationId !== record.authorizationId || grant.document.id !== record.nodeId) return false
+    // Cloud grants refer to an account-scoped, read-only snapshot, never a local library path.
+    if (grant.document.id.startsWith('cloud:')) return true
     const allowed = grant.document.received
       ? await this.sharing.canReadVersion(grant.document, AbortSignal.timeout(9000))
       : await this.store.file(grant.document.id).then(async file => await realpath(file.path) === grant.path, () => false)
@@ -77,7 +85,7 @@ export class KnowledgeFilePreview {
   async editSource(identity: PptxEditIdentity) {
     const grant = this.grants.get(identity.sessionId)
     if (!grant || grant.authorizationId !== identity.authorizationId ||
-        grant.document.id !== identity.nodeId || grant.document.received || !this.current(grant.identity)) return null
+        grant.document.id !== identity.nodeId || grant.directory || grant.document.received || !this.current(grant.identity)) return null
     try {
       const file = await this.store.file(grant.document.id)
       if (file.document.share || await realpath(file.path) !== grant.path || !this.current(grant.identity) ||
@@ -125,19 +133,28 @@ export class KnowledgeFilePreview {
     } catch { return null }
   }
 
-  private async openCurrent(id: string, sessionId: string, identity: Identity) {
+  openCloud(sessionId: string, document: KnowledgeDocument, data: Buffer, validate: () => void) {
+    const identity = this.identity()
+    const operation = this.queue.then(() => this.openCurrent(document.id, sessionId, identity, { document, data, validate }))
+    this.queue = operation.catch(() => {})
+    return operation
+  }
+
+  private async openCurrent(id: string, sessionId: string, identity: Identity,
+    cloud?: { document: KnowledgeDocument; data: Buffer; validate(): void }) {
     const check = () => {
+      cloud?.validate()
       if (!this.current(identity)) throw Error('当前账号已变化，请重新打开文件。')
     }
     check()
     const scope = 'knowledge-preview:' + createHash('sha256').update(JSON.stringify([identity.owner, identity.generation, sessionId, id])).digest('hex')
     const received = id.length === 32
     const previous = this.grants.get(scope)
-    const file = received ? await this.sharing.read(id, AbortSignal.timeout(15000)) : await this.store.file(id)
+    const file = cloud ?? (received ? await this.sharing.read(id, AbortSignal.timeout(15000)) : await this.store.file(id))
     check()
     const document = file.document
     if (received && sharedKnowledgeSessionFile(document.name, document.source)) throw Error('请在知识库中打开对应的只读会话。')
-    const editablePresentation = !received && !document.share && /\.pptx$/i.test(document.name)
+    const editablePresentation = !cloud && !received && !document.share && /\.pptx$/i.test(document.name)
     if (previous?.authorizationId && 'path' in file && await realpath(file.path) === previous.path) {
       const descriptor = await this.registry.restore({ sessionId: scope, nodeId: id, authorizationId: previous.authorizationId })
       check()
@@ -163,7 +180,7 @@ export class KnowledgeFilePreview {
         const bytes = 'data' in file ? file.data : await readFile(path)
         check()
         this.registry.revokeSession(scope)
-        const revision = !received && !document.share && bytes.length <= maxEditableKnowledgeBytes && /\.(md|markdown)$/i.test(document.name)
+        const revision = !cloud && !received && !document.share && bytes.length <= maxEditableKnowledgeBytes && /\.(md|markdown)$/i.test(document.name)
           ? createHash('sha256').update(bytes).digest('hex') : undefined
         return { document, kind: 'text' as const, revision, text: bytes.toString('utf8').replace(/^\uFEFF/u, '') }
       }

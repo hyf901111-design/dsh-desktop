@@ -19,6 +19,8 @@ function useKnowledgeEditorSource(fileId, scope, tab, sidebar) {
     let source
     const shared = fileId.length === 32
     const messaging = fileId.startsWith('messaging:')
+    const cloud = fileId.startsWith('cloud:')
+    const changed = messaging ? 'sherlock:messaging-changed' : cloud ? 'sherlock:knowledge-cloud-refresh' : 'sherlock:knowledge-changed'
     const errorMessage = () => messaging ? '附件预览已失效，请从聊天重新打开。' :
       shared ? '该文件已取消共享或不可用。' : '此知识库文件已不可用。'
     const clear = (message) => {
@@ -60,7 +62,7 @@ function useKnowledgeEditorSource(fileId, scope, tab, sidebar) {
         if (disposed || pending !== request || !source) return
         if (!current) return clear()
         const sharingChanged = Boolean(current.share) !== Boolean(source.document.share)
-        if ((shared || source.kind === 'text') && (sharingChanged || current.updatedAt !== source.document.updatedAt)) {
+        if ((shared || cloud || source.kind === 'text') && (sharingChanged || current.updatedAt !== source.document.updatedAt)) {
           await load()
           return
         }
@@ -81,12 +83,12 @@ function useKnowledgeEditorSource(fileId, scope, tab, sidebar) {
     const accountChanged = () => clear(messaging ? '账号已切换，请从聊天重新打开附件。' : '账号已切换，请从知识库重新打开文件。')
     const reopen = event => {
       if (event.detail !== fileId) return
-      if (failed) void load()
+      if (failed || (cloud && source)) void load()
       else void check()
     }
     document.addEventListener('sherlock:knowledge-preview-reopen', reopen)
     document.addEventListener('sherlock:knowledge-account-changed', accountChanged)
-    document.addEventListener(messaging ? 'sherlock:messaging-changed' : 'sherlock:knowledge-changed', check)
+    document.addEventListener(changed, check)
     if (shared) document.addEventListener('sherlock:knowledge-shared-access-changed', check)
     document.addEventListener('visibilitychange', check)
     window.addEventListener('focus', check)
@@ -99,7 +101,7 @@ function useKnowledgeEditorSource(fileId, scope, tab, sidebar) {
       if (timer !== null) window.clearInterval(timer)
       document.removeEventListener('sherlock:knowledge-preview-reopen', reopen)
       document.removeEventListener('sherlock:knowledge-account-changed', accountChanged)
-      document.removeEventListener(messaging ? 'sherlock:messaging-changed' : 'sherlock:knowledge-changed', check)
+      document.removeEventListener(changed, check)
       if (shared) document.removeEventListener('sherlock:knowledge-shared-access-changed', check)
       document.removeEventListener('visibilitychange', check)
       window.removeEventListener('focus', check)
@@ -174,11 +176,11 @@ const marker = '/* sherlock:native-knowledge-editor:v1 */'
 const revisionMarker = '/* sherlock:knowledge-preview-revisions:v1 */'
 const attachmentMarker = '/* sherlock:managed-attachment-preview:v1 */'
 function patchAttachmentLifecycle(source) {
-  if (source.includes(attachmentMarker)) return source
   const start = source.indexOf('function useKnowledgeEditorSource(')
+  if (source.includes(attachmentMarker) && (start < 0 || source.includes('sherlock:knowledge-cloud-refresh'))) return source
   const end = source.indexOf('function nativeKnowledgeViewer(', start)
   if (start < 0 || end < 0) throw Error('Native managed editor source missing')
-  return source.slice(0, start) + attachmentMarker + '\n' + useKnowledgeEditorSource.toString() + '\n' + source.slice(end)
+  return source.slice(0, start) + (source.includes(attachmentMarker) ? '' : attachmentMarker + '\n') + useKnowledgeEditorSource.toString() + '\n' + source.slice(end)
 }
 const scopedReplace = (source, from, to) => {
   if (source.split(from).length !== 2) throw Error('Native knowledge editor source drifted: ' + from.slice(0, 80))

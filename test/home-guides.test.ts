@@ -545,3 +545,133 @@ test('reopens a saved presentation without starting its three-turn replay or rep
  expect(f.adapters.mountPresentationEdit).not.toHaveBeenCalled()
  expect(document.querySelector('[data-home-guide]')).toBeNull()
 })
+
+test.each(['background','foreground'] as const)('recovers a lost menu exactly once when it fails in the %s',async timing=>{
+ vi.useFakeTimers()
+ const f=fixture()
+ let fail!:(reason:Error)=>void
+ f.adapters.mountNotes.mockResolvedValueOnce({
+  runStep:f.runStep,dispose:f.release,flush:f.flush,canRetry:(step:string)=>step==='note-chart-compose'
+ } as Awaited<ReturnType<typeof f.adapters.mountNotes>>)
+ f.runStep.mockResolvedValueOnce(undefined).mockImplementationOnce(()=>new Promise<void>((_,reject)=>{fail=reject}))
+ await f.controller.start('note')
+ await vi.advanceTimersByTimeAsync(1800)
+ expect(f.runStep.mock.calls.flat()).toEqual(['write','note-chart-compose'])
+ focus(false)
+ if(timing==='foreground')focus(true)
+ fail(Error('menu lost'))
+ await vi.advanceTimersByTimeAsync(0)
+ if(timing==='background'){
+  expect(f.runStep).toHaveBeenCalledTimes(2)
+  focus(true)
+ }
+ await vi.advanceTimersByTimeAsync(0)
+ expect(f.runStep.mock.calls.flat()).toEqual(['write','note-chart-compose','note-chart-compose'])
+ expect(document.querySelector('[data-home-guide]')?.getAttribute('data-phase')).toBe('playing')
+})
+test('a replaced session toolbar keeps the same recovery button action after a failed save',async()=>{
+ vi.useFakeTimers()
+ const f=fixture()
+ f.flush.mockRejectedValueOnce(Error('busy')).mockRejectedValueOnce(Error('still busy'))
+ await f.controller.start('note')
+ await vi.advanceTimersByTimeAsync(50000)
+ expect(f.flush).toHaveBeenCalledTimes(1)
+ f.header.replaceChildren()
+ await vi.advanceTimersByTimeAsync(5)
+ const resume=f.header.querySelector<HTMLButtonElement>('[aria-label="继续保存演示"]')
+ expect(resume).toBeTruthy()
+ resume!.click()
+ await vi.advanceTimersByTimeAsync(5)
+ expect(f.flush).toHaveBeenCalledTimes(2)
+ f.header.querySelector<HTMLButtonElement>('[aria-label="继续保存演示"]')!.click()
+ await vi.advanceTimersByTimeAsync(5)
+ expect(f.flush).toHaveBeenCalledTimes(3)
+ expect(f.release).toHaveBeenCalledOnce()
+ expect(f.requests.filter(item=>item.command==='prepare')).toHaveLength(1)
+ expect(f.runStep.mock.calls.filter(([step])=>step==='write')).toHaveLength(1)
+})
+
+test('poster playback uses the visible canvas toolbar even when an older workspace is mounted first',async()=>{
+ vi.useFakeTimers()
+ const f=fixture()
+ Object.assign(f.adapters,{mountImagePoster:f.adapters.mountPresentation})
+ document.body.dataset.workspaceSurface='image-factory'
+ document.body.insertAdjacentHTML('beforeend',`
+  <section data-workspace-surface="knowledge" hidden><header class="workspace-app-topbar"></header></section>
+  <section data-workspace-surface="image-factory" class="image-factory"><header class="if-top workspace-app-topbar"></header></section>`)
+ await f.controller.start('image-poster',{replay:true})
+ await vi.advanceTimersByTimeAsync(1500)
+ const top=document.querySelector('.if-top')!
+ const pause=top.querySelector<HTMLButtonElement>('[aria-label="暂停演示"]')
+ expect(pause).toBeTruthy()
+ pause!.click()
+ focus(false);focus(true)
+ await vi.advanceTimersByTimeAsync(30000)
+ expect(f.runStep.mock.calls.flat()).toEqual(['poster-template','poster-ask'])
+ top.querySelector<HTMLButtonElement>('[aria-label="继续播放演示"]')!.click()
+ await vi.advanceTimersByTimeAsync(5000)
+ expect(f.runStep.mock.calls.flat()).toEqual(['poster-template','poster-ask','poster-edit'])
+ expect(f.flush).toHaveBeenCalledOnce()
+})
+
+for (const interrupt of [false,true]) test.each([
+ ['board','board-smart-generate'],['workbench','wb-24'],['spreadsheet','component-theme'],
+ ['note','note-return-top'],['ppt','open'],['presentation-edit','finish'],['report','open'],['image-poster','poster-edit'],
+] as const)('%s reaches its last scene %s once '+(interrupt?'after manual and background pauses':'uninterrupted'),async(kind,last)=>{
+ vi.useFakeTimers()
+ const f=fixture(),boardSteps:string[]=[]
+ Object.assign(f.adapters,{mountSpreadsheet:f.adapters.mountPresentation,mountImagePoster:f.adapters.mountPresentation})
+ if(kind==='image-poster')document.body.dataset.workspaceSurface='image-factory'
+ const receive=(event:Event)=>{
+  const {command,requestId,runId}=(event as CustomEvent).detail
+  if(command==='dispose')return
+  if(command!=='board-handoff'&&command!=='mount-board')boardSteps.push(command)
+  window.dispatchEvent(new CustomEvent('sherlock:home-guide-native-reply',{detail:{requestId,runId,ok:true}}))
+ }
+ const steps=()=>kind==='board'?boardSteps.slice():f.runStep.mock.calls.flat()
+ window.addEventListener('sherlock:home-guide-native-request',receive)
+ try{
+  await f.controller.start(kind,{replay:true})
+  await vi.advanceTimersByTimeAsync(400)
+  if(interrupt){
+   const before=steps()
+   expect(before.length).toBeGreaterThan(0)
+   f.header.querySelector<HTMLButtonElement>('[aria-label="暂停演示"]')!.click()
+   focus(false);visibility(true);visibility(false);focus(true)
+   await vi.advanceTimersByTimeAsync(60000)
+   expect(steps()).toEqual(before)
+   f.header.querySelector<HTMLButtonElement>('[aria-label="继续播放演示"]')!.click()
+   await vi.advanceTimersByTimeAsync(250)
+   focus(false)
+   await vi.advanceTimersByTimeAsync(60000)
+   expect(f.adapters.prepareHandoff).not.toHaveBeenCalled()
+   focus(true)
+  }
+  await vi.advanceTimersByTimeAsync(120000)
+  expect(steps().at(-1)).toBe(last)
+  expect(new Set(steps()).size).toBe(steps().length)
+  expect(f.requests.filter(item=>item.command==='prepare')).toHaveLength(1)
+  expect(f.adapters.prepareHandoff).toHaveBeenCalledOnce()
+  expect(document.querySelector('[data-home-guide]')).toBeNull()
+ }finally{window.removeEventListener('sherlock:home-guide-native-request',receive)}
+})
+
+test('a visible Continue click can precede native focus without immediately pausing the spreadsheet again',async()=>{
+ vi.useFakeTimers()
+ const f=fixture()
+ Object.assign(f.adapters,{mountSpreadsheet:f.adapters.mountPresentation})
+ await f.controller.start('spreadsheet',{replay:true})
+ await vi.advanceTimersByTimeAsync(100)
+ focus(false)
+ f.header.querySelector<HTMLButtonElement>('[aria-label="继续播放演示"]')!.click()
+ await vi.advanceTimersByTimeAsync(20)
+ expect(f.header.querySelector('[aria-label="暂停演示"]')).toBeTruthy()
+ focus(true)
+ focus(false)
+ await vi.advanceTimersByTimeAsync(30000)
+ expect(f.runStep.mock.calls.flat()).toEqual(['empty'])
+ focus(true)
+ await vi.advanceTimersByTimeAsync(60000)
+ expect(f.runStep.mock.calls.flat().at(-1)).toBe('component-theme')
+ expect(f.adapters.prepareHandoff).toHaveBeenCalledOnce()
+})

@@ -11,6 +11,7 @@ import type { AccountService } from '../account-service'
 import { registerTrustedMainWindowHandler } from '../ipc-trust'
 import { attachmentName, limitedResponse, readAttachment } from '../messaging/attachments'
 import type { MessagingCloudRoute } from '../messaging/cloud'
+import type { KnowledgeFilePreview } from './file-preview'
 import type { KnowledgeContent } from './content'
 
 export const validCloudKnowledgeId = (id: unknown): id is string => typeof id === 'string' &&
@@ -56,11 +57,17 @@ async function saveFile(path: string, bytes: Buffer, check: () => void) {
   }
 }
 
-export function installCloudKnowledgeIpc({ account, window, content }: {
+export function installCloudKnowledgeIpc({ account, window, content, filePreview }: {
   account: Pick<AccountService, 'accountId' | 'authenticated' | 'generation' | 'subscribeSessionChanged' | 'messagingRequest'>
   window(): BrowserWindow | undefined
   content: KnowledgeContent
+  filePreview: Pick<KnowledgeFilePreview, 'openCloud' | 'invalidateCloud'>
 }) {
+  const previews = new Map<string, Set<AbortController>>()
+  async function invalidate(id: string) {
+    for (const controller of previews.get(id) ?? []) controller.abort()
+    await filePreview.invalidateCloud(id)
+  }
   registerTrustedMainWindowHandler(ipcMain, 'knowledge:cloud-request', window, async (_event, input: unknown) => {
     const owner = account.accountId
     if (!account.authenticated || !owner) throw Error('请登录 EWork 后使用云端知识库。')
@@ -70,9 +77,10 @@ export function installCloudKnowledgeIpc({ account, window, content }: {
       if (account.accountId !== owner || account.generation !== generation || !account.authenticated) controller.abort()
     })
     const check = () => {
-      if (controller.signal.aborted || account.generation !== generation || account.accountId !== owner || !account.authenticated) {
+      if (account.generation !== generation || account.accountId !== owner || !account.authenticated) {
         throw Error('EWork 账号已切换，请重试。')
       }
+      if (controller.signal.aborted) throw Error('文件已变化，请重新打开。')
     }
     const request = async (route: MessagingCloudRoute, init: RequestInit = {}): Promise<Response> => {
       check()
@@ -101,7 +109,7 @@ export function installCloudKnowledgeIpc({ account, window, content }: {
     }
     const preview = async (id: string) => readCloudKnowledgePreview(await json(`/cloud-knowledge/${id}`), id)
     try {
-      const command = input as { action?: unknown; query?: unknown; offset?: unknown; id?: unknown; name?: unknown; folder?: unknown } | null
+      const command = input as { action?: unknown; query?: unknown; offset?: unknown; id?: unknown; name?: unknown; folder?: unknown; sessionId?: unknown } | null
       if (command?.action === 'list') {
         const { query, offset } = command
         if (typeof query !== 'string' || query.length > cloudKnowledgeQueryLimit || !validNumber(offset) || offset > 9_999_999) {
@@ -144,17 +152,47 @@ export function installCloudKnowledgeIpc({ account, window, content }: {
       if (!validCloudKnowledgeId(command?.id)) throw Error('云端文件标识无效。')
       const { id } = command
       const route = `/cloud-knowledge/${id}` as const
+      const original = async (size: number) => {
+        const file = await request(`/cloud-knowledge/${id}/file`)
+        const bytes = await limitedResponse(file, size)
+        check()
+        if (bytes.length !== size) throw Error('云端文件下载不完整，请重试。')
+        return bytes
+      }
       switch (command.action) {
         case 'preview': return await preview(id)
+        case 'file-preview-status':
+        case 'file-preview': {
+          const session = command.sessionId
+          if (command.action === 'file-preview' && (typeof session !== 'string' || session.length > 256 || /[\u0000-\u001f]/u.test(session))) {
+            throw Error('文件预览会话无效。')
+          }
+          const pending = previews.get(id) ?? new Set<AbortController>()
+          previews.set(id, pending)
+          pending.add(controller)
+          try {
+            const { document: row, text, truncated } = await preview(id)
+            const document = {
+              id: 'cloud:' + id, name: row.name, updatedAt: row.updatedAt, size: row.size,
+              source: 'upload' as const, saved: false, starred: false
+            }
+            if (command.action === 'file-preview-status' || typeof session !== 'string') return document
+            const data = await original(row.size)
+            const source = await filePreview.openCloud(session, document, data, check)
+            check()
+            if (source.kind !== 'binary' || !text) return source
+            return { document, kind: 'text', text: truncated ? text + '\n\n仅显示文件的部分正文。' : text }
+          } finally {
+            pending.delete(controller)
+            if (!pending.size) previews.delete(id)
+          }
+        }
         case 'download': {
           const { document } = await preview(id)
           const target = await dialog.showSaveDialog(parent, { title: '下载云端文件', defaultPath: attachmentName(document.name) })
           check()
           if (target.canceled || !target.filePath) return
-          const file = await request(`/cloud-knowledge/${id}/file`)
-          const bytes = await limitedResponse(file, document.size)
-          check()
-          if (bytes.length !== document.size) throw Error('云端文件下载不完整，请重试。')
+          const bytes = await original(document.size)
           await saveFile(target.filePath, bytes, check)
           return
         }
@@ -165,11 +203,13 @@ export function installCloudKnowledgeIpc({ account, window, content }: {
             body: JSON.stringify({ name: command.name.trim(), folder: command.folder.trim() })
           })
           if (!validDocument(updated?.document) || updated.document.id !== id) throw Error('云端知识库未返回保存结果。')
+          await invalidate(id)
           return
         }
         case 'remove': {
           const removed = await json<{ ok?: boolean }>(route, { method: 'DELETE' })
           if (!removed?.ok) throw Error('云端知识库未返回删除结果。')
+          await invalidate(id)
           return
         }
         default: throw Error('无效的云端知识库操作。')

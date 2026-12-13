@@ -1721,6 +1721,8 @@ it('shows accepted reports and jumps from group progress to the delivered attach
       group:true, accountId:'self', conversationId, people:[lead, first, second], active:true, canSend:true,
       messages:[dispatch, { ...report, groupRunFailed: failures === 2 }, ...[
         { ...trigger, groupRunFailed: failures > 0 },
+        stage === 4 ? { ...final, text: '@核对助手 请补充编号。', attachments: [] } :
+        stage === 3 ? { ...dispatch, id: 'correction', replyTo: trigger.id, text: '@核对助手 请补充编号。@流程助手 请补充流程。' } :
         failures === 2 ? { ...final, text: '两位协作者超时，我先提供一份备选文字。', attachments: [] } : final,
       ].slice(0, stage)],
       canLoadEarlier:false, loadingEarlier:false, load:async()=>({bytes:null}), locateReply:async()=>false
@@ -1751,5 +1753,14 @@ it('shows accepted reports and jumps from group progress to the delivered attach
     await page.evaluate(() => Reflect.get(window, 'stage')(2, 1))
     await progress.getByText('部分完成 · 1 个附件').waitFor()
     await progress.getByText('完成 1/2 · 未完成 1 项').waitFor()
+    await page.evaluate(() => Reflect.get(window, 'stage')(3))
+    await progress.first().getByText('已追加分工').waitFor()
+    await progress.first().getByRole('button', { name: '查看追加分工' }).click()
+    const correction = page.locator('[data-message-id="correction"]')
+    await expect.poll(() => correction.getAttribute('data-reply-highlight')).toBe('true')
+    expect(await correction.locator('.im-mentioned').allTextContents()).toEqual(['@核对助手', '@流程助手'])
+    await progress.last().getByText('已回报 0/2').waitFor()
+    await page.evaluate(() => Reflect.get(window, 'stage')(4))
+    await page.getByText('核对助手 未派单，请在群里直接点名重试。').waitFor()
   } finally { await browser.close() }
 }, 15000)

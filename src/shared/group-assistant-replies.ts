@@ -1,6 +1,6 @@
 import { authoredInstruction } from '../../packages/dsh-research-task-runtime/client-web-scope.js'
 import { MESSAGING_GROUP_TASK_LIMIT, MESSAGING_TEXT_LIMIT, type MessagingGroupAssignment } from './messaging.ts'
-import { namesByPrefix, recipient, requestsGroupCollaboration, takeName, type GroupParticipant } from './group-assistant-addresses.ts'
+import { directedGroupTasks, namesByPrefix, normalizeGroupMentions, unquotedGroupText, recipient, requestsGroupCollaboration, takeName, type GroupParticipant } from './group-assistant-addresses.ts'
 
 type Handoffs = Map<string, string>
 
@@ -74,8 +74,12 @@ export function groupAssistantReply(output: string, participants: GroupParticipa
     } catch { text = '' }
   }
 
-  if (!json.startsWith('{') || status === 'handoff' || requested) {
-    for (const [id, task] of assignmentsInText(text, participants, !!requested || status === 'handoff')) {
+  const directed = directedGroupTasks(text, participants)
+  for (const [id, task] of directed) {
+    if (eligible.has(id) && !handoffs.has(id)) handoffs.set(id, task)
+  }
+  if (status === 'handoff' || requested) {
+    for (const [id, task] of assignmentsInText(unquotedGroupText(text), participants, true)) {
       if (eligible.has(id) && !handoffs.has(id)) handoffs.set(id, task)
     }
   }
@@ -95,6 +99,7 @@ export function groupAssistantReply(output: string, participants: GroupParticipa
   const lines: string[] = []
   const groupAssignments: MessagingGroupAssignment[] = []
   let length = 0
+  const normalized = directed.size ? normalizeGroupMentions(text, participants, MESSAGING_TEXT_LIMIT).text : text
   for (const member of participants) {
     const task = handoffs.get(member.id)?.replace(/\s+/gu, ' ').trim().slice(0, MESSAGING_GROUP_TASK_LIMIT)
     if (!task) continue
@@ -102,15 +107,22 @@ export function groupAssistantReply(output: string, participants: GroupParticipa
     if (length + line.length + 1 > MESSAGING_TEXT_LIMIT - MESSAGING_GROUP_TASK_LIMIT) break
     length += line.length + 1
     groupAssignments.push({ assistantId: member.id, task })
-    lines.push(line)
+    if (!normalized.includes(line) && (directed.get(member.id) !== handoffs.get(member.id) || !normalized.includes('@' + member.name)))
+      lines.push(line)
   }
-  if (!lines.length) {
+  const skipped = [...directed.keys()].filter(id => !groupAssignments.some(item => item.assistantId === id))
+  const notice = skipped.length ? '\n\n' + participants.filter(member => skipped.includes(member.id)).map(member => member.name).join('、') +
+    ' 未派单。本轮无法继续交办，请在群里直接点名发起新任务。' : ''
+  if (!groupAssignments.length) {
+    if (notice) return { text: text.slice(0, MESSAGING_TEXT_LIMIT - notice.length) + notice, mentions: [] }
     if (status === 'handoff' || requested)
       return { text: `${text.slice(0, MESSAGING_TEXT_LIMIT - 24)}\n\n本轮没有可接续处理的智能体。`.trim(), mentions: [] }
     return { text: (text || '这次没能整理出可靠结论，请稍后再试。').slice(0, MESSAGING_TEXT_LIMIT), mentions: [] }
   }
-  const tasks = lines.join('\n')
-  const intro = text || '请各位按下面的分工处理并汇报。'
-  return { text: `${intro.slice(0, MESSAGING_TEXT_LIMIT - tasks.length - 2)}\n\n${tasks}`,
+  const tasks = (lines.length ? '\n\n' + lines.join('\n') : '') + notice
+  const intro = normalized || '请各位按下面的分工处理并汇报。'
+  const body = intro.length + tasks.length <= MESSAGING_TEXT_LIMIT ? intro + tasks
+    : groupAssignments.map(item => '@' + participants.find(p => p.id === item.assistantId)!.name + ' ' + item.task).join('\n')
+  return { text: body,
     mentions: groupAssignments.map(item => item.assistantId), groupAssignments }
 }

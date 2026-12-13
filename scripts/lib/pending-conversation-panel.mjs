@@ -85,7 +85,7 @@ var SidebarStore = class {
  const trees=[state.splits,state.bottomSplits];
  const tabs=trees.flatMap(tree=>tree?allLeaves(tree).flatMap(leaf=>leaf.tabs??[]):[]);
  return tabs.reduce((next,tab)=>{
-  if(!tab.id?.startsWith('knowledge-file:messaging:'))return next;
+  if(!tab.id?.startsWith('knowledge-file:messaging:')&&!tab.id?.startsWith('knowledge-file:cloud:'))return next;
   const paneId=findPaneIdOf(next,tab.id);
   return paneId?closeTab(next,paneId,tab.id):next;
  },state);

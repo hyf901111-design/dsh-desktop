@@ -81,6 +81,38 @@ export function groupAssistantInstructions(text: string, participants: GroupPart
   return tasks
 }
 
+export function unquotedGroupText(text: string) {
+  return text.replace(/\x60{3}[\s\S]*?(?:\x60{3}|(?![\s\S]))|^[\t ]*>[^\n]*$|\x60[^\x60\n]*\x60|[“「『"][^”」』"\n]*[@＠][^”」』"\n]*[”」』"]/gmu, '')
+}
+
+// Models sometimes address peers in reply while returning status=resolved.
+// Only recover direct instructions, not quoted history, thanks or status reports.
+export function directedGroupTasks(text: string, participants: GroupParticipant[]) {
+  const tasks = new Map<string, string>()
+  const shared = new Map<string, string>()
+  if (!participants.length || !/[@＠]/u.test(text)) return tasks
+  const authored = unquotedGroupText(text)
+    .replace(/^[\t ]*(?:请|麻烦|有请|交给|请让|由|请安排|让)\s*(?=[@＠])/gmu, '')
+    .replace(/^[\t ]*(?:\d+[.、)]|[-*•])\s*(?=[@＠])/gmu, '')
+    .replace(/[；;。！？!?](?=[\t ]*(?:请\s*)?[@＠])/gu, '\n')
+  for (const block of authored.split(/\n(?=[\t ]*(?:请\s*|please\s+)?[@＠])/iu)) {
+    if (!/^\s*(?:请\s*|please\s+)?[@＠]/iu.test(block)) continue
+    const addressed = groupAssistantInstructions(block, participants)
+    for (const [id, task] of addressed) {
+      if (/^(?:[@＠]|谢谢|感谢|辛苦了|已|不用|无需|请勿|请不要|不要|不必|请稍等|请稍候)/u.test(task)) continue
+      const instruction = /^(?:请|麻烦|劳烦|负责|各自|分别|帮忙|帮我|能否|能不能|核对|复核|整理|补充|补齐|确认|检查|列出|给出|提供|汇总|回复|跟进|做一?个|写一?|发一下|你怎么看|你觉得)|\b(?:please|can you|could you|review|check|verify|summarize)\b/iu
+      const followup = /(?:现在|立刻|马上|赶紧|务必|尽快|请你|请再|还需|需要你|请把|你来|你负责)[^。！？\n]{0,90}(?:把|请|写|核|列|补|提交|检查|确认|整理|给出|汇总|回复)/u
+      if (!followup.test(task) && (!instruction.test(task) ||
+          /^(?:核对|复核|整理|提供|负责|检查|补充|回复|确认|汇总|提交|给出|写)(?:的|过|了|完|好|中)/u.test(task))) continue
+      const destination = addressed.size > 1 ? shared : tasks
+      destination.set(id, [destination.get(id), task].filter(Boolean).join('\n'))
+    }
+  }
+  // A shared call for attention must not displace the individual assignments below it.
+  for (const [id, task] of shared) if (!tasks.has(id)) tasks.set(id, task)
+  return tasks
+}
+
 export function requestsGroupCollaboration(instruction: string) {
   if (/^(?:(?:请|帮我|麻烦你)\s*)*(?:不要|别|不用|无需|不必|先别|如何|怎么|怎样|为什么)|^(?:please\s+)?(?:don['’]t|do not|no need|how|why)\b/iu.test(instruction)) return false
   const people = String.raw`(?:大家|各位(?:智能体|agents?)?|群里(?:的)?(?:其他|所有)?(?:智能体|agents?)|(?:其他(?:几[个位名])?|别的|其余|其他几个)(?:的)?\s*(?:智能体|agents?)|(?:两|几)[位个名](?:智能体|agents?))`

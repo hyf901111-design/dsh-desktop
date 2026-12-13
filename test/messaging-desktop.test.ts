@@ -1055,6 +1055,32 @@ describe('desktop messaging', () => {
       .toMatchObject({ roomId: room!.id, attachments: [], text: '工作未完成，未生成可交付的 PPTX 文件。' })
 
     hostedContributors = true
+    const review = '@' + agent.name + ' 请安排分工核查本周报告'
+    run.mockResolvedValueOnce({ text: JSON.stringify({ status: 'handoff', reply: '先核查数据。',
+      handoffs: [{ id: peer.id, task: '核对数据' }, { id: third.id, task: '核对出处' }] }), files: [] })
+    const start = await service.request({ action: 'send', conversationId: group.id, text: review, mentions: [agent.id] }) as MessagingMessage
+    const nextDispatch = async (requestId: string) => {
+      await vi.waitFor(async () => {
+        await service.request({ action: 'refresh' })
+        expect(sent.some(item => item.assistantId === agent.id && item.replyTo === requestId)).toBe(true)
+      })
+      return sent.find(item => item.assistantId === agent.id && item.replyTo === requestId)!
+    }
+    const first = await nextDispatch(start.id)
+    const report = { id: randomUUID(), roomId: room!.id, senderId: third.id, senderName: third.name,
+      replyTo: String(first.id), groupContinuation: start.id, text: '仍缺材料。', mentions: [agent.id], attachments: [], createdAt: Date.now() + 10 }
+    const retryText = '@' + peer.name + ' @' + third.name + ' 请各自补充。\n@' + peer.name + ' 请补充数量。\n@' + third.name + ' 请核对出处。'
+    const retry = { text: JSON.stringify({ status: 'resolved', reply: retryText, handoffs: [] }), files: [] }
+    run.mockResolvedValueOnce(retry)
+    inbox = [report]
+    const correction = await nextDispatch(report.id)
+    expect(correction.groupAssignments).toEqual(expect.arrayContaining([
+      { assistantId: peer.id, task: '请补充数量。' }, { assistantId: third.id, task: '请核对出处。' }
+    ]))
+    const finalReport = { ...report, id: randomUUID(), replyTo: String(correction.id), createdAt: Date.now() + 20 }
+    run.mockResolvedValueOnce(retry)
+    inbox = [finalReport]
+    expect(await nextDispatch(finalReport.id)).toMatchObject({ mentions: [], text: expect.stringContaining('未派单') })
     const collaborativeFile = '和其他 agent 一起做个青松项目 PPT，汇总本群讨论'
     run.mockResolvedValueOnce({ text: JSON.stringify({ status: 'handoff', reply: '先核对结论。', handoffs: [
       { id: peer.id, task: '核对青松项目的决定。' }

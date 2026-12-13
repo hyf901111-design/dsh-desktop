@@ -1,4 +1,5 @@
 import { isMessagingAssistant, isMessagingGroupAssistant, messagingConversationId, parseProactiveAgentMessage } from '../../shared/messaging'
+import { directedGroupTasks } from '../../shared/group-assistant-addresses'
 import { DEFAULT_ATHENA_PROFILE, type AthenaIdentity } from '../../shared/athena-profile'
 import React, { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type UIEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -448,7 +449,21 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   }
 
   function renderGroupTask(message: MessagingMessage) {
-    if (!group || !message.groupAssignments?.length) return null
+    if (!group) return null
+    // Historical messages and older servers may contain visible names but no
+    // accepted mentions. Never infer a successful assignment from the text.
+    let missed
+    if (message.status === 'sent' && isMessagingGroupAssistant(message.senderId) &&
+        /[@＠]/u.test(message.text) && !message.text.includes('未派单')) {
+      const seats = people.filter(person => isMessagingGroupAssistant(person.id))
+        .map(({ id, name }) => ({ id, name, key: id }))
+      const tasks = directedGroupTasks(message.text, seats)
+      const absent = seats.filter(item => tasks.has(item.id) && !message.mentions.includes(item.id))
+      if (absent.length) missed = <div className="im-group-task" role="status">
+        {absent.map(item => item.name).join('、')} 未派单，请在群里直接点名重试。
+      </div>
+    }
+    if (!message.groupAssignments?.length) return missed ?? null
     const assignments = message.groupAssignments
     const reports = replies.get(message.id) ?? []
     const expected = assignments.map(({ assistantId }) => ({
@@ -464,6 +479,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     const final = trigger && replies.get(trigger.id)?.find(reply => reply.senderId === message.senderId)
     const phase = message.status === 'queued' ? '正在派单'
       : message.status === 'failed' ? '派单未完成'
+        : final?.status === 'sent' && final.groupAssignments?.length ? '已追加分工'
         : allFailed ? '协作未完成'
           : final?.status === 'failed' ? '发送未完成'
             : final?.status === 'sent' ? final.groupRunFailed ? '汇总未完成'
@@ -472,6 +488,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
               : final?.status === 'queued' ? '正在发送结果'
                 : ready ? '已收齐回报 · 等待汇总' : '已派单 · 等待回报'
     return <div className="im-group-task" aria-label="协作进度">
+      {missed}
       <div className="im-group-task-progress" role="status"><strong>{phase}</strong>
         {message.status === 'sent' && <small>{failed
           ? `完成 ${received.length - failed}/${expected.length} · 未完成 ${failed} 项`
@@ -483,7 +500,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
         </button>)}
       </div>}
       {final?.status === 'sent' && <button type="button" className="im-group-task-link" onClick={() => void jumpToReply(final.id)}>
-        {final.attachments.length ? '定位附件' : allFailed ? '查看处理结果' : '查看汇总回复'}
+        {final.groupAssignments?.length ? '查看追加分工' : final.attachments.length ? '定位附件' : allFailed ? '查看处理结果' : '查看汇总回复'}
       </button>}
     </div>
   }

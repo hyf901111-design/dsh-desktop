@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs'
+
+const navPaths = JSON.parse(readFileSync(new URL('../../src/preload/figma-settings-assets/nav-icons.json', import.meta.url), 'utf8'))
+
 // Figma 177:4/363, 178:4/342. Recompose actual slot controls; retain their stores.
 function exact(source, from, to) {
   if (source.includes(to)) return source
@@ -5,6 +9,16 @@ function exact(source, from, to) {
   return source.replace(from, to)
 }
 export function patchFigmaSettingsGeneral(source) {
+  // Replace both the vendor implementation and the previous archive-specific patch.
+  const nav = source.match(/function navIcon\(id\) \{[\s\S]*?\n\t\t\}/)
+  if (!nav) throw Error('Settings navigation icon anchor drifted')
+  source = exact(source, nav[0], `function navIcon(id) {
+      const paths = ${JSON.stringify(navPaths)};
+      return react.createElement("svg", {
+        className: SettingsRoot_module_css_default.navIcon, viewBox: "0 0 24 24",
+        fill: "currentColor", "aria-hidden": true
+      }, react.createElement("path", { fillRule: "evenodd", d: paths[id] || paths.general }));
+\t\t}`)
   source=exact(source,'document.addEventListener("keydown", onKeyDown);','document.addEventListener("keydown", onKeyDown);\n                document.addEventListener("sherlock:open-client-browser",onClose);')
   source=exact(source,'document.removeEventListener("keydown", onKeyDown);','document.removeEventListener("keydown", onKeyDown);\n                    document.removeEventListener("sherlock:open-client-browser",onClose);')
   // Settings and Menu both listen on document. A single Escape belongs to the

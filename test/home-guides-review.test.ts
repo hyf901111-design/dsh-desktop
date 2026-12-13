@@ -97,11 +97,21 @@ test('acknowledges a scoped visual pointer only after travel and a click pulse w
  await vi.advanceTimersByTimeAsync(900);expect(replies[1]).toMatchObject({requestId:'current',ok:true});expect(clicked).not.toHaveBeenCalled();expect(document.activeElement).toBe(focused)
  await f.controller.reset();expect(document.querySelector('.odyssey-home-guide-pointer')).toBeNull();window.removeEventListener('sherlock:home-guide-cue-reply',receive)
 })
-test('manual navigation stops playback and reveals the saved native surface',async()=>{
- const f=fixture();await f.controller.start('note');document.getElementById('another-session')!.click()
- await Promise.resolve();expect(f.release).toHaveBeenCalledOnce();expect(document.querySelector('[data-home-guide]')).toBeNull()
+test('manual navigation parks playback and a single click returns to the same session',async()=>{
+ const f=fixture();await f.controller.start('note')
+ const guide=document.querySelector<HTMLElement>('[data-home-guide]')!
+ document.getElementById('another-session')!.click()
+ expect(guide.inert).toBe(true)
+ expect(guide.dataset.phase).toBe('paused')
+ expect(f.text.parentElement?.inert).toBe(false)
+ document.querySelector<HTMLButtonElement>('[aria-label="继续播放演示"]')!.click()
+ await vi.waitFor(()=>expect(guide.dataset.phase).toBe('playing'))
+ expect(guide.inert).toBe(false)
+ expect(f.mountNotes).toHaveBeenCalledOnce()
+ expect(f.release).not.toHaveBeenCalled()
+ expect(document.querySelector('header')?.dataset.eworkNotesSession).toBe('sample-note')
 })
-test('keeps the current guide during a pure native sidebar layout toggle but still exits on session navigation',async()=>{
+test('keeps the current guide during a pure native sidebar layout toggle but still pauses on session navigation',async()=>{
  const f=fixture(),sidebar=document.querySelector('[data-dsh-sidebar-root]')!,toggle=document.createElement('button')
  toggle.className='hHd-Xa_toggle';toggle.innerHTML='<span>折叠侧栏</span>';sidebar.prepend(toggle)
  let collapsed=false;toggle.addEventListener('click',()=>{collapsed=!collapsed})
@@ -109,6 +119,10 @@ test('keeps the current guide during a pure native sidebar layout toggle but sti
  toggle.querySelector('span')!.click();await Promise.resolve()
  expect(collapsed).toBe(true);expect(document.querySelector('[data-home-guide]')).toBe(guide);expect(f.release).not.toHaveBeenCalled()
  document.getElementById('another-session')!.click();await Promise.resolve()
+ expect(f.release).not.toHaveBeenCalled()
+ expect(guide?.getAttribute('data-phase')).toBe('paused')
+ expect(document.querySelector('[aria-label="继续播放演示"]')).not.toBeNull()
+ await f.controller.reset()
  expect(f.release).toHaveBeenCalledOnce();expect(document.querySelector('[data-home-guide]')).toBeNull()
 })
 test('resolves a serializable cue through its run-scoped DOM token and acknowledges the real target',async()=>{
