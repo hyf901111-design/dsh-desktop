@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { runInNewContext } from 'node:vm'
 import { Document as WordDocument, Packer, Paragraph } from 'docx'
 import { afterEach, expect, it } from 'vitest'
 import { Window } from 'happy-dom'
 // @ts-expect-error The packaged client sidebar patch is JavaScript.
 import { installKnowledgeSidebar } from '../scripts/lib/knowledge-client.mjs'
+// @ts-expect-error The shipped sidebar patch is JavaScript.
+import { patchSidebarKnowledgePreview } from '../scripts/lib/sidebar-knowledge-preview.mjs'
 import { MessagingNativePreview } from '../src/main/messaging/native-preview'
 import { packageAttachment } from '../src/main/messaging/attachments'
 import { openMessagingAttachmentPreview } from '../src/preload/messaging/native-preview'
@@ -58,6 +61,39 @@ it('serves exact authenticated attachment previews, supports video byte ranges a
   preview.reset()
   await expect(pending).rejects.toThrow('账号或附件已变化')
   expect(preview.status(text.attachment.id)).toBeNull()
+})
+
+it('renders HTML chat attachments as isolated pages in existing right-panel builds', async () => {
+  const window = new Window()
+  cleanup.push(() => window.happyDOM.abort())
+  const patched = patchSidebarKnowledgePreview(`/* sherlock:knowledge-preview-revisions:v1 */
+/* sherlock:managed-attachment-preview:v1 */
+/* sherlock:knowledge-preview-image-actions:v2 */
+function nativeKnowledgeViewer() {}
+function KnowledgePassiveMedia() {
+}`)
+  expect(patchSidebarKnowledgePreview(patched)).toBe(patched)
+  const view = runInNewContext(patched + '\nnativeKnowledgeViewer', {
+    document: window.document,
+    react: { useMemo: (make: () => string) => make() },
+    react_jsx_runtime: { jsx: (type: string, props: object) => ({ type, props }) }
+  })
+  const text = '<!doctype html><style>h1{color:red}</style><h1>速查卡</h1><script>alert(1)</script><meta http-equiv="refresh" content="0">'
+  for (const name of ['速查卡.html', '简报.HTM']) {
+    const file = packageAttachment(name, Buffer.from(text))
+    const preview = new MessagingNativePreview(() => ({ file, available: () => true }))
+    cleanup.push(() => preview.reset())
+    const source = await preview.open(file.attachment.id)
+    const frame = view(source, name).viewer.component({ customData: source })
+    expect(frame).toMatchObject({ type: 'iframe', props: { sandbox: '', referrerPolicy: 'no-referrer', title: name } })
+    expect(frame.props.srcDoc).toContain('<h1>速查卡</h1>')
+    expect(frame.props.srcDoc).toContain('h1{color:red}')
+    expect(frame.props.srcDoc).toContain("default-src 'none'")
+    expect(frame.props.srcDoc).not.toMatch(/<script|refresh/i)
+  }
+  const sidebar = { matchFileViewer: (path: string) => path }
+  expect(view({ kind: 'text', text }, '示例.html', sidebar).viewer).toBe('示例.html.txt')
+  expect(view({ kind: 'text', text }, '说明.md', sidebar).viewer).toBe('说明.md')
 })
 
 it('uses native editor and chat tabs, reports active right splits, and closes attachment tabs on account change', async () => {

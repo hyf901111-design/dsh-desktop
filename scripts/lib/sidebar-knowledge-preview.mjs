@@ -121,6 +121,9 @@ function useKnowledgeEditorSource(fileId, scope, tab, sidebar) {
 
 function nativeKnowledgeViewer(source, path, sidebar) {
   if (source.kind === 'text') {
+    if (source.contentType === 'text/html' && /\.html?$/i.test(path)) {
+      return { viewer: { id: 'messaging-html', component: MessagingHtmlPreview } }
+    }
     const viewer = sidebar.matchFileViewer(/\.(md|markdown)$/i.test(path) ? path : path + '.txt')
     return { viewer, content: source.text }
   }
@@ -132,6 +135,29 @@ function nativeKnowledgeViewer(source, path, sidebar) {
     if (viewer?.fetchStrategy === 'mediaUrl') return { viewer, mediaUrl: source.url }
   }
   return null
+}
+
+function MessagingHtmlPreview({ customData }) {
+  // Parse in a detached document without a browsing context. Never mount attachment nodes in the app.
+  const srcDoc = react.useMemo(() => {
+    const page = document.implementation.createHTMLDocument('')
+    page.documentElement.innerHTML = customData.text
+    page.querySelectorAll('base,meta[http-equiv],script,iframe,object,embed,link').forEach(node => node.remove())
+    page.querySelectorAll('a,area').forEach(node => {
+      if (!node.getAttribute('href')?.startsWith('#')) node.removeAttribute('href')
+      node.removeAttribute('xlink:href')
+      node.removeAttribute('ping')
+    })
+    const policy = page.createElement('meta')
+    policy.httpEquiv = 'Content-Security-Policy'
+    policy.content = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'"
+    page.head.prepend(policy)
+    return '<!doctype html>' + page.documentElement.outerHTML
+  }, [customData.text])
+  return react_jsx_runtime.jsx('iframe', {
+    title: customData.document.name, sandbox: '', referrerPolicy: 'no-referrer', srcDoc,
+    style: { display: 'block', width: '100%', height: '100%', border: 0, background: 'white' }
+  })
 }
 
 function KnowledgePassiveMedia({ mediaUrl, customData }) {
@@ -188,10 +214,13 @@ const scopedReplace = (source, from, to) => {
 }
 
 function patchPassiveMediaLayout(source) {
+  const viewer = source.indexOf('function nativeKnowledgeViewer(')
   const start = source.indexOf('function KnowledgePassiveMedia(')
   const end = source.indexOf('\n}', start)
   if (start < 0 || end < 0) throw Error('Native passive media viewer missing')
-  return source.slice(0, start) + KnowledgePassiveMedia.toString() + source.slice(end + 2)
+  const prefix = viewer < 0 ? source.slice(0, start) :
+    source.slice(0, viewer) + nativeKnowledgeViewer.toString() + '\n' + MessagingHtmlPreview.toString() + '\n'
+  return prefix + KnowledgePassiveMedia.toString() + source.slice(end + 2)
 }
 
 function patchImageCanvasActions(source) {
@@ -260,7 +289,7 @@ export function patchSidebarKnowledgePreview(source) {
                                 managedRevision: managedSource?.revision,
                                 writeManagedText: managedId && managedWritable ? writeManagedText : undefined,`)
   replace('annotationSource: annotationPreview?.annotationSource,', `annotationSource: managedId ? (managedWritable && isPptx && scope.sessionId ? {sessionId:scope.sessionId,source:{kind:"knowledge-file",nodeId:managedId}} : undefined) : annotationPreview?.annotationSource,`)
-  const prefix = [marker, revisionMarker, attachmentMarker, useKnowledgeEditorSource.toString(), nativeKnowledgeViewer.toString(), KnowledgePassiveMedia.toString()].join('\n')
+  const prefix = [marker, revisionMarker, attachmentMarker, useKnowledgeEditorSource.toString(), nativeKnowledgeViewer.toString(), MessagingHtmlPreview.toString(), KnowledgePassiveMedia.toString()].join('\n')
   let next = source.slice(0, start) + prefix + '\n' + host + source.slice(end)
   const pdfStart = next.indexOf('function PdfView(props) {')
   const pdfEnd = next.indexOf('function builtinViewers()', pdfStart)

@@ -18,7 +18,7 @@ export type MessagingAttachmentLease = {
 
 type NativeAttachmentPreview = { document: KnowledgeDocument } & (
   | { kind: 'binary' }
-  | { kind: 'text'; text: string }
+  | { kind: 'text'; text: string; contentType?: 'text/html' }
   | { kind: 'media'; url: string; contentType: string; editablePresentation: false }
 )
 
@@ -110,7 +110,10 @@ export class MessagingNativePreview {
       let source: NativeAttachmentPreview = { document, kind: 'binary' }
       if (descriptor) {
         source = /^(text\/|application\/json)/u.test(descriptor.contentType)
-          ? { document, kind: 'text', text: Buffer.from(file.bytes).toString('utf8').replace(/^\uFEFF/u, '') }
+          ? {
+              document, kind: 'text', text: Buffer.from(file.bytes).toString('utf8').replace(/^\uFEFF/u, ''),
+              ...((suffix === '.html' || suffix === '.htm') && { contentType: 'text/html' as const })
+            }
           : { document, kind: 'media', url: descriptor.url, contentType: descriptor.contentType, ...readonlyPreview }
       }
       if (this.grants.size >= maxOpenPreviews) this.release(this.grants.keys().next().value!)
