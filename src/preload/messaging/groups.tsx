@@ -143,13 +143,14 @@ export function GroupDetailsDialog({ room, self, people, contacts, assistants, e
             athena={isMessagingGroupAssistant(person.id)} character={person.assistantCharacter} />
           <span className="im-member-name" title={person.name}>{person.name}</span>
           {person.id === self.id && <small>我</small>}
+          {online && isMessagingGroupAssistant(person.id) && canRemove(person.id) &&
+            <IconButton icon="trash" className="im-member-remove" label={`将${person.name}移出群聊`}
+              onClick={() => show({ type: 'remove', target: person })} />}
           {isMessagingGroupAssistant(person.id) && <small>{ownsRoomAssistant(room, self.id, person.id) ? '我的智能体' : '智能体'}</small>}
           {externalIds.has(person.id) && <small>跨组织</small>}
           {person.id === room.ownerId && <small>群主</small>}
-          {online && canRemove(person.id) && (isMessagingGroupAssistant(person.id)
-            ? <button type="button" className="im-member-remove" aria-label={`将${person.name}移出群聊`}
-                onClick={() => show({ type: 'remove', target: person })}>移出群聊</button>
-            : <IconButton icon="close" label={`移除 ${person.name}`} onClick={() => show({ type: 'remove', target: person })} />)}
+          {online && !isMessagingGroupAssistant(person.id) && canRemove(person.id) &&
+            <IconButton icon="close" label={`移除 ${person.name}`} onClick={() => show({ type: 'remove', target: person })} />}
         </div>)}
         {!members.length && <p className="im-dialog-text">没有匹配的群成员</p>}
       </div>
