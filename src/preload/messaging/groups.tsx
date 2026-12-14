@@ -83,8 +83,8 @@ export function CreateGroupDialog({ contacts, externalIds, create, dismiss, erro
 type GroupView = { type: 'details' | 'rename' | 'invite' | 'leave' } | { type: 'remove'; target: MessagingPerson }
 const groupDialogTitles = { details: '群资料', rename: '修改群名', invite: '邀请成员', leave: '退出群组', remove: '移除成员' }
 
-export function GroupDetailsDialog({ room, self, people, contacts, assistants, externalIds, online, manage, errorText, dismiss }: {
-  room: MessagingRoom; self: MessagingPerson; people: MessagingPerson[]; contacts: MessagingPerson[]; assistants: MessagingPerson[];
+export function GroupDetailsDialog({ room, self, selfImage, people, contacts, assistants, externalIds, online, manage, errorText, dismiss }: {
+  room: MessagingRoom; self: MessagingPerson; selfImage?: string; people: MessagingPerson[]; contacts: MessagingPerson[]; assistants: MessagingPerson[];
   externalIds: ReadonlySet<string>; online: boolean;
   manage: (change: MessagingGroupChange) => Promise<void>; errorText: (error: unknown) => string; dismiss: () => void
 }) {
@@ -140,6 +140,7 @@ export function GroupDetailsDialog({ room, self, people, contacts, assistants, e
       <div className="im-dialog-list" aria-label="群成员">
         {members.map(person => <div key={person.id} className="im-member">
           <Avatar name={person.name} personId={person.id} self={person.id === self.id}
+            image={person.id === self.id ? selfImage : undefined}
             athena={isMessagingGroupAssistant(person.id)} character={person.assistantCharacter} />
           <span className="im-member-name" title={person.name}>{person.name}</span>
           {person.id === self.id && <small>我</small>}

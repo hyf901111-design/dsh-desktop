@@ -2282,7 +2282,7 @@ describe('desktop messaging', () => {
     await expect(service.request({ action: 'create-group', title: '工作小组', userIds: ['unknown'] })).rejects.toThrow('选择联系人')
     const group = await service.request({ action: 'create-group', title: ' 工作小组 ', userIds: ['contact-b', 'contact-c', 'contact-b'] }) as MessagingConversation
     expect(group).toMatchObject({ kind: 'group', title: '工作小组', memberIds: [identity.accountId, 'contact-b', 'contact-c'] })
-    const joinNotice = [{ id: 'contact-b', name: '同事乙' }, { id: 'contact-c', name: '同事丙' }]
+    const joinNotice = [directory(identity.accountId).self, { id: 'contact-b', name: '同事乙' }, { id: 'contact-c', name: '同事丙' }]
     await expect(service.request({ action: 'thread', conversationId: group.id })).resolves.toMatchObject({ joinNotice })
     expect(await service.request({ action: 'directory', query: '小组' })).toMatchObject({ rooms: [room], contacts: [] })
     const direct = 'direct:contact-b'
@@ -2604,6 +2604,23 @@ describe('desktop messaging', () => {
     ])
   })
 
+  it('restores the viewer in cached group rosters without duplicating a later invitation', () => {
+    const store = new MessagingStore(makeRoot(), 'self')
+    const self = { id: 'self', name: '李明' }
+    const room = { id: 'old', name: '旧群', memberIds: ['contact-b'], ownerId: 'contact-b' }
+    const active = { ...room, memberIds: ['contact-b', self.id] }
+    const contact = directory(self.id).contacts[0]!
+    const save = (rooms: MessagingRoom[]) => store.saveDirectory({ ...directory(self.id), self, rooms })
+    try {
+      save([room]) // Simulate a snapshot cached without the viewer.
+      save([active, { ...active, id: 'new' }, { ...active, id: 'invited',
+        joinNotices: [{ id: 'invite', createdAt: 12, people: [self] }] }])
+      expect(store.thread('group:old').joinNotice).toEqual([self, contact])
+      expect(store.thread('group:new').joinNotice).toEqual([contact, self])
+      expect(store.thread('group:invited')).toMatchObject({ joinNotice: [contact], joinNotices: [{ people: [self] }] })
+    } finally { store.close() }
+  })
+
   it('invites a contact and the signed-in member’s own assistant and keeps synced join notices in local history', async () => {
     const root = makeRoot()
     const identity = account()
@@ -2642,7 +2659,7 @@ describe('desktop messaging', () => {
       .resolves.toMatchObject({ memberIds: [accountId, 'contact-b', 'contact-c'], assistants: [{ profileId: MESSAGING_ATHENA, ownerId: accountId }] })
     await service.request({ action: 'refresh' })
     expect(await service.request({ action: 'thread', conversationId })).toMatchObject({
-      joinNotice: [{ id: 'contact-b', name: '同事乙' }], joinNotices: room.joinNotices
+      joinNotice: [directory(accountId).self, { id: 'contact-b', name: '同事乙' }], joinNotices: room.joinNotices
     })
     await manage({ operation: 'invite', memberIds: [], assistantIds: [MESSAGING_ATHENA] })
     expect(transport.mock.calls.filter(([route]) => route === '/rooms/invite-with-assistants')).toHaveLength(1)

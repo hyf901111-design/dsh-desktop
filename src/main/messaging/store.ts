@@ -350,8 +350,8 @@ export class MessagingStore {
         if (this.db.prepare('SELECT 1 FROM removed_conversations WHERE id=?').get(id)) continue
         this.upsertConversation({ id, title: room.name, kind: 'group', memberIds: room.memberIds, ownerId: room.ownerId }, 0)
         const external = new Map(room.externalMembers?.map(person => [person.id, person]))
-        const joined: MessagingPerson[] = room.memberIds.filter(member => member !== directory.self.id).flatMap(member => {
-          const person = people.get(member) ?? external.get(member)
+        const joined: MessagingPerson[] = room.memberIds.flatMap(member => {
+          const person = member === directory.self.id ? directory.self : people.get(member) ?? external.get(member)
           return person ? [{ id: person.id, name: person.name }] : []
         })
         joined.push(...messagingRoomAssistantPeople(room))
@@ -523,6 +523,14 @@ export class MessagingStore {
       ? this.db.prepare('SELECT payload FROM group_join_events WHERE conversation=? ORDER BY created_at, id').all(conversationId)
         .map(row => this.unpack<MessagingGroupMemberNotice>(row)!)
       : undefined
+    // Older snapshots omitted the viewer. Never backdate a later invitation.
+    if (conversationId && joinNotice && !joinNotice.some(person => person.id === this.owner) &&
+        !joinNotices?.some(event => !event.reason && event.people.some(person => person.id === this.owner))) {
+      const directory = this.directory()
+      if (directory?.self.id === this.owner && this.activeRoom(conversationId, directory)) {
+        joinNotice.unshift({ id: this.owner, name: directory.self.name })
+      }
+    }
     return {
       conversationId,
       messages: rows.reverse().map(row => this.unpack<MessagingMessage>(row)!),

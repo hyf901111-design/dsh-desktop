@@ -1315,7 +1315,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
         void refresh()
       }} />}
     {dialog?.type === 'group-details' && directory && groupRoom && current?.id === dialog.conversationId &&
-      <GroupDetailsDialog key={dialog.conversationId} room={groupRoom} self={directory.self} people={people}
+      <GroupDetailsDialog key={dialog.conversationId} room={groupRoom} self={directory.self} selfImage={selfAvatar.image} people={people}
         contacts={groupContacts} assistants={myAssistants} externalIds={groupExternalIds}
         online={snapshot.status === 'online'} manage={change => manageGroup(dialog.conversationId, change)}
         errorText={error => errorMessage(error, '暂时无法更新群组，请重试。')} dismiss={() => setDialog(undefined)} />}
