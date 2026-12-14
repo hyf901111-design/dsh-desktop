@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom'
 import { EworkGalleryImage, EworkImageLightbox, IMAGE_PREVIEW_CSS } from '../../shared/image-lightbox.mjs'
 import { canRecallMessagingMessage, messagingContactOrganizations, messagingOrganizations,
   type MessagingAttachment, type MessagingDirectory, type MessagingForwardedBundle, type MessagingForwardedChild,
-  type MessagingGroupJoinNotice, type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
+  type MessagingGroupMemberNotice, type MessagingMessage, type MessagingPerson } from '../../shared/messaging'
 import { AttachmentCard, Avatar, ContactAssistantButton, IconButton, InlineVideoAttachment, imageMime, messageText, Modal, summary, timeLabel, videoMime, type ReadAttachment, type ThumbnailSizes } from './components'
 import { MessagingIcon, type IconName } from './icons'
 import { MessageReactionPicker, ReactionChips, useMessageReactions, type MessageReactionApi } from './reactions'
@@ -231,7 +231,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
   groupAssistantProgress?: { assistantId: string; label: string };
   groupAssistantProgressById?: Record<string, string>;
   assistant?: AthenaIdentity;
-  joinNotice?: MessagingPerson[]; joinNotices?: MessagingGroupJoinNotice[];
+  joinNotice?: MessagingPerson[]; joinNotices?: MessagingGroupMemberNotice[];
   selectedMessages?: ReadonlySet<string>; toggleMessage: (id: string) => void;
   preview: (file: MessagingAttachment) => void; menu: (message: MessagingMessage, event: MouseEvent<HTMLElement>, attachmentId?: string) => void;
   save?: (file: MessagingAttachment) => void;
@@ -511,7 +511,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
     </div>
   }
 
-  function renderJoinNotice(noticeId: string, joined: MessagingPerson[]) {
+  function renderMemberNotice(noticeId: string, joined: MessagingPerson[], reason?: MessagingGroupMemberNotice['reason']) {
     return <p key={noticeId} className="im-message-empty">
       {joined.map((person, index) => {
         const open = !!activeProfile && 'noticeId' in activeProfile && activeProfile.noticeId === noticeId &&
@@ -524,7 +524,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
           </button>
         </Fragment>
       })}
-      {' '}<span>加入群聊</span>
+      {' '}<span>{reason === 'removed' ? '已被移出群聊' : reason === 'deleted' ? '已被删除，退出群聊' : '加入群聊'}</span>
     </p>
   }
 
@@ -533,7 +533,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
       {canLoadEarlier && <button type="button" className="im-more-messages" onClick={earlier} disabled={loadingEarlier}>
         {loadingEarlier ? '正在加载…' : '查看更早的消息'}
       </button>}
-      {joinedPeople.length > 0 && renderJoinNotice('initial-join', joinedPeople)}
+      {joinedPeople.length > 0 && renderMemberNotice('initial-join', joinedPeople)}
       {!loading && !timeline.length && !joinedPeople.length && !typing && <div className="im-message-empty">
         {emptyPeer && <button type="button" className="im-empty-peer" aria-label={`查看${emptyPeer.name}的资料`}
           aria-haspopup="dialog" aria-expanded={profilePerson?.id === emptyPeer.id}
@@ -543,7 +543,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
         {emptyMessage}
       </div>}
       {timeline.map((entry, index) => {
-        if ('people' in entry) return renderJoinNotice(entry.id, entry.people)
+        if ('people' in entry) return renderMemberNotice(entry.id, entry.people, entry.reason)
         const message = entry
         const mine = message.senderId === accountId
         const messageReactions = reaction.rows.get(message.id)

@@ -144,12 +144,16 @@ const roomAssistantRows = `
 `
 
 const roomJoinRows = `
-  SELECT room_id, id, createdAt, people FROM (
-    SELECT notice.room_id, notice.id, notice.created_at AS createdAt, notice.people,
-      row_number() OVER (PARTITION BY notice.room_id ORDER BY notice.created_at DESC, notice.id DESC) AS position
+  SELECT room_id, id, createdAt, people, reason FROM (
+    SELECT notice.room_id, notice.id, notice.created_at AS createdAt, notice.people, notice.reason,
+      row_number() OVER (PARTITION BY notice.room_id, notice.reason IS NULL ORDER BY notice.created_at DESC, notice.id DESC) AS position
     FROM (${memberScope}) actor
     JOIN yigoutong_room_members own ON own.membership_id = actor.membership_id
-    JOIN yigoutong_room_join_notices notice ON notice.room_id = own.room_id
+    JOIN (
+      SELECT room_id, id, created_at, people, audience, NULL AS reason FROM yigoutong_room_join_notices
+      UNION ALL
+      SELECT room_id, id, created_at, people, audience, reason FROM yigoutong_room_assistant_departures
+    ) notice ON notice.room_id = own.room_id
     WHERE (?2 IS NULL OR notice.room_id = ?2)
       AND EXISTS (SELECT 1 FROM json_each(notice.audience) WHERE value = actor.membership_id)
   ) WHERE position <= 50 ORDER BY createdAt, id
@@ -170,9 +174,12 @@ function collectRooms(rows, assistants, joins = []) {
     const room = roomById.get(room_id)
     if (room) (room.assistants ??= []).push({ ...assistant, ...(groupMentionDisabled && { groupMentionEnabled: false }) })
   }
-  for (const { room_id, people, ...event } of joins) {
+  for (const { room_id, people, reason, ...event } of joins) {
     const room = roomById.get(room_id)
-    if (room) (room.joinNotices ??= []).push({ ...event, people: JSON.parse(people) })
+    if (!room) continue
+    // Older clients always label joinNotices as joins. Keep departures separate on the wire.
+    if (reason) (room.assistantDepartures ??= []).push({ ...event, people: JSON.parse(people), reason })
+    else (room.joinNotices ??= []).push({ ...event, people: JSON.parse(people) })
   }
   return Array.from(roomById.values())
 }
@@ -996,6 +1003,11 @@ export function accessibleAttachment(db, actor, id, now) {
 }
 
 export async function removeExpired(db, bucket, now) {
+  await db.prepare(`
+    DELETE FROM yigoutong_room_assistant_departures WHERE id IN (
+      SELECT id FROM yigoutong_room_assistant_departures WHERE created_at <= ? ORDER BY created_at LIMIT 1000
+    )
+  `).bind(now - MAIL_TTL_MS).run()
   await db.prepare(`
     DELETE FROM yigoutong_room_join_notices WHERE id IN (
       SELECT id FROM yigoutong_room_join_notices WHERE created_at <= ? ORDER BY created_at LIMIT 1000

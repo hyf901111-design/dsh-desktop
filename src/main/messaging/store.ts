@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { DEFAULT_ATHENA_PROFILE, portableAthenaProfile, type AthenaProfile, type PortableAthenaProfile } from '../../shared/athena-profile'
 import {
   messagingConversationId, messagingDirectContacts, messagingRoomAssistantPeople, refreshDraftMentions, recalledMessagingMessage, isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT, MESSAGING_GROUP_MEMBER_LIMIT,
-  type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft, type MessagingGroupJoinNotice, type MessagingReaction, type MessagingReactionState,
+  type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft, type MessagingGroupMemberNotice, type MessagingReaction, type MessagingReactionState,
   MESSAGING_STICKER_COUNT, type MessagingMessage, type MessagingPerson, type MessagingRoom, type MessagingSticker,
   type MessagingStickerImage, type MessagingThread, type MessagingWireMessage
 } from '../../shared/messaging'
@@ -345,7 +345,8 @@ export class MessagingStore {
       const saveInitialRoster = this.db.prepare('INSERT OR IGNORE INTO group_join_notices VALUES(?, ?)')
       for (const room of directory.rooms) {
         const id = messagingConversationId('group', room.id)
-        for (const notice of room.joinNotices ?? []) saveJoin.run(notice.id, id, notice.createdAt, JSON.stringify(notice))
+        for (const notice of [...(room.joinNotices ?? []), ...(room.assistantDepartures ?? [])])
+          saveJoin.run(notice.id, id, notice.createdAt, JSON.stringify(notice))
         if (this.db.prepare('SELECT 1 FROM removed_conversations WHERE id=?').get(id)) continue
         this.upsertConversation({ id, title: room.name, kind: 'group', memberIds: room.memberIds, ownerId: room.ownerId }, 0)
         const external = new Map(room.externalMembers?.map(person => [person.id, person]))
@@ -520,7 +521,7 @@ export class MessagingStore {
       : undefined
     const joinNotices = conversationId?.startsWith('group:') && !before
       ? this.db.prepare('SELECT payload FROM group_join_events WHERE conversation=? ORDER BY created_at, id').all(conversationId)
-        .map(row => this.unpack<MessagingGroupJoinNotice>(row)!)
+        .map(row => this.unpack<MessagingGroupMemberNotice>(row)!)
       : undefined
     return {
       conversationId,

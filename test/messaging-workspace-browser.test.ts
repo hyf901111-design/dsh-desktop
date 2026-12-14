@@ -578,6 +578,8 @@ it('lets a group member invite contacts and their own assistant and shows the jo
     })
     window.addLaterMessage = () => {
       messages.push({ ...message, id: 'later', createdAt: now + 30, text: '邀请后的消息' })
+      joinNotices.push({ id: 'removed', createdAt: now + 25, people: [joinNotices[1].people[1]], reason: 'removed' },
+        { id: 'deleted', createdAt: now + 35, people: [{ id: 'assistant-98765432-1111-4111-8111-0123456789ac', name: '周宁的助手', assistantCharacter: 'athena' }], reason: 'deleted' })
       app.changed()
     }
     joinNotices.push({ id: 'invite-1', createdAt: now + 10, people: [contact] })
@@ -614,7 +616,8 @@ it('lets a group member invite contacts and their own assistant and shows the jo
     await page.locator('.im-mentions').getByRole('button', { name: '我的Apollo', exact: true }).waitFor()
     await page.evaluate(() => (window as any).addLaterMessage())
     await expect.poll(() => timeline.allTextContents()).toEqual([
-      '群主沈诺 加入群聊', '邀请前的消息', '周宁 加入群聊', '林远、我的Apollo 加入群聊', '邀请后的消息'
+      '群主沈诺 加入群聊', '邀请前的消息', '周宁 加入群聊', '林远、我的Apollo 加入群聊',
+      '我的Apollo 已被移出群聊', '邀请后的消息', '周宁的助手 已被删除，退出群聊'
     ])
   } finally { await browser.close() }
 }, 20000)

@@ -94,7 +94,8 @@ try {
     '0022_yigoutong_reactions.sql', '0023_yigoutong_group_reminders.sql', '0024_yigoutong_room_join_notices.sql',
     '0025_yigoutong_account_history.sql', '0026_yigoutong_assistant_sync.sql', '0027_yigoutong_assistant_memory_pages.sql',
     '0028_yigoutong_room_history.sql', '0029_cloud_knowledge.sql', '0030_group_knowledge_tasks.sql', '0031_group_collaboration.sql',
-    '0032_yigoutong_contact_assistants.sql', '0034_group_correction_round.sql', '0035_remove_deleted_group_assistants.sql'
+    '0032_yigoutong_contact_assistants.sql', '0034_group_correction_round.sql', '0035_remove_deleted_group_assistants.sql',
+    '0036_group_assistant_departures.sql'
   ]) await db.exec((await readFile('services/accounts/migrations/' + name, 'utf8')).replaceAll('\n', ' '))
   const now = Date.now()
   await db.prepare('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,?,?)').bind('test-invite', Math.floor(now / 1000) + 3600, Object.keys(names).length).run()

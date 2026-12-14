@@ -136,6 +136,8 @@ try {
   await applyMigration('0031_group_collaboration.sql')
   await applyMigration('0032_yigoutong_contact_assistants.sql')
   await applyMigration('0034_group_correction_round.sql')
+  await applyMigration('0035_remove_deleted_group_assistants.sql')
+  await applyMigration('0036_group_assistant_departures.sql')
   const roomHistory = process.argv.includes('--room-history')
   if (!roomHistory) await applyMigration('0028_yigoutong_room_history.sql')
   if (roomHistory) {
@@ -798,6 +800,10 @@ try {
   const withoutOwn = (await expectJson(await manage('bob', managedRoom.id, 'remove', { memberId: assistant.id }))).room
   assert.deepEqual(withoutOwn.memberIds, withAssistant.memberIds)
   assert.equal(withoutOwn.assistants?.length ?? 0, 0)
+  assert.equal(withoutOwn.assistantDepartures.length, 1)
+  assert.equal(withoutOwn.assistantDepartures[0].reason, 'removed')
+  const retryRemoval = await expectJson(await manage('bob', managedRoom.id, 'remove', { memberId: assistant.id }), 403)
+  assert.equal(retryRemoval.error.code, 'ROOM_MANAGEMENT_FORBIDDEN')
   await error(send('carla', { id: randomUUID(), roomId: managedRoom.id, text: '旧席位', mentions: [assistant.id] }),
     403, 'MESSAGE_TARGET_UNAVAILABLE')
   const again = { ...assistant, id: 'assistant-' + randomUUID() }
@@ -828,7 +834,8 @@ try {
   await ack('bob', awaitingOwner.id)
   const ownerTransferred = { ...renamedRoom, memberIds: ['alice', 'bob', 'dave'], ownerId: 'bob' }
   const { room: afterTransfer } = await expectJson(await manage('bob', managedRoom.id, 'invite', { memberIds: ['alice'] }))
-  const { joinNotices: transferNotices, ...rosterAfterTransfer } = afterTransfer
+  const { joinNotices: transferNotices, assistantDepartures, ...rosterAfterTransfer } = afterTransfer
+  assert.deepEqual(assistantDepartures.map(event => event.people[0].id), [assistant.id, again.id])
   assert.deepEqual(rosterAfterTransfer, ownerTransferred)
   assert.deepEqual(transferNotices.at(-1).people.map(person => person.id), ['alice'])
   await error(manage('alice', managedRoom.id, 'rename', rename), 403, 'ROOM_MANAGEMENT_FORBIDDEN')
@@ -855,7 +862,7 @@ try {
 
   await revokeMember('bob')
   const reowned = (await getDirectory('alice')).rooms.find(candidate => candidate.id === managedRoom.id)
-  assert.deepEqual(reowned, { ...renamedRoom, memberIds: ['alice', 'dave'], ownerId: 'dave', joinNotices: transferNotices })
+  assert.deepEqual(reowned, { ...renamedRoom, memberIds: ['alice', 'dave'], ownerId: 'dave', joinNotices: transferNotices, assistantDepartures })
   await addMember('bob', 'A')
   assert.deepEqual((await getDirectory('bob')).rooms, [])
   const mixedInviteRoom = (await expectJson(await post('/rooms', 'alice', {
@@ -1153,6 +1160,10 @@ try {
   assert.equal((await expectJson(await reminders('dave', 'list'))).tasks[0].state, 'completed')
 
   const removedAgent = (await expectJson(await manage('dave', newGroup.id, 'remove', { memberId: member.id }))).room
+  assert.equal(removedAgent.assistantDepartures.at(-1).reason, 'removed')
+  assert.equal(removedAgent.assistantDepartures.at(-1).people[0].id, member.id)
+  assert.deepEqual((await getDirectory('neighbor')).rooms.find(room => room.id === newGroup.id).assistantDepartures,
+    removedAgent.assistantDepartures)
   assert.deepEqual(removedAgent.assistants.map(seat => seat.id), [peer.id])
   assert.deepEqual((await expectJson(await reminders('dave', 'list'))).tasks, [])
   await error(send('neighbor', { ...mentioned, id: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
@@ -1164,6 +1175,7 @@ try {
   }).then(response => expectJson(response))
   const inviteAgent = (who, id, seat) => post('/rooms/invite-with-assistants', who, { id, memberIds: [], assistants: [seat] })
   const seatIds = async id => (await getDirectory('neighbor')).rooms.find(room => room.id === id).assistants?.map(a => a.id) ?? []
+  await db.exec('DROP TRIGGER yigoutong_assistant_delete_seats_on_insert')
   await writeChild(peer, 0, null)
   await applyMigration('0035_remove_deleted_group_assistants.sql')
   assert.deepEqual(await seatIds(newGroup.id), [])
@@ -1179,6 +1191,14 @@ try {
   await expectJson(await send('neighbor', childMention))
   await expectJson(await post('/rooms/assistant-typing', 'dave', { ...typing, assistantId: child.id, messageId: childMention.id }))
   await writeChild(child, 1, null)
+  const departures = async id => (await getDirectory('neighbor')).rooms.find(room => room.id === id).assistantDepartures
+  for (const [roomId, seat] of [[newGroup.id, child], [secondGroup.id, secondSeat]]) {
+    const events = (await departures(roomId)).filter(event => event.people[0].id === seat.id)
+    assert.equal(events.length, 1)
+    assert.equal(events[0].reason, 'deleted')
+    assert.equal(events[0].people[0].name, '验收群主的' + assistantProfile.name)
+    assert.ok(Number.isSafeInteger(events[0].createdAt) && events[0].createdAt >= now)
+  }
   assert.deepEqual(await seatIds(newGroup.id), [otherOwner.id])
   assert.deepEqual(await seatIds(secondGroup.id), [])
   assert.deepEqual(await readTyping('neighbor'), [])
@@ -1191,6 +1211,7 @@ try {
   await expectJson(await inviteAgent('dave', secondGroup.id, offline))
   assert.deepEqual(await seatIds(secondGroup.id), [offline.id])
   await writeChild(offline, 0, null)
+  assert.equal((await departures(secondGroup.id)).filter(event => event.people[0].id === offline.id && event.reason === 'deleted').length, 1)
   assert.deepEqual(await seatIds(secondGroup.id), [])
 
   console.log('Messaging Worker passed display names, organization membership, group and contact authorization, direct delivery, merged forwarding and attachment access, inbox sizing, rate limiting, retries, recall, ACK, expiry, and cross-account scheduled group reminders.')

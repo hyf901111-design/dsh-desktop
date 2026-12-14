@@ -35,9 +35,11 @@ export type MessagingExternalContact = MessagingPerson & { added: boolean }
 export type MessagingRoomAssistantInput = { id: string; profileId: string; name: string; character: string }
 export type MessagingRoomAssistant = MessagingRoomAssistantInput & { ownerId: string; groupMentionEnabled?: false }
 export type MessagingGroupJoinNotice = { id: string; createdAt: number; people: MessagingPerson[] }
+export type MessagingGroupMemberNotice = MessagingGroupJoinNotice & { reason?: 'removed' | 'deleted' }
 export type MessagingRoom = {
   id: string; name: string; memberIds: string[]; ownerId?: string; externalMembers?: MessagingPerson[];
   assistants?: MessagingRoomAssistant[]; joinNotices?: MessagingGroupJoinNotice[];
+  assistantDepartures?: Required<MessagingGroupMemberNotice>[]
   contactAssistant?: MessagingContactAssistantChat;
 }
 export function messagingRoomAssistantPeople(room: MessagingRoom | undefined): MessagingPerson[] {
@@ -199,7 +201,7 @@ export type MessagingThread = {
   groupAssistantProgress?: { assistantId: string; label: string }
   groupAssistantProgressById?: Record<string, string>
   joinNotice?: MessagingPerson[]
-  joinNotices?: MessagingGroupJoinNotice[]
+  joinNotices?: MessagingGroupMemberNotice[]
   recalledIds?: string[]
   removedIds?: string[]
 }
