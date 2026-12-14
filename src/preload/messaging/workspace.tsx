@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef,
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_FORWARD_LIMIT, messagingContactOrganizations, messagingConversationId, messagingDirectContacts, messagingGroupContacts, messagingOrganizations, recalledMessagingMessage,
-  type MessagingAction, type MessagingAttachment, type MessagingConversation, type MessagingDraft,
+  type MessagingAction, type MessagingAttachment, type MessagingContactAssistantChat, type MessagingConversation, type MessagingDraft,
   type MessagingGroupChange, type MessagingMessage, type MessagingNotificationTarget, type MessagingPerson, type MessagingRequest,
   type MessagingResult, type MessagingSnapshot, type MessagingStickerImage, type MessagingThread } from '../../shared/messaging'
 import { KNOWLEDGE_FILE_DRAG_TYPE, readKnowledgeDrag } from '../../shared/knowledge-drag'
@@ -69,7 +69,7 @@ function SessionRowContent({ conversation, namesById, selfAvatar, assistant, con
   namesById: ReadonlyMap<string, string>
   selfAvatar: { conversationId: string | null; image?: string }
   assistant?: AthenaIdentity
-  contactAssistant?: AthenaIdentity
+  contactAssistant?: MessagingContactAssistantChat
 }) {
   const { title, kind, lastMessage, unread, updatedAt } = conversation
   const self = conversation.id === selfAvatar.conversationId
@@ -82,7 +82,7 @@ function SessionRowContent({ conversation, namesById, selfAvatar, assistant, con
     </span>
     <span className="im-session-text">
       {assistant ? <span className="im-assistant-name"><strong>{title}</strong><AssistantBadge id={conversation.id} /></span> : <strong>{title}</strong>}
-      <small>{lastMessage && kind === 'group' && !contactAssistant ? `${namesById.get(conversation.id + '/' + lastMessage.senderId) ?? namesById.get(lastMessage.senderId) ?? lastMessage.senderName}：` : ''}{summary(lastMessage) || '开始沟通'}</small>
+      <small>{lastMessage && kind === 'group' && (!contactAssistant || contactAssistant.requesterId) ? `${namesById.get(conversation.id + '/' + lastMessage.senderId) ?? namesById.get(lastMessage.senderId) ?? lastMessage.senderName}：` : ''}{summary(lastMessage) || '开始沟通'}</small>
     </span>
     <span className="im-session-meta"><time>{timeLabel(updatedAt)}</time></span>
   </span>
@@ -902,6 +902,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   }, [accountId, bridge, current?.id])
   const conversationTitle = current?.id === selfId ? self?.name ?? current.title : current?.title ?? '聊天'
   const contactChat = current && contactChats.get(current.id)
+  const participatingOwner = contactChat?.requesterId && contactChat.ownerId === snapshot.accountId
+  const legacyContactOwner = directory?.contactParticipation && contactChat && !contactChat.requesterId && contactChat.ownerId
   const groupRoom = current?.kind === 'group' && !contactChat
     ? directory?.rooms.find(room => messagingConversationId('group', room.id) === current.id) : undefined
   const people = groupRoom ? [
@@ -1192,7 +1194,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           {current && signedIn ? mode === 'dialogue' || contactChat ? <>
             <Messages key={`${accountId}:${current.id}`} messages={displayedMessages} accountId={snapshot.accountId ?? directory?.self.id}
               conversationId={current.id} group={current.kind === 'group' && !contactChat} people={allPeople} directory={directory}
-              joinNotice={thread.joinNotice} joinNotices={thread.joinNotices}
+              joinNotice={contactChat ? undefined : thread.joinNotice} joinNotices={thread.joinNotices}
               groupAssistantTyping={thread.groupAssistantTyping} groupAssistantProgress={thread.groupAssistantProgress}
               groupAssistantProgressById={thread.groupAssistantProgressById}
               reactionApi={reactionApi} report={error => tell(errorMessage(error, '暂时无法添加表情回应。'))}
@@ -1216,6 +1218,12 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
                 <MessagingIcon name="trash" />删除
               </button>
             </div> : canCompose && accountId ? <div className="im-composer-wrap im-reading">
+              {legacyContactOwner && <div className="im-contact-audience">
+                旧会话仅你可见。<button type="button" onClick={() => void openContactAssistant(legacyContactOwner)}>打开主人可参与的新会话</button>
+              </div>}
+              {contactChat?.requesterId && <div className="im-contact-audience">
+                {participatingOwner ? '你将以本人身份回复，对方可以看到你的消息' : '智能体主人可查看本次会话并参与回复'}
+              </div>}
               <Composer key={current.id} draft={thread.draft} busy={busy} people={people} group={current.kind === 'group' && !contactChat} textOnly={!!contactChat}
                 reply={displayedMessages.find(message => message.id === thread.draft.replyTo)}
                 change={updateDraft} send={() => void send()} choose={() => void draftWork(id => bridge.request({ action: 'choose-files', conversationId: id }), '暂时无法选择附件')}

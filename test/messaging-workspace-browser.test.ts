@@ -1787,3 +1787,62 @@ it('shows accepted reports and jumps from group progress to the delivered attach
     await page.getByText('核对助手 未派单，请在群里直接点名重试。').waitFor()
   } finally { await browser.close() }
 }, 15000)
+
+it('shows both audiences of a shared assistant thread and lets its owner reply from recents', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
+    import { mountMessagingWorkspace } from './src/preload/messaging/workspace'
+    import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
+    const bot = { id:'assistant-11111111-1111-4111-8111-111111111111', name:'Paris', character:'paris',
+      requesterId:'guest', ownerId:'owner' }
+    const owner = { id:'owner',name:'林知夏' }, guest = { id:'guest',name:'周宁' }
+    const self = window.ownerView ? owner : guest
+    const room = { id:'shared', name:window.ownerView ? '周宁 · Paris' : '林知夏的Paris',
+      contactAssistant:bot, memberIds:['guest','owner'] }
+    const conversationId = 'group:shared'
+    const messages = [guest,bot,owner].map((p,i) => ({ id:'msg-'+i, conversationId, status:'sent',
+      senderId:p.id, senderName:p.name, text:['几点？','时间待定','下午三点'][i],
+      createdAt:Date.now()+i, mentions:[], attachments:[] }))
+    const snapshot = { status:'online', accountId:self.id, addedContactIds:[], unread:0, refreshedAt:Date.now(),
+      directory:{ self,organization:{ id:'org',name:'组织' },contacts:[guest,owner],rooms:[room] },
+      conversations:[{ id:conversationId, title:room.name, kind:'group', memberIds:room.memberIds,
+        lastMessage:messages.at(-1), updatedAt:Date.now(), unread:0 }] }
+    mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
+      filePath:()=>'',copyText:async()=>{},request:async req=>{
+        if (req.action==='thread') return { conversationId,messages,draft:{ conversationId,text:'',attachments:[],mentions:[] } }
+        if (req.action==='list-reactions') return {messages:[],recent:[]}
+        if (req.action==='send') {
+          window.sent=req
+          return {...messages[2],id:'sent',text:req.text}
+        }
+        return snapshot
+      }
+    }).open()
+  ` }, bundle:true, format:'iife', write:false, loader:{'.png':'dataurl','.webp':'dataurl','.css':'text','.svg':'dataurl'} })
+  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  try {
+    for (const ownerView of [false,true]) {
+      const page = await browser.newPage({ viewport:{ width:750, height:625 } })
+      page.setDefaultTimeout(3000)
+      await page.setContent('<!doctype html><style>body{margin:0;display:flex;height:100vh}aside{width:245px}main{flex:1;position:relative}</style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div data-srb-navigation-scroll></div></aside><main class="pI_x6G_centerCol" data-pane="conversation"></main>')
+      await page.evaluate((owner: boolean) => Reflect.set(window,'ownerView',owner), ownerView)
+      await page.addScriptTag({content:bundle.outputFiles[0]!.text})
+      await page.getByRole('button',{name:ownerView ? '周宁 · Paris' : '林知夏的Paris',exact:true}).click()
+      await page.getByText(ownerView ? /以本人身份回复/ : /智能体主人可查看/).waitFor()
+      expect(await page.locator('.im-sender').allTextContents()).toEqual(ownerView ? ['周宁','Paris'] : ['Paris','林知夏'])
+      expect(await page.getByRole('button',{name:'群资料和成员'}).count()).toBe(0)
+      if (!ownerView) { await page.close(); continue }
+      const first = page.locator('[data-message-id="msg-0"]')
+      await first.locator('.im-bubble').hover()
+      const bar = first.locator('.im-hover-actions')
+      await expect.poll(() => bar.evaluate((node: HTMLElement) => getComputedStyle(node).opacity)).toBe('1')
+      await first.getByRole('button',{name:'回复',exact:true}).click()
+      const input = page.getByRole('textbox',{name:'输入消息'})
+      await input.fill('改成四点')
+      await input.press('Enter')
+      await expect.poll(() => page.evaluate(() => Reflect.get(window,'sent'))).toMatchObject({
+        conversationId:'group:shared', text:'改成四点', replyTo:'msg-0'
+      })
+    }
+  } finally { await browser.close() }
+}, 15000)

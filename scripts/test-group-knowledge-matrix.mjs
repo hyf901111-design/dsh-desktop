@@ -95,7 +95,7 @@ try {
     '0025_yigoutong_account_history.sql', '0026_yigoutong_assistant_sync.sql', '0027_yigoutong_assistant_memory_pages.sql',
     '0028_yigoutong_room_history.sql', '0029_cloud_knowledge.sql', '0030_group_knowledge_tasks.sql', '0031_group_collaboration.sql',
     '0032_yigoutong_contact_assistants.sql', '0034_group_correction_round.sql', '0035_remove_deleted_group_assistants.sql',
-    '0036_group_assistant_departures.sql'
+    '0036_group_assistant_departures.sql', '0037_contact_assistant_participation.sql'
   ]) await db.exec((await readFile('services/accounts/migrations/' + name, 'utf8')).replaceAll('\n', ' '))
   const now = Date.now()
   await db.prepare('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,?,?)').bind('test-invite', Math.floor(now / 1000) + 3600, Object.keys(names).length).run()
@@ -460,6 +460,60 @@ try {
   await json(send('/messages', 'asker', { ...directQuestion, id: randomUUID(), assistantId: privateRoom.contactAssistant.id,
     replyTo: directQuestion.id }), 403)
   await json(send('/rooms/manage', 'asker', { id: privateRoom.id, operation: 'invite', memberIds: [names.owner] }), 404)
+  const sharedHeaders = { 'x-ework-im-contact-participation': '1' }
+  const sharedPost = (path, who, body) => send(path, who, body, 'POST', sharedHeaders)
+  const openShared = async () => (await json(sharedPost('/contacts/assistant-chat', 'asker', { ownerId: names.owner }))).room
+  const sharedRoom = await openShared()
+  const sharedDirectory = async who => (await json(request('/directory', who, { headers: sharedHeaders }))).rooms.find(r => r.id === sharedRoom.id)
+  assert.notEqual(sharedRoom.id, privateRoom.id)
+  assert.equal(sharedRoom.contactAssistant.requesterId, names.asker)
+  assert.equal(await sharedDirectory('owner'), undefined, 'opening a card alone does not populate the owner inbox')
+  const firstShared = { id: randomUUID(), roomId: sharedRoom.id, text: '和主人一起核对安排', mentions: [] }
+  await json(send('/messages', 'asker', firstShared), 403)
+  await json(sharedPost('/messages', 'asker', firstShared))
+  const botReply = await reply(firstShared.id, sharedRoom.contactAssistant.id)
+  assert.deepEqual(sentToModel.at(-1).recent, [], 'old private prompts are not model context for shared chats')
+  assert.equal((await openShared()).id, sharedRoom.id)
+  const ownerView = await sharedDirectory('owner')
+  assert.deepEqual(ownerView.memberIds.sort(), [names.asker,names.owner].sort())
+  assert.ok(ownerView.name.includes(names.asker) && ownerView.name.includes(agent.name))
+  assert.equal(ownerView.contactAssistant.unavailable, undefined)
+  assert.equal((await sharedDirectory('asker')).contactAssistant.ownerId, names.owner)
+  assert.equal((await json(request('/directory','owner'))).rooms.find(r => r.id === sharedRoom.id).contactAssistant.unavailable, true)
+  const sharedMail = async who => (await inbox(who)).messages.filter(item => item.roomId === sharedRoom.id)
+  assert.deepEqual((await sharedMail('owner')).map(item => item.id), [firstShared.id,botReply.id])
+  const human = { ...firstShared, id: randomUUID(), text: '我本人补充，周三到。', replyTo: firstShared.id }
+  await json(sharedPost('/messages','stranger',human),403)
+  await json(sharedPost('/messages','owner',{...human,assistantId:sharedRoom.contactAssistant.id}),403)
+  await json(send('/rooms/manage','owner',{id:sharedRoom.id,operation:'invite',memberIds:[names.stranger]}),404)
+  const humanReply = (await json(sharedPost('/messages','owner',human))).message
+  assert.equal(humanReply.senderId,names.owner)
+  assert.deepEqual(humanReply.mentions,[])
+  assert.equal(humanReply.groupKnowledgeAssignments,undefined)
+  await json(sharedPost('/messages','owner',human))
+  assert.equal((await sharedMail('asker')).filter(m => m.id === human.id && m.senderId === names.owner).length,1)
+  assert.equal(await sharedDirectory('stranger'),undefined)
+  assert.deepEqual(await sharedMail('stranger'),[])
+  const nextShared = { ...firstShared, id:randomUUID(), text:'刚才说哪天？' }
+  await json(sharedPost('/messages','asker',nextShared))
+  await reply(nextShared.id, sharedRoom.contactAssistant.id)
+  assert.ok(sentToModel.at(-1).recent.some(item => item.text === human.text))
+  const sharedHistory = async who => {
+    let after = 0
+    const ids = []
+    for (;;) {
+      const { items } = await json(request('/history?after=' + after,who))
+      if (!items.length) return ids
+      after = items.at(-1).seq
+      for (const item of items) {
+        if (item.message?.roomId === sharedRoom.id) ids.push(item.id)
+        if (who === 'ownerOtherDevice') assert.notEqual(item.message?.roomId, privateRoom.id)
+      }
+    }
+  }
+  assert.deepEqual(await sharedHistory('ownerOtherDevice'), await sharedHistory('asker'))
+  assert.ok((await sharedHistory('ownerOtherDevice')).includes(human.id))
+  assert.deepEqual(await sharedHistory('stranger'), [])
   // An existing group keeps its seat across edits and a rename back. Exercise both
   // a sender using a cached directory and one who has picked the refreshed name.
   for (const [name, character, label] of [['Paris', 'paris', 'Apollo'], ['Paris', 'paris', 'Paris'], ['Apollo', 'apollo', 'Paris']]) {
@@ -546,6 +600,10 @@ try {
   await configure({ groupMentionEnabled: false })
   await json(send('/contacts/assistant-chat', 'asker', { ownerId: names.owner }), 403)
   await json(send('/messages', 'asker', { ...directQuestion, id: randomUUID() }), 403)
+  for (const who of ['asker','owner']) {
+    assert.equal((await sharedDirectory(who)).contactAssistant.unavailable,true)
+    await json(sharedPost('/messages',who,{...human,id:randomUUID()}),403)
+  }
   const afterDisable = await json(request('/directory', 'asker'))
   assert.ok(!afterDisable.contactAssistants.some(item => item.ownerId === names.owner))
   assert.equal(afterDisable.rooms.find(item => item.id === privateRoom.id).contactAssistant.unavailable, true)

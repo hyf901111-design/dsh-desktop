@@ -620,7 +620,7 @@ export function Messages({ messages, accountId, conversationId, group, people, d
                 self={mine} image={mine ? ownProfile?.image : undefined} />
             </button>}
             <div className="im-message-body">
-              {group && !mine && !continued && <span className="im-sender" title={message.senderName}>{message.senderName}</span>}
+              {(group || contactChat) && !mine && !continued && <span className="im-sender" title={message.senderName}>{message.senderName}</span>}
               <div className="im-bubble-stack">
                 {message.forwarded
                   ? <ForwardedCard bundle={message.forwarded} attachments={message.attachments}

@@ -152,6 +152,10 @@ async function wakeHostedKnowledge(env, ctx, allowDeviceRelay = false) {
   else await wake
 }
 
+function supportsContactParticipation(request) {
+  return request.headers.get('x-ework-im-contact-participation') === '1'
+}
+
 function supportsGroupContinuation(request) {
   return request.headers.get('x-ework-im-group-continuation') === '1'
 }
@@ -184,14 +188,15 @@ async function postMessage(request, db, user, actor, path, env, ctx) {
   requireRequest(groupRunFailed === undefined || (groupRunFailed === true && assistantId && !files.length && !mentionIds.length))
   const enabled = !!env.HOSTED_GROUP_AI
   const contact = roomId && await readContactAssistantRoom(db, actor, roomId)
+  const ownerReply = !!contact?.requesterId && contact.ownerId === user.id
   if (contact) {
-    if (!enabled || contact.unavailable) return authError('CONTACT_ASSISTANT_UNAVAILABLE', 403)
+    if (!enabled || contact.unavailable || (contact.requesterId && !supportsContactParticipation(request))) return authError('CONTACT_ASSISTANT_UNAVAILABLE', 403)
     if (assistantId) return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
     requireRequest(!merged && !files.length && !mentionIds.length && !!text.trim())
   }
   const content = {
     id, ...(recipientId ? { recipientId } : { roomId }), text,
-    mentions: contact ? [contact.id] : mentionIds, attachments: files, ...(replyTo ? { replyTo } : {}),
+    mentions: contact && !ownerReply ? [contact.id] : mentionIds, attachments: files, ...(replyTo ? { replyTo } : {}),
     ...(groupAssignments && { groupAssignments: groupAssignments.map(({ assistantId, task }) => ({ assistantId, task: task.trim() })) }),
     ...(groupRunFailed && { groupRunFailed }), ...record
   }
@@ -200,14 +205,15 @@ async function postMessage(request, db, user, actor, path, env, ctx) {
   const displayName = messagingDisplayName(user)
   const message = { ...content, senderId: assistantId ?? user.id, senderName: assistant ? `${displayName}的${assistant.name}` : displayName, createdAt: Date.now() }
   let questions
-  if (contact) {
+  if (contact && !ownerReply) {
     questions = { [contact.id]: { text: text.trim(), kind: 'request' } }
   } else if (enabled && roomId && !merged && mentionIds.some(isAssistantId)) {
     const participants = assistantId ? [] : await roomKnowledgeParticipants(db, actor, roomId)
     questions = hostedGroupRequests(message, participants, !!assistantId)
   }
   const saved = await sendMessage(db, actor, message, hash(JSON.stringify({ ...content, assistantId })), undefined,
-    { enabled, questions, privateChat: !!contact, continuationClient: enabled && supportsGroupContinuation(request) })
+    { enabled, questions, privateChat: !!contact, ownerReply, sharedRequest: !!contact?.requesterId && !ownerReply,
+      continuationClient: enabled && supportsGroupContinuation(request) })
   if (saved.result === 'conflict') return authError('MESSAGE_ID_CONFLICT', 409)
   if (saved.result === 'unavailable') return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
   if (saved.result === 'recalled') return authError('MESSAGE_RECALLED', 409)
@@ -557,7 +563,7 @@ export async function handleMessaging(request, env, ctx) {
         search: url.searchParams, requireRequest, readBody, readJson, json })
     }
     if (avatarRequest) return await accountAvatar(request, db, user, avatarOwner ?? user.id, privateHeaders, env.MESSAGING_WRITE_LIMITER)
-    if (path === '/directory') return json({ ...await readDirectory(db, user, !!env.HOSTED_GROUP_AI), historySync: true, assistantSync: true, assistantMemoryPages: true,
+    if (path === '/directory') return json({ ...await readDirectory(db, user, !!env.HOSTED_GROUP_AI, supportsContactParticipation(request)), historySync: true, assistantSync: true, assistantMemoryPages: true,
       ...(bucket && env.HOSTED_GROUP_AI && { assistantCloudSkills: true, assistantSkillCatalog: { native: nativeSkills, instructions: true } }),
       ...(bucket && env.HOSTED_GROUP_AI && { cloudKnowledge: true }) })
     if (assistantSync) {
@@ -603,7 +609,7 @@ export async function handleMessaging(request, env, ctx) {
       case '/contacts/assistant-chat': {
         const { ownerId } = await readJson(request, 1024)
         requireRequest(isAccountId(ownerId) && ownerId !== user.id)
-        const room = env.HOSTED_GROUP_AI && await openContactAssistant(db, actor, ownerId, Date.now())
+        const room = env.HOSTED_GROUP_AI && await openContactAssistant(db, actor, ownerId, Date.now(), supportsContactParticipation(request))
         return room ? json({ room }) : authError('CONTACT_ASSISTANT_UNAVAILABLE', 403)
       }
       case '/rooms':

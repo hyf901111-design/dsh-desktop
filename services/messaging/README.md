@@ -52,7 +52,9 @@ node scripts/start-native-acceptance-services.mjs --messaging
 
 群历史补齐需要先应用 `0028_yigoutong_room_history.sql`，再部署 Worker。迁移为现有成员补齐已归档及仍在临时投递库中的群消息。以后新加入的成员通过账号历史同步获得同一群的旧记录与可用附件。撤回、个人删除和离群后的访问控制继续生效。仅保存在某位成员本机或个人云备份中的旧记录不会自动公开给群成员。
 
-联系人主智能体私聊需要先应用 `0032_yigoutong_contact_assistants.sql`，再部署消息 Worker。资料卡和联系人快捷入口都用 `/contacts/assistant-chat` 打开同一会话。会话历史由发起者账号同步，模型调用计入发起者额度。智能体可以离线使用已同步的角色设定。群聊共享的知识库和记忆仍在原群聊授权范围内。
+联系人主智能体私聊需要先应用 `0032_yigoutong_contact_assistants.sql`，再部署消息 Worker。资料卡和联系人快捷入口都用 `/contacts/assistant-chat` 打开同一会话。模型调用计入发起者额度。智能体可以离线使用已同步的角色设定。群聊共享的知识库和记忆仍在原群聊授权范围内。
+
+主人参与会话需先应用 `0037_contact_assistant_participation.sql`，再部署消息 Worker。新版客户端在通讯录、打开会话和发消息时携带 `x-ework-im-contact-participation: 1`。首次成功发送时才将主人加入该会话，双方同步消息和附件。主人以本人身份发文字，不触发智能体。共享会话不授予额外联系人权限，不能邀请第三人。旧私聊保留原有可见范围，和共享会话分别存储、检索。旧客户端对共享会话只读。
 
 ## 智能体云端技能
 

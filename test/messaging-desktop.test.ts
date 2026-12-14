@@ -86,6 +86,43 @@ function personalTurn(turn: Parameters<AthenaService['run']>[0]) {
 }
 
 describe('desktop messaging', () => {
+  it('lists an incoming contact assistant chat and sends the owner reply as a human', async () => {
+    const owner = account()
+    const bot = { id: 'assistant-' + randomUUID(), name: 'Paris', character: 'paris',
+      ownerId: owner.accountId, requesterId: 'contact-b' }
+    const room = { id: 'shared-room', name: '同事乙 · Paris', memberIds: ['contact-b', owner.accountId], contactAssistant: bot }
+    const conversationId = 'group:' + room.id
+    const question = { id: 'question', roomId: room.id, senderId: bot.requesterId, senderName: '同事乙',
+      text: '明天几点？', createdAt: 100, attachments: [], mentions: [bot.id], groupKnowledgeAssignments: [bot.id] }
+    const answer = { id: 'answer', roomId: room.id, senderId: bot.id, senderName: '我的Paris',
+      text: '还没确定', createdAt: 101, attachments: [], mentions: [], replyTo: question.id }
+    let incoming = [question, answer]
+    const submitted: MessagingWireMessage[] = []
+    const service = setup(makeRoot(), owner, async (route, init) => {
+      if (route === '/directory' || route === '/messages')
+        expect(new Headers(init.headers).get('x-ework-im-contact-participation')).toBe('1')
+      if (route === '/directory') return Response.json({ ...directory(owner.accountId), rooms: [room] })
+      if (route === '/inbox') return Response.json({ messages: incoming })
+      if (route === '/ack') { incoming = []; return Response.json({ ok: true }) }
+      if (route === '/messages') {
+        const message = { ...jsonRequest(init), senderId: owner.accountId, senderName: '本人', createdAt: Date.now() }
+        submitted.push(message)
+        return Response.json({ message })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    const snapshot = await service.request({ action: 'refresh' }) as MessagingSnapshot
+    expect(snapshot.conversations.find(row => row.id === conversationId)).toMatchObject({
+      title: room.name, lastMessage: { id: answer.id }
+    })
+    const thread = await service.request({ action: 'thread', conversationId }) as MessagingThread
+    expect(thread.messages.map(item => item.senderId)).toEqual([bot.requesterId, bot.id])
+    const sent = await service.request({ action: 'send', conversationId, text: '明天十点', replyTo: question.id }) as MessagingMessage
+    expect(sent.senderId).toBe(owner.accountId)
+    await vi.waitFor(() => expect(submitted).toMatchObject([{ roomId: room.id, text: '明天十点', replyTo: question.id, mentions: [] }]))
+    expect(submitted[0]).not.toHaveProperty('assistantId')
+  })
+
   it('syncs both ways after a hosted group report even when the other device already drained the inbox', async () => {
     const owner = account().accountId
     const room = { id: 'room', name: '项目群', memberIds: [owner, 'contact-b'] }

@@ -489,6 +489,8 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 .im-files-empty-art .im-icon { width: 25px; height: 25px; transform: translateY(-4px); }
 
+.im-contact-audience { margin: 4px 0 8px; font-size: 12px; line-height: 18px; text-align: center; color: var(--im-muted); }
+.im-contact-audience button { color: var(--im-accent); }
 .im-composer-wrap { flex: 0 0 auto; padding-bottom: 27px; }
 .im-read-only { color: var(--im-muted); text-align: center; font-size: 12px; }
 .im-composer {

@@ -426,7 +426,7 @@ export class MessagingService {
       items.push({ targetId: messagingConversationId('direct', person.id), kind: 'direct', name: person.name, ...(detail ? { detail } : {}) })
     }
     for (const room of directory.rooms) {
-      if (!room.memberIds.includes(session.accountId)) continue
+      if (room.contactAssistant || !room.memberIds.includes(session.accountId)) continue
       items.push({ targetId: messagingConversationId('group', room.id), kind: 'group', name: room.name, memberCount: room.memberIds.length })
     }
     const needle = typeof query === 'string' ? query.trim().normalize('NFKC').toLowerCase() : ''
@@ -463,7 +463,7 @@ export class MessagingService {
       return { targetId, conversationId: targetId, kind: 'direct' as const, targetName: person.name }
     }
     const roomId = targetId.slice('group:'.length)
-    const room = directory.rooms.find(item => item.id === roomId && item.memberIds.includes(session.accountId))
+    const room = directory.rooms.find(item => !item.contactAssistant && item.id === roomId && item.memberIds.includes(session.accountId))
     if (!room) throw Error('找不到该群聊，或你已不在群聊中。')
     const existing = session.store.conversation(targetId)
     if (existing?.readOnly) throw Error(inactiveRoom)
@@ -2229,7 +2229,8 @@ export class MessagingService {
         const room = await this.options.cloud.openContactAssistant(ownerId, session.abort.signal)
         this.current(session)
         const latest = store.directory()
-        if (latest?.organization?.id !== directory.organization.id || room.memberIds[0] !== session.accountId)
+        if (latest?.organization?.id !== directory.organization.id || !room.memberIds.includes(session.accountId) ||
+          (room.contactAssistant?.requesterId && room.contactAssistant.requesterId !== session.accountId))
           throw Error('通讯录已变化，请刷新后重试。')
         this.updateDirectory(session, { ...latest, rooms: [...latest.rooms.filter(item => item.id !== room.id), room] })
         const conversation = store.openConversation({ id: messagingConversationId('group', room.id), title: room.name,

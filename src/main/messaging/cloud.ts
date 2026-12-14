@@ -102,7 +102,11 @@ const room = (value: unknown): value is MessagingRoom => {
   const contact = item?.contactAssistant
   return person(item) && Array.isArray(members) && members.length <= MESSAGING_GROUP_MEMBER_LIMIT &&
     members.every(validIdentifier) && (owner === undefined || validIdentifier(owner)) &&
-    (contact === undefined || (members.length === 1 && assistants === undefined && assistantIdentity(contact) &&
+    (contact === undefined || (assistants === undefined && assistantIdentity(contact) &&
+      (contact.requesterId === undefined ? members.length === 1 :
+        validIdentifier(contact.requesterId) && contact.requesterId !== contact.ownerId &&
+        members.includes(contact.requesterId) && new Set(members).size === members.length &&
+        members.every(id => id === contact.requesterId || id === contact.ownerId)) &&
       isMessagingGroupAssistant(contact.id) && (contact.ownerId === null || validIdentifier(contact.ownerId)) &&
       (contact.unavailable === undefined || contact.unavailable === true))) &&
     (joinNotices === undefined || (Array.isArray(joinNotices) && joinNotices.length <= 50 && joinNotices.every(groupJoinNotice))) &&
@@ -169,7 +173,8 @@ function validMergedWire(message: MessagingWireMessage) {
 }
 
 // Live delivery and account history must receive the same projection of a group report.
-const groupMessageHeaders = { 'x-ework-im-knowledge-relay': '1', 'x-ework-im-group-continuation': '1' }
+const participationHeaders = { 'x-ework-im-contact-participation': '1' }
+const groupMessageHeaders = { ...participationHeaders, 'x-ework-im-knowledge-relay': '1', 'x-ework-im-group-continuation': '1' }
 
 export class MessagingCloud {
   constructor(private readonly fetch: MessagingTransport) {}
@@ -270,9 +275,10 @@ export class MessagingCloud {
   }
 
   async directory(signal: AbortSignal) {
-    const value = await this.json<MessagingDirectory>('/directory', signal)
+    const value = await this.json<MessagingDirectory>('/directory', signal, undefined, participationHeaders)
     if (!person(value?.self) || (value.historySync !== undefined && value.historySync !== true) ||
         (value.assistantSync !== undefined && value.assistantSync !== true) ||
+        (value.contactParticipation !== undefined && value.contactParticipation !== true) ||
         (value.assistantCloudSkills !== undefined && value.assistantCloudSkills !== true) ||
         (value.assistantSkillCatalog !== undefined && (!value.assistantCloudSkills || value.assistantSkillCatalog?.instructions !== true ||
           !Array.isArray(value.assistantSkillCatalog.native) || !value.assistantSkillCatalog.native.every(id => isSkillId(id) && id.startsWith('builtin:')))) ||
@@ -326,7 +332,7 @@ export class MessagingCloud {
   }
 
   async openContactAssistant(ownerId: string, signal: AbortSignal) {
-    const { room: saved } = await this.json<{ room: unknown }>('/contacts/assistant-chat', signal, { ownerId })
+    const { room: saved } = await this.json<{ room: unknown }>('/contacts/assistant-chat', signal, { ownerId }, participationHeaders)
     if (!room(saved) || saved.contactAssistant?.ownerId !== ownerId || saved.contactAssistant.unavailable)
       throw Error('对方智能体会话返回了无效数据。')
     return saved
