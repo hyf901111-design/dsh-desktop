@@ -1430,7 +1430,7 @@ function DeleteDialog({ target, dismiss, confirm, errorText }: {
   const close = () => { if (!busy) dismiss() }
   return <Modal name={name} dismiss={close}>
     <p className="im-dialog-text">{whole
-      ? assistant ? `将删除「${target.conversation.title}」及其在这台设备上的聊天记录和草稿。`
+      ? assistant ? `将删除「${target.conversation.title}」及其私聊记录、草稿和记忆。同步后，它会退出所有已加入的群聊，已发送的群消息会保留。`
         : `将「${target.conversation.title}」从会话列表移除，并清空这台设备上的聊天记录和草稿。`
       : target.batch ? `将从这台设备删除所选的 ${target.messageIds.length} 条消息。` : '将从这台设备删除这条消息。'}
     {target.type === 'remove-conversation' && isMessagingAssistant(target.conversation.id)

@@ -699,6 +699,7 @@ it('groups names by initial, independently collapses organizations and finds con
     await child.click({ button: 'right' })
     await page.getByRole('menuitem', { name: '删除智能体', exact: true }).click()
     const deletion = page.getByRole('dialog', { name: '删除智能体', exact: true })
+    expect(await deletion.innerText()).toContain('退出所有已加入的群聊，已发送的群消息会保留')
     await deletion.getByRole('button', { name: '取消', exact: true }).click()
     expect(await child.count()).toBe(1)
     await child.press('Shift+F10')

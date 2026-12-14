@@ -1717,8 +1717,9 @@ it('shows accepted reports and jumps from group progress to the delivered attach
     const final = { ...defaults, id: 'final', senderId: lead.id, senderName: lead.name, replyTo: trigger.id,
       text: '任务已交付', attachments: [{ id: 'artifact', name: '汇总.md', mime: 'text/markdown', size: 100 }] }
     const root = createRoot(document.getElementById('root'))
-    window.stage = (stage, failures = 0) => root.render(React.createElement(Messages, {
-      group:true, accountId:'self', conversationId, people:[lead, first, second], active:true, canSend:true,
+    window.stage = (stage, failures = 0, absent = '') => root.render(React.createElement(Messages, {
+      group:true, accountId:'self', conversationId, people:[lead, first, second].filter(person => person.name !== absent),
+      directory:{rooms:[{id:'qa'}], contacts:[]}, active:true, canSend:true,
       messages:[dispatch, { ...report, groupRunFailed: failures === 2 }, ...[
         { ...trigger, groupRunFailed: failures > 0 },
         stage === 4 ? { ...final, text: '@核对助手 请补充编号。', attachments: [] } :
@@ -1737,11 +1738,19 @@ it('shows accepted reports and jumps from group progress to the delivered attach
     await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
     const progress = page.locator('[aria-label="协作进度"]')
     await progress.getByText('已回报 1/2').waitFor()
+    await page.evaluate(() => Reflect.get(window, 'stage')(0, 0, '流程助手'))
+    await progress.getByText('协作者已退群').waitFor()
+    await progress.getByText('完成 1/2 · 未完成 1 项').waitFor()
+    await page.evaluate(() => Reflect.get(window, 'stage')(0, 0, '领队'))
+    await progress.getByText('派单智能体已退群').waitFor()
+    await page.evaluate(() => Reflect.get(window, 'stage')(0))
     await progress.getByRole('button', { name: /核对助手/ }).click()
     await expect.poll(() => page.locator('[data-message-id="report"]').getAttribute('data-reply-highlight')).toBe('true')
     await page.evaluate(() => Reflect.get(window, 'stage')(1))
     await progress.getByText('已收齐回报 · 等待汇总').waitFor()
     await page.evaluate(() => Reflect.get(window, 'stage')(2))
+    await progress.getByText('已交付 · 1 个附件').waitFor()
+    await page.evaluate(() => Reflect.get(window, 'stage')(2, 0, '流程助手'))
     await progress.getByText('已交付 · 1 个附件').waitFor()
     await progress.getByRole('button', { name: '定位附件' }).click()
     await page.locator('[data-message-id="final"]').getByRole('button', { name: '预览 汇总.md' }).waitFor()

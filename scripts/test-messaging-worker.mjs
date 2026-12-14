@@ -8,7 +8,9 @@ import { hash } from '../services/accounts/auth.js'
 import { sendDueGroupReminders } from '../services/messaging/group-reminders.js'
 import { removeExpired } from '../services/messaging/repository.js'
 
-const testWriteLimit = 60
+// Allow the multi-room deletion cases in this shared fixture. The limit test
+// below still exhausts exactly this budget using a separate contact key.
+const testWriteLimit = 80
 const { outputFiles: [bundle] } = await build({
   entryPoints: ['services/messaging/worker.js'], bundle: true, write: false, format: 'esm',
   platform: 'neutral', external: ['node:*']
@@ -1155,6 +1157,41 @@ try {
   assert.deepEqual((await expectJson(await reminders('dave', 'list'))).tasks, [])
   await error(send('neighbor', { ...mentioned, id: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
   await error(send('dave', { ...reply, id: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+
+  // Upgrade an existing orphan, then cover deletion both before and after first sync.
+  const writeChild = (child, revision, value) => request('/assistant-sync/profile/' + encodeURIComponent(child.profileId), 'dave', {
+    method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ revision, value })
+  }).then(response => expectJson(response))
+  const inviteAgent = (who, id, seat) => post('/rooms/invite-with-assistants', who, { id, memberIds: [], assistants: [seat] })
+  const seatIds = async id => (await getDirectory('neighbor')).rooms.find(room => room.id === id).assistants?.map(a => a.id) ?? []
+  await writeChild(peer, 0, null)
+  await applyMigration('0035_remove_deleted_group_assistants.sql')
+  assert.deepEqual(await seatIds(newGroup.id), [])
+  const child = { ...peer, id: 'assistant-' + randomUUID(), profileId: 'athena:' + randomUUID() }
+  const otherOwner = { ...child, id: 'assistant-' + randomUUID() }
+  const secondSeat = { ...child, id: 'assistant-' + randomUUID() }
+  await writeChild(child, 0, assistantProfile)
+  await expectJson(await inviteAgent('dave', newGroup.id, child))
+  await expectJson(await inviteAgent('neighbor', newGroup.id, otherOwner))
+  const secondGroup = { ...groupInput, id: randomUUID(), assistants: [secondSeat] }
+  await expectJson(await post('/rooms/with-assistants', 'dave', secondGroup), 201)
+  const childMention = { ...mentioned, id: randomUUID(), mentions: [child.id] }
+  await expectJson(await send('neighbor', childMention))
+  await expectJson(await post('/rooms/assistant-typing', 'dave', { ...typing, assistantId: child.id, messageId: childMention.id }))
+  await writeChild(child, 1, null)
+  assert.deepEqual(await seatIds(newGroup.id), [otherOwner.id])
+  assert.deepEqual(await seatIds(secondGroup.id), [])
+  assert.deepEqual(await readTyping('neighbor'), [])
+  assert.ok(await db.prepare('SELECT 1 FROM yigoutong_history_messages WHERE id=?').bind(childMention.id).first())
+  await error(send('neighbor', { ...childMention, id: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  await error(send('dave', { ...reply, id: randomUUID(), assistantId: child.id, replyTo: childMention.id, mentions: [] }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  await error(inviteAgent('dave', newGroup.id, child), 403, 'ROOM_MEMBERS_UNAVAILABLE')
+  await error(post('/rooms/with-assistants', 'dave', { ...secondGroup, id: randomUUID() }), 403, 'ROOM_MEMBERS_UNAVAILABLE')
+  const offline = { ...child, id: 'assistant-' + randomUUID(), profileId: 'athena:' + randomUUID() }
+  await expectJson(await inviteAgent('dave', secondGroup.id, offline))
+  assert.deepEqual(await seatIds(secondGroup.id), [offline.id])
+  await writeChild(offline, 0, null)
+  assert.deepEqual(await seatIds(secondGroup.id), [])
 
   console.log('Messaging Worker passed display names, organization membership, group and contact authorization, direct delivery, merged forwarding and attachment access, inbox sizing, rate limiting, retries, recall, ACK, expiry, and cross-account scheduled group reminders.')
   }

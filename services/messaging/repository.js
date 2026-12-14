@@ -331,7 +331,12 @@ export async function createRoom(db, actor, room, now) {
           WHERE m.user_id = expected.value AND ${canAddRoomMember('actor', 'm')}
         )
       )
-    `).bind(room.id, room.name, now, receipt, actor.membership_id, expectedMembers),
+      AND NOT EXISTS (
+        SELECT 1 FROM json_each(?7) candidate JOIN yigoutong_assistant_sync profile
+          ON profile.user_id=actor.user_id AND profile.kind='profile'
+          AND profile.assistant_id=json_extract(candidate.value, '$.profileId') AND profile.payload IS NULL
+      )
+    `).bind(room.id, room.name, now, receipt, actor.membership_id, expectedMembers, expectedAssistants),
     db.prepare(`
       INSERT INTO yigoutong_room_members (room_id, membership_id)
       SELECT r.id, m.membership_id FROM yigoutong_rooms r
@@ -395,6 +400,11 @@ const roomInvite = `
   ), eligibility AS (
     SELECT room.id, room.membership_id, CASE
       WHEN (SELECT COUNT(*) FROM requested) <> json_array_length(?3) THEN 'members'
+      WHEN EXISTS (
+        SELECT 1 FROM requested_assistants candidate JOIN yigoutong_assistant_sync profile
+          ON profile.user_id=room.user_id AND profile.kind='profile'
+          AND profile.assistant_id=candidate.profile_id AND profile.payload IS NULL
+      ) THEN 'members'
       WHEN EXISTS (
         SELECT 1 FROM new_assistants candidate JOIN yigoutong_room_assistants existing
           ON existing.room_id = room.id AND existing.id = candidate.id

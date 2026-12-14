@@ -472,7 +472,12 @@ export function Messages({ messages, accountId, conversationId, group, people, d
       report: reports.find(report => report.senderId === assistantId && report.status === 'sent')
     }))
     const received = expected.filter(item => item.report)
-    const failed = received.filter(item => item.report?.groupRunFailed).length
+    // A removed member can no longer report, but prior replies and deliveries remain valid.
+    const room = directory?.rooms.find(item => item.id === message.roomId)
+    const departed = room ? expected.filter(item => !item.report && !item.name).length : 0
+    const leadGone = room && !people.some(item => item.id === message.senderId)
+    const completed = received.filter(item => !item.report?.groupRunFailed).length
+    const failed = received.length - completed + departed
     const allFailed = failed === expected.length
     const ready = received.length === expected.length
     const trigger = reports.find(report => report.status === 'sent' && report.groupContinuation)
@@ -486,12 +491,13 @@ export function Messages({ messages, accountId, conversationId, group, people, d
               : final.attachments.length ? `${failed ? '部分完成' : '已交付'} · ${final.attachments.length} 个附件`
                 : failed ? '部分完成 · 已汇总' : '已汇总'
               : final?.status === 'queued' ? '正在发送结果'
+                : leadGone ? '派单智能体已退群' : departed ? '协作者已退群'
                 : ready ? '已收齐回报 · 等待汇总' : '已派单 · 等待回报'
     return <div className="im-group-task" aria-label="协作进度">
       {missed}
       <div className="im-group-task-progress" role="status"><strong>{phase}</strong>
         {message.status === 'sent' && <small>{failed
-          ? `完成 ${received.length - failed}/${expected.length} · 未完成 ${failed} 项`
+          ? `完成 ${completed}/${expected.length} · 未完成 ${failed} 项`
           : `已回报 ${received.length}/${expected.length}`}</small>}</div>
       {received.length > 0 && <div className="im-group-task-reports" aria-label="协作者回报">
         {received.map(({ assistantId, name, report }) => <button type="button" key={assistantId} className="im-group-task-link"

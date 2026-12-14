@@ -257,15 +257,23 @@ export class MessagingStore {
     // the raw roster, without ever matching another owner's athena:personal.
     const directory = this.storedDirectory()
     if (!directory) return null
-    const profiles = new Map<string, AthenaProfile | undefined>()
-    for (const room of directory.rooms) for (const seat of room.assistants ?? []) {
-      if (seat.ownerId !== this.owner) continue
-      if (!profiles.has(seat.profileId)) profiles.set(seat.profileId, this.storedAthenaProfile(seat.profileId))
-      const profile = profiles.get(seat.profileId)
-      if (profile) {
-        seat.name = directory.self.name + '的' + profile.name
-        seat.character = profile.character
-      }
+    const profiles = new Map<string, AthenaProfile | undefined | null>()
+    for (const room of directory.rooms) {
+      if (!room.assistants) continue
+      room.assistants = room.assistants.filter(seat => {
+        if (seat.ownerId !== this.owner) return true
+        // Only an explicit deletion wins over a stale roster. A missing profile
+        // may still be downloading on a newly signed-in device.
+        const id = seat.profileId
+        if (!profiles.has(id)) profiles.set(id, this.assistantSyncDeleted(id) ? null : this.storedAthenaProfile(id))
+        const profile = profiles.get(id)
+        if (profile === null) return false
+        if (profile) {
+          seat.name = directory.self.name + '的' + profile.name
+          seat.character = profile.character
+        }
+        return true
+      })
     }
     return directory
   }
@@ -422,8 +430,12 @@ export class MessagingStore {
       this.db.prepare('SELECT payload FROM drafts WHERE conversation=?').get(conversationId ?? ''))
     if (!saved) return { conversationId, text: '', attachments: [], mentions: [] }
     const { labels, ...draft } = saved
-    if (conversationId && labels?.length)
-      draft.text = refreshDraftMentions(draft, labels, messagingRoomAssistantPeople(this.activeRoom(conversationId)))
+    if (conversationId && labels?.length) {
+      const room = this.activeRoom(conversationId)
+      const people = messagingRoomAssistantPeople(room)
+      draft.text = refreshDraftMentions(draft, labels, people)
+      if (room) draft.mentions = draft.mentions.filter(id => !isMessagingGroupAssistant(id) || people.some(person => person.id === id))
+    }
     return draft
   }
 

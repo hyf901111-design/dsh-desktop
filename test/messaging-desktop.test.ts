@@ -678,6 +678,33 @@ describe('desktop messaging', () => {
     expect((await thread(child.id)).messages).toHaveLength(2)
   })
 
+  it('hides a deleted assistant across stale group rosters and drafts without touching group history or another owner', () => {
+    const root = makeRoot()
+    const owner = account().accountId
+    const seat = { id: 'assistant-' + randomUUID(), ownerId: owner, profileId: 'athena:' + randomUUID(),
+      name: '我的助手', character: 'apollo' }
+    const other = { ...seat, id: 'assistant-' + randomUUID(), ownerId: 'contact-b', name: '同事的助手' }
+    const roster = { ...directory(owner), rooms: ['a', 'b'].map(id => ({
+      id, name: id, memberIds: [owner, other.ownerId], assistants: [{ ...seat, id: id === 'a' ? seat.id : 'assistant-' + randomUUID() }, other]
+    })) }
+    const store = new MessagingStore(root, owner)
+    try {
+      store.saveDirectory(roster)
+      expect(store.activeRoom('group:a')?.assistants).toHaveLength(2)
+      store.saveAthenaProfile({ ...store.athenaProfile(), name: '助手' }, seat.profileId)
+      const conversationId = 'group:a'
+      const senderId = roster.rooms[0]!.assistants[0]!.id
+      store.saveDraft({ conversationId, text: '@我的助手 帮忙', mentions: [senderId, other.id], attachments: [] })
+      store.enqueue({ id: 'sent', conversationId, roomId: 'a', senderId, senderName: seat.name, text: '此前的回复',
+        mentions: [], attachments: [], createdAt: Date.now(), status: 'sent' }, false)
+      expect(store.removeConversation(seat.profileId, { removeAssistant: true })).toBe(true)
+      store.saveDirectory(roster)
+      for (const room of store.directory()!.rooms) expect(room.assistants).toEqual([other])
+      expect(store.draft(conversationId).mentions).toEqual([other.id])
+      expect(store.message('sent')?.text).toBe('此前的回复')
+    } finally { store.close() }
+  })
+
   it('creates, edits, and deletes a sub-assistant with its own model, context, and history', async () => {
     const root = makeRoot()
     const identity = account()
@@ -737,6 +764,43 @@ describe('desktop messaging', () => {
       expect(store.thread(child.id).messages).toEqual([])
       expect(store.athenaHistory('shared keyword', 0, other.id)).toHaveLength(1)
     } finally { store.close() }
+  })
+
+  it('cancels a group turn on profile deletion and never sends a late result', async () => {
+    const identity = account()
+    const root = makeRoot()
+    const seat = { id: 'assistant-' + randomUUID(), ownerId: identity.accountId, name: '群主的助手',
+      profileId: 'athena:' + randomUUID(), character: 'apollo' }
+    const room = { id: randomUUID(), name: '群协作', memberIds: [identity.accountId, 'contact-b'], assistants: [seat] }
+    const store = new MessagingStore(root, identity.accountId)
+    store.saveAthenaProfile({ ...store.athenaProfile(), name: '助手' }, seat.profileId)
+    store.close()
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test', retrieve: vi.fn(),
+      navigate: vi.fn(), isWorkspaceCurrent: () => false, workspace: vi.fn(), insertImage: vi.fn() })
+    let finish!: () => void
+    const run = vi.spyOn(athena, 'run').mockImplementation(() => new Promise(resolve => {
+      finish = () => resolve({ text: '迟到的答复', files: [] })
+    }))
+    const input = { id: randomUUID(), roomId: room.id, senderId: 'contact-b', senderName: '同事',
+      text: '@群主的助手 请核对这段话', mentions: [seat.id], attachments: [], createdAt: Date.now() }
+    const sent = vi.fn()
+    let acked = false
+    const service = setup(root, identity, async route => {
+      if (route === '/directory') return Response.json({ ...directory(identity.accountId), rooms: [room] })
+      if (route === '/inbox') return Response.json({ messages: acked ? [] : [input] })
+      if (route === '/ack') acked = true
+      if (route === '/messages') sent()
+      return Response.json({ ok: true })
+    }, { athena })
+    await service.request({ action: 'refresh' })
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+    await service.request({ action: 'remove-assistant', accountId: identity.accountId, assistantId: seat.profileId })
+    expect(run.mock.calls[0]![0].signal.aborted).toBe(true)
+    finish()
+    await service.request({ action: 'refresh' })
+    const thread = await service.request({ action: 'thread', conversationId: 'group:' + room.id }) as MessagingThread
+    expect(thread.messages).toMatchObject([input])
+    expect(sent).not.toHaveBeenCalled()
   })
 
   it('waits for every accepted report when the continuation arrives before an earlier report', async () => {

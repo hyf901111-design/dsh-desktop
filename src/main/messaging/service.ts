@@ -45,7 +45,7 @@ type Session = {
   roomOperations: Map<string, Promise<MessagingRoom | null>>
   visibleThread?: string
   localGroupActions: Map<string, Map<string, LocalGroupRequest>>
-  groupAssistantRuns: Map<string, Promise<void>>
+  groupAssistantRuns: Map<string, { profileId?: string; abort: AbortController }>
   groupKnowledgeRuns?: Set<string>
   localGroupTyping: Map<string, GroupTyping>
   remoteGroupTyping?: { conversationId: string; assistantIds: string[] }
@@ -557,7 +557,9 @@ export class MessagingService {
       .filter(reply => reply.status === 'sent' && !reply.recalled).slice(-8)
       .map(reply => ({ messageId: reply.id, assistant: reply.senderName, text: reply.text.slice(0, 640),
         attachments: reply.attachments.map(file => file.name) }))
-    const status = message.status === 'queued' ? 'queued' as const : reports.length ? 'replied' as const : 'waiting' as const
+    const available = room.assistants?.some(seat => message.mentions.includes(seat.id))
+    const status = reports.length ? 'replied' as const : !available ? 'unavailable' as const
+      : message.status === 'queued' ? 'queued' as const : 'waiting' as const
     return { messageId, group: room.name, status, reports, refreshed }
   }
 
@@ -976,11 +978,12 @@ export class MessagingService {
   private runGroupAssistants(session: Session) {
     const { athena } = this.options
     const { store, accountId } = session
-    const signal = session.abort.signal
-    if (!athena || signal.aborted) return
+    if (!athena || session.abort.signal.aborted) return
     for (const job of store.nextGroupAssistantRequests()) {
       const { assistantId, message, replyId } = job
       if (session.groupAssistantRuns.has(assistantId)) continue
+      const run: { profileId?: string; abort: AbortController } = { abort: new AbortController() }
+      const signal = AbortSignal.any([session.abort.signal, run.abort.signal])
       const runJob = async () => {
         this.current(session)
         const { id, conversationId, roomId } = message
@@ -988,6 +991,7 @@ export class MessagingService {
         const member = () => groupRoom()?.assistants?.find(item => item.id === assistantId && item.ownerId === accountId &&
           this.groupMentionAllowed(session, item))
         const assistant = member()
+        run.profileId = assistant?.profileId
         const profile = assistant && store.athenaProfile(assistant.profileId)
         if (assistant && session.historyPending && session.historySyncIncomplete !== false) {
           await Promise.race([session.historyPending, delay(1500, undefined, { signal, ref: false })])
@@ -1386,13 +1390,13 @@ export class MessagingService {
         return true
       }
       let advanced = false
-      const run = Promise.resolve().then(async () => { advanced = await runJob() }).catch(error => {
+      session.groupAssistantRuns.set(assistantId, run)
+      void Promise.resolve().then(async () => { advanced = await runJob() }).catch(error => {
         if (!signal.aborted) console.warn('[messaging] could not process group assistant reply', error instanceof Error ? error.message : 'unknown error')
       }).finally(() => {
         session.groupAssistantRuns.delete(assistantId)
         if (advanced) this.runGroupAssistants(session)
       })
-      session.groupAssistantRuns.set(assistantId, run)
     }
   }
 
@@ -1476,11 +1480,13 @@ export class MessagingService {
   private checkOutboxRoom(session: Session, message: MessagingMessage, attempts: number) {
     if (!message.roomId) return true
     const room = session.store.activeRoom(message.conversationId)
-    const assistant = message.groupKnowledgeScope && room?.assistants?.find(member => member.id === message.senderId && member.ownerId === session.accountId)
+    const assistant = room?.assistants?.find(member => member.id === message.senderId && member.ownerId === session.accountId)
+    const removed = isMessagingGroupAssistant(message.senderId) && !assistant
     const changedScope = message.groupKnowledgeScope && (!assistant || session.store.athenaProfile(assistant.profileId)?.knowledgeFolderId !== message.groupKnowledgeScope)
-    if (room && !changedScope) return true
+    if (room && !removed && !changedScope) return true
     if (session.store.message(message.id)?.status === 'queued') {
-      session.store.updateOutbox({ ...message, status: 'failed', error: changedScope ? '智能体的知识库配置已变化。' : inactiveRoom }, 0, attempts)
+      const error = removed ? '智能体已不在群内。' : changedScope ? '智能体的知识库配置已变化。' : inactiveRoom
+      session.store.updateOutbox({ ...message, status: 'failed', error }, 0, attempts)
       this.options.changed()
     }
     return false
@@ -2025,7 +2031,10 @@ export class MessagingService {
     if (!session.store.removeConversation(id, { removeAssistant })) return
     this.checkNow()
     if (isMessagingAssistant(id)) {
-      if (removeAssistant) this.options.assistantMemories?.forget(id)
+      if (removeAssistant) {
+        for (const run of session.groupAssistantRuns.values()) if (run.profileId === id) run.abort.abort()
+        this.options.assistantMemories?.forget(id)
+      }
       session.assistantTurns.get(id)?.abort.abort()
       session.assistantTurns.delete(id)
       if (session.visibleThread === id) session.visibleThread = undefined
