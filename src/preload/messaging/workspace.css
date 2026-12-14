@@ -108,13 +108,17 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 #ework-messaging-session-switcher nav section > div:not([hidden]) { display: grid; gap: 4px; }
 .im-reception-icon { background: #7163c8; color: white; }
 .im-reception-icon .im-icon { width: 20px; height: 20px; }
+.im-sidebar .im-reception-return { display: block; margin-bottom: 4px; }
+.im-sidebar .im-reception-return,
+#ework-messaging-session-switcher nav section > div > button[data-key="reception-back"] {
+  width: 100%; height: 44px; padding: 0 9px; border-radius: 8px;
+}
 .im-reception-back {
-  display: flex; align-items: center; gap: 6px; padding: 5px 7px 5px 3px;
+  display: flex; align-items: center; gap: 6px;
   font-size: 14px; font-weight: 550; line-height: 20px;
 }
 .im-reception-back .im-icon { transform: rotate(180deg); }
 .im-reception-back > span { font-size: 12px; font-weight: 400; opacity: .65; }
-#ework-messaging-session-switcher nav button[data-key="reception-back"] { height: 36px; padding-block: 3px; }
 .im-reception-agent {
   position: absolute; inset-inline-end: -4px; bottom: -3px; width: 18px; height: 18px;
   display: grid; place-items: center; border-radius: 50%; background: var(--im-panel);

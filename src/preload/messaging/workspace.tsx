@@ -1137,10 +1137,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     })}
     {createPortal(active && <div className="im-sidebar" aria-label="聊天会话和联系人">
       {view === 'reception' ? <>
-        <div className="im-sidebar-heading">
-          <button type="button" ref={receptionBack} aria-label="返回最近会话" title="返回最近会话"
-            onClick={() => navigateReception(false)}>{backContent}</button>
-        </div>
+        <button type="button" className="im-reception-return" ref={receptionBack} aria-label="返回最近会话" title="返回最近会话"
+          onClick={() => navigateReception(false)}>{backContent}</button>
         <div className="im-recent im-reception-rows" aria-label="智能体接待">{sections.reception.map(sessionRow)}</div>
       </> : <>
       <div className="im-sidebar-heading">
