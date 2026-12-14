@@ -246,6 +246,40 @@ export function Messages({ messages, accountId, conversationId, group, people, d
 }) {
   const view = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
+  // Escape restores focus to the menu trigger. Keep that keyboard path usable
+  // without pinning the toolbar once the user goes back to the mouse.
+  useEffect(() => {
+    const pane = view.current
+    if (!active || !pane) return
+    const doc = pane.ownerDocument
+    let toolbar: HTMLElement | undefined
+    function release() {
+      toolbar?.removeAttribute('data-keyboard')
+      toolbar = undefined
+      doc.removeEventListener('pointermove', release, true)
+      doc.removeEventListener('pointerdown', release, true)
+      doc.removeEventListener('wheel', release, true)
+    }
+    function show(event: Event) {
+      if (!(event.target instanceof Element) || !event.target.matches(':focus-visible')) return
+      const actions = event.target.closest<HTMLElement>('.im-hover-actions')
+      if (!actions || actions === toolbar) return
+      toolbar = actions
+      actions.setAttribute('data-keyboard', '')
+      doc.addEventListener('pointermove', release, true)
+      doc.addEventListener('pointerdown', release, true)
+      doc.addEventListener('wheel', release, { capture: true, passive: true })
+    }
+    pane.addEventListener('focusin', show)
+    pane.addEventListener('keydown', show)
+    pane.addEventListener('focusout', release)
+    return () => {
+      release()
+      pane.removeEventListener('focusin', show)
+      pane.removeEventListener('keydown', show)
+      pane.removeEventListener('focusout', release)
+    }
+  }, [active])
   const preservedReading = useRef(readingPosition)
   const followLatest = useRef(!readingPosition)
   const [replyTarget, setReplyTarget] = useState<{ id: string }>()

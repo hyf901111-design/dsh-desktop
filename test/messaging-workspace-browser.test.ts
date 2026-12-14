@@ -1262,6 +1262,8 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await page.keyboard.press('Escape')
     await actionMenu.waitFor({ state: 'detached' })
     expect(await moreActions.evaluate((node: HTMLElement) => node === document.activeElement)).toBe(true)
+    await page.mouse.move(4, 4)
+    await expect.poll(() => messageActions.evaluate((node: HTMLElement) => getComputedStyle(node).opacity)).toBe('0')
     await moreActions.press('Enter')
     await actionMenu.getByRole('menuitem', { name: '复制', exact: true }).click()
     await expect.poll(() => page.evaluate(() => (window as any).copiedImageCount)).toBe(1)
