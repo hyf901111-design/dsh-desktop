@@ -283,6 +283,22 @@ try {
   assert.match(summary.text, /CLOUD-FOXTROT/u)
   assert.match(summary.text, /MEMORY-PAPAYA/u)
   assert.equal(summary.groupAssignments, undefined)
+  // A legacy history reader cannot resume a delegation. Removing its mention
+  // must also remove the corresponding hosted assignment, or the page is invalid.
+  const reportFromHistory = async headers => {
+    const { items } = await json(request('/history?after=0', 'asker', { headers }))
+    return items.find(item => item.id === last.id).message
+  }
+  const legacy = await reportFromHistory({})
+  assert.deepEqual(legacy.mentions, [])
+  assert.equal(legacy.groupKnowledgeAssignments, undefined)
+  assert.equal(legacy.groupContinuation, undefined)
+  assert.equal(legacy.groupReportIds, undefined)
+  const resumed = await reportFromHistory({ 'x-ework-im-group-continuation': '1' })
+  assert.deepEqual(resumed.mentions, [peer.id])
+  assert.deepEqual(resumed.groupKnowledgeAssignments, [peer.id])
+  assert.deepEqual(resumed.groupReportIds, last.groupReportIds)
+  assert.equal(resumed.groupContinuation, coordinate.id)
   assert.ok(sentToModel.slice(beforeContext).some(context => /ROLE-ANALYST/u.test(context.system)))
   assert.deepEqual((await bill()).slice(tally).map(row => row.user_id), Array(4).fill(names.asker))
   assert.deepEqual((await post(coordinate)).groupKnowledgeAssignments, [peer.id])

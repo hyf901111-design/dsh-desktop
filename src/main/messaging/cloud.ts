@@ -164,6 +164,9 @@ function validMergedWire(message: MessagingWireMessage) {
   } catch { return false }
 }
 
+// Live delivery and account history must receive the same projection of a group report.
+const groupMessageHeaders = { 'x-ework-im-knowledge-relay': '1', 'x-ework-im-group-continuation': '1' }
+
 export class MessagingCloud {
   constructor(private readonly fetch: MessagingTransport) {}
 
@@ -344,7 +347,7 @@ export class MessagingCloud {
   async inbox(signal: AbortSignal, visibleRoom?: string) {
     type KnowledgeRequest = { id: string; assistantId: string; profileId: string; query: string; folderId: string; roomId: string; requesterId: string }
     const result = await this.json<{ messages: unknown; recalls?: unknown; assistantTyping?: unknown; knowledgeRequests?: KnowledgeRequest[] }>('/inbox', signal,
-      undefined, { 'x-ework-im-knowledge-relay': '1', 'x-ework-im-group-continuation': '1', ...(visibleRoom && { 'x-ework-im-visible-room': visibleRoom }) })
+      undefined, { ...groupMessageHeaders, ...(visibleRoom && { 'x-ework-im-visible-room': visibleRoom }) })
     const recalls = result?.recalls ?? []
     const assistantTyping = result?.assistantTyping ?? []
     const knowledgeRequests = result?.knowledgeRequests ?? []
@@ -364,7 +367,7 @@ export class MessagingCloud {
   }
 
   async history(after: number, signal: AbortSignal) {
-    const result = await this.json<{ items: unknown }>(`/history?after=${after}`, signal)
+    const result = await this.json<{ items: unknown }>(`/history?after=${after}`, signal, undefined, groupMessageHeaders)
     if (!Array.isArray(result?.items) || result.items.length > 50) throw Error('云端聊天历史分页无效。')
     let previous = after
     return result.items.map((value: unknown): MessagingHistoryEntry => {
@@ -496,7 +499,7 @@ export class MessagingCloud {
     if (forwarded !== undefined) validateMergedMessage(message)
     const payload = sendPayload(message)
     const result = await this.json<{ message: unknown }>(path, signal, payload,
-      roomId ? { 'x-ework-im-knowledge-relay': '1', 'x-ework-im-group-continuation': '1' } : undefined).catch(error => {
+      roomId ? groupMessageHeaders : undefined).catch(error => {
       // Never turn a rejected delegation into a sent-looking text-only @.
       if (payload.assistantId && !payload.groupAssignments?.length && payload.mentions.length && error instanceof MessagingCloudError &&
         error.status === 400 && error.code === 'INVALID_REQUEST') {

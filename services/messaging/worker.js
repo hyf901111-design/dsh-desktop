@@ -224,8 +224,9 @@ function projectGroupAssignments(message, relay = true, continuation = false) {
     message = { ...body, mentions: body.mentions.filter(id => !groupKnowledgeAssignments.includes(id)) }
   }
   if (!continuation && message.groupContinuation) {
-    const { groupContinuation, groupReportIds, ...body } = message
+    const { groupContinuation, groupReportIds, groupKnowledgeAssignments, ...body } = message
     // Pre-continuation clients cannot resume the authoring task on a server-created mention.
+    // A hosted assignment without its mention also invalidates the entire history page.
     message = { ...body, mentions: [] }
   }
   if (!message.groupAssignments) return message

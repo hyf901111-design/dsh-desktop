@@ -86,6 +86,76 @@ function personalTurn(turn: Parameters<AthenaService['run']>[0]) {
 }
 
 describe('desktop messaging', () => {
+  it('syncs both ways after a hosted group report even when the other device already drained the inbox', async () => {
+    const owner = account().accountId
+    const room = { id: 'room', name: '项目群', memberIds: [owner, 'contact-b'] }
+    const lead = 'assistant-' + randomUUID()
+    const report = { id: 'report', roomId: room.id, senderId: 'assistant-' + randomUUID(), senderName: '协作者',
+      text: '核对完成', createdAt: 100, attachments: [], mentions: [lead], groupKnowledgeAssignments: [lead],
+      groupContinuation: 'original', groupReportIds: ['first', 'report'] }
+    const direct = { id: 'direct', recipientId: owner, senderId: 'contact-b', senderName: '同事乙',
+      text: '稍后开会', createdAt: 101, attachments: [], mentions: [] }
+    const history: MessagingWireMessage[] = [report, direct]
+    let inbox = history.slice()
+    const transport: MessagingTransport = async (route, init) => {
+      if (route === '/directory') return Response.json({ ...directory(owner), historySync: true, rooms: [room] })
+      if (route === '/inbox') return Response.json({ messages: inbox })
+      if (route === '/messages') {
+        const message = { ...jsonRequest(init), senderId: owner, senderName: owner, createdAt: Date.now() }
+        history.push(message)
+        return Response.json({ message })
+      }
+      if (route === '/ack') {
+        inbox = inbox.filter(message => !jsonRequest(init).ids.includes(message.id))
+        return Response.json({ ok: true })
+      }
+      if (route.startsWith('/history?after=')) {
+        const after = Number(route.split('=').at(-1))
+        const continuation = new Headers(init.headers).get('x-ework-im-group-continuation') === '1'
+        return Response.json({ items: history.map((message, i) => ({ seq: i + 1, id: message.id,
+          message: message === report && !continuation
+            ? { ...report, mentions: [], groupContinuation: undefined, groupReportIds: undefined } : message
+        })).slice(after) })
+      }
+      if (route === '/history/import') {
+        const { message } = jsonRequest(init)
+        if (!history.some(item => item.id === message.id)) history.push(message)
+        return Response.json({ attachments: [] })
+      }
+      throw Error('Unexpected route ' + route)
+    }
+    const first = setup(makeRoot(), account(), transport)
+    const second = setup(makeRoot(), account(), transport)
+    const messages = async (service: MessagingService, conversationId: string) =>
+      (await service.request({ action: 'thread', conversationId }) as MessagingThread).messages
+    await first.request({ action: 'refresh' })
+    expect(inbox).toEqual([])
+    await second.request({ action: 'refresh' })
+    await vi.waitFor(async () => expect(await messages(second, 'direct:contact-b')).toMatchObject([direct]))
+    expect(await messages(second, 'group:room')).toMatchObject([report])
+    // Reverse direction. Only the second client sees the next live delivery.
+    const next = { id: 'next', roomId: room.id, createdAt: 102, senderId: 'contact-b', senderName: '同事乙',
+      text: '会议改到明天', mentions: [], attachments: [] }
+    history.push(next)
+    inbox.push(next)
+    await second.request({ action: 'refresh' })
+    expect(inbox).toEqual([])
+    await first.request({ action: 'refresh' })
+    await vi.waitFor(async () => expect(await messages(first, 'group:room')).toMatchObject([report, next]))
+    expect(await messages(first, 'direct:contact-b')).toMatchObject([direct])
+    // Own outgoing messages never go through the shared inbox.
+    for (const [sender, other, conversationId, text] of [
+      [first, second, 'direct:contact-b', '收到'],
+      [second, first, 'group:room', '明天见']
+    ] as const) {
+      const { id } = await sender.request({ action: 'send', conversationId, text }) as MessagingMessage
+      await vi.waitFor(() => expect(history.some(item => item.id === id)).toBe(true))
+      await other.request({ action: 'refresh' })
+      await vi.waitFor(async () => expect((await messages(other, conversationId)).filter(item => item.id === id))
+        .toMatchObject([{ text, senderId: owner, status: 'sent' }]))
+    }
+  })
+
   it('restores one account on another device without treating that history as new delivery', async () => {
     const origin = makeRoot(), device = makeRoot()
     const identity = account()
