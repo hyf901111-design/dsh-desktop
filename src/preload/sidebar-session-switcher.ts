@@ -32,7 +32,7 @@ export type SwitcherActivitySlot = { host: HTMLElement; key: string; boardSessio
 export type SwitcherRowSlot = { host: HTMLElement; key: string }
 type SwitcherSource<Row extends SwitcherRow> = {
   recentRows?(english: boolean): Row[] | undefined
-  initiallyCollapsed?: string[]
+  navigate?(row: Row): boolean
   groups?(english: boolean): SwitcherGroup<Row>[]
   current(): string | null | undefined
   setActivitySlots?(slots: SwitcherActivitySlot[]): void
@@ -62,7 +62,7 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
   let revealedSelection = ''
   let opening = false
   let exit: Promise<unknown> | undefined
-  const collapsedGroups = new Set(source.initiallyCollapsed)
+  const collapsedGroups = new Set<string>()
   const showAllRows = new Set<string>()
   const english = () => doc.documentElement.dataset.odysseyLocale === 'en'
   const controls = () => [...list.querySelectorAll<HTMLButtonElement>('button')]
@@ -126,7 +126,7 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
     for (const group of groups) {
       const section = doc.createElement('section'), rows = doc.createElement('div')
       const boardGroup = group.key === 'private' || group.key === 'shared'
-      if (group.title) {
+      if (!recent) {
         const heading = doc.createElement('h3')
         const disclosure = button(group.title, 'group:' + group.key)
         rows.id = panel.id + '-rows-' + encodeURIComponent(group.key)
@@ -148,7 +148,7 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
       fragment.append(section)
       if (rows.hidden) continue
       let shown = group.rows
-      if (group.title && !showAllRows.has(group.key) && shown.length > 5) {
+      if (!recent && !showAllRows.has(group.key) && shown.length > 5) {
         const selected = current && shown.find(row => row.sessionId === current)
         shown = shown.slice(0, 5)
         if (selected && !shown.includes(selected)) shown[shown.length - 1] = selected
@@ -179,6 +179,12 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
         if (row.sessionId && row.sessionId === current) item.setAttribute('aria-current', 'true')
         item.onclick = async event => {
           if (opening) return
+          if (source.navigate?.(row)) {
+            render()
+            list.scrollTop = 0
+            controls()[0]?.focus({ preventScroll: true })
+            return
+          }
           opening = true
           close()
           if (event.detail === 0) home?.focus({ preventScroll: true })
@@ -192,7 +198,7 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
         }
         rows.append(item)
       }
-      if (group.title && group.rows.length > 5) {
+      if (!recent && group.rows.length > 5) {
         const more = showAllRows.has(group.key)
         const remaining = group.rows.length - 5
         const expandLabel = boardGroup

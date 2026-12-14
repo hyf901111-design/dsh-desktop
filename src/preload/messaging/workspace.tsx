@@ -52,20 +52,27 @@ const initialSnapshot: MessagingSnapshot = { status: 'connecting', conversations
 
 const messagePageSize = 100
 const showInRecents = (item: MessagingConversation) => !isMessagingAssistant(item.id) || !!item.lastMessage
+const receptionKey = 'reception'
+const receptionBackKey = 'reception-back'
 function groupRecents(snapshot: MessagingSnapshot) {
   const contactChats = new Map(snapshot.directory?.rooms.flatMap(room => room.contactAssistant
     ? [[messagingConversationId('group', room.id), room.contactAssistant] as const] : []))
   const reception: MessagingConversation[] = [], ordinary: MessagingConversation[] = []
+  const rows: (MessagingConversation | typeof receptionKey)[] = []
   let unread = 0
   for (const item of snapshot.conversations) {
     if (!showInRecents(item)) continue
     const chat = contactChats.get(item.id)
     if (chat?.requesterId && chat.ownerId === snapshot.accountId) {
+      if (!reception.length) rows.push(receptionKey)
       reception.push(item)
       unread += item.unread
-    } else ordinary.push(item)
+    } else {
+      ordinary.push(item)
+      rows.push(item)
+    }
   }
-  return { reception, ordinary, unread, contactChats }
+  return { reception, ordinary, rows, unread, contactChats }
 }
 
 type QuickSessions = {
@@ -81,20 +88,25 @@ function AssistantBadge({ id }: { id: string }) {
   return <small className="im-assistant-badge" data-main={main}>{main ? '主智能体' : '子智能体'}</small>
 }
 
-function SessionRowContent({ conversation, namesById, selfAvatar, assistant, contactAssistant }: {
+function SessionRowContent({ conversation, namesById, selfAvatar, assistant, contactAssistant, receptionUnread }: {
   conversation: MessagingConversation
   namesById: ReadonlyMap<string, string>
   selfAvatar: { accountId: string | null; conversationId: string | null; image?: string }
   assistant?: AthenaIdentity
   contactAssistant?: MessagingContactAssistantChat
+  receptionUnread?: number
 }) {
-  const { title, kind, lastMessage, unread, updatedAt } = conversation
+  const { kind, lastMessage, updatedAt } = conversation
+  const reception = receptionUnread !== undefined
+  const title = reception ? '智能体接待' : conversation.title
+  const unread = receptionUnread ?? conversation.unread
   const self = conversation.id === selfAvatar.conversationId
   const visitor = contactAssistant?.requesterId && contactAssistant.ownerId === selfAvatar.accountId
     ? contactAssistant.requesterId : undefined
   return <span className="im-session-content">
     <span className="im-session-avatar" aria-hidden="true">
-      {visitor && contactAssistant ? <>
+      {reception ? <span className="im-avatar im-reception-icon"><MessagingIcon name="robot" /></span>
+        : visitor && contactAssistant ? <>
         <Avatar name={namesById.get(visitor) ?? title} personId={visitor} />
         <span className="im-reception-agent"><Avatar name={contactAssistant.name} athena character={contactAssistant.character} /></span>
       </> : <Avatar name={title} group={kind === 'group' && !contactAssistant} athena={!!(assistant ?? contactAssistant)}
@@ -124,9 +136,11 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
   sidebar.dataset.messagingSidebar = ''
   const listeners = new Set<() => void>()
   let recent: QuickSessions | undefined
+  let quickReception = false
   let rail: HTMLElement | null = null
   let disposeQuickSwitcher: (() => void) | undefined
   const updateQuickSessions = (next: QuickSessions) => {
+    if (next.snapshot.accountId !== recent?.snapshot.accountId) quickReception = false
     recent = next
     listeners.forEach(listener => listener())
   }
@@ -138,18 +152,29 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
       disposeQuickSwitcher?.()
       rail = next
       disposeQuickSwitcher = rail ? mountSidebarSessionSwitcher(rail, {
-        initiallyCollapsed: ['reception'],
-        groups: () => {
+        recentRows: () => {
           if (!recent) return []
-          const { reception, ordinary, unread } = recent.sections
+          const { reception, rows, unread } = recent.sections
           const row = (item: MessagingConversation) => ({ key: item.id, sessionId: item.id, title: item.title, unread: item.unread })
-          return [
-            ...(reception.length ? [{ key: 'reception', title: '智能体接待' + (unread ? ' · ' + unread + ' 条未读' : ''), rows: reception.map(row) }] : []),
-            ...(ordinary.length ? [{ key: 'recent', title: '', rows: ordinary.map(row) }] : [])
+          if (!reception.length) quickReception = false
+          if (quickReception) return [
+            { key: receptionBackKey, sessionId: receptionBackKey, title: '返回最近会话', unread: 0 },
+            ...reception.map(row)
           ]
+          return rows.map(item => item === receptionKey
+            ? { key: receptionKey, sessionId: receptionKey, title: '智能体接待', unread }
+            : row(item))
+        },
+        navigate(item) {
+          if (item.key !== receptionKey && item.key !== receptionBackKey) return false
+          quickReception = item.key === receptionKey
+          return true
         },
         current: () => recent?.current,
-        setRowSlots: slots => recent?.setRowSlots(slots),
+        setRowSlots: slots => {
+          if (!slots.length) quickReception = false
+          recent?.setRowSlots(slots)
+        },
         empty: english => {
           const status = recent?.snapshot.status ?? 'connecting'
           if (status === 'connecting') return english ? 'Loading…' : '正在加载…'
@@ -211,7 +236,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     else delete doc.body.dataset.messagingUnread
   }, [doc, snapshot.unread])
   const [accountProfile, setAccountProfile] = useState<MessageAccountProfile>()
-  const [view, setView] = useState<'recent' | 'contacts'>('recent')
+  const [view, setView] = useState<'recent' | 'contacts' | 'reception'>('recent')
   const [mode, setMode] = useState<'dialogue' | 'files'>('dialogue')
   const tabsId = useId()
   const contactSearchId = useId()
@@ -219,8 +244,9 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const [collapsedOrganizations, setCollapsedOrganizations] = useState<Set<string>>(() => new Set())
   const [assistantsCollapsed, setAssistantsCollapsed] = useState(false)
   const assistantContactsId = useId()
-  const receptionId = useId()
-  const [receptionOpen, setReceptionOpen] = useState(false)
+  const receptionEntry = useRef<HTMLButtonElement>(null)
+  const receptionBack = useRef<HTMLButtonElement>(null)
+  const receptionScroll = useRef(0)
   const sections = useMemo(() => groupRecents(snapshot), [snapshot])
   const searchOpen = contactQuery !== null
   const contactInput = useRef<HTMLInputElement>(null)
@@ -262,7 +288,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
 
   useLayoutEffect(() => {
     updateQuickSessions({ snapshot, sections, current: active ? selection : null, setRowSlots: setQuickRows, select: id => {
-      selectView('recent')
+      selectView(sections.reception.some(item => item.id === id) ? 'reception' : 'recent')
       return select(id)
     } })
   }, [active, snapshot, sections, selection, updateQuickSessions])
@@ -483,7 +509,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       setDialog(undefined); setMenu(undefined); setSelectedMessages(undefined); selectView('recent'); setMode('dialogue')
       setCollapsedOrganizations(new Set())
       setAssistantsCollapsed(false)
-      setReceptionOpen(false)
+      receptionScroll.current = 0
       doc.body.removeAttribute('data-messaging-unread')
       // The navigation rail also shows recent conversations outside Chat.
       void refresh(activeRef.current)
@@ -589,7 +615,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
 
   function selectView(next: typeof view) {
     setView(next)
-    if (next === 'recent') setContactQuery(null)
+    if (next !== 'contacts') setContactQuery(null)
   }
 
   async function createDirect(userId: string) {
@@ -936,8 +962,11 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
   const contactChat = current && contactChats.get(current.id)
   const participatingOwner = contactChat?.requesterId && contactChat.ownerId === snapshot.accountId
   useLayoutEffect(() => {
-    if (participatingOwner) setReceptionOpen(true)
+    if (participatingOwner) setView('reception')
   }, [participatingOwner, selection])
+  useLayoutEffect(() => {
+    if (view === 'reception' && !sections.reception.length) setView('recent')
+  }, [view, sections.reception.length])
   const legacyContactOwner = directory?.contactParticipation && contactChat && !contactChat.requesterId && contactChat.ownerId
   const groupRoom = current?.kind === 'group' && !contactChat
     ? directory?.rooms.find(room => messagingConversationId('group', room.id) === current.id) : undefined
@@ -1075,6 +1104,21 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     }
   }
 
+  function navigateReception(enter: boolean) {
+    const scroll = sidebar.parentElement
+    if (scroll && enter) receptionScroll.current = scroll.scrollTop
+    selectView(enter ? 'reception' : 'recent')
+    win.requestAnimationFrame(() => {
+      if (scroll) scroll.scrollTop = enter ? 0 : receptionScroll.current
+      const button = enter ? receptionBack.current : receptionEntry.current
+      button?.focus({ preventScroll: true })
+    })
+  }
+
+  const receptionContent = sections.reception[0] && <SessionRowContent conversation={sections.reception[0]}
+    receptionUnread={sections.unread} namesById={namesById} selfAvatar={selfAvatar} />
+  const backContent = <span className="im-reception-back"><MessagingIcon name="right" />智能体接待
+    <span>{sections.reception.length}</span></span>
   const sessionRow = (item: MessagingConversation) =>
     <button key={item.id} type="button" className="im-session" aria-current={item.id === selection ? 'true' : undefined}
       title={item.title} aria-label={item.unread ? `${item.title}，${item.unread} 条未读` : item.title} onClick={() => void select(item.id)}
@@ -1085,11 +1129,20 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
 
   return <ContactAvatars.Provider value={accountId ? { accountId, revisions: contactAvatarRevisions, load: loadContactAvatar } : null}>
     {quickRows.map(({ host, key }) => {
+      if (key === receptionKey) return createPortal(receptionContent, host, key)
+      if (key === receptionBackKey) return createPortal(backContent, host, key)
       const item = quickConversations?.get(key)
       return item && createPortal(<SessionRowContent conversation={item} namesById={namesById} selfAvatar={selfAvatar}
         assistant={assistants.get(item.id)} contactAssistant={contactChats.get(item.id)} />, host, key)
     })}
     {createPortal(active && <div className="im-sidebar" aria-label="聊天会话和联系人">
+      {view === 'reception' ? <>
+        <div className="im-sidebar-heading">
+          <button type="button" ref={receptionBack} aria-label="返回最近会话" title="返回最近会话"
+            onClick={() => navigateReception(false)}>{backContent}</button>
+        </div>
+        <div className="im-recent im-reception-rows" aria-label="智能体接待">{sections.reception.map(sessionRow)}</div>
+      </> : <>
       <div className="im-sidebar-heading">
         <div className="im-sidebar-tabs" role="tablist" aria-label="聊天侧边栏" onKeyDown={event => {
           if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
@@ -1115,21 +1168,13 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
         </div>
       </div>
       {view === 'recent' ? <div className="im-recent" aria-label="最近会话">
-        {sections.reception.length > 0 && <div className="im-reception">
-          <button type="button" className="im-reception-toggle" aria-expanded={receptionOpen} aria-controls={receptionId}
-            aria-label={`智能体接待，${sections.reception.length} 个会话，${sections.unread} 条未读`}
-            onClick={() => setReceptionOpen(open => !open)}>
-            <MessagingIcon name="folder" />
-            <strong>智能体接待</strong>
-            <span className="im-reception-count">{sections.reception.length}</span>
-            {sections.unread > 0 && <span className="im-session-unread">{sections.unread > 99 ? '99+' : sections.unread}</span>}
-            <MessagingIcon name="right" />
-          </button>
-          <div id={receptionId} className="im-reception-rows" hidden={!receptionOpen}>
-            {receptionOpen && sections.reception.map(sessionRow)}
-          </div>
-        </div>}
-        {recent.map(sessionRow)}
+        {sections.rows.map(item => item === receptionKey
+          ? <button key={receptionKey} type="button" className="im-session" ref={receptionEntry}
+              aria-label={`智能体接待，${sections.reception.length} 个会话，${sections.unread} 条未读`}
+              aria-current={participatingOwner ? 'true' : undefined} onClick={() => navigateReception(true)}>
+              {receptionContent}
+            </button>
+          : sessionRow(item))}
         {!recent.length && !sections.reception.length && <p className="im-sidebar-empty">{snapshot.status === 'connecting' ? '正在加载…' : '暂无会话'}</p>}
       </div> : <>
         <div id={contactSearchId} className="im-contact-search" data-open={searchOpen} aria-hidden={!searchOpen}>
@@ -1195,6 +1240,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
             openAssistant={personId => void openContactAssistant(personId)} />}
           {!assistantContacts.length && !showSelfContact && !addedContacts.length && !organizationContacts.length && <p className="im-sidebar-empty">{searchTerm ? '没有匹配的联系人' : '暂无联系人'}</p>}
         </div>
+      </>}
       </>}
     </div>, sidebar)}
     <div className="im-layout" ref={chatScope} onKeyDown={event => {
