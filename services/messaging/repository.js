@@ -105,7 +105,7 @@ const permitsGroupMention = seat => `NOT EXISTS (
 
 const roomRows = `
   SELECT r.id, CASE WHEN actor.user_id=private_chat.owner_user_id
-      THEN substr(${displayNameColumn('request_user')} || ' · ' || coalesce(json_extract(profile.payload, '$.name'), private_seat.name), 1, 160)
+      THEN substr(${displayNameColumn('request_user')} || '与' || coalesce(json_extract(profile.payload, '$.name'), private_seat.name), 1, 157) || '的会话'
       ELSE coalesce(substr(${displayNameColumn('peer_user')} || '的' || json_extract(profile.payload, '$.name'), 1, 160), r.name) END AS name,
     CASE WHEN private_chat.shared=1 THEN requester.user_id END AS requesterId,
     u.id AS memberId, owner.user_id AS ownerId,

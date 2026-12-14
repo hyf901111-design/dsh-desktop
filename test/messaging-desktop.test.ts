@@ -90,7 +90,7 @@ describe('desktop messaging', () => {
     const owner = account()
     const bot = { id: 'assistant-' + randomUUID(), name: 'Paris', character: 'paris',
       ownerId: owner.accountId, requesterId: 'contact-b' }
-    const room = { id: 'shared-room', name: '同事乙 · Paris', memberIds: ['contact-b', owner.accountId], contactAssistant: bot }
+    const room = { id: 'shared-room', name: '同事乙与Paris的会话', memberIds: ['contact-b', owner.accountId], contactAssistant: bot }
     const conversationId = 'group:' + room.id
     const question = { id: 'question', roomId: room.id, senderId: bot.requesterId, senderName: '同事乙',
       text: '明天几点？', createdAt: 100, attachments: [], mentions: [bot.id], groupKnowledgeAssignments: [bot.id] }

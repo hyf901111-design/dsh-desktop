@@ -1797,7 +1797,7 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
       requesterId:'guest', ownerId:'owner' }
     const owner = { id:'owner',name:'林知夏' }, guest = { id:'guest',name:'周宁' }
     const self = window.ownerView ? owner : guest
-    const room = { id:'shared', name:window.ownerView ? '周宁 · Paris' : '林知夏的Paris',
+    const room = { id:'shared', name:window.ownerView ? '周宁与Paris的会话' : '林知夏的Paris',
       contactAssistant:bot, memberIds:['guest','owner'] }
     const conversationId = 'group:shared'
     const messages = [guest,bot,owner].map((p,i) => ({ id:'msg-'+i, conversationId, status:'sent',
@@ -1807,8 +1807,25 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
       directory:{ self,organization:{ id:'org',name:'组织' },contacts:[guest,owner],rooms:[room] },
       conversations:[{ id:conversationId, title:room.name, kind:'group', memberIds:room.memberIds,
         lastMessage:messages.at(-1), updatedAt:Date.now(), unread:0 }] }
+    if (window.ownerView) {
+      const second = { ...room, id:'second', name:'赵云与Paris的会话', memberIds:['visitor','owner'],
+        contactAssistant:{...bot,id:'other-seat',requesterId:'visitor'} }
+      snapshot.directory.rooms.push(second)
+      snapshot.directory.contacts.push({id:'visitor', name:'赵云'})
+      snapshot.unread=8
+      snapshot.conversations[0].unread=2
+      snapshot.conversations.push(
+        {...snapshot.conversations[0], id:'group:second',title:second.name,memberIds:second.memberIds,unread:3},
+        {id:'direct:guest',kind:'direct',title:'周宁',unread:3,updatedAt:Date.now()})
+    }
     mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
       filePath:()=>'',copyText:async()=>{},request:async req=>{
+        if (req.action==='mark-read') {
+          const item = snapshot.conversations.find(c=>c.id===req.conversationId)
+          snapshot.unread-=item.unread
+          item.unread=0
+          return {...snapshot}
+        }
         if (req.action==='thread') return { conversationId,messages,draft:{ conversationId,text:'',attachments:[],mentions:[] } }
         if (req.action==='list-reactions') return {messages:[],recent:[]}
         if (req.action==='send') {
@@ -1824,10 +1841,42 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
     for (const ownerView of [false,true]) {
       const page = await browser.newPage({ viewport:{ width:750, height:625 } })
       page.setDefaultTimeout(3000)
-      await page.setContent('<!doctype html><style>body{margin:0;display:flex;height:100vh}aside{width:245px}main{flex:1;position:relative}</style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div data-srb-navigation-scroll></div></aside><main class="pI_x6G_centerCol" data-pane="conversation"></main>')
+      await page.setContent('<!doctype html><style>body{margin:0;display:flex;height:100vh}aside{width:245px}main{flex:1;position:relative}</style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><button data-messaging-entry>聊天</button><div data-srb-navigation-scroll></div></aside><main class="pI_x6G_centerCol" data-pane="conversation"></main>')
       await page.evaluate((owner: boolean) => Reflect.set(window,'ownerView',owner), ownerView)
       await page.addScriptTag({content:bundle.outputFiles[0]!.text})
-      await page.getByRole('button',{name:ownerView ? '周宁 · Paris' : '林知夏的Paris',exact:true}).click()
+      const reception = page.getByRole('button',{name:/^智能体接待/})
+      if (ownerView) {
+        await reception.waitFor()
+        expect(await reception.getAttribute('aria-expanded')).toBe('false')
+        expect(await reception.getAttribute('aria-label')).toBe('智能体接待，2 个会话，5 条未读')
+        expect(await page.locator('.im-recent .im-session').allTextContents()).toHaveLength(1)
+        const rail = page.locator('[data-dsh-sidebar-root]')
+        await rail.evaluate((node: HTMLElement) => { node.dataset.dshSidebarWide='false' })
+        await page.locator('[data-messaging-entry]').press('ArrowDown')
+        const panel = page.getByRole('navigation',{name:'切换聊天会话'})
+        const quickReception = panel.getByRole('button',{name:'智能体接待 · 5 条未读'})
+        await quickReception.waitFor()
+        expect(await quickReception.getAttribute('aria-expanded')).toBe('false')
+        expect(await panel.locator('strong').allTextContents()).toEqual(['周宁'])
+        await quickReception.press('Enter')
+        await panel.getByText('赵云与Paris的会话').waitFor()
+        await page.keyboard.press('Escape')
+        await panel.waitFor({state:'detached'})
+        await rail.evaluate((node: HTMLElement) => { node.dataset.dshSidebarWide='true' })
+        await reception.click()
+        expect(await page.locator('.im-reception-rows strong').allTextContents()).toEqual(['周宁与Paris的会话','赵云与Paris的会话'])
+        expect(await page.locator('.im-reception-agent [data-character=paris]').count()).toBe(2)
+        expect(await page.locator('.im-reception-rows .im-session-avatar > .im-avatar').allTextContents()).toEqual(['周','赵'])
+        await page.getByRole('button',{name:'周宁与Paris的会话，2 条未读'}).click()
+        await expect.poll(() => reception.getAttribute('aria-label')).toBe('智能体接待，2 个会话，3 条未读')
+        await reception.click()
+        expect(await page.locator('.im-reception-rows .im-session').count()).toBe(0)
+        await reception.click()
+        expect(await page.getByRole('button',{name:'赵云与Paris的会话，3 条未读'}).count()).toBe(1)
+      } else {
+        await page.getByRole('button',{name:'林知夏的Paris',exact:true}).click()
+        expect(await reception.count()).toBe(0)
+      }
       await page.getByText(ownerView ? /以本人身份回复/ : /智能体主人可查看/).waitFor()
       expect(await page.locator('.im-sender').allTextContents()).toEqual(ownerView ? ['周宁','Paris'] : ['Paris','林知夏'])
       expect(await page.getByRole('button',{name:'群资料和成员'}).count()).toBe(0)

@@ -476,7 +476,7 @@ try {
   assert.equal((await openShared()).id, sharedRoom.id)
   const ownerView = await sharedDirectory('owner')
   assert.deepEqual(ownerView.memberIds.sort(), [names.asker,names.owner].sort())
-  assert.ok(ownerView.name.includes(names.asker) && ownerView.name.includes(agent.name))
+  assert.equal(ownerView.name, names.asker + '与' + agent.name + '的会话')
   assert.equal(ownerView.contactAssistant.unavailable, undefined)
   assert.equal((await sharedDirectory('asker')).contactAssistant.ownerId, names.owner)
   assert.equal((await json(request('/directory','owner'))).rooms.find(r => r.id === sharedRoom.id).contactAssistant.unavailable, true)

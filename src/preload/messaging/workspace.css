@@ -97,7 +97,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-recent,.im-contacts { display: grid; gap: 4px; animation: im-fade-in 130ms ease-out; }
 .im-added-contacts,.im-organization-contacts { display: grid; gap: 4px; min-width: 0; }
 .im-added-contacts + .im-organization-contacts > .im-org-label { padding-block-start: 8px; border-block-start: 1px solid var(--im-line); }
-.im-sidebar .im-session, #ework-messaging-session-switcher nav button {
+.im-sidebar .im-session, #ework-messaging-session-switcher nav section > div > button:not(.ework-switcher-more) {
   display: block;
   width: 100%;
   height: 56px;
@@ -105,7 +105,24 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   border-radius: 8px;
   text-align: start;
 }
-#ework-messaging-session-switcher nav section > div { display: grid; gap: 4px; }
+#ework-messaging-session-switcher nav section > div:not([hidden]) { display: grid; gap: 4px; }
+.im-reception { min-width: 0; }
+.im-sidebar .im-reception-toggle {
+  width: 100%; min-height: 40px; padding: 6px 9px; gap: 8px; justify-content: start;
+}
+.im-reception-toggle strong { font-size: 14px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; }
+.im-reception-toggle > .im-icon:first-child { margin-inline: 6px; width: 20px; height: 20px; color: var(--im-muted); }
+.im-reception-count { margin-inline-end: auto; color: var(--im-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.im-reception-toggle > .im-icon:last-child { width: 14px; height: 14px; color: var(--im-muted); }
+.im-reception-toggle[aria-expanded=true] > .im-icon:last-child { transform: rotate(90deg); }
+.im-reception-toggle .im-session-unread { position: static; flex: none; }
+.im-reception-rows { display: grid; gap: 4px; padding: 2px 0 5px 8px; border-bottom: 1px solid var(--im-line); }
+.im-reception-agent {
+  position: absolute; inset-inline-end: -4px; bottom: -3px; width: 18px; height: 18px;
+  display: grid; place-items: center; border-radius: 50%; background: var(--im-panel);
+}
+.im-session-avatar .im-reception-agent .im-avatar { width: 15px; height: 15px; }
+.im-reception-agent :is(.im-athena-face,.im-assistant-face) { animation: none; }
 #ework-messaging-session-switcher nav button:focus-visible { text-decoration: none; }
 .im-session-content {
   display: grid;
