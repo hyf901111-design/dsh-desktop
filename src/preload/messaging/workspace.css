@@ -360,7 +360,8 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 .im-hover-actions .im-icon { width: 14px; height: 14px; color: var(--im-muted); }
 .im-hover-actions button:is(:hover,:focus-visible) .im-icon { color: var(--im-ink); }
-.im-message:is(:focus-within,[data-menu=true],:has(> :is(.im-message-avatar,.im-hover-actions):hover, .im-bubble-stack > :hover)) .im-hover-actions {
+.im-message:is([data-menu=true],:has(> .im-message-avatar:hover, .im-bubble-stack > :hover)) > .im-hover-actions,
+.im-hover-actions:is(:hover,:has(:focus-visible)) {
   opacity: 1; transform: none; pointer-events: auto;
 }
 .im-reaction-chips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 100%; }
