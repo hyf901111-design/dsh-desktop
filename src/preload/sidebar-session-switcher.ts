@@ -32,6 +32,7 @@ export type SwitcherActivitySlot = { host: HTMLElement; key: string; boardSessio
 export type SwitcherRowSlot = { host: HTMLElement; key: string }
 type SwitcherSource<Row extends SwitcherRow> = {
   recentRows?(english: boolean): Row[] | undefined
+  navigate?(row: Row): boolean
   groups?(english: boolean): SwitcherGroup<Row>[]
   current(): string | null | undefined
   setActivitySlots?(slots: SwitcherActivitySlot[]): void
@@ -178,6 +179,12 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
         if (row.sessionId && row.sessionId === current) item.setAttribute('aria-current', 'true')
         item.onclick = async event => {
           if (opening) return
+          if (source.navigate?.(row)) {
+            render()
+            list.scrollTop = 0
+            controls()[0]?.focus({ preventScroll: true })
+            return
+          }
           opening = true
           close()
           if (event.detail === 0) home?.focus({ preventScroll: true })

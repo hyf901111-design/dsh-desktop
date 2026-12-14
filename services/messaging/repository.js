@@ -104,13 +104,17 @@ const permitsGroupMention = seat => `NOT EXISTS (
 )`
 
 const roomRows = `
-  SELECT r.id, coalesce(substr(${displayNameColumn('peer_user')} || '的' || json_extract(profile.payload, '$.name'), 1, 160), r.name) AS name,
+  SELECT r.id, CASE WHEN actor.user_id=private_chat.owner_user_id
+      THEN substr(${displayNameColumn('request_user')} || '与' || coalesce(json_extract(profile.payload, '$.name'), private_seat.name), 1, 157) || '的会话'
+      ELSE coalesce(substr(${displayNameColumn('peer_user')} || '的' || json_extract(profile.payload, '$.name'), 1, 160), r.name) END AS name,
+    CASE WHEN private_chat.shared=1 THEN requester.user_id END AS requesterId,
     u.id AS memberId, owner.user_id AS ownerId,
     CASE WHEN NOT ${sharesOrganization('actor', 'm')} THEN ${displayNameColumn('u')} END AS externalMemberName,
     avatar.revision AS avatarRevision, private_seat.id AS contactAssistantId, private_chat.owner_user_id AS contactOwnerId,
     coalesce(json_extract(profile.payload, '$.name'), private_seat.name) AS contactAssistantName,
     coalesce(json_extract(profile.payload, '$.character'), private_seat.character) AS contactAssistantCharacter,
-    peer_user.disabled=0 AND ${contactAssistantEnabled} AND ${canChatWithContactAssistant('actor', 'peer')} AS contactAssistantAvailable
+    request_user.disabled=0 AND peer_user.disabled=0 AND ${contactAssistantEnabled}
+      AND ${canChatWithContactAssistant('requester', 'peer')} AS contactAssistantAvailable
   FROM (${memberScope}) actor
   JOIN yigoutong_room_members own ON own.membership_id = actor.membership_id
   JOIN yigoutong_rooms r ON r.id = own.room_id
@@ -121,6 +125,8 @@ const roomRows = `
   LEFT JOIN yigoutong_room_owners owners ON owners.room_id = r.id
   LEFT JOIN yigoutong_organization_members owner ON owner.membership_id = owners.membership_id
   LEFT JOIN yigoutong_contact_assistant_rooms private_chat ON private_chat.room_id=r.id
+  LEFT JOIN yigoutong_organization_members requester ON requester.membership_id=private_chat.requester_membership_id
+  LEFT JOIN users request_user ON request_user.id=requester.user_id
   LEFT JOIN yigoutong_room_assistants private_seat ON private_seat.room_id=private_chat.room_id
   LEFT JOIN users peer_user ON peer_user.id=private_chat.owner_user_id
   LEFT JOIN yigoutong_organization_members peer ON peer.user_id=peer_user.id
@@ -162,10 +168,10 @@ const roomJoinRows = `
 function collectRooms(rows, assistants, joins = []) {
   const roomById = new Map()
   for (const { id, name, memberId, ownerId, externalMemberName, avatarRevision,
-    contactAssistantId, contactOwnerId, contactAssistantName, contactAssistantCharacter, contactAssistantAvailable } of rows) {
+    contactAssistantId, contactOwnerId, contactAssistantName, contactAssistantCharacter, contactAssistantAvailable, requesterId } of rows) {
     if (!roomById.has(id)) roomById.set(id, { id, name, memberIds: [], ...(ownerId ? { ownerId } : {}),
       ...(contactAssistantId && { contactAssistant: { id: contactAssistantId, ownerId: contactOwnerId, name: contactAssistantName,
-        character: contactAssistantCharacter, ...(contactAssistantAvailable ? {} : { unavailable: true }) } }) })
+        character: contactAssistantCharacter, ...(requesterId && { requesterId }), ...(contactAssistantAvailable ? {} : { unavailable: true }) } }) })
     const room = roomById.get(id)
     room.memberIds.push(memberId)
     if (externalMemberName) (room.externalMembers ??= []).push({ id: memberId, name: externalMemberName, ...withAvatar(avatarRevision) })
@@ -225,26 +231,26 @@ const contactAssistantProfiles = `
   WHERE ${contactAssistantEnabled} AND ${canChatWithContactAssistant('actor', 'peer')}
 `
 
-export async function openContactAssistant(db, actor, ownerId, now) {
+export async function openContactAssistant(db, actor, ownerId, now, shared = false) {
   const id = crypto.randomUUID()
   const [, , , , rows] = await db.batch([
     db.prepare(`INSERT INTO yigoutong_rooms (id, organization_id, name, created_at, creation_id)
       SELECT ?3, assistant.organizationId, substr(assistant.ownerName || '的' || assistant.name, 1, 160), ?5, ?3
       FROM (${contactAssistantProfiles}) assistant WHERE assistant.ownerId=?2 AND NOT EXISTS (
-        SELECT 1 FROM yigoutong_contact_assistant_rooms WHERE requester_membership_id=?4 AND owner_user_id=?2
-      )`).bind(actor.user_id, ownerId, id, actor.membership_id, now),
-    db.prepare(`INSERT INTO yigoutong_contact_assistant_rooms (room_id, requester_membership_id, owner_user_id)
-      SELECT id, ?2, ?3 FROM yigoutong_rooms WHERE id=?1`).bind(id, actor.membership_id, ownerId),
+        SELECT 1 FROM yigoutong_contact_assistant_rooms WHERE requester_membership_id=?4 AND owner_user_id=?2 AND shared=?6
+      )`).bind(actor.user_id, ownerId, id, actor.membership_id, now, Number(shared)),
+    db.prepare(`INSERT INTO yigoutong_contact_assistant_rooms (room_id, requester_membership_id, owner_user_id, shared)
+      SELECT id, ?2, ?3, ?4 FROM yigoutong_rooms WHERE id=?1`).bind(id, actor.membership_id, ownerId, Number(shared)),
     db.prepare(`INSERT INTO yigoutong_room_members (room_id, membership_id)
       SELECT room_id, requester_membership_id FROM yigoutong_contact_assistant_rooms WHERE room_id=?`).bind(id),
-    // The caller is the sole room member. The contact supplies the hosted profile.
+    // The requester hosts the delivery seat. Add the owner only on the first accepted shared message.
     db.prepare(`INSERT INTO yigoutong_room_assistants (room_id, owner_membership_id, id, profile_id, name, character)
       SELECT private_chat.room_id, private_chat.requester_membership_id, 'assistant-' || private_chat.room_id,
         '${primaryAssistant}', assistant.name, assistant.character
       FROM yigoutong_contact_assistant_rooms private_chat
       JOIN (${contactAssistantProfiles}) assistant ON assistant.ownerId=private_chat.owner_user_id
       WHERE private_chat.room_id=?2`).bind(actor.user_id, id),
-    db.prepare(`${roomRows} WHERE private_chat.owner_user_id=?2`).bind(actor.user_id, ownerId)
+    db.prepare(`${roomRows} WHERE private_chat.owner_user_id=?2 AND private_chat.shared=?3`).bind(actor.user_id, ownerId, Number(shared))
   ])
   const saved = collectRooms(rows.results, [])[0]
   return saved?.contactAssistant && !saved.contactAssistant.unavailable ? saved : null
@@ -255,7 +261,7 @@ export async function readContactAssistantRoom(db, actor, roomId) {
   return collectRooms(row ? [row] : [], [])[0]?.contactAssistant
 }
 
-export async function readDirectory(db, user, hostedAssistants = false) {
+export async function readDirectory(db, user, hostedAssistants = false, participation = false) {
   const [organizations, contacts, externalContacts, rooms, personalContacts, assistants, joins, contactAssistants] = await db.batch([
     db.prepare(`
       SELECT o.id, o.name FROM (${memberScope}) actor
@@ -318,7 +324,12 @@ export async function readDirectory(db, user, hostedAssistants = false) {
       ...contact, ...withAvatar(avatarRevision)
     })) }),
     ...(hostedAssistants && { contactAssistants: contactAssistants.results }),
-    rooms: collectRooms(rooms.results, assistants.results, joins.results)
+    ...(hostedAssistants && participation && { contactParticipation: true }),
+    rooms: collectRooms(rooms.results, assistants.results, joins.results).map(room => {
+      if (participation || !room.contactAssistant?.requesterId) return room
+      // Older clients only accept one member and do not disclose the audience.
+      return { ...room, memberIds: [user.id], contactAssistant: { ...room.contactAssistant, unavailable: true } }
+    })
   }
 }
 
@@ -662,8 +673,12 @@ export async function sendMessage(db, actor, message, fingerprint, reminder, kno
         JOIN yigoutong_organization_members peer ON peer.user_id=private_chat.owner_user_id
         JOIN users target ON target.id=peer.user_id AND target.disabled=0
         JOIN yigoutong_assistant_sync profile ON profile.user_id=target.id AND profile.kind='profile' AND profile.assistant_id='${primaryAssistant}'
-        WHERE private_chat.room_id=?3 AND private_chat.requester_membership_id=actor.membership_id
-          AND ${contactAssistantEnabled} AND ${canChatWithContactAssistant('actor', 'peer')}
+        JOIN yigoutong_organization_members requester ON requester.membership_id=private_chat.requester_membership_id
+        JOIN users caller ON caller.id=requester.user_id AND caller.disabled=0
+        WHERE private_chat.room_id=?3 AND ${knowledge.ownerReply
+          ? 'private_chat.shared=1 AND peer.membership_id=actor.membership_id'
+          : 'requester.membership_id=actor.membership_id'}
+          AND ${contactAssistantEnabled} AND ${canChatWithContactAssistant('requester', 'peer')}
       ))` : '0'})
       AND (EXISTS (SELECT 1 FROM audience) OR EXISTS (
         SELECT 1 FROM yigoutong_room_assistants WHERE room_id=?3 AND owner_membership_id=actor.membership_id
@@ -716,6 +731,14 @@ export async function sendMessage(db, actor, message, fingerprint, reminder, kno
     `).bind(...route, message.id, attempt, fingerprint, now, expires, mentions, attachments,
       assistantId, message.replyTo ?? null, ...(reminder ? [reminder.id, reminder.revision, reminder.dueAt, message.text]
         : knowledge?.replyTask ? [knowledge.replyTask, message.text] : [])),
+    ...(knowledge?.sharedRequest ? [db.prepare(`
+      INSERT OR IGNORE INTO yigoutong_room_members(room_id, membership_id)
+      SELECT chat.room_id, owner.membership_id FROM yigoutong_contact_assistant_rooms chat
+      JOIN yigoutong_organization_members owner ON owner.user_id=chat.owner_user_id
+      JOIN yigoutong_send_receipts receipt ON receipt.id=?2 AND receipt.attempt_id=?3
+        AND receipt.sender_membership_id=chat.requester_membership_id
+      WHERE chat.room_id=?1 AND chat.shared=1
+    `).bind(message.roomId, message.id, attempt)] : []),
     ...(message.roomId && message.mentions.length ? [db.prepare(`
       INSERT OR IGNORE INTO yigoutong_room_assistant_mentions (message_id, room_id, assistant_id, root_message_id, correction)
       SELECT receipt.id, a.room_id, a.id, COALESCE(parent.root_message_id, source.group_continuation, parent.message_id),

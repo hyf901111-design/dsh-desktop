@@ -28,7 +28,7 @@ export const MESSAGING_FORWARD_BYTES = 64 * 1024
 
 export type MessagingPerson = { id: string; name: string; avatarRevision?: string; assistantCharacter?: string; groupMentionEnabled?: false }
 export type MessagingContactAssistant = AthenaIdentity & { ownerId: string }
-export type MessagingContactAssistantChat = AthenaIdentity & { id: string; ownerId: string | null; unavailable?: true }
+export type MessagingContactAssistantChat = AthenaIdentity & { id: string; ownerId: string | null; requesterId?: string; unavailable?: true }
 export type MessagingOrganizationContact = MessagingPerson & { organizationIds?: string[] }
 export type MessagingContactMatch = { contact: MessagingPerson; external: boolean; added: boolean }
 export type MessagingExternalContact = MessagingPerson & { added: boolean }
@@ -68,6 +68,7 @@ export type MessagingDirectory = {
   contacts: MessagingOrganizationContact[]
   externalContacts?: MessagingExternalContact[]
   personalContacts?: MessagingPerson[]
+  contactParticipation?: true
   contactAssistants?: MessagingContactAssistant[]
   rooms: MessagingRoom[]
 }

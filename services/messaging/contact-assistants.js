@@ -15,7 +15,8 @@ export const canChatWithContactAssistant = (actor, owner) => `(
   ${actor}.user_id <> ${owner}.user_id AND (
     ${sharesOrganization(actor, owner)} OR ${addedExternalContact(actor, owner)} OR ${addedExternalContact(owner, actor)} OR
     EXISTS (SELECT 1 FROM yigoutong_room_members mine JOIN yigoutong_room_members theirs ON theirs.room_id=mine.room_id
-      WHERE mine.membership_id=${actor}.membership_id AND theirs.membership_id=${owner}.membership_id) OR
+      LEFT JOIN yigoutong_contact_assistant_rooms chat ON chat.room_id=mine.room_id
+      WHERE chat.room_id IS NULL AND mine.membership_id=${actor}.membership_id AND theirs.membership_id=${owner}.membership_id) OR
     EXISTS (SELECT 1 FROM yigoutong_personal_contacts contact
       WHERE contact.owner_user_id=${actor}.user_id AND contact.contact_user_id=${owner}.user_id)
   )

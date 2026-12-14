@@ -138,6 +138,16 @@ try {
   await applyMigration('0034_group_correction_round.sql')
   await applyMigration('0035_remove_deleted_group_assistants.sql')
   await applyMigration('0036_group_assistant_departures.sql')
+  const legacyChat = randomUUID()
+  await db.prepare("INSERT INTO yigoutong_rooms (id,organization_id,name,created_at,creation_id) VALUES (?1,'A','旧私聊',?2,?1)")
+    .bind(legacyChat,now).run()
+  await db.prepare(`INSERT INTO yigoutong_contact_assistant_rooms
+    SELECT ?, membership_id, 'bob' FROM yigoutong_organization_members WHERE user_id='alice'`).bind(legacyChat).run()
+  await applyMigration('0037_contact_assistant_participation.sql')
+  assert.equal((await db.prepare('SELECT shared FROM yigoutong_contact_assistant_rooms WHERE room_id=?').bind(legacyChat).first()).shared, 0)
+  await assert.rejects(db.prepare(`INSERT INTO yigoutong_room_members
+    SELECT ?, membership_id FROM yigoutong_organization_members WHERE user_id='bob'`).bind(legacyChat).run(), /Private assistant conversation/)
+  await db.prepare('DELETE FROM yigoutong_rooms WHERE id=?').bind(legacyChat).run()
   const roomHistory = process.argv.includes('--room-history')
   if (!roomHistory) await applyMigration('0028_yigoutong_room_history.sql')
   if (roomHistory) {
