@@ -593,7 +593,13 @@ body .sRp_composer .wSkVaW_composerStack [data-odyssey-composer-workspace][data-
   width: var(--sidebar-rail-width);
   box-sizing: border-box;
 }
-[data-sidebar-resizing] :is(.hHd-Xa_railIn, .hHd-Xa_fading, .hHd-Xa_wide) { animation: none !important; }
+/* The reveal already blends these surfaces. Suppress only their entrance
+   animations, leaving button hover and pressed transitions intact. */
+[data-sidebar-drag-appearance] .hHd-Xa_wide,
+[data-sidebar-drag-appearance] .hHd-Xa_railIn :is(.hHd-Xa_iconButton, .hHd-Xa_newSession, .hHd-Xa_regionArea, .hHd-Xa_footArea) {
+  animation: none !important;
+}
+[data-sidebar-resizing] .hHd-Xa_fading > * { transition: none !important; }
 
 /* Both images keep native glyph sizes. The edge controls the clip and the
    blend directly, so reversing a gesture retraces the same appearance. */
