@@ -166,6 +166,8 @@ if (resume) {
       await applyMigration('0032_yigoutong_contact_assistants.sql')
     if (!(await db.prepare("PRAGMA table_info(yigoutong_room_assistant_mentions)").all()).results.some(column => column.name === 'correction'))
       await applyMigration('0034_group_correction_round.sql')
+    await applyMigration('0035_remove_deleted_group_assistants.sql')
+    await applyMigration('0036_group_assistant_departures.sql')
   }
 }
 if (!resume) {
@@ -177,7 +179,8 @@ if (!resume) {
     '0020_yigoutong_group_assistants.sql', '0021_yigoutong_assistant_typing.sql', '0022_yigoutong_reactions.sql',
     '0023_yigoutong_group_reminders.sql', '0024_yigoutong_room_join_notices.sql', '0025_yigoutong_account_history.sql',
     '0026_yigoutong_assistant_sync.sql', '0027_yigoutong_assistant_memory_pages.sql', '0028_yigoutong_room_history.sql',
-    '0029_cloud_knowledge.sql', '0030_group_knowledge_tasks.sql', '0031_group_collaboration.sql', '0032_yigoutong_contact_assistants.sql', '0034_group_correction_round.sql')
+    '0029_cloud_knowledge.sql', '0030_group_knowledge_tasks.sql', '0031_group_collaboration.sql', '0032_yigoutong_contact_assistants.sql',
+    '0034_group_correction_round.sql', '0035_remove_deleted_group_assistants.sql', '0036_group_assistant_departures.sql')
   for (const name of migrations) await applyMigration(name)
   const invite = 'local-acceptance-20260911'
   // Four seeded identities plus enough UI registrations for the 11-member

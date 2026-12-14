@@ -578,6 +578,8 @@ it('lets a group member invite contacts and their own assistant and shows the jo
     })
     window.addLaterMessage = () => {
       messages.push({ ...message, id: 'later', createdAt: now + 30, text: '邀请后的消息' })
+      joinNotices.push({ id: 'removed', createdAt: now + 25, people: [joinNotices[1].people[1]], reason: 'removed' },
+        { id: 'deleted', createdAt: now + 35, people: [{ id: 'assistant-98765432-1111-4111-8111-0123456789ac', name: '周宁的助手', assistantCharacter: 'athena' }], reason: 'deleted' })
       app.changed()
     }
     joinNotices.push({ id: 'invite-1', createdAt: now + 10, people: [contact] })
@@ -589,12 +591,21 @@ it('lets a group member invite contacts and their own assistant and shows the jo
     page.setDefaultTimeout(4000)
     await page.setContent('<style>body{display:flex;height:100vh}aside{width:245px}main{flex:1;position:relative}</style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div data-srb-navigation-scroll></div></aside><main class="pI_x6G_centerCol"></main>')
     await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
+    await page.getByRole('button', { name: '已有群聊', exact: true }).waitFor()
+    const photo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+    await page.evaluate((image: string) => {
+      const avatar = document.createElement('span')
+      avatar.append(Object.assign(document.createElement('img'), { src: image }))
+      window.dispatchEvent(new CustomEvent('sherlock:account-state', { detail: { accountId: 'self', avatar } }))
+    }, photo)
     await page.getByRole('button', { name: '已有群聊', exact: true }).click()
     const history = page.getByRole('region', { name: '消息记录' })
     const timeline = history.locator('.im-message-empty, .im-bubble')
     await expect.poll(() => timeline.allTextContents()).toEqual(['群主沈诺 加入群聊', '邀请前的消息', '周宁 加入群聊'])
     await page.getByRole('button', { name: '群资料和成员' }).click()
     const details = page.getByRole('dialog', { name: '群资料' })
+    expect(await details.locator('.im-avatar[data-self="true"] img').getAttribute('src')).toBe(photo)
+    expect(await details.locator('.im-avatar[data-self="false"] img').count()).toBe(0)
     await details.getByRole('button', { name: '邀请成员' }).click()
     const invite = page.getByRole('dialog', { name: '邀请成员' })
     expect(await invite.getByRole('button', { name: '周宁', exact: true }).count()).toBe(0)
@@ -614,7 +625,8 @@ it('lets a group member invite contacts and their own assistant and shows the jo
     await page.locator('.im-mentions').getByRole('button', { name: '我的Apollo', exact: true }).waitFor()
     await page.evaluate(() => (window as any).addLaterMessage())
     await expect.poll(() => timeline.allTextContents()).toEqual([
-      '群主沈诺 加入群聊', '邀请前的消息', '周宁 加入群聊', '林远、我的Apollo 加入群聊', '邀请后的消息'
+      '群主沈诺 加入群聊', '邀请前的消息', '周宁 加入群聊', '林远、我的Apollo 加入群聊',
+      '我的Apollo 已被移出群聊', '邀请后的消息', '周宁的助手 已被删除，退出群聊'
     ])
   } finally { await browser.close() }
 }, 20000)
@@ -1717,8 +1729,9 @@ it('shows accepted reports and jumps from group progress to the delivered attach
     const final = { ...defaults, id: 'final', senderId: lead.id, senderName: lead.name, replyTo: trigger.id,
       text: '任务已交付', attachments: [{ id: 'artifact', name: '汇总.md', mime: 'text/markdown', size: 100 }] }
     const root = createRoot(document.getElementById('root'))
-    window.stage = (stage, failures = 0) => root.render(React.createElement(Messages, {
-      group:true, accountId:'self', conversationId, people:[lead, first, second], active:true, canSend:true,
+    window.stage = (stage, failures = 0, absent = '') => root.render(React.createElement(Messages, {
+      group:true, accountId:'self', conversationId, people:[lead, first, second].filter(person => person.name !== absent),
+      directory:{rooms:[{id:'qa'}], contacts:[]}, active:true, canSend:true,
       messages:[dispatch, { ...report, groupRunFailed: failures === 2 }, ...[
         { ...trigger, groupRunFailed: failures > 0 },
         stage === 4 ? { ...final, text: '@核对助手 请补充编号。', attachments: [] } :
@@ -1737,11 +1750,19 @@ it('shows accepted reports and jumps from group progress to the delivered attach
     await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
     const progress = page.locator('[aria-label="协作进度"]')
     await progress.getByText('已回报 1/2').waitFor()
+    await page.evaluate(() => Reflect.get(window, 'stage')(0, 0, '流程助手'))
+    await progress.getByText('协作者已退群').waitFor()
+    await progress.getByText('完成 1/2 · 未完成 1 项').waitFor()
+    await page.evaluate(() => Reflect.get(window, 'stage')(0, 0, '领队'))
+    await progress.getByText('派单智能体已退群').waitFor()
+    await page.evaluate(() => Reflect.get(window, 'stage')(0))
     await progress.getByRole('button', { name: /核对助手/ }).click()
     await expect.poll(() => page.locator('[data-message-id="report"]').getAttribute('data-reply-highlight')).toBe('true')
     await page.evaluate(() => Reflect.get(window, 'stage')(1))
     await progress.getByText('已收齐回报 · 等待汇总').waitFor()
     await page.evaluate(() => Reflect.get(window, 'stage')(2))
+    await progress.getByText('已交付 · 1 个附件').waitFor()
+    await page.evaluate(() => Reflect.get(window, 'stage')(2, 0, '流程助手'))
     await progress.getByText('已交付 · 1 个附件').waitFor()
     await progress.getByRole('button', { name: '定位附件' }).click()
     await page.locator('[data-message-id="final"]').getByRole('button', { name: '预览 汇总.md' }).waitFor()

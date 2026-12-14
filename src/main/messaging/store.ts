@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { DEFAULT_ATHENA_PROFILE, portableAthenaProfile, type AthenaProfile, type PortableAthenaProfile } from '../../shared/athena-profile'
 import {
   messagingConversationId, messagingDirectContacts, messagingRoomAssistantPeople, refreshDraftMentions, recalledMessagingMessage, isMessagingAssistant, isMessagingGroupAssistant, MESSAGING_ATHENA, MESSAGING_ATTACHMENT_COUNT, MESSAGING_GROUP_MEMBER_LIMIT,
-  type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft, type MessagingGroupJoinNotice, type MessagingReaction, type MessagingReactionState,
+  type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft, type MessagingGroupMemberNotice, type MessagingReaction, type MessagingReactionState,
   MESSAGING_STICKER_COUNT, type MessagingMessage, type MessagingPerson, type MessagingRoom, type MessagingSticker,
   type MessagingStickerImage, type MessagingThread, type MessagingWireMessage
 } from '../../shared/messaging'
@@ -257,15 +257,23 @@ export class MessagingStore {
     // the raw roster, without ever matching another owner's athena:personal.
     const directory = this.storedDirectory()
     if (!directory) return null
-    const profiles = new Map<string, AthenaProfile | undefined>()
-    for (const room of directory.rooms) for (const seat of room.assistants ?? []) {
-      if (seat.ownerId !== this.owner) continue
-      if (!profiles.has(seat.profileId)) profiles.set(seat.profileId, this.storedAthenaProfile(seat.profileId))
-      const profile = profiles.get(seat.profileId)
-      if (profile) {
-        seat.name = directory.self.name + '的' + profile.name
-        seat.character = profile.character
-      }
+    const profiles = new Map<string, AthenaProfile | undefined | null>()
+    for (const room of directory.rooms) {
+      if (!room.assistants) continue
+      room.assistants = room.assistants.filter(seat => {
+        if (seat.ownerId !== this.owner) return true
+        // Only an explicit deletion wins over a stale roster. A missing profile
+        // may still be downloading on a newly signed-in device.
+        const id = seat.profileId
+        if (!profiles.has(id)) profiles.set(id, this.assistantSyncDeleted(id) ? null : this.storedAthenaProfile(id))
+        const profile = profiles.get(id)
+        if (profile === null) return false
+        if (profile) {
+          seat.name = directory.self.name + '的' + profile.name
+          seat.character = profile.character
+        }
+        return true
+      })
     }
     return directory
   }
@@ -337,12 +345,13 @@ export class MessagingStore {
       const saveInitialRoster = this.db.prepare('INSERT OR IGNORE INTO group_join_notices VALUES(?, ?)')
       for (const room of directory.rooms) {
         const id = messagingConversationId('group', room.id)
-        for (const notice of room.joinNotices ?? []) saveJoin.run(notice.id, id, notice.createdAt, JSON.stringify(notice))
+        for (const notice of [...(room.joinNotices ?? []), ...(room.assistantDepartures ?? [])])
+          saveJoin.run(notice.id, id, notice.createdAt, JSON.stringify(notice))
         if (this.db.prepare('SELECT 1 FROM removed_conversations WHERE id=?').get(id)) continue
         this.upsertConversation({ id, title: room.name, kind: 'group', memberIds: room.memberIds, ownerId: room.ownerId }, 0)
         const external = new Map(room.externalMembers?.map(person => [person.id, person]))
-        const joined: MessagingPerson[] = room.memberIds.filter(member => member !== directory.self.id).flatMap(member => {
-          const person = people.get(member) ?? external.get(member)
+        const joined: MessagingPerson[] = room.memberIds.flatMap(member => {
+          const person = member === directory.self.id ? directory.self : people.get(member) ?? external.get(member)
           return person ? [{ id: person.id, name: person.name }] : []
         })
         joined.push(...messagingRoomAssistantPeople(room))
@@ -422,8 +431,12 @@ export class MessagingStore {
       this.db.prepare('SELECT payload FROM drafts WHERE conversation=?').get(conversationId ?? ''))
     if (!saved) return { conversationId, text: '', attachments: [], mentions: [] }
     const { labels, ...draft } = saved
-    if (conversationId && labels?.length)
-      draft.text = refreshDraftMentions(draft, labels, messagingRoomAssistantPeople(this.activeRoom(conversationId)))
+    if (conversationId && labels?.length) {
+      const room = this.activeRoom(conversationId)
+      const people = messagingRoomAssistantPeople(room)
+      draft.text = refreshDraftMentions(draft, labels, people)
+      if (room) draft.mentions = draft.mentions.filter(id => !isMessagingGroupAssistant(id) || people.some(person => person.id === id))
+    }
     return draft
   }
 
@@ -508,8 +521,16 @@ export class MessagingStore {
       : undefined
     const joinNotices = conversationId?.startsWith('group:') && !before
       ? this.db.prepare('SELECT payload FROM group_join_events WHERE conversation=? ORDER BY created_at, id').all(conversationId)
-        .map(row => this.unpack<MessagingGroupJoinNotice>(row)!)
+        .map(row => this.unpack<MessagingGroupMemberNotice>(row)!)
       : undefined
+    // Older snapshots omitted the viewer. Never backdate a later invitation.
+    if (conversationId && joinNotice && !joinNotice.some(person => person.id === this.owner) &&
+        !joinNotices?.some(event => !event.reason && event.people.some(person => person.id === this.owner))) {
+      const directory = this.directory()
+      if (directory?.self.id === this.owner && this.activeRoom(conversationId, directory)) {
+        joinNotice.unshift({ id: this.owner, name: directory.self.name })
+      }
+    }
     return {
       conversationId,
       messages: rows.reverse().map(row => this.unpack<MessagingMessage>(row)!),

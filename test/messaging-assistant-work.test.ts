@@ -156,6 +156,18 @@ it('shares exact original bytes only for an unambiguous requested file', async (
   } finally { await rm(home, { recursive: true, force: true }) }
 })
 
+it('answers recommendations inline even if work left incidental files, and honors explicit downloads', () => {
+  const body = '首选当地糕点，方便携带。'
+  const model = { completed: true, text: body, body }
+  const html = packageAttachment('速查卡.html', Buffer.from('<h1>速查卡</h1>'))
+  const list = packageAttachment('清单.md', Buffer.from(body))
+  for (const question of ['帮我研究一下，在长春旅游有什么值得带回北京的东西，最好是在高新洲际酒店可以通过叫外卖买到的',
+    '不要文件，直接告诉我什么最推荐', '只要文字回复，这份研报讲了什么？', 'Which one would you recommend?']) {
+    expect(settleGroupWork(question, model, [html, list], true)).toMatchObject({ text: body, files: [], groupWorkResult: { completed: true } })
+  }
+  expect(settleGroupWork('把推荐清单做成 HTML 文件', model, [html], false).files).toEqual([html])
+})
+
 it('requires the requested document and refuses a draft or invalid PowerPoint as completion', async () => {
   const request = '用易方达ppt规范做一个介绍奥德赛电影的ppt'
   const model = { completed: true, text: '这里是逐页文稿', body: '这里是逐页文稿' }

@@ -98,6 +98,7 @@ const room = (value: unknown): value is MessagingRoom => {
   const owner = item?.ownerId
   const assistants = item?.assistants
   const joinNotices = item?.joinNotices
+  const departures = item?.assistantDepartures
   const contact = item?.contactAssistant
   return person(item) && Array.isArray(members) && members.length <= MESSAGING_GROUP_MEMBER_LIMIT &&
     members.every(validIdentifier) && (owner === undefined || validIdentifier(owner)) &&
@@ -105,6 +106,9 @@ const room = (value: unknown): value is MessagingRoom => {
       isMessagingGroupAssistant(contact.id) && (contact.ownerId === null || validIdentifier(contact.ownerId)) &&
       (contact.unavailable === undefined || contact.unavailable === true))) &&
     (joinNotices === undefined || (Array.isArray(joinNotices) && joinNotices.length <= 50 && joinNotices.every(groupJoinNotice))) &&
+    (departures === undefined || (Array.isArray(departures) && departures.length <= 50 && departures.every(event =>
+      (event?.reason === 'removed' || event?.reason === 'deleted') && groupJoinNotice(event) &&
+      event.people.length === 1 && isMessagingGroupAssistant(event.people[0]?.id)))) &&
     (assistants === undefined || (Array.isArray(assistants) && members.length + assistants.length <= MESSAGING_GROUP_MEMBER_LIMIT &&
       new Set(assistants.map(assistant => assistant?.id)).size === assistants.length && assistants.every(assistant =>
         isMessagingGroupAssistant(assistant?.id) && isMessagingAssistant(assistant.profileId) && members.includes(assistant.ownerId) &&
@@ -163,6 +167,9 @@ function validMergedWire(message: MessagingWireMessage) {
     return true
   } catch { return false }
 }
+
+// Live delivery and account history must receive the same projection of a group report.
+const groupMessageHeaders = { 'x-ework-im-knowledge-relay': '1', 'x-ework-im-group-continuation': '1' }
 
 export class MessagingCloud {
   constructor(private readonly fetch: MessagingTransport) {}
@@ -344,7 +351,7 @@ export class MessagingCloud {
   async inbox(signal: AbortSignal, visibleRoom?: string) {
     type KnowledgeRequest = { id: string; assistantId: string; profileId: string; query: string; folderId: string; roomId: string; requesterId: string }
     const result = await this.json<{ messages: unknown; recalls?: unknown; assistantTyping?: unknown; knowledgeRequests?: KnowledgeRequest[] }>('/inbox', signal,
-      undefined, { 'x-ework-im-knowledge-relay': '1', 'x-ework-im-group-continuation': '1', ...(visibleRoom && { 'x-ework-im-visible-room': visibleRoom }) })
+      undefined, { ...groupMessageHeaders, ...(visibleRoom && { 'x-ework-im-visible-room': visibleRoom }) })
     const recalls = result?.recalls ?? []
     const assistantTyping = result?.assistantTyping ?? []
     const knowledgeRequests = result?.knowledgeRequests ?? []
@@ -364,7 +371,7 @@ export class MessagingCloud {
   }
 
   async history(after: number, signal: AbortSignal) {
-    const result = await this.json<{ items: unknown }>(`/history?after=${after}`, signal)
+    const result = await this.json<{ items: unknown }>(`/history?after=${after}`, signal, undefined, groupMessageHeaders)
     if (!Array.isArray(result?.items) || result.items.length > 50) throw Error('云端聊天历史分页无效。')
     let previous = after
     return result.items.map((value: unknown): MessagingHistoryEntry => {
@@ -496,7 +503,7 @@ export class MessagingCloud {
     if (forwarded !== undefined) validateMergedMessage(message)
     const payload = sendPayload(message)
     const result = await this.json<{ message: unknown }>(path, signal, payload,
-      roomId ? { 'x-ework-im-knowledge-relay': '1', 'x-ework-im-group-continuation': '1' } : undefined).catch(error => {
+      roomId ? groupMessageHeaders : undefined).catch(error => {
       // Never turn a rejected delegation into a sent-looking text-only @.
       if (payload.assistantId && !payload.groupAssignments?.length && payload.mentions.length && error instanceof MessagingCloudError &&
         error.status === 400 && error.code === 'INVALID_REQUEST') {

@@ -598,7 +598,15 @@ function patchSidebarResize(source) {
 function useSidebarReveal(previewWidth, collapsed, compactWidth) {
   const scope = react.useRef(null)
   const [alternate, setAlternate] = react.useState(null)
-  const revealing = previewWidth !== null && (collapsed ? previewWidth > compactWidth : previewWidth < 240)
+  const resizing = previewWidth !== null
+  const wasResizing = react.useRef(false)
+  // Keep the gesture's final frame until the next non-drag mode change.
+  // Restoring the vendor animation on pointerup would replay it from opacity 0.
+  react.useLayoutEffect(() => {
+    scope.current?.toggleAttribute('data-sidebar-drag-appearance', resizing || wasResizing.current)
+    wasResizing.current = resizing
+  }, [resizing, collapsed])
+  const revealing = resizing && (collapsed ? previewWidth > compactWidth : previewWidth < 240)
   const direction = revealing ? (collapsed ? 'opening' : 'closing') : null
   react.useLayoutEffect(() => {
     if (!direction) return
@@ -641,9 +649,16 @@ function useSidebarReveal(previewWidth, collapsed, compactWidth) {
 }
 
 function patchSidebarReveal(source) {
-  if (source.includes('/* ODYSSEY_SCOPED_SIDEBAR_REVEAL */')) return source
+  const prefix = '/* ODYSSEY_SCOPED_SIDEBAR_REVEAL */ const reveal = ('
+  const suffix = ')(previewWidth, sidebarCollapsed, COLLAPSED_SIDEBAR_WIDTH);'
+  if (source.includes(prefix)) {
+    const start = source.indexOf(prefix) + prefix.length
+    const end = source.indexOf(suffix, start)
+    if (end < 0 || !source.startsWith('function useSidebarReveal(', start)) throw new Error('Unexpected sidebar reveal hook')
+    return source.slice(0, start) + useSidebarReveal.toString() + source.slice(end)
+  }
   source = exact(source, 'const sidebarContentWidth = sidebarCollapsed ?',
-    '/* ODYSSEY_SCOPED_SIDEBAR_REVEAL */ const reveal = (' + useSidebarReveal.toString() + ')(previewWidth, sidebarCollapsed, COLLAPSED_SIDEBAR_WIDTH);\n      const sidebarContentWidth = reveal.collapsed ?')
+    prefix + useSidebarReveal.toString() + suffix + '\n      const sidebarContentWidth = reveal.collapsed ?')
   source = exact(source, '"data-sidebar-collapsed": sidebarCollapsed || void 0,', '"data-sidebar-collapsed": reveal.collapsed || void 0,')
   const slot = 'children: renderSlot("sidebar", {\n\t\t\t\t\t\t\tcollapsed: sidebarCollapsed,\n\t\t\t\t\t\t\twidth: sidebarContentWidth\n\t\t\t\t\t\t})'
   return exact(source, slot, `children: (0, react_jsx_runtime.jsx)("div", {

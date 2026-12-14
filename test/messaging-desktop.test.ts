@@ -86,6 +86,76 @@ function personalTurn(turn: Parameters<AthenaService['run']>[0]) {
 }
 
 describe('desktop messaging', () => {
+  it('syncs both ways after a hosted group report even when the other device already drained the inbox', async () => {
+    const owner = account().accountId
+    const room = { id: 'room', name: '项目群', memberIds: [owner, 'contact-b'] }
+    const lead = 'assistant-' + randomUUID()
+    const report = { id: 'report', roomId: room.id, senderId: 'assistant-' + randomUUID(), senderName: '协作者',
+      text: '核对完成', createdAt: 100, attachments: [], mentions: [lead], groupKnowledgeAssignments: [lead],
+      groupContinuation: 'original', groupReportIds: ['first', 'report'] }
+    const direct = { id: 'direct', recipientId: owner, senderId: 'contact-b', senderName: '同事乙',
+      text: '稍后开会', createdAt: 101, attachments: [], mentions: [] }
+    const history: MessagingWireMessage[] = [report, direct]
+    let inbox = history.slice()
+    const transport: MessagingTransport = async (route, init) => {
+      if (route === '/directory') return Response.json({ ...directory(owner), historySync: true, rooms: [room] })
+      if (route === '/inbox') return Response.json({ messages: inbox })
+      if (route === '/messages') {
+        const message = { ...jsonRequest(init), senderId: owner, senderName: owner, createdAt: Date.now() }
+        history.push(message)
+        return Response.json({ message })
+      }
+      if (route === '/ack') {
+        inbox = inbox.filter(message => !jsonRequest(init).ids.includes(message.id))
+        return Response.json({ ok: true })
+      }
+      if (route.startsWith('/history?after=')) {
+        const after = Number(route.split('=').at(-1))
+        const continuation = new Headers(init.headers).get('x-ework-im-group-continuation') === '1'
+        return Response.json({ items: history.map((message, i) => ({ seq: i + 1, id: message.id,
+          message: message === report && !continuation
+            ? { ...report, mentions: [], groupContinuation: undefined, groupReportIds: undefined } : message
+        })).slice(after) })
+      }
+      if (route === '/history/import') {
+        const { message } = jsonRequest(init)
+        if (!history.some(item => item.id === message.id)) history.push(message)
+        return Response.json({ attachments: [] })
+      }
+      throw Error('Unexpected route ' + route)
+    }
+    const first = setup(makeRoot(), account(), transport)
+    const second = setup(makeRoot(), account(), transport)
+    const messages = async (service: MessagingService, conversationId: string) =>
+      (await service.request({ action: 'thread', conversationId }) as MessagingThread).messages
+    await first.request({ action: 'refresh' })
+    expect(inbox).toEqual([])
+    await second.request({ action: 'refresh' })
+    await vi.waitFor(async () => expect(await messages(second, 'direct:contact-b')).toMatchObject([direct]))
+    expect(await messages(second, 'group:room')).toMatchObject([report])
+    // Reverse direction. Only the second client sees the next live delivery.
+    const next = { id: 'next', roomId: room.id, createdAt: 102, senderId: 'contact-b', senderName: '同事乙',
+      text: '会议改到明天', mentions: [], attachments: [] }
+    history.push(next)
+    inbox.push(next)
+    await second.request({ action: 'refresh' })
+    expect(inbox).toEqual([])
+    await first.request({ action: 'refresh' })
+    await vi.waitFor(async () => expect(await messages(first, 'group:room')).toMatchObject([report, next]))
+    expect(await messages(first, 'direct:contact-b')).toMatchObject([direct])
+    // Own outgoing messages never go through the shared inbox.
+    for (const [sender, other, conversationId, text] of [
+      [first, second, 'direct:contact-b', '收到'],
+      [second, first, 'group:room', '明天见']
+    ] as const) {
+      const { id } = await sender.request({ action: 'send', conversationId, text }) as MessagingMessage
+      await vi.waitFor(() => expect(history.some(item => item.id === id)).toBe(true))
+      await other.request({ action: 'refresh' })
+      await vi.waitFor(async () => expect((await messages(other, conversationId)).filter(item => item.id === id))
+        .toMatchObject([{ text, senderId: owner, status: 'sent' }]))
+    }
+  })
+
   it('restores one account on another device without treating that history as new delivery', async () => {
     const origin = makeRoot(), device = makeRoot()
     const identity = account()
@@ -608,6 +678,33 @@ describe('desktop messaging', () => {
     expect((await thread(child.id)).messages).toHaveLength(2)
   })
 
+  it('hides a deleted assistant across stale group rosters and drafts without touching group history or another owner', () => {
+    const root = makeRoot()
+    const owner = account().accountId
+    const seat = { id: 'assistant-' + randomUUID(), ownerId: owner, profileId: 'athena:' + randomUUID(),
+      name: '我的助手', character: 'apollo' }
+    const other = { ...seat, id: 'assistant-' + randomUUID(), ownerId: 'contact-b', name: '同事的助手' }
+    const roster = { ...directory(owner), rooms: ['a', 'b'].map(id => ({
+      id, name: id, memberIds: [owner, other.ownerId], assistants: [{ ...seat, id: id === 'a' ? seat.id : 'assistant-' + randomUUID() }, other]
+    })) }
+    const store = new MessagingStore(root, owner)
+    try {
+      store.saveDirectory(roster)
+      expect(store.activeRoom('group:a')?.assistants).toHaveLength(2)
+      store.saveAthenaProfile({ ...store.athenaProfile(), name: '助手' }, seat.profileId)
+      const conversationId = 'group:a'
+      const senderId = roster.rooms[0]!.assistants[0]!.id
+      store.saveDraft({ conversationId, text: '@我的助手 帮忙', mentions: [senderId, other.id], attachments: [] })
+      store.enqueue({ id: 'sent', conversationId, roomId: 'a', senderId, senderName: seat.name, text: '此前的回复',
+        mentions: [], attachments: [], createdAt: Date.now(), status: 'sent' }, false)
+      expect(store.removeConversation(seat.profileId, { removeAssistant: true })).toBe(true)
+      store.saveDirectory(roster)
+      for (const room of store.directory()!.rooms) expect(room.assistants).toEqual([other])
+      expect(store.draft(conversationId).mentions).toEqual([other.id])
+      expect(store.message('sent')?.text).toBe('此前的回复')
+    } finally { store.close() }
+  })
+
   it('creates, edits, and deletes a sub-assistant with its own model, context, and history', async () => {
     const root = makeRoot()
     const identity = account()
@@ -667,6 +764,43 @@ describe('desktop messaging', () => {
       expect(store.thread(child.id).messages).toEqual([])
       expect(store.athenaHistory('shared keyword', 0, other.id)).toHaveLength(1)
     } finally { store.close() }
+  })
+
+  it('cancels a group turn on profile deletion and never sends a late result', async () => {
+    const identity = account()
+    const root = makeRoot()
+    const seat = { id: 'assistant-' + randomUUID(), ownerId: identity.accountId, name: '群主的助手',
+      profileId: 'athena:' + randomUUID(), character: 'apollo' }
+    const room = { id: randomUUID(), name: '群协作', memberIds: [identity.accountId, 'contact-b'], assistants: [seat] }
+    const store = new MessagingStore(root, identity.accountId)
+    store.saveAthenaProfile({ ...store.athenaProfile(), name: '助手' }, seat.profileId)
+    store.close()
+    const athena = new AthenaService({ root, runtime: () => undefined, token: 'test', retrieve: vi.fn(),
+      navigate: vi.fn(), isWorkspaceCurrent: () => false, workspace: vi.fn(), insertImage: vi.fn() })
+    let finish!: () => void
+    const run = vi.spyOn(athena, 'run').mockImplementation(() => new Promise(resolve => {
+      finish = () => resolve({ text: '迟到的答复', files: [] })
+    }))
+    const input = { id: randomUUID(), roomId: room.id, senderId: 'contact-b', senderName: '同事',
+      text: '@群主的助手 请核对这段话', mentions: [seat.id], attachments: [], createdAt: Date.now() }
+    const sent = vi.fn()
+    let acked = false
+    const service = setup(root, identity, async route => {
+      if (route === '/directory') return Response.json({ ...directory(identity.accountId), rooms: [room] })
+      if (route === '/inbox') return Response.json({ messages: acked ? [] : [input] })
+      if (route === '/ack') acked = true
+      if (route === '/messages') sent()
+      return Response.json({ ok: true })
+    }, { athena })
+    await service.request({ action: 'refresh' })
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+    await service.request({ action: 'remove-assistant', accountId: identity.accountId, assistantId: seat.profileId })
+    expect(run.mock.calls[0]![0].signal.aborted).toBe(true)
+    finish()
+    await service.request({ action: 'refresh' })
+    const thread = await service.request({ action: 'thread', conversationId: 'group:' + room.id }) as MessagingThread
+    expect(thread.messages).toMatchObject([input])
+    expect(sent).not.toHaveBeenCalled()
   })
 
   it('waits for every accepted report when the continuation arrives before an earlier report', async () => {
@@ -2148,7 +2282,7 @@ describe('desktop messaging', () => {
     await expect(service.request({ action: 'create-group', title: '工作小组', userIds: ['unknown'] })).rejects.toThrow('选择联系人')
     const group = await service.request({ action: 'create-group', title: ' 工作小组 ', userIds: ['contact-b', 'contact-c', 'contact-b'] }) as MessagingConversation
     expect(group).toMatchObject({ kind: 'group', title: '工作小组', memberIds: [identity.accountId, 'contact-b', 'contact-c'] })
-    const joinNotice = [{ id: 'contact-b', name: '同事乙' }, { id: 'contact-c', name: '同事丙' }]
+    const joinNotice = [directory(identity.accountId).self, { id: 'contact-b', name: '同事乙' }, { id: 'contact-c', name: '同事丙' }]
     await expect(service.request({ action: 'thread', conversationId: group.id })).resolves.toMatchObject({ joinNotice })
     expect(await service.request({ action: 'directory', query: '小组' })).toMatchObject({ rooms: [room], contacts: [] })
     const direct = 'direct:contact-b'
@@ -2470,6 +2604,23 @@ describe('desktop messaging', () => {
     ])
   })
 
+  it('restores the viewer in cached group rosters without duplicating a later invitation', () => {
+    const store = new MessagingStore(makeRoot(), 'self')
+    const self = { id: 'self', name: '李明' }
+    const room = { id: 'old', name: '旧群', memberIds: ['contact-b'], ownerId: 'contact-b' }
+    const active = { ...room, memberIds: ['contact-b', self.id] }
+    const contact = directory(self.id).contacts[0]!
+    const save = (rooms: MessagingRoom[]) => store.saveDirectory({ ...directory(self.id), self, rooms })
+    try {
+      save([room]) // Simulate a snapshot cached without the viewer.
+      save([active, { ...active, id: 'new' }, { ...active, id: 'invited',
+        joinNotices: [{ id: 'invite', createdAt: 12, people: [self] }] }])
+      expect(store.thread('group:old').joinNotice).toEqual([self, contact])
+      expect(store.thread('group:new').joinNotice).toEqual([contact, self])
+      expect(store.thread('group:invited')).toMatchObject({ joinNotice: [contact], joinNotices: [{ people: [self] }] })
+    } finally { store.close() }
+  })
+
   it('invites a contact and the signed-in member’s own assistant and keeps synced join notices in local history', async () => {
     const root = makeRoot()
     const identity = account()
@@ -2483,7 +2634,8 @@ describe('desktop messaging', () => {
       if (route === '/inbox') return Response.json({ messages: [] })
       if (route === '/rooms/manage') {
         expect(jsonRequest(init)).toEqual({ id: room.id, operation: 'remove', memberId: room.assistants![0]!.id })
-        room = { ...room, assistants: [] }
+        room = { ...room, assistants: [], assistantDepartures: [{ id: 'departure', createdAt: 13, reason: 'removed',
+          people: [room.joinNotices![0]!.people[1]!] }] }
         return Response.json({ room })
       }
       if (route === '/rooms/invite-with-assistants') {
@@ -2507,7 +2659,7 @@ describe('desktop messaging', () => {
       .resolves.toMatchObject({ memberIds: [accountId, 'contact-b', 'contact-c'], assistants: [{ profileId: MESSAGING_ATHENA, ownerId: accountId }] })
     await service.request({ action: 'refresh' })
     expect(await service.request({ action: 'thread', conversationId })).toMatchObject({
-      joinNotice: [{ id: 'contact-b', name: '同事乙' }], joinNotices: room.joinNotices
+      joinNotice: [directory(accountId).self, { id: 'contact-b', name: '同事乙' }], joinNotices: room.joinNotices
     })
     await manage({ operation: 'invite', memberIds: [], assistantIds: [MESSAGING_ATHENA] })
     expect(transport.mock.calls.filter(([route]) => route === '/rooms/invite-with-assistants')).toHaveLength(1)
@@ -2519,9 +2671,12 @@ describe('desktop messaging', () => {
     await expect(service.request({ action: 'send', conversationId, text: '@旧席位 你好', mentions: [seat.id] }))
       .rejects.toThrow('只能提及当前会话中的成员')
     await expect(service.request({ action: 'athena-profile', accountId })).resolves.toMatchObject({ name: 'Athena' })
-    room = { ...room, joinNotices: undefined, assistants: [] }
+    const events = [...notices!, ...room.assistantDepartures!]
+    expect((await service.request({ action: 'thread', conversationId }) as MessagingThread).joinNotices).toEqual(events)
     await service.request({ action: 'refresh' })
-    expect(await service.request({ action: 'thread', conversationId })).toMatchObject({ joinNotices: notices })
+    room = { ...room, joinNotices: undefined, assistantDepartures: undefined, assistants: [] }
+    await service.request({ action: 'refresh' })
+    expect((await service.request({ action: 'thread', conversationId }) as MessagingThread).joinNotices).toEqual(events)
   })
 
   it('accepts older room metadata and picks up removal or ownership changes from the next directory refresh', async () => {

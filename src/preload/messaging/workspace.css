@@ -695,9 +695,10 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-member-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .im-member small { flex-shrink: 0; color: var(--im-faint); }
 .im-workspace .im-member-remove {
-  flex: none; height: 26px; padding: 0 8px; font-size: 12px; border-radius: 6px;
-  color: var(--im-muted); background: var(--im-hover);
+  width: 26px; height: 26px; border-radius: 6px;
+  opacity: 0; pointer-events: none;
 }
+.im-member:hover .im-member-remove, .im-member .im-member-remove:focus-visible { opacity: 1; pointer-events: auto; }
 .im-workspace .im-member-remove:is(:hover,:focus-visible):not(:disabled) {
   color: var(--im-danger); background: color-mix(in srgb, var(--im-danger) 10%, transparent);
 }

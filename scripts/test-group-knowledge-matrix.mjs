@@ -94,7 +94,8 @@ try {
     '0022_yigoutong_reactions.sql', '0023_yigoutong_group_reminders.sql', '0024_yigoutong_room_join_notices.sql',
     '0025_yigoutong_account_history.sql', '0026_yigoutong_assistant_sync.sql', '0027_yigoutong_assistant_memory_pages.sql',
     '0028_yigoutong_room_history.sql', '0029_cloud_knowledge.sql', '0030_group_knowledge_tasks.sql', '0031_group_collaboration.sql',
-    '0032_yigoutong_contact_assistants.sql', '0034_group_correction_round.sql'
+    '0032_yigoutong_contact_assistants.sql', '0034_group_correction_round.sql', '0035_remove_deleted_group_assistants.sql',
+    '0036_group_assistant_departures.sql'
   ]) await db.exec((await readFile('services/accounts/migrations/' + name, 'utf8')).replaceAll('\n', ' '))
   const now = Date.now()
   await db.prepare('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,?,?)').bind('test-invite', Math.floor(now / 1000) + 3600, Object.keys(names).length).run()
@@ -283,6 +284,22 @@ try {
   assert.match(summary.text, /CLOUD-FOXTROT/u)
   assert.match(summary.text, /MEMORY-PAPAYA/u)
   assert.equal(summary.groupAssignments, undefined)
+  // A legacy history reader cannot resume a delegation. Removing its mention
+  // must also remove the corresponding hosted assignment, or the page is invalid.
+  const reportFromHistory = async headers => {
+    const { items } = await json(request('/history?after=0', 'asker', { headers }))
+    return items.find(item => item.id === last.id).message
+  }
+  const legacy = await reportFromHistory({})
+  assert.deepEqual(legacy.mentions, [])
+  assert.equal(legacy.groupKnowledgeAssignments, undefined)
+  assert.equal(legacy.groupContinuation, undefined)
+  assert.equal(legacy.groupReportIds, undefined)
+  const resumed = await reportFromHistory({ 'x-ework-im-group-continuation': '1' })
+  assert.deepEqual(resumed.mentions, [peer.id])
+  assert.deepEqual(resumed.groupKnowledgeAssignments, [peer.id])
+  assert.deepEqual(resumed.groupReportIds, last.groupReportIds)
+  assert.equal(resumed.groupContinuation, coordinate.id)
   assert.ok(sentToModel.slice(beforeContext).some(context => /ROLE-ANALYST/u.test(context.system)))
   assert.deepEqual((await bill()).slice(tally).map(row => row.user_id), Array(4).fill(names.asker))
   assert.deepEqual((await post(coordinate)).groupKnowledgeAssignments, [peer.id])

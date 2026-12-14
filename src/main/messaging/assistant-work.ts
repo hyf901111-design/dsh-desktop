@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { prefersChatText } from '../../../packages/dsh-research-task-runtime/chat-delivery.js'
 import { lstat, readdir, realpath } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
@@ -160,6 +161,13 @@ export function settleGroupWork(task: string,
   run: { completed: boolean; body?: string; text: string; needsPreview?: boolean },
   files: StoredAttachment[], omitted: boolean, requireFile = false) {
   const text = authoredInstruction(task)
+  if (run.completed && prefersChatText(task)) {
+    const answer = run.body?.trim()
+    return {
+      groupWorkResult: { completed: !!answer, needsPreview: run.needsPreview, privateText: run.text },
+      files: [], text: answer || '这次没有得到可直接回复的结论。'
+    }
+  }
   const output = text.replace(/^.*?(?:制作|生成|创建|新建|做成|做[一二两三四五六七八九十百零\d]*\s*[个份套页张]|导出|保存为|交付|\b(?:create|write|generate|make|export|produce)\b)/iu, '')
   const expectsVideo = requestedVideo(text)
   const expectsFile = requireFile || expectsVideo || classifyResearchCreationRequest(text, 'file')

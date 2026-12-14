@@ -9,6 +9,7 @@ import { patchFigmaFinalLayout } from './lib/patch-figma-final-shell.mjs'
 // Isolated synthetic UI: real AppFrame, layout actions, overlay scrollbars and
 // workspace positioning; no Electron, shared build or user profile is opened.
 const source = patchFigmaFinalLayout(await readFile('node_modules/@deepseek-ai/dsh-client-ui-layout/lib/client.js', 'utf8'))
+assert.ok(patchFigmaFinalLayout(source) === source, 'patching an existing layout must be idempotent')
 const syntax = createSourceFile('client.js', source, ScriptTarget.Latest, false, ScriptKind.JS)
 const functions = new Map()
 const visit = node => { if (isFunctionDeclaration(node) && node.name) functions.set(node.name.text, node.getText(syntax)); forEachChild(node, visit) }
@@ -30,7 +31,7 @@ ${frame}
 const store=createLayoutStore(); let state=store.init(); const listeners=new Set();
 const actions=Object.fromEntries(Object.entries(store.actions).map(([name,fn])=>[name,(...args)=>{const next={...state};fn(next,...args);if(JSON.stringify(next)!==JSON.stringify(state)){state=next;listeners.forEach(fn=>fn())}}]));
 const h=React.createElement;
-function Harness(){return h(AppFrame,{actions,useStore:()=>React.useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn)},()=>state),useSessions:select=>select({byId:{}}),renderSlot:(slot,props)=>slot==='sidebar'?h('aside',{className:'hHd-Xa_root'+(props.collapsed?' hHd-Xa_collapsed':''),'data-dsh-sidebar-root':'','data-dsh-sidebar-wide':String(!props.collapsed),style:{width:props.width}},h('header',{className:'fixture-sidebar-header'},'EWork',h('button',{className:'hHd-Xa_toggle',onClick:actions.toggleSidebar},'折叠侧栏')),h('nav',{'data-srb-navigation-scroll':''},Array.from({length:55},(_,i)=>h('button',{key:i},'合成工作区 '+i))),h('footer',null,'测试账号'),h('div',{className:'dsh-sidebar-drag-region','aria-hidden':true})):slot==='conversation'?h('main',{className:'wSkVaW_root','data-odyssey-page':'conversation'},h('header',{className:'wSkVaW_header','data-ework-notes-session':'fixture'},'测试文档'),h('article',null,'合成正文，不读取用户笔记')):null})}
+function Harness(){return h(AppFrame,{actions,useStore:()=>React.useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn)},()=>state),useSessions:select=>select({byId:{}}),renderSlot:(slot,props)=>slot==='sidebar'?h('aside',{className:'hHd-Xa_root'+(props.collapsed?' hHd-Xa_collapsed hHd-Xa_railIn':''),'data-dsh-sidebar-root':'','data-dsh-sidebar-wide':String(!props.collapsed),style:{width:props.width}},h('header',{className:'fixture-sidebar-header'},h('span',{className:props.collapsed?'hHd-Xa_iconButton':'hHd-Xa_wide'},'搜索'),h('span',{className:'hHd-Xa_newSession'},'主页'),h('button',{className:'hHd-Xa_toggle',onClick:actions.toggleSidebar},'折叠侧栏')),h('nav',{'data-srb-navigation-scroll':''},Array.from({length:55},(_,i)=>h('button',{key:i},'合成工作区 '+i))),h('footer',{className:'hHd-Xa_footArea'},h('span',{className:'hHd-Xa_iconButton'},'通知'),'测试账号'),h('div',{className:'dsh-sidebar-drag-region','aria-hidden':true})):slot==='conversation'?h('main',{className:'wSkVaW_root','data-odyssey-page':'conversation'},h('header',{className:'wSkVaW_header','data-ework-notes-session':'fixture'},'测试文档'),h('article',null,'合成正文，不读取用户笔记')):null})}
 const root=createRoot(document.querySelector('#root')); react_dom.flushSync(()=>root.render(h(Harness)));
 mountFigmaScrollbars(document,true); mountFigmaResizeFeedback(document);
 const surfaces=new WorkspaceSurfaceHost(document); const notes=document.createElement('section'); notes.className='en-root'; notes.textContent='合成笔记正文'; surfaces.register('notes',notes);
@@ -61,6 +62,7 @@ try {
     const name = `${dark ? 'dark' : 'light'} / ${spec.name}`
     try {
       await page.goto(url)
+      await page.addStyleTag({content: ':root { --ds-ease-in-out: ease-in-out; }'})
       await page.waitForFunction(() => window.__resizeTest?.snapshot().handle?.width > 0)
       assert.equal(await page.title(), 'Left sidebar resize regression')
       await page.evaluate(({ dark, spec }) => { if (dark) document.body.setAttribute('data-ds-dark-theme',''); if (spec.notes) window.__resizeTest.surfaces.open('notes'); if (spec.offset) window.__resizeTest.moveFrame(...spec.offset) }, { dark, spec })
@@ -106,7 +108,16 @@ try {
       await page.waitForFunction(() => document.querySelector('[data-sidebar-collapsed=true]') && document.querySelector('body > .pI_x6G_handle[data-side=sidebar]'))
       await page.waitForTimeout(320)
       const collapsed = await page.evaluate(() => window.__resizeTest.snapshot())
+      assert.match(await page.locator('.hHd-Xa_footArea').evaluate(node => getComputedStyle(node).animationName), /rail-fade-in/,
+        'ordinary toggles must retain the original icon animation')
       assert.equal(collapsed.sidebar.width,80,'collapse must retain the handle on the icon rail')
+      // Watch the vendor's animated descendants, not just the sidebar container.
+      await page.evaluate(() => {
+        window.iconAnimations = []
+        document.addEventListener('animationstart', event => {
+          if (event.animationName.startsWith('hHd-Xa_')) window.iconAnimations.push(event.animationName)
+        }, true)
+      })
       const edge = collapsed.sidebar.right
       const expectWidth = width => page.waitForFunction(value => {
         const {sidebar, handle} = window.__resizeTest.snapshot()
@@ -170,6 +181,8 @@ try {
       assert.ok(widths.every((width, i) => width >= 79.5 && (!i || width <= widths[i - 1] + 0.5)),
         `release from 143 to 80 must move monotonically: ${widths}`)
       await expectWidth(80)
+      assert.deepEqual(await page.evaluate(() => window.iconAnimations), [],
+        'the gesture must not replay the search, home, notification or account entrance animations')
       await page.mouse.move(edge, y)
       await page.mouse.down()
       await dragTo(252)
@@ -183,10 +196,12 @@ try {
       await dragTo(108)
       await page.mouse.up()
       await expectWidth(80)
+      assert.deepEqual(await page.evaluate(() => window.iconAnimations), [], 'cancel and short drags must not replay entrances')
       await page.evaluate(() => window.__resizeTest.actions.toggleSidebar())
       await page.waitForFunction(() => window.__resizeTest.state.sidebar >= 240 && document.querySelector('body > .pI_x6G_handle[data-side=sidebar]'))
       await page.waitForTimeout(320)
       const restored = await page.evaluate(() => window.__resizeTest.snapshot())
+      assert.ok(await page.evaluate(() => window.iconAnimations.includes('hHd-Xa_wide-in')), 'next ordinary toggle restores the wide animation')
       assert.equal(restored.sidebar.width,restored.state.sidebarExpandedWidth,'expand must restore the last expanded width')
       assert.equal(restored.handle.left,restored.sidebar.right-6,'restored hit strip must follow the sidebar')
       await page.evaluate(() => window.__resizeTest.remount())

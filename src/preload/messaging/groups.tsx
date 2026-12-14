@@ -83,8 +83,8 @@ export function CreateGroupDialog({ contacts, externalIds, create, dismiss, erro
 type GroupView = { type: 'details' | 'rename' | 'invite' | 'leave' } | { type: 'remove'; target: MessagingPerson }
 const groupDialogTitles = { details: '群资料', rename: '修改群名', invite: '邀请成员', leave: '退出群组', remove: '移除成员' }
 
-export function GroupDetailsDialog({ room, self, people, contacts, assistants, externalIds, online, manage, errorText, dismiss }: {
-  room: MessagingRoom; self: MessagingPerson; people: MessagingPerson[]; contacts: MessagingPerson[]; assistants: MessagingPerson[];
+export function GroupDetailsDialog({ room, self, selfImage, people, contacts, assistants, externalIds, online, manage, errorText, dismiss }: {
+  room: MessagingRoom; self: MessagingPerson; selfImage?: string; people: MessagingPerson[]; contacts: MessagingPerson[]; assistants: MessagingPerson[];
   externalIds: ReadonlySet<string>; online: boolean;
   manage: (change: MessagingGroupChange) => Promise<void>; errorText: (error: unknown) => string; dismiss: () => void
 }) {
@@ -140,16 +140,18 @@ export function GroupDetailsDialog({ room, self, people, contacts, assistants, e
       <div className="im-dialog-list" aria-label="群成员">
         {members.map(person => <div key={person.id} className="im-member">
           <Avatar name={person.name} personId={person.id} self={person.id === self.id}
+            image={person.id === self.id ? selfImage : undefined}
             athena={isMessagingGroupAssistant(person.id)} character={person.assistantCharacter} />
           <span className="im-member-name" title={person.name}>{person.name}</span>
           {person.id === self.id && <small>我</small>}
+          {online && isMessagingGroupAssistant(person.id) && canRemove(person.id) &&
+            <IconButton icon="trash" className="im-member-remove" label={`将${person.name}移出群聊`}
+              onClick={() => show({ type: 'remove', target: person })} />}
           {isMessagingGroupAssistant(person.id) && <small>{ownsRoomAssistant(room, self.id, person.id) ? '我的智能体' : '智能体'}</small>}
           {externalIds.has(person.id) && <small>跨组织</small>}
           {person.id === room.ownerId && <small>群主</small>}
-          {online && canRemove(person.id) && (isMessagingGroupAssistant(person.id)
-            ? <button type="button" className="im-member-remove" aria-label={`将${person.name}移出群聊`}
-                onClick={() => show({ type: 'remove', target: person })}>移出群聊</button>
-            : <IconButton icon="close" label={`移除 ${person.name}`} onClick={() => show({ type: 'remove', target: person })} />)}
+          {online && !isMessagingGroupAssistant(person.id) && canRemove(person.id) &&
+            <IconButton icon="close" label={`移除 ${person.name}`} onClick={() => show({ type: 'remove', target: person })} />}
         </div>)}
         {!members.length && <p className="im-dialog-text">没有匹配的群成员</p>}
       </div>
