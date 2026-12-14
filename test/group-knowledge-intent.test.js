@@ -1,5 +1,13 @@
 import { expect, it } from 'vitest'
+import { nativeSkills, selectCloudSkill } from '../services/messaging/cloud-skills.js'
 import { groupKnowledgeQuestion, groupKnowledgeQuestions, hostedGroupRequests } from '../services/messaging/group-knowledge.js'
+
+it('distinguishes advice about slides from an actual file request', () => {
+  const profile = { skillIds: nativeSkills }
+  expect(selectCloudSkill(profile, '给我推荐几个 PPT 配色')).toBeUndefined()
+  expect(selectCloudSkill(profile, '请给我解释这份研报的结论')).toBeUndefined()
+  expect(selectCloudSkill(profile, '帮我制作一份长春伴手礼推荐 PPT')).toBeDefined()
+})
 
 it.each([
   '@Apollo 帮我把这份会议纪要整理成 Excel 吗？',

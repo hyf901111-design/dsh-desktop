@@ -73,6 +73,8 @@ it('keeps group work evidence out of history and authorizes retrieval only for t
     }))
     const projected = await context()
     expect(projected.system).toContain(outputFolder)
+    expect(projected.system).toContain('文字答复时此目录留空')
+    expect(projected.system).toContain('简单问题一两句答完')
     expect(projected.tools.map(tool => tool.name)).toEqual([name, 'bash'])
     expect(projected.messages).toHaveLength(1)
     expect(projected.messages[0].content[1].text).toContain('少量相关摘录')
