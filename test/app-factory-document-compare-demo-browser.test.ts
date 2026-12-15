@@ -34,8 +34,8 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
         }))
         context.onLoad({ filter: /.*/, namespace: 'raw' }, async args => ({ contents: await readFile(args.path, 'utf8'), loader: 'text' }))
         context.onLoad({ filter: /.*/, namespace: 'inline' }, async args => ({
-          contents: args.path.endsWith('.webp')
-            ? 'data:image/webp;base64,' + (await readFile(args.path)).toString('base64')
+          contents: /\.(webp|png)$/.test(args.path)
+            ? 'data:image/' + args.path.split('.').pop() + ';base64,' + (await readFile(args.path)).toString('base64')
             : 'data:image/svg+xml,' + encodeURIComponent(await readFile(args.path, 'utf8')), loader: 'text',
         }))
         context.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'ipc' }))
@@ -447,9 +447,9 @@ const FIXTURE = `
   }, true)
   const surfaces = new WorkspaceSurfaceHost(document)
   const factory = mountAppFactory(document, surfaces, () => '')
-  mountPostUpdateIntro(document, async () => window.demoShowStartupIntro === true, origin => {
+  mountPostUpdateIntro(document, async () => window.demoShowStartupIntro ? 'app-factory' : false, origin => {
     void factory.playDocumentCompareDemo({ signal: new AbortController().signal, origin, revealComposer: async () => {} }, async () => {})
-  })
+  }, () => { throw Error('unexpected game launch') })
   const stage = document.querySelector('.od-app-factory')
   window.demoStages = []
   new MutationObserver(() => {

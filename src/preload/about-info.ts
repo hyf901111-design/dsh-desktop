@@ -2314,7 +2314,7 @@ export function createSherlockAboutBridge(
   checkForUpdates: ManualUpdateChecker,
   locale: SherlockAboutLocale | (() => SherlockAboutLocale),
   actions: {
-    showIntroduction?(): void
+    showIntroduction?(intro?: PostUpdateIntro): void
     downloadUpdate(): Promise<UpdateStatus>
     installUpdate(): Promise<void>
     onUpdateStatusChanged(listener: (status: UpdateStatus) => void): () => void
@@ -2324,7 +2324,7 @@ export function createSherlockAboutBridge(
   checkForUpdates(): Promise<UpdateStatus>
   getUpdateReleaseNotes(notes: unknown): ReturnType<typeof updateReleaseNoteBlocks>
   getUpdateStatus(): Promise<UpdateStatus>
-  showIntroduction?(): void
+  showIntroduction?(intro?: PostUpdateIntro): void
   downloadUpdate(): Promise<UpdateStatus>
   installUpdate(): Promise<void>
   onUpdateStatusChanged(listener: (status: UpdateStatus) => void): () => void
@@ -2343,3 +2343,4 @@ export function createSherlockAboutBridge(
   })
 }
 import type { UpdateStatus } from '../shared/contracts'
+import type { PostUpdateIntro } from '../shared/post-update-intro'

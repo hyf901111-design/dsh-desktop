@@ -121,7 +121,7 @@ try {
     return result.value
   }
   const dismissWelcome = () => evaluate(`(() => {
-    const start = document.querySelector('.ework-post-update-intro[open] .ework-post-update-intro__start')
+    const start = document.querySelector('.ework-post-update-intro[open] .ework-post-update-intro__dismiss')
     start?.click()
     return !!start
   })()`)

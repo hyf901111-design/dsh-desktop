@@ -1502,7 +1502,7 @@ async function bootstrap(): Promise<void> {
   const previewUpdates = developmentBuild && process.platform === 'win32' && await initializeWindowsPreviewUpdates()
   registerUpdateHandlers(() => mainWindow)
   registerTrustedMainWindowHandler(ipcMain, POST_UPDATE_INTRO_CLAIM_CHANNEL, () => mainWindow,
-    () => app.isPackaged && claimPostUpdateIntro(app.getPath('userData'), app.getVersion()))
+    () => app.isPackaged && claimPostUpdateIntro(app.getPath('userData')))
   setUpdateRestartPreparation(() => prepareUpdateRestart(mainWindow, ipcMain, async () => {
     if (!researchBoardsService) throw Error('研究服务尚未就绪，应用尚未退出。')
     await researchBoardsService.prepareForUpdateRestart()

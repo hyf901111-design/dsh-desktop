@@ -1012,6 +1012,12 @@ function initializeUi(): void {
       }, signal => openNavigationApp('new-chat', signal, 'top')).catch(error => {
         if (!controller.signal.aborted) console.warn('[desktop] could not start the application demo', error)
       }).finally(() => { introDemo = undefined })
+    }, () => {
+      document.querySelector<HTMLButtonElement>('.VOzbGW_overlay button.sherlock-settings-back')?.click()
+      window.requestAnimationFrame(() => {
+        void openNavigationApp('odyssey-cyclops', new AbortController().signal, 'home')
+          .catch(error => console.warn('[desktop] could not open the game panel', error))
+      })
     })
   window.addEventListener('unload', () => { introDemo?.abort(); disposePostUpdateIntro() }, { once: true })
   const disposeWorkspaceContent = mountWorkspaceContentIndicators(document,
@@ -1237,7 +1243,7 @@ contextBridge.exposeInMainWorld(
     () => sidebarUpdateControl.checkFromAbout(() => ipcRenderer.invoke('updates:check') as Promise<UpdateStatus>),
     () => document.documentElement.dataset.odysseyLocale === 'en' ? 'en' : document.documentElement.dataset.odysseyLocale === 'zh' ? 'zh' : locale,
     {
-      showIntroduction: () => { document.dispatchEvent(new Event(POST_UPDATE_INTRO_REPLAY_EVENT)) },
+      showIntroduction: intro => { document.dispatchEvent(new CustomEvent(POST_UPDATE_INTRO_REPLAY_EVENT, { detail: intro })) },
       downloadUpdate: () => ipcRenderer.invoke('updates:download') as Promise<UpdateStatus>,
       installUpdate: () => ipcRenderer.invoke('updates:install') as Promise<void>,
       onUpdateStatusChanged: (listener) => {
