@@ -1,5 +1,7 @@
 /* Figma 284:396, final groups 22–46. Values describe the application, not its presentation board. */
 @font-face { font-family: "Noto Sans SC"; src: url('/fonts/NotoSansSC.woff2') format('woff2'); font-weight: 100 900; font-style: normal; font-display: block; }
+@font-face { font-family: "Cave Blackletter"; src: url('/fonts/cyclops/jacquard-12.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: "Cave Pixel"; src: url('/fonts/cyclops/pixelify-sans.woff2') format('woff2'); font-display: swap; }
 :root,body {
   --odyssey-font-ui: "Noto Sans SC", sans-serif;
   --odyssey-workspace: rgb(241.715 241.715 241.715);

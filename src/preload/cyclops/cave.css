@@ -1,7 +1,7 @@
 :host {
   display:block; position:relative; width:100%; height:100%; min-width:0; min-height:0;
   --paper:#fff; --ink:#111; color:var(--ink); background:var(--paper);
-  container:cave / size; font:13px/1.4 "PingFang SC","Microsoft YaHei",sans-serif;
+  container:cave / size; font:15px/1.15 "Cave Pixel",monospace;
   user-select:none; -webkit-app-region:no-drag;
 }
 :host([data-night]) { --paper:#080808; --ink:#f6f6f3 }
@@ -10,21 +10,44 @@
 main { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
   padding:clamp(6px,2.8cqw,16px); gap:clamp(6px,1.5cqh,14px); overflow:hidden }
 header,footer,article { width:100%; max-width:160cqh; flex:none }
-header {display:flex; align-items:center; gap:9px; min-height:28px}
+header {display:flex; align-items:center; gap:8px; min-height:28px}
 .hearts {font:19px/1 monospace;letter-spacing:1px;white-space:nowrap}
 .health {height:10px; padding:2px; border:1px solid; flex:1}
 .health i {display:block; height:100%; background:currentColor;transform-origin:left}
-.timer {font:600 12px/1 monospace}
+.timer {font:15px/1 "Cave Pixel",monospace; font-variant-numeric:tabular-nums;min-width:3em;text-align:center}
 button {background:none;color:inherit;border:none;cursor:pointer;padding:0;font:inherit;display:inline-flex;align-items:center;justify-content:center}
 button:focus-visible {outline:1px dashed;outline-offset:2px}
 header button {width:26px;height:26px; flex:none}
 header button:hover,footer button:hover {background:var(--ink);color:var(--paper)}
 svg {fill:currentColor; width:16px; height:16px}
 article {flex:1;min-height:0;position:relative;display:grid;place-items:center;border:2px solid;padding:3px}
-article::before,article::after {position:absolute; content:'';left:-3px;right:-3px;height:7px;pointer-events:none;
-  background:linear-gradient(90deg,var(--ink) 7px,transparent 7px calc(100% - 7px),var(--ink) 0)}
-article::before {top:-3px}
-article::after {bottom:-3px}
+/* The header and the plaque share the top rail on the title screen. */
+h1 {display:none}
+:host([data-scene="title"]) main {padding-top:clamp(36px,10cqw,46px)}
+:host([data-scene="title"]) header {
+  position:absolute;top:2px;right:3px;justify-content:flex-end;z-index:3;width:auto;
+}
+:host([data-scene="title"]) header > :not(.sound),:host([data-scene="title"]) .eye {display:none}
+:host([data-scene="title"]) h1 {
+  display:block;position:absolute;z-index:2;top:-2px;left:50%;transform:translate(-50%,-50%);
+  color:var(--ink);background:var(--paper);white-space:nowrap;pointer-events:none;
+  margin:0;padding:1px 9px 3px;
+  font:400 clamp(24px,min(9.2cqw,9cqh),48px)/1 "Cave Blackletter",serif;
+  border:3px double;box-shadow:0 0 0 3px var(--paper),0 0 0 4px var(--ink),0 0 0 6px var(--paper)
+}
+h1::after {
+  content:"";position:absolute;bottom:-16px;left:50%;transform:translateX(-50%);width:24px;height:14px;
+  background:var(--ink);
+  clip-path:polygon(0 0,100% 0,100% 25%,85% 25%,85% 50%,70% 50%,70% 75%,55% 75%,55% 100%,45% 100%,45% 75%,30% 75%,30% 50%,15% 50%,15% 25%,0 25%)
+}
+.corner {position:absolute;z-index:1;pointer-events:none;width:clamp(18px,min(7cqw,5cqh),32px);height:auto}
+.nw,.ne {top:-7px}
+.sw,.se {bottom:-7px}
+.nw,.sw {left:-7px}
+.ne,.se {right:-7px}
+.ne {transform:scaleX(-1)}
+.sw {transform:scaleY(-1)}
+.se {transform:scale(-1)}
 .eye {position:absolute;width:46px; height:18px; top:-10px;left:calc(50% - 23px);background:var(--paper);z-index:1}
 .eye svg {width:100%;height:100%}
 .field {position:absolute; inset:3px;display:grid;place-items:center;overflow:hidden;}
@@ -37,32 +60,51 @@ article::after {bottom:-3px}
   background-color:rgb(0 0 0 / calc(2 * var(--level) - 1));
 }
 canvas {position:absolute;inset:0;width:100%;height:100%;display:block; image-rendering:pixelated;outline:none;touch-action:none;cursor:pointer}
-:host([data-night]) canvas {filter:invert(1)}
+/* Keep the entrance dark even when the menu is printed on white. */
+:host([data-scene="title"]) canvas,:host([data-night]) canvas {filter:invert(1)}
 canvas[data-live] {cursor:none}
 aside {position:absolute;z-index:2;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--paper);
   width:min(90%,320px);padding:18px 10px;border:2px solid;outline:3px solid var(--paper);text-align:center}
-aside h2,footer strong {font:700 clamp(17px,5cqw,23px)/1.4 "Songti SC","SimSun",serif;letter-spacing:2px}
-aside h2 {margin:0 0 10px}
-aside p {margin:7px 0;font-size:12px;line-height:1.8;white-space:pre-line}
-footer {min-height:76px;padding:6px 4px;display:grid;place-items:center;text-align:center;gap:4px;border:1px solid}
-footer strong {font-size:clamp(15px,4.8cqw,19px)}
-footer span {font:500 clamp(11px,3.75cqw,14px)/1.5 monospace;white-space:pre-line}
+aside h2,footer strong {font:400 clamp(23px,7.4cqw,34px)/1 "Cave Blackletter",serif}
+aside h2 {margin:0 0 10px;font-size:clamp(28px,10cqw,42px)}
+aside p {margin:6px 0;font-size:clamp(13px,4cqw,18px);line-height:1.4;white-space:pre-line}
+footer {
+  position:relative;min-height:clamp(82px,23cqw,97px);padding:7px 10px;display:grid;align-content:center;
+  justify-items:center;text-align:center;gap:5px;border:1px solid;
+  --tick:linear-gradient(90deg,currentColor 3px,transparent 3px) 0 50% / 20% 3px repeat-x;
+}
+footer::before,footer::after {
+  content:"";position:absolute;left:-2px;right:-2px;height:5px;pointer-events:none;
+  background:linear-gradient(currentColor 0 0) left / 5px 5px no-repeat,
+    linear-gradient(currentColor 0 0) right / 5px 5px no-repeat,var(--tick)
+}
+footer::before {top:-3px}
+footer::after {bottom:-3px}
+footer span {max-width:48ch;font-size:clamp(12px,3.8cqw,16px);line-height:1.2;text-wrap:balance}
+:host([data-scene="title"]) footer {padding:14px 12px 12px;gap:12px}
+:host([data-scene="title"]) footer span {max-width:42ch;font-size:clamp(15px,4.8cqw,20px);line-height:1.2}
 nav {display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap}
-footer button {padding:4px 9px;font-size:12px;font-weight:600;min-height:25px}
+footer button {padding:3px 10px;font-size:clamp(15px,4.7cqw,19px);min-height:28px}
 footer button:first-child {color:var(--paper);background:var(--ink)}
 footer button:first-child:hover {outline:1px solid var(--ink);outline-offset:2px}
-@container cave (max-height:470px) {
-  main {padding:5px 9px;gap:6px}
-  header {min-height:22px} header button {height:22px}
-  footer {min-height:56px;padding:4px;gap:2px}
-  footer strong {font-size:13px}
-  footer span {font-size:11px}
-  aside {padding:6px}
-  aside p {margin:3px 0;line-height:1.5}
-  aside h2 {margin:0;font-size:15px}
-}
 @container cave (max-width:310px) {
-  header {gap:5px}
-  footer button {padding:4px 6px}
-  .timer {font-size:11px}
+  header {gap:4px}
+  :host([data-scene="title"]) header {right:0}
+  :host([data-scene="title"]) h1 {padding-inline:5px}
+  footer button {padding-inline:6px}
+  .timer {font-size:13px}
+}
+@container cave (max-height:530px) {
+  main {padding:6px 9px;gap:7px}
+  header {min-height:20px} header button {height:20px}
+  footer {min-height:64px;padding:4px;gap:2px}
+  footer strong {font-size:20px}
+  footer span {font-size:12px}
+  aside {padding:6px}
+  aside p {margin:3px 0;line-height:1.2}
+  aside h2 {margin:0;font-size:23px}
+  :host([data-scene="title"]) main {padding-top:34px}
+  :host([data-scene="title"]) footer {padding:6px 8px;gap:5px}
+  :host([data-scene="title"]) footer span {max-width:62ch;font-size:14px}
+  footer button {min-height:22px;font-size:14px}
 }

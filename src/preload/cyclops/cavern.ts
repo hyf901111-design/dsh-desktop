@@ -275,11 +275,102 @@ function breathe(c: Context, g: CaveGame, t: number) {
   c.restore()
 }
 
+// Each plate leaves a dark gap for the same archer seen in the awakening.
+// Change the depth of the empty cave, never the proportions of the party.
+const portrait = {
+  width: 1024,
+  height: 1536,
+  span: 798,
+  split: 784,
+  floor: 1403,
+  hero: 292,
+  torches: [244, 758],
+  flame: 1085
+}
+const landscapeGate = {
+  width: 1536,
+  height: 1024,
+  span: 1080,
+  split: 302,
+  floor: 974,
+  hero: 359,
+  torches: [416, 1120],
+  flame: 572
+}
+
+export function paintGate(
+  c: Context,
+  g: CaveGame,
+  scenes: HTMLImageElement,
+  tall: HTMLImageElement,
+  wide: HTMLImageElement,
+  reduced: boolean
+) {
+  const w = g.viewWidth,
+    h = g.viewHeight
+  const vertical = w / h < 0.92
+  const plate = vertical ? portrait : landscapeGate
+  const { width, height, span, split, floor, hero, torches, flame } = plate
+  const art = vertical ? tall : wide
+  const scale = min(w / span, max(h / height, w / width))
+  const x = (w - width * scale) / 2
+  const bottom = h - height * scale
+  const join = round(split * scale)
+  const ledge = round(bottom + (split + 160) * scale)
+  c.save()
+  c.translate(-g.padX, -g.padY)
+  if (bottom > 0) {
+    c.drawImage(art, 0, 0, width, split, x, 0, width * scale, join)
+    c.drawImage(art, 0, split, width, 160, x, join, width * scale, ledge - join)
+    c.drawImage(art, 0, split + 160, width, height - split - 160, x, ledge, width * scale, h - ledge)
+  } else c.drawImage(art, x, bottom, width * scale, height * scale)
+  const feet = bottom + floor * scale
+  const k = (hero * scale) / 132
+  // Isolate the original cloak, hair and bow from the rocks in the sprite sheet.
+  c.save()
+  c.translate(w / 2 - 56 * k, feet - 132 * k)
+  c.scale(k, k)
+  c.beginPath()
+  c.moveTo(0, 70)
+  c.lineTo(37, 45)
+  c.lineTo(40, 0)
+  c.lineTo(84, 0)
+  c.lineTo(112, 55)
+  c.lineTo(112, 90)
+  c.lineTo(102, 104)
+  c.lineTo(103, 130)
+  c.lineTo(21, 132)
+  c.lineTo(30, 101)
+  c.lineTo(5, 94)
+  c.closePath()
+  c.clip()
+  c.drawImage(scenes, 822, 496, 112, 134, 0, 0, 112, 134)
+  c.restore()
+  if (!reduced) {
+    const t = Math.floor(g.ambient * 12) / 12
+    c.fillStyle = ink
+    for (const torch of torches) {
+      const tx = x + torch * scale,
+        ty = bottom + flame * scale
+      for (let i = 0; i < 15; i++) {
+        const seed = i + torch
+        const f = (grain(seed) + t * (0.43 + 0.28 * grain(seed + 50))) % 1
+        const gust = sin(t * 2.7 + 0.012 * torch - f * 3)
+        const dx = gust * 8 + (grain(seed + 65) - 0.55) * 26 + f * f * (grain(seed + 73) - 0.72) * 94
+        if (i < 6) mark(c, tx + dx * scale, ty - (11 + 29 * f) * scale, scale * 6, scale * (10 + 10 * f))
+        else if (f < 0.85)
+          mark(c, tx + dx * scale, ty - (14 + f * (157 + 87 * grain(seed + 70))) * scale, 1, scale * (8 - 6 * f))
+      }
+    }
+  }
+  c.restore()
+}
+
 export function paintCavern(c: Context, g: CaveGame, img: HTMLImageElement, reduced: boolean) {
   const w = g.viewWidth,
     h = g.viewHeight
   const t = reduced ? 0 : g.ambient
-  const p = g.scene === 'title' ? 0 : g.scene === 'enter' ? approach(g.age) : 1
+  const p = g.scene === 'enter' ? approach(g.age) : 1
   const v = reduced ? Number(p >= 1) : p
   const unit = min(w / 360, h / 515)
   c.save()

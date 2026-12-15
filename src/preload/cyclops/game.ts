@@ -36,7 +36,7 @@ export function curtain(scene: Scene, age: number, reduced: boolean) {
   const dip = (offset: number) => Math.round(8 * (1 - smooth(0.055, 0.29, Math.abs(offset)))) / 8
   switch (scene) {
     case 'enter':
-      return dip(age - entranceCut)
+      return Math.max(dip(age), dip(age - entranceCut))
     case 'wake':
       return Math.max(dip(age - wakeCut), dip(age - awakeningTime))
     case 'fight':

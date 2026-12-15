@@ -445,6 +445,9 @@ it('holds a black frame across every cinematic cut without delaying the next sce
     expect(levels[6]).toBe(0)
     expect(curtain(scene, cut, true)).toBe(0)
   }
+  expect(curtain('enter', 0, false)).toBe(1)
+  expect(curtain('enter', 0.3, false)).toBe(0)
+  expect(curtain('enter', 0, true)).toBe(0)
   expect(curtain('wake', awakeningTime - step, false)).toBe(1)
   expect(curtain('fight', 0, false)).toBe(1)
   expect(curtain('fight', 0.3, false)).toBe(0)

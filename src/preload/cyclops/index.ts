@@ -51,20 +51,29 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     win = doc.defaultView!
   const shell = doc.createElement('section')
   const root = shell.attachShadow({ mode: 'open' })
-  const english = doc.documentElement.dataset.odysseyLocale === 'en'
-  const tr = (cn: string, en: string) => (english ? en : cn)
-  const title = tr('独眼巨人之窟', 'Cave of the Cyclops')
+  const title = 'Cave of the Cyclops'
+  const corners = ['nw', 'ne', 'sw', 'se']
+    .map(
+      (side) =>
+        `<svg class="corner ${side}" aria-hidden="true" viewBox="0 0 24 24" shape-rendering="crispEdges">
+      <path d="M0 0h4v2h2v2h2V1h2v5h3V4h3V2h4v2h-3v2h-2v2h7v2h-8v2h-2v2h-2v8H8v-7H6v2H4v3H2v-4h2v-3h2v-3H1V8h3V6H2V4H0ZM14 14h3v2h2v3h-3v-2h-2ZM2 22h2v2H2ZM22 2h2v2h-2Z"/>
+      <path fill="var(--paper)" d="M6 6h4v4H6z"/>
+    </svg>`
+    )
+    .join('')
   root.innerHTML = `<style>${css}</style>
-    <main>
+    <main lang="en">
       <header>
         <div class="hearts"></div>
-        <div class="health" role="meter" aria-label="${tr('巨人生命', 'Cyclops HP')}" aria-valuemin="0" aria-valuemax="300"><i></i></div>
+        <div class="health" role="meter" aria-label="Cyclops HP" aria-valuemin="0" aria-valuemax="300"><i></i></div>
         <div class="timer"></div>
         <button class="sound"><svg viewBox="0 0 16 16"><path d="M1 6h3l4-4v12l-4-4H1Z"/><path class="waves" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
         <button class="pause"><svg viewBox="0 0 16 16"><path/></svg></button>
       </header>
       <article>
-        <div class="eye"><svg viewBox="0 0 40 18"><path d="M0 8h5V6h4V4h4V2h14v2h4v2h4v2h5v2h-5v2h-4v2h-4v2H13v-2H9v-2H5v-2H0Z"/><path fill="var(--paper)" d="M9 8h4V6h3V4h8v2h3v2h4v2h-4v2h-3v2h-8v-2h-3v-2H9Z"/><circle cx="20" cy="9" r="4"/></svg></div>
+        ${corners}
+        <h1>${title}</h1>
+        <div class="eye" aria-hidden="true"><svg viewBox="0 0 40 18"><path d="M0 8h5V6h4V4h4V2h14v2h4v2h4v2h5v2h-5v2h-4v2h-4v2H13v-2H9v-2H5v-2H0Z"/><path fill="var(--paper)" d="M9 8h4V6h3V4h8v2h3v2h4v2h-4v2h-3v2h-8v-2h-3v-2H9Z"/><circle cx="20" cy="9" r="4"/></svg></div>
         <div class="field"><canvas tabindex="0" aria-label="${title}"></canvas></div>
         <aside hidden><h2></h2><p></p></aside>
       </article>
@@ -192,9 +201,9 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     syncSound()
     shell.dataset.scene = s
     nav.replaceChildren()
-    label(soundBtn, sound.on ? tr('静音', 'Mute') : tr('开启音效', 'Enable sound'))
+    label(soundBtn, sound.on ? 'Mute' : 'Enable sound')
     root.querySelector('.waves')!.setAttribute('d', sound.on ? 'M10 5q3 3 0 6M12 3q5 5 0 10' : 'M10 6l5 5m0-5-5 5')
-    label(pauseBtn, paused ? tr('继续', 'Resume') : tr('暂停', 'Pause'))
+    label(pauseBtn, paused ? 'Resume' : 'Pause')
     pauseBtn.hidden = s === 'title' || ended
     pauseBtn.querySelector('path')!.setAttribute('d', paused ? 'M4 2v12l10-6Z' : 'M3 2h4v12H3ZM10 2h4v12h-4Z')
     canvas.toggleAttribute('data-live', !paused && g.active)
@@ -203,8 +212,8 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
       sub = '',
       message = '',
       detail = ''
-    const again = tr('再来一局', 'Retry'),
-      back = tr('返回洞口', 'Title')
+    const again = 'Retry',
+      back = 'Title'
     const home = () => {
       game = make()
       paused = false
@@ -213,71 +222,53 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
       display()
       schedule()
     }
-    const hard = () => button(tr('噩梦模式', 'Nightmare'), () => begin(true, true))
+    const hard = () => button('Nightmare', () => begin(true, true))
     if (!ready) {
-      sub = tr('进入山洞…', 'Entering…')
+      sub = 'Entering…'
     } else if (paused) {
-      head = tr('已暂停', 'Paused')
-      button(tr('继续战斗', 'Resume'), () => pause(false))
+      head = 'Paused'
+      button('Resume', () => pause(false))
       button(back, home)
     } else if (s === 'title') {
-      head = title
-      button(tr('进入山洞', 'Enter cave'), () => begin())
+      sub =
+        'You are Odysseus, far from Ithaca. Your men fall silent. From the dark comes a breath so deep it bends the torch flames.'
+      button('Enter Cave', () => begin())
       if (readBook(false).fastest) hard()
     } else if (s === 'enter') {
-      sub = tr('奥德修斯循着鼾声，走向洞穴深处。', 'Odysseus follows the sound of snoring.')
-      button(tr('跳过', 'Skip'), () => game.enter(true))
+      sub = 'You follow the sound of heavy breathing.'
+      button('Skip', () => game.enter(true))
     } else if (s === 'sleep') {
-      head = tr('巨人睡着了。', 'The giant sleeps.')
-      sub = tr('瞄准巨人 · 按住左键蓄力，松开发射', 'Aim at the giant · Hold and release')
+      head = 'The giant sleeps'
+      sub = 'Aim at the giant. Hold to draw, release to shoot.'
     } else if (s === 'wake') {
-      head = tr('“谁在那儿？”', '“Who goes there?”')
-      sub = tr('W A S D 移动 · 躲开斜线区域', 'WASD to dodge the hatched area')
+      head = 'Who goes there?'
+      sub = 'Use WASD to dodge the striped area.'
     } else if (ended) {
       const book = readBook(g.hard)
-      message = s === 'won' ? tr('逃出生天', 'Escaped') : tr('倒在洞中', 'Defeated')
+      message = s === 'won' ? 'Escaped' : 'Defeated'
       const accuracy = Math.round((g.hits / Math.max(1, g.shots)) * 100)
-      detail =
-        tr('用时 ', 'Time ') +
-        clock(g.time) +
-        '  ·  ' +
-        tr('命中率 ', 'Accuracy ') +
-        accuracy +
-        '%\n' +
-        tr('命中独眼 ', 'Eye hits ') +
-        g.eyes +
-        (s === 'won' && g.lives === 3 ? tr('  ·  无伤通关', '  ·  Flawless') : '')
+      detail = `Time ${clock(g.time)} · Accuracy ${accuracy}%\nEye hits ${g.eyes}`
+      if (s === 'won' && g.lives === 3) detail += ' · Flawless'
       if (book.fastest)
-        detail +=
-          '\n' +
-          tr('最快 ', 'Best ') +
-          clock(book.fastest) +
-          '  ·  ' +
-          tr('最准 ', 'Best aim ') +
-          book.accuracy +
-          '%' +
-          (book.perfect ? '  ★' : '')
-      sub = s === 'won' ? tr('洞口重见天光。', 'Daylight at last.') : tr('空格键快速重试', 'Space to retry')
+        detail += `\nBest ${clock(book.fastest)} · Best aim ${book.accuracy}%${book.perfect ? ' ★' : ''}`
+      sub = s === 'won' ? 'Daylight at last.' : 'Press Space to retry.'
       button(again, restart)
       if (!g.hard && readBook(false).fastest) hard()
       button(back, home)
     } else {
-      const warnings = { sweep: tr('横扫', 'Sweep'), slam: tr('重砸', 'Slam'), rush: tr('冲撞', 'Charge') }
+      const warnings = { sweep: 'Sweep!', slam: 'Slam!', rush: 'Charge!' }
       head = hurt
-        ? tr('受伤了，快走！', 'Hit! Move!')
+        ? 'Hit! Move!'
         : g.phase === 'warn'
-          ? warnings[g.attack] + '！'
+          ? warnings[g.attack]
           : g.phase === 'stunned'
-            ? tr('巨人眩晕', 'Stunned')
+            ? 'Stunned'
             : g.rage
-              ? tr('巨人狂暴', 'Enraged')
+              ? 'Enraged'
               : g.hard
-                ? tr('噩梦模式', 'Nightmare')
-                : tr('波吕斐摩斯', 'Polyphemus')
-      sub =
-        g.phase === 'warn'
-          ? tr('躲开斜线区域', 'Dodge the hatching')
-          : tr('WASD 移动 · 蓄力射击 · 独眼 ×3', 'WASD · Hold to shoot · Eye ×3')
+                ? 'Nightmare'
+                : 'Polyphemus'
+      sub = g.phase === 'warn' ? 'Dodge the striped area.' : 'WASD to move · Hold to draw · Eye ×3'
     }
     find('aside h2').textContent = message
     find('aside p').textContent = detail
@@ -353,9 +344,15 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     visibility = new MutationObserver(size),
     appearance = new MutationObserver(theme)
   resize.observe(field)
-  visibility.observe(host, { attributes: true, attributeFilter: ['data-cyclops-panel'] })
+  visibility.observe(host, {
+    attributes: true,
+    attributeFilter: ['data-cyclops-panel']
+  })
   for (const el of [doc.body, doc.documentElement])
-    appearance.observe(el, { attributes: true, attributeFilter: ['data-odyssey-theme', 'data-ds-dark-theme'] })
+    appearance.observe(el, {
+      attributes: true,
+      attributeFilter: ['data-odyssey-theme', 'data-ds-dark-theme']
+    })
   theme()
   size()
   display()
@@ -368,7 +365,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
       }
     })
     .catch(() => {
-      subtitle.textContent = tr('加载失败，请重新打开页签', 'Reload this tab to try again')
+      subtitle.textContent = 'Reload this tab to try again'
     })
 
   function aim(e: PointerEvent) {

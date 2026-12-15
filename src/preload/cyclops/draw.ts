@@ -1,16 +1,18 @@
 import { contactX, contactY } from './arena'
 import { paintSheep } from './sheep'
-import { paintCavern, paintAwakening, paintArenaFloor } from './cavern'
+import { paintGate, paintCavern, paintAwakening, paintArenaFloor } from './cavern'
 import { drawStrafe } from './stride'
 import cave from './cave.png?inline'
 import scenes from './scenes.png?inline'
 import giant from './giant.png?inline'
 import hero from './hero.png?inline'
+import gate from './gate.png?inline'
+import gateWide from './gate-wide.png?inline'
 import { CaveGame, wakeCut, clamp, giantSize, mix, slamRadius, sweepAngle, sweepRadius, type Point } from './game'
 
 const paper = '#fff',
   ink = '#000'
-const art = [scenes, cave, giant, hero]
+const art = [scenes, cave, giant, hero, gate, gateWide]
 export function loadArt() {
   return art.map((src) => {
     const image = new Image()
@@ -229,6 +231,8 @@ export function render(c: Context, g: CaveGame, images: HTMLImageElement[], redu
     if (scene === 'won' && !reduced) {
       for (let i = 0; i < 46; i++) dot(c, (i * 137) % w, ((i * 0.3 + g.age * 0.29) % 1) * h, 2 + (i % 3))
     }
+  } else if (scene === 'title') {
+    paintGate(c, g, images[0]!, images[4]!, images[5]!, reduced)
   } else {
     if (scene === 'wake' && (reduced || g.age >= wakeCut)) paintAwakening(c, g, images[0]!, g.age, reduced)
     else paintCavern(c, g, images[0]!, reduced)
