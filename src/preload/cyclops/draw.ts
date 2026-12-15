@@ -86,22 +86,6 @@ function telegraph(c: Context, g: CaveGame) {
     line(c, { x, y: g.height }, { x: x + g.height, y: 0 })
   c.restore()
 }
-function cursor(c: Context, p: Point) {
-  c.save()
-  for (const width of [4, 2]) {
-    c.strokeStyle = width === 4 ? paper : ink
-    c.lineWidth = width
-    for (const x of [-1, 1])
-      for (const y of [-1, 1]) {
-        c.beginPath()
-        c.moveTo(p.x + 4 * x, p.y + 10 * y)
-        c.lineTo(p.x + 10 * x, p.y + 10 * y)
-        c.lineTo(p.x + 10 * x, p.y + 4 * y)
-        c.stroke()
-      }
-  }
-  c.restore()
-}
 function drawHero(c: Context, g: CaveGame, img: HTMLImageElement) {
   if (g.immune && Math.floor(g.immune * 12) % 3 === 1) return
   const pose =
@@ -174,7 +158,7 @@ function drawBoss(c: Context, g: CaveGame, img: HTMLImageElement) {
     c.fillText(g.phase === 'stunned' ? '* * *' : g.rage ? '!!' : '!', x, Math.max(19, y - 67))
   }
 }
-export function render(c: Context, g: CaveGame, images: HTMLImageElement[], reduced: boolean, hover: boolean) {
+export function render(c: Context, g: CaveGame, images: HTMLImageElement[], reduced: boolean) {
   const { width: w, height: h, scene } = g
   c.save()
   c.setTransform(c.canvas.width / g.viewWidth, 0, 0, c.canvas.height / g.viewHeight, 0, 0)
@@ -253,7 +237,6 @@ export function render(c: Context, g: CaveGame, images: HTMLImageElement[], redu
         c.fillText(f.text, x, y)
       }
     }
-    if (hover) cursor(c, g.aim)
   }
   c.restore()
 }

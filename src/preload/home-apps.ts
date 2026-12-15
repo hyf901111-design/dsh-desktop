@@ -53,9 +53,7 @@ const labels = {
 
 export function listHomeApps(): HomeApp[] {
   // Panel-only launchers belong to Home and Explore, never the editable shortcuts.
-  const apps: HomeApp[] = [...navigationApps]
-  apps.splice(apps.indexOf('image-factory') + 1, 0, 'odyssey-cyclops')
-  return [...apps, ...listFactoryApps().map(app => app.id)]
+  return [...navigationApps, 'odyssey-cyclops', ...listFactoryApps().map(app => app.id)]
 }
 
 export function homeAppLabel(app: HomeApp, english: boolean) {

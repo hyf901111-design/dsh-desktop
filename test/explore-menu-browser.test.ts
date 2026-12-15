@@ -721,7 +721,7 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
   const selectApps=async()=>{await open(page);await page.getByRole('tab',{name:'应用程序',exact:true}).click()}
   try {
     await selectApps()
-    const builtins=['messaging','browser','knowledge','image-factory','odyssey-cyclops','plugin','scheduled','research','note','spreadsheet','presentation']
+    const builtins=['messaging','browser','knowledge','image-factory','plugin','scheduled','research','note','spreadsheet','presentation','odyssey-cyclops']
     const ids=()=>tiles.evaluateAll((items:HTMLElement[])=>items.map(item=>item.dataset.exploreApp))
     const messaging=panel.getByRole('button',{name:'聊天',exact:true})
     await uiExpect(messaging).toBeVisible({timeout:1500})
@@ -743,6 +743,7 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
         name:'测试应用 '+n,description:'演示应用',icon:catalog.factoryManagementIcon})
     })
     await uiExpect(tiles).toHaveCount(builtins.length+44)
+    expect((await ids()).slice(0,builtins.length)).toEqual(builtins)
     const first=panel.getByRole('button',{name:'应用第 1 页',exact:true})
     const second=panel.getByRole('button',{name:'应用第 2 页',exact:true})
     await uiExpect(first).toHaveAttribute('aria-current','page')

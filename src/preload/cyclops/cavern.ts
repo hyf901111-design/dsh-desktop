@@ -1,5 +1,5 @@
 import { stone } from './stone'
-import { approach, smooth, type CaveGame } from './game'
+import { approach, smooth, wakeCut, type CaveGame } from './game'
 import { traveler } from './traveler'
 import { hearth } from './hearth'
 
@@ -327,20 +327,25 @@ export function paintCavern(c: Context, g: CaveGame, img: HTMLImageElement, redu
 export function paintAwakening(c: Context, g: CaveGame, img: HTMLImageElement, elapsed: number, reduced: boolean) {
   const w = g.viewWidth,
     h = g.viewHeight
-  const scale = max(h / 616, min(w / 338, h / 570))
-  const width = 350 * scale
+  // Anchor the full foreground at the bottom. Push in by cropping the ceiling
+  // only, keeping the ground under the archer's feet visible throughout.
+  const top = reduced ? 12 : round(12 * smooth(wakeCut, 0.81, elapsed))
+  const height = img.naturalHeight - top
+  const width = (350 * h) / height
   const left = (w - width) / 2
   c.save()
   c.translate(-g.padX, -g.padY)
   c.fillStyle = paper
   c.fillRect(0, 0, w, h)
-  const y = reduced ? 0 : 18 * (1 - smooth(0.24, 0.81, elapsed))
-  c.drawImage(img, 725, 12, 350, 620, left, y, width, scale * 620)
+  c.drawImage(img, 725, top, 350, height, left, 0, width, h)
   if (left > 0) {
-    wall(c, left + 22, h, 32)
+    const edge = left + min(left * 0.5, width * 0.035)
+    wall(c, edge, h, 32)
+    c.save()
     c.translate(w, 0)
     c.scale(-1, 1)
-    wall(c, left + 22, h, 81)
+    wall(c, edge, h, 81)
+    c.restore()
   }
   roof(c, w, h)
   if (!reduced) {

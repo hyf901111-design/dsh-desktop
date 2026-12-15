@@ -127,8 +127,7 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
   let game = make(),
     paused = false,
     ready = false,
-    visible = false,
-    hovering = false
+    visible = false
   let pointer: number | undefined,
     raf = 0,
     last = 0,
@@ -153,7 +152,6 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
     keys.clear()
     if (game.charging) run?.log.cancel()
     game.cancel()
-    hovering = false
     if (pointer !== undefined && canvas.hasPointerCapture(pointer)) canvas.releasePointerCapture(pointer)
     pointer = undefined
   }
@@ -343,7 +341,7 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
       field.style.setProperty('--curtain', String(shade))
       lastShade = shade
     }
-    render(ctx, game, assets, reduce.matches, hovering)
+    render(ctx, game, assets, reduce.matches)
     if (shell.dataset.theme === 'dark') invertInk(ctx)
   }
   function schedule() {
@@ -429,7 +427,6 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
   function aim(e: PointerEvent) {
     const r = canvas.getBoundingClientRect()
     game.aim = game.viewPoint((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height)
-    hovering = true
   }
   canvas.onpointerdown = (e) => {
     if (!ready || paused || !visible || e.button !== 0 || pointer !== undefined) return
@@ -453,9 +450,6 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
   }
   canvas.onpointermove = (e) => {
     if (pointer === undefined || pointer === e.pointerId) aim(e)
-  }
-  canvas.onpointerleave = () => {
-    hovering = false
   }
   canvas.onpointerup = (e) => {
     if (e.pointerId !== pointer) return

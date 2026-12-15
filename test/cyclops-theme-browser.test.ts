@@ -2,7 +2,7 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { expect, it } from 'vitest'
 
-it('follows the workspace palette on the stage and chest, including paused play during the reward cooldown', async () => {
+it('keeps the palette, live crosshair and awakening framing correct across pause and resize', async () => {
   const pw = await import(
     process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright'
   )
@@ -28,8 +28,10 @@ it('follows the workspace palette on the stage and chest, including paused play 
     await page.setContent('<div data-cyclops-panel="active" style="width:340px;height:690px"></div>')
     await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
     const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const field = page.locator('.field canvas')
+    const cursor = () => field.evaluate((c: HTMLCanvasElement) => getComputedStyle(c).cursor)
     const palette = (dark: boolean) =>
-      page.evaluate(async (dark) => {
+      page.evaluate(async (dark: boolean) => {
         document.body.toggleAttribute('data-ds-dark-theme', dark)
         await Promise.resolve()
         const section = document.querySelector('section')!
@@ -51,6 +53,7 @@ it('follows the workspace palette on the stage and chest, including paused play 
         }
       }, dark)
     await button('Enter Cave').waitFor()
+    expect(await cursor()).toBe('pointer')
     const chest = button("Open the Cyclops' chest")
     await chest.click()
     const light = await palette(false)
@@ -73,7 +76,9 @@ it('follows the workspace palette on the stage and chest, including paused play 
     await button('Enter Cave').click()
     await button('Skip').click()
     await page.getByText('The giant sleeps').waitFor()
+    expect(await cursor()).toMatch(/12 12, crosshair$/)
     await button('Pause').click()
+    expect(await cursor()).toBe('pointer')
     const paused = await palette(false)
     const night = await palette(true)
     expect(paused.scene).toBe('sleep')
@@ -82,6 +87,40 @@ it('follows the workspace palette on the stage and chest, including paused play 
     expect(await palette(false)).toEqual(paused)
     await page.locator('footer').getByRole('button', { name: 'Resume' }).click()
     await page.getByText('The giant sleeps').waitFor()
+    await palette(true)
+    const box = (await field.boundingBox())!
+    await page.mouse.move(box.x + box.width * 0.65, box.y + box.height * 0.28)
+    await page.mouse.down()
+    expect(await cursor()).toMatch(/12 12, crosshair$/)
+    await page.mouse.up()
+    await page.getByText('Who goes there?').waitFor()
+    await button('Pause').click()
+    await palette(false)
+    // Both boots near the bottom of the awakening plate must survive live panel resizes.
+    for (const [width, height] of [[444, 890], [270, 805], [870, 510]] as const) {
+      await page.locator('[data-cyclops-panel]').evaluate(
+        (el: HTMLElement, size: { width: number; height: number }) => {
+          el.style.width = size.width + 'px'
+          el.style.height = size.height + 'px'
+        },
+        { width, height }
+      )
+      await expect.poll(() =>
+        field.evaluate((c: HTMLCanvasElement) => {
+          if (Math.abs(c.width / c.height - c.clientWidth / c.clientHeight) > 0.01) return false
+          // Sample the dark part of each boot in the 350 × 628 still.
+          const k = c.height / 628
+          return [-46, 9].every((x) => {
+            const { data } = c.getContext('2d')!.getImageData(c.width / 2 + x * k, 609 * k, 12 * k, 6 * k)
+            const darkPixels = data.filter((v, i) => i % 4 === 0 && v < 128).length
+            return darkPixels > (data.length / 4) / 3
+          })
+        })
+      ).toBe(true)
+    }
+    await page.locator('footer').getByRole('button', { name: 'Resume' }).click()
+    await page.locator('section[data-scene="fight"]').waitFor()
+    expect(await cursor()).toMatch(/12 12, crosshair$/)
   } finally {
     await browser.close()
   }
