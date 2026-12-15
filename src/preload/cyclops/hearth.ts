@@ -50,8 +50,8 @@ function campfire(frame: number) {
   return f
 }
 const fireFrames = Array.from({ length: 16 }, (_, i) => campfire(i))
-export function hearth(c: CanvasRenderingContext2D, w: number, h: number, unit: number, travel: number, time: number) {
-  const pitch = unit * (0.93 + 0.095 * travel)
+export function hearth(c: CanvasRenderingContext2D, w: number, h: number, unit: number, time: number) {
+  const pitch = unit * 1.025
   const fire = fireFrames[Math.floor(time * 10) % fireFrames.length]!
-  fire.draw(c, w * (0.77 + 0.045 * travel), h * (0.703 + 0.094 * travel), pitch * 1.12)
+  fire.draw(c, w * 0.815, h * 0.797, pitch * 1.12)
 }

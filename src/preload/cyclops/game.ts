@@ -41,7 +41,7 @@ export const maxHealth = 300
 export const step = 1 / 120
 export const entranceTime = 2.9
 export const awakeningTime = 1.85
-export const entranceCut = entranceTime * 0.6
+export const entranceCut = entranceTime - 0.42
 export const wakeCut = 0.44
 export const resultsAt = (scene: Scene, reduced: boolean) => (scene === 'won' && !reduced ? 1.9 : 0.9)
 
@@ -70,7 +70,7 @@ export const smooth = (start: number, end: number, value: number) => {
 }
 // Six footfalls with eased acceleration and deceleration and an even mid-stride pace.
 export function approach(age: number) {
-  const t = clamp(age / entranceTime, 0, 1)
+  const t = clamp(age / entranceCut, 0, 1)
   const ramp = 0.16
   const d = Math.min(t, 1 - t)
   const progress = (d < ramp ? (d * d) / (2 * ramp) : d - ramp / 2) / (1 - ramp)

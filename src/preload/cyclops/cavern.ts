@@ -1,5 +1,5 @@
 import { stone } from './stone'
-import { approach, entranceCut, smooth, type CaveGame } from './game'
+import { approach, smooth, type CaveGame } from './game'
 import { traveler } from './traveler'
 import { hearth } from './hearth'
 
@@ -82,13 +82,12 @@ function roof(c: Context, w: number, h: number) {
     polygon(c, ink, [x + d * 0.5, 0, x + d * 0.38, len * 0.14, x, len, x + d * 0.12, len * 0.2])
   }
 }
-function floor(c: Context, w: number, h: number, ground: number, v: number) {
+function floor(c: Context, w: number, h: number, ground: number) {
   c.fillStyle = paper
   c.fillRect(0, ground, w, h - ground + 2)
-  // Lay out worn steps and cracks in perspective. Each tread passes under
-  // the feet and leaves the frame as the camera moves down the passage.
+  // Static floor texture. The whole chamber fades up in place.
   for (let row = -6; row < 24; row++) {
-    const u = (row + v * 5.3) / 24
+    const u = (row + 5.3) / 24
     if (u <= 0 || u > 1.04) continue
     const d = u * u
     const y = ground + d * (h - ground)
@@ -121,14 +120,14 @@ function floor(c: Context, w: number, h: number, ground: number, v: number) {
 // articulated silhouette and the moving shadows.
 type Layer = { canvas: HTMLCanvasElement; key: string }
 const backgrounds = new WeakMap<Context, Layer>()
-function landscape(c: Context, g: CaveGame, img: HTMLImageElement, w: number, h: number, travel: number) {
+function landscape(c: Context, g: CaveGame, img: HTMLImageElement, w: number, h: number) {
   const s = g.sleeper,
     sx = s.x + g.padX,
     sy = s.y + g.padY
   const ground = sy + s.size * 0.86
   const unit = min(w / 360, h / 515)
   const cache = backgrounds.get(c)
-  const key = [w, h, travel].join()
+  const key = [w, h].join()
   if (cache?.key === key) {
     c.drawImage(cache.canvas, 0, 0, w, h)
     return
@@ -149,7 +148,7 @@ function landscape(c: Context, g: CaveGame, img: HTMLImageElement, w: number, h:
   wall(b, max(17 * unit, w - sx - s.size + 22 * unit), ground + 1, 38)
   b.restore()
   roof(b, w, h)
-  floor(b, w, h, ground, travel)
+  floor(b, w, h, ground)
   // A receding pair of side ledges delineates the walkable path.
   for (const side of [-1, 1]) {
     b.save()
@@ -277,23 +276,9 @@ export function paintGate(
   const feet = bottom + floor * scale
   const k = (hero * scale) / 132
   const walk = g.scene === 'enter' && !reduced ? approach(g.age) : 0
-  const depth = min(1, walk / approach(entranceCut))
-  const retreat = min(h * 0.22, k * 171)
-  // The first steps disappear into the mouth of the cave. Only the torchlit
-  // edges of the near treads should show in the darkness.
-  if (depth > 0) {
-    c.fillStyle = ink
-    for (let step = 1; step <= 5; step++) {
-      const z = step / 6
-      if (depth < z * 0.65) continue
-      for (let i = 0; i < 18; i++) {
-        const seed = step * 41 + i
-        const dx = (grain(seed) - 0.5) * (160 - z * 79)
-        mark(c, w / 2 + k * dx, feet - z * retreat + grain(seed + 17) * 3, k * (2 + grain(seed + 43) * 8), 1)
-      }
-    }
-  }
-  traveler(c, scenes, { x: w / 2, y: feet - retreat * depth }, k * (1 - 0.47 * depth), walk)
+  // The plate and the party stand still. Only the archer recedes into
+  // the unlit mouth. Never add ledges or scroll the floor under his feet.
+  traveler(c, scenes, { x: w / 2, y: feet }, k, walk, 0, reduced ? 0 : g.ambient)
   if (!reduced) {
     const t = Math.floor(g.ambient * 12) / 12
     c.fillStyle = ink
@@ -318,15 +303,11 @@ export function paintCavern(c: Context, g: CaveGame, img: HTMLImageElement, redu
   const w = g.viewWidth,
     h = g.viewHeight
   const t = reduced ? 0 : g.ambient
-  const p = g.scene === 'enter' ? approach(g.age) : 1
-  const v = reduced ? 1 : p
   const unit = min(w / 360, h / 515)
   c.save()
   c.translate(-g.padX, -g.padY)
-  landscape(c, g, img, w, h, v)
-  c.globalAlpha = smooth(0.72, 0.93, v)
-  if (c.globalAlpha > 0) breathe(c, g, t)
-  c.globalAlpha = 1
+  landscape(c, g, img, w, h)
+  breathe(c, g, t)
   c.fillStyle = ink
   for (let i = 0; i < 47; i++) {
     const u = grain(i + 113)
@@ -337,14 +318,9 @@ export function paintCavern(c: Context, g: CaveGame, img: HTMLImageElement, redu
     mark(c, x, h * y * 0.85, unit * (1 + u), unit * (1 + u))
   }
   c.globalAlpha = 1
-  hearth(c, w, h, unit, v, t)
-  const height = unit * (1.32 - 0.58 * v)
-  const remaining = 1 - smooth(approach(entranceCut), 1, v)
-  const feet = {
-    x: g.hero.x + g.padX + unit * 36 * remaining,
-    y: g.hero.y + g.padY + height * 47 + unit * 26 * remaining
-  }
-  traveler(c, img, feet, height * 0.9, v, g.charging ? smooth(0, 0.45, g.charge) : 0)
+  hearth(c, w, h, unit, t)
+  const feet = { x: g.hero.x + g.padX, y: g.hero.y + g.padY + unit * 0.74 * 47 }
+  traveler(c, img, feet, unit * 0.666, 0, g.charging ? smooth(0, 0.45, g.charge) : 0, t)
   c.restore()
 }
 

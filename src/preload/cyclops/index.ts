@@ -242,10 +242,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
         button('Enter Cave', () => begin())
         if (readBook(false).fastest) hard()
       }
-    } else if (s === 'enter') {
-      sub = 'You follow the sound of heavy breathing.'
-      button('Skip', () => game.enter(true))
-    } else if (s === 'sleep') {
+    } else if (s === 'enter' || s === 'sleep') {
       head = 'The giant sleeps'
       sub = 'Aim at the giant. Hold to draw, release to shoot.'
     } else if (s === 'wake') {

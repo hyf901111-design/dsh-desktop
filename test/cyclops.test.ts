@@ -589,6 +589,15 @@ it('steps away from the cover before changing scenes under a black frame', () =>
   advance(g, step * 2)
   expect(g.atGate).toBe(false)
   expect(curtain(g.scene, g.age, false)).toBe(1)
+  // The sleeping giant fades in around a stationary player.
+  const standing = { ...g.hero }
+  for (let i = 0; i < 120; i++) {
+    g.tick(step)
+    expect(g.hero).toEqual(standing)
+    expect(g.moving).toBe(false)
+  }
+  expect(g.scene).toBe('sleep')
+  expect(curtain(g.scene, g.age, false)).toBe(0)
   const skipped = new CaveGame()
   skipped.enter(true)
   expect(skipped.atGate).toBe(false)
