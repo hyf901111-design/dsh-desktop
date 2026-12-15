@@ -265,21 +265,27 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
       button(back, home)
     } else if (g.phase === 'roar') {
       head = g.rage ? 'Phase III' : 'Phase II'
-      sub = g.rage ? 'The cave floor splits.' : 'The ceiling crumbles.'
+      sub = g.rage ? 'He will chase you down.' : 'The giant roars.'
+    } else if (g.phase === 'pound') {
+      head = 'Brace yourself'
+      sub = 'Watch the ceiling.'
+    } else if (g.phase === 'pursue') {
+      head = 'In pursuit'
+      sub = 'Keep moving. He strikes twice.'
     } else if (g.phase === 'warn') {
       const warnings = {
         sweep: 'Sweep!',
         slam: 'Slam!',
         rush: 'Charge!',
         rockfall: 'Rockfall!',
-        rift: 'Earthsplitter!'
+        combo: 'Heavy blow!'
       }
       head = warnings[g.attack]
       sub =
-        g.attack === 'rift'
-          ? 'Dodge diagonally.'
+        g.attack === 'combo'
+          ? 'Sidestep the club.'
           : g.attack === 'rockfall'
-            ? 'Leave the circles.'
+            ? 'Move clear of the shadows.'
             : 'Dodge the striped area.'
     } else {
       head = hurt

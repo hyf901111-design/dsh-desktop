@@ -110,17 +110,26 @@ const tones: Record<Cue, number[]> = {
   warn: [330, 330],
   hurt: [392, 247, 147],
   wake: [73, 98, 123, 55],
-  roar: [110, 147, 196, 82, 55],
+  roar: [65, 87, 98, 98, 87, 73, 55],
   won: [294, 370, 440, 587, 740, 880, 1175],
   lost: [294, 220, 175, 165, 147]
 }
 export function effect(key: Cue) {
   const ending = key === 'won' || key === 'lost'
-  const low = key === 'roar' || key === 'wake' || key === 'crash' || key === 'hit' || key === 'step'
-  const interval = key === 'wake' || key === 'roar' ? 0.19 : ending ? 0.145 : key === 'step' ? 0.045 : 0.072
+  const low = key === 'wake' || key === 'crash' || key === 'hit' || key === 'step'
+  const interval = key === 'roar' ? 0.16 : key === 'wake' ? 0.19 : ending ? 0.145 : key === 'step' ? 0.045 : 0.072
   const notes = tones[key]
   const pcm = new Float32Array(Math.ceil((notes.length + (ending ? 2 : 0.35)) * interval * sampleRate))
   notes.forEach((freq, i) => {
+    if (key === 'roar') {
+      // A single rough swell following the lift of the jaw.
+      const next = notes[i + 1] ?? 38
+      const volume = 0.5 + 0.5 * Math.sin((i * Math.PI) / (notes.length - 1))
+      note(pcm, 'triangle', i * interval, interval, freq, 0.16 * volume, next)
+      note(pcm, 'pulse', i * interval, interval, freq * 1.97, 0.065 * volume, next * 1.97)
+      note(pcm, 'noise', i * interval, interval * 1.3, 980, 0.09 * volume, 540)
+      return
+    }
     const length = interval * (ending && i === notes.length - 1 ? 2.9 : 0.95)
     const time = i * interval
     note(

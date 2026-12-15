@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises'
 import { expect, it } from 'vitest'
 import {
   CaveGame,
+  comboReach,
+  comboRadius,
   distance,
   step,
   chargeTime,
@@ -171,16 +173,28 @@ it('locks the warning, lets the player escape and does not hit twice on one rush
 function crossThreshold(hp: number) {
   const g = fight()
   g.sheep = []
-  g.hp = hp + 5
   advance(g, 1.2)
   expect(g.phase).toBe('warn')
+  g.hp = hp + 5
   g.aim = { ...g.boss }
   g.pull()
   g.release()
   advance(g, 0.32)
   expect(g.hp).toBe(hp)
   expect(g.phase).toBe('roar')
-  advance(g, 1.02)
+  const eye = g.eye.y
+  advance(g, 0.4)
+  expect(g.frame).toBe(6)
+  expect(g.roarLift).toBe(1)
+  expect(g.eye.y).toBeLessThan(eye)
+  advance(g, g.timer + step)
+  expect(g.phase).toBe(hp === 200 ? 'pound' : 'pursue')
+  expect(g.drops).toHaveLength(0)
+  expect(g.lives).toBe(3)
+  return g
+}
+function waitForSwing(g: CaveGame) {
+  for (let i = 0; i < 3 / step && g.phase !== 'warn'; i++) g.tick(step)
   expect(g.phase).toBe('warn')
   expect(g.lives).toBe(3)
   return g
@@ -196,23 +210,60 @@ it('unlocks each special at a third of the health bar and cancels the previous w
     g.hp = hp
     expect(g.stage).toBe(stage)
   }
+})
+it('dislodges stones on the downswing, hits only on landing and leaves a gap', () => {
   const second = crossThreshold(200)
+  advance(second, 0.36)
+  expect(second.frame).toBe(3)
+  expect(second.drops).toHaveLength(0)
+  waitForSwing(second)
+  expect(second.frame).toBe(4)
   expect(second.attack).toBe('rockfall')
   expect(second.drops).toHaveLength(3)
   expect(second.drops.every((p) => second.inStrike(p))).toBe(true)
   expect(second.inStrike({ x: second.hero.x + 56, y: second.hero.y })).toBe(false)
-  const third = crossThreshold(100)
-  expect(third.attack).toBe('rift')
-  expect(third.inStrike({ x: third.target.x, y: 0 })).toBe(true)
-  expect(third.inStrike({ x: 0, y: third.target.y })).toBe(true)
-  expect(third.inStrike({ x: third.target.x + 23, y: third.target.y - 23 })).toBe(false)
-  for (const fight of [second, third]) {
-    advance(fight, fight.timer + 0.3)
-    expect(fight.lives).toBe(2)
-    expect(fight.phase).toBe('recover')
-    advance(fight, 0.9)
-    expect(fight.lives).toBe(2)
+  advance(second, second.timer - 0.03)
+  expect(second.lives).toBe(3)
+  advance(second, 0.06)
+  expect(second.lives).toBe(2)
+  expect(second.phase).toBe('recover')
+  advance(second, 1.05)
+  expect(second.lives).toBe(2)
+})
+it('closes the distance between two smashes but never retargets a raised club', () => {
+  const g = crossThreshold(100)
+  const start = { ...g.boss }
+  expect(g.attack).toBe('combo')
+  waitForSwing(g)
+  expect(distance(g.boss, start)).toBeGreaterThan(100)
+  for (let i = 0; i < 2; i++) {
+    if (i) waitForSwing(g)
+    const locked = { ...g.target }
+    const feet = { ...g.boss }
+    expect(distance(feet, locked)).toBeCloseTo(comboReach)
+    expect(g.inStrike(g.hero)).toBe(true)
+    expect(g.inStrike({ x: locked.x, y: locked.y + comboRadius + 1 })).toBe(false)
+    advance(g, g.timer + 0.01, i ? -1 : 1)
+    expect(g.boss).toEqual(feet)
+    expect(g.target).toEqual(locked)
+    expect(g.lives).toBe(3)
+    expect(g.phase).toBe('recover')
+    advance(g, g.timer + step)
+    expect(g.phase).toBe(i ? 'chase' : 'pursue')
   }
+})
+it('damages on contact, and abandons a pursuit when out of reach', () => {
+  const g = waitForSwing(crossThreshold(100))
+  advance(g, g.timer - 0.02)
+  expect(g.lives).toBe(3)
+  advance(g, 0.04)
+  expect(g.lives).toBe(2)
+  advance(g, g.timer + step)
+  expect(g.phase).toBe('pursue')
+  g.hero = { x: 100, y: 60 }
+  advance(g, g.timer + step)
+  expect(g.phase).toBe('chase')
+  expect(g.lives).toBe(2)
 })
 it.each([
   [280, 710],
@@ -220,9 +271,14 @@ it.each([
   [860, 410]
 ])('leaves a charged dodge through both locked patterns on resize at %d×%d', (w, h) => {
   for (const hp of [200, 100]) {
-    const g = crossThreshold(hp)
+    const g = waitForSwing(crossThreshold(hp))
+    const windup = g.timer
     g.resize(w, h)
     const locked = { ...g.target }
+    if (g.attack === 'combo') {
+      expect(contactDistance(g.target, g.boss)).toBeGreaterThan(1)
+      expect(distance(g.boss, g.target)).toBeLessThanOrEqual(comboReach + 0.01)
+    }
     expect(g.inStrike(g.hero)).toBe(true)
     g.pull()
     advance(g, 0.54, 1, -1)
@@ -230,7 +286,7 @@ it.each([
     expect(g.inStrike(g.hero)).toBe(false)
     advance(g, g.timer + 0.05)
     expect(g.lives).toBe(3)
-    expect(g.charge).toBeGreaterThan(0.9)
+    expect(g.charge).toBeCloseTo(Math.min(1, (windup + 0.05) / chargeTime), 1)
   }
 })
 it('keeps a charged diagonal escape out of the upper right corner after resizing to a square', () => {
@@ -245,20 +301,21 @@ it('keeps a charged diagonal escape out of the upper right corner after resizing
   }
 })
 it('mixes basic moves with both specials in the last stage and resets on a fresh fight', () => {
-  const g = crossThreshold(100)
+  const g = waitForSwing(crossThreshold(100))
   const sequence: string[] = [g.attack]
   g.immune = 25
-  for (let i = 0; i < 25 / step && sequence.length < 5; i++) {
+  for (let i = 0; i < 25 / step && sequence.length < 6; i++) {
     const warning = g.phase === 'warn'
     g.tick(step)
     if (!warning && g.phase === 'warn') sequence.push(g.attack)
   }
   expect(sequence).toEqual([
-    'rift',
+    'combo',
+    'combo',
     expect.stringMatching(/^(rush|sweep|slam)$/),
     'rockfall',
     expect.stringMatching(/^(rush|sweep|slam)$/),
-    'rift'
+    'combo'
   ])
   expect(fight().stage).toBe(1)
 })
@@ -579,6 +636,7 @@ it('keeps chip loops on bar boundaries and leaves headroom for simultaneous cues
     'step',
     'shoot',
     'wake',
+    'roar',
     'won',
     'lost',
     'warn',

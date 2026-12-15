@@ -1,3 +1,4 @@
+import { stone } from './stone'
 import { approach, entranceCut, smooth, type CaveGame } from './game'
 import { traveler } from './traveler'
 import { hearth } from './hearth'
@@ -21,41 +22,6 @@ function polygon(c: Context, fill: string, points: number[]) {
   c.closePath()
   c.fillStyle = fill
   c.fill()
-}
-function stone(c: Context, x: number, y: number, r: number, seed: number) {
-  const h = r * (0.33 + 0.5 * grain(seed))
-  polygon(c, paper, [
-    x - r,
-    y,
-    x - r * 0.83,
-    y - h * 0.47,
-    x - r * 0.26,
-    y - h,
-    x + r * 0.6,
-    y - h * 0.82,
-    x + r,
-    y,
-    x,
-    y + r * 0.12
-  ])
-  polygon(c, ink, [
-    x - r,
-    y - 1,
-    x - r * 0.83,
-    y - h * 0.48,
-    x - r * 0.26,
-    y - h,
-    x + r * 0.6,
-    y - h * 0.82,
-    x + r * 0.2,
-    y - h * 0.63,
-    x - r * 0.45,
-    y - h * 0.54
-  ])
-  for (let i = 0; i < r * 0.55; i++) {
-    const a = grain(seed + i)
-    mark(c, x + r * (0.57 - a * 0.64), y - h * (0.76 - grain(seed + i + 12) * 0.47), r * 0.06)
-  }
 }
 function wall(c: Context, width: number, h: number, seed: number) {
   // Extend the cave outwards with faceted columns. Bound each facet by
