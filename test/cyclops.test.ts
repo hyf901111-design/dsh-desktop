@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, it } from 'vitest'
-import { CaveGame, distance, step, chargeTime } from '../src/preload/cyclops/game'
+import { CaveGame, distance, step, chargeTime, approach, entranceTime } from '../src/preload/cyclops/game'
 import { patchBetterSidebarClient } from '../scripts/lib/patch-sherlock-better-sidebar.mjs'
 
 function advance(g: CaveGame, time: number, x = 0, y = 0) {
@@ -38,6 +38,54 @@ it('registers one reusable sidebar game and is stable on a second profile build'
   expect(patched).toContain("type==='odyssey-cyclops'")
   expect(patched).toContain('single: true,\n          component: function CyclopsTab')
 })
+it('carries idle motion through six steps and eases into the sleeping scene', () => {
+  const steps: string[] = []
+  const g = new CaveGame(false, (sound) => steps.push(sound))
+  g.resize(320, 700)
+  advance(g, 2)
+  expect(g.ambient).toBeCloseTo(2)
+  g.enter(false)
+  let progress = 0
+  for (let i = 0; i <= Math.round(entranceTime / step); i++) {
+    g.tick(step)
+    const next = approach((i + 1) * step)
+    expect(next).toBeGreaterThanOrEqual(progress)
+    expect(next - progress).toBeLessThan(0.005)
+    progress = next
+  }
+  expect(progress).toBe(1)
+  expect(steps).toEqual(Array(6).fill('step'))
+  expect(g.scene).toBe('sleep')
+  expect(g.ambient).toBeCloseTo(2 + entranceTime + step)
+  expect(g.time).toBe(0)
+})
+
+it.each([
+  [255, 730],
+  [570, 650],
+  [700, 320],
+  [900, 250]
+])('keeps the visible cave and input coordinates aligned at %d×%d', (w, h) => {
+  const g = fresh()
+  g.resize(w, h)
+  expect(g.viewWidth / g.viewHeight).toBeCloseTo(w / h)
+  expect(g.viewPoint(0.33, 0.81)).toEqual(g.hero)
+  const s = g.sleeper
+  const x = (s.x + g.padX + 0.7 * s.size) / g.viewWidth
+  const y = (s.y + g.padY + 0.21 * s.size) / g.viewHeight
+  expect(x).toBeGreaterThan(0)
+  expect(x).toBeLessThan(1)
+  expect(y).toBeGreaterThan(0)
+  expect(y).toBeLessThan(0.5)
+  g.aim = g.viewPoint(x, y)
+  g.pull()
+  g.release()
+  g.resize(h, w)
+  advance(g, 1)
+  expect(g.scene).toBe('wake')
+  expect(g.hits).toBe(1)
+})
+
 it('requires a hit to wake the giant and drops cancelled charges', () => {
   const g = fresh()
   g.pull()

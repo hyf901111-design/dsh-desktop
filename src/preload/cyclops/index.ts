@@ -1,4 +1,4 @@
-import { CaveGame, clamp, maxHealth, step, type Scene } from './game'
+import { CaveGame, maxHealth, step, type Scene } from './game'
 import { loadArt, render } from './draw'
 import { CaveSound } from './sound'
 import css from './cave.css?raw'
@@ -101,8 +101,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     raf = 0,
     last = 0,
     debt = 0,
-    lastDisplay = '',
-    lastStep = 0
+    lastDisplay = ''
   let lastScene: Scene = 'title'
   function button(label: string, action: () => void) {
     const b = doc.createElement('button')
@@ -128,8 +127,9 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
   function begin(hard = false, skip = false) {
     clearInput()
     paused = false
-    lastStep = 0
+    const ambient = game.ambient
     game = make(hard)
+    game.ambient = ambient
     size()
     game.enter(skip)
     last = 0
@@ -195,7 +195,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     pauseBtn.hidden = s === 'title' || ended
     pauseBtn.querySelector('path')!.setAttribute('d', paused ? 'M4 2v12l10-6Z' : 'M3 2h4v12H3ZM10 2h4v12h-4Z')
     canvas.toggleAttribute('data-live', !paused && g.active)
-    overlay.hidden = !paused && !summary
+    overlay.hidden = !summary
     let head = '',
       sub = '',
       message = '',
@@ -205,7 +205,6 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     const home = () => {
       game = make()
       paused = false
-      lastStep = 0
       clearInput()
       size()
       display()
@@ -215,11 +214,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     if (!ready) {
       sub = tr('进入山洞…', 'Entering…')
     } else if (paused) {
-      message = tr('已暂停', 'Paused')
-      detail = tr(
-        'WASD 移动 · 按住左键蓄力\n松开发射，命中独眼造成三倍伤害',
-        'WASD to move · Hold to charge\nRelease to shoot · Eye hits deal 3×'
-      )
+      head = tr('已暂停', 'Paused')
       button(tr('继续战斗', 'Resume'), () => pause(false))
       button(back, home)
     } else if (s === 'title') {
@@ -299,8 +294,9 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
   function frame(now: number) {
     raf = 0
     if (!visible || paused) return
-    const passive = game.scene === 'title' || (game.scene === 'sleep' && !game.shot && !game.charging)
-    if (passive && now - last < 40) {
+    // Pace against the display clock. A 40 ms gate on a 60 Hz display
+    // showed only every third frame, even as the mouse was moving.
+    if (last && now - last < 1000 / 60 - 1) {
       schedule()
       return
     }
@@ -310,10 +306,6 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     while (debt >= step) {
       game.tick(step, down('D') - down('A'), down('S') - down('W'))
       debt -= step
-    }
-    if (game.scene === 'enter' && game.age > lastStep + 0.43) {
-      lastStep = game.age
-      sound.play('step')
     }
     display()
     draw()
@@ -329,10 +321,11 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     if (!visible) return
     game.resize(w, h)
     const zoom = Math.min(w / game.width, h / game.height)
-    canvas.width = Math.round(game.width * 1.5)
-    canvas.height = Math.round(game.height * 1.5)
-    canvas.style.width = Math.floor(game.width * zoom) + 'px'
-    canvas.style.height = Math.floor(game.height * zoom) + 'px'
+    const pixels = Math.min(2, Math.max(1.5, zoom * win.devicePixelRatio))
+    const width = Math.round(game.viewWidth * pixels)
+    const height = Math.round(game.viewHeight * pixels)
+    if (width !== canvas.width) canvas.width = width
+    if (height !== canvas.height) canvas.height = height
     last = 0
     draw()
     schedule()
@@ -364,10 +357,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
 
   function aim(e: PointerEvent) {
     const r = canvas.getBoundingClientRect()
-    game.aim = {
-      x: clamp((e.clientX - r.left) / r.width, 0, 1) * game.width,
-      y: clamp((e.clientY - r.top) / r.height, 0, 1) * game.height
-    }
+    game.aim = game.viewPoint((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height)
     hovering = true
   }
   canvas.onpointerdown = (e) => {

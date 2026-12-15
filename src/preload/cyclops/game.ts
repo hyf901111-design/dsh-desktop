@@ -23,6 +23,20 @@ export const rushRadius = 44
 export const chargeTime = 1.2
 export const maxHealth = 300
 export const step = 1 / 120
+export const entranceTime = 2.9
+export const awakeningTime = 1.85
+export const smooth = (start: number, end: number, value: number) => {
+  const p = clamp((value - start) / (end - start), 0, 1)
+  return p * p * (3 - 2 * p)
+}
+// Six footfalls with eased acceleration and deceleration and an even mid-stride pace.
+export function approach(age: number) {
+  const t = clamp(age / entranceTime, 0, 1)
+  const ramp = 0.16
+  const d = Math.min(t, 1 - t)
+  const progress = (d < ramp ? (d * d) / (2 * ramp) : d - ramp / 2) / (1 - ramp)
+  return t < 0.5 ? progress : 1 - progress
+}
 
 // Points on the original 168px animation cells. Use the same pivot for
 // rendering and collisions, including frames where the giant bends down.
@@ -40,6 +54,9 @@ export const giantSize = 148
 export class CaveGame {
   scene: Scene = 'title'
   age = 0
+  ambient = 0
+  padX = 0
+  padY = 0
   time = 0
   width = 360
   height = 600
@@ -99,12 +116,26 @@ export class CaveGame {
       y: this.boss.y + ((y - 84) * giantSize) / 168
     }
   }
+  get viewWidth() {
+    return this.width + 2 * this.padX
+  }
+  get viewHeight() {
+    return this.height + 2 * this.padY
+  }
+  viewPoint(x: number, y: number) {
+    return { x: clamp(x, 0, 1) * this.viewWidth - this.padX, y: clamp(y, 0, 1) * this.viewHeight - this.padY }
+  }
   get sleeper() {
-    const size = Math.min(this.width, this.height * 0.62)
-    return { size, x: (this.width - size) / 2, y: 0 }
+    const w = this.viewWidth,
+      h = this.viewHeight
+    const size = Math.min(w * 1.16, h * 0.71)
+    const x = (w - size) * (w > size ? 0.63 : 1) - this.padX
+    const y = Math.max(0, (h * 0.57 - size * 0.91) * 0.76) - this.padY
+    return { size, x, y }
   }
   resize(w: number, h: number) {
     if (w <= 0 || h <= 0) return
+    const before = this.scene === 'sleep' && this.shot ? this.sleeper : null
     const ratio = clamp(w / h, 0.48, 1.9)
     const width = Math.max(360, 422 * Math.sqrt(ratio), 360 * ratio),
       height = width / ratio
@@ -124,8 +155,26 @@ export class CaveGame {
       p.x *= sx
       p.y *= sy
     }
+    // Preserve the combat simulation at extreme aspect ratios. Paint the
+    // margins as part of the cave and use the same inset for mouse coordinates.
+    const scale = Math.min(w / width, h / height)
+    this.padX = Math.max(0, (w / scale - width) / 2)
+    this.padY = Math.max(0, (h / scale - height) / 2)
     this.width = width
     this.height = height
+    if (this.scene === 'sleep' || this.scene === 'enter' || this.scene === 'title' || this.scene === 'wake') {
+      this.hero = this.viewPoint(0.33, 0.81)
+      if (before && this.shot) {
+        // A shot in flight stays on the same part of the sleeping figure
+        // even when the new composition moves it to one side.
+        const after = this.sleeper
+        const end = this.shot.end
+        end.x = after.x + ((end.x / sx - before.x) * after.size) / before.size
+        end.y = after.y + ((end.y / sy - before.y) * after.size) / before.size
+        this.shot.start = { ...this.hero }
+      }
+      return
+    }
     this.limitBoss(this.boss)
     if (this.attack === 'rush') this.limitBoss(this.target)
     this.constrainHero()
@@ -186,7 +235,6 @@ export class CaveGame {
       this.hp -= damage
       this.setScene('wake')
       this.cue('wake')
-      this.shake = 0.23
       return
     }
     // A change of animation cell alone should never turn a direct eye hit into a miss.
@@ -329,14 +377,17 @@ export class CaveGame {
     })
   }
   tick(dt: number, dx = 0, dy = 0) {
+    const previousAge = this.age
     this.age += dt
+    this.ambient += dt
     this.shake = Math.max(0, this.shake - dt)
     if (this.scene === 'enter') {
-      if (this.age >= 2.9) this.setScene('sleep')
+      if (Math.floor(approach(this.age) * 6 + 0.15) > Math.floor(approach(previousAge) * 6 + 0.15)) this.cue('step')
+      if (this.age >= entranceTime) this.setScene('sleep')
       return
     }
     if (this.scene === 'wake') {
-      if (this.age >= 1.85) this.startFight()
+      if (this.age >= awakeningTime) this.startFight()
       return
     }
     if (!this.active) return

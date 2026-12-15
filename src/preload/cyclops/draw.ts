@@ -1,3 +1,5 @@
+import { paintCavern, paintAwakening } from './cavern'
+import { awakeningTime, smooth } from './game'
 import cave from './cave.png?inline'
 import scenes from './scenes.png?inline'
 import giant from './giant.png?inline'
@@ -133,20 +135,22 @@ function drawHero(c: Context, g: CaveGame, img: HTMLImageElement) {
   c.save()
   c.shadowColor = paper
   c.shadowBlur = 4
-  sprite(c, img, pose, { x, y }, g.scene === 'sleep' ? 88 : 68, g.left)
+  sprite(c, img, pose, { x, y }, 68, g.left)
   c.restore()
-  if (g.charging) {
-    c.save()
-    c.translate(0, g.scene === 'sleep' ? -9 : 0)
-    c.fillStyle = paper
-    c.fillRect(x - 24, y - 31, 48, 9)
-    c.fillStyle = ink
-    c.lineWidth = 1.5
-    c.strokeRect(x - 24, y - 31, 48, 9)
-    c.fillRect(x - 22, y - 29, 44 * g.charge, 5)
-    if (g.charge === 1) for (const sign of [-1, 1]) dot(c, x + sign * 27 - 1, y - 28, 3)
-    c.restore()
-  }
+  if (g.charging) chargeMeter(c, g)
+}
+function chargeMeter(c: Context, g: CaveGame) {
+  const { x, y } = g.hero
+  c.save()
+  c.translate(0, g.scene === 'sleep' ? -32 : 0)
+  c.fillStyle = paper
+  c.fillRect(x - 24, y - 31, 48, 9)
+  c.fillStyle = ink
+  c.lineWidth = 1.5
+  c.strokeRect(x - 24, y - 31, 48, 9)
+  c.fillRect(x - 22, y - 29, 44 * g.charge, 5)
+  if (g.charge === 1) for (const sign of [-1, 1]) dot(c, x + sign * 27 - 1, y - 28, 3)
+  c.restore()
 }
 function drawBoss(c: Context, g: CaveGame, img: HTMLImageElement) {
   const { x, y } = g.boss
@@ -174,72 +178,32 @@ function drawBoss(c: Context, g: CaveGame, img: HTMLImageElement) {
     c.fillText(g.phase === 'stunned' ? '* * *' : g.rage ? '!!' : '!', x, Math.max(19, y - 67))
   }
 }
-function paintIntro(c: Context, g: CaveGame, scenes: HTMLImageElement, hero: HTMLImageElement, reduced: boolean) {
-  const { width: w, height: h, age: t, scene } = g
-  if (scene === 'sleep') {
-    const { x, size } = g.sleeper
-    c.drawImage(scenes, 360, 0, 360, 350, x, 0, size, (size * 350) / 360)
-    c.textAlign = 'center'
-    for (let i = 0; i < 3; i++) {
-      const p = ((reduced ? 0 : t * 0.5) + i / 3) % 1
-      c.font = 'bold ' + round(10 + p * 8) + 'px monospace'
-      c.fillText('z', round(x + size * (0.52 - 0.09 * p)), round(size * (0.26 - 0.17 * p)))
-    }
-    drawHero(c, g, hero)
-    return
-  }
-  const enter = scene === 'enter',
-    wake = scene === 'wake'
-  const sh = enter ? 424 : 640
-  const k = Math.min(w / 328, h / sh),
-    dw = round(360 * k),
-    dh = round(sh * k)
-  const left = round((w - dw) / 2),
-    top = round((h - dh) / 2)
-  c.drawImage(scenes, (wake ? 720 : 0) + 5, 12, 350, sh - 18, left, top, dw, dh)
-  // Fill tall portrait margins with the near floor, leaving the distant arch in view.
-  if (enter && top > 0) {
-    c.drawImage(scenes, 24, 582, 310, 52, left, h - top, dw, Math.min(52, top))
-    for (let i = 0; i < 100; i++) dot(c, (i * 127) % w, h - top + ((i * 29) % top), (i % 2) + 1)
-  }
-  if (enter) {
-    const travel = reduced ? 0.6 : clamp(t / 2.85, 0, 1)
-    const beat = round(Math.sin(t * 15) * 2)
-    sprite(
-      c,
-      hero,
-      3,
-      { x: w / 2 + (reduced ? 0 : beat), y: top + dh * (0.93 - 0.54 * travel) + (reduced ? 0 : Math.abs(beat)) },
-      round(118 - 64 * travel),
-      false
-    )
-    for (let i = 1; i < 9; i++)
-      if (i / 9 < travel) dot(c, w / 2 + (i % 2 ? 4 : -4), top + dh * (0.98 - (0.54 * i) / 9), 2)
-  }
-  if (reduced) return
-  if (wake) {
-    if (t < 0.095) {
-      c.fillRect(0, 0, w, h)
-      return
-    }
-    for (let i = 0; i < 28; i++) dot(c, (i * 137) % w, h * ((t * ((i % 5) + 3) * 0.15 + i * 0.17) % 1), (i % 4) + 2)
-  } else {
-    for (let i = 0; i < 36; i++)
-      dot(c, w / 2 + Math.cos(i * 12.4 + t * 0.3) * dw * 0.15, top + dh * ((i * 0.31 + t * 0.09) % 0.62), (i % 2) + 1)
-  }
-}
 export function render(c: Context, g: CaveGame, images: HTMLImageElement[], reduced: boolean, hover: boolean) {
   const { width: w, height: h, scene } = g
   c.save()
-  c.setTransform(c.canvas.width / w, 0, 0, c.canvas.height / h, 0, 0)
+  c.setTransform(c.canvas.width / g.viewWidth, 0, 0, c.canvas.height / g.viewHeight, 0, 0)
+  c.translate(g.padX, g.padY)
   c.imageSmoothingEnabled = false
   c.fillStyle = paper
-  c.fillRect(0, 0, w, h)
+  c.fillRect(-g.padX, -g.padY, g.viewWidth, g.viewHeight)
   c.fillStyle = c.strokeStyle = ink
   if (!reduced && g.shake > 0)
     c.translate(round(Math.sin(g.age * 160) * g.shake * 15), round(Math.cos(g.age * 184) * g.shake * 18))
   if (scene === 'fight' || scene === 'won' || scene === 'lost') {
     const caveImage = images[1]!
+    // The stone border extends beyond the playable floor in extra tall or wide panels.
+    if (g.padY > 0) {
+      for (let j = 0; j < g.padY; j += 36) {
+        c.drawImage(caveImage, 0, 0, 100, 100, 0, -j - 36, w / 2, 36)
+        c.drawImage(caveImage, 400, 0, 100, 100, w / 2, -j - 36, w / 2, 36)
+        c.drawImage(caveImage, 0, 704, 100, 46, 0, h + j, w / 2, 36)
+        c.drawImage(caveImage, 400, 704, 100, 46, w / 2, h + j, w / 2, 36)
+      }
+    }
+    for (let j = 0; j < g.padX; j += 58) {
+      c.drawImage(caveImage, 0, 50, 60, 635, -j - 58, 0, 58, h)
+      c.drawImage(caveImage, 440, 50, 60, 635, w + j, 0, 58, h)
+    }
     // Keep the arch and corner scenery at sprite scale, stretch only empty floor.
     const tile = Math.min(w, h * 1.2, 442)
     const side = (w - tile) / 2,
@@ -268,7 +232,21 @@ export function render(c: Context, g: CaveGame, images: HTMLImageElement[], redu
     if (scene === 'won' && !reduced) {
       for (let i = 0; i < 46; i++) dot(c, (i * 137) % w, ((i * 0.3 + g.age * 0.29) % 1) * h, 2 + (i % 3))
     }
-  } else paintIntro(c, g, images[0]!, images[3]!, reduced)
+    if (g.scene === 'fight' && g.age < 0.3 && !reduced) {
+      c.globalAlpha = 1 - smooth(0, 0.3, g.age)
+      paintAwakening(c, g, images[0]!, awakeningTime + g.age, false)
+      c.globalAlpha = 1
+    }
+  } else {
+    const roar = g.scene === 'wake' ? (reduced ? 1 : smooth(0.23, 0.59, g.age)) : 0
+    if (roar < 1) paintCavern(c, g, images[0]!, reduced)
+    if (roar > 0) {
+      c.globalAlpha = roar
+      paintAwakening(c, g, images[0]!, g.age, reduced)
+      c.globalAlpha = 1
+    }
+    if (g.charging) chargeMeter(c, g)
+  }
   if (g.shot) {
     const { start, end, progress } = g.shot
     const tip = mix(start, end, progress),

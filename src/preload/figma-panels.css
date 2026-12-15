@@ -240,11 +240,15 @@ body[data-odyssey-resizing] * { cursor:ew-resize !important; }
   top: 48px;
   left: auto;
   right: 8px;
-  width: 324px;
-  max-width: calc(100% - 16px);
+  /* The shared menu max-width is viewport-relative. Resolve this width
+     against the split pane itself so the left edge cannot be cropped. */
+  width: min(324px, calc(100% - 16px));
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
   z-index: 8;
   box-sizing: border-box;
-  max-height: 329px;
+  max-height: min(329px, calc(100% - 56px));
   padding: 8px 6px;
   overflow: hidden;
   border: 1px solid rgba(0, 0, 0, 0.07);
@@ -259,6 +263,9 @@ body[data-odyssey-resizing] * { cursor:ew-resize !important; }
   background: rgba(40, 40, 40, 0.96);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
 }
+
+[data-odyssey-tab-overflow-heading],
+[data-odyssey-tab-overflow-divider] { flex: none; }
 
 [data-odyssey-tab-overflow-heading] {
   display: flex;
@@ -284,6 +291,7 @@ body[data-odyssey-resizing] * { cursor:ew-resize !important; }
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-height: 0;
   max-height: 276px;
   overflow: auto;
   scrollbar-width: none;
@@ -450,6 +458,10 @@ body:has(
 .t8lSSG_panel [data-odyssey-panel-tab][data-odyssey-resident-files-tab] { min-width:max-content; flex-shrink:0; }
 .t8lSSG_panel [data-odyssey-resident-files-tab] .t8lSSG_tabTitle { flex:none; }
 
+
+/* A partial tab cannot be used reliably. Keep its scroll position
+   and let the open-tabs menu expose its full name and icon. */
+.t8lSSG_panel .t8lSSG_tabList [data-odyssey-tab-clipped="true"]:not([aria-selected=true]) { visibility:hidden; }
 
 /* Inactive tabs retain their icon when the available title space runs out. */
 .t8lSSG_panel [data-odyssey-panel-tab]:not([aria-selected=true]) .t8lSSG_tabClose{display:none!important}

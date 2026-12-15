@@ -28,7 +28,7 @@ article::after {bottom:-3px}
 .eye {position:absolute;width:46px; height:18px; top:-10px;left:calc(50% - 23px);background:var(--paper);z-index:1}
 .eye svg {width:100%;height:100%}
 .field {position:absolute; inset:3px;display:grid;place-items:center;overflow:hidden;}
-canvas {display:block; image-rendering:pixelated;outline:none;touch-action:none;cursor:pointer}
+canvas {position:absolute;inset:0;width:100%;height:100%;display:block; image-rendering:pixelated;outline:none;touch-action:none;cursor:pointer}
 :host([data-night]) canvas {filter:invert(1)}
 canvas[data-live] {cursor:none}
 aside {position:absolute;z-index:2;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--paper);
@@ -36,7 +36,7 @@ aside {position:absolute;z-index:2;top:50%;left:50%;transform:translate(-50%,-50
 aside h2,footer strong {font:700 clamp(17px,5cqw,23px)/1.4 "Songti SC","SimSun",serif;letter-spacing:2px}
 aside h2 {margin:0 0 10px}
 aside p {margin:7px 0;font-size:12px;line-height:1.8;white-space:pre-line}
-footer {min-height:72px;padding:9px 4px;display:grid;place-items:center;text-align:center;gap:4px;border:1px solid}
+footer {min-height:76px;padding:6px 4px;display:grid;place-items:center;text-align:center;gap:4px;border:1px solid}
 footer strong {font-size:clamp(15px,4.8cqw,19px)}
 footer span {font:500 clamp(11px,3.75cqw,14px)/1.5 monospace;white-space:pre-line}
 nav {display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap}
@@ -46,7 +46,7 @@ footer button:first-child:hover {outline:1px solid var(--ink);outline-offset:2px
 @container cave (max-height:470px) {
   main {padding:5px 9px;gap:6px}
   header {min-height:22px} header button {height:22px}
-  footer {min-height:42px;padding:4px;gap:2px}
+  footer {min-height:56px;padding:4px;gap:2px}
   footer strong {font-size:13px}
   footer span {font-size:11px}
   aside {padding:6px}
