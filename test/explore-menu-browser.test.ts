@@ -329,7 +329,11 @@ it('logs out through the original account owner and leaves the global Explore en
  const f=await fixture();try{
   await open(f.page);await f.page.getByRole('button',{name:'研究员，打开账户菜单',exact:true}).click();await f.page.getByRole('menuitem',{name:'退出登录',exact:true}).click()
   await uiExpect(f.page.locator('dialog.odyssey-explore')).not.toBeVisible();expect((await f.page.evaluate(()=>(window as any).calls)).filter((row:any)=>row.action==='logout')).toHaveLength(1)
-  await open(f.page);await uiExpect(f.page.getByRole('button',{name:'登录，打开账户菜单',exact:true})).toBeVisible();expect(f.errors).toEqual([])
+  await open(f.page)
+  const login = f.page.locator('dialog.odyssey-explore').getByRole('button',{name:'登录',exact:true})
+  await uiExpect(login).toBeVisible()
+  await uiExpect(login).toHaveAttribute('aria-haspopup', 'dialog')
+  expect(f.errors).toEqual([])
  }finally{await f.close()}
 },15000)
 
@@ -836,7 +840,7 @@ it('centers each application page and fits the visible artwork of stock and publ
       const icon = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 60"><rect x="8" y="42" width="16" height="6"/></svg>')
       for (let i = 0; i < 11; i++) catalog.writeFactoryApp({id:'factory-app-44444444-1111-4444-8888-'+String(i).padStart(12,'0'), name:'宽图标 '+i, description:'', icon})
     })
-    await uiExpect(panel.locator('[data-explore-app]')).toHaveCount(23)
+    await uiExpect(panel.locator('[data-explore-app]')).toHaveCount(24)
     const icons = visible.locator('i')
     await expect.poll(() => icons.evaluateAll((nodes:HTMLElement[]) => nodes.every(n => !!n.style.maskSize))).toBe(true)
     await page.addStyleTag({content:'.odyssey-explore .odyssey-apps-page button{background:#111!important;color:#fff!important}'})
@@ -864,9 +868,12 @@ it('centers each application page and fits the visible artwork of stock and publ
       expect(Math.abs(icon.x-15.5)).toBeLessThanOrEqual(1.5)
       expect(Math.abs(icon.y-15.5)).toBeLessThanOrEqual(1.5)
     }
-    expect(sizes[10].w/sizes[10].h).toBeGreaterThan(2)
+    const wide = await visible.locator('button').evaluateAll((buttons: HTMLElement[]) =>
+      buttons.findIndex(button => button.textContent?.includes('宽图标 0')))
+    expect(wide).toBeGreaterThanOrEqual(0)
+    expect(sizes[wide].w/sizes[wide].h).toBeGreaterThan(2)
     await panel.getByRole('button',{name:'应用第 2 页'}).click()
-    await uiExpect(visible.locator('button')).toHaveCount(2)
+    await uiExpect(visible.locator('button')).toHaveCount(3)
     await checkCentered()
   } finally {await f.close()}
 }, 25000)

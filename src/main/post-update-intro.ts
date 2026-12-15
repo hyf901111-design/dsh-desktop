@@ -7,8 +7,8 @@ import { isFreshDesktopProfile } from './state/launch-root'
 
 const firstInstallMarker = 'first-install-intro'
 // Key the announcement by feature so skipping a release still shows it once.
-const updateMarker = 'post-update-intro-cyclops'
-const lastReleaseWithoutCyclops = '1.9.18'
+const firstCyclopsRelease = '2.0.0'
+const updateMarker = 'post-update-intro-cyclops-' + firstCyclopsRelease
 
 function markerPaths(userData: string, marker: string) {
   const path = join(userData, marker)
@@ -24,7 +24,7 @@ export function preparePostUpdateIntro(userData: string, version: string): void 
   if (!firstInstall) {
     const previous = bundledPluginProfileVersion(userData)
     if (!previous || !/^\d+\.\d+\.\d+$/u.test(previous) || !/^\d+\.\d+\.\d+$/u.test(version)) return
-    if (compareVersions(previous, lastReleaseWithoutCyclops) > 0 || compareVersions(previous, version) >= 0) return
+    if (compareVersions(previous, firstCyclopsRelease) >= 0 || compareVersions(version, firstCyclopsRelease) < 0) return
   }
   mkdirSync(userData, { recursive: true, mode: 0o700 })
   writeFileSync(pending, '', { flag: 'wx', mode: 0o600, flush: true })

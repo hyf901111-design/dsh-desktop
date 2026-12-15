@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { claimPostUpdateIntro, preparePostUpdateIntro } from '../src/main/post-update-intro'
 
-const releaseVersion = '1.9.19'
+const releaseVersion = '2.0.0'
 let profile: string
 beforeEach(() => { profile = mkdtempSync(join(tmpdir(), 'odyssey-update-intro-')) })
 afterEach(() => rmSync(profile, { recursive: true, force: true }))
@@ -16,9 +16,10 @@ function installReceipt(version: string): void {
 }
 
 describe('Cyclops update introduction', () => {
-  it.each([releaseVersion, '1.9.20'])('shows the game once on upgrade to %s even after the creation guide', version => {
+  it.each([releaseVersion, '2.0.1'])('shows the game once on upgrade to %s even after the creation guide', version => {
     installReceipt('1.9.18')
     writeFileSync(join(profile, 'post-update-intro-1.9.1.shown'), '')
+    writeFileSync(join(profile, 'post-update-intro-cyclops.shown'), '')
     writeFileSync(join(profile, 'first-install-intro.shown'), '')
     preparePostUpdateIntro(profile, version)
     installReceipt(version)
@@ -45,17 +46,17 @@ describe('Cyclops update introduction', () => {
     preparePostUpdateIntro(profile, releaseVersion)
     expect(claimPostUpdateIntro(profile)).toBe('app-factory')
     expect(claimPostUpdateIntro(profile)).toBe(false)
-    preparePostUpdateIntro(profile, '1.9.20')
+    preparePostUpdateIntro(profile, '2.0.1')
     expect(claimPostUpdateIntro(profile)).toBe(false)
   })
 
-  it.each([releaseVersion, '1.9.20', 'broken', '1.9.18-beta.1'])('rejects an invalid or non-upgrade receipt for %s', version => {
+  it.each([releaseVersion, '2.0.1', 'broken', '1.9.18-beta.1'])('rejects an invalid or non-upgrade receipt for %s', version => {
     installReceipt(version)
     preparePostUpdateIntro(profile, releaseVersion)
     expect(claimPostUpdateIntro(profile)).toBe(false)
   })
 
-  it.each(['1.9.18', '1.9.17', '1.9.19-beta.1'])('does not announce a same version, downgrade or preview %s', version => {
+  it.each(['1.9.18', '1.9.17', '1.9.19', '2.0.0-beta.1'])('does not announce a same version, downgrade or preview %s', version => {
     installReceipt('1.9.18')
     preparePostUpdateIntro(profile, version)
     expect(claimPostUpdateIntro(profile)).toBe(false)
