@@ -68,6 +68,10 @@ dialog{padding:24px;border:1px solid var(--border);border-radius:16px;background
 .table-scroll .users-table{min-width:1180px}
 .users-table th,.users-table td{padding-inline:13px}
 .users-table th:has(.user-sort-button){padding-block:0}
+.badge.exhausted{color:#365aa0;background:#e9effb}
+.badge.expired{color:#94500a;background:#fff0da}
+:root[data-theme=dark] .badge.exhausted{color:#a9c6ff;background:#283750}
+:root[data-theme=dark] .badge.expired{color:#f4bf7d;background:#48341e}
 .users-table .cell-stack>.badge{align-self:flex-start}
 .user-display-name{display:block;max-width:168px;overflow:hidden;text-overflow:ellipsis;unicode-bidi:isolate}
 .user-display-name-control{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
