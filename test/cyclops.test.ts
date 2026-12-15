@@ -13,6 +13,7 @@ import {
   curtain,
   resultsAt
 } from '../src/preload/cyclops/game'
+import { intercept } from '../src/preload/cyclops/flock'
 import { score, effect, sampleRate } from '../src/preload/cyclops/chip'
 import { patchBetterSidebarClient } from '../scripts/lib/patch-sherlock-better-sidebar.mjs'
 
@@ -185,6 +186,74 @@ it.each([
   expect(g.hero.y).toBeLessThan(g.height)
   expect(g.boss.x).toBeLessThan(g.width)
   expect(g.width / g.height).toBeCloseTo(Math.min(1.9, Math.max(0.48, w / h)))
+})
+
+it('brings in two pairs of sheep only in battle, staggered and responsive to resizing', () => {
+  expect(fresh().sheep).toEqual([])
+  const g = fight()
+  expect(g.sheep).toHaveLength(4)
+  g.phase = 'recover'
+  g.timer = 20
+  const positions = g.sheep.map(({ x, y }) => ({ x, y }))
+  advance(g, 1.4)
+  expect(distance(positions[0]!, g.sheep[0]!)).toBeGreaterThan(5)
+  expect(distance(positions[2]!, g.sheep[2]!)).toBe(0)
+  advance(g, 3)
+  expect(distance(positions[2]!, g.sheep[2]!)).toBeGreaterThan(5)
+  const before = g.sheep.map((s) => [s.x / g.width, s.y / g.height, s.target.x / g.width, s.target.y / g.height])
+  g.resize(780, 350)
+  for (const [i, s] of g.sheep.entries()) {
+    const after = [s.x / g.width, s.y / g.height, s.target.x / g.width, s.target.y / g.height]
+    after.forEach((v, j) => expect(v).toBeCloseTo(before[i]![j]!))
+  }
+})
+
+it('intercepts a shot at the crossing flock, then clears the way without dealing damage', () => {
+  const g = fight()
+  g.phase = 'recover'
+  g.timer = 8
+  g.rocks = []
+  const s = g.sheep[0]!
+  const point = { x: (g.hero.x + g.boss.x) / 2, y: (g.hero.y + g.boss.y) / 2 }
+  Object.assign(s, point, { target: { ...point }, wait: 5 })
+  const before = g.hp
+  g.aim = { ...g.boss }
+  g.pull()
+  g.release()
+  advance(g, 0.16)
+  expect(g.shot).toBeUndefined()
+  expect(s.startle).toBeGreaterThan(0)
+  expect(g.hp).toBe(before)
+  expect(g.lives).toBe(3)
+  advance(g, 0.82)
+  expect(distance(point, s)).toBeGreaterThan(40)
+  g.pull()
+  g.release()
+  advance(g, 0.35)
+  expect(g.hp).toBe(before - 5)
+})
+
+it('ignores sheep obscured by the giant or beyond the end of a flight segment', () => {
+  const g = fight()
+  Object.assign(g.sheep[0]!, g.boss)
+  expect(intercept(g, g.hero, g.boss)).toBeUndefined()
+  const midpoint = { x: (g.hero.x + g.boss.x) / 2, y: (g.hero.y + g.boss.y) / 2 }
+  Object.assign(g.sheep[0]!, midpoint)
+  expect(intercept(g, g.hero, { x: g.hero.x, y: g.hero.y - 5 })).toBeUndefined()
+  expect(intercept(g, g.hero, g.boss)).toEqual(midpoint)
+})
+
+it('keeps a full speed dodge when the flock is close', () => {
+  for (const phase of ['warn', 'rush', 'chase'] as const) {
+    const g = fight()
+    g.phase = phase
+    const start = { ...g.hero }
+    const s = g.sheep[0]!
+    Object.assign(s, { x: start.x + 18, y: start.y })
+    g.tick(step, 1, 0)
+    expect(distance(start, g.hero)).toBeCloseTo(158 * step * (phase === 'chase' ? 0.6 : 1))
+    expect(s.startle).toBeGreaterThan(0)
+  }
 })
 
 it('keeps the best score across launches without mixing profiles or difficulty levels', async () => {

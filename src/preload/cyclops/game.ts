@@ -1,3 +1,4 @@
+import { flock, inFlock, intercept, moveFlock, type Sheep } from './flock'
 // Screen-independent game units. A narrow pane and a landscape pane have
 // the same short side, movement speed and telegraph duration.
 export type Point = { x: number; y: number }
@@ -109,6 +110,7 @@ export class CaveGame {
   target = { x: 0, y: 0 }
   shake = 0
   rocks: Rock[] = []
+  sheep: Sheep[] = []
   shot?: Shot
   effects: (Point & { life: number; text: string; impact: boolean })[] = []
   constructor(
@@ -175,6 +177,8 @@ export class CaveGame {
       this.from,
       this.target,
       ...this.rocks,
+      ...this.sheep,
+      ...this.sheep.map((s) => s.target),
       ...this.effects,
       ...(this.shot ? [this.shot.start, this.shot.end] : []),
       ...(this.shot?.eyeAtRelease ? [this.shot.eyeAtRelease] : [])
@@ -326,6 +330,7 @@ export class CaveGame {
     this.cooldown = 0
     this.hero = { x: this.width * 0.36, y: this.height * 0.8 }
     this.boss = { x: this.width * 0.5, y: this.height * 0.28 }
+    this.sheep = flock(this.width, this.height)
     this.rocks = [0.23, 0.77].map((x, i) => ({
       x: (x + (this.random() - 0.5) * 0.09) * this.width,
       y: (0.4 + i * 0.21 + this.random() * 0.08) * this.height,
@@ -428,7 +433,8 @@ export class CaveGame {
     if (this.scene === 'fight') {
       this.time += dt
       const { x, y } = this.hero
-      const pace = 158 * (this.charging ? 0.82 : 1)
+      moveFlock(this, dt, this.random)
+      const pace = 158 * (this.charging ? 0.82 : 1) * (inFlock(this, move) ? 0.6 : 1)
       Object.assign(this.hero, offset(this.hero, move, dt * pace))
       this.constrainHero()
       // Measure displacement after collisions. Holding a direction into a wall
@@ -451,7 +457,16 @@ export class CaveGame {
       if (this.charge === 1) this.cue('charged')
     }
     if (this.shot) {
-      this.shot.progress += dt / this.shot.duration
+      const { start, end, progress, duration } = this.shot
+      this.shot.progress = Math.min(1, progress + dt / duration)
+      if (this.scene === 'fight') {
+        const contact = intercept(this, mix(start, end, progress), mix(start, end, this.shot.progress))
+        if (contact) {
+          this.effect(contact, '!')
+          this.shot = undefined
+          return
+        }
+      }
       if (this.shot.progress >= 1) {
         const shot = this.shot
         this.shot = undefined

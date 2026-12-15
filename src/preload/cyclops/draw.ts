@@ -1,3 +1,4 @@
+import { paintSheep } from './sheep'
 import { paintCavern, paintAwakening } from './cavern'
 import { drawStrafe } from './stride'
 import cave from './cave.png?inline'
@@ -239,6 +240,7 @@ export function render(c: Context, g: CaveGame, images: HTMLImageElement[], redu
     }
     if (scene === 'fight' && (g.phase === 'warn' || g.phase === 'rush')) telegraph(c, g)
     for (const r of g.rocks) rock(c, r, r.radius)
+    g.sheep.forEach((s, i) => paintSheep(c, s, i, g.time, reduced))
     drawBoss(c, g, images[2]!)
     if (scene === 'won' && !reduced) {
       const t = clamp((g.age - 0.28) / 1.55, 0, 1)
