@@ -89,10 +89,12 @@ export function mountChest(
     }
     return new Promise<void>((resolve) => {
       finish = resolve
-      let start: number | undefined
+      let last: number | undefined
+      let elapsed = 0
       function frame(now: number) {
-        start ??= now
-        const elapsed = now - start
+        // A delayed first frame (e.g. while starting audio) must not skip a whole knock.
+        if (last !== undefined) elapsed += Math.min(1000 / 30, now - last)
+        last = now
         const progress = Math.min(1, elapsed / duration)
         const offset = open ? 0 : Math.round((1 + taps) * Math.sin(progress * 5 * Math.PI) * (1 - progress))
         drawCoffer(paint, taps, open ? elapsed / 1000 : -1, offset)

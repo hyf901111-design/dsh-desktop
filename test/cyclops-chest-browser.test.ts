@@ -49,7 +49,27 @@ it('keeps the coffer on the same floor while unlocking, then reveals only a conf
         })
       const first = await state()
       expect(first.values).toEqual([0, 255])
-      await button.click()
+      if (reducedMotion === 'no-preference') {
+        // A cold audio device can return the first frame with a stale timestamp.
+        const knocks = await page.evaluate(() => {
+          const raf = window.requestAnimationFrame
+          const frames: string[] = []
+          const queue: FrameRequestCallback[] = []
+          window.requestAnimationFrame = (cb) => queue.push(cb)
+          try {
+            document.querySelector('button')!.click()
+            for (const delay of [332, 32, 16, 0]) {
+              queue.shift()?.(performance.now() - delay)
+              frames.push(document.querySelector('canvas')!.toDataURL())
+            }
+          } finally {
+            window.requestAnimationFrame = raf
+            for (const cb of queue) raf(cb)
+          }
+          return new Set(frames).size
+        })
+        expect(knocks).toBeGreaterThan(1)
+      } else await button.click()
       await expect.poll(async () => (await state()).sprite).not.toBe(first.sprite)
       await button.click()
       await button.click()
