@@ -100,7 +100,12 @@ export function score(track: Track) {
   return pcm
 }
 
-const tones: Record<Cue, number[]> = {
+export type ChestCue = 'sealOne' | 'sealTwo' | 'sealThree' | 'treasure'
+const tones: Record<Cue | ChestCue, number[]> = {
+  sealOne: [294, 440],
+  sealTwo: [370, 554, 740],
+  sealThree: [440, 659, 880, 1109],
+  treasure: [587, 740, 880, 1175, 880, 1175, 1480, 1760, 1480, 1175],
   step: [82],
   shoot: [880, 523],
   hit: [165, 98],
@@ -114,13 +119,29 @@ const tones: Record<Cue, number[]> = {
   won: [294, 370, 440, 587, 740, 880, 1175],
   lost: [294, 220, 175, 165, 147]
 }
-export function effect(key: Cue) {
-  const ending = key === 'won' || key === 'lost'
+export function effect(key: Cue | ChestCue) {
+  const ending = key === 'won' || key === 'lost' || key === 'treasure'
   const low = key === 'wake' || key === 'crash' || key === 'hit' || key === 'step'
-  const interval = key === 'roar' ? 0.16 : key === 'wake' ? 0.19 : ending ? 0.145 : key === 'step' ? 0.045 : 0.072
+  const interval =
+    key === 'treasure'
+      ? 0.096
+      : key === 'roar'
+        ? 0.16
+        : key === 'wake'
+          ? 0.19
+          : ending
+            ? 0.145
+            : key === 'step'
+              ? 0.045
+              : 0.072
   const notes = tones[key]
   const pcm = new Float32Array(Math.ceil((notes.length + (ending ? 2 : 0.35)) * interval * sampleRate))
+  if (key.startsWith('seal')) {
+    note(pcm, 'triangle', 0, 0.125, 154, 0.16, 42)
+    note(pcm, 'noise', 0, 0.096, 3400, 0.075, 500)
+  }
   notes.forEach((freq, i) => {
+    if (key === 'treasure') note(pcm, 'pulse', i * interval + 0.04, 0.15, freq * 0.75, 0.028)
     if (key === 'roar') {
       // A single rough swell following the lift of the jaw.
       const next = notes[i + 1] ?? 38

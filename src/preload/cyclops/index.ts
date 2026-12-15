@@ -104,7 +104,17 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
     controller = new AbortController(),
     opts = { signal: controller.signal }
   const loot = find('.loot')
-  const chest = request && mountChest(loot, request, () => sound.play('hit'), reduce)
+  const chest =
+    request &&
+    mountChest(
+      loot,
+      request,
+      (cue) => {
+        if (cue !== 'treasure') sound.start()
+        sound.play(cue)
+      },
+      reduce
+    )
   let run: CaveRun | undefined
   function restoreChest() {
     void chest?.restore().then(() => {

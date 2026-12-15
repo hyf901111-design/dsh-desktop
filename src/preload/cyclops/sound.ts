@@ -1,5 +1,5 @@
 import type { Cue, Scene } from './game'
-import { effect, sampleRate, score, type Track } from './chip'
+import { effect, sampleRate, score, type Track, type ChestCue } from './chip'
 
 // Raise the battle loop a whole tone without jumping back to the downbeat.
 const rageRate = 2 ** (2 / 12)
@@ -8,7 +8,7 @@ export class CaveSound {
   private muted = false
   private suspended = false
   private music?: { track: Track; source: AudioBufferSourceNode; gain: GainNode }
-  private buffers = new Map<Track | Cue, AudioBuffer>()
+  private buffers = new Map<Track | Cue | ChestCue, AudioBuffer>()
   get on() {
     return !!this.context
   }
@@ -27,7 +27,7 @@ export class CaveSound {
     if (this.muted) this.close()
     else this.start()
   }
-  private buffer(ctx: AudioContext, key: Cue | Track) {
+  private buffer(ctx: AudioContext, key: Cue | ChestCue | Track) {
     const cached = this.buffers.get(key)
     if (cached) return cached
     const data = key === 'battle' || key === 'sleep' || key === 'cave' ? score(key) : effect(key)
@@ -77,7 +77,7 @@ export class CaveSound {
     source.start()
     this.music = { track, source, gain }
   }
-  play(key: Cue) {
+  play(key: Cue | ChestCue) {
     const ctx = this.context
     if (!ctx || this.suspended) return
     const source = ctx.createBufferSource()
