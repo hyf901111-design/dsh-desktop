@@ -28,6 +28,14 @@ article::after {bottom:-3px}
 .eye {position:absolute;width:46px; height:18px; top:-10px;left:calc(50% - 23px);background:var(--paper);z-index:1}
 .eye svg {width:100%;height:100%}
 .field {position:absolute; inset:3px;display:grid;place-items:center;overflow:hidden;}
+/* Place the checkerboard above the theme filter. Both palettes fade to
+   black while the frame, controls and text stay legible. */
+.field::after {
+  content:"";position:absolute;inset:0;pointer-events:none; --level:var(--curtain,0);
+  opacity:calc(1.5 * var(--level));
+  background:repeating-conic-gradient(#000 0 25%,transparent 25% 50%) 0 0/4px 4px;
+  background-color:rgb(0 0 0 / calc(2 * var(--level) - 1));
+}
 canvas {position:absolute;inset:0;width:100%;height:100%;display:block; image-rendering:pixelated;outline:none;touch-action:none;cursor:pointer}
 :host([data-night]) canvas {filter:invert(1)}
 canvas[data-live] {cursor:none}

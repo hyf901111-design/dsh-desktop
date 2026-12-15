@@ -1,6 +1,19 @@
 import { readFile } from 'node:fs/promises'
 import { expect, it } from 'vitest'
-import { CaveGame, distance, step, chargeTime, approach, entranceTime } from '../src/preload/cyclops/game'
+import {
+  CaveGame,
+  distance,
+  step,
+  chargeTime,
+  approach,
+  entranceTime,
+  entranceCut,
+  wakeCut,
+  awakeningTime,
+  curtain,
+  resultsAt
+} from '../src/preload/cyclops/game'
+import { score, effect, sampleRate } from '../src/preload/cyclops/chip'
 import { patchBetterSidebarClient } from '../scripts/lib/patch-sherlock-better-sidebar.mjs'
 
 function advance(g: CaveGame, time: number, x = 0, y = 0) {
@@ -215,4 +228,59 @@ it('buffers holding during recovery without letting repeated taps outrun full ch
   g.release()
   expect(g.shots).toBe(3)
   expect(chargeTime + g.cooldown).toBeLessThan(2 * gap)
+})
+
+it('holds a black frame across every cinematic cut without delaying the next scene', () => {
+  for (const [scene, cut] of [
+    ['enter', entranceCut],
+    ['wake', wakeCut],
+    ['won', resultsAt('won', false)],
+    ['lost', resultsAt('lost', false)]
+  ] as const) {
+    const levels = [-0.32, -0.17, -0.04, 0, 0.04, 0.17, 0.32].map((d) => curtain(scene, cut + d, false))
+    expect(levels[0]).toBe(0)
+    expect(levels[1]).toBeGreaterThan(0)
+    expect(levels[1]).toBeLessThan(1)
+    expect(levels.slice(2, 5)).toEqual([1, 1, 1])
+    expect(levels[5]).toBe(levels[1])
+    expect(levels[6]).toBe(0)
+    expect(curtain(scene, cut, true)).toBe(0)
+  }
+  expect(curtain('wake', awakeningTime - step, false)).toBe(1)
+  expect(curtain('fight', 0, false)).toBe(1)
+  expect(curtain('fight', 0.3, false)).toBe(0)
+  expect(curtain('fight', 0, true)).toBe(0)
+})
+
+it('keeps chip loops on bar boundaries and leaves headroom for simultaneous cues', () => {
+  for (const [track, bpm] of [
+    ['cave', 82],
+    ['sleep', 64],
+    ['battle', 142]
+  ] as const) {
+    const samples = score(track)
+    expect(samples.length).toBe(Math.round((sampleRate * 60 * 32) / bpm))
+    expect(Math.abs(samples[0]!)).toBe(0)
+    expect(Math.abs(samples[samples.length - 1]!)).toBe(0)
+    const peak = samples.reduce((max, value) => Math.max(max, Math.abs(value)), 0)
+    expect(peak).toBeGreaterThan(0.03)
+    expect(peak).toBeLessThan(0.45)
+  }
+  for (const key of [
+    'step',
+    'shoot',
+    'wake',
+    'won',
+    'lost',
+    'warn',
+    'hurt',
+    'hit',
+    'eye',
+    'crash',
+    'charged'
+  ] as const) {
+    const sound = effect(key)
+    expect(sound.some((v) => Math.abs(v) > 0.01)).toBe(true)
+    expect(sound.every((v) => Math.abs(v) < 0.35)).toBe(true)
+  }
 })

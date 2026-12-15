@@ -25,6 +25,29 @@ export const maxHealth = 300
 export const step = 1 / 120
 export const entranceTime = 2.9
 export const awakeningTime = 1.85
+export const entranceCut = entranceTime * 0.6
+export const wakeCut = 0.44
+export const resultsAt = (scene: Scene, reduced: boolean) => (scene === 'won' && !reduced ? 1.9 : 0.9)
+
+// Change the picture during the black hold. The game clock also drives
+// the fade, so a resize or a suspended tab never replays the transition.
+export function curtain(scene: Scene, age: number, reduced: boolean) {
+  if (reduced) return 0
+  const dip = (offset: number) => Math.round(8 * (1 - smooth(0.055, 0.29, Math.abs(offset)))) / 8
+  switch (scene) {
+    case 'enter':
+      return dip(age - entranceCut)
+    case 'wake':
+      return Math.max(dip(age - wakeCut), dip(age - awakeningTime))
+    case 'fight':
+      return dip(age)
+    case 'won':
+    case 'lost':
+      return dip(age - resultsAt(scene, reduced))
+    default:
+      return 0
+  }
+}
 export const smooth = (start: number, end: number, value: number) => {
   const p = clamp((value - start) / (end - start), 0, 1)
   return p * p * (3 - 2 * p)

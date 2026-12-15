@@ -1,4 +1,4 @@
-import { CaveGame, maxHealth, step, type Scene } from './game'
+import { CaveGame, curtain, resultsAt, maxHealth, step, type Scene } from './game'
 import { loadArt, render } from './draw'
 import { CaveSound } from './sound'
 import css from './cave.css?raw'
@@ -127,6 +127,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
   function begin(hard = false, skip = false) {
     clearInput()
     paused = false
+    sound.start()
     const ambient = game.ambient
     game = make(hard)
     game.ambient = ambient
@@ -147,6 +148,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     last = 0
     debt = 0
     display()
+    if (value) draw()
     if (!value) {
       canvas.focus({ preventScroll: true })
       schedule()
@@ -176,7 +178,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     }
     lastScene = s
     const hurt = g.immune > 1.1
-    const summary = ended && g.age > (s === 'won' && !reduce.matches ? 1.9 : 0.9)
+    const summary = ended && g.age > resultsAt(s, reduce.matches)
     const state = [s, g.phase, g.attack, g.rage, hurt, paused, g.hard, sound.on, ready, summary].join()
     if (timer.textContent !== clock(g.time)) timer.textContent = clock(g.time)
     if (health.getAttribute('aria-valuenow') !== String(g.hp)) {
@@ -187,6 +189,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     if (hearts.textContent !== lives) hearts.textContent = lives
     if (state === lastDisplay) return
     lastDisplay = state
+    syncSound()
     shell.dataset.scene = s
     nav.replaceChildren()
     label(soundBtn, sound.on ? tr('静音', 'Mute') : tr('开启音效', 'Enable sound'))
@@ -285,8 +288,18 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     nav.hidden = !nav.childElementCount
   }
 
+  function syncSound() {
+    sound.sync(game.scene, game.rage, paused || !visible || !doc.hasFocus())
+  }
+  let lastShade = 0
   function draw() {
-    if (ready && visible) render(ctx, game, assets, reduce.matches, hovering)
+    if (!ready || !visible) return
+    const shade = paused ? 0 : curtain(game.scene, game.age, reduce.matches)
+    if (shade !== lastShade) {
+      field.style.setProperty('--curtain', String(shade))
+      lastShade = shade
+    }
+    render(ctx, game, assets, reduce.matches, hovering)
   }
   function schedule() {
     if (ready && visible && !paused && !raf) raf = win.requestAnimationFrame(frame)
@@ -309,7 +322,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     }
     display()
     draw()
-    if ((game.scene === 'won' || game.scene === 'lost') && game.age > 2) return
+    if ((game.scene === 'won' || game.scene === 'lost') && game.age > 2.3) return
     schedule()
   }
   function size() {
@@ -317,7 +330,10 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
       h = field.clientHeight
     const show = host.dataset.cyclopsPanel === 'active' && !doc.hidden && w > 0 && h > 0
     if (!show && visible) pause(true)
-    visible = show
+    if (visible !== show) {
+      visible = show
+      syncSound()
+    }
     if (!visible) return
     game.resize(w, h)
     const zoom = Math.min(w / game.width, h / game.height)
@@ -431,7 +447,15 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
   }
   win.addEventListener('keydown', key, { ...opts, capture: true })
   win.addEventListener('keyup', key, { ...opts, capture: true })
-  win.addEventListener('blur', () => pause(true), opts)
+  win.addEventListener(
+    'blur',
+    () => {
+      pause(true)
+      sound.sync(game.scene, game.rage, true)
+    },
+    opts
+  )
+  win.addEventListener('focus', syncSound, opts)
   doc.addEventListener('visibilitychange', size, opts)
   doc.addEventListener(
     'pointerdown',

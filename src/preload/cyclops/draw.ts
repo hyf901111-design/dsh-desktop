@@ -1,10 +1,20 @@
 import { paintCavern, paintAwakening } from './cavern'
-import { awakeningTime, smooth } from './game'
 import cave from './cave.png?inline'
 import scenes from './scenes.png?inline'
 import giant from './giant.png?inline'
 import hero from './hero.png?inline'
-import { CaveGame, clamp, giantSize, mix, rushRadius, slamRadius, sweepAngle, sweepRadius, type Point } from './game'
+import {
+  CaveGame,
+  wakeCut,
+  clamp,
+  giantSize,
+  mix,
+  rushRadius,
+  slamRadius,
+  sweepAngle,
+  sweepRadius,
+  type Point
+} from './game'
 
 const paper = '#fff',
   ink = '#000'
@@ -232,19 +242,9 @@ export function render(c: Context, g: CaveGame, images: HTMLImageElement[], redu
     if (scene === 'won' && !reduced) {
       for (let i = 0; i < 46; i++) dot(c, (i * 137) % w, ((i * 0.3 + g.age * 0.29) % 1) * h, 2 + (i % 3))
     }
-    if (g.scene === 'fight' && g.age < 0.3 && !reduced) {
-      c.globalAlpha = 1 - smooth(0, 0.3, g.age)
-      paintAwakening(c, g, images[0]!, awakeningTime + g.age, false)
-      c.globalAlpha = 1
-    }
   } else {
-    const roar = g.scene === 'wake' ? (reduced ? 1 : smooth(0.23, 0.59, g.age)) : 0
-    if (roar < 1) paintCavern(c, g, images[0]!, reduced)
-    if (roar > 0) {
-      c.globalAlpha = roar
-      paintAwakening(c, g, images[0]!, g.age, reduced)
-      c.globalAlpha = 1
-    }
+    if (scene === 'wake' && (reduced || g.age >= wakeCut)) paintAwakening(c, g, images[0]!, g.age, reduced)
+    else paintCavern(c, g, images[0]!, reduced)
     if (g.charging) chargeMeter(c, g)
   }
   if (g.shot) {

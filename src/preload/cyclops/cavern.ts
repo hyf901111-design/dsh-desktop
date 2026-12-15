@@ -1,4 +1,4 @@
-import { approach, clamp, smooth, type CaveGame } from './game'
+import { approach, entranceCut, smooth, type CaveGame } from './game'
 import { traveler } from './traveler'
 
 type Context = CanvasRenderingContext2D
@@ -236,8 +236,8 @@ function landscape(c: Context, g: CaveGame, img: HTMLImageElement, w: number, h:
     sx = s.x + g.padX,
     sy = s.y + g.padY
   const horizon = h * 0.58
-  const mix = smooth(0.48, 0.84, travel)
-  const ground = horizon + (sy + s.size * 0.86 - horizon) * mix
+  const inside = travel >= approach(entranceCut)
+  const ground = inside ? sy + s.size * 0.86 : horizon
   const unit = min(w / 360, h / 515)
   const cache = backgrounds.get(c)
   const key = [w, h, travel].join()
@@ -253,7 +253,7 @@ function landscape(c: Context, g: CaveGame, img: HTMLImageElement, w: number, h:
   backgrounds.set(c, { key, canvas })
   b.fillStyle = paper
   b.fillRect(0, 0, w, h)
-  if (mix < 1) {
+  if (!inside) {
     const width = max(horizon * 0.83, min(w * 1.05, horizon * 1.18))
     const pan = travel * 17 * unit
     const left = (w - width) / 2 + pan
@@ -265,19 +265,13 @@ function landscape(c: Context, g: CaveGame, img: HTMLImageElement, w: number, h:
     b.scale(-1, 1)
     wall(b, max(0, w - left - width) + unit * 26, horizon + 5, 115)
     b.restore()
-  }
-  if (mix > 0) {
-    b.save()
-    b.globalAlpha = mix
-    b.fillStyle = paper
-    b.fillRect(0, 0, w, ground + 2)
+  } else {
     b.drawImage(img, 360, 0, 360, 350, sx, sy, s.size, (s.size * 350) / 360)
     wall(b, max(19 * unit, sx + 20 * unit), ground + 1, 4)
     b.save()
     b.translate(w, 0)
     b.scale(-1, 1)
     wall(b, max(17 * unit, w - sx - s.size + 22 * unit), ground + 1, 38)
-    b.restore()
     b.restore()
   }
   roof(b, w, h)
