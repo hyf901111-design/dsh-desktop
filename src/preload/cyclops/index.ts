@@ -257,7 +257,7 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
         button('Enter Cave', () => begin())
         if (readBook(false).fastest) hard()
       }
-    } else if (s === 'enter' || s === 'sleep') {
+    } else if (s === 'sleep') {
       head = 'The giant sleeps'
       sub = 'Aim at the giant. Hold to draw, release to shoot.'
     } else if (s === 'wake') {

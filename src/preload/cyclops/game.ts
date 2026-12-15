@@ -55,6 +55,7 @@ export function curtain(scene: Scene, age: number, reduced: boolean) {
       return dip(age - entranceCut)
     case 'wake':
       return Math.max(dip(age - wakeCut), dip(age - awakeningTime))
+    case 'sleep':
     case 'fight':
       return dip(age)
     case 'won':
@@ -142,7 +143,7 @@ export class CaveGame {
   }
 
   get atGate() {
-    return this.scene === 'title' || (this.scene === 'enter' && this.age < entranceCut)
+    return this.scene === 'title' || this.scene === 'enter'
   }
   get active() {
     return this.scene === 'fight' || this.scene === 'sleep'
@@ -554,7 +555,8 @@ export class CaveGame {
     this.shake = Math.max(0, this.shake - dt)
     if (this.scene === 'enter') {
       if (Math.floor(approach(this.age) * 6 + 0.15) > Math.floor(approach(previousAge) * 6 + 0.15)) this.cue('step')
-      if (this.age >= entranceTime) this.setScene('sleep')
+      // Accept the first press as soon as the sleeping scene and its hint appear.
+      if (this.age >= entranceCut) this.setScene('sleep')
       return
     }
     if (this.scene === 'wake') {
