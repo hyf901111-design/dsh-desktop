@@ -213,6 +213,7 @@ import { registerAppFactoryAssets } from './app-factory-assets'
 import { FACTORY_BUNDLE_SCHEME } from '../shared/app-factory-bundle'
 import { registerFactoryBundles } from './app-factory-bundles'
 import { registerFactoryDeployments } from './app-factory-deployment'
+import { cyclopsRecord } from './cyclops-records'
 import { registerNavigationShortcutPreferences } from './navigation-shortcut-preferences'
 import { CustomHomeWallpaperStore, registerCustomHomeWallpapers } from './custom-home-wallpapers'
 import { initializeFirstLaunchAppearance, registerHomeThemePreferences } from './home-theme-preferences'
@@ -938,6 +939,9 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
     const owner = navigationOwner()
     return owner === null ? null : createHash('sha256').update(owner).digest('hex')
   }
+  ipcMain.removeAllListeners('cyclops:record')
+  registerTrustedMainWindowListener(ipcMain, 'cyclops:record', () => mainWindow,
+    (_event, hard: unknown, score?: unknown) => cyclopsRecord(userData, factoryProfile(), hard, score), null)
   const factoryProjects = registerFactoryProjects(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
   athenaFactory = factoryProjects
   registerFactoryAi(ipcMain, () => mainWindow, () => accountService, factoryProjects.allowsAi)

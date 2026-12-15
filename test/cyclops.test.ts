@@ -125,3 +125,24 @@ it.each([
   expect(g.boss.x).toBeLessThan(g.width)
   expect(g.width / g.height).toBeCloseTo(Math.min(1.9, Math.max(0.48, w / h)))
 })
+
+it('keeps the best score across launches without mixing profiles or difficulty levels', async () => {
+  const { mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { cyclopsRecord } = await import('../src/main/cyclops-records')
+  const dir = await mkdtemp(join(tmpdir(), 'odyssey-cyclops-'))
+  const owner = 'a'.repeat(64)
+  try {
+    expect(cyclopsRecord(dir, owner, false)).toBeNull()
+    cyclopsRecord(dir, owner, false, { fastest: 51, accuracy: 99, perfect: true })
+    cyclopsRecord(dir, owner, false, { fastest: 32, accuracy: 69, perfect: false })
+    cyclopsRecord(dir, owner, false, { fastest: 0, accuracy: 110, perfect: false })
+    expect(cyclopsRecord(dir, owner, false)).toEqual({ fastest: 32, accuracy: 99, perfect: true })
+    expect(cyclopsRecord(dir, owner, true)).toBeNull()
+    expect(cyclopsRecord(dir, 'b'.repeat(64), false)).toBeNull()
+    expect(cyclopsRecord(dir, null, false)).toBeNull()
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

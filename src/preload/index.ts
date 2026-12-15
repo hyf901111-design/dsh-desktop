@@ -797,7 +797,8 @@ function initializeUi(): void {
   })
   const openImageFactory = () => { void flushBeforeCreate().then(imageFactory.open).catch(() => {}) }
   window.addEventListener(imageFactoryOpenEvent, openImageFactory)
-  window.addEventListener('unload', mountCyclopsTabs(document), {once:true})
+  const disposeCyclops = mountCyclopsTabs(document, (hard, result) => ipcRenderer.sendSync('cyclops:record', hard, result))
+  window.addEventListener('unload', disposeCyclops, { once: true })
   mountWorkspaceTopbarStyles(document)
   const disposeWorkspaceViewCustomization = mountWorkspaceViewCustomization(document)
   let workspaceViewRequest = 0

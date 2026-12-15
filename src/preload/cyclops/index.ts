@@ -8,20 +8,12 @@ const disposeEvent = 'odyssey:cyclops-dispose'
 const clock = (seconds: number) =>
   [Math.floor(seconds / 60), Math.floor(seconds % 60)].map((n) => String(n).padStart(2, '0')).join(':')
 type RecordBook = { fastest?: number; accuracy?: number; perfect?: boolean }
-const recordKey = (hard: boolean) => 'odyssey.cyclops.v1.' + (hard ? 'hard' : 'normal')
-function readBook(hard: boolean): RecordBook {
-  try {
-    return JSON.parse(localStorage.getItem(recordKey(hard)) || '{}') ?? {}
-  } catch {
-    return {}
-  }
-}
-
-export function mountCyclopsTabs(doc: Document) {
+type ScoreStore = (hard: boolean, result?: Required<RecordBook>) => RecordBook | null
+export function mountCyclopsTabs(doc: Document, records?: ScoreStore) {
   const tabs = new Map<HTMLElement, () => void>()
   function attach(host: HTMLElement) {
     if (tabs.has(host)) return
-    const dispose = createGame(host)
+    const dispose = createGame(host, records)
     function remove() {
       host.removeEventListener(disposeEvent, remove)
       tabs.delete(host)
@@ -41,7 +33,20 @@ export function mountCyclopsTabs(doc: Document) {
   }
 }
 
-function createGame(host: HTMLElement) {
+function createGame(host: HTMLElement, records?: ScoreStore) {
+  const books = new Map<boolean, RecordBook>()
+  function readBook(hard: boolean): RecordBook {
+    if (!books.has(hard)) {
+      let best: RecordBook = {}
+      try {
+        best = records?.(hard) ?? {}
+      } catch {
+        /* allow offline play */
+      }
+      books.set(hard, best)
+    }
+    return books.get(hard)!
+  }
   const doc = host.ownerDocument,
     win = doc.defaultView!
   const shell = doc.createElement('section')
@@ -149,13 +154,16 @@ function createGame(host: HTMLElement) {
   }
   function finish() {
     const book = readBook(game.hard)
-    book.fastest = Math.min(game.time, book.fastest || Infinity)
-    book.accuracy = Math.max(Math.round((100 * game.hits) / Math.max(1, game.shots)), book.accuracy || 0)
-    book.perfect = book.perfect || game.lives === 3
+    const best = {
+      fastest: Math.min(game.time, book.fastest || Infinity),
+      accuracy: Math.max(Math.round((100 * game.hits) / Math.max(1, game.shots)), book.accuracy || 0),
+      perfect: !!book.perfect || game.lives === 3
+    }
+    books.set(game.hard, best)
     try {
-      localStorage.setItem(recordKey(game.hard), JSON.stringify(book))
+      books.set(game.hard, records?.(game.hard, best) ?? best)
     } catch {
-      /* optional offline records */
+      /* keep unlocked modes available in this tab even on a read-only disk */
     }
   }
   function display() {
