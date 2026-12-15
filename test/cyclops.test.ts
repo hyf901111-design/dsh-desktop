@@ -523,6 +523,19 @@ it('buffers holding during recovery without letting repeated taps outrun full ch
   expect(chargeTime + g.cooldown).toBeLessThan(2 * gap)
 })
 
+it('steps away from the cover before changing scenes under a black frame', () => {
+  const g = new CaveGame()
+  expect(g.atGate).toBe(true)
+  g.enter(false)
+  advance(g, entranceCut - step)
+  expect(g.atGate).toBe(true)
+  advance(g, step * 2)
+  expect(g.atGate).toBe(false)
+  expect(curtain(g.scene, g.age, false)).toBe(1)
+  const skipped = new CaveGame()
+  skipped.enter(true)
+  expect(skipped.atGate).toBe(false)
+})
 it('holds a black frame across every cinematic cut without delaying the next scene', () => {
   for (const [scene, cut] of [
     ['enter', entranceCut],
@@ -539,7 +552,7 @@ it('holds a black frame across every cinematic cut without delaying the next sce
     expect(levels[6]).toBe(0)
     expect(curtain(scene, cut, true)).toBe(0)
   }
-  expect(curtain('enter', 0, false)).toBe(1)
+  expect(curtain('enter', 0, false)).toBe(0)
   expect(curtain('enter', 0.3, false)).toBe(0)
   expect(curtain('enter', 0, true)).toBe(0)
   expect(curtain('wake', awakeningTime - step, false)).toBe(1)

@@ -1,60 +1,5 @@
 import { Etching } from './pixels'
 
-function vessel(small: boolean) {
-  const f = new Etching()
-  // Coiled handles behind the neck.
-  for (const d of [-1, 1]) {
-    for (let i = 0; i < 25; i++) {
-      const x = d * Math.round(10 + 12 * Math.sin((Math.PI * (i + 2)) / 29))
-      f.row(-60 + i, x - 2, x + 2)
-      f.row(-60 + i, x - 1, x + 1, 7)
-    }
-    f.line(7 * d, -56, 13 * d, -60, 14, 2)
-  }
-  for (let i = 0; i <= 67; i++) {
-    const y = i - 67
-    const r =
-      i < 3
-        ? 10
-        : i < 13
-          ? 7
-          : i < 30
-            ? Math.round(7 + 11 * Math.sin(((i - 13) * Math.PI) / 34))
-            : i < 41
-              ? 18
-              : i < 63
-                ? Math.round(18 - 13 * ((i - 41) / 22) ** 1.45)
-                : i < 66
-                  ? 5
-                  : 9
-    for (let x = -r; x <= r; x++) {
-      // Curved shoulder, dark reflected rim and a narrow highlight.
-      const u = x / r
-      let value = u < -0.84 ? 8 : u < -0.52 ? 16 : u < -0.28 ? 14 : u < 0.12 ? 11 : u < 0.5 ? 6 : u < 0.82 ? 2 : 6
-      if (i < 3 || i === 12 || i === 28 || i === 42 || i >= 65) value = i === 1 || i === 65 ? 2 : 16
-      if (i >= 30 && i <= 40) {
-        const col = (x + 18) % 12
-        value = small
-          ? i % 4 === 0
-            ? 16
-            : 2
-          : (col < 2 && i <= 37) ||
-              (col >= 6 && col <= 7 && i >= 33) ||
-              (i <= 31 && col < 8) ||
-              (i >= 36 && i <= 37 && col < 5) ||
-              (i >= 39 && col > 6)
-            ? 16
-            : 0
-      }
-      f.tone(x, y, Math.abs(x) === r ? 16 : value)
-    }
-  }
-  f.row(1, -12, 13, 5)
-  return f
-}
-const amphora = vessel(false),
-  jug = vessel(true)
-
 // Offset the tips of three separate tongues in eight hand-timed cels.
 // Changing the width and the tip independently keeps the base anchored.
 const flames = [
@@ -107,8 +52,6 @@ function campfire(frame: number) {
 const fireFrames = Array.from({ length: 16 }, (_, i) => campfire(i))
 export function hearth(c: CanvasRenderingContext2D, w: number, h: number, unit: number, travel: number, time: number) {
   const pitch = unit * (0.93 + 0.095 * travel)
-  amphora.draw(c, w * 0.108, h * (0.72 + 0.07 * travel), pitch)
-  jug.draw(c, w * 0.166, h * (0.748 + 0.084 * travel), pitch * 0.59)
   const fire = fireFrames[Math.floor(time * 10) % fireFrames.length]!
   fire.draw(c, w * (0.77 + 0.045 * travel), h * (0.703 + 0.094 * travel), pitch * 1.12)
 }

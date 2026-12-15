@@ -190,7 +190,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     lastScene = s
     const hurt = g.immune > 1.1
     const summary = ended && g.age > resultsAt(s, reduce.matches)
-    const state = [s, g.phase, g.attack, g.stage, hurt, paused, g.hard, sound.on, ready, summary].join()
+    const state = [s, g.atGate, g.phase, g.attack, g.stage, hurt, paused, g.hard, sound.on, ready, summary].join()
     if (timer.textContent !== clock(g.time)) timer.textContent = clock(g.time)
     if (health.getAttribute('aria-valuenow') !== String(g.hp)) {
       bar.style.transform = 'scaleX(' + g.hp / maxHealth + ')'
@@ -204,6 +204,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     lastDisplay = state
     syncSound()
     shell.dataset.scene = s
+    shell.toggleAttribute('data-gate', g.atGate)
     nav.replaceChildren()
     label(soundBtn, sound.on ? 'Mute' : 'Enable sound')
     root.querySelector('.waves')!.setAttribute('d', sound.on ? 'M10 5q3 3 0 6M12 3q5 5 0 10' : 'M10 6l5 5m0-5-5 5')
@@ -233,11 +234,14 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
       head = 'Paused'
       button('Resume', () => pause(false))
       button(back, home)
-    } else if (s === 'title') {
+    } else if (g.atGate) {
       sub =
         'You are Odysseus, far from Ithaca. Your men fall silent. From the dark comes a breath so deep it bends the torch flames.'
-      button('Enter Cave', () => begin())
-      if (readBook(false).fastest) hard()
+      if (s === 'enter') button('Skip', () => game.enter(true))
+      else {
+        button('Enter Cave', () => begin())
+        if (readBook(false).fastest) hard()
+      }
     } else if (s === 'enter') {
       sub = 'You follow the sound of heavy breathing.'
       button('Skip', () => game.enter(true))
@@ -356,23 +360,10 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     draw()
     schedule()
   }
-  function theme() {
-    shell.toggleAttribute('data-night', !!host.closest('[data-odyssey-theme=dark],[data-ds-dark-theme]'))
-  }
   const resize = new ResizeObserver(size),
-    visibility = new MutationObserver(size),
-    appearance = new MutationObserver(theme)
+    visibility = new MutationObserver(size)
   resize.observe(field)
-  visibility.observe(host, {
-    attributes: true,
-    attributeFilter: ['data-cyclops-panel']
-  })
-  for (const el of [doc.body, doc.documentElement])
-    appearance.observe(el, {
-      attributes: true,
-      attributeFilter: ['data-odyssey-theme', 'data-ds-dark-theme']
-    })
-  theme()
+  visibility.observe(host, { attributes: true, attributeFilter: ['data-cyclops-panel'] })
   size()
   display()
   Promise.all(assets.map((img) => img.decode()))
@@ -503,7 +494,6 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     win.cancelAnimationFrame(raf)
     resize.disconnect()
     visibility.disconnect()
-    appearance.disconnect()
     sound.close()
     shell.remove()
   }

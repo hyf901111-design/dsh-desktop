@@ -234,7 +234,6 @@ function drawBoss(c: Context, g: CaveGame, img: HTMLImageElement) {
   const { x, y } = g.boss
   c.save()
   for (let i = -44; i <= 44; i += 3) dot(c, x + i, y + 63 + Math.cos(i * 29) * 2)
-  if (g.blink > 0) c.filter = 'invert(1)'
   sprite(c, img, g.frame, g.boss, giantSize, g.flip)
   c.restore()
   if (g.scene === 'won' || g.scene === 'lost') return
@@ -299,7 +298,7 @@ export function render(c: Context, g: CaveGame, images: HTMLImageElement[], redu
     if (scene === 'won' && !reduced) {
       for (let i = 0; i < 46; i++) dot(c, (i * 137) % w, ((i * 0.3 + g.age * 0.29) % 1) * h, 2 + (i % 3))
     }
-  } else if (scene === 'title') {
+  } else if (g.atGate) {
     paintGate(c, g, images[0]!, images[4]!, images[5]!, reduced)
   } else {
     if (scene === 'wake' && (reduced || g.age >= wakeCut)) paintAwakening(c, g, images[0]!, g.age, reduced)
@@ -335,5 +334,13 @@ export function render(c: Context, g: CaveGame, images: HTMLImageElement[], redu
     }
     if (hover) cursor(c, g.aim)
   }
+  c.restore()
+  // The source sheets use dark ink on white. Map the finished frame to
+  // phosphor on black once, independent of theme, scene and hit feedback.
+  c.save()
+  c.resetTransform()
+  c.globalCompositeOperation = 'difference'
+  c.fillStyle = paper
+  c.fillRect(0, 0, c.canvas.width, c.canvas.height)
   c.restore()
 }

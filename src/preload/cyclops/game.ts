@@ -51,7 +51,7 @@ export function curtain(scene: Scene, age: number, reduced: boolean) {
   const dip = (offset: number) => Math.round(8 * (1 - smooth(0.055, 0.29, Math.abs(offset)))) / 8
   switch (scene) {
     case 'enter':
-      return Math.max(dip(age), dip(age - entranceCut))
+      return dip(age - entranceCut)
     case 'wake':
       return Math.max(dip(age - wakeCut), dip(age - awakeningTime))
     case 'fight':
@@ -108,7 +108,6 @@ export class CaveGame {
   lives = 3
   hp = maxHealth
   immune = 0
-  blink = 0
   stunLock = 0
   charge = 0
   charging = false
@@ -137,6 +136,9 @@ export class CaveGame {
     private random = Math.random
   ) {}
 
+  get atGate() {
+    return this.scene === 'title' || (this.scene === 'enter' && this.age < entranceCut)
+  }
   get active() {
     return this.scene === 'fight' || this.scene === 'sleep'
   }
@@ -305,7 +307,6 @@ export class CaveGame {
     this.hits++
     const previousStage = this.stage
     this.hp = Math.max(0, this.hp - damage * (eye ? 3 : 1))
-    this.blink = 0.105
     this.effect(eye ? this.eye : p, '−' + damage * (eye ? 3 : 1), eye)
     if (eye) this.eyes++
     if (this.hp === 0) {
@@ -336,7 +337,6 @@ export class CaveGame {
     this.setScene(win ? 'won' : 'lost')
     this.shot = undefined
     this.shake = 0
-    this.blink = 0
     this.immune = 0
     this.cue(win ? 'won' : 'lost')
   }
@@ -505,7 +505,6 @@ export class CaveGame {
     }
     if (!this.active) return
     this.immune = Math.max(0, this.immune - dt)
-    this.blink = Math.max(0, this.blink - dt)
     this.stunLock = Math.max(0, this.stunLock - dt)
     this.cooldown = Math.max(0, this.cooldown - dt)
     for (const f of this.effects) f.life -= dt

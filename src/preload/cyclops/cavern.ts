@@ -159,9 +159,7 @@ function landscape(c: Context, g: CaveGame, img: HTMLImageElement, w: number, h:
   const s = g.sleeper,
     sx = s.x + g.padX,
     sy = s.y + g.padY
-  const horizon = h * 0.58
-  const inside = travel >= approach(entranceCut)
-  const ground = inside ? sy + s.size * 0.86 : horizon
+  const ground = sy + s.size * 0.86
   const unit = min(w / 360, h / 515)
   const cache = backgrounds.get(c)
   const key = [w, h, travel].join()
@@ -177,27 +175,13 @@ function landscape(c: Context, g: CaveGame, img: HTMLImageElement, w: number, h:
   backgrounds.set(c, { key, canvas })
   b.fillStyle = paper
   b.fillRect(0, 0, w, h)
-  if (!inside) {
-    const width = max(horizon * 0.83, min(w * 1.05, horizon * 1.18))
-    const pan = travel * 17 * unit
-    const left = (w - width) / 2 + pan
-    b.drawImage(img, 6, 13, 348, 423, left, 0, width, horizon + 2)
-    const margin = max(0, left)
-    wall(b, margin + unit * 32, horizon + 5, 8)
-    b.save()
-    b.translate(w, 0)
-    b.scale(-1, 1)
-    wall(b, max(0, w - left - width) + unit * 26, horizon + 5, 115)
-    b.restore()
-  } else {
-    b.drawImage(img, 360, 0, 360, 350, sx, sy, s.size, (s.size * 350) / 360)
-    wall(b, max(19 * unit, sx + 20 * unit), ground + 1, 4)
-    b.save()
-    b.translate(w, 0)
-    b.scale(-1, 1)
-    wall(b, max(17 * unit, w - sx - s.size + 22 * unit), ground + 1, 38)
-    b.restore()
-  }
+  b.drawImage(img, 360, 0, 360, 350, sx, sy, s.size, (s.size * 350) / 360)
+  wall(b, max(19 * unit, sx + 20 * unit), ground + 1, 4)
+  b.save()
+  b.translate(w, 0)
+  b.scale(-1, 1)
+  wall(b, max(17 * unit, w - sx - s.size + 22 * unit), ground + 1, 38)
+  b.restore()
   roof(b, w, h)
   floor(b, w, h, ground, travel)
   // A receding pair of side ledges delineates the walkable path.
@@ -326,26 +310,24 @@ export function paintGate(
   } else c.drawImage(art, x, bottom, width * scale, height * scale)
   const feet = bottom + floor * scale
   const k = (hero * scale) / 132
-  // Isolate the original cloak, hair and bow from the rocks in the sprite sheet.
-  c.save()
-  c.translate(w / 2 - 56 * k, feet - 132 * k)
-  c.scale(k, k)
-  c.beginPath()
-  c.moveTo(0, 70)
-  c.lineTo(37, 45)
-  c.lineTo(40, 0)
-  c.lineTo(84, 0)
-  c.lineTo(112, 55)
-  c.lineTo(112, 90)
-  c.lineTo(102, 104)
-  c.lineTo(103, 130)
-  c.lineTo(21, 132)
-  c.lineTo(30, 101)
-  c.lineTo(5, 94)
-  c.closePath()
-  c.clip()
-  c.drawImage(scenes, 822, 496, 112, 134, 0, 0, 112, 134)
-  c.restore()
+  const walk = g.scene === 'enter' && !reduced ? approach(g.age) : 0
+  const depth = min(1, walk / approach(entranceCut))
+  const retreat = min(h * 0.22, k * 171)
+  // The first steps disappear into the mouth of the cave. Only the torchlit
+  // edges of the near treads should show in the darkness.
+  if (depth > 0) {
+    c.fillStyle = ink
+    for (let step = 1; step <= 5; step++) {
+      const z = step / 6
+      if (depth < z * 0.65) continue
+      for (let i = 0; i < 18; i++) {
+        const seed = step * 41 + i
+        const dx = (grain(seed) - 0.5) * (160 - z * 79)
+        mark(c, w / 2 + k * dx, feet - z * retreat + grain(seed + 17) * 3, k * (2 + grain(seed + 43) * 8), 1)
+      }
+    }
+  }
+  traveler(c, scenes, { x: w / 2, y: feet - retreat * depth }, k * (1 - 0.47 * depth), walk)
   if (!reduced) {
     const t = Math.floor(g.ambient * 12) / 12
     c.fillStyle = ink
@@ -371,7 +353,7 @@ export function paintCavern(c: Context, g: CaveGame, img: HTMLImageElement, redu
     h = g.viewHeight
   const t = reduced ? 0 : g.ambient
   const p = g.scene === 'enter' ? approach(g.age) : 1
-  const v = reduced ? Number(p >= 1) : p
+  const v = reduced ? 1 : p
   const unit = min(w / 360, h / 515)
   c.save()
   c.translate(-g.padX, -g.padY)
@@ -391,11 +373,12 @@ export function paintCavern(c: Context, g: CaveGame, img: HTMLImageElement, redu
   c.globalAlpha = 1
   hearth(c, w, h, unit, v, t)
   const height = unit * (1.32 - 0.58 * v)
+  const remaining = 1 - smooth(approach(entranceCut), 1, v)
   const feet = {
-    x: w * 0.5 + (g.hero.x + g.padX - w * 0.5) * smooth(0.12, 0.98, v),
-    y: h * 0.905 + (g.hero.y + g.padY + height * 47 - h * 0.905) * v - h * 0.083 * sin(PI * v)
+    x: g.hero.x + g.padX + unit * 36 * remaining,
+    y: g.hero.y + g.padY + height * 47 + unit * 26 * remaining
   }
-  traveler(c, feet, height, t, v, g.charging ? smooth(0, 0.45, g.charge) : 0)
+  traveler(c, img, feet, height * 0.9, v, g.charging ? smooth(0, 0.45, g.charge) : 0)
   c.restore()
 }
 

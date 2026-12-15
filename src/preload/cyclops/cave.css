@@ -1,10 +1,9 @@
 :host {
   display:block; position:relative; width:100%; height:100%; min-width:0; min-height:0;
-  --paper:#fff; --ink:#111; color:var(--ink); background:var(--paper);
+  --paper:#080808; --ink:#f6f6f3; color-scheme:dark; color:var(--ink); background:var(--paper);
   container:cave / size; font:15px/1.15 "Cave Pixel",monospace;
   user-select:none; -webkit-app-region:no-drag;
 }
-:host([data-night]) { --paper:#080808; --ink:#f6f6f3 }
 * { box-sizing:border-box }
 [hidden] {display:none!important}
 main { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
@@ -28,12 +27,12 @@ svg {fill:currentColor; width:16px; height:16px}
 article {flex:1;min-height:0;position:relative;display:grid;place-items:center;border:2px solid;padding:3px}
 /* The header and the plaque share the top rail on the title screen. */
 h1 {display:none}
-:host([data-scene="title"]) main {padding-top:clamp(36px,10cqw,46px)}
-:host([data-scene="title"]) header {
+:host([data-gate]) main {padding-top:clamp(36px,10cqw,46px)}
+:host([data-gate]) header {
   position:absolute;top:2px;right:3px;justify-content:flex-end;z-index:3;width:auto;
 }
-:host([data-scene="title"]) header > :not(.sound),:host([data-scene="title"]) .eye {display:none}
-:host([data-scene="title"]) h1 {
+:host([data-gate]) header > :not(.sound),:host([data-gate]) .eye {display:none}
+:host([data-gate]) h1 {
   display:block;position:absolute;z-index:2;top:-2px;left:50%;transform:translate(-50%,-50%);
   color:var(--ink);background:var(--paper);white-space:nowrap;pointer-events:none;
   margin:0;padding:1px 9px 3px;
@@ -56,8 +55,7 @@ h1::after {
 .eye {position:absolute;width:46px; height:18px; top:-10px;left:calc(50% - 23px);background:var(--paper);z-index:1}
 .eye svg {width:100%;height:100%}
 .field {position:absolute; inset:3px;display:grid;place-items:center;overflow:hidden;}
-/* Place the checkerboard above the theme filter. Both palettes fade to
-   black while the frame, controls and text stay legible. */
+/* Cover the stage with black pixels while swapping scenes. */
 .field::after {
   content:"";position:absolute;inset:0;pointer-events:none; --level:var(--curtain,0);
   opacity:calc(1.5 * var(--level));
@@ -65,8 +63,7 @@ h1::after {
   background-color:rgb(0 0 0 / calc(2 * var(--level) - 1));
 }
 canvas {position:absolute;inset:0;width:100%;height:100%;display:block; image-rendering:pixelated;outline:none;touch-action:none;cursor:pointer}
-/* Keep the entrance dark even when the menu is printed on white. */
-:host([data-scene="title"]) canvas,:host([data-night]) canvas {filter:invert(1)}
+
 canvas[data-live] {cursor:none}
 aside {position:absolute;z-index:2;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--paper);
   width:min(90%,320px);padding:18px 10px;border:2px solid;outline:3px solid var(--paper);text-align:center}
@@ -86,16 +83,16 @@ footer::before,footer::after {
 footer::before {top:-3px}
 footer::after {bottom:-3px}
 footer span {max-width:48ch;font-size:clamp(12px,3.8cqw,16px);line-height:1.2;text-wrap:balance}
-:host([data-scene="title"]) footer {padding:14px 12px 12px;gap:12px}
-:host([data-scene="title"]) footer span {max-width:42ch;font-size:clamp(15px,4.8cqw,20px);line-height:1.2}
+:host([data-gate]) footer {padding:14px 12px 12px;gap:12px}
+:host([data-gate]) footer span {max-width:42ch;font-size:clamp(15px,4.8cqw,20px);line-height:1.2}
 nav {display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap}
 footer button {padding:3px 10px;font-size:clamp(15px,4.7cqw,19px);min-height:28px}
 footer button:first-child {color:var(--paper);background:var(--ink)}
 footer button:first-child:hover {outline:1px solid var(--ink);outline-offset:2px}
 @container cave (max-width:310px) {
   header {gap:4px}
-  :host([data-scene="title"]) header {right:0}
-  :host([data-scene="title"]) h1 {padding-inline:5px}
+  :host([data-gate]) header {right:0}
+  :host([data-gate]) h1 {padding-inline:5px}
   footer button {padding-inline:6px}
   .timer {font-size:13px}
 }
@@ -108,8 +105,8 @@ footer button:first-child:hover {outline:1px solid var(--ink);outline-offset:2px
   aside {padding:6px}
   aside p {margin:3px 0;line-height:1.2}
   aside h2 {margin:0;font-size:23px}
-  :host([data-scene="title"]) main {padding-top:34px}
-  :host([data-scene="title"]) footer {padding:6px 8px;gap:5px}
-  :host([data-scene="title"]) footer span {max-width:62ch;font-size:14px}
+  :host([data-gate]) main {padding-top:34px}
+  :host([data-gate]) footer {padding:6px 8px;gap:5px}
+  :host([data-gate]) footer span {max-width:62ch;font-size:14px}
   footer button {min-height:22px;font-size:14px}
 }
