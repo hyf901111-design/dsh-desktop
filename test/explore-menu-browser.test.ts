@@ -721,13 +721,18 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
   const selectApps=async()=>{await open(page);await page.getByRole('tab',{name:'应用程序',exact:true}).click()}
   try {
     await selectApps()
-    const builtins=['messaging','browser','knowledge','image-factory','plugin','scheduled','research','note','spreadsheet','presentation']
+    const builtins=['messaging','browser','knowledge','image-factory','odyssey-cyclops','plugin','scheduled','research','note','spreadsheet','presentation']
     const ids=()=>tiles.evaluateAll((items:HTMLElement[])=>items.map(item=>item.dataset.exploreApp))
     const messaging=panel.getByRole('button',{name:'聊天',exact:true})
     await uiExpect(messaging).toBeVisible({timeout:1500})
     expect(await messaging.locator('i').evaluate((icon:HTMLElement)=>icon.style.maskImage)).toBe(`url("${messagingAppIcon}")`)
     await messaging.click()
     await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe('messaging')
+    await selectApps()
+    const game=panel.getByRole('button',{name:'独眼巨人之窟',exact:true})
+    await uiExpect(game).toBeVisible()
+    await game.click()
+    await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe('odyssey-cyclops')
     await selectApps()
     expect(await ids()).toEqual([...builtins,'manage-apps','app-factory'])
     expect(await panel.getByRole('navigation').count()).toBe(0)

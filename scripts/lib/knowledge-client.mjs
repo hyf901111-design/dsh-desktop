@@ -333,6 +333,15 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   publishMessagingAiVisibility()
  }
  const visibilitySubscription=service.subscribeState?.(publishMessagingAiVisibility)
+ const openCyclops=event=>{
+  const type='odyssey-cyclops'
+  if(!service.getTab?.(type))return
+  const target=scope()
+  service.openTab({type,meta:{sherlockPanel:'right'}},target)
+  service.setPanelState?.({open:true},target)
+  revealNativeToggle()
+  event.preventDefault()
+ }
  const openLibrary=()=>service.openTab({type:libraryId,meta:{sherlockPanel:'right'}},scope())
  const cloudTabs=new Map()
  const validCloudName=name=>typeof name==='string'&&name.trim()&&name.length<=180&&!/[\\/\p{Cc}]/u.test(name)&&name.trim()!=='.'&&name.trim()!=='..'
@@ -413,6 +422,7 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
  doc.addEventListener('sherlock:knowledge-preview-file',preview)
  doc.addEventListener('sherlock:knowledge-account-changed',updateCloudTabs)
  doc.addEventListener('sherlock:knowledge-cloud-file-changed',updateCloudTabs)
+ doc.addEventListener('odyssey:open-cyclops',openCyclops)
  doc.addEventListener('sherlock:knowledge-library-open-tab',openLibrary)
  doc.addEventListener('sherlock:knowledge-activate-chat',activate)
  doc.addEventListener('sherlock:messaging-show-chat',openAppChat)
@@ -437,6 +447,7 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   doc.removeEventListener('sherlock:knowledge-preview-file',preview)
  doc.removeEventListener('sherlock:knowledge-account-changed',updateCloudTabs)
  doc.removeEventListener('sherlock:knowledge-cloud-file-changed',updateCloudTabs)
+  doc.removeEventListener('odyssey:open-cyclops',openCyclops)
   doc.removeEventListener('sherlock:knowledge-library-open-tab',openLibrary)
   doc.removeEventListener('sherlock:knowledge-activate-chat',activate)
   doc.removeEventListener('sherlock:messaging-show-chat',openAppChat)

@@ -278,6 +278,29 @@ it.each(['research', 'notes', 'spreadsheet'])('opens Knowledge %s with the desti
   } finally { disposeNavigation(); disposeSidebar(); await window.happyDOM.abort() }
 })
 
+it('opens the single Cyclops tab in the current right panel from a draft or an existing session', async () => {
+  const window = new Window(), { document } = window
+  let sessionId
+  const service = {
+    registerTab: () => () => {}, getSnapshot: () => ({ sessionId }),
+    getTab: type => type === 'odyssey-cyclops' && { single: true },
+    openTab: vi.fn(), setPanelState: vi.fn()
+  }
+  const open = () => document.dispatchEvent(new window.Event('odyssey:open-cyclops', { cancelable: true }))
+  const dispose = installKnowledgeSidebar({ service, document })
+  try {
+    for (sessionId of [undefined, 'work']) {
+      expect(open()).toBe(false)
+      expect(service.openTab).toHaveBeenLastCalledWith(
+        { type: 'odyssey-cyclops', meta: { sherlockPanel: 'right' } }, { sessionId })
+      expect(service.setPanelState).toHaveBeenLastCalledWith({ open: true }, { sessionId })
+    }
+    dispose()
+    expect(open()).toBe(true)
+    expect(service.openTab).toHaveBeenCalledTimes(2)
+  } finally { await window.happyDOM.abort() }
+})
+
 it('expands a pending chat’s right pane without replacing the selected tab', async () => {
   const window = new Window(), { document } = window
   let sessionId

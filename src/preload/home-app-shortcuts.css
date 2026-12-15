@@ -6,7 +6,7 @@
   position:absolute;
   inset:calc(100% + 4px - var(--odyssey-home-composer-bottom-padding, 0px)) 0 auto;
   box-sizing:border-box;
-  padding-inline:8px;
+  padding-inline:6px;
   display:grid;
   grid-template-columns:minmax(0,1fr) repeat(2,var(--app-cell));
   grid-template-rows:100%;
