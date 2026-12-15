@@ -1,0 +1,127 @@
+import { readFile } from 'node:fs/promises'
+import { expect, it } from 'vitest'
+import { CaveGame, distance, step, chargeTime } from '../src/preload/cyclops/game'
+import { patchBetterSidebarClient } from '../scripts/lib/patch-sherlock-better-sidebar.mjs'
+
+function advance(g: CaveGame, time: number, x = 0, y = 0) {
+  for (let n = 0; n < Math.round(time / step); n++) g.tick(step, x, y)
+}
+function fresh() {
+  const g = new CaveGame(false, undefined, () => 0.5)
+  g.resize(340, 665)
+  g.enter(false)
+  advance(g, 3)
+  expect(g.scene).toBe('sleep')
+  return g
+}
+function fight() {
+  const g = fresh()
+  g.aim = { x: g.width * 0.64, y: 150 }
+  g.pull()
+  advance(g, 1.3)
+  g.release()
+  advance(g, 0.4)
+  expect(g.scene).toBe('wake')
+  expect(g.hp).toBe(290)
+  advance(g, 1.9)
+  expect(g.scene).toBe('fight')
+  return g
+}
+it('registers one reusable sidebar game and is stable on a second profile build', async () => {
+  const source = await readFile(
+    new URL('../build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js', import.meta.url),
+    'utf8'
+  )
+  const patched = patchBetterSidebarClient(source)
+  expect(patchBetterSidebarClient(patched)).toBe(patched)
+  expect(patched.match(/id: "odyssey-cyclops"/g)).toHaveLength(1)
+  expect(patched).toContain("type==='odyssey-cyclops'")
+  expect(patched).toContain('single: true,\n          component: function CyclopsTab')
+})
+it('requires a hit to wake the giant and drops cancelled charges', () => {
+  const g = fresh()
+  g.pull()
+  advance(g, 1)
+  g.cancel()
+  g.release()
+  expect(g.shots).toBe(0)
+  g.pull()
+  g.aim = { x: 15, y: 500 }
+  g.release()
+  advance(g, 0.6)
+  expect(g.scene).toBe('sleep')
+  expect(g.hp).toBe(300)
+  expect(g.hits).toBe(0)
+})
+it('distinguishes charged hits on the animated eye, body and a killing shot', () => {
+  const g = fight()
+  g.phase = 'recover'
+  g.timer = 8
+  g.duration = 8
+  for (const power of [0, 1]) {
+    const before = g.hp
+    g.pull()
+    advance(g, chargeTime * power)
+    g.aim = { ...g.boss }
+    g.release()
+    advance(g, 0.5)
+    expect(before - g.hp).toBe(power ? 10 : 5)
+  }
+  g.pull()
+  advance(g, 1.3)
+  g.aim = g.eye
+  g.release()
+  advance(g, 0.29)
+  expect(g.phase).toBe('stunned')
+  expect(g.hp).toBe(245)
+  g.hp = 15
+  advance(g, 0.22)
+  g.aim = g.eye
+  g.pull()
+  g.release()
+  advance(g, 0.4)
+  expect(g.scene).toBe('won')
+  expect(g.eyes).toBe(2)
+  const time = g.time
+  advance(g, 3)
+  expect(g.time).toBe(time)
+})
+it('locks the warning, lets the player escape and does not hit twice on one rush', () => {
+  const g = fight()
+  advance(g, 1.2)
+  expect(g.phase).toBe('warn')
+  expect(g.attack).toBe('rush')
+  const target = { ...g.target }
+  advance(g, 0.7, 1)
+  expect(g.target).toEqual(target)
+  advance(g, 1)
+  expect(g.lives).toBe(3)
+  const hit = fight()
+  advance(hit, 3.2)
+  expect(hit.lives).toBe(2)
+  advance(hit, 25)
+  expect(hit.scene).toBe('lost')
+  expect(hit.lives).toBe(0)
+})
+it.each([
+  [280, 680],
+  [420, 420],
+  [860, 410]
+])('supports eight directions and realigns active volleys after resize %d×%d', (w, h) => {
+  const g = fight()
+  const start = { ...g.hero }
+  advance(g, 0.2, 1, -1)
+  expect(distance(start, g.hero)).toBeCloseTo(158 * 0.2)
+  g.aim = g.eye
+  g.pull()
+  g.release()
+  const t = g.time,
+    hp = g.hp
+  g.resize(w, h)
+  expect(g.time).toBe(t)
+  expect(g.hp).toBe(hp)
+  expect(g.shot!.end).toEqual(g.aim)
+  expect(g.hero.y).toBeLessThan(g.height)
+  expect(g.boss.x).toBeLessThan(g.width)
+  expect(g.width / g.height).toBeCloseTo(Math.min(1.9, Math.max(0.48, w / h)))
+})

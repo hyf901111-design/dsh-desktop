@@ -1,0 +1,366 @@
+// Screen-independent game units. A narrow pane and a landscape pane have
+// the same short side, movement speed and telegraph duration.
+export type Point = { x: number; y: number }
+export type Scene = 'title' | 'enter' | 'sleep' | 'wake' | 'fight' | 'won' | 'lost'
+export type Cue = 'step' | 'shoot' | 'wake' | 'warn' | 'crash' | 'hurt' | 'hit' | 'eye' | 'won' | 'lost' | 'charged'
+type Attack = 'sweep' | 'slam' | 'rush'
+type Phase = 'chase' | 'warn' | 'rush' | 'recover' | 'stunned'
+type Shot = { eyeAtRelease?: Point; start: Point; end: Point; progress: number; duration: number; power: number }
+type Rock = Point & { radius: number }
+export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
+export const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
+export const mix = (a: Point, b: Point, t: number) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+const unit = (x: number, y: number) => {
+  const length = Math.hypot(x, y) || 1
+  return { x: x / length, y: y / length }
+}
+const offset = (p: Point, v: Point, d: number) => ({ x: p.x + v.x * d, y: p.y + v.y * d })
+const toward = (a: Point, b: Point) => unit(b.x - a.x, b.y - a.y)
+export const sweepRadius = 134
+export const sweepAngle = 1.05
+export const slamRadius = 50
+export const rushRadius = 44
+export const chargeTime = 1.2
+export const maxHealth = 300
+export const step = 1 / 120
+
+// Points on the original 168px animation cells. Use the same pivot for
+// rendering and collisions, including frames where the giant bends down.
+const pupils = [
+  [99, 43],
+  [109, 49],
+  [108, 49],
+  [93, 54],
+  [97, 56],
+  [76, 35],
+  [102, 29],
+  [92, 75]
+] as const
+export const giantSize = 148
+export class CaveGame {
+  scene: Scene = 'title'
+  age = 0
+  time = 0
+  width = 360
+  height = 600
+  hero = { x: 120, y: 486 }
+  boss = { x: 180, y: 172 }
+  aim = { x: 208, y: 130 }
+  moving = false
+  left = false
+  flip = false
+  lives = 3
+  hp = maxHealth
+  immune = 0
+  blink = 0
+  stunLock = 0
+  charge = 0
+  charging = false
+  cooldown = 0
+  shots = 0
+  hits = 0
+  eyes = 0
+  phase: Phase = 'chase'
+  attack: Attack = 'sweep'
+  timer = 0
+  duration = 0
+  from = { x: 0, y: 0 }
+  target = { x: 0, y: 0 }
+  shake = 0
+  rocks: Rock[] = []
+  shot?: Shot
+  effects: (Point & { life: number; text: string; impact: boolean })[] = []
+  constructor(
+    readonly hard = false,
+    private cue: (c: Cue) => void = () => {},
+    private random = Math.random
+  ) {}
+
+  get active() {
+    return this.scene === 'fight' || this.scene === 'sleep'
+  }
+  get rage() {
+    return this.hp <= 90
+  }
+  get progress() {
+    return 1 - this.timer / (this.duration || 1)
+  }
+  get frame() {
+    if (this.scene === 'won') return 7
+    if (this.phase === 'stunned') return 6
+    if (this.phase === 'warn') return this.attack === 'rush' ? 1 : 3
+    if (this.phase === 'recover') return this.progress > 0.62 ? 0 : this.attack === 'sweep' ? 5 : 4
+    return [1, 0, 2, 0][Math.floor(this.time * (this.phase === 'rush' ? 14 : 7)) % 4]!
+  }
+  get eye() {
+    const [x, y] = pupils[this.frame]!
+    return {
+      x: this.boss.x + ((x - 84) * (this.flip ? -1 : 1) * giantSize) / 168,
+      y: this.boss.y + ((y - 84) * giantSize) / 168
+    }
+  }
+  get sleeper() {
+    const size = Math.min(this.width, this.height * 0.62)
+    return { size, x: (this.width - size) / 2, y: 0 }
+  }
+  resize(w: number, h: number) {
+    if (w <= 0 || h <= 0) return
+    const ratio = clamp(w / h, 0.48, 1.9)
+    const width = Math.max(360, 422 * Math.sqrt(ratio), 360 * ratio),
+      height = width / ratio
+    const sx = width / this.width,
+      sy = height / this.height
+    for (const p of [
+      this.hero,
+      this.aim,
+      this.boss,
+      this.from,
+      this.target,
+      ...this.rocks,
+      ...this.effects,
+      ...(this.shot ? [this.shot.start, this.shot.end] : []),
+      ...(this.shot?.eyeAtRelease ? [this.shot.eyeAtRelease] : [])
+    ]) {
+      p.x *= sx
+      p.y *= sy
+    }
+    this.width = width
+    this.height = height
+    this.limitBoss(this.boss)
+    if (this.attack === 'rush') this.limitBoss(this.target)
+    this.constrainHero()
+  }
+  private setScene(scene: Scene) {
+    this.scene = scene
+    this.age = 0
+    this.cancel()
+  }
+  enter(skip: boolean) {
+    if (this.scene === 'title' || this.scene === 'enter') this.setScene(skip ? 'sleep' : 'enter')
+  }
+  cancel() {
+    this.charging = false
+    this.charge = 0
+    this.moving = false
+  }
+  pull() {
+    if (!this.active || this.cooldown > 0 || this.shot || this.charging) return
+    this.charging = true
+  }
+  release() {
+    if (!this.charging || !this.active) return
+    this.shot = {
+      start: { ...this.hero },
+      end: { ...this.aim },
+      eyeAtRelease: distance(this.aim, this.eye) <= 12 ? { ...this.boss } : undefined,
+      progress: 0,
+      duration: 0.075 + distance(this.hero, this.aim) / 2400,
+      power: this.charge
+    }
+    this.shots++
+    this.cooldown = 0.48
+    this.charging = false
+    this.charge = 0
+    this.cue('shoot')
+  }
+  private effect(p: Point, text = '', impact = false) {
+    this.effects.push({ ...p, text, impact, life: 0.55 })
+  }
+  private land({ end: p, power, eyeAtRelease }: Shot) {
+    const damage = 5 + Math.round(power * 5)
+    if (this.scene === 'sleep') {
+      const s = this.sleeper,
+        x = (p.x - s.x) / s.size,
+        y = (p.y - s.y) / s.size
+      if (Math.hypot((x - 0.66) / 0.35, (y - 0.46) / 0.35) > 1) {
+        this.effect(p, '·')
+        return
+      }
+      this.hits++
+      this.hp -= damage
+      this.setScene('wake')
+      this.cue('wake')
+      this.shake = 0.23
+      return
+    }
+    // A change of animation cell alone should never turn a direct eye hit into a miss.
+    const eye = distance(p, this.eye) <= 12 || (!!eyeAtRelease && distance(eyeAtRelease, this.boss) <= 18)
+    const body = Math.hypot((p.x - this.boss.x) / 48, (p.y - this.boss.y) / 61) <= 1 || distance(p, this.eye) < 23
+    if (!eye && !body) {
+      this.effect(p, '·')
+      return
+    }
+    this.hits++
+    this.hp = Math.max(0, this.hp - damage * (eye ? 3 : 1))
+    this.blink = 0.105
+    this.effect(eye ? this.eye : p, '−' + damage * (eye ? 3 : 1), eye)
+    if (eye) this.eyes++
+    if (this.hp === 0) {
+      this.finish(true)
+      return
+    }
+    this.cue(eye ? 'eye' : 'hit')
+    if (eye) {
+      if (this.stunLock <= 0) {
+        this.stunLock = 3.8
+        this.setPhase('stunned', 0.46)
+      }
+    }
+  }
+  private finish(win: boolean) {
+    this.setScene(win ? 'won' : 'lost')
+    this.shot = undefined
+    this.shake = 0
+    this.blink = 0
+    this.immune = 0
+    this.cue(win ? 'won' : 'lost')
+  }
+  private hurt() {
+    if (this.immune > 0) return
+    this.lives--
+    this.immune = 1.6
+    this.shake = 0.2
+    this.cue('hurt')
+    if (!this.lives) this.finish(false)
+  }
+  private limitBoss(p: Point) {
+    p.x = clamp(p.x, 70, this.width - 70)
+    p.y = clamp(p.y, 74, this.height - 70)
+  }
+  private constrainHero() {
+    const p = this.hero
+    for (const r of this.rocks) {
+      const d = distance(p, r)
+      if (d < r.radius + 10) Object.assign(p, offset(r, d ? toward(r, p) : { x: 1, y: 0 }, r.radius + 10))
+    }
+    p.x = clamp(p.x, 24, this.width - 24)
+    p.y = clamp(p.y, 33, this.height - 28)
+  }
+  private setPhase(phase: Phase, duration: number) {
+    this.phase = phase
+    this.timer = this.duration = duration
+  }
+  private startFight() {
+    this.setScene('fight')
+    this.cooldown = 0
+    this.hero = { x: this.width * 0.36, y: this.height * 0.8 }
+    this.boss = { x: this.width * 0.5, y: this.height * 0.28 }
+    this.rocks = [0.23, 0.77].map((x, i) => ({
+      x: (x + (this.random() - 0.5) * 0.09) * this.width,
+      y: (0.4 + i * 0.21 + this.random() * 0.08) * this.height,
+      radius: 14 + this.random() * 5
+    }))
+    this.setPhase('chase', 1.3)
+  }
+  private warn(d: number, move: Point) {
+    const a = this.random()
+    const rush = d > 172 || (d > 121 && a < 0.32 && this.attack !== 'rush')
+    this.attack = rush ? 'rush' : a < (this.attack === 'slam' ? 0.34 : 0.65) ? 'slam' : 'sweep'
+    this.from = { ...this.boss }
+    // Lead slightly, then lock the warning in place. Never retarget mid-swing.
+    const predicted = offset(this.hero, move, this.random() * 18)
+    const dir = toward(this.from, predicted)
+    this.target = rush ? offset(this.from, dir, Math.min(d + 65, 370)) : predicted
+    if (rush) this.limitBoss(this.target)
+    this.setPhase(
+      'warn',
+      ({ slam: 1.08, sweep: 1.22, rush: 1.08 }[this.attack] + this.random() * 0.12) *
+        (this.rage ? 0.92 : 1) *
+        (this.hard ? 0.84 : 1)
+    )
+    this.cue('warn')
+  }
+  get angle() {
+    return Math.atan2(this.target.y - this.from.y, this.target.x - this.from.x)
+  }
+  inSweep(p: Point) {
+    const da = Math.atan2(p.y - this.from.y, p.x - this.from.x) - this.angle
+    return distance(this.from, p) <= sweepRadius && Math.cos(da) >= Math.cos(sweepAngle)
+  }
+  private act(dt: number, move: Point) {
+    const b = this.boss,
+      p = this.hero,
+      d = distance(b, p)
+    this.timer = Math.max(0, this.timer - dt)
+    switch (this.phase) {
+      case 'chase': {
+        if (Math.abs(p.x - b.x) > 12) this.flip = p.x < b.x
+        if (d > 74) Object.assign(b, offset(b, toward(b, p), dt * (this.hard ? 82 : 63) * (this.rage ? 1.3 : 1)))
+        this.limitBoss(b)
+        if (!this.timer || d < 105) this.warn(d, move)
+        break
+      }
+      case 'warn':
+        if (this.timer) break
+        if (this.attack === 'rush') {
+          this.setPhase('rush', distance(this.target, b) / 510)
+          break
+        }
+        this.cue('crash')
+        this.shake = 0.13
+        this.effect(this.target, '', true)
+        if (this.attack === 'sweep' ? this.inSweep(p) : distance(p, this.target) <= slamRadius) this.hurt()
+        this.setPhase('recover', 1.02)
+        break
+      case 'rush':
+        Object.assign(b, mix(this.from, this.target, this.progress))
+        if (distance(p, b) <= rushRadius) this.hurt()
+        if (!this.timer) {
+          this.shake = 0.12
+          this.cue('crash')
+          this.setPhase('recover', 1.04)
+        }
+        break
+      case 'stunned':
+      case 'recover':
+        if (!this.timer)
+          this.setPhase('chase', (0.65 + this.random() * 0.95) * (this.rage ? 0.62 : 1) * (this.hard ? 0.84 : 1))
+    }
+    this.rocks = this.rocks.filter((r) => {
+      if (distance(r, b) > r.radius + 30) return true
+      this.effect(r, '', true)
+      return false
+    })
+  }
+  tick(dt: number, dx = 0, dy = 0) {
+    this.age += dt
+    this.shake = Math.max(0, this.shake - dt)
+    if (this.scene === 'enter') {
+      if (this.age >= 2.9) this.setScene('sleep')
+      return
+    }
+    if (this.scene === 'wake') {
+      if (this.age >= 1.85) this.startFight()
+      return
+    }
+    if (!this.active) return
+    this.immune = Math.max(0, this.immune - dt)
+    this.blink = Math.max(0, this.blink - dt)
+    this.stunLock = Math.max(0, this.stunLock - dt)
+    this.cooldown = Math.max(0, this.cooldown - dt)
+    for (const f of this.effects) f.life -= dt
+    if (this.effects.length) this.effects = this.effects.filter((f) => f.life > 0)
+    const move = unit(dx, dy)
+    if (this.scene === 'fight') {
+      this.time += dt
+      this.moving = !!(dx || dy)
+      const pace = 158 * (this.charging ? 0.82 : 1)
+      Object.assign(this.hero, offset(this.hero, move, dt * pace))
+      this.constrainHero()
+      this.act(dt, move)
+    }
+    this.left = this.charging || this.shot ? this.aim.x < this.hero.x : dx ? dx < 0 : this.left
+    if (this.charging && this.charge < 1) {
+      this.charge = Math.min(1, this.charge + dt / chargeTime)
+      if (this.charge === 1) this.cue('charged')
+    }
+    if (this.shot) {
+      this.shot.progress += dt / this.shot.duration
+      if (this.shot.progress >= 1) {
+        const shot = this.shot
+        this.shot = undefined
+        this.land(shot)
+      }
+    }
+  }
+}

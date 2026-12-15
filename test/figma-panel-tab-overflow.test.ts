@@ -134,7 +134,7 @@ describe('Figma panel tab overflow', () => {
       expect(chat.parentElement).toBe(scrollable.parentElement)
       expect(scrollable.contains(chat)).toBe(false)
       expect(chat.nextElementSibling).toBe(scrollable)
-      expect(chat.textContent).toBe('对话')
+      expect(chat.textContent).toBe('工作')
       expect(chat.querySelector('button')).toBeNull()
       const lastTab = scrollable.querySelector<HTMLElement>('[data-odyssey-panel-tab-id="tasks"]')!
       Object.defineProperty(lastTab, 'offsetLeft', { value: 280 })
@@ -144,7 +144,7 @@ describe('Figma panel tab overflow', () => {
       expect(scrollable.scrollLeft).toBe(220)
       expect(chat.hasAttribute('data-odyssey-tab-clipped')).toBe(false)
       await act(async () => { chat.click() })
-      expect(onActivate).toHaveBeenCalledWith(chatId)
+      expect(onActivate).toHaveBeenCalledWith(chatId, Reflect.get(new browserWindow.Event('click'), 'isTrusted'))
       await renderTabs(conversationTabs, chatId)
       expect(scrollable.scrollLeft).toBe(220)
       await renderTabs(tabs, 'gold-md')
@@ -188,7 +188,7 @@ describe('Figma panel tab overflow', () => {
       browserWindow.addEventListener('sherlock:component-schedule-select', selectSchedule)
       await act(async () => { scheduleOption.click() })
       expect(selectSchedule).toHaveBeenCalledOnce()
-      expect(onActivate).not.toHaveBeenCalledWith('sherlock-component-schedule')
+      expect(onActivate.mock.calls.map(([id]) => id)).not.toContain('sherlock-component-schedule')
       expect(host.querySelector('[data-odyssey-tab-overflow-menu]')).toBeNull()
       await act(async () => {
         browserWindow.document.body.dataset.scheduledComponent = 'true'
@@ -206,7 +206,7 @@ describe('Figma panel tab overflow', () => {
 
       const tasks = host.querySelector('[data-odyssey-tab-overflow-option="tasks"]') as unknown as HTMLButtonElement
       await act(async () => { tasks.click() })
-      expect(onActivate).toHaveBeenCalledWith('tasks')
+      expect(onActivate).toHaveBeenCalledWith('tasks', Reflect.get(new browserWindow.Event('click'), 'isTrusted'))
       expect(host.querySelector('[data-odyssey-tab-overflow-menu]')).toBeNull()
       expect(browserWindow.document.activeElement).toBe(trigger)
 

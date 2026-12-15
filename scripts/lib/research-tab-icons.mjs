@@ -1,6 +1,7 @@
 // A quiet 16px outline family shared by tabs and both tab menus.
 export function researchTabIconKind(tab) {
  const type=String(tab?.type ?? tab?.id ?? '').toLowerCase()
+ if(type==='odyssey-cyclops')return 'cyclops'
  if(/conversation/.test(type)&&!/subagent/.test(type))return 'conversation'
  if(/schedul/.test(type))return 'schedule'
  if(/subagent|task/.test(type))return 'task'
@@ -16,6 +17,7 @@ export function researchTabIconKind(tab) {
 export function researchTabIcon(tab, jsx) {
  const kind=researchTabIconKind(tab)
  const paths={
+ cyclops:'M1 8Q8 -2 15 8Q8 18 1 8ZM10.25 8a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Z',
  conversation:'M13.5 7.5a5.5 5.5 0 0 1-5.5 5.5H3l-1 1V7.5a5.75 5.75 0 0 1 11.5 0Z',
  folder:'M1.5 6V4.5A1.5 1.5 0 0 1 3 3h2.5L7 4.5h6A1.5 1.5 0 0 1 14.5 6v6A1.5 1.5 0 0 1 13 13.5H3A1.5 1.5 0 0 1 1.5 12V6Z',
  schedule:'M14 8A6 6 0 1 1 2 8a6 6 0 0 1 12 0ZM8 4v4l3 2',

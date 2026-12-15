@@ -1447,7 +1447,33 @@ function patchRightPanel(source) {
   return patchPendingConversationPanel(patchRightPanelDrag(stripPendingConversationPanel(source)))
 }
 
+// Let the sidebar own deduplication, tab selection, splits and teardown. Only the
+// active game needs a renderer. Keep the game code in the desktop preload.
+function patchCyclopsTab(source) {
+  const anchor = 'function builtinTabs(ctx, options = {}) {\n\t\t\treturn ['
+  if (source.includes('/* odyssey:cyclops-tab */') || !source.includes('function builtinTabs(')) return source
+  return replaceExact(source, anchor, anchor + `
+        /* odyssey:cyclops-tab */
+        {
+          id: "odyssey-cyclops",
+          title: () => document.documentElement.dataset.odysseyLocale === 'en' ? 'Cave of the Cyclops' : '独眼巨人之窟',
+          icon: () => researchTabIcon({type:'odyssey-cyclops'}, react_jsx_runtime.jsx),
+          order: 110, single: true,
+          component: function CyclopsTab({visible}) {
+            const ref = react.useRef(null)
+            react.useLayoutEffect(() => {
+              const host = ref.current
+              host.dispatchEvent(new Event('odyssey:cyclops-mount', {bubbles:true}))
+              return () => host.dispatchEvent(new Event('odyssey:cyclops-dispose'))
+            }, [])
+            return react_jsx_runtime.jsx('div', {ref, 'data-cyclops-panel': visible ? 'active' : 'hidden',
+              style:{position:'relative',width:'100%',height:'100%',minWidth:0,minHeight:0}})
+          }
+        },`, 'cyclops tab')
+}
+
 export function patchBetterSidebarClient(source) {
+  source = patchCyclopsTab(source)
   const patched = patchTabLayoutReads(patchResidentConversationMenu(patchBetterSidebarLayout(source)))
   const guard = 'if (!event.dataTransfer.types.includes(TAB_DRAG_TYPE)) return;'
   const start = patched.indexOf('function TabBar(props)')
@@ -1462,7 +1488,7 @@ export function patchBetterSidebarClient(source) {
 
 function patchBetterSidebarLayout(source) {
   if(source.includes('/* sherlock:native-knowledge-editor:v1 */'))
-    return patchSidebarPptxToolbar(patchRightPanel(patchResidentConversationTab(patchSidebarSystemTitles(source))))
+    return patchSidebarPptxToolbar(patchRightPanel(patchResidentConversationTab(patchSidebarSystemTitles(patchResearchTabIcons(source)))))
   source=stripPendingConversationPanel(source)
   source = patchSubagentAvatars(source, 'task-tree')
   source = patchSidebarPptxToolbar(source)
