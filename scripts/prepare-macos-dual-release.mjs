@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse, stringify } from 'yaml'
-import { normalizeZipTimestamps } from './lib/normalize-zip-timestamps.mjs'
+import { prepareUpdateZip } from './lib/normalize-zip-timestamps.mjs'
 
 const require = createRequire(import.meta.url)
 const { buildBlockMap } = require('app-builder-lib/out/targets/blockmap/blockmap')
@@ -63,7 +63,7 @@ export async function prepareMacosDualRelease(options) {
     ]) {
       const zip = path.join(stage, archive)
       await copyFile(path.join(directory, archive), zip)
-      await normalizeZipTimestamps(zip)
+      await prepareUpdateZip(zip)
       // Hash and blockmap must describe the final bytes, not builder's original ZIP.
       const updateInfo = await buildBlockMap(zip, 'gzip', `${zip}.blockmap`)
       const entry = metadata.files.find(file => file.url === archive)

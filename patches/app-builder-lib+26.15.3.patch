@@ -155,6 +155,26 @@ diff --git a/node_modules/app-builder-lib/out/targets/archive.js b/node_modules/
          if (options.solid === false) {
              args.push("-ms=off");
          }
+@@ -132,6 +135,19 @@
+         }
+         try {
+             await (0, builder_util_1.exec)(await (0, _7zip_1.getPath7za)(), args, { cwd: options.withoutDir ? dirToArchive : path.dirname(dirToArchive) }, builder_util_1.debug7z.enabled);
++            if (options.withoutDir && options.compressionThreads === 2 && outFile.endsWith(".nsis.7z")) {
++                // Recompress only these aligned scripts. Keep every other non-solid
++                // stream unchanged, including the original executable filters.
++                const bundles = [
++                    "resources/app/out/main/index.js",
++                    "resources/app/out/preload/index.cjs",
++                    "resources/app/node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js",
++                ];
++                await (0, builder_util_1.exec)(await (0, _7zip_1.getPath7za)(), [
++                    "u", outFile, "-up1q1r2x2y2z2w2", "-mx=9", "-m0=LZMA2:d=1m:c=1m",
++                    "-ms=off", "-mmt=4", "-mtc=off", "-mtm=off", "-mta=off", ...bundles,
++                ], { cwd: dirToArchive }, builder_util_1.debug7z.enabled);
++            }
+         }
+         catch (e) {
+             if (e.code === "ENOENT" && !(await (0, builder_util_1.exists)(dirToArchive))) {
 diff --git a/node_modules/app-builder-lib/out/targets/differentialUpdateInfoBuilder.js b/node_modules/app-builder-lib/out/targets/differentialUpdateInfoBuilder.js
 --- a/node_modules/app-builder-lib/out/targets/differentialUpdateInfoBuilder.js
 +++ b/node_modules/app-builder-lib/out/targets/differentialUpdateInfoBuilder.js

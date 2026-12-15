@@ -8,7 +8,7 @@ import { gunzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parse, stringify } from 'yaml'
 import { prepareMacosDualRelease } from '../scripts/prepare-macos-dual-release.mjs'
-import { normalizeZipTimestamps, verifyZipTimestamps } from '../scripts/lib/normalize-zip-timestamps.mjs'
+import { normalizeZipTimestamps, prepareUpdateZip, verifyZipTimestamps } from '../scripts/lib/normalize-zip-timestamps.mjs'
 
 const execFile = promisify(execFileCallback)
 const roots: string[] = []
@@ -147,6 +147,28 @@ function storedZip(options: { extra?: Buffer; zip64Offset?: boolean; zip64Sizes?
 }
 
 describe('final macOS release archive metadata', () => {
+  it.each([false, true])('relocates large bundles without changing file bytes (ZIP64 %s)', async zip64 => {
+    const { root } = await fixture()
+    const archive = path.join(root, 'layout.zip')
+    const script = 'Resources/app/out/preload/index.cjs'
+    const payload = 'const text = "跨端更新";\n'.repeat(40000)
+    await mkdir(path.join(root, path.dirname(script)), { recursive: true })
+    await writeFile(path.join(root, script), payload)
+    await writeFile(path.join(root, 'stable'), 'first')
+    await execFile('/usr/bin/zip', ['-q', archive, script, 'stable'], { cwd: root })
+    if (zip64) await writeFile(archive, zip64Envelope(await readFile(archive)))
+    const first = await prepareUpdateZip(archive)
+    const result = await readFile(archive)
+    expect(first).toEqual({ entries: 2, size: result.length })
+    expect(await verifyZipTimestamps(archive)).toEqual(first)
+    expect(result.toString('utf8', 30, 36)).toBe('stable')
+    await execFile('/usr/bin/unzip', ['-t', archive])
+    await execFile('/usr/bin/unzip', ['-q', archive, '-d', path.join(root, 'check')])
+    expect(await readFile(path.join(root, 'check', script), 'utf8')).toBe(payload)
+    await prepareUpdateZip(archive)
+    expect((await readFile(archive)).equals(result)).toBe(true)
+  })
+
   it('removes archive-time churn while preserving extracted content, symlinks, release notes and channels', async () => {
     const first = await fixture(1_700_000_000)
     const second = await fixture(1_750_000_000)

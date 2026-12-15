@@ -15,7 +15,11 @@ export default async function afterPack(context) {
     : path.join(appOutDir, 'resources/app')
   await syncProfileRuntimePatches(packager.projectDir, runtimeRoot)
   await verifyProfileRuntimePatches(packager.projectDir, path.join(runtimeRoot, 'node_modules'))
-  if (electronPlatformName === 'win32' && packager.config.appId === 'io.dsh.desktop.dev') {
+  if (electronPlatformName === 'win32' || electronPlatformName === 'linux') {
+    const { prepareAlignedBundles } = await import('./lib/align-update-assets.mjs')
+    await prepareAlignedBundles(runtimeRoot)
+  }
+  if (electronPlatformName === 'win32' && packager.config?.appId === 'io.dsh.desktop.dev') {
     const publicKey = process.env.EWORK_WINDOWS_PREVIEW_UPDATE_PUBLIC_KEY
     const testOrigin = process.env.EWORK_WINDOWS_PREVIEW_TEST_ORIGIN
     if (publicKey || testOrigin) {

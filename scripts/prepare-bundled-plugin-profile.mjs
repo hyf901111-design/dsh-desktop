@@ -251,14 +251,18 @@ async function main() {
       )
     ])
 
-    if (portableSource) {
-      await cp(path.join(sourceProfile, 'pnpm-lock.yaml'), path.join(stagedProfile, 'pnpm-lock.yaml'))
-    }
+    // Resolve only on an explicit refresh. Portable builds retain the lock
+    // shipped with their platform-specific, pre-fetched plugin sources.
+    const refresh = !portableSource && process.argv.includes('--refresh-lock')
+    const lock = portableSource
+      ? path.join(sourceProfile, 'pnpm-lock.yaml')
+      : path.join(buildRoot, 'sherlock-plugin-lock.yaml')
+    if (!refresh) await cp(lock, path.join(stagedProfile, 'pnpm-lock.yaml'))
 
     const pnpmPath = path.join(projectRoot, 'node_modules', 'pnpm', 'bin', 'pnpm.cjs')
     const install = spawnSync(
       process.execPath,
-      [pnpmPath, 'install', '--prod', '--ignore-scripts', '--no-frozen-lockfile'],
+      [pnpmPath, 'install', '--prod', '--ignore-scripts', portableSource || refresh ? '--no-frozen-lockfile' : '--frozen-lockfile'],
       { cwd: stagedProfile, stdio: 'inherit', env: { ...process.env, CI: '1' } }
     )
     if (install.status !== 0) {

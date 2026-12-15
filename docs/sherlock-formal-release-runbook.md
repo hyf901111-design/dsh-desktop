@@ -229,6 +229,8 @@ node scripts/desktop-release-cohort.mjs --target linux-arm64 --output /absolute/
 
 Windows 更新源为 `/latest/latest.yml`。Linux x64 更新源为 `/latest/latest-linux.yml`，ARM64 为 `/latest/latest-linux-arm64.yml`。Windows 校验 Authenticode；Linux AppImage 通过客户端内更新，使用 HTTPS、单段 Range 和 SHA-512。Debian 从同架构更新源打开版本化 `.deb`，用系统包管理器覆盖安装。带手动安装通知标记的早期 Windows 预览用户首发时换装正式签名包。
 
+变更打包布局或压缩策略后，上传前对各差分通道使用上一版已发布的真实安装包和本次最终候选包，按[三端差分打包与首次切换检查](sherlock-differential-packaging.md)进行本地分段下载和重组校验。分别记录首次切换和连续使用新布局的下载量。
+
 首次上传 macOS 版本化对象前，先完成 `scripts/prepare-macos-dual-release.mjs`。两套 ZIP、blockmap 和更新清单均使用同一次 `dist-release` 输出，构建收据记录这批文件的 SHA-512。Apple 公证等待期间保留原始构建产物在本地。最终归档就绪后，用上一个公开版本和本次最终 blockmap 核对两套 ZIP 的预计差分传输量。若传输量异常增加，先确认上传目录与最终归档一致，再查 ZIP 时间戳和实际组件变化。
 
 预演发布计划：
