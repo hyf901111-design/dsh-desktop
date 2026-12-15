@@ -1,9 +1,9 @@
 // A two-colour sprite cell with a common ground anchor. Rows use # for
 // foreground, . for the cut-outs and spaces for transparent pixels.
 export type Tile = readonly string[]
-const size = 64,
-  cx = 32,
-  baseline = 46
+const size = 128,
+  cx = 64,
+  baseline = 96
 export class PixelFrame {
   private grid = new Uint8Array(size * size)
   private bitmap?: HTMLCanvasElement
@@ -53,5 +53,25 @@ export class PixelFrame {
     c.scale(pitch, pitch)
     c.drawImage(this.bitmap, -cx, -baseline)
     c.restore()
+  }
+}
+
+// Dither in sprite coordinates, so the hatch follows the cloth or pottery
+// when the camera moves. Each cell is still strictly ink or paper.
+const screen = [0, 10, 3, 13, 15, 4, 8, 6, 2, 12, 1, 11, 9, 7, 14, 5]
+export class Etching extends PixelFrame {
+  tone(x: number, y: number, level: number) {
+    this.dot(x, y, level > screen[(x & 3) + ((y & 3) << 2)]!)
+  }
+  row(y: number, left: number, right: number, level = 16) {
+    for (let x = Math.round(left); x <= Math.round(right); x++) this.tone(x, y, level)
+  }
+  line(x1: number, y1: number, x2: number, y2: number, level = 16, weight = 1) {
+    const n = Math.max(1, Math.abs(x2 - x1), Math.abs(y2 - y1))
+    for (let i = 0; i <= n; i++) {
+      const x = Math.round(x1 + ((x2 - x1) * i) / n),
+        y = Math.round(y1 + ((y2 - y1) * i) / n)
+      this.row(y, x, x + weight - 1, level)
+    }
   }
 }
