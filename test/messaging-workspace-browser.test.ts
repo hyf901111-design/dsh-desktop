@@ -1935,7 +1935,7 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
   } finally { await browser.close() }
 }, 15000)
 
-it('opens the same contact assistant from a recent row and the direct chat header', async () => {
+it('opens the contact assistant only from the direct chat header and keeps recent timestamps visible', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
     import { mountMessagingWorkspace } from './src/preload/messaging/workspace'
@@ -1953,11 +1953,9 @@ it('opens the same contact assistant from a recent row and the direct chat heade
       directory:{self:{id:'me',name:'齐安'},organization:{id:'team',name:'设计'},
         contacts:[{id:'lin',name:'林知夏'},{id:'wu',name:'吴青'}],rooms:[room],contactAssistants:[bot]}}
     window.opens = []
-    window.reads = []
     mountMessagingWorkspace(document,new WorkspaceSurfaceHost(document),{
       filePath:()=>'',copyText:async()=>{},request:async req=>{
         if(req.action==='open-contact-assistant'){window.opens.push(req);return shared}
-        if(req.action==='mark-read')window.reads.push(req.conversationId)
         if(req.action==='thread')return {conversationId:req.conversationId,messages:[],
           draft:{conversationId:req.conversationId,text:'',mentions:[],attachments:[]}}
         if(req.action==='list-reactions')return {messages:[],recent:[]}
@@ -1978,30 +1976,21 @@ it('opens the same contact assistant from a recent row and the direct chat heade
     const top = page.locator('.im-header .im-contact-assistant-shortcut')
     const time = row.locator('time')
     await time.waitFor()
-    const bounds = await row.locator('.im-session-text').boundingBox()
-    expect(await shortcut.count()).toBe(1)
-    expect(await shortcut.evaluate(el => getComputedStyle(el).pointerEvents)).toBe('none')
     await row.hover()
-    await time.waitFor({state:'hidden'})
-    await shortcut.hover()
-    await page.getByRole('tooltip',{name:'林知夏的主智能体'}).waitFor()
-    expect(await row.locator('.im-session-text').boundingBox()).toEqual(bounds)
-    await shortcut.click()
+    expect(await shortcut.count()).toBe(0)
+    expect(await time.isVisible()).toBe(true)
     const title = page.locator('.im-header .workspace-app-title')
-    await title.filter({hasText:'林知夏的Athena'}).waitFor()
-    expect(await page.evaluate(() => Reflect.get(window,'reads'))).not.toContain('direct:lin')
-    expect(await top.count()).toBe(0)
-    await page.mouse.move(450,400)
-    await time.waitFor()
     await row.click()
     await top.waitFor()
     expect(await top.locator('[data-character=athena]').count()).toBe(1)
-    expect(await top.evaluate(el => el.getBoundingClientRect().right <= el.nextElementSibling!.getBoundingClientRect().left)).toBe(true)
+    expect(await top.evaluate((el: Element) => el.getBoundingClientRect().right <= el.nextElementSibling!.getBoundingClientRect().left)).toBe(true)
     await page.getByRole('tab',{name:'文件',exact:true}).click()
+    await top.hover()
+    await page.getByRole('tooltip',{name:'林知夏的主智能体'}).waitFor()
     await top.click()
     await title.filter({hasText:'林知夏的Athena'}).waitFor()
     const action = {action:'open-contact-assistant',accountId:'me',ownerId:'lin'}
-    expect(await page.evaluate(() => Reflect.get(window,'opens'))).toEqual([action,action])
+    expect(await page.evaluate(() => Reflect.get(window,'opens'))).toEqual([action])
     await page.getByRole('button',{name:'吴青',exact:true}).click()
     await title.filter({hasText:'吴青'}).waitFor()
     expect(await top.count()).toBe(0)

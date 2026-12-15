@@ -1141,16 +1141,13 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
       }} />
   }
 
-  const sessionRow = (item: MessagingConversation) => {
-    const shortcut = directAssistantShortcut(item)
-    const row = <button key={item.id} type="button" className="im-session" aria-current={item.id === selection ? 'true' : undefined}
+  const sessionRow = (item: MessagingConversation) =>
+    <button key={item.id} type="button" className="im-session" aria-current={item.id === selection ? 'true' : undefined}
       title={item.title} aria-label={item.unread ? `${item.title}，${item.unread} 条未读` : item.title} onClick={() => void select(item.id)}
       {...conversationMenuProps(item.id)}>
       <SessionRowContent conversation={item} namesById={namesById} selfAvatar={selfAvatar}
         assistant={assistants.get(item.id)} contactAssistant={contactChats.get(item.id)} />
     </button>
-    return shortcut ? <div key={item.id} className="im-session-with-assistant">{row}{shortcut}</div> : row
-  }
 
   return <ContactAvatars.Provider value={accountId ? { accountId, revisions: contactAvatarRevisions, load: loadContactAvatar } : null}>
     {quickRows.map(({ host, key }) => {

@@ -954,17 +954,13 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 .im-athena-contact[aria-current="true"] { background: var(--im-hover, rgb(127 127 127 / 14%)); }
 .im-assistant-contact-row { position: relative; }
-.im-contact-assistant-row, .im-session-with-assistant { position: relative; min-width: 0; }
+.im-contact-assistant-row { position: relative; }
 .im-contact-assistant-row > .im-person-row { padding-right: 36px !important; }
-:is(.im-contact-assistant-row,.im-session-with-assistant) > .im-contact-assistant-shortcut {
+.im-contact-assistant-row > .im-contact-assistant-shortcut {
   position: absolute; right: 3px; top: 4px; width: 32px; height: 32px; padding: 2px;
   opacity: 0; pointer-events: none;
 }
-:is(.im-contact-assistant-row,.im-session-with-assistant):is(:hover,:has(:focus-visible)) > .im-contact-assistant-shortcut { opacity: 1; pointer-events: auto; }
-.im-session-with-assistant > .im-contact-assistant-shortcut { top: 50%; transform: translateY(-50%); right: 8px; }
-.im-session-with-assistant .im-session-meta { min-width: 30px; }
-.im-session-with-assistant:is(:hover,:has(:focus-visible)) .im-session-meta { visibility: hidden; }
-.im-session-with-assistant:hover .im-session:not([aria-current=true]) { background: var(--im-hover); }
+.im-contact-assistant-row:is(:hover,:has(:focus-visible)) > .im-contact-assistant-shortcut { opacity: 1; pointer-events: auto; }
 .im-header > .im-contact-assistant-shortcut { flex: none; width: 30px; height: 30px; }
 .im-contact-assistant-shortcut > .im-avatar, .im-profile-assistant > .im-avatar { width: 26px; height: 26px; }
 .im-assistant-contact-row .im-athena-contact { padding-right: 32px !important; }
@@ -984,9 +980,8 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 .im-assistant-contact-row:is(:hover,:has(:focus-visible)) .im-assistant-gear { opacity: 1; pointer-events: auto; }
 @media (hover: none) {
-  .im-session-with-assistant .im-session-meta { visibility: hidden; }
   .im-assistant-contact-row .im-assistant-gear { opacity: 1; pointer-events: auto; }
-  :is(.im-contact-assistant-row,.im-session-with-assistant) > .im-contact-assistant-shortcut { opacity: 1; pointer-events: auto; }
+  .im-contact-assistant-row > .im-contact-assistant-shortcut { opacity: 1; pointer-events: auto; }
 }
 .im-assistant-settings { width: min(592px,calc(100vw - 32px)); max-height: min(700px,86dvh); overflow: hidden; }
 .im-assistant-settings > .im-dialog-body {
