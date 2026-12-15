@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { mountResearchBoardNotifications } from '../src/preload/research-board-notifications-ui'
 import type { Notification, ResearchBoardsBridge, ResearchBoardsState } from '../src/shared/research-boards'
 
@@ -8,8 +9,12 @@ it.each([
   ['cyclops-chest:run', '独眼巨人宝箱', '5 小时额度已补充 30 AFP。通关 5 小时后可再次游玩，获胜再得一个宝箱。']
 ])('shows %s in the inbox and lets the recipient mark it as read', async (notificationId, boardTitle, message) => {
   document.body.innerHTML = '<span data-research-board-bell-host></span>'
+  const style = document.createElement('style')
+  style.textContent = readFileSync('src/preload/notification-center.css', 'utf8')
+  document.body.append(style)
   const notice: Notification = {
     notificationId,
+    category: notificationId.startsWith('cyclops-chest:') ? 'cyclopsChest' : undefined,
     eventVersion: 1,
     type: 'quotaReset',
     boardId: '',
@@ -49,7 +54,9 @@ it.each([
     bell.click()
     const row = document.querySelector<HTMLElement>('.srb-notification-list article')!
     expect(row.querySelector('.srb-notification-title')?.textContent).toBe(boardTitle)
-    expect(row.querySelector('.srb-notification-subtitle')?.textContent).toBe(message)
+    const subtitle = row.querySelector('.srb-notification-subtitle')!
+    expect(subtitle.textContent).toBe(message)
+    expect(getComputedStyle(subtitle).whiteSpace).toBe(notice.category === 'cyclopsChest' ? 'pre-wrap' : 'nowrap')
     expect([...row.querySelectorAll('button')].map(button => button.textContent)).toEqual(['标为已读'])
     row.querySelector<HTMLButtonElement>('[aria-label="标记已读"]')!.click()
     await expect.poll(() => bell.dataset.unread).toBe('false')

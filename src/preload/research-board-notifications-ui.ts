@@ -335,6 +335,7 @@ export function mountResearchBoardNotifications(
     subtitle.className = 'srb-notification-subtitle'
     if (n.type === 'quotaReset') {
       if (n.category === 'adminBroadcast') row.dataset.adminBroadcast = ''
+      if (n.category === 'cyclopsChest') row.dataset.cyclopsChest = ''
       subtitle.textContent = typeof n.message === 'string' ? n.message : ''
       return appendCenterRecord(row, n, title, subtitle)
     }
