@@ -884,8 +884,16 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     const people = directory ? [directory.self, ...messagingDirectContacts(directory),
       ...directory.rooms.flatMap(room => room.externalMembers ?? [])] : []
     const names = new Map([...people.map(person => [person.id, person.name] as const), ...[...assistants].map(([id, identity]) => [id, identity.name] as const)])
-    for (const room of directory?.rooms ?? []) for (const seat of room.assistants ?? [])
-      names.set(messagingConversationId('group', room.id) + '/' + seat.id, seat.name)
+    for (const room of directory?.rooms ?? []) {
+      const scope = messagingConversationId('group', room.id) + '/'
+      for (const seat of room.assistants ?? []) names.set(scope + seat.id, seat.name)
+      // Shared private chats carry a separate seat. Its name omits the owner's prefix.
+      const chat = room.contactAssistant
+      if (chat) {
+        const owner = chat.ownerId && names.get(chat.ownerId)
+        names.set(scope + chat.id, owner ? `${owner}的${chat.name}` : chat.name)
+      }
+    }
     return names
   }, [directory, assistants])
   const displayedMessages = useMemo(() => thread.messages.map(message => {

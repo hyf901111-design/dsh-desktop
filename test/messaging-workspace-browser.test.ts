@@ -1801,7 +1801,8 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
       contactAssistant:bot, memberIds:['guest','owner'] }
     const conversationId = 'group:shared'
     const messages = [guest,bot,owner].map((p,i) => ({ id:'msg-'+i, conversationId, status:'sent',
-      senderId:p.id, senderName:p.name, text:['几点？','时间待定','下午三点'][i],
+      senderId:p.id, senderName:p===bot ? '林知夏的Paris' : p.name, replyTo:i===2 ? 'msg-1' : undefined,
+      text:['几点？','时间待定','下午三点'][i],
       createdAt:Date.now()+i, mentions:[], attachments:[] }))
     const snapshot = { status:'online', accountId:self.id, addedContactIds:[], unread:0, refreshedAt:Date.now(),
       directory:{ self,organization:{ id:'org',name:'组织' },contacts:[guest,owner],rooms:[room] },
@@ -1818,6 +1819,16 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
         {...snapshot.conversations[0], id:'group:second',title:second.name,memberIds:second.memberIds,unread:3},
         {id:'direct:guest',kind:'direct',title:'周宁',unread:3,updatedAt:Date.now()})
     }
+    window.rename = () => {
+      const name = window.ownerView ? '周宁与海棠的会话' : '林知夏的海棠'
+      messages.push({ ...messages[1], id:'msg-3', createdAt:messages[2].createdAt+1, text:'Paris 是旧称' })
+      snapshot.directory = { ...snapshot.directory, rooms: [
+        { ...room, name, contactAssistant:{ ...bot, name:'海棠', character:'apollo' } },
+        ...snapshot.directory.rooms.slice(1)
+      ] }
+      snapshot.conversations[0] = { ...snapshot.conversations[0], title:name, lastMessage:messages.at(-1) }
+      document.dispatchEvent(new Event('sherlock:messaging-changed'))
+    }
     mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
       filePath:()=>'',copyText:async()=>{},request:async req=>{
         if (req.action==='mark-read') {
@@ -1832,7 +1843,7 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
           window.sent=req
           return {...messages[2],id:'sent',text:req.text}
         }
-        return snapshot
+        return structuredClone(snapshot)
       }
     }).open()
   ` }, bundle:true, format:'iife', write:false, loader:{'.png':'dataurl','.webp':'dataurl','.css':'text','.svg':'dataurl'} })
@@ -1893,9 +1904,22 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
         expect(await reception.count()).toBe(0)
       }
       await page.getByText(ownerView ? /以本人身份回复/ : /智能体主人可查看/).waitFor()
-      expect(await page.locator('.im-sender').allTextContents()).toEqual(ownerView ? ['周宁','Paris'] : ['Paris','林知夏'])
+      expect(await page.locator('.im-sender').allTextContents()).toEqual(ownerView ? ['周宁','林知夏的Paris'] : ['林知夏的Paris','林知夏'])
       expect(await page.getByRole('button',{name:'群资料和成员'}).count()).toBe(0)
+      await page.evaluate(() => Reflect.get(window, 'rename')())
+      const title = ownerView ? '周宁与海棠的会话' : '林知夏的海棠'
+      await page.locator('.workspace-app-title').filter({hasText:title}).waitFor()
+      const renamed = page.locator('.im-sidebar .im-session').filter({hasText:title})
+      expect(await renamed.locator('small').textContent()).toBe('林知夏的海棠：Paris 是旧称')
+      expect(await renamed.locator('[data-character=apollo]').count()).toBe(1)
+      await expect.poll(() => page.locator('.im-sender').allTextContents()).toEqual(ownerView
+        ? ['周宁','林知夏的海棠','林知夏的海棠'] : ['林知夏的海棠','林知夏','林知夏的海棠'])
+      const old = page.locator('[data-message-id="msg-1"]')
+      expect(await old.locator('.im-sender').textContent()).toBe('林知夏的海棠')
+      expect(await old.locator('.im-message-avatar [data-character=apollo]').count()).toBe(1)
+      expect(await page.locator('.im-quote').textContent()).toBe('林知夏的海棠 · 时间待定')
       if (!ownerView) { await page.close(); continue }
+      expect(await page.locator('.im-reception-rows .im-session strong').allTextContents()).toEqual([title,'赵云与Paris的会话'])
       const first = page.locator('[data-message-id="msg-0"]')
       await first.locator('.im-bubble').hover()
       const bar = first.locator('.im-hover-actions')
