@@ -1,5 +1,5 @@
 import type { CaveGame, Point } from './game'
-import { contactDistance } from './arena'
+import { contactDistance } from './arena.ts'
 
 // A leader, two staggered ewes and a smaller trailing lamb. Slots are in
 // world units, keeping the group together even in a very tall pane.

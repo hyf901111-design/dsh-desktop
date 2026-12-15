@@ -110,3 +110,21 @@ footer button:first-child:hover {outline:1px solid var(--ink);outline-offset:2px
   :host([data-gate]) footer span {max-width:62ch;font-size:14px}
   footer button {min-height:22px;font-size:14px}
 }
+
+/* Keep the unlocked chest reachable in short landscape panels too. */
+aside {max-height:calc(100% - 12px);overflow:auto;scrollbar-width:thin}
+.loot {display:grid;justify-items:center;gap:4px;margin-top:10px;border-top:1px dotted;padding-top:6px;font-size:clamp(14px,4cqw,17px)}
+.loot button {width:98px;height:74px;touch-action:manipulation}
+.loot button:disabled {cursor:default}
+.loot svg {width:100%;height:100%;overflow:visible}
+.loot .shine {display:none}
+.loot.opened .shine {display:block}
+.loot.opened .lid {transform:translateY(-5px)}
+.loot button:enabled:hover .lid {transform:translateY(-1px)}
+:host([data-scene="title"]) .loot {border:none;margin:0}
+@container cave (max-height:480px) {
+  aside:not([hidden]):has(.loot:not([hidden])) {width:96%;max-width:530px;display:grid;grid-template-columns:1fr 1fr;align-items:center}
+  aside:not([hidden]):has(.loot:not([hidden])) p {font-size:13px}
+  .loot {grid-column:2;grid-row:1/3;border-top:0;margin-top:0;padding-top:0}
+  .loot button {width:68px;height:50px}
+}

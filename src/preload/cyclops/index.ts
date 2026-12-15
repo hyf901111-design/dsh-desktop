@@ -1,6 +1,7 @@
 import { CaveGame, curtain, resultsAt, maxHealth, step, type Scene } from './game'
 import { loadArt, render } from './draw'
 import { CaveSound } from './sound'
+import { CaveRun, chestMarkup, mountChest, type ChestRequest } from './chest'
 import css from './cave.css?raw'
 
 const mountEvent = 'odyssey:cyclops-mount'
@@ -9,11 +10,11 @@ const clock = (seconds: number) =>
   [Math.floor(seconds / 60), Math.floor(seconds % 60)].map((n) => String(n).padStart(2, '0')).join(':')
 type RecordBook = { fastest?: number; accuracy?: number; perfect?: boolean }
 type ScoreStore = (hard: boolean, result?: Required<RecordBook>) => RecordBook | null
-export function mountCyclopsTabs(doc: Document, records?: ScoreStore) {
+export function mountCyclopsTabs(doc: Document, records?: ScoreStore, request?: ChestRequest) {
   const tabs = new Map<HTMLElement, () => void>()
   function attach(host: HTMLElement) {
     if (tabs.has(host)) return
-    const dispose = createGame(host, records)
+    const dispose = createGame(host, records, request)
     function remove() {
       host.removeEventListener(disposeEvent, remove)
       tabs.delete(host)
@@ -33,7 +34,7 @@ export function mountCyclopsTabs(doc: Document, records?: ScoreStore) {
   }
 }
 
-function createGame(host: HTMLElement, records?: ScoreStore) {
+function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequest) {
   const books = new Map<boolean, RecordBook>()
   function readBook(hard: boolean): RecordBook {
     if (!books.has(hard)) {
@@ -76,7 +77,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
         <h1>${title}</h1>
         <div class="eye" aria-hidden="true"><svg viewBox="0 0 40 18"><path d="M0 8h5V6h4V4h4V2h14v2h4v2h4v2h5v2h-5v2h-4v2h-4v2H13v-2H9v-2H5v-2H0Z"/><path fill="var(--paper)" d="M9 8h4V6h3V4h8v2h3v2h4v2h-4v2h-3v2h-8v-2h-3v-2H9Z"/><circle cx="20" cy="9" r="4"/></svg></div>
         <div class="field"><canvas tabindex="0" aria-label="${title}"></canvas></div>
-        <aside hidden><h2></h2><p></p></aside>
+        <aside hidden><h2></h2><p></p>${chestMarkup}</aside>
       </article>
       <footer><strong></strong><span aria-live="polite"></span><nav></nav></footer>
     </main>`
@@ -102,7 +103,15 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
   const keys = new Set<string>(),
     controller = new AbortController(),
     opts = { signal: controller.signal }
-  const make = (hard = false) => new CaveGame(hard, (key) => sound.play(key))
+  const loot = find('.loot')
+  const chest = request && mountChest(loot, request, () => sound.play('hit'), reduce)
+  let run: CaveRun | undefined
+  function restoreChest() {
+    void chest?.restore().then(() => {
+      if (game.scene === 'title' && !loot.hidden) overlay.hidden = false
+    })
+  }
+  const make = (hard = false) => new CaveGame(hard, (key) => sound.play(key), run?.next)
   let game = make(),
     paused = false,
     ready = false,
@@ -130,6 +139,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
   }
   function clearInput() {
     keys.clear()
+    if (game.charging) run?.log.cancel()
     game.cancel()
     hovering = false
     if (pointer !== undefined && canvas.hasPointerCapture(pointer)) canvas.releasePointerCapture(pointer)
@@ -140,6 +150,8 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     paused = false
     sound.start()
     const ambient = game.ambient
+    chest?.reset()
+    run = request ? new CaveRun(request, hard) : undefined
     game = make(hard)
     game.ambient = ambient
     size()
@@ -166,6 +178,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     }
   }
   function finish() {
+    if (run) chest?.win(run)
     const book = readBook(game.hard)
     const best = {
       fastest: Math.min(game.time, book.fastest || Infinity),
@@ -212,7 +225,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     pauseBtn.hidden = s === 'title' || ended
     pauseBtn.querySelector('path')!.setAttribute('d', paused ? 'M4 2v12l10-6Z' : 'M3 2h4v12H3ZM10 2h4v12h-4Z')
     canvas.toggleAttribute('data-live', !paused && g.active)
-    overlay.hidden = !summary
+    overlay.hidden = !summary && (s !== 'title' || loot.hidden)
     let head = '',
       sub = '',
       message = '',
@@ -220,7 +233,9 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     const again = 'Retry',
       back = 'Title'
     const home = () => {
+      run = undefined
       game = make()
+      restoreChest()
       paused = false
       clearInput()
       size()
@@ -334,7 +349,10 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     last = now
     const down = (key: string) => Number(keys.has('Key' + key))
     while (debt >= step) {
-      game.tick(step, down('D') - down('A'), down('S') - down('W'))
+      const dx = down('D') - down('A'),
+        dy = down('S') - down('W')
+      if (game.scene === 'sleep' || game.scene === 'wake' || game.scene === 'fight') run?.log.tick(dx, dy)
+      game.tick(step, dx, dy)
       debt -= step
     }
     display()
@@ -352,6 +370,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
       syncSound()
     }
     if (!visible) return
+    if (game.scene !== 'won' && game.scene !== 'lost') run?.log.size(w, h)
     game.resize(w, h)
     const zoom = Math.min(w / game.width, h / game.height)
     const pixels = Math.min(2, Math.max(1.5, zoom * win.devicePixelRatio))
@@ -369,6 +388,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
   visibility.observe(host, { attributes: true, attributeFilter: ['data-cyclops-panel'] })
   size()
   display()
+  restoreChest()
   Promise.all(assets.map((img) => img.decode()))
     .then(() => {
       if (!controller.signal.aborted) {
@@ -399,6 +419,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     }
     if (!game.active) return
     aim(e)
+    run?.log.pull()
     game.pull()
     if (game.charging) {
       pointer = e.pointerId
@@ -420,6 +441,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
       return
     }
     aim(e)
+    run?.log.release(game.aim.x, game.aim.y)
     game.release()
   }
   canvas.onpointercancel = canvas.onlostpointercapture = (e) => {
@@ -493,6 +515,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
   }
   return () => {
     controller.abort()
+    chest?.reset()
     clearInput()
     win.cancelAnimationFrame(raf)
     resize.disconnect()

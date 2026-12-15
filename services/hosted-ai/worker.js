@@ -457,7 +457,7 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
   return async function handle(request, env, ctx) {
     const url = new URL(request.url)
     const action = url.pathname.slice(ROOT.length)
-    if (url.search || !url.pathname.startsWith(ROOT) || !['catalog','quota','chat/completions','chat/resume','images','videos','videos/status','memory','embeddings','speech','composer-asr'].includes(action)) return fail('NOT_FOUND', 404)
+    if (url.search || !url.pathname.startsWith(ROOT) || !['catalog','quota','cyclops','chat/completions','chat/resume','images','videos','videos/status','memory','embeddings','speech','composer-asr'].includes(action)) return fail('NOT_FOUND', 404)
     const resume = action === 'chat/resume'
     const composerAsr = action === 'composer-asr'
     const readOnly = action === 'catalog' || action === 'quota' || resume || composerAsr
@@ -497,6 +497,15 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
         stage = 'stream-route'
         const objectId = env.HOSTED_CHAT_STREAMS.idFromName(JSON.stringify([user.id, requestId]))
         return await env.HOSTED_CHAT_STREAMS.get(objectId).fetch(request)
+      }
+      if (action === 'cyclops') {
+        stage = 'cyclops'
+        if (!env.ARK_LIMITER || !(await env.ARK_LIMITER.limit({ key: action + ':' + user.id })).success)
+          return fail('HOSTED_AI_BUSY', 429)
+        let input
+        try { input = await readJson(request, 256_000) } catch { return fail('INVALID_REQUEST', 400) }
+        const { cyclops } = await import('./cyclops.js')
+        return json(await cyclops(ledger, user.id, input))
       }
       if (action === 'quota') {
         stage = 'quota'

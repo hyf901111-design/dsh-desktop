@@ -1,5 +1,5 @@
-import { arena, constrain, contactDistance, type Block } from './arena'
-import { flock, inFlock, intercept, moveFlock, type Sheep } from './flock'
+import { arena, constrain, contactDistance, type Block } from './arena.ts'
+import { flock, inFlock, intercept, moveFlock, type Sheep } from './flock.ts'
 // Screen-independent game units. A narrow pane and a landscape pane have
 // the same short side, movement speed and telegraph duration.
 export type Point = { x: number; y: number }
@@ -132,11 +132,14 @@ export class CaveGame {
   sheep: Sheep[] = []
   shot?: Shot
   effects: (Point & { life: number; text: string; impact: boolean })[] = []
-  constructor(
-    readonly hard = false,
-    private cue: (c: Cue) => void = () => {},
-    private random = Math.random
-  ) {}
+  readonly hard: boolean
+  private cue: (c: Cue) => void
+  private random: () => number
+  constructor(hard = false, cue: (c: Cue) => void = () => {}, random = Math.random) {
+    this.hard = hard
+    this.cue = cue
+    this.random = random
+  }
 
   get atGate() {
     return this.scene === 'title' || (this.scene === 'enter' && this.age < entranceCut)

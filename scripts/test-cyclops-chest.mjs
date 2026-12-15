@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { build } from 'esbuild'
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
+import { hash } from '../services/accounts/auth.js'
+import { AiQuotaLedger, AFP_UNITS } from '../services/accounts/ai-quota.js'
+import { cyclops, prize } from '../services/hosted-ai/cyclops.js'
+import { CaveGame, step } from '../src/preload/cyclops/game.ts'
+import { caveRandom, RunLog, verifyVictory } from '../src/preload/cyclops/replay.ts'
+function victory(seed) {
+  const g = new CaveGame(false, undefined, caveRandom(seed))
+  g.enter(true)
+  const log = new RunLog()
+  for (let i = 0; i < 7200 && g.scene !== 'won' && g.scene !== 'lost'; i++) {
+    if (i === 0 || i === 1210) {
+      const width = i ? 426 : 410
+      g.resize(width, 630)
+      log.size(width, 630)
+    }
+    if (g.active && !g.charging) {
+      log.pull()
+      g.pull()
+    } else if (g.charge >= 0.999 && g.phase !== 'rush') {
+      const p = g.scene === 'sleep' ? g.viewPoint(0.66, 0.31) : g.eye
+      g.aim = p
+      log.release(p.x, p.y)
+      g.release()
+    }
+    let dx = 0,
+      dy = 0
+    if (g.phase === 'warn' && g.progress > 0.19 && g.progress < 0.84) {
+      dx = g.hero.x < g.width / 2 ? 1 : -1
+      dy = g.hero.y < g.height / 2 ? 1 : -1
+      if (g.attack === 'rush') dy = 0
+      if (g.attack === 'sweep' || g.attack === 'combo') {
+        dx = g.hero.x < g.boss.x ? -1 : 1
+        dy = g.hero.y < g.boss.y ? -1 : 1
+      }
+    }
+    log.tick(dx, dy)
+    g.tick(step, dx, dy)
+  }
+  return log
+}
+const slots = Array.from({ length: 100 }, (_, n) => prize(n))
+assert.deepEqual(
+  [0, 1, 3, 10].map((percent) => slots.filter((x) => x === percent).length),
+  [69, 20, 10, 1]
+)
+const seed = 34
+const { ticks, events } = victory(seed)
+assert(verifyVictory(seed, false, 60, ticks, events))
+assert(!verifyVictory(seed, false, 1, ticks, events))
+assert(!verifyVictory(seed, false, 60, ticks - 1, events))
+assert(!verifyVictory(seed, false, 60, ticks, [events[0], [1, 'move', 5, 0]]))
+const {
+  outputFiles: [bundle]
+} = await build({
+  entryPoints: ['services/hosted-ai/worker.js'],
+  bundle: true,
+  write: false,
+  format: 'esm',
+  platform: 'neutral',
+  external: ['node:*']
+})
+const mf = new Miniflare(
+  convertV4MiniflareOptions({
+    workers: [
+      {
+        modules: true,
+        script: bundle.text,
+        compatibilityDate: '2026-08-27',
+        compatibilityFlags: ['nodejs_compat'],
+        d1Databases: { ACCOUNTS_DB: 'local-chests' },
+        ratelimits: { ARK_LIMITER: { namespace_id: '2026111202', simple: { limit: 24, period: 60 } } }
+      }
+    ]
+  })
+)
+try {
+  const db = await mf.getD1Database('ACCOUNTS_DB')
+  for (const name of [
+    '0001_accounts.sql',
+    '0005_ai_quota.sql',
+    '0006_ai_quota_controls.sql',
+    '0038_cyclops_chests.sql'
+  ]) {
+    await db.exec((await readFile('services/accounts/migrations/' + name, 'utf8')).replaceAll('\n', ' '))
+  }
+  const sql = (text, ...values) => db.prepare(text).bind(...values)
+  let at = Math.floor(Date.now() / 1000)
+  const token = '1'.repeat(64)
+  const invite = hash('chest-fixture')
+  await sql('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,?,2)', invite, at + 5000).run()
+  for (const user of ['alice', 'bob']) {
+    await sql(
+      'INSERT INTO users(id,username,password_hash,created_at,invite_hash) VALUES(?,?,?,?,?)',
+      user,
+      user,
+      'fixture',
+      at,
+      invite
+    ).run()
+  }
+  await sql('INSERT INTO sessions(hash,user_id,expires_at) VALUES(?,?,?)', hash(token), 'alice', at + 3600).run()
+  const ledger = new AiQuotaLedger(db, { clock: () => at })
+  const send = (body, auth = true) =>
+    mf.dispatchFetch('https://local.test/v1/hosted-ai/cyclops', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(auth ? { authorization: 'Bearer ' + token } : {}) },
+      body: JSON.stringify(body)
+    })
+  assert.equal((await send({ op: 'status' }, false)).status, 401)
+  const api = async (body) => {
+    const res = await send(body)
+    const result = await res.json()
+    assert.equal(res.status, 200, JSON.stringify(result))
+    return result
+  }
+  assert.deepEqual(await api({ op: 'status' }), { state: 'available' })
+  const run1 = await api({ op: 'start', hard: false })
+  const run2 = await api({ op: 'start', hard: false })
+  assert.equal(run1.state, 'playing')
+  assert.notEqual(run1.id, run2.id)
+  const proof = (id) => ({ op: 'win', id, ticks, events })
+  assert.equal((await send({ ...proof(run1.id), events: [] })).status, 400)
+  await assert.rejects(cyclops(ledger, 'bob', proof(run1.id)), { code: 'CYCLOPS_EXPIRED' })
+  // Pin only the test session's clock and PRNG. The Worker must play out a real victory.
+  await sql('UPDATE cyclops_runs SET started_at=?, seed=? WHERE user_id=?', at - 60, seed, 'alice').run()
+  const [a, b] = await Promise.all([api(proof(run1.id)), api(proof(run2.id))])
+  assert.equal(a.state, 'chest')
+  assert.deepEqual(a, b)
+  const tap = (tap) => ({ op: 'tap', id: a.id, tap })
+  assert.equal((await send(tap(3))).status, 400)
+  for (const n of [1, 1, 2]) {
+    const first = await api(tap(n))
+    assert.equal(first.taps, n)
+    assert.deepEqual(await api({ op: 'status' }), first)
+  }
+  const use = async (userId, amount, settle = true) => {
+    const request = { userId, requestId: crypto.randomUUID(), amountUnits: amount * AFP_UNITS }
+    await ledger.reserve(request)
+    if (settle) await ledger.settle({ ...request, actualUnits: request.amountUnits })
+  }
+  await use('alice', 10000)
+  await use('alice', 100, false)
+  const before = await ledger.user('alice')
+  const bob = await ledger.user('bob')
+  const month = (await ledger.snapshot()).month
+  const results = await Promise.all(
+    Array.from({ length: 4 }, () => cyclops(ledger, 'alice', { ...tap(3), percent: 10 }, () => 3))
+  )
+  for (const r of results)
+    assert.deepEqual(r, { state: 'opened', percent: 3, restored: before.fiveHour.limit * 0.03, nextAt: a.nextAt })
+  assert.deepEqual(await api(tap(3)), results[0])
+  const after = await ledger.user('alice')
+  assert.equal(after.fiveHour.remaining, before.fiveHour.remaining + results[0].restored)
+  assert.equal(after.fiveHour.reserved, 100)
+  assert.deepEqual(after.week, before.week)
+  assert.deepEqual((await ledger.snapshot()).month, month)
+  assert.deepEqual(await ledger.user('bob'), bob)
+  const win = async (user, percent) => {
+    const start = await cyclops(ledger, user, { op: 'start', hard: false })
+    await sql('UPDATE cyclops_runs SET started_at=?, seed=? WHERE id=?', at - 60, seed, start.id).run()
+    const chest = await cyclops(ledger, user, proof(start.id))
+    assert.equal(chest.state, 'chest')
+    for (let tap = 1; tap <= 3; tap++) {
+      const result = await cyclops(ledger, user, { op: 'tap', id: chest.id, tap }, () => percent)
+      if (tap === 3) return result
+    }
+  }
+  assert.equal((await win('bob', 10)).restored, 0)
+  at = a.nextAt - 1
+  assert.equal((await cyclops(ledger, 'alice', { op: 'start', hard: true })).state, 'cooldown')
+  at = a.nextAt
+  assert.equal((await cyclops(ledger, 'alice', { op: 'status' })).state, 'available')
+  await assert.rejects(cyclops(ledger, 'alice', tap(3)), { code: 'CYCLOPS_EXPIRED' })
+  assert.equal((await ledger.user('alice')).fiveHour.used, 0)
+  await use('alice', 30)
+  assert.equal((await win('alice', 1)).restored, 30)
+  assert.equal((await ledger.user('alice')).fiveHour.used, 0)
+  at += 1
+  assert.equal((await win('bob', 0)).restored, 0)
+  assert.equal((await cyclops(ledger, 'bob', { op: 'status' })).state, 'cooldown')
+  console.log(
+    'Cyclops OK: real replay, authenticated Worker, prize odds, double taps, concurrent wins and opens, five-hour reset and credit caps'
+  )
+} finally {
+  await mf.dispose()
+}
