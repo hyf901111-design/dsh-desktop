@@ -45,7 +45,7 @@ function victory(seed) {
 }
 const slots = Array.from({ length: 100 }, (_, n) => prize(n))
 assert.deepEqual(
-  [1, 5, 10, 100].map((percent) => slots.filter((x) => x === percent).length),
+  [10, 20, 30, 100].map((percent) => slots.filter((x) => x === percent).length),
   [50, 30, 15, 5]
 )
 const seed = 34
@@ -112,6 +112,11 @@ try {
   const old = await receipts()
   await db.exec((await readFile('services/accounts/migrations/0039_cyclops_prizes.sql', 'utf8')).replaceAll('\n', ' '))
   assert.deepEqual(await receipts(), old)
+  await db.exec(`INSERT INTO cyclops_runs(id,user_id,started_at,seed,hard,won_at,taps,opened_at,percent,units)
+    VALUES ('previous','alice',1,1,0,2,3,3,5,500), ('full','bob',1,1,0,2,3,3,100,700)`.replaceAll('\n',' '))
+  const priorTiers = await receipts()
+  await db.exec((await readFile('services/accounts/migrations/0040_cyclops_reward_tiers.sql', 'utf8')).replaceAll('\n', ' '))
+  assert.deepEqual(await receipts(), priorTiers)
   const ledger = new AiQuotaLedger(db, { clock: () => at })
   const send = (body, auth = true) =>
     mf.dispatchFetch('https://local.test/v1/hosted-ai/cyclops', {
@@ -151,7 +156,7 @@ try {
     await ledger.reserve(request)
     if (settle) await ledger.settle({ ...request, actualUnits: request.amountUnits })
   }
-  await use('alice', 10000)
+  await use('alice', 35000)
   await use('alice', 100, false)
   const before = await ledger.user('alice')
   const bob = await ledger.user('bob')
@@ -159,10 +164,10 @@ try {
   const inbox = (userId) => notificationsPage({ ACCOUNTS_DB: db }, userId)
   assert.equal((await inbox('alice')).unreadCount, 0)
   const results = await Promise.all(
-    Array.from({ length: 4 }, () => cyclops(ledger, 'alice', { ...tap(3), percent: 10 }, () => 5))
+    Array.from({ length: 4 }, () => cyclops(ledger, 'alice', { ...tap(3), percent: 100 }, () => 20))
   )
   for (const r of results)
-    assert.deepEqual(r, { state: 'opened', percent: 5, restored: before.fiveHour.limit * 0.05, nextAt: a.nextAt })
+    assert.deepEqual(r, { state: 'opened', percent: 20, restored: before.fiveHour.limit * 0.2, nextAt: a.nextAt })
   assert.deepEqual(await api(tap(3)), results[0])
   const page = await inbox('alice')
   assert.equal(page.unreadCount, 1)
@@ -203,7 +208,7 @@ try {
   await assert.rejects(cyclops(ledger, 'alice', tap(3)), { code: 'CYCLOPS_EXPIRED' })
   assert.equal((await ledger.user('alice')).fiveHour.used, 0)
   await use('alice', 30)
-  assert.equal((await win('alice', 1)).restored, 30)
+  assert.equal((await win('alice', 30)).restored, 30)
   assert.equal((await ledger.user('alice')).fiveHour.used, 0)
   assert.match((await inbox('alice')).notifications[1].message, /补充 30 AFP/)
   at += 1
@@ -219,8 +224,26 @@ try {
   assert.equal(full.fiveHour.reserved, 125)
   assert.equal(full.fiveHour.remaining, full.fiveHour.limit - 125)
   assert.deepEqual(full.week, depleted.week)
-  console.log('50 / 30 / 15 / 5, full refill:', depleted.fiveHour.used, '->', full.fiveHour.used)
   assert.equal((await cyclops(ledger, 'bob', { op: 'status' })).state, 'cooldown')
+  // Exercise every ordinary prize on both sides of the 100% balance cap.
+  for (const percent of [10, 20, 30]) {
+    for (const spent of [0, 5000, 40000]) {
+      at += 5 * 3600
+      if (spent) await use('alice', spent)
+      const initial = await ledger.user('alice')
+      const reward = await win('alice', percent)
+      const final = await ledger.user('alice')
+      const expected = Math.min(spent, (initial.fiveHour.limit * percent) / 100)
+      assert.equal(reward.percent, percent)
+      assert.equal(reward.restored, expected)
+      assert.equal(final.fiveHour.remaining, initial.fiveHour.remaining + expected)
+      assert(final.fiveHour.remaining <= final.fiveHour.limit)
+      assert.deepEqual(final.week, initial.week)
+      const receipt = (await inbox('alice')).notifications.at(-1)
+      assert.equal(receipt.restored, expected)
+    }
+  }
+  console.log('50 / 30 / 15 / 5, full refill:', depleted.fiveHour.used, '->', full.fiveHour.used)
   console.log(
     'Cyclops OK: real replay, authenticated Worker, prize odds, double taps, concurrent wins and opens, five-hour reset and credit caps'
   )
