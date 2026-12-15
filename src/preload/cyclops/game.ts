@@ -4,9 +4,22 @@ import { flock, inFlock, intercept, moveFlock, type Sheep } from './flock'
 // the same short side, movement speed and telegraph duration.
 export type Point = { x: number; y: number }
 export type Scene = 'title' | 'enter' | 'sleep' | 'wake' | 'fight' | 'won' | 'lost'
-export type Cue = 'step' | 'shoot' | 'wake' | 'warn' | 'crash' | 'hurt' | 'hit' | 'eye' | 'won' | 'lost' | 'charged'
-type Attack = 'sweep' | 'slam' | 'rush'
-type Phase = 'chase' | 'warn' | 'rush' | 'recover' | 'stunned'
+export type Cue =
+  | 'step'
+  | 'shoot'
+  | 'wake'
+  | 'warn'
+  | 'crash'
+  | 'hurt'
+  | 'hit'
+  | 'eye'
+  | 'won'
+  | 'lost'
+  | 'charged'
+  | 'roar'
+type Special = 'rockfall' | 'rift'
+type Attack = 'sweep' | 'slam' | 'rush' | Special
+type Phase = 'chase' | 'warn' | 'rush' | 'recover' | 'stunned' | 'roar'
 type Shot = { eyeAtRelease?: Point; start: Point; end: Point; progress: number; duration: number; power: number }
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
 export const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
@@ -20,6 +33,8 @@ const toward = (a: Point, b: Point) => unit(b.x - a.x, b.y - a.y)
 export const sweepRadius = 134
 export const sweepAngle = 1.05
 export const slamRadius = 50
+export const fallRadius = 36
+export const riftHalfWidth = 22
 export const chargeTime = 1.2
 export const maxHealth = 300
 export const step = 1 / 120
@@ -103,6 +118,9 @@ export class CaveGame {
   eyes = 0
   phase: Phase = 'chase'
   attack: Attack = 'sweep'
+  drops: Point[] = []
+  private nextSpecial: Special = 'rockfall'
+  private basicsLeft = 0
   timer = 0
   duration = 0
   from = { x: 0, y: 0 }
@@ -122,8 +140,11 @@ export class CaveGame {
   get active() {
     return this.scene === 'fight' || this.scene === 'sleep'
   }
+  get stage() {
+    return this.hp <= maxHealth / 3 ? 3 : this.hp <= (2 * maxHealth) / 3 ? 2 : 1
+  }
   get rage() {
-    return this.hp <= 90
+    return this.stage === 3
   }
   get progress() {
     return 1 - this.timer / (this.duration || 1)
@@ -133,6 +154,7 @@ export class CaveGame {
   }
   get frame() {
     if (this.scene === 'won') return 7
+    if (this.phase === 'roar') return this.progress < 0.25 ? 4 : 5
     if (this.phase === 'stunned') return 6
     if (this.phase === 'warn') return this.attack === 'rush' ? 1 : 3
     if (this.phase === 'recover') return this.progress > 0.62 ? 0 : this.attack === 'sweep' ? 5 : 4
@@ -176,6 +198,7 @@ export class CaveGame {
       this.boss,
       this.from,
       this.target,
+      ...this.drops,
       ...this.rocks,
       ...this.sheep,
       ...this.sheep.map((s) => s.target),
@@ -280,12 +303,25 @@ export class CaveGame {
       return
     }
     this.hits++
+    const previousStage = this.stage
     this.hp = Math.max(0, this.hp - damage * (eye ? 3 : 1))
     this.blink = 0.105
     this.effect(eye ? this.eye : p, '−' + damage * (eye ? 3 : 1), eye)
     if (eye) this.eyes++
     if (this.hp === 0) {
       this.finish(true)
+      return
+    }
+    if (this.stage !== previousStage) {
+      // Replace the pending strike. Let the player move and keep dealing
+      // damage during the roar, without cancelling the new move on its first frame.
+      this.nextSpecial = this.rage ? 'rift' : 'rockfall'
+      this.basicsLeft = 0
+      this.drops = []
+      this.stunLock = 2.8
+      this.shake = 0.18
+      this.setPhase('roar', 1.05)
+      this.cue('roar')
       return
     }
     this.cue(eye ? 'eye' : 'hit')
@@ -337,10 +373,33 @@ export class CaveGame {
     this.setPhase('chase', 1.3)
   }
   private warn(d: number, move: Point) {
+    this.from = { ...this.boss }
+    this.drops = []
+    if (this.stage > 1 && this.basicsLeft === 0) {
+      this.attack = this.nextSpecial
+      this.target = { ...this.hero }
+      if (this.attack === 'rockfall') {
+        // Offset the two flanking drops into the room even at a corner.
+        // Leave a walkable lane between the three impact circles.
+        const signX = this.target.x < this.width / 2 ? 1 : -1
+        const signY = this.target.y < this.height / 2 ? 1 : -1
+        const jitter = () => 36 * (this.random() - 0.5)
+        this.drops = [
+          { ...this.target },
+          { x: this.target.x + signX * 112, y: this.target.y + jitter() },
+          { x: this.target.x + jitter(), y: this.target.y + signY * 112 }
+        ]
+      }
+      this.nextSpecial = this.rage && this.attack === 'rockfall' ? 'rift' : 'rockfall'
+      this.basicsLeft = this.rage || this.random() < 0.55 ? 1 : 2
+      this.setPhase('warn', (this.attack === 'rift' ? 1.42 : 1.32) * (this.hard ? 0.85 : 1))
+      this.cue('warn')
+      return
+    }
+    if (this.basicsLeft) this.basicsLeft--
     const a = this.random()
     const rush = d > 172 || (d > 121 && a < 0.32 && this.attack !== 'rush')
     this.attack = rush ? 'rush' : a < (this.attack === 'slam' ? 0.34 : 0.65) ? 'slam' : 'sweep'
-    this.from = { ...this.boss }
     // Lead slightly, then lock the warning in place. Never retarget mid-swing.
     const predicted = offset(this.hero, move, this.random() * 18)
     const dir = toward(this.from, predicted)
@@ -361,12 +420,29 @@ export class CaveGame {
     const da = Math.atan2(p.y - this.from.y, p.x - this.from.x) - this.angle
     return distance(this.from, p) <= sweepRadius && Math.cos(da) >= Math.cos(sweepAngle)
   }
+  inStrike(p: Point, boss = this.boss) {
+    switch (this.attack) {
+      case 'rockfall':
+        return this.drops.some((center) => distance(center, p) <= fallRadius)
+      case 'rift':
+        return Math.abs(p.x - this.target.x) <= riftHalfWidth || Math.abs(p.y - this.target.y) <= riftHalfWidth
+      case 'sweep':
+        return this.inSweep(p)
+      case 'slam':
+        return distance(p, this.target) <= slamRadius
+      case 'rush':
+        return contactDistance(p, boss) <= 1
+    }
+  }
   private act(dt: number, move: Point) {
     const b = this.boss,
       p = this.hero,
       d = distance(b, p)
     this.timer = Math.max(0, this.timer - dt)
     switch (this.phase) {
+      case 'roar':
+        if (!this.timer) this.warn(d, move)
+        break
       case 'chase': {
         if (Math.abs(p.x - b.x) > 12) this.flip = p.x < b.x
         if (d > 74) Object.assign(b, offset(b, toward(b, p), dt * (this.hard ? 82 : 63) * (this.rage ? 1.3 : 1)))
@@ -382,15 +458,17 @@ export class CaveGame {
         }
         this.cue('crash')
         this.shake = 0.13
-        this.effect(this.target, '', true)
-        if (this.attack === 'sweep' ? this.inSweep(p) : distance(p, this.target) <= slamRadius) this.hurt()
+        if (this.attack === 'rockfall') {
+          for (const center of this.drops) this.effect(center, '', true)
+        } else this.effect(this.target, '', true)
+        if (this.inStrike(p)) this.hurt()
         this.setPhase('recover', 1.02)
         break
       case 'rush': {
         const next = mix(this.from, this.target, this.progress)
         // Stop at contact, before the boss can cross the player or pin them
         // through a wall. Check the hit before applying any separation.
-        const hit = contactDistance(p, next) <= 1
+        const hit = this.inStrike(p, next)
         if (hit) this.hurt()
         else Object.assign(b, next)
         if (hit || !this.timer) {

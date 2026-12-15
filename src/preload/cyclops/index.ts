@@ -65,7 +65,8 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     <main lang="en">
       <header>
         <div class="hearts"></div>
-        <div class="health" role="meter" aria-label="Cyclops HP" aria-valuemin="0" aria-valuemax="300"><i></i></div>
+        <div class="stage" aria-hidden="true"></div>
+        <div class="health" role="meter" aria-label="Cyclops HP" aria-valuemin="0" aria-valuemax="${maxHealth}"><i></i></div>
         <div class="timer"></div>
         <button class="sound"><svg viewBox="0 0 16 16"><path d="M1 6h3l4-4v12l-4-4H1Z"/><path class="waves" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
         <button class="pause"><svg viewBox="0 0 16 16"><path/></svg></button>
@@ -87,6 +88,7 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
   const pauseBtn = find<HTMLButtonElement>('.pause'),
     soundBtn = find<HTMLButtonElement>('.sound')
   const hearts = find('.hearts'),
+    stage = find('.stage'),
     health = find('.health'),
     bar = find('.health i'),
     timer = find('.timer')
@@ -188,11 +190,13 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
     lastScene = s
     const hurt = g.immune > 1.1
     const summary = ended && g.age > resultsAt(s, reduce.matches)
-    const state = [s, g.phase, g.attack, g.rage, hurt, paused, g.hard, sound.on, ready, summary].join()
+    const state = [s, g.phase, g.attack, g.stage, hurt, paused, g.hard, sound.on, ready, summary].join()
     if (timer.textContent !== clock(g.time)) timer.textContent = clock(g.time)
     if (health.getAttribute('aria-valuenow') !== String(g.hp)) {
       bar.style.transform = 'scaleX(' + g.hp / maxHealth + ')'
       health.setAttribute('aria-valuenow', String(g.hp))
+      health.setAttribute('aria-valuetext', `Phase ${g.stage} · ${g.hp} of ${maxHealth} HP`)
+      stage.textContent = 'I'.repeat(g.stage)
     }
     const lives = '♥'.repeat(g.lives) + '♡'.repeat(3 - g.lives)
     if (hearts.textContent !== lives) hearts.textContent = lives
@@ -255,20 +259,35 @@ function createGame(host: HTMLElement, records?: ScoreStore) {
       button(again, restart)
       if (!g.hard && readBook(false).fastest) hard()
       button(back, home)
+    } else if (g.phase === 'roar') {
+      head = g.rage ? 'Phase III' : 'Phase II'
+      sub = g.rage ? 'The cave floor splits.' : 'The ceiling crumbles.'
+    } else if (g.phase === 'warn') {
+      const warnings = {
+        sweep: 'Sweep!',
+        slam: 'Slam!',
+        rush: 'Charge!',
+        rockfall: 'Rockfall!',
+        rift: 'Earthsplitter!'
+      }
+      head = warnings[g.attack]
+      sub =
+        g.attack === 'rift'
+          ? 'Dodge diagonally.'
+          : g.attack === 'rockfall'
+            ? 'Leave the circles.'
+            : 'Dodge the striped area.'
     } else {
-      const warnings = { sweep: 'Sweep!', slam: 'Slam!', rush: 'Charge!' }
       head = hurt
         ? 'Hit! Move!'
-        : g.phase === 'warn'
-          ? warnings[g.attack]
-          : g.phase === 'stunned'
-            ? 'Stunned'
-            : g.rage
-              ? 'Enraged'
-              : g.hard
-                ? 'Nightmare'
-                : 'Polyphemus'
-      sub = g.phase === 'warn' ? 'Dodge the striped area.' : 'WASD to move · Hold to draw · Eye ×3'
+        : g.phase === 'stunned'
+          ? 'Stunned'
+          : g.rage
+            ? 'Enraged'
+            : g.hard
+              ? 'Nightmare'
+              : 'Polyphemus'
+      sub = 'WASD to move · Hold to draw · Eye ×3'
     }
     find('aside h2').textContent = message
     find('aside p').textContent = detail

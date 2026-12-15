@@ -12,7 +12,12 @@ main { position:absolute; inset:0; display:flex; flex-direction:column; align-it
 header,footer,article { width:100%; max-width:160cqh; flex:none }
 header {display:flex; align-items:center; gap:8px; min-height:28px}
 .hearts {font:19px/1 monospace;letter-spacing:1px;white-space:nowrap}
-.health {height:10px; padding:2px; border:1px solid; flex:1}
+.stage {display:none;width:22px;text-align:center;font:17px/1 "Cave Pixel",monospace}
+:host([data-scene="fight"]) .stage {display:block}
+.health {position:relative;height:10px; padding:2px; border:1px solid; flex:1}
+.health::before,.health::after {content:"";position:absolute;z-index:1;top:0;bottom:0;width:2px;background:var(--paper);border-block:1px solid var(--ink)}
+.health::before {left:33.333%}
+.health::after {right:33.333%}
 .health i {display:block; height:100%; background:currentColor;transform-origin:left}
 .timer {font:15px/1 "Cave Pixel",monospace; font-variant-numeric:tabular-nums;min-width:3em;text-align:center}
 button {background:none;color:inherit;border:none;cursor:pointer;padding:0;font:inherit;display:inline-flex;align-items:center;justify-content:center}

@@ -8,7 +8,19 @@ import giant from './giant.png?inline'
 import hero from './hero.png?inline'
 import gate from './gate.png?inline'
 import gateWide from './gate-wide.png?inline'
-import { CaveGame, wakeCut, clamp, giantSize, mix, slamRadius, sweepAngle, sweepRadius, type Point } from './game'
+import {
+  CaveGame,
+  wakeCut,
+  clamp,
+  giantSize,
+  mix,
+  slamRadius,
+  fallRadius,
+  riftHalfWidth,
+  sweepAngle,
+  sweepRadius,
+  type Point
+} from './game'
 
 const paper = '#fff',
   ink = '#000'
@@ -51,7 +63,16 @@ function telegraph(c: Context, g: CaveGame) {
   const { target: p, from: b } = g
   c.save()
   const shape = new Path2D()
-  if (g.attack === 'slam') shape.arc(p.x, p.y, slamRadius, 0, tau)
+  if (g.attack === 'rockfall') {
+    for (const drop of g.drops) {
+      shape.moveTo(drop.x + fallRadius, drop.y)
+      shape.arc(drop.x, drop.y, fallRadius, 0, tau)
+    }
+  } else if (g.attack === 'rift') {
+    const r = riftHalfWidth
+    shape.rect(p.x - r, 0, r * 2, g.height)
+    shape.rect(0, p.y - r, g.width, r * 2)
+  } else if (g.attack === 'slam') shape.arc(p.x, p.y, slamRadius, 0, tau)
   else if (g.attack === 'sweep') {
     shape.moveTo(b.x, b.y)
     shape.arc(b.x, b.y, sweepRadius, g.angle - sweepAngle, g.angle + sweepAngle)
@@ -71,6 +92,52 @@ function telegraph(c: Context, g: CaveGame) {
   for (let x = -g.height + ((g.age * 18) % 11); x < g.width; x += 11)
     line(c, { x, y: g.height }, { x: x + g.height, y: 0 })
   c.restore()
+}
+function specialEffects(c: Context, g: CaveGame, reduced: boolean) {
+  const t = g.progress
+  if (g.phase === 'roar') {
+    c.save()
+    c.lineWidth = 2
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const radius = 65 + (reduced ? 8 * i : 38 * ((t * 2 + i / 3) % 1))
+        const a = side === 1 ? 0 : Math.PI
+        c.beginPath()
+        c.arc(g.boss.x, g.boss.y - 13, radius, a - 0.42, a + 0.42)
+        c.stroke()
+      }
+    }
+    c.restore()
+  } else if (g.attack === 'rockfall' && g.phase === 'warn') {
+    for (const drop of g.drops) {
+      const y = drop.y - (reduced ? 24 : (1 - t ** 3) * Math.min(105, drop.y - 15))
+      if (!reduced) {
+        for (const dx of [-9, 0, 9]) line(c, { x: drop.x + dx, y: y - 15 }, { x: drop.x + dx, y: y - 24 - t * 12 })
+      }
+      rock(c, { x: drop.x, y }, 9 + 6 * t)
+    }
+  } else if (g.attack === 'rift' && g.phase === 'recover' && t < 0.52) {
+    // Cracks remain briefly after the single impact. No lingering damage.
+    c.save()
+    c.translate(g.target.x, g.target.y)
+    for (let i = 0; i < 4; i++) {
+      c.rotate(Math.PI / 2)
+      c.beginPath()
+      c.moveTo(0, 0)
+      const length = Math.max(g.width, g.height) * (reduced ? 1 : Math.min(1, t * 12))
+      for (let x = 8; x < length; x += 9) {
+        const y = Math.round(Math.sin(x * 1.62 + i) * 9)
+        c.lineTo(x, y)
+        if (x % 4 === 0) {
+          c.lineTo(x + 10, Math.sign(y) * 20)
+          c.moveTo(x, y)
+        }
+      }
+      c.lineWidth = 1 + Math.round(5 * (1 - t / 0.52))
+      c.stroke()
+    }
+    c.restore()
+  }
 }
 function rock(c: Context, p: Point, r: number) {
   c.save()
@@ -219,6 +286,7 @@ export function render(c: Context, g: CaveGame, images: HTMLImageElement[], redu
     paintArenaFloor(c, g, caveImage)
     if (scene === 'fight' && (g.phase === 'warn' || g.phase === 'rush')) telegraph(c, g)
     for (const r of g.rocks) rock(c, r, r.radius)
+    if (scene === 'fight') specialEffects(c, g, reduced)
     g.sheep.forEach((s, i) => paintSheep(c, s, i, g.time, reduced))
     drawBoss(c, g, images[2]!)
     if (scene === 'won' && !reduced) {

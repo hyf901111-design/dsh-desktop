@@ -168,6 +168,100 @@ it('locks the warning, lets the player escape and does not hit twice on one rush
   expect(hit.scene).toBe('lost')
   expect(hit.lives).toBe(0)
 })
+function crossThreshold(hp: number) {
+  const g = fight()
+  g.sheep = []
+  g.hp = hp + 5
+  advance(g, 1.2)
+  expect(g.phase).toBe('warn')
+  g.aim = { ...g.boss }
+  g.pull()
+  g.release()
+  advance(g, 0.32)
+  expect(g.hp).toBe(hp)
+  expect(g.phase).toBe('roar')
+  advance(g, 1.02)
+  expect(g.phase).toBe('warn')
+  expect(g.lives).toBe(3)
+  return g
+}
+it('unlocks each special at a third of the health bar and cancels the previous wind-up', () => {
+  const g = fight()
+  for (const [hp, stage] of [
+    [201, 1],
+    [200, 2],
+    [101, 2],
+    [100, 3]
+  ] as const) {
+    g.hp = hp
+    expect(g.stage).toBe(stage)
+  }
+  const second = crossThreshold(200)
+  expect(second.attack).toBe('rockfall')
+  expect(second.drops).toHaveLength(3)
+  expect(second.drops.every((p) => second.inStrike(p))).toBe(true)
+  expect(second.inStrike({ x: second.hero.x + 56, y: second.hero.y })).toBe(false)
+  const third = crossThreshold(100)
+  expect(third.attack).toBe('rift')
+  expect(third.inStrike({ x: third.target.x, y: 0 })).toBe(true)
+  expect(third.inStrike({ x: 0, y: third.target.y })).toBe(true)
+  expect(third.inStrike({ x: third.target.x + 23, y: third.target.y - 23 })).toBe(false)
+  for (const fight of [second, third]) {
+    advance(fight, fight.timer + 0.3)
+    expect(fight.lives).toBe(2)
+    expect(fight.phase).toBe('recover')
+    advance(fight, 0.9)
+    expect(fight.lives).toBe(2)
+  }
+})
+it.each([
+  [280, 710],
+  [420, 420],
+  [860, 410]
+])('leaves a charged dodge through both locked patterns on resize at %d×%d', (w, h) => {
+  for (const hp of [200, 100]) {
+    const g = crossThreshold(hp)
+    g.resize(w, h)
+    const locked = { ...g.target }
+    expect(g.inStrike(g.hero)).toBe(true)
+    g.pull()
+    advance(g, 0.54, 1, -1)
+    expect(g.target).toEqual(locked)
+    expect(g.inStrike(g.hero)).toBe(false)
+    advance(g, g.timer + 0.05)
+    expect(g.lives).toBe(3)
+    expect(g.charge).toBeGreaterThan(0.9)
+  }
+})
+it('keeps a charged diagonal escape out of the upper right corner after resizing to a square', () => {
+  for (const hp of [200, 100]) {
+    const g = crossThreshold(hp)
+    g.hero = { x: (397 * g.width) / 422, y: (34 * g.height) / 422 }
+    g.resize(540, 540)
+    const start = { ...g.hero }
+    g.pull()
+    advance(g, 0.6, -1, 1)
+    expect(distance(g.hero, start)).toBeGreaterThan(36)
+  }
+})
+it('mixes basic moves with both specials in the last stage and resets on a fresh fight', () => {
+  const g = crossThreshold(100)
+  const sequence: string[] = [g.attack]
+  g.immune = 25
+  for (let i = 0; i < 25 / step && sequence.length < 5; i++) {
+    const warning = g.phase === 'warn'
+    g.tick(step)
+    if (!warning && g.phase === 'warn') sequence.push(g.attack)
+  }
+  expect(sequence).toEqual([
+    'rift',
+    expect.stringMatching(/^(rush|sweep|slam)$/),
+    'rockfall',
+    expect.stringMatching(/^(rush|sweep|slam)$/),
+    'rift'
+  ])
+  expect(fight().stage).toBe(1)
+})
 it.each([
   [280, 680],
   [420, 420],

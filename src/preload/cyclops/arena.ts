@@ -35,6 +35,8 @@ export function arena(width: number, height: number) {
     place(x(0), wall(445), 25)
     place(x(2), wall(627), 17)
   }
+  // Close the tiny pocket behind the amphora when resizing to a square.
+  top(471, 37, 25)
   top(452, 67, 22)
   top(478, 84, 15)
   top(12, 75, 19)
