@@ -1934,3 +1934,76 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
     }
   } finally { await browser.close() }
 }, 15000)
+
+it('opens the same contact assistant from a recent row and the direct chat header', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
+    import { mountMessagingWorkspace } from './src/preload/messaging/workspace'
+    import { mountFloatingSurfaces } from './src/preload/floating-surfaces'
+    import { mountWorkspaceTopbarStyles } from './src/preload/workspace-topbar'
+    import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
+    mountWorkspaceTopbarStyles(document)
+    mountFloatingSurfaces(document)
+    const bot = {id:'assistant-seat', name:'Athena', character:'athena', ownerId:'lin', requesterId:'me'}
+    const room = {id:'shared', memberIds:['me','lin'], name:'林知夏的Athena', contactAssistant:bot}
+    const dm = {id:'direct:lin',title:'林知夏',kind:'direct',memberIds:room.memberIds,updatedAt:Date.now(),unread:2}
+    const shared = {...dm, id:'group:shared',kind:'group',title:room.name,unread:0}
+    const snapshot = {status:'online',accountId:'me',addedContactIds:[],unread:2,refreshedAt:Date.now(),
+      conversations:[dm,shared,{...dm,id:'direct:wu',title:'吴青',memberIds:['me','wu'],unread:0}],
+      directory:{self:{id:'me',name:'齐安'},organization:{id:'team',name:'设计'},
+        contacts:[{id:'lin',name:'林知夏'},{id:'wu',name:'吴青'}],rooms:[room],contactAssistants:[bot]}}
+    window.opens = []
+    window.reads = []
+    mountMessagingWorkspace(document,new WorkspaceSurfaceHost(document),{
+      filePath:()=>'',copyText:async()=>{},request:async req=>{
+        if(req.action==='open-contact-assistant'){window.opens.push(req);return shared}
+        if(req.action==='mark-read')window.reads.push(req.conversationId)
+        if(req.action==='thread')return {conversationId:req.conversationId,messages:[],
+          draft:{conversationId:req.conversationId,text:'',mentions:[],attachments:[]}}
+        if(req.action==='list-reactions')return {messages:[],recent:[]}
+        return snapshot
+      }
+    }).open()
+  ` }, bundle:true, format:'iife', write:false, loader:{'.png':'dataurl','.webp':'dataurl','.css':'text','.svg':'dataurl'} })
+  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  try {
+    const page = await browser.newPage({viewport:{width:660,height:620}})
+    page.setDefaultTimeout(3500)
+    await page.setContent(`<!doctype html><style>body{margin:0;display:flex;height:100vh}aside{width:210px}main{flex:1;position:relative}</style>
+      <aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div data-srb-navigation-scroll></div></aside>
+      <main class="pI_x6G_centerCol" data-pane="conversation"></main>`)
+    await page.addScriptTag({content:bundle.outputFiles[0]!.text})
+    const row = page.getByRole('button',{name:'林知夏，2 条未读'})
+    const shortcut = page.locator('.im-recent .im-contact-assistant-shortcut')
+    const top = page.locator('.im-header .im-contact-assistant-shortcut')
+    const time = row.locator('time')
+    await time.waitFor()
+    const bounds = await row.locator('.im-session-text').boundingBox()
+    expect(await shortcut.count()).toBe(1)
+    expect(await shortcut.evaluate(el => getComputedStyle(el).pointerEvents)).toBe('none')
+    await row.hover()
+    await time.waitFor({state:'hidden'})
+    await shortcut.hover()
+    await page.getByRole('tooltip',{name:'林知夏的主智能体'}).waitFor()
+    expect(await row.locator('.im-session-text').boundingBox()).toEqual(bounds)
+    await shortcut.click()
+    const title = page.locator('.im-header .workspace-app-title')
+    await title.filter({hasText:'林知夏的Athena'}).waitFor()
+    expect(await page.evaluate(() => Reflect.get(window,'reads'))).not.toContain('direct:lin')
+    expect(await top.count()).toBe(0)
+    await page.mouse.move(450,400)
+    await time.waitFor()
+    await row.click()
+    await top.waitFor()
+    expect(await top.locator('[data-character=athena]').count()).toBe(1)
+    expect(await top.evaluate(el => el.getBoundingClientRect().right <= el.nextElementSibling!.getBoundingClientRect().left)).toBe(true)
+    await page.getByRole('tab',{name:'文件',exact:true}).click()
+    await top.click()
+    await title.filter({hasText:'林知夏的Athena'}).waitFor()
+    const action = {action:'open-contact-assistant',accountId:'me',ownerId:'lin'}
+    expect(await page.evaluate(() => Reflect.get(window,'opens'))).toEqual([action,action])
+    await page.getByRole('button',{name:'吴青',exact:true}).click()
+    await title.filter({hasText:'吴青'}).waitFor()
+    expect(await top.count()).toBe(0)
+  } finally { await browser.close() }
+}, 15000)
