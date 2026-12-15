@@ -13,6 +13,7 @@ import {
   curtain,
   resultsAt
 } from '../src/preload/cyclops/game'
+import { contactDistance, contactY } from '../src/preload/cyclops/arena'
 import { intercept } from '../src/preload/cyclops/flock'
 import { score, effect, sampleRate } from '../src/preload/cyclops/chip'
 import { patchBetterSidebarClient } from '../scripts/lib/patch-sherlock-better-sidebar.mjs'
@@ -119,6 +120,8 @@ it('distinguishes charged hits on the animated eye, body and a killing shot', ()
   const g = fight()
   g.phase = 'recover'
   g.timer = 8
+  // Keep this damage check independent of the crossing flock, tested below.
+  g.sheep = []
   g.duration = 8
   for (const power of [0, 1]) {
     const before = g.hp
@@ -188,18 +191,102 @@ it.each([
   expect(g.width / g.height).toBeCloseTo(Math.min(1.9, Math.max(0.48, w / h)))
 })
 
-it('brings in two pairs of sheep only in battle, staggered and responsive to resizing', () => {
+it.each([
+  [280, 675],
+  [475, 480],
+  [710, 350]
+])('stops and slides around the giant, columns, pottery and debris at %d×%d', (w, h) => {
+  const g = fight()
+  g.phase = 'recover'
+  g.timer = 30
+  g.sheep = []
+  g.rocks = []
+  g.resize(w, h)
+  g.boss = { x: g.width / 2, y: g.height / 2 }
+  g.hero = { x: g.boss.x, y: g.boss.y + contactY + 16 }
+  advance(g, 0.35, 0, -1)
+  expect(g.hero.y).toBeCloseTo(g.boss.y + contactY)
+  expect(g.moving).toBe(false)
+  g.pull()
+  advance(g, 0.16, 1, -1)
+  expect(g.hero.x).toBeGreaterThan(g.boss.x + 10)
+  expect(contactDistance(g.hero, g.boss)).toBeGreaterThanOrEqual(0.999)
+  expect(g.charge).toBeGreaterThan(0)
+  g.cancel()
+  const { tile, side } = g.arena
+  for (const x of [185, 315, 452]) {
+    const px = side + (x * tile) / 500
+    g.hero = { x: px, y: tile * 0.29 }
+    advance(g, 0.55, 0, -1)
+    expect(g.hero.y).toBeGreaterThan(tile * 0.16)
+    expect(g.hero.x).toBeCloseTo(px)
+  }
+  // There is still an open passage between the two pillars.
+  g.hero = { x: g.width / 2, y: tile * 0.23 }
+  advance(g, 0.75, 0, -1)
+  expect(g.hero.y).toBe(33)
+  for (const x of [25, g.width - 25]) {
+    g.hero = { x, y: g.height - 107 }
+    advance(g, 0.34, 0, 1)
+    expect(g.hero.y).toBeLessThan(g.height - 56)
+    // A sustained input can slide around a rounded corner but never pass through it.
+    for (let i = 0; i < 48; i++) {
+      g.tick(step, 0, 1)
+      const clearances = g.arena.blocks.map((b) => distance(b, g.hero) - b.radius)
+      expect(Math.min(...clearances)).toBeGreaterThanOrEqual(9.99)
+    }
+  }
+})
+
+it('keeps the boss in front of a cornered hero and resolves a blocked spot on resize', () => {
+  const g = fight()
+  g.boss = { x: 145, y: g.height - 145 }
+  g.hero = { x: 50, y: g.height - 97 }
+  g.from = { ...g.boss }
+  g.target = { x: 70, y: g.height - 91 }
+  g.phase = 'rush'
+  g.attack = 'rush'
+  g.timer = g.duration = 0.3
+  advance(g, 0.38)
+  expect(g.lives).toBe(2)
+  expect(g.boss.x).toBeGreaterThan(g.hero.x)
+  expect(g.phase).toBe('recover')
+  expect(contactDistance(g.hero, g.boss)).toBeGreaterThanOrEqual(1)
+  for (const [w, h] of [
+    [780, 330],
+    [280, 735],
+    [440, 405],
+    [340, 665]
+  ] as const) {
+    g.resize(w, h)
+    expect(contactDistance(g.hero, g.boss)).toBeGreaterThanOrEqual(0.999)
+    for (const r of [...g.arena.blocks, ...g.rocks]) expect(distance(g.hero, r)).toBeGreaterThanOrEqual(r.radius + 9.99)
+    expect(g.lives).toBe(2)
+  }
+})
+
+it('keeps two herds, with staggered departures, following and a pause to regroup', () => {
   expect(fresh().sheep).toEqual([])
   const g = fight()
-  expect(g.sheep).toHaveLength(4)
   g.phase = 'recover'
   g.timer = 20
-  const positions = g.sheep.map(({ x, y }) => ({ x, y }))
-  advance(g, 1.4)
-  expect(distance(positions[0]!, g.sheep[0]!)).toBeGreaterThan(5)
-  expect(distance(positions[2]!, g.sheep[2]!)).toBe(0)
-  advance(g, 3)
-  expect(distance(positions[2]!, g.sheep[2]!)).toBeGreaterThan(5)
+  g.rocks = []
+  const [first, second] = [g.sheep.slice(0, 4), g.sheep.slice(4)]
+  expect(first.map((s) => s.rank)).toEqual([0, 1, 2, 3])
+  expect(second.map((s) => s.rank)).toEqual([0, 1, 2, 3])
+  const start = g.sheep.map(({ x, y }) => ({ x, y }))
+  advance(g, 1.4 - g.time)
+  expect(distance(start[0]!, first[0]!)).toBeGreaterThan(5)
+  expect(distance(start[3]!, first[3]!)).toBe(0)
+  advance(g, 1)
+  for (const [i, s] of first.entries()) {
+    expect(s.x).toBeGreaterThan(start[i]!.x + 25)
+    expect(distance(s, first[0]!)).toBeLessThan(80)
+  }
+  expect(second.every((s, i) => distance(s, start[4 + i]!) === 0)).toBe(true)
+  advance(g, 2.8)
+  expect(first.every((s) => !s.walking)).toBe(true)
+  expect(second.every((s, i) => s.x < start[4 + i]!.x - 20)).toBe(true)
   const before = g.sheep.map((s) => [s.x / g.width, s.y / g.height, s.target.x / g.width, s.target.y / g.height])
   g.resize(780, 350)
   for (const [i, s] of g.sheep.entries()) {

@@ -338,3 +338,103 @@ export function paintAwakening(c: Context, g: CaveGame, img: HTMLImageElement, e
   }
   c.restore()
 }
+
+// Use the same chipped treads, glints and stone facets as the approach,
+// with a quieter central path so movement and warning hatching read clearly.
+const arenaGround = new WeakMap<Context, Layer>()
+export function paintArenaFloor(c: Context, g: CaveGame, atlas: HTMLImageElement) {
+  const { width: w, height: h } = g
+  const { tile, edge, side } = g.arena
+  const key = [w, h].join()
+  const cache = arenaGround.get(c)
+  if (cache?.key === key) {
+    c.drawImage(cache.canvas, 0, 0, w, h)
+    return
+  }
+  const canvas = cache?.canvas ?? c.canvas.ownerDocument.createElement('canvas')
+  canvas.width = round(w)
+  canvas.height = round(h)
+  const b = canvas.getContext('2d')!
+  b.imageSmoothingEnabled = false
+  b.fillStyle = paper
+  b.fillRect(0, 0, w, h)
+  b.drawImage(atlas, 0, 0, 500, 120, side, 0, tile, edge)
+  b.drawImage(atlas, 0, 120, 100, 530, 0, edge, tile * 0.2, h - 2 * edge)
+  b.drawImage(atlas, 400, 120, 100, 530, w - tile * 0.2, edge, tile * 0.2, h - 2 * edge)
+  b.drawImage(atlas, 0, 650, 130, 100, 0, h - edge, tile * 0.26, edge)
+  b.drawImage(atlas, 370, 650, 130, 100, w - tile * 0.26, h - edge, tile * 0.26, edge)
+
+  if (side > 0) {
+    for (const x of [0, w - side]) {
+      b.save()
+      b.translate(x, 0)
+      roof(b, side, edge * 3)
+      for (let i = 0; i < side / 9; i++) stone(b, i * 10, edge * (0.68 + grain(i) * 0.12), 6 + grain(i + 117) * 16, i)
+      b.restore()
+    }
+  }
+  b.fillStyle = ink
+  const top = tile * 0.18
+  // Short, discontinuous ledges, with darker worn patches towards the
+  // middle. Keep the light direction fixed when the sidebar changes width.
+  for (let row = 0, y = top; y < h; row++) {
+    const depth = y / h
+    const dy = 9 + depth * 20 + grain(row + 48) * 5
+    const span = 56 + depth * 64
+    for (let col = 0; col < w / span + 1; col++) {
+      const seed = row * 193 + col * 43
+      const x = col * span - (0.14 + 0.45 * (row % 2) + grain(seed) * 0.2) * span
+      const level = y + grain(seed + 2) * 4
+      const seam = grain(seed + 6)
+      const border = Math.abs((x + span * 0.4) / w - 0.5) * 2
+      if (seam < 0.2 + border * 0.47) {
+        const start = x + span * 0.1,
+          end = start + span * (0.1 + grain(seed + 4) * 0.31)
+        mark(b, start, level, (end - start) * 0.55, 1)
+        mark(b, start + (end - start) * 0.55 + 2, level + 1, (end - start) * 0.38, 1)
+        mark(b, end + 4, level + 1, span * 0.045, 1)
+        if (border > 0.58) mark(b, start - 3, level + 2, span * 0.13, 1)
+      }
+      for (let j = 0; j < 12; j++) {
+        const k = seed + j * 7
+        if (grain(k + 5) > 0.34 + border * 0.48) continue
+        const px = x + grain(k + 7) * span
+        const py = level + grain(k + 9) * dy * 0.35
+        mark(b, px, py, 1 + grain(k + 2) ** 3 * (5 + border * 9))
+        if (grain(k + 3) > 0.66) mark(b, px - 2, py + 2, 2)
+      }
+      if (grain(seed + 23) < 0.25) {
+        const dir = x < w / 2 ? -1 : 1
+        let px = x + span * 0.38
+        for (let j = 0; j < dy * 0.72; j++) {
+          if (grain(seed + j + 9) > 0.34) px += dir
+          if (grain(seed + j + 1) > 0.28) mark(b, px, level + j, 1)
+          if (j === 5) mark(b, px - 2, level + j, 6)
+        }
+      }
+    }
+    y += dy
+  }
+  // Clusters of shale and scattered chips collect along the two walls.
+  // Only the large outcrops from the atlas protrude into the walking lane.
+  for (let i = 0; i < h / 11; i++) {
+    const k = 131 * i
+    const y = top + grain(k + 2) * (h - top)
+    const left = i % 2 === 0
+    const x = left ? 0 : w
+    const dir = left ? 1 : -1
+    const spread = grain(k + 3) ** 2
+    const depth = 1 + y / h
+    const px = x + dir * (4 + spread * tile * 0.13)
+    if (g.arena.blocks.some((r) => Math.hypot(r.x - px, r.y - y) < r.radius + 5)) continue
+    const radius = (3 + grain(k + 1) * 11) * depth * 0.77
+    stone(b, px, y, radius, k)
+    stone(b, px + dir * (radius + 4), y + 2, radius * 0.4, k + 7)
+    b.fillStyle = ink
+    for (let n = 0; n < 20; n++) {
+      mark(b, px + dir * grain(k + n + 85) * radius * 3, y + grain(k + n + 90) * 6, 1 + (n % 3))
+    }
+  }
+  arenaGround.set(c, { canvas, key })
+  c.drawImage(canvas, 0, 0, w, h)
+}

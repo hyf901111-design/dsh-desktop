@@ -1,22 +1,12 @@
+import { contactX, contactY } from './arena'
 import { paintSheep } from './sheep'
-import { paintCavern, paintAwakening } from './cavern'
+import { paintCavern, paintAwakening, paintArenaFloor } from './cavern'
 import { drawStrafe } from './stride'
 import cave from './cave.png?inline'
 import scenes from './scenes.png?inline'
 import giant from './giant.png?inline'
 import hero from './hero.png?inline'
-import {
-  CaveGame,
-  wakeCut,
-  clamp,
-  giantSize,
-  mix,
-  rushRadius,
-  slamRadius,
-  sweepAngle,
-  sweepRadius,
-  type Point
-} from './game'
+import { CaveGame, wakeCut, clamp, giantSize, mix, slamRadius, sweepAngle, sweepRadius, type Point } from './game'
 
 const paper = '#fff',
   ink = '#000'
@@ -65,9 +55,9 @@ function telegraph(c: Context, g: CaveGame) {
     shape.arc(b.x, b.y, sweepRadius, g.angle - sweepAngle, g.angle + sweepAngle)
     shape.closePath()
   } else {
-    const angle = g.angle
-    shape.arc(p.x, p.y, rushRadius, angle - Math.PI / 2, angle + Math.PI / 2)
-    shape.arc(b.x, b.y, rushRadius, angle + Math.PI / 2, angle + Math.PI * 1.5)
+    const angle = Math.atan2((p.y - b.y) / contactY, (p.x - b.x) / contactX)
+    shape.ellipse(p.x, p.y, contactX, contactY, 0, angle - Math.PI / 2, angle + Math.PI / 2)
+    shape.ellipse(b.x, b.y, contactX, contactY, 0, angle + Math.PI / 2, angle + Math.PI * 1.5)
     shape.closePath()
   }
   c.lineWidth = g.progress > 0.76 || g.phase === 'rush' ? 3 : 1.6
@@ -223,21 +213,8 @@ export function render(c: Context, g: CaveGame, images: HTMLImageElement[], redu
       c.drawImage(caveImage, 0, 50, 60, 635, -j - 58, 0, 58, h)
       c.drawImage(caveImage, 440, 50, 60, 635, w + j, 0, 58, h)
     }
-    // Keep the arch and corner scenery at sprite scale, stretch only empty floor.
-    const tile = Math.min(w, h * 1.2, 442)
-    const side = (w - tile) / 2,
-      edge = tile * 0.24
-    c.drawImage(caveImage, 0, 0, 500, 120, side, 0, tile, edge)
-    c.drawImage(caveImage, 0, 120, 100, 530, 0, edge, tile * 0.2, h - 2 * edge)
-    c.drawImage(caveImage, 400, 120, 100, 530, w - tile * 0.2, edge, tile * 0.2, h - 2 * edge)
-    c.drawImage(caveImage, 0, 650, 130, 100, 0, h - edge, tile * 0.26, edge)
-    c.drawImage(caveImage, 370, 650, 130, 100, w - tile * 0.26, h - edge, tile * 0.26, edge)
-    for (let i = 0; i < 50; i++) {
-      const x = round(w * ((i * 0.618) % 1)),
-        y = round(h * ((i * 0.177) % 1))
-      dot(c, x, y, 1)
-      dot(c, x + 3, y - 1, 1)
-    }
+    const { edge } = g.arena
+    paintArenaFloor(c, g, caveImage)
     if (scene === 'fight' && (g.phase === 'warn' || g.phase === 'rush')) telegraph(c, g)
     for (const r of g.rocks) rock(c, r, r.radius)
     g.sheep.forEach((s, i) => paintSheep(c, s, i, g.time, reduced))

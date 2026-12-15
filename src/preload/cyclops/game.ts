@@ -1,3 +1,4 @@
+import { arena, constrain, contactDistance, type Block } from './arena'
 import { flock, inFlock, intercept, moveFlock, type Sheep } from './flock'
 // Screen-independent game units. A narrow pane and a landscape pane have
 // the same short side, movement speed and telegraph duration.
@@ -7,7 +8,6 @@ export type Cue = 'step' | 'shoot' | 'wake' | 'warn' | 'crash' | 'hurt' | 'hit' 
 type Attack = 'sweep' | 'slam' | 'rush'
 type Phase = 'chase' | 'warn' | 'rush' | 'recover' | 'stunned'
 type Shot = { eyeAtRelease?: Point; start: Point; end: Point; progress: number; duration: number; power: number }
-type Rock = Point & { radius: number }
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
 export const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
 export const mix = (a: Point, b: Point, t: number) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
@@ -20,7 +20,6 @@ const toward = (a: Point, b: Point) => unit(b.x - a.x, b.y - a.y)
 export const sweepRadius = 134
 export const sweepAngle = 1.05
 export const slamRadius = 50
-export const rushRadius = 44
 export const chargeTime = 1.2
 export const maxHealth = 300
 export const step = 1 / 120
@@ -109,7 +108,8 @@ export class CaveGame {
   from = { x: 0, y: 0 }
   target = { x: 0, y: 0 }
   shake = 0
-  rocks: Rock[] = []
+  arena = arena(this.width, this.height)
+  rocks: Block[] = []
   sheep: Sheep[] = []
   shot?: Shot
   effects: (Point & { life: number; text: string; impact: boolean })[] = []
@@ -193,6 +193,7 @@ export class CaveGame {
     this.padY = Math.max(0, (h / scale - height) / 2)
     this.width = width
     this.height = height
+    this.arena = arena(width, height)
     if (this.scene === 'sleep' || this.scene === 'enter' || this.scene === 'title' || this.scene === 'wake') {
       this.hero = this.viewPoint(0.33, 0.81)
       if (before && this.shot) {
@@ -207,7 +208,10 @@ export class CaveGame {
       return
     }
     this.limitBoss(this.boss)
-    if (this.attack === 'rush') this.limitBoss(this.target)
+    if (this.attack === 'rush') {
+      this.limitBoss(this.target)
+      if (this.phase === 'rush' || this.phase === 'warn') this.limitBoss(this.from)
+    }
     this.constrainHero()
   }
   private setScene(scene: Scene) {
@@ -312,14 +316,8 @@ export class CaveGame {
     p.x = clamp(p.x, 70, this.width - 70)
     p.y = clamp(p.y, 74, this.height - 70)
   }
-  private constrainHero() {
-    const p = this.hero
-    for (const r of this.rocks) {
-      const d = distance(p, r)
-      if (d < r.radius + 10) Object.assign(p, offset(r, d ? toward(r, p) : { x: 1, y: 0 }, r.radius + 10))
-    }
-    p.x = clamp(p.x, 24, this.width - 24)
-    p.y = clamp(p.y, 33, this.height - 28)
+  private constrainHero(previous?: Point) {
+    constrain(this.hero, this.width, this.height, this.arena.blocks, this.rocks, this.boss, previous)
   }
   private setPhase(phase: Phase, duration: number) {
     this.phase = phase
@@ -388,15 +386,20 @@ export class CaveGame {
         if (this.attack === 'sweep' ? this.inSweep(p) : distance(p, this.target) <= slamRadius) this.hurt()
         this.setPhase('recover', 1.02)
         break
-      case 'rush':
-        Object.assign(b, mix(this.from, this.target, this.progress))
-        if (distance(p, b) <= rushRadius) this.hurt()
-        if (!this.timer) {
+      case 'rush': {
+        const next = mix(this.from, this.target, this.progress)
+        // Stop at contact, before the boss can cross the player or pin them
+        // through a wall. Check the hit before applying any separation.
+        const hit = contactDistance(p, next) <= 1
+        if (hit) this.hurt()
+        else Object.assign(b, next)
+        if (hit || !this.timer) {
           this.shake = 0.12
           this.cue('crash')
           this.setPhase('recover', 1.04)
         }
         break
+      }
       case 'stunned':
       case 'recover':
         if (!this.timer)
@@ -436,7 +439,7 @@ export class CaveGame {
       moveFlock(this, dt, this.random)
       const pace = 158 * (this.charging ? 0.82 : 1) * (inFlock(this, move) ? 0.6 : 1)
       Object.assign(this.hero, offset(this.hero, move, dt * pace))
-      this.constrainHero()
+      this.constrainHero({ x, y })
       // Measure displacement after collisions. Holding a direction into a wall
       // must not trigger footsteps, and drawing slows the gait along with movement.
       const mx = this.hero.x - x,

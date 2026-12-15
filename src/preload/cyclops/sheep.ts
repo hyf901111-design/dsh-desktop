@@ -64,6 +64,7 @@ function frame(pose: number) {
   return f
 }
 const flockFrames = Array.from({ length: 6 }, (_, i) => frame(i))
+const sizes = [1.15, 1, 0.96, 0.84]
 export function paintSheep(c: CanvasRenderingContext2D, s: Sheep, i: number, time: number, reduced: boolean) {
   const cycle = (time + i * 1.71) % 4.4
   const pose = reduced ? 0 : s.walking ? 2 + Math.floor(s.stride) : cycle < 1.75 ? 1 : 0
@@ -71,6 +72,6 @@ export function paintSheep(c: CanvasRenderingContext2D, s: Sheep, i: number, tim
   c.save()
   c.translate(Math.round(s.x), Math.round(s.y - jump))
   if (s.left) c.scale(-1, 1)
-  flockFrames[pose]!.draw(c, 0, 0, i % 2 ? 1 : 1.16)
+  flockFrames[pose]!.draw(c, 0, 0, sizes[s.rank]!)
   c.restore()
 }
