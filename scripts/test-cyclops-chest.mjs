@@ -44,8 +44,8 @@ function victory(seed) {
 }
 const slots = Array.from({ length: 100 }, (_, n) => prize(n))
 assert.deepEqual(
-  [0, 1, 3, 10].map((percent) => slots.filter((x) => x === percent).length),
-  [69, 20, 10, 1]
+  [1, 5, 10, 100].map((percent) => slots.filter((x) => x === percent).length),
+  [50, 30, 15, 5]
 )
 const seed = 34
 const { ticks, events } = victory(seed)
@@ -103,6 +103,13 @@ try {
     ).run()
   }
   await sql('INSERT INTO sessions(hash,user_id,expires_at) VALUES(?,?,?)', hash(token), 'alice', at + 3600).run()
+  // Pending chests and historical receipts survive the constraint change unchanged.
+  await db.exec(`INSERT INTO cyclops_runs(id,user_id,started_at,seed,hard,won_at,taps,opened_at,percent,units)
+    VALUES ('pending','alice',1,1,0,2,1,NULL,NULL,0), ('prior','bob',1,1,0,2,3,3,3,100)`.replaceAll('\n',' '))
+  const receipts = () => db.prepare('SELECT * FROM cyclops_runs ORDER BY id').all().then(r => r.results)
+  const old = await receipts()
+  await db.exec((await readFile('services/accounts/migrations/0039_cyclops_prizes.sql', 'utf8')).replaceAll('\n', ' '))
+  assert.deepEqual(await receipts(), old)
   const ledger = new AiQuotaLedger(db, { clock: () => at })
   const send = (body, auth = true) =>
     mf.dispatchFetch('https://local.test/v1/hosted-ai/cyclops', {
@@ -148,10 +155,10 @@ try {
   const bob = await ledger.user('bob')
   const month = (await ledger.snapshot()).month
   const results = await Promise.all(
-    Array.from({ length: 4 }, () => cyclops(ledger, 'alice', { ...tap(3), percent: 10 }, () => 3))
+    Array.from({ length: 4 }, () => cyclops(ledger, 'alice', { ...tap(3), percent: 10 }, () => 5))
   )
   for (const r of results)
-    assert.deepEqual(r, { state: 'opened', percent: 3, restored: before.fiveHour.limit * 0.03, nextAt: a.nextAt })
+    assert.deepEqual(r, { state: 'opened', percent: 5, restored: before.fiveHour.limit * 0.05, nextAt: a.nextAt })
   assert.deepEqual(await api(tap(3)), results[0])
   const after = await ledger.user('alice')
   assert.equal(after.fiveHour.remaining, before.fiveHour.remaining + results[0].restored)
@@ -180,7 +187,18 @@ try {
   assert.equal((await win('alice', 1)).restored, 30)
   assert.equal((await ledger.user('alice')).fiveHour.used, 0)
   at += 1
-  assert.equal((await win('bob', 0)).restored, 0)
+  await use('bob', 12456)
+  await use('bob', 125, false)
+  const depleted = await ledger.user('bob')
+  const jackpot = await win('bob', 100)
+  assert.equal(jackpot.percent, 100)
+  assert.equal(jackpot.restored, depleted.fiveHour.used)
+  const full = await ledger.user('bob')
+  assert.equal(full.fiveHour.used, 0)
+  assert.equal(full.fiveHour.reserved, 125)
+  assert.equal(full.fiveHour.remaining, full.fiveHour.limit - 125)
+  assert.deepEqual(full.week, depleted.week)
+  console.log('50 / 30 / 15 / 5, full refill:', depleted.fiveHour.used, '->', full.fiveHour.used)
   assert.equal((await cyclops(ledger, 'bob', { op: 'status' })).state, 'cooldown')
   console.log(
     'Cyclops OK: real replay, authenticated Worker, prize odds, double taps, concurrent wins and opens, five-hour reset and credit caps'

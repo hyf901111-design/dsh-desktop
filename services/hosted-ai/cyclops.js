@@ -7,7 +7,7 @@ const invalid = () => new AiQuotaError('CYCLOPS_INVALID', '无效的游戏记录
 const expired = () => new AiQuotaError('CYCLOPS_EXPIRED', '本局已失效', 409)
 const denied = () => new AiQuotaError('AI_QUOTA_INELIGIBLE', '账号的 AI 额度已暂停', 403)
 
-export const prize = (n) => (n < 20 ? 1 : n < 30 ? 3 : n === 30 ? 10 : 0)
+export const prize = (n) => (n < 50 ? 1 : n < 80 ? 5 : n < 95 ? 10 : 100)
 function draw() {
   // Reject the incomplete third block of 100 to avoid modulo bias.
   const byte = new Uint8Array(1)
