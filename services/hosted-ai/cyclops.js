@@ -108,7 +108,7 @@ export async function cyclops(ledger, userId, input, roll = draw) {
     const receipt = JSON.stringify({
       category: 'cyclopsChest',
       boardTitle: '独眼巨人宝箱',
-      message: credit + '通关 5 小时后可再次游玩，获胜再得一个宝箱。',
+      message: credit + '可随时继续游玩。距本次通关满 5 小时后，再次获胜即可开启下一个宝箱。',
       restored,
       percent,
       nextAt: row.won_at + cooldown

@@ -179,7 +179,8 @@ try {
   assert.equal(notice.restored, results[0].restored)
   assert.equal(notice.nextAt, a.nextAt)
   assert(notice.message.includes('5 小时额度已补充 ' + notice.restored.toLocaleString('zh-CN') + ' AFP'))
-  assert.match(notice.message, /通关 5 小时后.*宝箱/)
+  const rule = '可随时继续游玩。距本次通关满 5 小时后，再次获胜即可开启下一个宝箱。'
+  assert(notice.message.endsWith(rule))
   assert.equal((await inbox('bob')).unreadCount, 0)
   const outbox = await db.prepare('SELECT recipient_id,notification_id FROM research_notification_outbox').all()
   assert.deepEqual(outbox.results, [{ recipient_id: 'alice', notification_id: notice.notificationId }])
@@ -241,6 +242,7 @@ try {
       assert.deepEqual(final.week, initial.week)
       const receipt = (await inbox('alice')).notifications.at(-1)
       assert.equal(receipt.restored, expected)
+      assert(receipt.message.endsWith(rule))
     }
   }
   console.log('50 / 30 / 15 / 5, full refill:', depleted.fiveHour.used, '->', full.fiveHour.used)

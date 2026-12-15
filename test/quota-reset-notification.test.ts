@@ -6,7 +6,7 @@ import type { Notification, ResearchBoardsBridge, ResearchBoardsState } from '..
 
 it.each([
   ['quota-reset:operation:recipient', '船长，补给到了', '你的Odyssey额度已重置，请继续你的探索。'],
-  ['cyclops-chest:run', '独眼巨人宝箱', '5 小时额度已补充 30 AFP。通关 5 小时后可再次游玩，获胜再得一个宝箱。']
+  ['cyclops-chest:run', '独眼巨人宝箱', '5 小时额度已补充 30 AFP。可随时继续游玩。距本次通关满 5 小时后，再次获胜即可开启下一个宝箱。']
 ])('shows %s in the inbox and lets the recipient mark it as read', async (notificationId, boardTitle, message) => {
   document.body.innerHTML = '<span data-research-board-bell-host></span>'
   const style = document.createElement('style')

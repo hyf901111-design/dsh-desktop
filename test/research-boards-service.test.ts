@@ -1581,7 +1581,7 @@ it('fetches a chest notification before socket delivery and shows its banner onl
   const t = make(undefined, received, listed)
   await ready(t)
   const notice = { notificationId: 'cyclops-chest:run', eventVersion: 1, type: 'quotaReset', boardId: '',
-    boardTitle: '独眼巨人宝箱', category: 'cyclopsChest', message: '5 小时额度已补充 30 AFP。通关 5 小时后可再获宝箱。',
+    boardTitle: '独眼巨人宝箱', category: 'cyclopsChest', message: '5 小时额度已补充 30 AFP。可随时继续游玩。距本次通关满 5 小时后，再次获胜即可开启下一个宝箱。',
     readAt: null, cursor: 1, createdAt: Date.now() }
   listed.push(notice)
   await t.service.refreshNotifications()
