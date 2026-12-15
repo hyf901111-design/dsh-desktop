@@ -87,6 +87,7 @@ export class CaveGame {
   boss = { x: 180, y: 172 }
   aim = { x: 208, y: 130 }
   moving = false
+  private stride = 0
   left = false
   flip = false
   lives = 3
@@ -124,6 +125,9 @@ export class CaveGame {
   }
   get progress() {
     return 1 - this.timer / (this.duration || 1)
+  }
+  get strideFrame() {
+    return Math.floor(this.stride)
   }
   get frame() {
     if (this.scene === 'won') return 7
@@ -423,10 +427,22 @@ export class CaveGame {
     const move = unit(dx, dy)
     if (this.scene === 'fight') {
       this.time += dt
-      this.moving = !!(dx || dy)
+      const { x, y } = this.hero
       const pace = 158 * (this.charging ? 0.82 : 1)
       Object.assign(this.hero, offset(this.hero, move, dt * pace))
       this.constrainHero()
+      // Measure displacement after collisions. Holding a direction into a wall
+      // must not trigger footsteps, and drawing slows the gait along with movement.
+      const mx = this.hero.x - x,
+        my = this.hero.y - y
+      const travel = Math.hypot(mx, my)
+      this.moving = travel > 0.0001
+      if (this.moving) {
+        const back =
+          (this.charging || this.shot) && mx * (this.aim.x - this.hero.x) + my * (this.aim.y - this.hero.y) < 0
+        // Eight cels per cycle, each spanning seven logical pixels.
+        this.stride = (this.stride + 8 + (back ? -travel : travel) / 7) % 8
+      }
       this.act(dt, move)
     }
     this.left = this.charging || this.shot ? this.aim.x < this.hero.x : dx ? dx < 0 : this.left

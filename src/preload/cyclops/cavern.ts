@@ -1,5 +1,6 @@
 import { approach, entranceCut, smooth, type CaveGame } from './game'
 import { traveler } from './traveler'
+import { hearth } from './hearth'
 
 type Context = CanvasRenderingContext2D
 const ink = '#000',
@@ -150,83 +151,6 @@ function floor(c: Context, w: number, h: number, ground: number, v: number) {
     stone(c, side ? w - x : x, ground + d * (h - ground), w * (0.008 + grain(i + 42) * 0.035) * (0.5 + d), i)
   }
 }
-function amphora(c: Context, x: number, y: number, scale: number) {
-  c.save()
-  c.translate(x, y)
-  c.scale(scale, scale)
-  c.lineWidth = 3
-  c.strokeStyle = ink
-  for (const side of [-1, 1]) {
-    c.beginPath()
-    c.ellipse(side * 13, -43, 7, 12, -side * 0.3, 0, PI * 2)
-    c.stroke()
-  }
-  polygon(
-    c,
-    ink,
-    [
-      -10, -61, 10, -61, 10, -57, 7, -56, 8, -48, 15, -41, 17, -33, 13, -19, 5, -6, 8, 0, -8, 0, -6, -5, -14, -21, -17,
-      -33, -15, -42, -8, -48, -7, -56, -10, -57
-    ]
-  )
-  polygon(
-    c,
-    paper,
-    [-8, -58, 8, -58, 6, -56, 7, -46, 13, -39, 14, -30, 2, -6, -5, -8, -12, -23, -15, -34, -14, -41, -6, -49, -6, -56]
-  )
-  c.fillStyle = ink
-  mark(c, -14, -39, 28, 2)
-  mark(c, -14, -27, 28, 1)
-  for (let i = -12; i <= 9; i += 8) {
-    mark(c, i, -35, 6, 2)
-    mark(c, i, -35, 2, 6)
-    mark(c, i + 4, -34, 2, 5)
-    mark(c, i + 4, -30, 4, 1)
-  }
-  for (let i = 0; i < 14; i++) mark(c, 8 - i * 0.46, -24 + i, 2, 1)
-  c.restore()
-}
-function fire(c: Context, x: number, y: number, scale: number, t: number) {
-  c.save()
-  c.translate(x, y)
-  c.scale(scale, scale)
-  for (let i = 0; i < 53; i++) {
-    const k = grain(512 + i)
-    const r = i * 2.4
-    c.fillStyle = ink
-    mark(c, cos(r) * k * 59, sin(r) * k * 12, 2 + grain(i + 44) * 6)
-  }
-  for (let i = 0; i < 8; i++) stone(c, cos(i * 0.79) * 27, sin(i * 0.79) * 6, 7, i)
-  for (let i = 0; i < 6; i++) {
-    const n = t * (3 + i * 0.16) + i * 13
-    const a = (1 + sin(n * 1.8)) / 2
-    const base = (i - 2.5) * 5
-    const peak = -(19 + 16 * a) * (1 - abs(i - 2.5) * 0.16)
-    const drift = 6 * sin(n * 0.76) - 4
-    polygon(c, ink, [
-      base - 6,
-      0,
-      base - 4,
-      peak * 0.45,
-      base + drift,
-      peak,
-      base + drift + 2,
-      peak * 0.58,
-      base + 6,
-      peak * 0.36,
-      base + 4,
-      0
-    ])
-  }
-  polygon(c, paper, [-8, 0, -3, -6, 3, -14 + sin(t * 6) * 3, 2, -7, 8, 0])
-  c.fillStyle = ink
-  for (let i = 0; i < 10; i++) {
-    const d = (t * (0.42 + grain(i) * 0.46) + grain(i + 52)) % 1
-    mark(c, 11 * sin(d * 4 + i) - 11 * d, -8 - d * 58, 2 - d, 3 - 2 * d)
-  }
-  c.restore()
-}
-
 // Perspective layers are cached separately from fire, dust, the player's
 // articulated silhouette and the moving shadows.
 type Layer = { canvas: HTMLCanvasElement; key: string }
@@ -276,7 +200,7 @@ function landscape(c: Context, g: CaveGame, img: HTMLImageElement, w: number, h:
   }
   roof(b, w, h)
   floor(b, w, h, ground, travel)
-  // A receding pair of side ledges and pottery delineate the walkable path.
+  // A receding pair of side ledges delineates the walkable path.
   for (const side of [-1, 1]) {
     b.save()
     if (side === 1) {
@@ -289,8 +213,6 @@ function landscape(c: Context, g: CaveGame, img: HTMLImageElement, w: number, h:
     }
     b.restore()
   }
-  amphora(b, w * 0.12, h * (0.72 + 0.07 * travel), unit * (1.09 + travel * 0.15))
-  amphora(b, w * 0.18, h * (0.735 + 0.087 * travel), unit * 0.65)
   for (let i = 0; i < 22; i++) {
     const x = grain(i + 920) ** 1.6
     stone(
@@ -366,7 +288,6 @@ export function paintCavern(c: Context, g: CaveGame, img: HTMLImageElement, redu
   c.globalAlpha = smooth(0.72, 0.93, v)
   if (c.globalAlpha > 0) breathe(c, g, t)
   c.globalAlpha = 1
-  fire(c, w * (0.77 + 0.045 * v), h * (0.71 + 0.1 * v), unit * (0.94 + v * 0.15), t)
   c.fillStyle = ink
   for (let i = 0; i < 47; i++) {
     const u = grain(i + 113)
@@ -377,6 +298,7 @@ export function paintCavern(c: Context, g: CaveGame, img: HTMLImageElement, redu
     mark(c, x, h * y * 0.85, unit * (1 + u), unit * (1 + u))
   }
   c.globalAlpha = 1
+  hearth(c, w, h, unit, v, t)
   const height = unit * (1.32 - 0.58 * v)
   const feet = {
     x: w * 0.5 + (g.hero.x + g.padX - w * 0.5) * smooth(0.12, 0.98, v),

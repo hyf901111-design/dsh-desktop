@@ -208,6 +208,49 @@ it('keeps the best score across launches without mixing profiles or difficulty l
   }
 })
 
+it('keeps the feet moving independently of the held aim and reverses the cycle when backing away', () => {
+  const g = fight()
+  g.aim = { x: g.width - 10, y: 60 }
+  const start = { ...g.hero }
+  g.pull()
+  const cycle = new Set<number>()
+  for (let i = 0; i < 55; i++) {
+    g.tick(step, 1)
+    cycle.add(g.strideFrame)
+  }
+  expect(cycle.size).toBe(8)
+  expect(g.left).toBe(false)
+  expect(distance(start, g.hero)).toBeCloseTo(55 * step * 158 * 0.82)
+  advance(g, 0.1, -1)
+  expect(g.left).toBe(false)
+  expect(g.strideFrame).toBe(6)
+  const frame = g.strideFrame
+  advance(g, 0.1)
+  expect(g.moving).toBe(false)
+  expect(g.strideFrame).toBe(frame)
+  expect(g.charge).toBeGreaterThan(0.5)
+  g.release()
+  advance(g, 0.06, 0, -1)
+  expect(g.shot).toBeDefined()
+  expect(g.strideFrame).not.toBe(frame)
+})
+
+it('holds the stance when blocked and resumes stepping along the wall at full charge', () => {
+  const g = fight()
+  g.hero.x = 24
+  g.pull()
+  advance(g, chargeTime + step, -1)
+  expect(g.charge).toBe(1)
+  expect(g.moving).toBe(false)
+  expect(g.strideFrame).toBe(0)
+  advance(g, 0.12, -1, -1)
+  expect(g.moving).toBe(true)
+  expect(g.strideFrame).not.toBe(0)
+  expect(g.charge).toBe(1)
+  g.cancel()
+  expect(g.moving).toBe(false)
+})
+
 it('buffers holding during recovery without letting repeated taps outrun full charges', () => {
   const g = fight()
   g.aim = { ...g.boss }

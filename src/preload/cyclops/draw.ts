@@ -1,4 +1,5 @@
 import { paintCavern, paintAwakening } from './cavern'
+import { drawStrafe } from './stride'
 import cave from './cave.png?inline'
 import scenes from './scenes.png?inline'
 import giant from './giant.png?inline'
@@ -145,14 +146,21 @@ function drawHero(c: Context, g: CaveGame, img: HTMLImageElement) {
   c.save()
   c.shadowColor = paper
   c.shadowBlur = 4
-  sprite(c, img, pose, { x, y }, 68, g.left)
+  if (g.moving && (pose === 4 || pose === 5)) {
+    c.translate(round(x), round(y))
+    drawStrafe(c, img, pose, g.strideFrame, g.left)
+  } else sprite(c, img, pose, { x, y }, 68, g.left)
   c.restore()
   if (g.charging) chargeMeter(c, g)
 }
 function chargeMeter(c: Context, g: CaveGame) {
   const { x, y } = g.hero
   c.save()
-  c.translate(0, g.scene === 'sleep' ? -32 : 0)
+  if (g.scene === 'sleep') {
+    const unit = Math.min(g.viewWidth / 360, g.viewHeight / 515)
+    // Keep the bottom edge of the meter above the crest as the pane resizes.
+    c.translate(0, 22 - Math.round(66 * unit))
+  }
   c.fillStyle = paper
   c.fillRect(x - 24, y - 31, 48, 9)
   c.fillStyle = ink
