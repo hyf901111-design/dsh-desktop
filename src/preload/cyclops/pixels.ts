@@ -75,3 +75,14 @@ export class Etching extends PixelFrame {
     }
   }
 }
+
+// Both the cave and the chest are drawn in black ink on white paper.
+// Map the completed frame once for dark mode, without changing the source sprites.
+export function invertInk(c: CanvasRenderingContext2D) {
+  c.save()
+  c.resetTransform()
+  c.globalCompositeOperation = 'difference'
+  c.fillStyle = '#fff'
+  c.fillRect(0, 0, c.canvas.width, c.canvas.height)
+  c.restore()
+}

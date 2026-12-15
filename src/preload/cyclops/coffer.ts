@@ -203,8 +203,4 @@ export function drawCoffer(c: CanvasRenderingContext2D, taps: number, age: numbe
     glint(74, 27, 2)
     glint(100, 34, 1)
   } else if (taps) glint(91, 45, taps)
-  c.globalCompositeOperation = 'difference'
-  c.fillStyle = '#fff'
-  c.fillRect(0, 0, 168, 88)
-  c.globalCompositeOperation = 'source-over'
 }

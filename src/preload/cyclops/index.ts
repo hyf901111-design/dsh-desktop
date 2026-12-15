@@ -3,6 +3,8 @@ import { loadArt, render } from './draw'
 import { CaveSound } from './sound'
 import { CaveRun, chestMarkup, mountChest, type ChestRequest } from './chest'
 import css from './cave.css?raw'
+import { workspaceColorScheme } from '../workspace-surface-host'
+import { invertInk } from './pixels'
 
 const mountEvent = 'odyssey:cyclops-mount'
 const disposeEvent = 'odyssey:cyclops-dispose'
@@ -342,6 +344,7 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
       lastShade = shade
     }
     render(ctx, game, assets, reduce.matches, hovering)
+    if (shell.dataset.theme === 'dark') invertInk(ctx)
   }
   function schedule() {
     if (ready && visible && !paused && !raf) raf = win.requestAnimationFrame(frame)
@@ -392,6 +395,18 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
     draw()
     schedule()
   }
+  function syncTheme() {
+    const theme = workspaceColorScheme(doc)
+    if (shell.dataset.theme === theme) return
+    shell.dataset.theme = theme
+    chest?.setDark(theme === 'dark')
+    // Paused and completed runs no longer have a rendering loop.
+    draw()
+  }
+  const themes = new MutationObserver(syncTheme)
+  themes.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-odyssey-theme', 'data-theme', 'class'] })
+  themes.observe(doc.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
+  syncTheme()
   const resize = new ResizeObserver(size),
     visibility = new MutationObserver(size)
   resize.observe(field)
@@ -530,6 +545,7 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
     win.cancelAnimationFrame(raf)
     resize.disconnect()
     visibility.disconnect()
+    themes.disconnect()
     sound.close()
     shell.remove()
   }

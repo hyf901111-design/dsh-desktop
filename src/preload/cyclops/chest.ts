@@ -1,4 +1,5 @@
 import { drawCoffer } from './coffer'
+import { invertInk } from './pixels'
 import type { ChestCue } from './chip'
 import { RunLog, caveRandom } from './replay'
 type Reply =
@@ -17,8 +18,10 @@ export type ChestRequest = (input: {
   ticks?: number
 }) => Promise<Reply>
 
-const nextTime = (seconds: number) =>
-  new Date(seconds * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+const chestHint = (seconds: number) =>
+  'Play anytime. Win after ' +
+  new Date(seconds * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) +
+  ' for another chest.'
 
 export const chestMarkup = `<div class="loot" hidden>
   <button type="button" aria-label="Open the Cyclops' chest"></button>
@@ -68,6 +71,11 @@ export function mountChest(
   const paint = icon.getContext('2d')!
   const win = node.ownerDocument.defaultView!
   const message = node.querySelector('div')!
+  let dark = false
+  function draw(age: number, shake = 0) {
+    drawCoffer(paint, taps, age, shake)
+    if (dark) invertInk(paint)
+  }
   let epoch = 0
   let raf = 0
   let finish: (() => void) | undefined
@@ -84,7 +92,7 @@ export function mountChest(
     stopMotion()
     const duration = open ? 1900 : 165 + 35 * taps
     if (reduced.matches) {
-      drawCoffer(paint, taps, open ? 2 : -1)
+      draw(open ? 2 : -1)
       return Promise.resolve()
     }
     return new Promise<void>((resolve) => {
@@ -97,7 +105,7 @@ export function mountChest(
         last = now
         const progress = Math.min(1, elapsed / duration)
         const offset = open ? 0 : Math.round((1 + taps) * Math.sin(progress * 5 * Math.PI) * (1 - progress))
-        drawCoffer(paint, taps, open ? elapsed / 1000 : -1, offset)
+        draw(open ? elapsed / 1000 : -1, offset)
         if (progress < 1) raf = win.requestAnimationFrame(frame)
         else stopMotion()
       }
@@ -110,7 +118,7 @@ export function mountChest(
     taps = 0
   const ready = () => {
     if (!button.contains(icon)) button.append(icon)
-    if (!raf) drawCoffer(paint, taps, -1)
+    if (!raf) draw(-1)
     message.textContent = `Tap the chest · ${taps} / 3`
     button.disabled = false
     button.hidden = false
@@ -143,12 +151,12 @@ export function mountChest(
       const prize = reply.percent === 100 ? 'Full refill' : reply.percent + '% prize'
       details.textContent = reply.restored ? `${prize} · 5h quota` : 'No additional AFP'
       const next = message.ownerDocument.createElement('span')
-      next.textContent = 'Next chest after ' + nextTime(reply.nextAt)
+      next.textContent = chestHint(reply.nextAt)
       message.replaceChildren(amount, details, next)
       play('treasure')
     } else if (reply.state === 'cooldown') {
       button.hidden = true
-      message.textContent = 'Next chest after ' + nextTime(reply.nextAt)
+      message.textContent = chestHint(reply.nextAt)
     } else node.hidden = true
   }
   async function send(action: () => Promise<Reply>, version: number, expected = 0) {
@@ -208,6 +216,12 @@ export function mountChest(
   }
   return {
     reset,
+    setDark(value: boolean) {
+      if (dark === value) return
+      dark = value
+      // A resting chest has no animation frame pending. Keep its exact pose.
+      if (button.contains(icon)) invertInk(paint)
+    },
     async restore() {
       reset()
       const version = epoch

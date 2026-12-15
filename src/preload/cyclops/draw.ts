@@ -256,12 +256,4 @@ export function render(c: Context, g: CaveGame, images: HTMLImageElement[], redu
     if (hover) cursor(c, g.aim)
   }
   c.restore()
-  // The source sheets use dark ink on white. Map the finished frame to
-  // phosphor on black once, independent of theme, scene and hit feedback.
-  c.save()
-  c.resetTransform()
-  c.globalCompositeOperation = 'difference'
-  c.fillStyle = paper
-  c.fillRect(0, 0, c.canvas.width, c.canvas.height)
-  c.restore()
 }
