@@ -221,7 +221,7 @@ describe('Figma panel tab overflow', () => {
       expect(browserWindow.document.activeElement?.getAttribute('data-odyssey-panel-tab-id')).toBe('gold-md')
 
       // The full-name switcher stays available even when all compressed tabs fit.
-      // Its 28 px target also consumes the actual 6 px toolbar gap while mounted.
+      // The bottom panel still scrolls and keeps its independent menu button.
       list.style.columnGap = '4px'
       list.parentElement!.style.columnGap = '6px'
       Object.defineProperty(trigger, 'offsetWidth', { configurable: true, value: 28 })
@@ -231,6 +231,33 @@ describe('Figma panel tab overflow', () => {
       expect(host.querySelector('[data-odyssey-tab-overflow-trigger]')).not.toBeNull()
       await act(async () => { observers.forEach(observer => observer.trigger()) })
       expect(host.querySelector('[data-odyssey-tab-overflow-trigger]')).not.toBeNull()
+
+      // The right rail fits complete tabs without leaving invisible scrolled space.
+      host.className = 't8lSSG_panel'
+      const gameTabs = [
+        { id: 'knowledge', title: '知识库' },
+        { id: 'home-files', title: '文件' },
+        { id: 'odyssey-cyclops', title: '独眼巨人之窟' }
+      ]
+      const visible = () => Array.from(list.querySelectorAll('[data-odyssey-tab-clipped="false"]'))
+        .map(tab => tab.getAttribute('data-odyssey-panel-tab-id'))
+      let stripWidth = 196
+      Object.defineProperty(list, 'clientWidth', { configurable: true, get: () => stripWidth })
+      list.scrollLeft = 0
+      await renderTabs(gameTabs, 'odyssey-cyclops')
+      expect(visible()).toEqual(['knowledge', 'home-files', 'odyssey-cyclops'])
+      stripWidth = 136
+      await act(async () => { observers.at(-1)!.trigger() })
+      expect(visible()).toEqual(['odyssey-cyclops'])
+      expect(list.scrollLeft).toBe(0)
+      await renderTabs(gameTabs, 'knowledge')
+      expect(visible()).toEqual(['knowledge'])
+      await renderTabs(gameTabs, 'home-files')
+      expect(visible()).toEqual(['home-files'])
+      stripWidth = 310
+      await act(async () => { observers.at(-1)!.trigger() })
+      expect(visible()).toEqual(['knowledge', 'home-files', 'odyssey-cyclops'])
+      expect(list.scrollLeft).toBe(0)
     } finally {
       await act(async () => { root.unmount() })
       for (const [key, value] of Object.entries(previous)) {

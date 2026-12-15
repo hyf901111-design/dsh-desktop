@@ -88,7 +88,6 @@ body:has([data-odyssey-panel-right="closed"]) .wSkVaW_header { padding-right:56p
 .sRp_emptyState { padding-bottom:0; }
 .t8lSSG_panel .t8lSSG_tab { box-sizing:border-box; padding-inline:8px; }
 .t8lSSG_panel .t8lSSG_tabTitle { flex:0 1 auto; width:auto; }
-.t8lSSG_panel .t8lSSG_tab[title="Files"]>svg { display:none; }
 .t8lSSG_panel .t8lSSG_tabClose,.t8lSSG_panel .t8lSSG_tabClose>svg { width:12px; height:12px; }
 .sRp_conversation { padding-inline:16px; }
 /* Only a standalone loading or error message takes the centre of the reading pane. */
@@ -135,7 +134,7 @@ body:has([data-odyssey-page]) .t8lSSG_bottomPanel {
    controls on one axis. */
 .t8lSSG_panel:not(.t8lSSG_panelHidden) .t8lSSG_tabBar {
   box-sizing:border-box; height:var(--odyssey-workspace-header-height,44px); min-height:var(--odyssey-workspace-header-height,44px); flex:0 0 var(--odyssey-workspace-header-height,44px);
-  align-items:center; padding:6px 72px 6px 8px;
+  align-items:center; padding:6px 72px 6px 8px; gap:2px; container:odyssey-bar / inline-size;
 }
 .t8lSSG_panel .t8lSSG_tabList { align-items:center; }
 .t8lSSG_panel .t8lSSG_tabBar>:has(>.t8lSSG_tabBarPlus) {
@@ -392,34 +391,12 @@ body:has([data-odyssey-page="research"]) [data-dsh-panel-host][data-odyssey-pane
 .t8lSSG_bottomPanel .t8lSSG_tabBarPlus:hover { background:rgb(0 0 0 / .045); color:var(--odyssey-text); }
 [data-ds-dark-theme] .t8lSSG_bottomPanel .t8lSSG_tabBarPlus:hover { background:rgb(255 255 255 / .08); }
 
-/* Overflow is a sibling of the scroller, never painted over a tab close button. */
-.t8lSSG_panel .t8lSSG_tabList { flex:1 1 0; min-width:0; gap:4px; }
-.t8lSSG_panel [data-odyssey-panel-tab] { flex:0 0 auto; min-width:46px; max-width:160px; box-sizing:border-box; overflow:hidden; }
-.t8lSSG_panel [data-odyssey-panel-tab] > svg { flex:0 0 16px; width:16px; height:16px; }
-.t8lSSG_panel [data-odyssey-panel-tab] .t8lSSG_tabTitle { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.t8lSSG_panel [data-odyssey-panel-tab] .t8lSSG_tabClose { flex:0 0 12px; width:12px; }
-.t8lSSG_panel .t8lSSG_tabList { overflow-x:auto; overflow-y:hidden; scrollbar-width:none; }
-.t8lSSG_panel .t8lSSG_tabList::-webkit-scrollbar { display:none; }
-
-
 body :is(.wSkVaW_header,.wSkVaW_titleRow) { -webkit-app-region:drag; user-select:none; }
 body :is(.wSkVaW_header,.wSkVaW_titleRow) :is(input,textarea,[contenteditable]:not([contenteditable=false])) { user-select:text; }
 body :is(.t8lSSG_tabBar,.t8lSSG_toggleCluster) { user-select:none; }
 body .wSkVaW_header :is(button,input,select,textarea,a,[role=button],[role=tab],[contenteditable=true]),
 body .wSkVaW_header :is([role=menu],[role=listbox]) { -webkit-app-region:no-drag; }
 
-/* Keep intrinsic label sizing: inline-size containment would collapse auto-sized tabs. */
-.t8lSSG_panel .t8lSSG_tabList { position:relative; overflow:hidden; gap:2px; flex:1 1 0; }
-.t8lSSG_panel [data-odyssey-panel-tab] {
-  container-type:normal;
-  flex:1 1 0; min-width:0; max-width:160px;
-  padding-inline:min(8px, calc(24px / var(--odyssey-tab-count, 1)))!important;
-  gap:4px; position:relative;
-}
-.t8lSSG_panel [data-odyssey-panel-tab] > svg { flex:0 0 16px; min-width:16px; }
-.t8lSSG_panel [data-odyssey-panel-tab] .t8lSSG_tabTitle { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.t8lSSG_panel [data-odyssey-panel-tab] .t8lSSG_tabClose { display:flex!important; flex-shrink:0; visibility:visible; pointer-events:auto; }
-.t8lSSG_panel [data-odyssey-panel-tab][aria-selected=true] { min-width:36px; }
 /* Panel entries are portaled outside the header DOM but overlap its native drag region. */
 body .t8lSSG_toggleCluster, body [data-odyssey-panel-entry] { -webkit-app-region:no-drag; }
 
@@ -446,25 +423,40 @@ body:has(
   }
 }
 
-/* Tabs fit their labels; only inactive tabs yield width when the row is crowded. */
-.t8lSSG_panel [data-odyssey-panel-tab]{flex:0 1 auto;min-width:32px;max-width:160px}
-.t8lSSG_panel [data-odyssey-panel-tab][aria-selected=true]{flex:0 0 auto;max-width:min(160px,70%)}
-/* The resident conversation sits outside the document strip, so its label and hit target never compress. */
-.t8lSSG_panel [data-odyssey-panel-tab][data-odyssey-resident-conversation-tab] {
-  flex:none; width:max-content; min-width:0; max-width:none;
-  justify-content:center; padding-inline:8px!important;
+/* Fit complete tabs from the leading edge. The menu and + sit outside the strip. */
+.t8lSSG_panel .t8lSSG_tabList {
+  flex:1 1 0; min-width:0; max-width:max(0px, calc(var(--odyssey-tab-count, 1) * 202px - 2px));
+  gap:2px; overflow:clip;
 }
-.t8lSSG_panel [data-odyssey-resident-conversation-tab] .t8lSSG_tabTitle { flex:none; }
-.t8lSSG_panel [data-odyssey-panel-tab][data-odyssey-resident-files-tab] { min-width:max-content; flex-shrink:0; }
-.t8lSSG_panel [data-odyssey-resident-files-tab] .t8lSSG_tabTitle { flex:none; }
-
-
-/* A partial tab cannot be used reliably. Keep its scroll position
-   and let the open-tabs menu expose its full name and icon. */
-.t8lSSG_panel .t8lSSG_tabList [data-odyssey-tab-clipped="true"]:not([aria-selected=true]) { visibility:hidden; }
-
-/* Inactive tabs retain their icon when the available title space runs out. */
-.t8lSSG_panel [data-odyssey-panel-tab]:not([aria-selected=true]) .t8lSSG_tabClose{display:none!important}
+.t8lSSG_panel [data-odyssey-panel-tab] {
+  box-sizing:border-box; position:relative; overflow:hidden;
+  flex:1 1 0; min-width:min(28px,100%); max-width:200px;
+  padding-inline:6px!important; gap:4px; container:odyssey-tab / inline-size;
+}
+.t8lSSG_panel [data-odyssey-panel-tab][data-odyssey-tab-clipped="true"] { display:none; }
+.t8lSSG_panel [data-odyssey-panel-tab][aria-selected=true] { min-width:min(100%,80px); }
+.t8lSSG_panel [data-odyssey-panel-tab][aria-selected=true]:has(>button) { min-width:min(100%,136px); }
+.t8lSSG_panel [data-odyssey-panel-tab] > svg { flex:none; width:16px; height:16px; }
+.t8lSSG_panel [data-odyssey-panel-tab] .t8lSSG_tabTitle {
+  flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.t8lSSG_panel [aria-selected=true] .t8lSSG_tabClose {
+  display:flex!important; flex-shrink:0; visibility:visible; pointer-events:auto;
+}
+.t8lSSG_panel [data-odyssey-panel-tab]:not([aria-selected=true]) .t8lSSG_tabClose { display:none!important; }
+.t8lSSG_panel [data-odyssey-panel-tab][data-odyssey-resident-conversation-tab] {
+  flex:none; width:64px; min-width:0; justify-content:center;
+}
+@container odyssey-bar (width < 326px) {
+  .t8lSSG_panel [data-odyssey-panel-tab][data-odyssey-resident-conversation-tab] { width:28px; }
+}
+/* Keep the accessible name and native full-title tooltip even in icon mode. */
+@container odyssey-tab (width < 46px) {
+  .t8lSSG_panel [data-odyssey-panel-tab]:has(>svg) :is(.t8lSSG_tabTitle,.st-component-tab-label) {
+    position:absolute; width:1px; height:1px; clip-path:inset(50%);
+  }
+  .t8lSSG_panel [data-odyssey-panel-tab] > svg { margin-inline:auto; }
+}
 
 body:is([data-workspace-surface=browser],[data-workspace-surface=image-factory]) [data-browser-canvas-action],
 body[data-workspace-surface=knowledge] .t8lSSG_panel [data-browser-canvas-action]{display:none!important}

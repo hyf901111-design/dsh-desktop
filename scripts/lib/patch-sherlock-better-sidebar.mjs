@@ -1257,6 +1257,38 @@ function patchTabLayoutReads(source) {
   return source.slice(0, start) + bar + source.slice(end)
 }
 
+// A partially scrolled tab used to disappear while still taking up space.
+// Pick whole tabs in DOM order. The bottom terminal keeps its native scroller.
+function patchRightTabStrip(source) {
+  const marker = '/* odyssey:whole-right-tabs */'
+  if (!source.includes('className: sidebar_module_css_default.tabList,')) throw Error('TabBar scrollable tabs layout drifted')
+  if (source.includes(marker)) return source
+  const start = source.indexOf('function TabBar(props)')
+  const end = source.indexOf('\n\t\t//#endregion', start)
+  const bar = source.slice(start, end)
+  const anchor = 'const reveal = () => {'
+  let next = replaceExact(bar, anchor, anchor + `
+      ${marker}
+      if (el.closest("." + sidebar_module_css_default.panel)) {
+        const items = Array.from(el.querySelectorAll("[data-odyssey-panel-tab]"));
+        const selected = items.findIndex(tab => tab.getAttribute("aria-selected") === "true");
+        // Match the CSS minimum for the current title and the 28px icon + 2px gap.
+        const reserve = selected < 0 ? 0 : items[selected].querySelector("button") ? 136 : 80;
+        const count = Math.max(1, (selected < 0 ? 0 : 1) + Math.floor((el.clientWidth - reserve) / 30));
+        const first = Math.max(0, selected + 1 - count);
+        items.forEach((tab, i) => {
+          const hidden = String(i < first || i >= first + count);
+          if (tab.getAttribute("data-odyssey-tab-clipped") !== hidden)
+            tab.setAttribute("data-odyssey-tab-clipped", hidden);
+        });
+        return;
+      }`, 'whole right panel tabs')
+  // The schedule tab is inserted by the preload outside React's tab array.
+  next = replaceExact(next, '[active, tabs, hasOverflow]', '[active, tabs, hasOverflow, componentSchedulePresent, componentScheduleActive]', 'schedule tab selection')
+  next = replaceExact(next, 'String(scrollingTabs.length)', 'String(scrollingTabs.length + Number(componentSchedulePresent))', 'schedule tab width')
+  return source.slice(0, start) + next + source.slice(end)
+}
+
 function patchRightPanelDrag(source) {
   const previousMarker = '/* sherlock:right-panel-drag-collapse:v1 */'
   const marker = '/* sherlock:right-panel-drag-collapse:v2 */'
@@ -1474,7 +1506,7 @@ function patchCyclopsTab(source) {
 
 export function patchBetterSidebarClient(source) {
   source = patchCyclopsTab(source)
-  const patched = patchTabLayoutReads(patchResidentConversationMenu(patchBetterSidebarLayout(source)))
+  const patched = patchRightTabStrip(patchTabLayoutReads(patchResidentConversationMenu(patchBetterSidebarLayout(source))))
   const guard = 'if (!event.dataTransfer.types.includes(TAB_DRAG_TYPE)) return;'
   const start = patched.indexOf('function TabBar(props)')
   const end = patched.indexOf('function NodeView(props)', start)

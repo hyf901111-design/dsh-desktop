@@ -4,7 +4,7 @@ import { patchBetterSidebarClient } from '../scripts/lib/patch-sherlock-better-s
 
 const source = await readFile(new URL('../build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js', import.meta.url), 'utf8')
 const patched = patchBetterSidebarClient(source)
-const start = patched.indexOf('\t\tfunction TabBar(props) {')
+const start = patched.indexOf('function systemTabTitle(')
 const end = patched.indexOf('\n\t\t//#endregion', start)
 const renderTabBar = new Function('react', 'react_jsx_runtime', 'sidebar_module_css_default', '_deepseek_ai_dsh_client_ui_primitives', 'clsx', 't', 'requestAnimationFrame', patched.slice(start, end) + '\nreturn TabBar;')
 
@@ -12,7 +12,7 @@ type Element = { type: string; props: Record<string, any> }
 function render() {
   const stateUpdates = vi.fn()
   const jsx = (type: string, props: Record<string, any>): Element => ({ type, props })
-  const component = renderTabBar({ useState: () => [false, stateUpdates], useRef: (current: unknown) => ({ current }), useEffect: () => {}, useLayoutEffect: () => {} }, { jsx, jsxs: jsx }, new Proxy({}, { get: (_, key) => 't8lSSG_' + String(key) }), { Menu: 'Menu', IconCloseFill14: 'Close', IconPlusOutline16: 'Plus' }, (...names: string[]) => names.filter(Boolean).join(' '), (key: string) => key, (callback: () => void) => { callback(); return 1 })
+  const component = renderTabBar({ useState: () => [false, stateUpdates], useMemo: (f: () => unknown) => f(), useSyncExternalStore: () => undefined, useRef: (current: unknown) => ({ current }), useEffect: () => {}, useLayoutEffect: () => {} }, { jsx, jsxs: jsx }, new Proxy({}, { get: (_, key) => 't8lSSG_' + String(key) }), { Menu: 'Menu', IconCloseFill14: 'Close', IconPlusOutline16: 'Plus' }, (...names: string[]) => names.filter(Boolean).join(' '), (key: string) => key, (callback: () => void) => { callback(); return 1 })
   const props = {
     paneId: 'research', active: 'conversation',
     tabs: [
@@ -28,7 +28,7 @@ function render() {
 describe('Final Research tab strip keeps the new-tab menu outside scrolling titles', () => {
   it('renders only tab items in the scroller and the original Menu as its sibling', () => {
     const { tree, props } = render()
-    const [list, overflowTrigger, , menu] = tree.props.children as [Element, false, false, Element]
+    const [, list, overflowTrigger, , menu] = tree.props.children as [undefined, Element, false, false, Element]
     const tabItems = list.props.children as Element[]
     expect(tree.props.className).toBe('t8lSSG_tabBar')
     expect(list.props.className).toBe('t8lSSG_tabList')
@@ -43,7 +43,7 @@ describe('Final Research tab strip keeps the new-tab menu outside scrolling titl
 
   it('preserves opening, option selection/closing, tab activation, and pinned restrictions', () => {
     const { tree, props, stateUpdates } = render()
-    const [list, overflowTrigger, , menu] = tree.props.children as [Element, false, false, Element]
+    const [, list, overflowTrigger, , menu] = tree.props.children as [undefined, Element, false, false, Element]
     menu.props.anchor.props.onClick()
     expect(stateUpdates).toHaveBeenCalledWith(expect.any(Function))
     expect(stateUpdates.mock.calls[0]![0](false)).toBe(true)
@@ -57,8 +57,8 @@ describe('Final Research tab strip keeps the new-tab menu outside scrolling titl
     const [pinned, file] = tabItems as [Element, Element, ...Element[]]
     expect(pinned.props.draggable).toBe(false)
     expect(pinned.props.children.at(-1)).toBeNull()
-    file.props.onClick()
-    expect(props.onActivate).toHaveBeenCalledWith('file-0')
+    file.props.onClick({ isTrusted: true })
+    expect(props.onActivate).toHaveBeenCalledWith('file-0', true)
     file.props.children.at(-1).props.onClick({ stopPropagation: vi.fn() })
     expect(props.onClose).toHaveBeenCalledWith('file-0')
   })
