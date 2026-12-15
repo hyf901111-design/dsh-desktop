@@ -144,11 +144,16 @@ export class CaveGame {
     this.moving = false
   }
   pull() {
-    if (!this.active || this.cooldown > 0 || this.shot || this.charging) return
+    // Remember a held press during recovery so the next charge starts without another click.
+    if (!this.active || this.charging) return
     this.charging = true
   }
   release() {
     if (!this.charging || !this.active) return
+    if (this.cooldown > 0 || this.shot) {
+      this.charging = false
+      return
+    }
     this.shot = {
       start: { ...this.hero },
       end: { ...this.aim },
@@ -158,7 +163,8 @@ export class CaveGame {
       power: this.charge
     }
     this.shots++
-    this.cooldown = 0.48
+    // Quick taps are useful when moving, but sustained accurate charges should win on damage.
+    this.cooldown = 0.86 - this.charge * 0.62
     this.charging = false
     this.charge = 0
     this.cue('shoot')
@@ -350,7 +356,7 @@ export class CaveGame {
       this.act(dt, move)
     }
     this.left = this.charging || this.shot ? this.aim.x < this.hero.x : dx ? dx < 0 : this.left
-    if (this.charging && this.charge < 1) {
+    if (this.charging && !this.shot && !this.cooldown && this.charge < 1) {
       this.charge = Math.min(1, this.charge + dt / chargeTime)
       if (this.charge === 1) this.cue('charged')
     }

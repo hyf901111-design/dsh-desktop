@@ -64,7 +64,7 @@ it('distinguishes charged hits on the animated eye, body and a killing shot', ()
     advance(g, chargeTime * power)
     g.aim = { ...g.boss }
     g.release()
-    advance(g, 0.5)
+    advance(g, 0.9)
     expect(before - g.hp).toBe(power ? 10 : 5)
   }
   g.pull()
@@ -145,4 +145,26 @@ it('keeps the best score across launches without mixing profiles or difficulty l
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+})
+
+it('buffers holding during recovery without letting repeated taps outrun full charges', () => {
+  const g = fight()
+  g.aim = { ...g.boss }
+  g.pull()
+  g.release()
+  const gap = g.cooldown
+  const first = g.shot
+  advance(g, 0.03)
+  g.pull()
+  g.release()
+  expect(g.shot).toBe(first)
+  expect(g.shots).toBe(2)
+  g.pull()
+  advance(g, 0.4)
+  expect(g.charge).toBe(0)
+  advance(g, gap + chargeTime)
+  expect(g.charge).toBe(1)
+  g.release()
+  expect(g.shots).toBe(3)
+  expect(chargeTime + g.cooldown).toBeLessThan(2 * gap)
 })
