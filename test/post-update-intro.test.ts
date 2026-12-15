@@ -4,8 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { claimPostUpdateIntro, preparePostUpdateIntro } from '../src/main/post-update-intro'
 
-const releaseVersion = '1.9.1'
-
+const releaseVersion = '2.0.0'
 let profile: string
 beforeEach(() => { profile = mkdtempSync(join(tmpdir(), 'odyssey-update-intro-')) })
 afterEach(() => rmSync(profile, { recursive: true, force: true }))
@@ -16,48 +15,50 @@ function installReceipt(version: string): void {
   writeFileSync(join(harness, 'bundled-plugin-profile.json'), JSON.stringify({ version: 1, appVersion: version }))
 }
 
-describe('1.9.1 update introduction', () => {
-  it('claims a verified upgrade once, even if the user closes the dialog immediately', () => {
-    installReceipt('1.9.0')
-    writeFileSync(join(profile, 'post-update-intro-1.9.0.shown'), '')
-    preparePostUpdateIntro(profile, releaseVersion)
-    installReceipt(releaseVersion)
-    expect(claimPostUpdateIntro(profile, releaseVersion)).toBe(true)
-    expect(claimPostUpdateIntro(profile, releaseVersion)).toBe(false)
-    installReceipt('1.9.0')
-    preparePostUpdateIntro(profile, releaseVersion)
-    expect(claimPostUpdateIntro(profile, releaseVersion)).toBe(false)
+describe('Cyclops update introduction', () => {
+  it.each([releaseVersion, '2.0.1'])('shows the game once on upgrade to %s even after the creation guide', version => {
+    installReceipt('1.9.18')
+    writeFileSync(join(profile, 'post-update-intro-1.9.1.shown'), '')
+    writeFileSync(join(profile, 'post-update-intro-cyclops.shown'), '')
+    writeFileSync(join(profile, 'first-install-intro.shown'), '')
+    preparePostUpdateIntro(profile, version)
+    installReceipt(version)
+    expect(claimPostUpdateIntro(profile)).toBe('cyclops')
+    expect(claimPostUpdateIntro(profile)).toBe(false)
+    installReceipt('1.9.18')
+    preparePostUpdateIntro(profile, version)
+    expect(claimPostUpdateIntro(profile)).toBe(false)
   })
 
-  it('keeps an eligible update pending if startup stops before the main interface is ready', () => {
+  it('keeps the game pending across interrupted startup and replaces an unseen first-install prompt', () => {
+    preparePostUpdateIntro(profile, '1.7.5')
     installReceipt('1.7.5')
     preparePostUpdateIntro(profile, releaseVersion)
     installReceipt(releaseVersion)
     preparePostUpdateIntro(profile, releaseVersion)
-    expect(claimPostUpdateIntro(profile, releaseVersion)).toBe(true)
+    expect(claimPostUpdateIntro(profile)).toBe('cyclops')
+    expect(claimPostUpdateIntro(profile)).toBe(false)
   })
 
-  it('shows the same introduction once for a fresh install of the current version', () => {
-    const current = '1.8.9'
-    preparePostUpdateIntro(profile, current)
-    installReceipt(current)
-    preparePostUpdateIntro(profile, current)
-    expect(claimPostUpdateIntro(profile, current)).toBe(true)
-    expect(claimPostUpdateIntro(profile, current)).toBe(false)
-    preparePostUpdateIntro(profile, '1.9.0')
-    expect(claimPostUpdateIntro(profile, '1.9.0')).toBe(false)
+  it('retains the creation guide on a fresh install and skips later unrelated updates', () => {
+    preparePostUpdateIntro(profile, releaseVersion)
+    installReceipt(releaseVersion)
+    preparePostUpdateIntro(profile, releaseVersion)
+    expect(claimPostUpdateIntro(profile)).toBe('app-factory')
+    expect(claimPostUpdateIntro(profile)).toBe(false)
+    preparePostUpdateIntro(profile, '2.0.1')
+    expect(claimPostUpdateIntro(profile)).toBe(false)
   })
 
-  it.each([releaseVersion, '1.9.2', 'broken', '1.9.1-beta.1'])('does not treat an installation receipt for %s as an upgrade', version => {
+  it.each([releaseVersion, '2.0.1', 'broken', '1.9.18-beta.1'])('rejects an invalid or non-upgrade receipt for %s', version => {
     installReceipt(version)
     preparePostUpdateIntro(profile, releaseVersion)
-    expect(claimPostUpdateIntro(profile, releaseVersion)).toBe(false)
+    expect(claimPostUpdateIntro(profile)).toBe(false)
   })
 
-  it.each(['1.8.6', '1.8.8', '1.8.7-beta.1'])('does not show on %s even with a pending 1.8.7 prompt', version => {
-    installReceipt('1.8.4')
-    preparePostUpdateIntro(profile, releaseVersion)
+  it.each(['1.9.18', '1.9.17', '1.9.19', '2.0.0-beta.1'])('does not announce a same version, downgrade or preview %s', version => {
+    installReceipt('1.9.18')
     preparePostUpdateIntro(profile, version)
-    expect(claimPostUpdateIntro(profile, version)).toBe(false)
+    expect(claimPostUpdateIntro(profile)).toBe(false)
   })
 })

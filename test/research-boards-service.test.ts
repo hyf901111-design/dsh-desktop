@@ -1575,6 +1575,23 @@ it('hydrates retained invitation rows when role and terminal events use new noti
   ).toBe(true)
 })
 
+it('fetches a chest notification before socket delivery and shows its banner only once', async () => {
+  const received = vi.fn()
+  const listed: (Notification & { cursor: number })[] = []
+  const t = make(undefined, received, listed)
+  await ready(t)
+  const notice = { notificationId: 'cyclops-chest:run', eventVersion: 1, type: 'quotaReset', boardId: '',
+    boardTitle: '独眼巨人宝箱', category: 'cyclopsChest', message: '5 小时额度已补充 30 AFP。可随时继续游玩。距本次通关满 5 小时后，再次获胜即可开启下一个宝箱。',
+    readAt: null, cursor: 1, createdAt: Date.now() }
+  listed.push(notice)
+  await t.service.refreshNotifications()
+  expect(received).toHaveBeenCalledWith('u', expect.objectContaining({ notificationId: notice.notificationId }))
+  expect(notificationBannerText(received.mock.calls[0]![1], false)).toEqual({ title: notice.boardTitle, body: notice.message })
+  const watch = t.watches.find(w => w.scope.scope === 'notifications' && !w.closed)!
+  watch.listener({ type: 'notification', notification: notice })
+  await t.service.refreshNotifications()
+  expect(received).toHaveBeenCalledTimes(1)
+})
 it('presents fresh unread notices once across catch-up and live delivery without replaying history', async () => {
   const received = vi.fn()
   const base = { eventVersion: 1, type: 'quotaReset', boardId: '', boardTitle: '全员通知', message: '第一行\n第二行', readAt: null }

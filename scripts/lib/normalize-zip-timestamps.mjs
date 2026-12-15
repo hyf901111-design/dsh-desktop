@@ -1,8 +1,9 @@
+import { layoutMacUpdate } from './mac-update-layout.mjs'
 import { open } from 'node:fs/promises'
 
 // Keep this epoch stable across releases. The first transition still compares
 // against old, variable timestamps; the full saving starts with two normalized
-// archives. Archive metadata only: never rewrite compressed or signed contents.
+// archives. The plain normalizer only updates metadata. Release copies additionally use the lossless ZIP layout.
 const UNIX_TIME = 946684800 // 2000-01-01 UTC
 const DOS_DATE = 10273 // 2000-01-01, with time 00:00:00
 const WINDOWS_TIME = (BigInt(UNIX_TIME) + 11644473600n) * 10000000n
@@ -83,7 +84,11 @@ export async function verifyZipTimestamps(filename) {
   return processZipTimestamps(filename, false)
 }
 
-async function processZipTimestamps(filename, normalize) {
+export async function prepareUpdateZip(filename) {
+  return processZipTimestamps(filename, true, true)
+}
+
+async function processZipTimestamps(filename, normalize, optimize = false) {
   const file = await open(filename, normalize ? 'r+' : 'r')
   try {
     const { size } = await file.stat()
@@ -133,6 +138,7 @@ async function processZipTimestamps(filename, normalize) {
     const central = await read(centralPosition, centralSize)
     const patches = []
     const ranges = []
+    const layout = []
     let position = 0
     let entries = 0
     // Keep memory bounded to the central directory and changed local headers.
@@ -204,6 +210,10 @@ async function processZipTimestamps(filename, normalize) {
       if (originalHeader && !header.equals(originalHeader)) {
         throw new Error('Central ZIP header timestamps are not normalized.')
       }
+      if (optimize) layout.push({
+        ...entry, localLength, header, name: header.toString('utf8', 46, 46 + nameLength),
+        end: localEnd, descriptor: localEnd - entry.offset - localLength - entry.compressed
+      })
       ranges.push([entry.offset, localEnd])
       position += length
       entries++
@@ -225,7 +235,10 @@ async function processZipTimestamps(filename, normalize) {
       }
     }
     await file.sync()
-    return { entries, size }
+    const revised = optimize ? await layoutMacUpdate({
+      filename, read, central, centralPosition, centralEnd, endPosition, size, entries: layout, zip64
+    }) : undefined
+    return { entries, size: revised ?? size }
   } finally {
     await file.close()
   }

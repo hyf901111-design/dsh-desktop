@@ -562,3 +562,11 @@ it('leaves shortcut geometry alone while conversation content streams', async ()
     expect(rail.isConnected).toBe(true)
   } finally { manager.dispose(); reads.mockRestore(); await win.happyDOM.abort() }
 })
+
+it('keeps the Cyclops launcher out of both customizable navigation regions', () => {
+  const config = normalizeNavigationShortcuts({
+    side: ['odyssey-cyclops', 'browser'], top: ['odyssey-cyclops', 'messaging']
+  })
+  expect(config.side).not.toContain('odyssey-cyclops')
+  expect(config.top).not.toContain('odyssey-cyclops')
+})

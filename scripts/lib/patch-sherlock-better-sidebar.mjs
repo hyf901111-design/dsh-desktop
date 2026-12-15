@@ -1257,6 +1257,38 @@ function patchTabLayoutReads(source) {
   return source.slice(0, start) + bar + source.slice(end)
 }
 
+// A partially scrolled tab used to disappear while still taking up space.
+// Pick whole tabs in DOM order. The bottom terminal keeps its native scroller.
+function patchRightTabStrip(source) {
+  const marker = '/* odyssey:whole-right-tabs */'
+  if (!source.includes('className: sidebar_module_css_default.tabList,')) throw Error('TabBar scrollable tabs layout drifted')
+  if (source.includes(marker)) return source
+  const start = source.indexOf('function TabBar(props)')
+  const end = source.indexOf('\n\t\t//#endregion', start)
+  const bar = source.slice(start, end)
+  const anchor = 'const reveal = () => {'
+  let next = replaceExact(bar, anchor, anchor + `
+      ${marker}
+      if (el.closest("." + sidebar_module_css_default.panel)) {
+        const items = Array.from(el.querySelectorAll("[data-odyssey-panel-tab]"));
+        const selected = items.findIndex(tab => tab.getAttribute("aria-selected") === "true");
+        // Match the CSS minimum for the current title and the 28px icon + 2px gap.
+        const reserve = selected < 0 ? 0 : items[selected].querySelector("button") ? 136 : 80;
+        const count = Math.max(1, (selected < 0 ? 0 : 1) + Math.floor((el.clientWidth - reserve) / 30));
+        const first = Math.max(0, selected + 1 - count);
+        items.forEach((tab, i) => {
+          const hidden = String(i < first || i >= first + count);
+          if (tab.getAttribute("data-odyssey-tab-clipped") !== hidden)
+            tab.setAttribute("data-odyssey-tab-clipped", hidden);
+        });
+        return;
+      }`, 'whole right panel tabs')
+  // The schedule tab is inserted by the preload outside React's tab array.
+  next = replaceExact(next, '[active, tabs, hasOverflow]', '[active, tabs, hasOverflow, componentSchedulePresent, componentScheduleActive]', 'schedule tab selection')
+  next = replaceExact(next, 'String(scrollingTabs.length)', 'String(scrollingTabs.length + Number(componentSchedulePresent))', 'schedule tab width')
+  return source.slice(0, start) + next + source.slice(end)
+}
+
 function patchRightPanelDrag(source) {
   const previousMarker = '/* sherlock:right-panel-drag-collapse:v1 */'
   const marker = '/* sherlock:right-panel-drag-collapse:v2 */'
@@ -1447,8 +1479,34 @@ function patchRightPanel(source) {
   return patchPendingConversationPanel(patchRightPanelDrag(stripPendingConversationPanel(source)))
 }
 
+// Let the sidebar own deduplication, tab selection, splits and teardown. Only the
+// active game needs a renderer. Keep the game code in the desktop preload.
+function patchCyclopsTab(source) {
+  const anchor = 'function builtinTabs(ctx, options = {}) {\n\t\t\treturn ['
+  if (source.includes('/* odyssey:cyclops-tab */') || !source.includes('function builtinTabs(')) return source
+  return replaceExact(source, anchor, anchor + `
+        /* odyssey:cyclops-tab */
+        {
+          id: "odyssey-cyclops",
+          title: () => document.documentElement.dataset.odysseyLocale === 'en' ? 'Cave of the Cyclops' : '独眼巨人之窟',
+          icon: () => researchTabIcon({type:'odyssey-cyclops'}, react_jsx_runtime.jsx),
+          order: 110, single: true,
+          component: function CyclopsTab({visible}) {
+            const ref = react.useRef(null)
+            react.useLayoutEffect(() => {
+              const host = ref.current
+              host.dispatchEvent(new Event('odyssey:cyclops-mount', {bubbles:true}))
+              return () => host.dispatchEvent(new Event('odyssey:cyclops-dispose'))
+            }, [])
+            return react_jsx_runtime.jsx('div', {ref, 'data-cyclops-panel': visible ? 'active' : 'hidden',
+              style:{position:'relative',width:'100%',height:'100%',minWidth:0,minHeight:0}})
+          }
+        },`, 'cyclops tab')
+}
+
 export function patchBetterSidebarClient(source) {
-  const patched = patchTabLayoutReads(patchResidentConversationMenu(patchBetterSidebarLayout(source)))
+  source = patchCyclopsTab(source)
+  const patched = patchRightTabStrip(patchTabLayoutReads(patchResidentConversationMenu(patchBetterSidebarLayout(source))))
   const guard = 'if (!event.dataTransfer.types.includes(TAB_DRAG_TYPE)) return;'
   const start = patched.indexOf('function TabBar(props)')
   const end = patched.indexOf('function NodeView(props)', start)
@@ -1462,7 +1520,7 @@ export function patchBetterSidebarClient(source) {
 
 function patchBetterSidebarLayout(source) {
   if(source.includes('/* sherlock:native-knowledge-editor:v1 */'))
-    return patchSidebarPptxToolbar(patchRightPanel(patchResidentConversationTab(patchSidebarSystemTitles(source))))
+    return patchSidebarPptxToolbar(patchRightPanel(patchResidentConversationTab(patchSidebarSystemTitles(patchResearchTabIcons(source)))))
   source=stripPendingConversationPanel(source)
   source = patchSubagentAvatars(source, 'task-tree')
   source = patchSidebarPptxToolbar(source)

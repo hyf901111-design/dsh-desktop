@@ -75,6 +75,7 @@ export class AccountService {
       fetch?: typeof fetch
       clientVersion?: string
       onHostedQuotaChanged?: () => void
+      onCyclopsOpened?: () => void
     } = {}
   ) {
     this.origin = collaborationOrigin(collaborationOptions.origin)
@@ -643,6 +644,24 @@ export class AccountService {
       if (generation === this.generation && this.authenticated) this.collaborationOptions.onHostedQuotaChanged?.()
     }
   }
+  private async cyclopsChest(input: unknown): Promise<unknown> {
+    const generation = this.generation
+    const offline = { error: { code: 'OFFLINE' } }
+    if (!this.authenticated) return { error: { code: 'LOGIN_REQUIRED' } }
+    try {
+      const body = Buffer.from(JSON.stringify(input))
+      if (body.length > 256_000) return { error: { code: 'CYCLOPS_INVALID' } }
+      const reply = await this.hostedRequest('cyclops', AbortSignal.timeout(12000), body)
+      const result = await reply.json()
+      if (generation !== this.generation) return { error: { code: 'SESSION_CHANGED' } }
+      if (!reply.ok) return result?.error ? result : offline
+      if (result?.state === 'opened') {
+        if (result.restored > 0) this.collaborationOptions.onHostedQuotaChanged?.()
+        this.collaborationOptions.onCyclopsOpened?.()
+      }
+      return result
+    } catch { return offline }
+  }
   private async hostedQuota(): Promise<unknown> {
     if (!this.authenticated) return { user: null }
     const generation = this.generation
@@ -761,6 +780,7 @@ export class AccountService {
     this.server?.closeAllConnections()
   }
   invoke(action: string, input: unknown) {
+    if (action === 'cyclops-chest') return this.cyclopsChest(input)
     if (action === 'ai-quota') return this.hostedQuota()
     if (action === 'ai-catalog-status') return this.hostedCatalogStatus()
     return this.serialize(() => this.perform(action, input))

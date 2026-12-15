@@ -961,6 +961,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   opacity: 0; pointer-events: none;
 }
 .im-contact-assistant-row:is(:hover,:has(:focus-visible)) > .im-contact-assistant-shortcut { opacity: 1; pointer-events: auto; }
+.im-header > .im-contact-assistant-shortcut { flex: none; width: 30px; height: 30px; }
 .im-contact-assistant-shortcut > .im-avatar, .im-profile-assistant > .im-avatar { width: 26px; height: 26px; }
 .im-assistant-contact-row .im-athena-contact { padding-right: 32px !important; }
 .im-assistant-name { display: flex; align-items: center; gap: 6px; min-width: 0; }

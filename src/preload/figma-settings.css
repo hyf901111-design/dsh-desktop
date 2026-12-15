@@ -113,6 +113,7 @@ body[data-ds-dark-theme] .VOzbGW_overlay .zGbnIq_addButton{--settings-provider-c
 .VOzbGW_overlay .sherlock-about-release-items li{position:relative;padding-left:16px}
 .VOzbGW_overlay .sherlock-about-release-items li:before{content:'•';position:absolute;left:0}
 .sherlock-about-changelog-heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px 16px}
+.sherlock-about-changelog-heading .sherlock-about-title{margin-right:auto}
 .sherlock-about-changelog-heading button{appearance:none;border:0;border-radius:6px;background:var(--about-button);color:var(--about-text);font:inherit;font-size:13px;cursor:pointer;padding:5px 10px}
 .sherlock-about-changelog-heading button:hover{text-decoration:underline}
 .VOzbGW_overlay .sherlock-about-check:disabled{opacity:.6}

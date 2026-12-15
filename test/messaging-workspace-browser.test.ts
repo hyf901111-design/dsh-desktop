@@ -1801,7 +1801,8 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
       contactAssistant:bot, memberIds:['guest','owner'] }
     const conversationId = 'group:shared'
     const messages = [guest,bot,owner].map((p,i) => ({ id:'msg-'+i, conversationId, status:'sent',
-      senderId:p.id, senderName:p.name, text:['几点？','时间待定','下午三点'][i],
+      senderId:p.id, senderName:p===bot ? '林知夏的Paris' : p.name, replyTo:i===2 ? 'msg-1' : undefined,
+      text:['几点？','时间待定','下午三点'][i],
       createdAt:Date.now()+i, mentions:[], attachments:[] }))
     const snapshot = { status:'online', accountId:self.id, addedContactIds:[], unread:0, refreshedAt:Date.now(),
       directory:{ self,organization:{ id:'org',name:'组织' },contacts:[guest,owner],rooms:[room] },
@@ -1818,6 +1819,16 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
         {...snapshot.conversations[0], id:'group:second',title:second.name,memberIds:second.memberIds,unread:3},
         {id:'direct:guest',kind:'direct',title:'周宁',unread:3,updatedAt:Date.now()})
     }
+    window.rename = () => {
+      const name = window.ownerView ? '周宁与海棠的会话' : '林知夏的海棠'
+      messages.push({ ...messages[1], id:'msg-3', createdAt:messages[2].createdAt+1, text:'Paris 是旧称' })
+      snapshot.directory = { ...snapshot.directory, rooms: [
+        { ...room, name, contactAssistant:{ ...bot, name:'海棠', character:'apollo' } },
+        ...snapshot.directory.rooms.slice(1)
+      ] }
+      snapshot.conversations[0] = { ...snapshot.conversations[0], title:name, lastMessage:messages.at(-1) }
+      document.dispatchEvent(new Event('sherlock:messaging-changed'))
+    }
     mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
       filePath:()=>'',copyText:async()=>{},request:async req=>{
         if (req.action==='mark-read') {
@@ -1832,7 +1843,7 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
           window.sent=req
           return {...messages[2],id:'sent',text:req.text}
         }
-        return snapshot
+        return structuredClone(snapshot)
       }
     }).open()
   ` }, bundle:true, format:'iife', write:false, loader:{'.png':'dataurl','.webp':'dataurl','.css':'text','.svg':'dataurl'} })
@@ -1893,9 +1904,22 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
         expect(await reception.count()).toBe(0)
       }
       await page.getByText(ownerView ? /以本人身份回复/ : /智能体主人可查看/).waitFor()
-      expect(await page.locator('.im-sender').allTextContents()).toEqual(ownerView ? ['周宁','Paris'] : ['Paris','林知夏'])
+      expect(await page.locator('.im-sender').allTextContents()).toEqual(ownerView ? ['周宁','林知夏的Paris'] : ['林知夏的Paris','林知夏'])
       expect(await page.getByRole('button',{name:'群资料和成员'}).count()).toBe(0)
+      await page.evaluate(() => Reflect.get(window, 'rename')())
+      const title = ownerView ? '周宁与海棠的会话' : '林知夏的海棠'
+      await page.locator('.workspace-app-title').filter({hasText:title}).waitFor()
+      const renamed = page.locator('.im-sidebar .im-session').filter({hasText:title})
+      expect(await renamed.locator('small').textContent()).toBe('林知夏的海棠：Paris 是旧称')
+      expect(await renamed.locator('[data-character=apollo]').count()).toBe(1)
+      await expect.poll(() => page.locator('.im-sender').allTextContents()).toEqual(ownerView
+        ? ['周宁','林知夏的海棠','林知夏的海棠'] : ['林知夏的海棠','林知夏','林知夏的海棠'])
+      const old = page.locator('[data-message-id="msg-1"]')
+      expect(await old.locator('.im-sender').textContent()).toBe('林知夏的海棠')
+      expect(await old.locator('.im-message-avatar [data-character=apollo]').count()).toBe(1)
+      expect(await page.locator('.im-quote').textContent()).toBe('林知夏的海棠 · 时间待定')
       if (!ownerView) { await page.close(); continue }
+      expect(await page.locator('.im-reception-rows .im-session strong').allTextContents()).toEqual([title,'赵云与Paris的会话'])
       const first = page.locator('[data-message-id="msg-0"]')
       await first.locator('.im-bubble').hover()
       const bar = first.locator('.im-hover-actions')
@@ -1908,5 +1932,67 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
         conversationId:'group:shared', text:'改成四点', replyTo:'msg-0'
       })
     }
+  } finally { await browser.close() }
+}, 15000)
+
+it('opens the contact assistant only from the direct chat header and keeps recent timestamps visible', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
+    import { mountMessagingWorkspace } from './src/preload/messaging/workspace'
+    import { mountFloatingSurfaces } from './src/preload/floating-surfaces'
+    import { mountWorkspaceTopbarStyles } from './src/preload/workspace-topbar'
+    import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
+    mountWorkspaceTopbarStyles(document)
+    mountFloatingSurfaces(document)
+    const bot = {id:'assistant-seat', name:'Athena', character:'athena', ownerId:'lin', requesterId:'me'}
+    const room = {id:'shared', memberIds:['me','lin'], name:'林知夏的Athena', contactAssistant:bot}
+    const dm = {id:'direct:lin',title:'林知夏',kind:'direct',memberIds:room.memberIds,updatedAt:Date.now(),unread:2}
+    const shared = {...dm, id:'group:shared',kind:'group',title:room.name,unread:0}
+    const snapshot = {status:'online',accountId:'me',addedContactIds:[],unread:2,refreshedAt:Date.now(),
+      conversations:[dm,shared,{...dm,id:'direct:wu',title:'吴青',memberIds:['me','wu'],unread:0}],
+      directory:{self:{id:'me',name:'齐安'},organization:{id:'team',name:'设计'},
+        contacts:[{id:'lin',name:'林知夏'},{id:'wu',name:'吴青'}],rooms:[room],contactAssistants:[bot]}}
+    window.opens = []
+    mountMessagingWorkspace(document,new WorkspaceSurfaceHost(document),{
+      filePath:()=>'',copyText:async()=>{},request:async req=>{
+        if(req.action==='open-contact-assistant'){window.opens.push(req);return shared}
+        if(req.action==='thread')return {conversationId:req.conversationId,messages:[],
+          draft:{conversationId:req.conversationId,text:'',mentions:[],attachments:[]}}
+        if(req.action==='list-reactions')return {messages:[],recent:[]}
+        return snapshot
+      }
+    }).open()
+  ` }, bundle:true, format:'iife', write:false, loader:{'.png':'dataurl','.webp':'dataurl','.css':'text','.svg':'dataurl'} })
+  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  try {
+    const page = await browser.newPage({viewport:{width:660,height:620}})
+    page.setDefaultTimeout(3500)
+    await page.setContent(`<!doctype html><style>body{margin:0;display:flex;height:100vh}aside{width:210px}main{flex:1;position:relative}</style>
+      <aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div data-srb-navigation-scroll></div></aside>
+      <main class="pI_x6G_centerCol" data-pane="conversation"></main>`)
+    await page.addScriptTag({content:bundle.outputFiles[0]!.text})
+    const row = page.getByRole('button',{name:'林知夏，2 条未读'})
+    const shortcut = page.locator('.im-recent .im-contact-assistant-shortcut')
+    const top = page.locator('.im-header .im-contact-assistant-shortcut')
+    const time = row.locator('time')
+    await time.waitFor()
+    await row.hover()
+    expect(await shortcut.count()).toBe(0)
+    expect(await time.isVisible()).toBe(true)
+    const title = page.locator('.im-header .workspace-app-title')
+    await row.click()
+    await top.waitFor()
+    expect(await top.locator('[data-character=athena]').count()).toBe(1)
+    expect(await top.evaluate((el: Element) => el.getBoundingClientRect().right <= el.nextElementSibling!.getBoundingClientRect().left)).toBe(true)
+    await page.getByRole('tab',{name:'文件',exact:true}).click()
+    await top.hover()
+    await page.getByRole('tooltip',{name:'林知夏的主智能体'}).waitFor()
+    await top.click()
+    await title.filter({hasText:'林知夏的Athena'}).waitFor()
+    const action = {action:'open-contact-assistant',accountId:'me',ownerId:'lin'}
+    expect(await page.evaluate(() => Reflect.get(window,'opens'))).toEqual([action])
+    await page.getByRole('button',{name:'吴青',exact:true}).click()
+    await title.filter({hasText:'吴青'}).waitFor()
+    expect(await top.count()).toBe(0)
   } finally { await browser.close() }
 }, 15000)

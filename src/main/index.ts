@@ -213,6 +213,7 @@ import { registerAppFactoryAssets } from './app-factory-assets'
 import { FACTORY_BUNDLE_SCHEME } from '../shared/app-factory-bundle'
 import { registerFactoryBundles } from './app-factory-bundles'
 import { registerFactoryDeployments } from './app-factory-deployment'
+import { cyclopsRecord } from './cyclops-records'
 import { registerNavigationShortcutPreferences } from './navigation-shortcut-preferences'
 import { CustomHomeWallpaperStore, registerCustomHomeWallpapers } from './custom-home-wallpapers'
 import { initializeFirstLaunchAppearance, registerHomeThemePreferences } from './home-theme-preferences'
@@ -938,6 +939,9 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
     const owner = navigationOwner()
     return owner === null ? null : createHash('sha256').update(owner).digest('hex')
   }
+  ipcMain.removeAllListeners('cyclops:record')
+  registerTrustedMainWindowListener(ipcMain, 'cyclops:record', () => mainWindow,
+    (_event, hard: unknown, score?: unknown) => cyclopsRecord(userData, factoryProfile(), hard, score), null)
   const factoryProjects = registerFactoryProjects(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
   athenaFactory = factoryProjects
   registerFactoryAi(ipcMain, () => mainWindow, () => accountService, factoryProjects.allowsAi)
@@ -1498,7 +1502,7 @@ async function bootstrap(): Promise<void> {
   const previewUpdates = developmentBuild && process.platform === 'win32' && await initializeWindowsPreviewUpdates()
   registerUpdateHandlers(() => mainWindow)
   registerTrustedMainWindowHandler(ipcMain, POST_UPDATE_INTRO_CLAIM_CHANNEL, () => mainWindow,
-    () => app.isPackaged && claimPostUpdateIntro(app.getPath('userData'), app.getVersion()))
+    () => app.isPackaged && claimPostUpdateIntro(app.getPath('userData')))
   setUpdateRestartPreparation(() => prepareUpdateRestart(mainWindow, ipcMain, async () => {
     if (!researchBoardsService) throw Error('研究服务尚未就绪，应用尚未退出。')
     await researchBoardsService.prepareForUpdateRestart()
@@ -1908,6 +1912,7 @@ async function bootstrap(): Promise<void> {
   accountService = new AccountService(join(app.getPath('userData'), 'accounts'), {
     origin: acceptanceOrigin,
     clientVersion: app.getVersion(),
+    onCyclopsOpened: () => { void researchBoardsService?.refreshNotifications() },
     onHostedQuotaChanged: () => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('account:quota-changed')
     }

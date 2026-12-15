@@ -19,7 +19,7 @@ try {
   const inviteInput = action({count:2,maxUses:1,days:7,label:'聚焦验证'})
   let r=await call('/api/invites',inviteInput)
   assert.equal(r.status,200,JSON.stringify(r.data));assert.equal(r.data.invites.length,2)
-  const code=r.data.invites[0].code, inviteId=r.data.invites[0].id
+  const code=r.data.invites[0].code, inviteId=r.data.invites[0].id, unusedId=r.data.invites[1].id
   assert.equal((await call('/api/invites',inviteInput)).status,409)
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM invites').first()).n,2)
   r=await call('/v1/account/register',{username:'admin_test',password:'initial-password-123',invite:code})
@@ -64,5 +64,32 @@ try {
   assert.equal((await call(`/api/users/${user.id}/reset-password`,{operationId:crypto.randomUUID(),reason:''})).status,400)
   assert.equal((await call('/api/invites',action({count:21,maxUses:1,days:7}))).status,400)
   assert.equal((await call('/api/usage?days=10000')).status,400)
-  console.log('PASS 管理接口：登录时间、活动、真实账号改密与会话撤销、停用恢复、邀请码核销、幂等重试、参数化检索、用量及无敏感值审计。')
+  // The already redeemed invitation must not switch to expired at the deadline.
+  await db.prepare('UPDATE invites SET expires_at=unixepoch() WHERE hash=?').bind(inviteId).run()
+  const fixtures=[
+    ['available',1,3600,0],['expired',1,0,0],['expired',0,-3600,0],
+    ['exhausted',2,3600,0],['exhausted',2,-3600,0],['disabled',2,-3600,1],['disabled',0,3600,1]
+  ]
+  const expected=new Map([[inviteId,'exhausted'],[unusedId,'available']])
+  for(const [status,uses,offset,disabled] of fixtures){
+    const id=crypto.randomUUID().replaceAll('-','').repeat(2)
+    await db.prepare('INSERT INTO invites(hash,max_uses,uses,expires_at,disabled) VALUES(?,2,?,unixepoch()+?,?)').bind(id,uses,offset,disabled).run()
+    expected.set(id,status)
+  }
+  const listInvites=async status=>(await call('/api/invites?status='+status)).data
+  for(const status of ['all','available','exhausted','expired','disabled']){
+    const result=await listInvites(status)
+    const matching=[...expected].filter(([,s])=>status==='all'||s===status)
+    assert.equal(result.total,matching.length)
+    assert.deepEqual(new Map(result.invites.map(i=>[i.id,i.status])),new Map(matching))
+    assert.ok(result.nextExpiry>result.asOf)
+  }
+  assert.equal((await call('/api/overview')).data.availableInvites,(await listInvites('available')).total)
+  assert.equal((await call('/api/invites?status=exhausted&q=聚焦验证')).data.total,1)
+  assert.equal((await call('/api/invites?status=expired&q=聚焦验证')).data.total,0)
+  for(const disabled of [true,false]){
+    assert.equal((await call(`/api/invites/${inviteId}/status`,action({disabled}))).status,200)
+    assert.equal((await listInvites('all')).invites.find(i=>i.id===inviteId).status,disabled?'disabled':'exhausted')
+  }
+  console.log('PASS 管理接口：登录时间、活动、真实账号改密与会话撤销、停用恢复、邀请码核销与失效状态筛选、幂等重试、参数化检索、用量及无敏感值审计。')
 } finally { await mf.dispose() }

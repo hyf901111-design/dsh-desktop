@@ -1,4 +1,5 @@
-import { POST_UPDATE_INTRO_REPLAY_EVENT } from '../shared/post-update-intro'
+import { POST_UPDATE_INTRO_REPLAY_EVENT, type PostUpdateIntro } from '../shared/post-update-intro'
+import { previewCave } from './cyclops/preview'
 import styles from './post-update-intro.css?inline'
 import closeIcon from './explore-assets/close.svg?inline'
 import light from './post-update-intro-assets/light.webp?inline'
@@ -6,12 +7,38 @@ import dark from './post-update-intro-assets/dark.webp?inline'
 
 type WatchDemo = (origin: { x: number; y: number }) => void
 
-function showPostUpdateIntro(doc: Document, watchDemo: WatchDemo): () => void {
+function showPostUpdateIntro(doc: Document, intro: PostUpdateIntro, watchDemo: WatchDemo, play: () => void, signal: AbortSignal) {
   const win = doc.defaultView!
   const english = doc.documentElement.dataset.odysseyLocale === 'en'
-  const copy = english
-    ? { announce: 'New feature', title: 'Build your own app', body: 'Watch how to turn an idea into an app, compare two PDFs, and publish with Document Compare.', dismiss: 'Got it', watch: 'Watch demo', close: 'Close', target: 'Create new app' }
-    : { announce: '新功能上线', title: '打造专属应用', body: '观看「文档比对」演示，了解如何从想法生成应用、比对两份 PDF，再发布自己的应用。', dismiss: '我知道了', watch: '观看演示', close: '关闭', target: '创建新应用' }
+  const game = intro === 'cyclops'
+  const common = english
+    ? { announce: 'New feature', dismiss: 'Got it', close: 'Close' }
+    : { announce: '新功能上线', dismiss: '我知道了', close: '关闭' }
+  const copy = (english ? {
+    cyclops: {
+      title: 'Cave of the Cyclops',
+      body: 'Dodge with WASD. Hold the left mouse button to draw, then release to shoot. Win to open a chest and restore your 5-hour quota. One chest every 5 hours.',
+      watch: 'Play now',
+      target: 'Odysseus enters the cave, battles the Cyclops and opens the treasure chest.'
+    },
+    'app-factory': {
+      title: 'Build your own app',
+      body: 'Watch how to turn an idea into an app, compare two PDFs, and publish with Document Compare.',
+      watch: 'Watch demo', target: 'Create new app'
+    }
+  } : {
+    cyclops: {
+      title: '独眼巨人之窟',
+      body: '用 WASD 躲避重击，按住鼠标左键蓄力，松开发射。\n击败巨人可开宝箱，补充 5 小时额度。每 5 小时限开一次。',
+      watch: '立即试玩',
+      target: '奥德修斯走进洞穴，与独眼巨人交战，打开宝箱。'
+    },
+    'app-factory': {
+      title: '打造专属应用',
+      body: '观看「文档比对」演示，了解如何从想法生成应用、比对两份 PDF，再发布自己的应用。',
+      watch: '观看演示', target: '创建新应用'
+    }
+  })[intro]
 
   const style = doc.createElement('style')
   style.textContent = styles
@@ -22,6 +49,7 @@ function showPostUpdateIntro(doc: Document, watchDemo: WatchDemo): () => void {
   dialog.setAttribute('aria-describedby', 'ework-post-update-copy')
   dialog.innerHTML = `
     <div class="ework-post-update-intro__media">
+      ${game ? '<canvas class="ework-post-update-intro__game" role="img" width="1168" height="756"></canvas>' : `
       <img class="ework-post-update-intro__scene" alt="" width="2760" height="1800" draggable="false">
       <div class="ework-post-update-intro__cue" aria-hidden="true">
         <span class="ework-post-update-intro__hover"></span>
@@ -29,7 +57,7 @@ function showPostUpdateIntro(doc: Document, watchDemo: WatchDemo): () => void {
           <path d="M2 2v20l5.4-5.3 4.4 8.1 3.6-1.9-4.4-8.2H19Z" fill="#131826" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/>
         </svg>
         <span class="ework-post-update-intro__tooltip"></span>
-      </div>
+      </div>`}
       <button type="button" class="ework-post-update-intro__close"></button>
     </div>
     <div class="ework-post-update-intro__body">
@@ -41,12 +69,20 @@ function showPostUpdateIntro(doc: Document, watchDemo: WatchDemo): () => void {
         <button type="button" class="ework-post-update-intro__watch"></button>
       </div>
     </div>`
-  const image = dialog.querySelector('img')!
-  image.alt = english
-    ? 'On the chat home screen, Create new app is the plus button below the prompt on the right.'
-    : '工作首页的「创建新应用」入口是输入框下方右侧的加号。'
-  dialog.querySelector('.ework-post-update-intro__tooltip')!.textContent = copy.target
-  const syncTheme = () => { image.src = doc.body.hasAttribute('data-ds-dark-theme') ? dark : light }
+  const canvas = dialog.querySelector('canvas')
+  canvas?.setAttribute('aria-label', copy.target)
+  const preview = canvas ? previewCave(canvas) : undefined
+  const image = dialog.querySelector('img')
+  if (image) {
+    image.alt = english
+      ? 'On the chat home screen, Create new app is the plus button below the prompt on the right.'
+      : '工作首页的「创建新应用」入口是输入框下方右侧的加号。'
+    dialog.querySelector('.ework-post-update-intro__tooltip')!.textContent = copy.target
+  }
+  const syncTheme = () => {
+    if (image) image.src = doc.body.hasAttribute('data-ds-dark-theme') ? dark : light
+    preview?.refresh()
+  }
   const themeObserver = new win.MutationObserver(syncTheme)
   syncTheme()
   const close = dialog.querySelector<HTMLButtonElement>('.ework-post-update-intro__close')!
@@ -57,30 +93,34 @@ function showPostUpdateIntro(doc: Document, watchDemo: WatchDemo): () => void {
     // Keep the native cancel/close action within this modal when replayed from Settings.
     if (event.key === 'Escape') event.stopPropagation()
   })
-  close.setAttribute('aria-label', copy.close)
+  close.setAttribute('aria-label', common.close)
   const glyph = doc.createElement('img')
   glyph.src = closeIcon
   glyph.alt = ''
   close.append(glyph)
   close.addEventListener('click', dismiss)
-  acknowledge.textContent = copy.dismiss
+  acknowledge.textContent = common.dismiss
   acknowledge.addEventListener('click', dismiss)
   watch.textContent = copy.watch
   watch.addEventListener('click', () => {
     const bounds = watch.getBoundingClientRect()
     dismiss()
-    watchDemo({ x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 })
+    if (game) play()
+    else watchDemo({ x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 })
   })
-  dialog.querySelector('.ework-post-update-intro__announcement')!.textContent = copy.announce
+  dialog.querySelector('.ework-post-update-intro__announcement')!.textContent = common.announce
   dialog.querySelector('#ework-post-update-title')!.textContent = copy.title
   dialog.querySelector('#ework-post-update-copy')!.textContent = copy.body
 
   const dispose = () => {
+    signal.removeEventListener('abort', dispose)
+    preview?.dispose()
     themeObserver.disconnect()
     dialog.remove()
     style.remove()
   }
   dialog.addEventListener('close', dispose, { once: true })
+  signal.addEventListener('abort', dispose, { once: true })
   doc.head.append(style)
   doc.body.append(dialog)
   try {
@@ -90,33 +130,34 @@ function showPostUpdateIntro(doc: Document, watchDemo: WatchDemo): () => void {
     dispose()
     throw error
   }
-  return dispose
 }
 
-export function mountPostUpdateIntro(doc: Document, claim: () => Promise<boolean>, watchDemo: WatchDemo): () => void {
+export function mountPostUpdateIntro(doc: Document, claim: () => Promise<PostUpdateIntro | false>, watchDemo: WatchDemo, play: () => void): () => void {
   const win = doc.defaultView
   if (!win) return () => {}
-  let disposed = false
+  const lifetime = new win.AbortController()
+  let presented = false
   let checking = false
-  let claimRequest: Promise<boolean> | undefined
+  let claimRequest: ReturnType<typeof claim> | undefined
   const claimOnce = () => claimRequest ??= claim()
   let frame: number | undefined
-  let disposeDialog: (() => void) | undefined
+  const present = (intro: PostUpdateIntro) => {
+    observer.disconnect()
+    presented = true
+    showPostUpdateIntro(doc, intro, watchDemo, play, lifetime.signal)
+  }
   const shellReady = () => doc.querySelector('[data-dsh-sidebar-root]') &&
     !Array.from(doc.querySelectorAll('dialog[open], .dshWelcomeDialog, [aria-modal="true"]'))
       .some(dialog => dialog.getClientRects().length > 0)
 
   async function check(): Promise<void> {
-    if (disposed || checking || disposeDialog || !shellReady()) return
+    if (lifetime.signal.aborted || checking || presented || !shellReady()) return
     checking = true
     try {
       const claimed = await claimOnce()
-      if (disposed || disposeDialog) return
+      if (lifetime.signal.aborted || presented) return
       if (!claimed) observer.disconnect()
-      else if (shellReady()) {
-        observer.disconnect()
-        disposeDialog = showPostUpdateIntro(doc, watchDemo)
-      }
+      else if (shellReady()) present(claimed)
     } catch (error) {
       observer.disconnect()
       console.warn('[desktop] could not show the update introduction', error)
@@ -132,12 +173,12 @@ export function mountPostUpdateIntro(doc: Document, claim: () => Promise<boolean
       void check()
     })
   }
-  function replay(): void {
-    if (disposed || doc.querySelector('.ework-post-update-intro[open]')) return
-    observer.disconnect()
+  function replay(event: Event): void {
+    if (lifetime.signal.aborted || doc.querySelector('.ework-post-update-intro[open]')) return
     // Settings may already be open before the automatic welcome gets its turn.
     void claimOnce().catch(error => console.warn('[desktop] could not record the introduction', error))
-    disposeDialog = showPostUpdateIntro(doc, watchDemo)
+    const intro = (event as CustomEvent).detail === 'cyclops' ? 'cyclops' : 'app-factory'
+    present(intro)
   }
   doc.addEventListener(POST_UPDATE_INTRO_REPLAY_EVENT, replay)
   const observer = new win.MutationObserver(schedule)
@@ -147,10 +188,9 @@ export function mountPostUpdateIntro(doc: Document, claim: () => Promise<boolean
   })
   schedule()
   return () => {
-    disposed = true
+    lifetime.abort()
     doc.removeEventListener(POST_UPDATE_INTRO_REPLAY_EVENT, replay)
     observer.disconnect()
     if (frame !== undefined) win.cancelAnimationFrame(frame)
-    disposeDialog?.()
   }
 }

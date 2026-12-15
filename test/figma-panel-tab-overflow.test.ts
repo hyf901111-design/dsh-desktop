@@ -134,7 +134,7 @@ describe('Figma panel tab overflow', () => {
       expect(chat.parentElement).toBe(scrollable.parentElement)
       expect(scrollable.contains(chat)).toBe(false)
       expect(chat.nextElementSibling).toBe(scrollable)
-      expect(chat.textContent).toBe('对话')
+      expect(chat.textContent).toBe('工作')
       expect(chat.querySelector('button')).toBeNull()
       const lastTab = scrollable.querySelector<HTMLElement>('[data-odyssey-panel-tab-id="tasks"]')!
       Object.defineProperty(lastTab, 'offsetLeft', { value: 280 })
@@ -144,7 +144,7 @@ describe('Figma panel tab overflow', () => {
       expect(scrollable.scrollLeft).toBe(220)
       expect(chat.hasAttribute('data-odyssey-tab-clipped')).toBe(false)
       await act(async () => { chat.click() })
-      expect(onActivate).toHaveBeenCalledWith(chatId)
+      expect(onActivate).toHaveBeenCalledWith(chatId, Reflect.get(new browserWindow.Event('click'), 'isTrusted'))
       await renderTabs(conversationTabs, chatId)
       expect(scrollable.scrollLeft).toBe(220)
       await renderTabs(tabs, 'gold-md')
@@ -188,7 +188,7 @@ describe('Figma panel tab overflow', () => {
       browserWindow.addEventListener('sherlock:component-schedule-select', selectSchedule)
       await act(async () => { scheduleOption.click() })
       expect(selectSchedule).toHaveBeenCalledOnce()
-      expect(onActivate).not.toHaveBeenCalledWith('sherlock-component-schedule')
+      expect(onActivate.mock.calls.map(([id]) => id)).not.toContain('sherlock-component-schedule')
       expect(host.querySelector('[data-odyssey-tab-overflow-menu]')).toBeNull()
       await act(async () => {
         browserWindow.document.body.dataset.scheduledComponent = 'true'
@@ -206,7 +206,7 @@ describe('Figma panel tab overflow', () => {
 
       const tasks = host.querySelector('[data-odyssey-tab-overflow-option="tasks"]') as unknown as HTMLButtonElement
       await act(async () => { tasks.click() })
-      expect(onActivate).toHaveBeenCalledWith('tasks')
+      expect(onActivate).toHaveBeenCalledWith('tasks', Reflect.get(new browserWindow.Event('click'), 'isTrusted'))
       expect(host.querySelector('[data-odyssey-tab-overflow-menu]')).toBeNull()
       expect(browserWindow.document.activeElement).toBe(trigger)
 
@@ -221,7 +221,7 @@ describe('Figma panel tab overflow', () => {
       expect(browserWindow.document.activeElement?.getAttribute('data-odyssey-panel-tab-id')).toBe('gold-md')
 
       // The full-name switcher stays available even when all compressed tabs fit.
-      // Its 28 px target also consumes the actual 6 px toolbar gap while mounted.
+      // The bottom panel still scrolls and keeps its independent menu button.
       list.style.columnGap = '4px'
       list.parentElement!.style.columnGap = '6px'
       Object.defineProperty(trigger, 'offsetWidth', { configurable: true, value: 28 })
@@ -231,6 +231,33 @@ describe('Figma panel tab overflow', () => {
       expect(host.querySelector('[data-odyssey-tab-overflow-trigger]')).not.toBeNull()
       await act(async () => { observers.forEach(observer => observer.trigger()) })
       expect(host.querySelector('[data-odyssey-tab-overflow-trigger]')).not.toBeNull()
+
+      // The right rail fits complete tabs without leaving invisible scrolled space.
+      host.className = 't8lSSG_panel'
+      const gameTabs = [
+        { id: 'knowledge', title: '知识库' },
+        { id: 'home-files', title: '文件' },
+        { id: 'odyssey-cyclops', title: '独眼巨人之窟' }
+      ]
+      const visible = () => Array.from(list.querySelectorAll('[data-odyssey-tab-clipped="false"]'))
+        .map(tab => tab.getAttribute('data-odyssey-panel-tab-id'))
+      let stripWidth = 196
+      Object.defineProperty(list, 'clientWidth', { configurable: true, get: () => stripWidth })
+      list.scrollLeft = 0
+      await renderTabs(gameTabs, 'odyssey-cyclops')
+      expect(visible()).toEqual(['knowledge', 'home-files', 'odyssey-cyclops'])
+      stripWidth = 136
+      await act(async () => { observers.at(-1)!.trigger() })
+      expect(visible()).toEqual(['odyssey-cyclops'])
+      expect(list.scrollLeft).toBe(0)
+      await renderTabs(gameTabs, 'knowledge')
+      expect(visible()).toEqual(['knowledge'])
+      await renderTabs(gameTabs, 'home-files')
+      expect(visible()).toEqual(['home-files'])
+      stripWidth = 310
+      await act(async () => { observers.at(-1)!.trigger() })
+      expect(visible()).toEqual(['knowledge', 'home-files', 'odyssey-cyclops'])
+      expect(list.scrollLeft).toBe(0)
     } finally {
       await act(async () => { root.unmount() })
       for (const [key, value] of Object.entries(previous)) {

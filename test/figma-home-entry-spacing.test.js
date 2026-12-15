@@ -128,7 +128,7 @@ it('paints each bundled shortcut and its first hover with network requests block
       }
       return count
     }
-    const order = ['messaging', 'browser', 'knowledge', 'image-factory', 'plugin', 'scheduled', 'research', 'note', 'spreadsheet', 'presentation', 'manage-apps', 'app-factory']
+    const order = ['messaging', 'browser', 'knowledge', 'image-factory', 'plugin', 'scheduled', 'research', 'note', 'spreadsheet', 'presentation', 'odyssey-cyclops', 'manage-apps', 'app-factory']
     expect(await nav.locator('[data-home-app]').evaluateAll(buttons => buttons.map(button => button.dataset.homeApp))).toEqual(order)
     const knowledge = nav.getByRole('button', { name: '知识库', exact: true })
     await knowledge.click()

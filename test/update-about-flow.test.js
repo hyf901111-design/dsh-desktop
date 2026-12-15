@@ -48,5 +48,8 @@ it.each(['zh','en'])('opens the available creation guide from About in %s',async
   await page.evaluate(lang=>window.mountAbout(lang,true),locale)
   await page.getByRole('button',{name:locale==='zh'?'重看创建应用介绍':'Replay the app creation guide'}).click()
   expect(await page.evaluate(()=>window.replayed)).toBe(true)
+  await page.evaluate(()=>{window.sherlockAbout.showIntroduction=guide=>{window.replayed=guide}})
+  await page.getByRole('button',{name:locale==='zh'?'重看游戏介绍':'Replay the game intro'}).click()
+  expect(await page.evaluate(()=>window.replayed)).toBe('cyclops')
  } finally {await page.close()}
 })

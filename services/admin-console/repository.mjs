@@ -413,11 +413,19 @@ export class AdminRepository {
   async invites(params) {
     const status=params.get('status')||'all',q=(params.get('q')||'').trim(),page=pageOf(params)
     if(!['all','available','disabled','expired','exhausted'].includes(status)||q.length>128)throw new AdminError('无效筛选条件')
-    const statusCase="CASE WHEN i.disabled=1 THEN 'disabled' WHEN i.expires_at<=unixepoch() THEN 'expired' WHEN i.uses>=i.max_uses THEN 'exhausted' ELSE 'available' END"
-    const where=`WHERE (?='all' OR ${statusCase}=?) AND (?='' OR instr(lower(COALESCE(m.label,'')),lower(?))>0 OR instr(i.hash,?)>0)`
-    const args=[status,status,q,q,q],total=(await this.first(`SELECT COUNT(*) AS n FROM invites i LEFT JOIN admin_invite_metadata m ON m.invite_hash=i.hash ${where}`,...args)).n
-    const invites=await this.rows(`SELECT i.hash AS id,i.expires_at AS expiresAt,i.max_uses AS maxUses,i.uses,i.disabled,m.label,m.created_at AS createdAt,m.created_by AS createdBy,${statusCase} AS status FROM invites i LEFT JOIN admin_invite_metadata m ON m.invite_hash=i.hash ${where} ORDER BY COALESCE(m.created_at,0) DESC,i.expires_at DESC,i.hash LIMIT 25 OFFSET ?`,...args,(page-1)*25)
-    return {invites,total,page,pageSize:25}
+    // A fully redeemed code stays exhausted after its expiry date. Explicit suspension takes precedence.
+    const statusCase=at=>`CASE WHEN i.disabled<>0 THEN 'disabled' WHEN i.uses>=i.max_uses THEN 'exhausted'
+      WHEN i.expires_at<=${at} THEN 'expired' ELSE 'available' END`
+    const source=`FROM invites i LEFT JOIN admin_invite_metadata m ON m.invite_hash=i.hash
+      WHERE (?='' OR instr(lower(COALESCE(m.label,'')),lower(?))>0 OR instr(i.hash,?)>0)`
+    const filter="(?='all' OR status=?)"
+    const {total,asOf,nextExpiry}=await this.first(`SELECT unixepoch() AS asOf,
+      COUNT(*) FILTER (WHERE ${filter}) AS total, MIN(expires_at) FILTER (WHERE status='available') AS nextExpiry
+      FROM (SELECT i.expires_at,${statusCase('unixepoch()')} AS status ${source})`,status,status,q,q,q)
+    const invites=await this.rows(`SELECT * FROM (SELECT i.hash AS id,i.expires_at AS expiresAt,i.max_uses AS maxUses,
+      i.uses,i.disabled,m.label,m.created_at AS createdAt,m.created_by AS createdBy,${statusCase('?')} AS status ${source})
+      WHERE ${filter} ORDER BY COALESCE(createdAt,0) DESC,expiresAt DESC,id LIMIT 25 OFFSET ?`,asOf,q,q,q,status,status,(page-1)*25)
+    return {invites,total,page,pageSize:25,asOf,nextExpiry}
   }
   async invite(id) {
     if(!/^[a-f0-9]{64}$/.test(id))throw new AdminError('邀请码标识无效')

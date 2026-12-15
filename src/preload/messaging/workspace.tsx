@@ -12,7 +12,7 @@ import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import { handleSegmentedTabKey, mountSegmentedTabStyles } from '../segmented-tabs'
 import { reserveWorkspaceRightControl } from '../workspace-topbar'
 import { mountSidebarSessionSwitcher, type SwitcherRowSlot } from '../sidebar-session-switcher'
-import { Avatar, IconButton, messageText, Modal, PersonRow, summary, timeLabel, type ThumbnailSizes } from './components'
+import { Avatar, ContactAssistantButton, IconButton, messageText, Modal, PersonRow, summary, timeLabel, type ThumbnailSizes } from './components'
 import { AssistantSettings } from './assistant-settings'
 import { ContactAvatars } from './contact-avatar'
 import { Composer } from './composer'
@@ -884,8 +884,16 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     const people = directory ? [directory.self, ...messagingDirectContacts(directory),
       ...directory.rooms.flatMap(room => room.externalMembers ?? [])] : []
     const names = new Map([...people.map(person => [person.id, person.name] as const), ...[...assistants].map(([id, identity]) => [id, identity.name] as const)])
-    for (const room of directory?.rooms ?? []) for (const seat of room.assistants ?? [])
-      names.set(messagingConversationId('group', room.id) + '/' + seat.id, seat.name)
+    for (const room of directory?.rooms ?? []) {
+      const scope = messagingConversationId('group', room.id) + '/'
+      for (const seat of room.assistants ?? []) names.set(scope + seat.id, seat.name)
+      // Shared private chats carry a separate seat. Its name omits the owner's prefix.
+      const chat = room.contactAssistant
+      if (chat) {
+        const owner = chat.ownerId && names.get(chat.ownerId)
+        names.set(scope + chat.id, owner ? `${owner}的${chat.name}` : chat.name)
+      }
+    }
     return names
   }, [directory, assistants])
   const displayedMessages = useMemo(() => thread.messages.map(message => {
@@ -1119,6 +1127,20 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
     receptionUnread={sections.unread} namesById={namesById} selfAvatar={selfAvatar} />
   const backContent = <span className="im-reception-back"><MessagingIcon name="right" />智能体接待
     <span>{sections.reception.length}</span></span>
+  function directAssistantShortcut(item: MessagingConversation) {
+    if (!accountId || item.kind !== 'direct' || !item.id.startsWith('direct:') || item.readOnly) return null
+    const ownerId = item.id.slice('direct:'.length)
+    const mine = ownerId === accountId
+    const identity = mine ? athena && assistants.get(MESSAGING_ATHENA)
+      : directory?.organization && contactAssistants.get(ownerId)
+    if (!identity) return null
+    return <ContactAssistantButton identity={identity} contactName={namesById.get(ownerId) ?? item.title}
+      open={() => {
+        if (mine) { selectView('recent'); void select(MESSAGING_ATHENA) }
+        else void openContactAssistant(ownerId)
+      }} />
+  }
+
   const sessionRow = (item: MessagingConversation) =>
     <button key={item.id} type="button" className="im-session" aria-current={item.id === selection ? 'true' : undefined}
       title={item.title} aria-label={item.unread ? `${item.title}，${item.unread} 条未读` : item.title} onClick={() => void select(item.id)}
@@ -1260,6 +1282,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
           {snapshot.recordingPreview && <button type="button" className="im-recording-preview"
             onClick={() => void run(() => bridge.request({ action: 'show-recording-preview' }), '暂时无法打开录屏预览')}>录屏预览</button>}
           <span className="im-window-move" data-odyssey-window-move="" aria-hidden="true" />
+          {current && directAssistantShortcut(current)}
           {current && !contactChat && <div className="im-header-tabs odyssey-segmented-tabs" role="tablist" aria-label="会话内容"
             onKeyDown={event => handleSegmentedTabKey(event, event.currentTarget)}>
             <span className="odyssey-segmented-thumb" aria-hidden="true" />

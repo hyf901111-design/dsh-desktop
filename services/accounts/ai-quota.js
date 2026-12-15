@@ -158,7 +158,9 @@ export class AiQuotaLedger {
   }
 
   async snapshot(key) {
-    const pool = await this.statement('SELECT * FROM ai_quota_pool WHERE id=1').first()
+    // A rolling deployment can still serve a database without the game migration.
+    const pool = await this.statement(`SELECT *, EXISTS(SELECT 1 FROM sqlite_master
+      WHERE name='cyclops_runs') AS has_chests FROM ai_quota_pool WHERE id=1`).first()
     if (!pool) throw unavailable()
     const at = this.clock()
     const cycle = billingCycle(pool, at)
@@ -168,7 +170,7 @@ export class AiQuotaLedger {
     const weekEnd = Math.min(cycle.endAt, monday + WEEK)
     // The admin console records the last reset in the same revision sequence as window allocations.
     const resetRevision = pool.reset_revision ?? 0
-    const [revision, people, windows, grants, monthUsage, weekUsage, shortUsage, existing] = await this.db.batch([
+    const [revision, people, windows, grants, monthUsage, weekUsage, shortUsage, ...optional] = await this.db.batch([
       this.statement('SELECT revision FROM ai_quota_pool WHERE id=1'),
       this.statement(`SELECT u.id, u.disabled, s.weekly_limit_units, s.five_hour_limit_units,
         COALESCE(s.paused,0) AS paused, COALESCE(s.version,0) AS version
@@ -181,9 +183,26 @@ export class AiQuotaLedger {
         (SELECT COALESCE(SUM(held_units),0) FROM ai_quota_requests WHERE billed_units IS NULL) AS reserved`, cycle.startAt),
       this.windowUsage('week', weekStart, at, resetRevision),
       this.windowUsage('fiveHour', weekStart, at, resetRevision),
+      ...(pool.has_chests ? [this.statement(`SELECT c.user_id,SUM(c.units) AS credit,
+        SUM(CASE WHEN c.generation=w.generation THEN c.units ELSE 0 END) AS epoch
+        FROM cyclops_runs c JOIN ai_quota_windows w ON w.start_at=c.five_hour_at
+        WHERE w.kind='fiveHour' AND w.end_at>? AND c.generation>? AND c.units>0
+        GROUP BY c.user_id`, at, resetRevision)] : []),
       ...(key ? [this.statement('SELECT * FROM ai_quota_requests WHERE ' + requestWhere, ...key)] : [])
     ])
     if (revision.results[0].revision !== pool.revision) throw stale()
+    // Credit only settled short-window usage. The original billing records,
+    // pending reservations and the week and month budgets remain intact.
+    if (pool.has_chests) {
+      const credits = new Map(optional.shift().results.map(r => [r.user_id, r]))
+      for (const usage of shortUsage.results) {
+        const credit = credits.get(usage.user_id)
+        if (!credit) continue
+        usage.used = Math.max(0, usage.used - credit.credit)
+        usage.epochUnits -= credit.epoch
+      }
+    }
+    const [existing] = optional
 
     const data = { pool, people: people.results, at, existing: existing?.results[0] }
     const month = { ...cycle, limit: pool.monthly_limit_units, ...monthUsage.results[0] }

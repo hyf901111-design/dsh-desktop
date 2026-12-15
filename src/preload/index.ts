@@ -1,3 +1,4 @@
+import { mountCyclopsTabs } from './cyclops'
 import { ATHENA_APPS, MESSAGING_CHANGED, MESSAGING_OPEN_CONVERSATION, MESSAGING_REQUEST, type MessagingResult } from '../shared/messaging'
 import { MENU_BAR_OPEN, MENU_BAR_RECENCY, type MenuBarTarget } from '../shared/menu-bar-tasks'
 import { sidebarUsageTimes, subscribeSidebarUsage } from '../../scripts/lib/sidebar-session-recency.mjs'
@@ -85,7 +86,7 @@ import { mountFigmaMotionController } from './figma-motion-controller'
 import { getFactoryProfile, getFactoryApp, setFactoryCatalogStorage, setFactoryProfile } from './app-factory/catalog'
 import { mountHomeAppShortcuts } from './home-app-shortcuts'
 import { mountNavigationShortcuts } from './navigation-shortcuts'
-import { defaultNavigationShortcuts, isFactoryAppId, type FactoryAppDestination, type NavigationRegion, type NavigationShortcut } from '../shared/navigation-shortcuts'
+import { defaultNavigationShortcuts, isFactoryAppId, type HomeApp, type NavigationRegion, type NavigationShortcut } from '../shared/navigation-shortcuts'
 import { mountImageGenerationFlow } from './image-generation-flow'
 import { imageFactoryOpenEvent, mountImageFactory } from './image-factory/view'
 import { mountImagePosterGuide } from './image-factory/poster-guide'
@@ -796,6 +797,10 @@ function initializeUi(): void {
   })
   const openImageFactory = () => { void flushBeforeCreate().then(imageFactory.open).catch(() => {}) }
   window.addEventListener(imageFactoryOpenEvent, openImageFactory)
+  const disposeCyclops = mountCyclopsTabs(document,
+    (hard, result) => ipcRenderer.sendSync('cyclops:record', hard, result),
+    input => ipcRenderer.invoke('account:invoke', 'cyclops-chest', input))
+  window.addEventListener('unload', disposeCyclops, { once: true })
   mountWorkspaceTopbarStyles(document)
   const disposeWorkspaceViewCustomization = mountWorkspaceViewCustomization(document)
   let workspaceViewRequest = 0
@@ -820,7 +825,13 @@ function initializeUi(): void {
     void openSessionWorkspaceView(detail.sessionId, detail.view).catch(() => {})
   }
   document.addEventListener(sessionWorkspaceViewEvent, onSessionWorkspaceView)
-  const openNavigationApp = async (app: NavigationShortcut | FactoryAppDestination | 'messaging', signal: AbortSignal, region?: NavigationRegion | 'home', sessionId?: string) => {
+  const openNavigationApp = async (app: NavigationShortcut | HomeApp, signal: AbortSignal, region?: NavigationRegion | 'home', sessionId?: string) => {
+    if (app === 'odyssey-cyclops') {
+      if (!signal.aborted && document.dispatchEvent(new Event('odyssey:open-cyclops', { cancelable: true }))) {
+        throw new Error(document.documentElement.dataset.odysseyLocale === 'en' ? 'Game panel unavailable' : '游戏页签暂时不可用')
+      }
+      return
+    }
     const request = ++workspaceViewRequest
     if (region !== 'top') {
       document.documentElement.removeAttribute(workspaceModeNavigationAttribute)
@@ -1001,6 +1012,12 @@ function initializeUi(): void {
       }, signal => openNavigationApp('new-chat', signal, 'top')).catch(error => {
         if (!controller.signal.aborted) console.warn('[desktop] could not start the application demo', error)
       }).finally(() => { introDemo = undefined })
+    }, () => {
+      document.querySelector<HTMLButtonElement>('.VOzbGW_overlay button.sherlock-settings-back')?.click()
+      window.requestAnimationFrame(() => {
+        void openNavigationApp('odyssey-cyclops', new AbortController().signal, 'home')
+          .catch(error => console.warn('[desktop] could not open the game panel', error))
+      })
     })
   window.addEventListener('unload', () => { introDemo?.abort(); disposePostUpdateIntro() }, { once: true })
   const disposeWorkspaceContent = mountWorkspaceContentIndicators(document,
@@ -1226,7 +1243,7 @@ contextBridge.exposeInMainWorld(
     () => sidebarUpdateControl.checkFromAbout(() => ipcRenderer.invoke('updates:check') as Promise<UpdateStatus>),
     () => document.documentElement.dataset.odysseyLocale === 'en' ? 'en' : document.documentElement.dataset.odysseyLocale === 'zh' ? 'zh' : locale,
     {
-      showIntroduction: () => { document.dispatchEvent(new Event(POST_UPDATE_INTRO_REPLAY_EVENT)) },
+      showIntroduction: intro => { document.dispatchEvent(new CustomEvent(POST_UPDATE_INTRO_REPLAY_EVENT, { detail: intro })) },
       downloadUpdate: () => ipcRenderer.invoke('updates:download') as Promise<UpdateStatus>,
       installUpdate: () => ipcRenderer.invoke('updates:install') as Promise<void>,
       onUpdateStatusChanged: (listener) => {
