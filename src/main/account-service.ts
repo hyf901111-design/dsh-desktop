@@ -75,6 +75,7 @@ export class AccountService {
       fetch?: typeof fetch
       clientVersion?: string
       onHostedQuotaChanged?: () => void
+      onCyclopsOpened?: () => void
     } = {}
   ) {
     this.origin = collaborationOrigin(collaborationOptions.origin)
@@ -654,7 +655,10 @@ export class AccountService {
       const result = await reply.json()
       if (generation !== this.generation) return { error: { code: 'SESSION_CHANGED' } }
       if (!reply.ok) return result?.error ? result : offline
-      if (result?.state === 'opened' && result.restored > 0) this.collaborationOptions.onHostedQuotaChanged?.()
+      if (result?.state === 'opened') {
+        if (result.restored > 0) this.collaborationOptions.onHostedQuotaChanged?.()
+        this.collaborationOptions.onCyclopsOpened?.()
+      }
       return result
     } catch { return offline }
   }

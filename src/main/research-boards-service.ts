@@ -996,6 +996,17 @@ export class ResearchBoardsService {
     for (const operation of this.store.account(ctx.userId).auxiliary)
       await this.sendAuxiliary(operation, ctx)
   }
+  // Pull a committed receipt immediately. The regular socket and catch-up
+  // paths share the same notification ID cache and desktop banner hook.
+  async refreshNotifications() {
+    if (this.stopped || !this.options.account.authenticated) return
+    try {
+      await this.catchUpNotifications()
+      this.emitState()
+    } catch {
+      this.retry()
+    }
+  }
   private async catchUpNotifications() {
     const ctx = this.context()
     let cursor = this.store.account(ctx.userId).notifications.cursor

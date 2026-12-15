@@ -97,6 +97,22 @@ export async function cyclops(ledger, userId, input, roll = draw) {
     const available = Math.max(0, (w.grants.get(userId) ?? 0) - (w.reallocate ? 0 : epochUnits))
     const limit = used + reserved + Math.min(available, w.remaining, data.month.remaining)
     const units = Math.min(used, Number((BigInt(limit) * BigInt(percent) + 50n) / 100n))
+    // A claim and its private receipt commit together. Replaying tap 3 reads
+    // the original amount above, without enqueuing a second notification.
+    const noticeId = 'cyclops-chest:' + row.id
+    const restored = units / AFP_UNITS
+    const amount = restored.toLocaleString('zh-CN', { maximumFractionDigits: 6 })
+    const credit = units
+      ? `5 小时额度已补充 ${amount} AFP。`
+      : used ? '本次未增加 5 小时额度。' : '5 小时额度已满，本次未增加额度。'
+    const receipt = JSON.stringify({
+      category: 'cyclopsChest',
+      boardTitle: '独眼巨人宝箱',
+      message: credit + '通关 5 小时后可再次游玩，获胜再得一个宝箱。',
+      restored,
+      percent,
+      nextAt: row.won_at + cooldown
+    })
     await ledger.write(data, [
       ...ledger.allocationWrites(data, false),
       sql(
@@ -109,6 +125,21 @@ export async function cyclops(ledger, userId, input, roll = draw) {
         w.generation,
         userId,
         id
+      ),
+      // Use the existing plain-text notification format for older clients.
+      sql(
+        `INSERT INTO research_notifications(id,recipient_id,board_id,event_version,type,payload,created_at)
+         VALUES(?,?,'',1,'quotaReset',?,?)`,
+        noticeId,
+        userId,
+        receipt,
+        Date.now()
+      ),
+      sql(
+        'INSERT INTO research_notification_outbox(id,notification_id,recipient_id) VALUES(?,?,?)',
+        noticeId,
+        noticeId,
+        userId
       )
     ])
     return view(await recent(), id)

@@ -3,15 +3,18 @@ import { expect, it } from 'vitest'
 import { mountResearchBoardNotifications } from '../src/preload/research-board-notifications-ui'
 import type { Notification, ResearchBoardsBridge, ResearchBoardsState } from '../src/shared/research-boards'
 
-it('shows a quota reset notice in the inbox and lets the recipient mark it as read', async () => {
+it.each([
+  ['quota-reset:operation:recipient', '船长，补给到了', '你的Odyssey额度已重置，请继续你的探索。'],
+  ['cyclops-chest:run', '独眼巨人宝箱', '5 小时额度已补充 30 AFP。通关 5 小时后可再次游玩，获胜再得一个宝箱。']
+])('shows %s in the inbox and lets the recipient mark it as read', async (notificationId, boardTitle, message) => {
   document.body.innerHTML = '<span data-research-board-bell-host></span>'
   const notice: Notification = {
-    notificationId: 'quota-reset:operation:recipient',
+    notificationId,
     eventVersion: 1,
     type: 'quotaReset',
     boardId: '',
-    boardTitle: '船长，补给到了',
-    message: '你的Odyssey额度已重置，请继续你的探索。',
+    boardTitle,
+    message,
     createdAt: Date.now(),
     readAt: null,
     cursor: 1
@@ -45,8 +48,8 @@ it('shows a quota reset notice in the inbox and lets the recipient mark it as re
     await expect.poll(() => bell.dataset.unread).toBe('true')
     bell.click()
     const row = document.querySelector<HTMLElement>('.srb-notification-list article')!
-    expect(row.querySelector('.srb-notification-title')?.textContent).toBe('船长，补给到了')
-    expect(row.querySelector('.srb-notification-subtitle')?.textContent).toBe('你的Odyssey额度已重置，请继续你的探索。')
+    expect(row.querySelector('.srb-notification-title')?.textContent).toBe(boardTitle)
+    expect(row.querySelector('.srb-notification-subtitle')?.textContent).toBe(message)
     expect([...row.querySelectorAll('button')].map(button => button.textContent)).toEqual(['标为已读'])
     row.querySelector<HTMLButtonElement>('[aria-label="标记已读"]')!.click()
     await expect.poll(() => bell.dataset.unread).toBe('false')

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { build } from 'esbuild'
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
+import { notificationsPage } from '../services/collaboration/repository.js'
 import { hash } from '../services/accounts/auth.js'
 import { AiQuotaLedger, AFP_UNITS } from '../services/accounts/ai-quota.js'
 import { cyclops, prize } from '../services/hosted-ai/cyclops.js'
@@ -81,6 +82,7 @@ try {
   const db = await mf.getD1Database('ACCOUNTS_DB')
   for (const name of [
     '0001_accounts.sql',
+    '0002_research_boards.sql',
     '0005_ai_quota.sql',
     '0006_ai_quota_controls.sql',
     '0038_cyclops_chests.sql'
@@ -154,12 +156,28 @@ try {
   const before = await ledger.user('alice')
   const bob = await ledger.user('bob')
   const month = (await ledger.snapshot()).month
+  const inbox = (userId) => notificationsPage({ ACCOUNTS_DB: db }, userId)
+  assert.equal((await inbox('alice')).unreadCount, 0)
   const results = await Promise.all(
     Array.from({ length: 4 }, () => cyclops(ledger, 'alice', { ...tap(3), percent: 10 }, () => 5))
   )
   for (const r of results)
     assert.deepEqual(r, { state: 'opened', percent: 5, restored: before.fiveHour.limit * 0.05, nextAt: a.nextAt })
   assert.deepEqual(await api(tap(3)), results[0])
+  const page = await inbox('alice')
+  assert.equal(page.unreadCount, 1)
+  assert.equal(page.notifications.length, 1)
+  const [notice] = page.notifications
+  assert.equal(notice.notificationId, 'cyclops-chest:' + a.id)
+  assert.equal(notice.category, 'cyclopsChest')
+  assert.equal(notice.type, 'quotaReset')
+  assert.equal(notice.restored, results[0].restored)
+  assert.equal(notice.nextAt, a.nextAt)
+  assert(notice.message.includes('5 小时额度已补充 ' + notice.restored.toLocaleString('zh-CN') + ' AFP'))
+  assert.match(notice.message, /通关 5 小时后.*宝箱/)
+  assert.equal((await inbox('bob')).unreadCount, 0)
+  const outbox = await db.prepare('SELECT recipient_id,notification_id FROM research_notification_outbox').all()
+  assert.deepEqual(outbox.results, [{ recipient_id: 'alice', notification_id: notice.notificationId }])
   const after = await ledger.user('alice')
   assert.equal(after.fiveHour.remaining, before.fiveHour.remaining + results[0].restored)
   assert.equal(after.fiveHour.reserved, 100)
@@ -177,6 +195,7 @@ try {
     }
   }
   assert.equal((await win('bob', 10)).restored, 0)
+  assert.match((await inbox('bob')).notifications[0].message, /已满.*未增加/)
   at = a.nextAt - 1
   assert.equal((await cyclops(ledger, 'alice', { op: 'start', hard: true })).state, 'cooldown')
   at = a.nextAt
@@ -186,11 +205,13 @@ try {
   await use('alice', 30)
   assert.equal((await win('alice', 1)).restored, 30)
   assert.equal((await ledger.user('alice')).fiveHour.used, 0)
+  assert.match((await inbox('alice')).notifications[1].message, /补充 30 AFP/)
   at += 1
   await use('bob', 12456)
   await use('bob', 125, false)
   const depleted = await ledger.user('bob')
   const jackpot = await win('bob', 100)
+  assert.match((await inbox('bob')).notifications[1].message, /补充 12,456 AFP/)
   assert.equal(jackpot.percent, 100)
   assert.equal(jackpot.restored, depleted.fiveHour.used)
   const full = await ledger.user('bob')
