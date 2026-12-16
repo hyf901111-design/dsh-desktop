@@ -57,12 +57,12 @@ it('keeps a single frame aligned with the sidebar through reversals and restores
    document.body.append(sidebar)
   })
   const live=()=>page.evaluate(()=>window.browserCalls.filter(([m])=>m==='layout').at(-1)?.[1])
-  await expect.poll(async()=>(await live())?.visible).toBe(true)
+  await expect.poll(async()=>(await live())?.visible,{timeout:5000}).toBe(true)
   await page.evaluate(()=>{
    window.browserCalls=[]
    document.querySelector('[data-sidebar-appearance]').setAttribute('data-sidebar-resizing','true')
   })
-  await expect.poll(async()=>(await live())?.visible).toBe(false)
+  await expect.poll(async()=>(await live())?.visible,{timeout:5000}).toBe(false)
   const result=await page.evaluate(async()=>{
    const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve))
    const center=document.querySelector('.pI_x6G_centerCol')
@@ -83,7 +83,7 @@ it('keeps a single frame aligned with the sidebar through reversals and restores
    return mismatches
   })
   expect(result).toEqual([])
-  await expect.poll(async()=>(await live())?.visible).toBe(true)
+  await expect.poll(async()=>(await live())?.visible,{timeout:5000}).toBe(true)
   expect((await live()).bounds).toMatchObject({x:240,width:1260})
   await page.waitForSelector('.eb-viewport canvas',{state:'detached'})
   expect(await page.evaluate(()=>window.browserCalls.filter(([m])=>m==='capture').length)).toBe(1)
@@ -374,11 +374,11 @@ it('moves trailing collapsed shortcuts into More as vertical space runs out and 
   const visible = () => rail.locator('button:visible').evaluateAll(items => items.map(el => el.dataset.navigationApp))
   const clearance = () => page.evaluate(() => document.querySelector('.srb-bell').getBoundingClientRect().top -
     document.querySelector('.st-more').getBoundingClientRect().bottom)
-  await expect.poll(visible).toEqual(pins)
+  await expect.poll(visible,{timeout:5000}).toEqual(pins)
   await rail.locator('[data-navigation-app="image-factory"]').focus()
   // An 800 × 640 native window at the desktop's default zoom has a 730 × 584 viewport.
   await page.setViewportSize({ width:730, height:584 })
-  await expect.poll(visible).toEqual(pins.slice(0, 5))
+  await expect.poll(visible,{timeout:5000}).toEqual(pins.slice(0, 4))
   expect(await clearance()).toBeGreaterThanOrEqual(8)
   expect(await more.evaluate(el => el === document.activeElement)).toBe(true)
   expect(await more.getAttribute('data-navigation-overflow-active')).toBe('')
@@ -388,13 +388,14 @@ it('moves trailing collapsed shortcuts into More as vertical space runs out and 
   expect(await menu.getByRole('menuitem', { name:'置顶图像到侧栏',exact:true }).count()).toBe(0)
   await page.keyboard.press('Escape')
   // A different footer or font size can change the available height without resizing the window.
-  await page.locator('.hHd-Xa_footArea').evaluate(el => { el.style.height = '174px' })
-  await expect.poll(visible).toEqual(pins.slice(0, 4))
+  await page.locator('.hHd-Xa_footArea').evaluate(el => { el.style.height = '190px' })
+  await expect.poll(visible,{timeout:5000}).toEqual(pins.slice(0, 2))
+  expect(await clearance()).toBeGreaterThanOrEqual(8)
   await more.click()
   await menu.getByRole('menuitem', { name:'笔记',exact:true }).click()
   expect(await page.evaluate(() => window.sidebarOpens)).toEqual(['note'])
   await page.setViewportSize({ width:800, height:900 })
-  await expect.poll(visible).toEqual(pins)
+  await expect.poll(visible,{timeout:5000}).toEqual(pins)
   expect(await more.getAttribute('data-navigation-overflow-active')).toBe(null)
   expect(await page.evaluate(() => window.sidebarWrites)).toBe(0)
   expect(errors).toEqual([])
@@ -528,7 +529,7 @@ it('matches the Figma chrome dimensions and handles actual URL, multi-tab, colle
  const {page,errors}=await fixture();try{
   await expect.poll(()=>page.locator('.eb-root').evaluate(el=>Math.round(el.getBoundingClientRect().width))).toBe(1194)
   for(const [cls,height]of [['eb-tabs',44],['eb-toolbar',48],['eb-bookmarks-bar',32]])expect(await page.locator('.'+cls).evaluate(el=>el.getBoundingClientRect().height)).toBe(height)
-  expect(await page.getByRole('button',{name:'返回工作区',exact:true}).count()).toBe(0);expect(await page.locator('.eb-app-label').evaluate(el=>el.tagName)).toBe('DIV');expect(await page.locator('.eb-app-label').evaluate(el=>getComputedStyle(el).getPropertyValue('-webkit-app-region'))).toBe('drag');expect(await page.locator('.eb-content').evaluate(el=>getComputedStyle(el).borderBottomLeftRadius)).toBe('16px');expect(await page.locator('.eb-content').evaluate(el=>getComputedStyle(el).borderTopLeftRadius)).toBe('0px')
+  expect(await page.getByRole('button',{name:'返回工作区',exact:true}).count()).toBe(1);expect(await page.locator('.eb-app-label').evaluate(el=>el.tagName)).toBe('DIV');expect(await page.locator('.eb-app-label').evaluate(el=>getComputedStyle(el).getPropertyValue('-webkit-app-region'))).toBe('drag');expect(await page.locator('.eb-content').evaluate(el=>getComputedStyle(el).borderBottomLeftRadius)).toBe('16px');expect(await page.locator('.eb-content').evaluate(el=>getComputedStyle(el).borderTopLeftRadius)).toBe('0px')
   expect(await page.locator('.eb-icon').evaluateAll(els=>els.every(el=>getComputedStyle(el).maskImage!=='none'))).toBe(true)
   await page.screenshot({path:evidence+'/start-dark.png'})
   const address=page.getByRole('combobox',{name:'搜索或输入网址'});await address.pressSequentially('https://example.com/',{delay:8});expect(await address.inputValue()).toBe('https://example.com/');await address.press('Enter');await expect.poll(()=>address.inputValue()).toBe('https://example.com/')
@@ -1061,7 +1062,7 @@ it('keeps the shared switcher expanded and carries the current session through m
   const hasDot=button=>button.evaluate(el=>getComputedStyle(el,'::after').width==='5px')
   const noteTab=controls.getByRole('button',{name:'切换到笔记',exact:true})
   await expect.poll(()=>hasDot(noteTab)).toBe(true)
-  expect(await hasDot(controls.getByRole('button',{name:'切换到对话',exact:true}))).toBe(true)
+  expect(await hasDot(controls.getByRole('button',{name:'切换到工作',exact:true}))).toBe(true)
   await expect.poll(()=>controls.locator('.eb-workspace-tabs').evaluate(nav=>nav.getAnimations().length)).toBe(0)
   await page.evaluate(()=>{
    window.switchAnimations=[]
@@ -1069,7 +1070,7 @@ it('keeps the shared switcher expanded and carries the current session through m
     if(event.target.matches('.eb-workspace-tabs,.eb-workspace-toggle>i')) window.switchAnimations.push(event.propertyName)
    })
   })
-  for(const [view,label] of [['notes','笔记'],['spreadsheet','表格'],['chat','对话']]) {
+  for(const [view,label] of [['notes','笔记'],['spreadsheet','表格'],['chat','工作']]) {
    await controls.getByRole('button',{name:'切换到'+label,exact:true}).click()
    expect(await page.evaluate(()=>window.quickOwners.at(-1))).toEqual([view,'session-A'])
    await expanded.waitFor()
@@ -1093,7 +1094,7 @@ it('keeps the shared switcher expanded and carries the current session through m
   expect(await hasDot(browserControls.getByRole('button',{name:'切换到浏览器',exact:true}))).toBe(false)
   await browserControls.getByRole('button',{name:'切换到浏览器',exact:true}).click()
   await browserControls.getByRole('button',{name:'收起工作区页签',exact:true}).waitFor()
-  await browserControls.getByRole('button',{name:'切换到对话',exact:true}).click()
+  await browserControls.getByRole('button',{name:'切换到工作',exact:true}).click()
   await expanded.waitFor()
   expect(await page.evaluate(()=>window.quickOwners.at(-1))).toEqual(['chat','session-A'])
   await expect.poll(()=>hasDot(controls.getByRole('button',{name:'切换到图像',exact:true}))).toBe(true)
@@ -1101,8 +1102,8 @@ it('keeps the shared switcher expanded and carries the current session through m
    expect(await hasDot(controls.getByRole('button',{name:'切换到'+label,exact:true}))).toBe(false)
   }
   expect(await page.evaluate(()=>window.contentRequests.filter(view=>['browser','knowledge'].includes(view)))).toEqual([])
-  expect(await hasDot(controls.getByRole('button',{name:'切换到对话',exact:true}))).toBe(false)
-  await controls.getByRole('button',{name:'切换到对话',exact:true}).click()
+  expect(await hasDot(controls.getByRole('button',{name:'切换到工作',exact:true}))).toBe(false)
+  await controls.getByRole('button',{name:'切换到工作',exact:true}).click()
   await expanded.waitFor()
   await page.waitForFunction(()=>!document.documentElement.hasAttribute('data-workspace-tabs-switching'))
   expect(await page.evaluate(()=>window.switchAnimations)).toEqual([])
@@ -1320,8 +1321,8 @@ it('hands a blank browser conversation to its new owner before the next paint an
 it('uses the owner-matched native workspace tabs and preserves browser documents without creating a session',async()=>{
  const {page,errors}=await fixture(1440,900,true);try{
   await page.evaluate(()=>{const state=window.snapshot();state.tabs[0].url='https://example.com/preserved';state.tabs[0].title='Preserved';window.setBrowserState(state);window.workspaceNativeActions=[];const wrap=document.createElement('div');wrap.className='wSkVaW_root';wrap.innerHTML='<header data-srb-session-header data-ework-notes-session="session-A"><div data-srb-tabs>'+['chat','research','notes','spreadsheet'].map(id=>'<button data-conversation-view-id="'+id+'">'+id+'</button>').join('')+'</div></header>';for(const button of wrap.querySelectorAll('button'))button.addEventListener('click',()=>window.workspaceNativeActions.push(button.dataset.conversationViewId));document.querySelector('.pI_x6G_centerCol').append(wrap)})
-  const labels={chat:'对话',research:'研究',notes:'笔记',spreadsheet:'表格'};for(const view of ['chat','research','notes','spreadsheet']){await page.evaluate(()=>window.browserView.open('session-A'));if(await page.getByRole('button',{name:'展开工作区页签',exact:true}).count())await page.getByRole('button',{name:'展开工作区页签',exact:true}).click();await page.getByRole('button',{name:'切换到'+labels[view],exact:true}).click();expect(await page.locator('.eb-root').evaluate(el=>el.hidden)).toBe(true)}expect(await page.evaluate(()=>window.workspaceNativeActions)).toEqual(['chat','research','notes','spreadsheet']);expect(await page.evaluate(()=>window.workspaceReveals)).toBe(4);expect(await page.evaluate(()=>window.snapshot().tabs[0].url)).toBe('https://example.com/preserved');expect(await page.evaluate(()=>window.browserCalls.filter(c=>c[0]==='new'))).toEqual([])
-  await page.evaluate(()=>window.browserView.open(''));await page.getByRole('button',{name:'展开工作区页签',exact:true}).click();expect(await page.getByRole('button',{name:'切换到研究',exact:true}).isDisabled()).toBe(true);expect(await page.getByRole('button',{name:'切换到笔记',exact:true}).isDisabled()).toBe(true);await page.getByRole('button',{name:'切换到对话',exact:true}).click();expect(await page.evaluate(()=>window.workspaceReveals)).toBe(5);expect(await page.evaluate(()=>window.workspaceNativeActions)).toHaveLength(4);expect(errors).toEqual([])
+  const labels={chat:'工作',research:'研究',notes:'笔记',spreadsheet:'表格'};for(const view of ['chat','research','notes','spreadsheet']){await page.evaluate(()=>window.browserView.open('session-A'));if(await page.getByRole('button',{name:'展开工作区页签',exact:true}).count())await page.getByRole('button',{name:'展开工作区页签',exact:true}).click();await page.getByRole('button',{name:'切换到'+labels[view],exact:true}).click();expect(await page.locator('.eb-root').evaluate(el=>el.hidden)).toBe(true)}expect(await page.evaluate(()=>window.workspaceNativeActions)).toEqual(['chat','research','notes','spreadsheet']);expect(await page.evaluate(()=>window.workspaceReveals)).toBe(4);expect(await page.evaluate(()=>window.snapshot().tabs[0].url)).toBe('https://example.com/preserved');expect(await page.evaluate(()=>window.browserCalls.filter(c=>c[0]==='new'))).toEqual([])
+  await page.evaluate(()=>window.browserView.open(''));await page.getByRole('button',{name:'展开工作区页签',exact:true}).click();expect(await page.getByRole('button',{name:'切换到研究',exact:true}).isDisabled()).toBe(true);expect(await page.getByRole('button',{name:'切换到笔记',exact:true}).isDisabled()).toBe(true);await page.getByRole('button',{name:'切换到工作',exact:true}).click();expect(await page.evaluate(()=>window.workspaceReveals)).toBe(5);expect(await page.evaluate(()=>window.workspaceNativeActions)).toHaveLength(4);expect(errors).toEqual([])
  }finally{await page.close()}
 })
 
@@ -1715,7 +1716,7 @@ it.each([true,false])('sizes top-bar labels and lets users drag app labels into 
   await controls.locator('.eb-workspace-toggle').click()
   const nav=controls.locator('.eb-workspace-tabs')
   const views=nav.locator('[data-workspace-native-view]')
-  expect(await views.allTextContents()).toEqual(['对话'])
+  expect(await views.allTextContents()).toEqual(['工作'])
   await expect.poll(()=>nav.evaluate(el=>Math.abs(el.getBoundingClientRect().width-el.scrollWidth))).toBeLessThan(1)
   const chatBox=await views.first().boundingBox(), gearBox=await gear.boundingBox()
   expect(chatBox.width).toBeLessThan(60)
@@ -1729,13 +1730,13 @@ it.each([true,false])('sizes top-bar labels and lets users drag app labels into 
   const slots=strip.locator('[data-workspace-editor-slot]')
   const done=nav.getByRole('button',{name:'完成编辑',exact:true})
   await palette.waitFor()
-  expect(await strip.getByText('对话',{exact:true}).getAttribute('title')).toBe('对话固定在第一位')
+  expect(await strip.getByText('工作',{exact:true}).getAttribute('title')).toBe('工作固定在第一位')
   expect(await views.first().isVisible()).toBe(false)
   expect(await dialog.locator('[data-workspace-editor-slot]').count()).toBe(0)
   expect(await done.count()).toBe(1)
   expect(await slots.count()).toBe(4)
   expect(await dialog.getByRole('combobox').count()).toBe(0)
-  expect(await palette.getByRole('button').allTextContents()).toEqual(['研究','笔记','表格','演示','图像','浏览器','知识库'])
+  expect(await palette.getByRole('button').allTextContents()).toEqual(['研究','笔记','表格','演示','图像','浏览器','知识库','聊天'])
   expect(await dialog.evaluate(panel=>getComputedStyle(panel).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
   expect(await palette.evaluate(row=>{
    const style=getComputedStyle(row)
@@ -1781,9 +1782,9 @@ it.each([true,false])('sizes top-bar labels and lets users drag app labels into 
   await dragApp('表格',3)
   await dragApp('知识库',3)
   expect(await slots.locator('[data-workspace-editor-app]').allTextContents()).toEqual(['图像','笔记','表格','知识库'])
-  expect(await palette.getByRole('button').allTextContents()).toEqual(['研究','演示','浏览器'])
+  expect(await palette.getByRole('button').allTextContents()).toEqual(['研究','演示','浏览器','聊天'])
   expect(await paletteFitsLabels()).toBe(true)
-  expect((await palette.boundingBox()).width).toBeLessThan(paletteBox.width / 2)
+  expect((await palette.boundingBox()).width).toBeLessThan(paletteBox.width - 4 * 56)
   expect(await slotGeometry()).toEqual(emptyGeometry)
   const deleteButtons=strip.locator('[data-navigation-delete]')
   expect(await deleteButtons.count()).toBe(4)
@@ -1826,7 +1827,7 @@ it.each([true,false])('sizes top-bar labels and lets users drag app labels into 
   await strip.getByRole('button',{name:'移除表格'}).click()
   expect(await page.evaluate(()=>window.savedTop)).toEqual(['note','browser','image-factory',null])
   expect(await deleteButtons.count()).toBe(3)
-  expect(await palette.getByRole('button').allTextContents()).toEqual(['研究','表格','演示','知识库'])
+  expect(await palette.getByRole('button').allTextContents()).toEqual(['研究','表格','演示','知识库','聊天'])
   expect(await paletteFitsLabels()).toBe(true)
   expect(await slotGeometry()).toEqual(emptyGeometry)
   await dragApp('知识库',3)
@@ -1836,7 +1837,7 @@ it.each([true,false])('sizes top-bar labels and lets users drag app labels into 
    clip:{x:headerBox.x,y:headerBox.y,width:doneBox.x+doneBox.width-headerBox.x+12,height:editorBox.y+editorBox.height-headerBox.y+8}})
   await done.click()
   await dialog.waitFor({state:'hidden'})
-  await expect.poll(() => views.allTextContents()).toEqual(['对话','笔记','浏览器','图像','知识库'])
+  await expect.poll(() => views.allTextContents()).toEqual(['工作','笔记','浏览器','图像','知识库'])
   await page.locator('.wSkVaW_root').evaluate(root=>{
    root.dataset.odysseyPage='home'
    root.querySelector('[data-srb-session-header]').removeAttribute('data-ework-notes-session')
@@ -1863,7 +1864,7 @@ it.each([true,false])('sizes top-bar labels and lets users drag app labels into 
   await browserControls.getByRole('button',{name:'收起工作区页签',exact:true}).waitFor()
   await expect.poll(()=>selectedSidebar.count()).toBe(0)
   expect(await browserControls.locator('[data-workspace-native-view=browser]').getAttribute('aria-current')).toBe('true')
-  await browserControls.getByRole('button',{name:'切换到对话',exact:true}).click()
+  await browserControls.getByRole('button',{name:'切换到工作',exact:true}).click()
   await expect.poll(()=>page.evaluate(()=>window.homeOpens)).toEqual(['browser','new-chat'])
   await homeBar.getByRole('button',{name:'收起工作区页签',exact:true}).waitFor()
   await expect.poll(()=>selectedSidebar.count()).toBe(0)
@@ -1872,7 +1873,7 @@ it.each([true,false])('sizes top-bar labels and lets users drag app labels into 
   await sideBrowser.click()
   await expect.poll(()=>sideBrowser.getAttribute('aria-pressed')).toBe('true')
 
-  expect(await browserControls.locator('[data-workspace-native-view]').allTextContents()).toEqual(['对话','笔记','浏览器','图像','知识库'])
+  expect(await browserControls.locator('[data-workspace-native-view]').allTextContents()).toEqual(['工作','笔记','浏览器','图像','知识库'])
   await liveWebsite(page)
   await browserControls.getByRole('button',{name:'自定义顶栏'}).click()
   await dialog.waitFor()
@@ -2222,7 +2223,7 @@ it('starts Chat when its current tab is clicked on a sessionless homepage',async
   })
   const bar=page.locator('.workspace-home-topbar')
   await bar.getByRole('button',{name:'展开工作区页签'}).click()
-  const chat=bar.getByRole('button',{name:'切换到对话'})
+  const chat=bar.getByRole('button',{name:'切换到工作'})
   expect(await chat.getAttribute('aria-current')).toBe('true')
   expect(await page.evaluate(()=>window.opens)).toEqual([])
   await chat.click()

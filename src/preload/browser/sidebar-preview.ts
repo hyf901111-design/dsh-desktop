@@ -7,6 +7,7 @@ type DragFrame = {
   canvas?: HTMLCanvasElement
   painted?: boolean
   release?: number
+  stable?: boolean
   finalX?: number
   restored?: boolean
 }
@@ -25,7 +26,7 @@ export class BrowserSidebarPreview {
     const frame = this.frame
     if (!frame) return
     this.frame = undefined
-    if (frame.release !== undefined) this.win.clearTimeout(frame.release)
+    if (frame.release !== undefined) this.win.cancelAnimationFrame(frame.release)
     frame.canvas?.remove()
   }
 
@@ -49,26 +50,41 @@ export class BrowserSidebarPreview {
     }
     if (!frame || frame.restored) return false
     if (dragging) {
-      if (frame.release !== undefined) this.win.clearTimeout(frame.release)
+      if (frame.release !== undefined) this.win.cancelAnimationFrame(frame.release)
       frame.release = undefined
       frame.finalX = undefined
+      frame.stable = false
     } else if (!frame.painted) {
       this.clear()
       return false
     } else if (frame.finalX !== left) {
       // The grid can keep snapping after pointerup. Unrelated mutations
       // (loading indicators, notifications) must not delay the handoff.
-      if (frame.release !== undefined) this.win.clearTimeout(frame.release)
+      if (frame.release !== undefined) this.win.cancelAnimationFrame(frame.release)
       frame.finalX = left
-      frame.release = this.win.setTimeout(() => {
+      frame.stable = false
+      // A slow frame can outlast the entire quiet period. Let at least two
+      // paints pass, then check the actual column again in the next layout.
+      const start = this.win.performance.now()
+      let frames = 0
+      const check = (now: number) => {
         if (this.frame !== frame) return
-        frame.restored = true
+        if (++frames < 2 || now - start < 64) {
+          frame.release = this.win.requestAnimationFrame(check)
+          return
+        }
+        frame.release = undefined
+        frame.stable = true
         this.schedule()
-        // Keep the backing pixels until the native page is presented.
-        this.win.requestAnimationFrame(() => this.win.requestAnimationFrame(() => {
-          if (this.frame === frame) this.clear()
-        }))
-      }, 64)
+      }
+      frame.release = this.win.requestAnimationFrame(check)
+    } else if (frame.stable) {
+      frame.restored = true
+      // Keep the backing pixels until the native page is presented.
+      this.win.requestAnimationFrame(() => this.win.requestAnimationFrame(() => {
+        if (this.frame === frame) this.clear()
+      }))
+      return false
     }
     if (frame.canvas && frame.canvas.parentElement !== viewport) viewport.append(frame.canvas)
     return !!frame.painted
