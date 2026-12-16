@@ -8,7 +8,11 @@ it('keeps Chinese IME composition and a typed draft separate from speech and mod
   const dom = new JSDOM(read('../src/main/quick-command/panel.html'), {runScripts:'outside-only'})
   const {window} = dom
   const ipc = Object.assign(new EventEmitter(),{send:vi.fn()})
-  window.require = () => ({ipcRenderer:ipc})
+  const release = vi.fn()
+  const mountGenerationStrands = vi.fn(() => release)
+  window.require = id => id === 'electron' ? {ipcRenderer:ipc} : {mountGenerationStrands}
+  window.process = {platform:'darwin'}
+  window.matchMedia = () => ({matches:false})
   window.eval(read('../src/preload/quick-command.cjs'))
   await new Promise(resolve => window.addEventListener('DOMContentLoaded',resolve,{once:true}))
   try {
@@ -20,12 +24,22 @@ it('keeps Chinese IME composition and a typed draft separate from speech and mod
     expect(ipc.send).not.toHaveBeenCalled()
     ipc.emit('quick-command:state',{}, {speech:'listening',partial:'打开窗口',level:0.2})
     expect(input.value).toBe('打开窗口')
+    const volume = mountGenerationStrands.mock.calls[0][2]
+    expect(volume()).toBe(.2)
+    ipc.emit('quick-command:state',{}, {speech:'listening',partial:'打开窗口',level:.6})
+    expect(volume()).toBe(.6)
+    expect(mountGenerationStrands).toHaveBeenCalledTimes(1)
     expect(input.readOnly).toBe(true)
     key('Escape')
     expect(ipc.send).toHaveBeenCalledWith('quick-command:action','stop',undefined)
     const message = '<img src=x onerror=alert(1)>'
     ipc.emit('quick-command:state',{}, {message,level:0})
+    expect(release).toHaveBeenCalledOnce()
+    expect(window.document.querySelector('#status').textContent).toBe('')
+    input.value=''
+    input.dispatchEvent(new window.Event('input'))
     expect(window.document.querySelector('#status').textContent).toBe(message)
+    input.value='输入北京'
     expect(window.document.querySelector('img')).toBe(null)
     expect(input.value).toBe('输入北京')
     key('Enter')

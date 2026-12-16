@@ -1,3 +1,4 @@
+import {buildSync} from 'esbuild'
 import {readFileSync} from 'node:fs'
 import { renderDocumentCompare } from './scripts/build-document-compare.mjs'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
@@ -25,7 +26,9 @@ export default defineConfig({
     plugins: [{
       name: 'quick-command-preload',
       generateBundle() {
-        this.emitFile({type:'asset', fileName:'quick-command.cjs', source:readFileSync(new URL('./src/preload/quick-command.cjs',import.meta.url),'utf8')})
+        const result = buildSync({entryPoints:['src/preload/quick-command.cjs'], external:['electron'],
+          platform:'browser', bundle:true, format:'cjs', write:false})
+        this.emitFile({type:'asset', fileName:'quick-command.cjs', source:result.outputFiles[0]!.text})
       }
     },{name:'browser-find-preload',generateBundle(){this.emitFile({type:'asset',fileName:'browser-find.cjs',source:readFileSync(new URL('./src/preload/browser/find-preload.cjs',import.meta.url),'utf8')});this.emitFile({type:'asset',fileName:'browser-menu.cjs',source:readFileSync(new URL('./src/preload/browser/menu-preload.cjs',import.meta.url),'utf8')});this.emitFile({type:'asset',fileName:'browser-region.cjs',source:readFileSync(new URL('./src/preload/browser/region-preload.cjs',import.meta.url),'utf8')})}},preloadCustomElementsPlugin(),
       { name: 'sandbox-dom-ready', renderChunk: code => ({ code: wrapSandboxPreload(code), map: null }) }],

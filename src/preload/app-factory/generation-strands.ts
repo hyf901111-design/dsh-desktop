@@ -293,7 +293,7 @@ function createProgram(gl: WebGL2RenderingContext) {
   gl.deleteProgram(program)
 }
 
-export function mountGenerationStrands(canvas: HTMLCanvasElement, reducedMotion: MediaQueryList) {
+export function mountGenerationStrands(canvas: HTMLCanvasElement, reducedMotion: MediaQueryList, audioLevel?: () => number) {
   const doc = canvas.ownerDocument, win = doc.defaultView!
   const context = canvas.getContext('webgl2', {alpha:true, premultipliedAlpha:true, antialias:false})
   if (!context) return
@@ -316,7 +316,7 @@ export function mountGenerationStrands(canvas: HTMLCanvasElement, reducedMotion:
     uSaturation:.18,uScale:1,uGlass:1,uRadius:.443,uRefraction:1.5,uDispersion:.9,uRim:.66,uIntro:1,uOpacity:1
   })) gl.uniform1f(uniform(name),value)
   const motion = uniform('uMotion'), level = uniform('uLevel'), light = uniform('uLight')
-  let frame = 0, last = 0, elapsed = 0, phase = 0, pitch = 1, offset = 0, energy = .76
+  let frame = 0, last = 0, elapsed = 0, phase = 0, pitch = 1, offset = 0, energy = audioLevel ? .15 : .76
   let nextChange = 0, pitchTarget = pitch, offsetTarget = offset, energyTarget = energy
   function draw() {
     gl.uniform3f(motion,phase,pitch,offset)
@@ -333,13 +333,20 @@ export function mountGenerationStrands(canvas: HTMLCanvasElement, reducedMotion:
     const dt = last ? Math.min((now - last) / 1000,.05) : 0
     elapsed += dt
     last = now
-    if (elapsed >= nextChange) {
+    if (audioLevel) {
+      // The voice panel receives normalized RMS peaks. Compress speech dynamics,
+      // follow the attack quickly, and let the strands settle between syllables.
+      const volume = Math.sqrt(Math.max(0, Math.min(1, (audioLevel() - .025) * 2.6)))
+      pitchTarget = .54 + volume * .86
+      offsetTarget = Math.sin(phase * .85) * (.015 + volume * .11)
+      energyTarget = .14 + volume * .86
+    } else if (elapsed >= nextChange) {
       nextChange = elapsed + .24 + Math.random() * .4
       pitchTarget = .74 + Math.random() * .52
       offsetTarget = (Math.random() - .5) * .34
       energyTarget = .54 + Math.random() * .43
     }
-    const smoothing = 1 - Math.exp(-dt * 6)
+    const smoothing = 1 - Math.exp(-dt * (audioLevel ? (energyTarget > energy ? 24 : 8) : 6))
     pitch += (pitchTarget - pitch) * smoothing
     offset += (offsetTarget - offset) * smoothing
     energy += (energyTarget - energy) * smoothing

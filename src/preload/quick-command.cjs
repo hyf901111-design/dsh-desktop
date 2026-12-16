@@ -1,69 +1,104 @@
 const { ipcRenderer } = require('electron')
+const { mountGenerationStrands } = require('./app-factory/generation-strands.ts')
+
 window.addEventListener('DOMContentLoaded', () => {
   const $ = id => document.getElementById(id)
   const input = document.querySelector('input')
-  const footer = document.querySelector('footer')
+  const main = document.querySelector('main')
+  const sphere = document.querySelector('canvas')
+  const motion = window.matchMedia('(prefers-reduced-motion:reduce)')
+  main.classList.toggle('solid', process.platform !== 'darwin')
   const dispatch = (action, value) => ipcRenderer.send('quick-command:action', action, value)
-  let state = {}, shortcut = '', draft = ''
-  function buttons() {
-    const text = !state.speech && input.value.trim()
+  let state = {}, shortcut = '', draft = '', disposeSphere
+
+  function expand(yes) {
+    if (main.classList.contains('expanded') === yes) return
+    main.classList.toggle('expanded', yes)
+    $('more').setAttribute('aria-expanded', String(yes))
+    $('more').title = yes ? '收起结果' : '展开结果'
+    $('full').hidden = !yes
+    $('full').textContent = yes ? state.message : ''
+    dispatch('expand', yes)
+  }
+
+  function render() {
+    const text = !state.speech && !!input.value.trim()
+    const message = state.speech || input.value ? '' : state.message || ''
+    const idle = !text && !state.speech && !message
+    input.placeholder = state.speech ? ({authorizing:'正在开启麦克风…', listening:'正在聆听…', transcribing:'正在识别…'})[state.speech]
+      : message ? '' : shortcut.startsWith('⌃') ? '输入指令或按住说话' : '输入指令或点击说话'
+    $('hint').textContent = idle ? shortcut : ''
+    $('hint').hidden = !idle || !shortcut
     $('send').hidden = !text
-    $('mic').hidden = !!text
+    $('mic').hidden = text
     $('stop').hidden = !(state.speech || state.running)
     $('send').title = state.running ? '停止当前任务并发送新指令' : '发送指令'
+    $('mic').classList.toggle('active', !!state.speech)
+    $('mic').title = state.speech ? '结束说话' : shortcut ? '点击说话，再点结束' : '快捷键被占用，点击说话'
+    $('status').textContent = message
+    $('status').classList.toggle('busy', !!state.running)
+    $('more').hidden = true
+    $('more').hidden = !message || $('status').scrollWidth <= $('status').clientWidth
+    if ($('more').hidden) expand(false)
   }
+
   function submit() {
     if (state.speech || !input.value.trim()) return
     dispatch('submit', input.value)
     input.value = ''
-    buttons()
+    render()
     input.focus()
   }
-  input.oninput = buttons
+  input.oninput = render
   $('send').onclick = submit
   $('mic').onclick = () => dispatch('mic')
   $('stop').onclick = () => dispatch('stop')
   $('close').onclick = () => dispatch('close')
+  $('more').onclick = () => expand($('full').hidden)
   window.addEventListener('keydown', event => {
     if (event.isComposing || event.keyCode === 229 || event.repeat) return
-    if (event.key === 'Escape') dispatch(state.speech || state.running ? 'stop' : 'close')
+    if (event.key === 'Escape') {
+      if (state.speech || state.running) dispatch('stop')
+      else if (!$('full').hidden) expand(false)
+      else dispatch('close')
+    }
     if (event.key === 'Enter' && event.target === input) {
       if (state.speech) dispatch('mic')
       else submit()
     }
   })
-  $('status').onclick = () => {
-    if (!$('status').classList.contains('long')) return
-    dispatch('expand', footer.classList.toggle('expanded'))
-  }
   ipcRenderer.on('quick-command:shortcut', (_, value) => {
     shortcut = value
-    $('hint').textContent = value
+    render()
     input.focus()
   })
   ipcRenderer.on('quick-command:state', (_, next) => {
-    if (next.speech && !state.speech) draft = input.value
-    if (!next.speech && state.speech) input.value = draft
-    const changed = next.message !== state.message || next.speech !== state.speech
+    const previous = state
     state = next
-    if (state.speech && input.value !== state.partial) {
-      input.value = state.partial
-      input.scrollLeft = input.scrollWidth
+    if (state.speech && !previous.speech) {
+      draft = input.value
+      input.readOnly = true
+      $('mark').classList.add('voice')
+      disposeSphere = mountGenerationStrands(sphere, motion, () => state.level || 0)
     }
-    input.readOnly = !!state.speech
-    input.placeholder = state.speech ? '请说出指令…' : state.running ? '输入新指令可中断当前操作' : '想让电脑做什么？'
-    $('meter').style.setProperty('--volume', Math.min(1, state.level * 3))
-    if (!changed) return
-    if (footer.classList.contains('expanded')) { footer.classList.remove('expanded'); dispatch('expand', false) }
-    const label = {authorizing:'正在开启麦克风', listening:'正在聆听', transcribing:'正在确认指令'}[state.speech]
-    $('status').textContent = label || state.message || '随声指令'
-    $('status').classList.toggle('error', !label && state.error)
-    $('hint').textContent = label ? 'Esc 取消' : state.running ? 'Esc 停止' : state.message ? '' : shortcut
-    $('status').classList.toggle('long', $('status').scrollWidth > $('status').clientWidth)
-    $('status').title = $('status').classList.contains('long') ? '点击展开或收起' : ''
-    $('mic').classList.toggle('active', !!label)
-    $('mic').title = label ? '结束说话' : '点击说话，再点结束'
-    $('meter').className = label ? 'active' : state.running ? 'busy' : ''
-    buttons()
+    if (!state.speech && previous.speech) {
+      disposeSphere?.()
+      disposeSphere = undefined
+      $('mark').classList.remove('voice')
+      input.readOnly = false
+      input.value = draft
+    }
+    if (state.speech) {
+      const amount = Math.sqrt(Math.max(0, Math.min(1, state.level * 2.6)))
+      sphere.style.setProperty('--size', String(motion.matches ? 1 : .84 + .29 * amount))
+      if (input.value !== state.partial) {
+        input.value = state.partial
+        input.scrollLeft = input.scrollWidth
+      }
+    }
+    if (state.message === previous.message && state.speech === previous.speech && state.running === previous.running) return
+    expand(false)
+    render()
   })
+  window.addEventListener('pagehide', () => disposeSphere?.(), { once:true })
 })

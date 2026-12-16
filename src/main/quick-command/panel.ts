@@ -20,12 +20,12 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     if (!parent || !parent.isFocused()) return
     const contents = parent.webContents
     const area = screen.getDisplayMatching(parent.getBounds()).workArea
-    const width = Math.min(496, area.width)
+    const width = Math.min(420, area.width)
     const window = new BrowserWindow({
-      width, height:106, x:area.x + Math.round((area.width - width)/2), y:area.y + 6,
+      width, height:54, x:area.x + Math.round((area.width - width)/2), y:area.y + 14,
       title:'随声指令', frame:false, show:false, transparent:true, resizable:false,
-      minimizable:false, maximizable:false, fullscreenable:false, hasShadow:false, skipTaskbar:true,
-      ...(process.platform === 'darwin' ? {type:'panel'} : {}),
+      minimizable:false, maximizable:false, fullscreenable:false, hasShadow:true, skipTaskbar:true, backgroundColor:'#00000000',
+      ...(process.platform === 'darwin' ? {type:'panel', vibrancy:'menu', visualEffectState:'active', roundedCorners:true} : {}),
       webPreferences:{ preload:join(import.meta.dirname, '../preload/quick-command.cjs'),
         sandbox:true, contextIsolation:true, nodeIntegration:false, webSecurity:true, spellcheck:false }
     })
@@ -67,8 +67,8 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       if (!hold) {
         try { fallback = globalShortcut.register(chord, () => controller.microphone()) } catch { /* button remains available */ }
       }
-      window.webContents.send('quick-command:shortcut', hold ? '按住 ⌃ ⌥ 空格 说话' :
-        fallback ? 'Ctrl + Alt + 空格 开始或结束' : '快捷键被占用，点击麦克风说话')
+      window.webContents.send('quick-command:shortcut', hold ? '⌃ ⌥ 空格' :
+        fallback ? 'Ctrl + Alt + 空格' : '')
       contents.send('quick-command:shown', true)
       window.show()
       window.focus()
@@ -78,7 +78,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
   ipcMain.on('quick-command:action', (event, action, value) => {
     if (!active || !isTrustedMainWindowEvent(event, active.window)) return
     const controller = active.controller
-    if (action === 'expand') active.window.setSize(active.window.getBounds().width, value === true ? 152 : 106)
+    if (action === 'expand') active.window.setSize(active.window.getBounds().width, value === true ? 134 : 54)
     if (action === 'close') close()
     if (action === 'mic') controller.microphone()
     if (action === 'stop') controller.stop()

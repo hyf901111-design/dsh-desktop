@@ -270,13 +270,13 @@ body:not([data-ds-dark-theme]) .odyssey-wallpaper-card[data-home-theme-id="add-c
 
 .srb-account-controls > .odyssey-quick-command {
   display:grid;place-items:center;width:40px!important;height:40px!important;flex:none;box-sizing:border-box;
-  border:0;border-radius:12px;padding:0!important;margin:0;background:transparent;cursor:pointer;
+  border:0;border-radius:12px;padding:0!important;margin:0;background:transparent;color:var(--odyssey-sidebar-glyph,currentColor);cursor:pointer;
   -webkit-app-region:no-drag;transition:background 160ms ease;
 }
 .odyssey-quick-command svg{width:28px;height:28px;overflow:visible;transition:transform 170ms ease}
 .srb-account-controls > .odyssey-quick-command:is(:hover,[aria-pressed=true]){
-  background:linear-gradient(125deg,#5ef9ee33,#80adff26 52%,#aa89ff36);
+  background:color-mix(in srgb, currentColor 9%, transparent);
   box-shadow:inset 0 0 0 1px #ffffff40
 }
-.odyssey-quick-command:is(:hover,[aria-pressed=true]) svg{transform:scale(1.08);filter:drop-shadow(0 2px 4px #5684ff35)}
+.odyssey-quick-command:is(:hover,[aria-pressed=true]) svg{transform:scale(1.08);filter:drop-shadow(0 2px 4px #0002)}
 @media(prefers-reduced-motion:reduce){.odyssey-quick-command svg{transition:none}}
