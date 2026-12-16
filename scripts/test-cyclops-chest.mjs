@@ -7,8 +7,11 @@ import { hash } from '../services/accounts/auth.js'
 import { AiQuotaLedger, AFP_UNITS } from '../services/accounts/ai-quota.js'
 import { cyclops, prize } from '../services/hosted-ai/cyclops.js'
 import { CaveGame, step } from '../src/preload/cyclops/game.ts'
+import { Movement } from '../src/preload/cyclops/movement.ts'
 import { caveRandom, RunLog, verifyVictory } from '../src/preload/cyclops/replay.ts'
-function victory(seed) {
+function victory(seed, slide = false) {
+  const movement = new Movement()
+  let assisted = false
   const g = new CaveGame(false, undefined, caveRandom(seed))
   g.enter(true)
   const log = new RunLog()
@@ -38,9 +41,21 @@ function victory(seed) {
         dy = g.hero.y < g.boss.y ? -1 : 1
       }
     }
+    if (slide) {
+      // Approach the lower left rubble before the first dodge.
+      if (g.scene === 'fight' && g.time < 1.2 && !dx && !dy) {
+        dx = -1
+        dy = 1
+      }
+      const direction = movement.next(g, dx, dy)
+      assisted ||= direction.x !== dx || direction.y !== dy
+      dx = direction.x
+      dy = direction.y
+    }
     log.tick(dx, dy)
     g.tick(step, dx, dy)
   }
+  if (slide) assert(assisted)
   return log
 }
 const slots = Array.from({ length: 100 }, (_, n) => prize(n))
@@ -51,6 +66,8 @@ assert.deepEqual(
 const seed = 34
 const { ticks, events } = victory(seed)
 assert(verifyVictory(seed, false, 60, ticks, events))
+const slidingRun = victory(seed, true)
+assert(verifyVictory(seed, false, 60, slidingRun.ticks, slidingRun.events))
 assert(!verifyVictory(seed, false, 1, ticks, events))
 assert(!verifyVictory(seed, false, 60, ticks - 1, events))
 assert(!verifyVictory(seed, false, 60, ticks, [events[0], [1, 'move', 5, 0]]))

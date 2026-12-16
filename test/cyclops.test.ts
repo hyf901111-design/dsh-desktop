@@ -16,6 +16,7 @@ import {
   resultsAt
 } from '../src/preload/cyclops/game'
 import { contactDistance, contactY } from '../src/preload/cyclops/arena'
+import { Movement } from '../src/preload/cyclops/movement'
 import { intercept } from '../src/preload/cyclops/flock'
 import { score, effect, sampleRate } from '../src/preload/cyclops/chip'
 import { patchBetterSidebarClient } from '../scripts/lib/patch-sherlock-better-sidebar.mjs'
@@ -387,6 +388,52 @@ it.each([
       expect(Math.min(...clearances)).toBeGreaterThanOrEqual(9.99)
     }
   }
+})
+
+it.each(['boss', 'rock', 'pinch', 'wall'])('keeps moving past a %s without crossing solids', (kind) => {
+  for (const charging of [true, false]) {
+    const g = fight()
+    g.phase = 'recover'
+    g.timer = 30
+    g.charging = charging
+    g.sheep = []
+    g.rocks = []
+    const x = g.width / 2, y = g.height / 2
+    g.hero = { x, y: y + 85 }
+    g.boss = { x: x + 100, y: y - 140 }
+    if (kind === 'boss') g.boss = { x, y }
+    if (kind === 'rock') g.rocks = [{ x, y, radius: 18 }]
+    if (kind === 'pinch') {
+      g.boss = { x: x - 37, y }
+      g.rocks = [{ x: x + 30, y, radius: 16 }]
+    }
+    if (kind === 'wall') g.hero = { x: 24, y: g.height * 0.71 }
+    const start = g.hero.y
+    const movement = new Movement()
+    for (let i = 0; i < 180; i++) {
+      const previous = { ...g.hero }
+      const direction = movement.next(g, kind === 'wall' ? -1 : 0, -1)
+      g.tick(step, direction.x, direction.y)
+      expect(distance(g.hero, previous)).toBeLessThanOrEqual(step * 158 + 0.001)
+      expect(contactDistance(g.hero, g.boss)).toBeGreaterThan(0.999)
+      expect([...g.rocks, ...g.arena.blocks].every(b => distance(b, g.hero) >= b.radius + 9.99)).toBe(true)
+    }
+    expect(start - g.hero.y).toBeGreaterThan(90)
+  }
+})
+
+it('stops sliding on release, reversal and flat wall contact', () => {
+  const g = fight()
+  const movement = new Movement()
+  g.rocks = []
+  g.boss = { x: g.width / 2, y: g.height / 2 }
+  g.hero = { x: g.boss.x, y: g.boss.y + contactY }
+  expect(Math.abs(movement.next(g, 0, -1).x)).toBe(1)
+  expect(movement.next(g, 0, 1)).toEqual({ x: 0, y: 1 })
+  movement.next(g, 0, -1)
+  expect(movement.next(g, 0, 0)).toEqual({ x: 0, y: 0 })
+  g.hero.x = 24
+  expect(movement.next(g, -1, 0)).toEqual({ x: -1, y: 0 })
 })
 
 it('keeps the boss in front of a cornered hero and resolves a blocked spot on resize', () => {

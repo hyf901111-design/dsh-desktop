@@ -39,6 +39,7 @@ export const comboRadius = 36
 export const chargeTime = 1.2
 export const maxHealth = 300
 export const step = 1 / 120
+export const heroPace = (charging: boolean) => 158 * (charging ? 0.82 : 1)
 export const entranceTime = 2.9
 export const awakeningTime = 1.85
 export const entranceCut = entranceTime - 0.42
@@ -574,7 +575,7 @@ export class CaveGame {
       this.time += dt
       const { x, y } = this.hero
       moveFlock(this, dt, this.random)
-      const pace = 158 * (this.charging ? 0.82 : 1) * (inFlock(this, move) ? 0.6 : 1)
+      const pace = heroPace(this.charging) * (inFlock(this, move) ? 0.6 : 1)
       Object.assign(this.hero, offset(this.hero, move, dt * pace))
       this.constrainHero({ x, y })
       // Measure displacement after collisions. Holding a direction into a wall
