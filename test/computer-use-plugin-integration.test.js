@@ -32,7 +32,7 @@ async function fixture(binary = process.execPath, hasWorkspace = true, sessionId
     const input = JSON.parse(init.body)
     requests.push(input)
     service.assertComputerUseAccess(input)
-    return new Response(JSON.stringify({ data: { op: input.op, ...(input.op === 'tools' && {tools:[{name:'see',inputSchema:{type:'object'}}]}) }, screenshots: input.op === 'call' ? [screenshot] : [] }))
+    return new Response(JSON.stringify({ data: { op: input.op, ...(input.op === 'tools' && {tools:[{name:'see',inputSchema:{type:'object'}},{name:'click',inputSchema:{type:'object'}}]}) }, screenshots: input.op === 'call' ? [screenshot] : [] }))
   }
   const root = await mkdtemp(join(tmpdir(), 'ework-computer-plugin-'))
   let owner = 'one', revoked = 0
@@ -170,7 +170,10 @@ it.runIf(process.platform==='darwin')('reads metadata only once on an admitted c
     expect(f.requests.map(r=>r.op)).toEqual(['tools'])
     expect(first.system).toContain('"name":"see"')
     expect(duplicate.system).toEqual(first.system)
-    expect((await wire(2,enabled)).system).toEqual(first.system)
+    expect(first.system).not.toContain('"name":"click"')
+    const next = await wire(2,enabled)
+    expect(next.system.startsWith(first.system)).toBe(true)
+    expect(next.system).toContain('"name":"click"')
     expect(f.requests).toHaveLength(1)
     expect(f.saveImage).not.toHaveBeenCalled()
     controller.abort()

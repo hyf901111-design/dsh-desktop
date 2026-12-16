@@ -150,7 +150,15 @@ async function commandCatalog(ctx, agent, signal) {
   if (!text || text.length > 100_000) return
   const {tools, guidance} = JSON.parse(text).data
   if (!Array.isArray(tools) || !tools.some(tool => tool.name === 'see' && tool.inputSchema)) return
-  return JSON.stringify({guidance, tools:tools.map(({name,description,inputSchema}) => ({name,description,inputSchema}))})
+  // Keep the first request small and ground it in a new observation. Retain
+  // the identical prefix for later steps and append the remaining schemas.
+  const locate = [], actions = []
+  for (const {name,description,inputSchema} of tools) {
+   const list = ['see','app','window','permissions'].includes(name) ? locate : actions
+   list.push({name,description,inputSchema})
+  }
+  const first = JSON.stringify({guidance, tools:locate})
+  return {first, full:actions.length ? first+'\n其余工具参数：'+JSON.stringify(actions) : first}
  } catch {
   signal.throwIfAborted()
   // Discovery unavailable. Leave the ordinary model-driven discovery path intact.
@@ -252,7 +260,8 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
    if (!catalog) return {...request, tools, messages}
    return {...request, messages, tools:tools.map(tool => ({...tool,
     description:(tool.description || '').replace('必须先 tools 读取当前已启用的桌面插件工具及参数，随后','本轮已读取桌面工具清单，直接') })),
-    system:(request.system || '')+'\n本轮桌面工具清单已读取。直接使用 op=call，无需再次列出工具。\n'+catalog}
+    system:(request.system || '')+'\n本轮桌面工具清单已读取。直接使用 op=call，无需再次列出工具。首步仅定位或观察目标，后续步骤会自动提供其余操作参数。\n'+
+     (step === 1 ? catalog.first : catalog.full)}
   }
   const replay=homeGuideReplayTools(agent)
   if(replay) return {...request,tools:request.tools?.filter(tool=>replay.has(tool.name))}
