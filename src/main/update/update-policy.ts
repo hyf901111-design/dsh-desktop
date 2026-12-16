@@ -1,9 +1,15 @@
 import { posix } from 'node:path'
 import type { UpdateInfo } from 'builder-util-runtime'
 
-export const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1_000
 export const UPDATE_STARTUP_DELAY_MS = 15_000
 export const UPDATE_STARTUP_JITTER_MS = 15_000
+export const UPDATE_CHECK_INTERVAL_MS = 15 * 60_000
+export const UPDATE_ACTIVITY_INTERVAL_MS = 5 * 60_000
+const RETRY_INTERVALS_MS = [60_000, 3 * 60_000, 10 * 60_000]
+
+export function nextUpdateCheckDelay(failures: number): number {
+  return RETRY_INTERVALS_MS[failures - 1] ?? UPDATE_CHECK_INTERVAL_MS
+}
 
 export function supportsAutoUpdates(
   isPackaged: boolean,
@@ -30,6 +36,6 @@ export function getDebianDownloadUrl(
   return 'https://updates.evanarts.com/' + key
 }
 
-export function shouldCheckAfterResume(lastCheckedAt: number, now = Date.now()): boolean {
-  return now - lastCheckedAt >= UPDATE_CHECK_INTERVAL_MS
+export function shouldCheckAfterResume(lastCheckedAt: number, now = Date.now(), failed = false): boolean {
+  return now < lastCheckedAt || now - lastCheckedAt >= (failed ? 15_000 : UPDATE_ACTIVITY_INTERVAL_MS)
 }

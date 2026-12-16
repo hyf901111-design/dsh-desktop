@@ -9,6 +9,8 @@ const SETTINGS_SLOT_SELECTOR = '[data-dsh-sidebar-root] [data-slot="sidebar.sett
 const DISMISS_DURATION = 180
 
 const phaseKey = (status: UpdateStatus) => `${status.availableVersion ?? status.currentVersion}:${status.phase}:${status.phase === 'error' ? updateErrorStage(status) : ''}`
+const hasUpdateAction = (status: UpdateStatus) => status.phase === 'downloaded' ||
+  (status.phase === 'available' && status.manualPackage === 'deb')
 const isCheckNotice = (status: UpdateStatus) => ['checking', 'available', 'up-to-date'].includes(status.phase) || status.phase === 'error' && updateErrorStage(status) === 'check'
 
 function progressRing(doc: Document, percent: number, label: string): SVGSVGElement {
@@ -47,6 +49,7 @@ export class SidebarUpdateControl {
   private notesKey = ''
   private status?: UpdateStatus
   private dismissed = ''
+  private dismissedReminder?: string
   private pending = false
   private downloadRequested = false
   private observed = false
@@ -66,6 +69,7 @@ export class SidebarUpdateControl {
     this.dismissed = ''
     this.detailsPreference = undefined
     this.cancelDismissal()
+    this.dismissedReminder = undefined
     this.aboutChecks++
     // Settings replaces the sidebar footer; hide the existing body-level
     // notice before render attempts to find that temporarily absent footer.
@@ -122,7 +126,7 @@ export class SidebarUpdateControl {
       this.detailsPreference = true
       this.cancelDismissal()
       if (this.status?.phase === 'available') void this.startDownload()
-      else if (this.status?.phase === 'error') void this.retryUpdate()
+      else if (this.status?.phase === 'error' && this.status.manual) void this.retryUpdate()
       else if (this.status) this.render(this.status)
     })
     button.setAttribute('aria-controls', PANEL_ID)
@@ -213,6 +217,8 @@ body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=prep
       // A projected notice takes focus in its own view. That view forwards
       // outside clicks and Escape, so host blur must not dismiss the notice.
       win.addEventListener('blur', () => {
+        // Switching apps must not count as acknowledging an automatic reminder.
+        if (this.status && !this.status.manual && hasUpdateAction(this.status)) return
         if (!this.panel?.hasAttribute('data-browser-projected')) this.dismissDetails()
       })
       this.document.addEventListener('ework-update-action', (event) => {
@@ -259,6 +265,12 @@ body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=prep
       this.detailsPreference = undefined
       this.cancelDismissal()
     }
+    // Closing a progress popover is independent of the later restart prompt.
+    // A check or a transient failure may temporarily remove the target version.
+    if (!status.manual && hasUpdateAction(status) && (!previous || !hasUpdateAction(previous))) {
+      this.detailsPreference = this.dismissedReminder === status.availableVersion ? false : undefined
+      this.cancelDismissal()
+    }
     this.status = status
     if (!this.mount() || !this.button || !this.panel || !this.summary || !this.actions) return
     const doc = this.document, panel = this.panel, button = this.button
@@ -266,7 +278,8 @@ body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=prep
     const key = phaseKey(status)
     const restartLabel = zh ? '重启更新' : 'Restart and update'
     const active = ['downloading', 'preparing', 'installing'].includes(status.phase)
-    const quiet = !status.manual && status.phase === 'available'
+    const debian = status.phase === 'available' && status.manualPackage === 'deb'
+    const quiet = !status.manual && status.phase === 'available' && !debian
     const hasNotes = this.renderReleaseNotes(status)
     // A manual discovery stays visible when the production updater immediately starts the transfer.
     if (hasNotes && status.manual && this.aboutChecks === 0 && !this.dismissed &&
@@ -285,7 +298,8 @@ body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=prep
     panel.dataset.installStage = status.installStage ?? ''
     panel.dataset.collapsed = String(collapsed)
     // Background transfers stay quiet. Keep the viewer's choice across progress and preparation.
-    const defaultOpen = !quiet && !['downloading', 'preparing'].includes(status.phase) && (status.phase !== 'downloaded' || status.manual === true)
+    const defaultOpen = !quiet && !['downloading', 'preparing'].includes(status.phase) &&
+      (status.phase !== 'error' || status.manual)
     const open = (this.detailsPreference ?? defaultOpen) && action.kind !== 'hidden' && this.dismissed !== key && this.aboutChecks === 0
     if (open) this.cancelDismissal()
     panel.hidden = !open && (panel.dataset.closing !== 'true' || action.kind === 'hidden' || this.aboutChecks > 0)
@@ -324,6 +338,7 @@ body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=prep
     } else description.textContent = ready ? updateMessage(status,this.locale) : checking ? installCopy.description
       : completed ? (zh ? '更新完成，当前已是最新版本。' : 'Update complete. You are up to date.')
       : status.phase === 'error' ? errorCopy.description
+      : debian ? updateMessage(status, this.locale)
       : (hasNotes ? '' : zh ? '暂无本次更新说明。' : 'Release notes are unavailable.')
     if (description.textContent) children.push(description)
     const actions = this.actions
@@ -339,7 +354,8 @@ body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=prep
         install.className = 'ework-notice-primary'
         actions.append(install)
       } else if (status.phase === 'available') {
-        const download = this.action(zh ? '更新' : 'Update', () => this.startDownload())
+        const label = debian ? (zh ? '下载 .deb' : 'Download .deb') : (zh ? '更新' : 'Update')
+        const download = this.action(label, () => this.startDownload())
         download.dataset.updateDownload = ''
         download.className = 'ework-notice-primary'
         actions.append(download)
@@ -420,6 +436,7 @@ body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=prep
     const focusInside = panel.contains(this.document.activeElement)
     this.detailsPreference = false
     this.dismissed = phaseKey(this.status)
+    if (hasUpdateAction(this.status)) this.dismissedReminder = this.status.availableVersion
     panel.dataset.closing = 'true'
     panel.inert = true
     panel.setAttribute('aria-hidden', 'true')
@@ -454,6 +471,11 @@ body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=prep
 
   private async startDownload(): Promise<void> {
     if (this.pending || this.downloadRequested || !this.status) return
+    if (this.status.manualPackage === 'deb') {
+      // The system browser owns this download and sends no progress events.
+      await this.invoke(this.callbacks.download, () => 'download')
+      return
+    }
     this.downloadRequested = true
     this.dismissed = ''
     this.detailsPreference = true
@@ -469,7 +491,7 @@ body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=prep
 
   private async retryUpdate(): Promise<void> {
     // Capture the failed operation before the check publishes a new status.
-    const resumeTransfer = this.status && updateErrorStage(this.status) !== 'check'
+    const resumeTransfer = this.status?.manual && updateErrorStage(this.status) !== 'check'
     let errorStage: NonNullable<UpdateStatus['errorStage']> = 'check'
     await this.invoke(async () => {
       await this.callbacks.retry()

@@ -1352,6 +1352,14 @@ ipcRenderer.on('updates:prepare', (_event, requestId: unknown) => {
   )
 })
 
+// The main process coalesces focus, reconnect, wake and timer events. These
+// signals must never turn a background check into a manual update action.
+const signalUpdateActivity = () => {
+  void ipcRenderer.invoke('updates:activity').catch(error => console.warn('[updater] activity check failed', error))
+}
+window.addEventListener('focus', signalUpdateActivity)
+window.addEventListener('online', signalUpdateActivity)
+
 ipcRenderer.on('updates:status-changed', (_event, status: UpdateStatus) => {
   receivedStatusEvent = true
   applyStatus(status)

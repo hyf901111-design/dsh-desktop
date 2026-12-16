@@ -663,10 +663,10 @@ it('keeps only the newest browser popup and never revives a cancelled menu',asyn
  }finally{await page.close()}
 })
 
-it('projects the sidebar update notice and relays its controls over the native browser viewport',async()=>{
+it.each([true,false])('projects the sidebar update notice and relays its controls over the native browser viewport (manual=%s)',async manual=>{
  const {page,errors}=await fixture(1000,760)
  try {
-  await page.evaluate(()=>{
+  await page.evaluate(manual=>{
    window.browserView.close()
    const browser=document.createElement('main')
    browser.className='eb-root'
@@ -686,8 +686,8 @@ it('projects the sidebar update notice and relays its controls over the native b
    window.updateInstalls=0
    const control=new window.SidebarUpdateControl(document,'zh',{download(){},retry(){},install(){window.updateInstalls++}})
    control.mount()
-   control.render({phase:'downloaded',manual:true,currentVersion:'1.8.8',availableVersion:'1.8.9',releaseNotes:'- 更新弹层可以完整显示。'})
-  })
+   control.render({phase:'downloaded',manual,currentVersion:'1.8.8',availableVersion:'1.8.9',releaseNotes:'- 更新弹层可以完整显示。'})
+  },manual)
   const notice=page.locator('#sherlock-sidebar-update-panel')
   await expect.poll(()=>notice.getAttribute('data-browser-projected')).toBe('true')
   await page.evaluate(()=>window.dispatchEvent(new Event('blur')))

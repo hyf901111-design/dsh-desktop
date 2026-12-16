@@ -43,7 +43,7 @@ export function updateAction(status: UpdateStatus): UpdateAction {
   if (status.phase === 'downloading') {
     return { kind: 'progress', percent: status.percent ?? 0 }
   }
-  if (status.manual && status.phase === 'error') {
+  if (status.phase === 'error' && (status.manual || status.availableVersion)) {
     return { kind: 'retry', message: status.message ?? '' }
   }
   return { kind: 'hidden' }

@@ -8,8 +8,9 @@ import { parse, stringify } from 'yaml'
 import {
   getDebianDownloadUrl,
   shouldCheckAfterResume,
+  nextUpdateCheckDelay,
   supportsAutoUpdates,
-  UPDATE_CHECK_INTERVAL_MS
+  UPDATE_ACTIVITY_INTERVAL_MS
 } from '../src/main/update/update-policy'
 import {
   initialUpdateStatus,
@@ -50,10 +51,17 @@ describe('desktop update policy', () => {
     expect(getDebianDownloadUrl(version, [{ ...file, sha512: 'no-checksum' }], 'x64')).toBeUndefined()
   })
 
-  it('checks after resume only when the interval has elapsed', () => {
+  it('bounds failure retries and resets the schedule on success', () => {
+    expect([0, 1, 2, 3, 4, 30].map(nextUpdateCheckDelay)).toEqual([15, 1, 3, 10, 15, 15].map(m => m * 60_000))
+  })
+
+  it('checks after resume only when the interval has elapsed or the clock went backwards', () => {
     const now = 20_000_000
-    expect(shouldCheckAfterResume(now - UPDATE_CHECK_INTERVAL_MS, now)).toBe(true)
-    expect(shouldCheckAfterResume(now - UPDATE_CHECK_INTERVAL_MS + 1, now)).toBe(false)
+    expect(shouldCheckAfterResume(now + 1, now)).toBe(true)
+    expect(shouldCheckAfterResume(now - 14_999, now, true)).toBe(false)
+    expect(shouldCheckAfterResume(now - 15_000, now, true)).toBe(true)
+    expect(shouldCheckAfterResume(now - UPDATE_ACTIVITY_INTERVAL_MS, now)).toBe(true)
+    expect(shouldCheckAfterResume(now - UPDATE_ACTIVITY_INTERVAL_MS + 1, now)).toBe(false)
   })
 })
 
