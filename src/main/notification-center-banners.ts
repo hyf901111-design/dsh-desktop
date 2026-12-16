@@ -1,7 +1,9 @@
+import { chestNotificationMessage } from '../shared/cyclops-reward'
 import type { Notification } from '../shared/research-boards'
 
 export function notificationBannerText(notice: Notification, english: boolean) {
-  const message = typeof notice.message === 'string' ? notice.message.replace(/\s+/gu, ' ').trim().slice(0, 200) : ''
+  const text = notice.type === 'quotaReset' && notice.category === 'cyclopsChest' ? chestNotificationMessage(notice) : notice.message
+  const message = typeof text === 'string' ? text.replace(/\s+/gu, ' ').trim().slice(0, 200) : ''
   const sender = (notice.actor as { username?: string } | undefined)?.username
   let title = notice.boardTitle || (english ? 'New notification' : '新通知')
   if (notice.type === 'feedback') title = sender ? (english ? `Feedback from ${sender}` : `${sender} 的问题反馈`) : (english ? 'Feedback' : '问题反馈')

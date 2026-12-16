@@ -15,6 +15,7 @@ it.each([
   const notice: Notification = {
     notificationId,
     category: notificationId.startsWith('cyclops-chest:') ? 'cyclopsChest' : undefined,
+    ...(notificationId.startsWith('cyclops-chest:') ? { percent: 30, restored: 30, restoredPercent: 7.5 } : {}),
     eventVersion: 1,
     type: 'quotaReset',
     boardId: '',
@@ -55,7 +56,10 @@ it.each([
     const row = document.querySelector<HTMLElement>('.srb-notification-list article')!
     expect(row.querySelector('.srb-notification-title')?.textContent).toBe(boardTitle)
     const subtitle = row.querySelector('.srb-notification-subtitle')!
-    expect(subtitle.textContent).toBe(message)
+    if (notice.category === 'cyclopsChest') {
+      expect(subtitle.textContent).toContain('已补充 5 小时额度的 7.5%。')
+      expect(subtitle.textContent).not.toContain('AFP')
+    } else expect(subtitle.textContent).toBe(message)
     expect(getComputedStyle(subtitle).whiteSpace).toBe(notice.category === 'cyclopsChest' ? 'pre-wrap' : 'nowrap')
     expect([...row.querySelectorAll('button')].map(button => button.textContent)).toEqual(['标为已读'])
     row.querySelector<HTMLButtonElement>('[aria-label="标记已读"]')!.click()
