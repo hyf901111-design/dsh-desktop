@@ -1077,13 +1077,17 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 .im-assistant-select { position: relative; min-width: 0; }
 .im-assistant-select select { display: block; appearance: none; padding-inline-end: 36px; text-overflow: ellipsis; }
+.im-assistant-select-caption {
+  position: absolute; inset: 1px 28px 1px 1px; padding-inline-start: 9px; border-radius: 6px 0 0 6px;
+  background: var(--im-panel); pointer-events: none; display: flex; align-items: center; white-space: nowrap; overflow: hidden;
+}
 .im-assistant-select .im-icon {
   position: absolute; top: 50%; inset-inline-end: 12px; transform: translateY(-50%) rotate(90deg);
   color: var(--im-muted); pointer-events: none;
 }
 @media (forced-colors: active) {
   .im-assistant-select select { appearance: auto; }
-  .im-assistant-select .im-icon { display: none; }
+  .im-assistant-select :is(.im-icon, .im-assistant-select-caption) { display: none; }
 }
 .im-assistant-model-status { display: flex; align-items: center; gap: 8px; margin-top: -6px; color: var(--im-muted); font-size: 12px; }
 .im-assistant-model-status button { padding: 2px 5px; color: var(--im-ink); }

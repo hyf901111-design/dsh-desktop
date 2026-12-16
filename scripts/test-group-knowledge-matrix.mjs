@@ -449,6 +449,15 @@ try {
   await reply(revoked.id, privateRoom.contactAssistant.id)
   assert.deepEqual(sentToModel.at(-1).knowledge, [])
   await configure({ cloudKnowledge: true, shareContactCloudKnowledge: true })
+  // Switching from a shared cloud library back to the owner's full library revokes both paths.
+  await configure({ cloudKnowledge: false, shareGroupKnowledge: false })
+  assert.equal((await json(request(profilePath, 'owner'))).value.shareContactCloudKnowledge, undefined)
+  for (const [message, target] of [[question(), agent.id], [{ ...directQuestion, id: randomUUID() }, privateRoom.contactAssistant.id]]) {
+    await post(message)
+    await reply(message.id, target)
+    assert.deepEqual(sentToModel.at(-1).knowledge, [], 'the full library is for owner private chat only')
+  }
+  await configure({ cloudKnowledge: true, shareGroupKnowledge: false, shareContactCloudKnowledge: true })
   await configure({ cloudKnowledge: false, knowledgeFolderId: folder })
   assert.equal((await json(request(profilePath, 'owner'))).value.shareContactCloudKnowledge, undefined)
   assert.notEqual((await assistantChat('stranger')).id, privateRoom.id)
