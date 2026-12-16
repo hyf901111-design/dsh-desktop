@@ -121,6 +121,21 @@ it('notifies shell menus about a click in the visible webpage without consuming 
 
 it('does not reorder native corner views underneath an active selection during stable layout',async()=>{const f=await fixture();await f.capture();mock.corners.layout.mockClear();await f.layout();await f.layout();expect(mock.corners.layout).not.toHaveBeenCalled();await f.service.request('region-cancel');await f.layout();expect(mock.corners.layout).toHaveBeenCalledOnce()})
 
+it('keeps the same native page visible during live resizes and rounds both edges at fractional zoom',async()=>{
+ const f=await fixture()
+ const show=vi.spyOn(f.page,'setVisible'),move=vi.spyOn(f.page,'setBounds')
+ for(const x of [192,234,96,192,192])await f.layout({bounds:{...f.bounds,x,width:780-x}})
+ expect(show).not.toHaveBeenCalled()
+ expect(move).toHaveBeenCalledTimes(4)
+ f.mainWC.getZoomFactor=()=>1.25
+ await f.layout({bounds:{...f.bounds,x:142,width:646}})
+ expect(f.page.bounds.x+f.page.bounds.width).toBe(Math.round(788*1.25))
+ await f.layout({visible:false})
+ expect(show).toHaveBeenLastCalledWith(false)
+ await f.layout()
+ expect(show).toHaveBeenLastCalledWith(true)
+})
+
 it('reveals a saved download, copies it into the current project, and handles its subsequent removal',async()=>{
  const f=await fixture(), path=join(f.directory,'研究材料.txt')
  writeFileSync(path,'下载的原文件')

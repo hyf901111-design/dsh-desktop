@@ -18,7 +18,7 @@ import {
   getDebianDownloadUrl,
   shouldCheckAfterResume,
   supportsAutoUpdates,
-  UPDATE_CHECK_INTERVAL_MS,
+  nextUpdateCheckDelay,
   UPDATE_STARTUP_DELAY_MS,
   UPDATE_STARTUP_JITTER_MS
 } from './update-policy'
@@ -42,7 +42,9 @@ let availableObserver: ((version: string) => void) | undefined
 let automaticTimer: NodeJS.Timeout | undefined
 let resetTimer: NodeJS.Timeout | undefined
 let checkPromise: Promise<unknown> | undefined
-let lastCheckedAt = 0
+let lastCheckedAt: number | undefined
+let consecutiveFailures = 0
+let failedMetadataCheck = false
 let downloadedVersion: string | undefined
 let preparedVersion: string | undefined
 type UpdateTarget = { version: string; releaseNotes?: string; debianDownloadUrl?: string }
@@ -133,6 +135,10 @@ export function registerUpdateHandlers(getMainWindow: () => TrustedWindow | unde
     assertTrustedMainWindowEvent(event, getMainWindow())
     return getUpdateStatus()
   })
+  ipcMain.handle('updates:activity', (event) => {
+    assertTrustedMainWindowEvent(event, getMainWindow())
+    checkAfterActivity()
+  })
   ipcMain.handle('updates:check', (event) => {
     assertTrustedMainWindowEvent(event, getMainWindow())
     return checkForUpdates(true)
@@ -166,7 +172,8 @@ export function startUpdateManager(): void {
   const completed = consumeUpdateRestartReceipt(app.getPath('userData'), app.getVersion())
   if (completed) { status = completed; broadcast() }
   scheduleAutomaticCheck(UPDATE_STARTUP_DELAY_MS + Math.random() * UPDATE_STARTUP_JITTER_MS)
-  powerMonitor.on('resume', checkAfterResume)
+  powerMonitor.on('resume', checkAfterActivity)
+  powerMonitor.on('unlock-screen', checkAfterActivity)
 }
 
 export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
@@ -195,8 +202,8 @@ export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
   // A periodic check must not briefly remove a prepared Restart action.
   if (status.phase !== 'downloaded') transition({ type: 'check', manual })
   else status = { ...status, manual }
-  lastCheckedAt = Date.now()
-  if (started && !stopped) scheduleAutomaticCheck()
+  if (automaticTimer) clearTimeout(automaticTimer)
+  automaticTimer = undefined
   checkPromise = queryLatestUpdate().catch((error) => {
     transition({ type: 'error', errorStage: 'check', message: errorMessage(error) })
     if (manual) scheduleReset()
@@ -204,7 +211,11 @@ export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
     checkPromise = undefined
   })
   await checkPromise
-  if (updateAccess === 'production' && !installing && status.phase === 'available' && !supportsDebianDownloads()) void downloadAvailableUpdate()
+  if (updateAccess === 'production' && !stopped && !installing && status.phase === 'available' && !supportsDebianDownloads()) {
+    void downloadAvailableUpdate()
+  } else {
+    scheduleAfterAttempt()
+  }
   return getUpdateStatus()
 }
 
@@ -281,7 +292,10 @@ export async function downloadAvailableUpdate(): Promise<UpdateStatus> {
     return getUpdateStatus()
   }
   preparationPromise = prepareAvailableUpdate()
-  try { return await preparationPromise } finally { preparationPromise = undefined }
+  try { return await preparationPromise } finally {
+    preparationPromise = undefined
+    scheduleAfterAttempt()
+  }
 }
 
 function updateTarget(info: UpdateInfo): UpdateTarget {
@@ -368,7 +382,10 @@ export function stopUpdateManager(): Promise<void> {
   if (resetTimer) clearTimeout(resetTimer)
   automaticTimer = undefined
   resetTimer = undefined
-  if (started && app.isReady()) powerMonitor.removeListener('resume', checkAfterResume)
+  if (started && app.isReady()) {
+    powerMonitor.removeListener('resume', checkAfterActivity)
+    powerMonitor.removeListener('unlock-screen', checkAfterActivity)
+  }
   return localDownloadUpdater?.dispose().catch(error => console.warn('[updater] isolated cache cleanup refused', error)) ?? Promise.resolve()
 }
 
@@ -462,17 +479,35 @@ function scheduleReset(): void {
   resetTimer = setTimeout(() => transition({ type: 'reset' }), TRANSIENT_STATUS_MS)
 }
 
-function checkAfterResume(): void {
-  if (shouldCheckAfterResume(lastCheckedAt)) void checkForUpdates()
+function checkAfterActivity(): void {
+  // Keep startup jitter, isolated previews and in-flight operations intact.
+  if (!started || stopped || lastCheckedAt === undefined || checkPromise || preparationPromise || installing) return
+  if (shouldCheckAfterResume(lastCheckedAt, Date.now(), failedMetadataCheck)) void checkForUpdates()
 }
 
-function scheduleAutomaticCheck(delay = UPDATE_CHECK_INTERVAL_MS): void {
+// Count the outcome once, even when electron-updater both emits an error and
+// rejects its promise. A download includes two freshness checks of its own.
+function scheduleAfterAttempt(): void {
+  if (!started || stopped || updateAccess !== 'production') return
+  lastCheckedAt = Date.now()
+  // Only a metadata failure gets a short foreground cooldown. Frequent app
+  // switches must not start another large transfer every few seconds.
+  failedMetadataCheck = status.phase === 'error' && status.errorStage === 'check'
+  consecutiveFailures = status.phase === 'error' ? consecutiveFailures + 1 : 0
+  scheduleAutomaticCheck(nextUpdateCheckDelay(consecutiveFailures))
+}
+
+function scheduleAutomaticCheck(delay: number): void {
   if (automaticTimer) clearTimeout(automaticTimer)
   automaticTimer = setTimeout(() => {
     automaticTimer = undefined
-    checkAfterResume()
-    // If another update operation deferred this check, keep the next one scheduled.
-    if (!automaticTimer && !stopped) scheduleAutomaticCheck()
+    if (stopped) return
+    // A timer firing during restart must not strand a client if restart fails.
+    if (installing || preparing || checkPromise || status.phase === 'downloading') {
+      scheduleAutomaticCheck(nextUpdateCheckDelay(1))
+      return
+    }
+    void checkForUpdates()
   }, delay)
 }
 

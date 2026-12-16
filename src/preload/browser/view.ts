@@ -1,6 +1,7 @@
 import { formatDesktopShortcut } from '../../shared/keyboard-shortcuts'
 import type {BrowserQuestionState,BrowserRegionOverlayEvent,BrowserRegionRect} from '../../shared/browser-region'
 import type {BrowserBridge,BrowserSnapshot,BrowserTab,BrowserLink,BrowserDownload} from '../../shared/browser-app'
+import {BrowserSidebarPreview} from './sidebar-preview'
 import {BrowserBookmarkManager} from './bookmark-manager'
 import {BrowserActivityPage} from './activity-page'
 import {downloadDetails,downloadIndicator} from './download-details'
@@ -23,6 +24,7 @@ const pageContextCss='[data-browser-page-context-menu]{position:fixed;z-index:30
 type PageContextMenu={element:HTMLElement;contextToken:string;tabId:string;url:string;ownerSessionId:string;x:number;y:number;loading:boolean}
 export class BrowserAppView {
  readonly root:HTMLElement
+ private sidebarPreview:BrowserSidebarPreview
  private startSection='';private startQuery='';private siteCookieCount=0;private composing=false;private editingBookmark?:BrowserLink;private state?:BrowserSnapshot;private sessionId='';private panel='';private folder='';private query='';private recent=false;private findFocus=0;private findOpen=false;private findText='';private suggestions=false;private suggestionIndex=0;private suggestionRows:BrowserLink[]=[];private settings=false;private image='';private notice='';private noticeError=false;private noticeTimer?:ReturnType<typeof setTimeout>;private disposed=false;private frame=0;private lastLayout='';private epoch=0;private lastTab='';private unsubscribe:()=>void;private observer?:MutationObserver;private resize?:ResizeObserver;private returningFocus?:HTMLElement
  private managingBookmarks=false;private bookmarkManager?:BrowserBookmarkManager;private draggingTab='';private draggingBefore?:string;private pointerInTabStrip=false;private frozenTabs?:Map<string,number>;private closingTab='';private holdTabWidths=false;private tabMotionUntil=0;private tabAnimations=new Set<Animation>()
  private activityPages=new Map<string,BrowserActivityPage>()
@@ -50,9 +52,20 @@ export class BrowserAppView {
   this.unsubscribe=bridge.subscribe(state=>{if(this.disposed)return;const previous=this.state;this.state=state;if(previous?.activeId===state.activeId&&state.translation&&state.translation.state!=='translating'&&(previous.translation?.state==='translating'||!!state.translation.error&&previous.translation?.error!==state.translation.error)){const status=state.translation;if(status.state==='translated')this.toast('网页已翻译为中文。');else if(status.state==='partial'||status.state==='error')this.toast(status.error||'部分网页内容未能翻译，可右键还原已修改的文字。',status.state==='error')}this.render()})
   this.root.addEventListener('pointerdown',this.tabPointerDown);this.root.addEventListener('pointerup',this.tabPointerUp);this.root.addEventListener('pointercancel',this.tabPointerCancel);this.root.addEventListener('lostpointercapture',this.tabPointerCancel);this.root.addEventListener('pointermove',this.tabPointerMove);this.root.addEventListener('pointerleave',this.releaseTabWidths);this.root.addEventListener('pointerdown',this.addressPointer);this.root.addEventListener('click',this.click);this.root.addEventListener('error',this.faviconError,true);this.root.addEventListener('keydown',this.key);this.root.addEventListener('input',this.input);this.root.addEventListener('change',this.change);this.root.addEventListener('contextmenu',this.contextMenu);this.root.addEventListener('compositionstart',this.compositionStart);this.root.addEventListener('compositionend',this.compositionEnd);this.root.addEventListener('auxclick',this.middleClick);this.root.addEventListener('scroll',this.clipTabs,true)
   document.addEventListener('keydown',this.shortcut);document.addEventListener('pointerdown',this.outside,true);document.addEventListener('sherlock:browser-overlay-prepare',this.prepareExternalOverlay);document.addEventListener('sherlock:browser-native-menu-dismiss',this.nativeMenuDismiss);document.addEventListener('sherlock:browser-open',this.onOpen);document.addEventListener('sherlock:browser-close',this.onClose);document.addEventListener('sherlock:browser-context',this.onContext);document.addEventListener('sherlock:workspace-surface-change',this.surface)
-  const win=document.defaultView!;win.addEventListener('blur',this.addressBlur);win.addEventListener('resize',this.schedule);win.addEventListener('sherlock:browser-shortcut',this.nativeShortcut)
-  if(win.MutationObserver){this.observer=new win.MutationObserver(records=>{if(records.some(r=>r.type!=='attributes'||r.attributeName!=='style'||!this.root.contains(r.target)))this.schedule()});this.observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','data-dsh-sidebar-wide','data-ds-dark-theme','data-theme','data-odyssey-panel-right','data-odyssey-panel-bottom','data-home-guide-entry-run','aria-expanded','style','hidden','open','aria-hidden','inert']});this.observer.observe(document.documentElement,{attributes:true,attributeFilter:['style']})}
-  if(win.ResizeObserver){this.resize=new win.ResizeObserver(this.schedule);this.resize.observe(this.root)}
+  const win=document.defaultView!
+  this.sidebarPreview=new BrowserSidebarPreview(win,bridge,this.schedule)
+  win.addEventListener('blur',this.addressBlur);win.addEventListener('resize',this.schedule);win.addEventListener('sherlock:browser-shortcut',this.nativeShortcut)
+  if(win.MutationObserver){this.observer=new win.MutationObserver(records=>{if(records.some(r=>r.type!=='attributes'||r.attributeName!=='style'||!this.root.contains(r.target)))this.schedule()});this.observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','data-dsh-sidebar-wide','data-sidebar-resizing','data-ds-dark-theme','data-theme','data-odyssey-panel-right','data-odyssey-panel-bottom','data-home-guide-entry-run','aria-expanded','style','hidden','open','aria-hidden','inert']});this.observer.observe(document.documentElement,{attributes:true,attributeFilter:['style']})}
+  if(win.ResizeObserver){
+   // Observe the input column only. Writing the root and tab strip from
+   // an observer of those same elements can cause a second layout cycle.
+   this.resize=new win.ResizeObserver(()=>{
+    if(this.disposed||this.root.hidden)return
+    if(this.frame)win.cancelAnimationFrame(this.frame)
+    this.frame=0
+    void this.layout()
+   })
+  }
  }
  async open(sessionId='',url?:string,fromSidebar=false){
   this.closePageContextMenu();this.sessionId=sessionId;this.sidebarEntry=fromSidebar;const epoch=++this.epoch
@@ -155,7 +168,7 @@ export class BrowserAppView {
  private nativeMenuDismiss=()=>{this.closePageContextMenu();if(!this.root.hidden&&(this.panel||this.suggestions||this.findOpen))this.dismiss()}
  private schedule=()=>{if(this.disposed||this.frame)return;this.frame=this.document.defaultView!.requestAnimationFrame(()=>{this.frame=0;this.layout()})}
  private layout(){
-  if(this.root.hidden||this.host.current()?.surface!=='browser')return this.publishLayout({active:false,visible:false})
+  if(this.root.hidden||this.host.current()?.surface!=='browser'){this.sidebarPreview.clear();return this.publishLayout({active:false,visible:false})}
   this.positionPageContextMenu()
   const center=this.document.querySelector<HTMLElement>('.pI_x6G_centerCol'),box=center?.getBoundingClientRect()
   if(box){const win=this.document.defaultView!,bottom=box.bottom>win.innerHeight?win.innerHeight-10:box.bottom;
@@ -169,7 +182,8 @@ export class BrowserAppView {
   if(this.panel==='bookmarks')this.positionBookmarks();if(this.panel==='tab-list')this.positionTabList()
   if(this.panel==='recent-downloads')this.positionDownloads()
   this.revealActiveTab()
-  const bounds=this.root.querySelector('[data-browser-viewport]')?.getBoundingClientRect(),tab=this.tab()
+  const viewport=this.root.querySelector<HTMLElement>('[data-browser-viewport]')
+  const bounds=viewport?.getBoundingClientRect(),tab=this.tab()
   // Sample the exposed gutter inside the actual rounded corner, after height clamping.
   let cornerColor=this.root.dataset.dark==='true'?[17,17,17]:[236,236,236]
   const layers=(this.document.elementsFromPoint?.(rounded.left+.5,rounded.bottom-.5)??[]).filter(layer=>!this.root.contains(layer)).reverse()
@@ -179,7 +193,10 @@ export class BrowserAppView {
   // real sidebar controls. A WebContentsView would place the menu in an inset.
   const guideEntry=this.document.body.hasAttribute('data-home-guide-entry-run')
   const value={cornerColor,active:!this.managingBookmarks&&!this.settings&&!this.document.querySelector('.VOzbGW_overlay'),sessionId:this.sessionId||undefined,visible:!guideEntry&&!this.managingBookmarks&&!this.settings&&!!tab?.url&&!tab.error&&!this.document.querySelector(browserPageBlockers(this.state?.nativeMenus)),...(bounds?{bounds:{x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height}}:{})}
-  this.root.dataset.nativePage=String(value.visible)
+  const dragging=!!this.document.querySelector('.pI_x6G_sidebarCol [data-sidebar-resizing]')
+  const preview=this.sidebarPreview.update(value.visible&&!this.findOpen&&!this.question?viewport:null,tab,this.sessionId,dragging,rounded.left)
+  this.root.dataset.nativePage=String(value.visible&&!preview)
+  if(preview)return this.publishLayout({active:value.active,sessionId:value.sessionId,visible:false})
   if(value.visible&&this.findOpen&&this.state?.nativeFind&&box){const width=Math.min(468,box.width-32);Object.assign(value,{find:{focusToken:this.findFocus,tabId:this.state.activeId,text:this.findText,dark:this.root.dataset.dark==='true',icons:{up:browserIcons.up,chevron:browserIcons.chevron,close:browserIcons.close},bounds:{x:box.right-16-width,y:(bounds?.y??box.top+92)+2,width,height:58}}})}
   return this.publishLayout(value)
  }
@@ -240,8 +257,6 @@ export class BrowserAppView {
  private updateMarkup(html:string){
   const bar=this.root.querySelector<HTMLElement>('.eb-tabs')
   const controls=bar?.querySelector<HTMLElement>('.eb-workspace-controls')
-  const previousStrip=bar?.querySelector('.eb-tab-scroll')
-  if(previousStrip)this.resize?.unobserve(previousStrip)
   if(!bar||!controls){
    this.root.innerHTML=html
    this.workspaceButtonMarkup=this.root.querySelector('.eb-workspace-tab-list')?.innerHTML??''
@@ -325,8 +340,6 @@ export class BrowserAppView {
   if(this.managingBookmarks&&this.bookmarkManager){this.root.querySelector('[data-bookmark-manager-host]')?.append(this.bookmarkManager.root);managerFocus?.focus({preventScroll:true})}
   const activityHost=this.root.querySelector<HTMLElement>('[data-browser-activity-host]');if(activity&&activityHost)activity.mount(activityHost)
   this.applyFrozenTabs();this.animateTabWidths(previousTabWidths)
-  const strip=this.root.querySelector('.eb-tab-scroll')
-  if(strip)this.resize?.observe(strip)
   const bookmarkPanel=this.root.querySelector<HTMLElement>('[data-browser-panel=bookmarks]');if(bookmarkPanel&&this.panelPresented)bookmarkPanel.style.animationDelay=-Math.min(140,Math.max(0,this.document.defaultView!.performance.now()-this.panelOpenedAt))+'ms'
   for(const input of this.root.querySelectorAll<HTMLInputElement|HTMLSelectElement>('[data-field]')){const value=values.get(input.dataset.field!);if(value!==undefined){if(typeof value==='boolean'&&'checked'in input)input.checked=value;else input.value=String(value)}}
   if(same)for(const scroll of scrolls){const el=this.root.querySelector<HTMLElement>(scroll.selector);if(el){el.scrollTop=scroll.top;el.scrollLeft=scroll.left}}
@@ -540,6 +553,12 @@ export class BrowserAppView {
  private outside=(event:Event)=>{
   const target=event.target as Element
   if(this.pageContext&&!this.pageContext.element.contains(target))this.closePageContextMenu()
+  // Begin before React's first drag frame so the native surface has time to copy.
+  if(!this.root.hidden&&this.root.dataset.nativePage==='true'&&!this.question&&!this.findOpen&&
+     event.isTrusted&&(event as PointerEvent).button===0&&target.closest('.pI_x6G_handle[data-side=sidebar]')){
+   this.sidebarPreview.update(this.root.querySelector('[data-browser-viewport]'),this.tab(),this.sessionId,true,0)
+   this.schedule()
+  }
   if(!this.root.hidden&&(this.panel||this.suggestions||this.findOpen)&&
      !this.root.querySelector('.eb-overlay-layer')?.contains(target)&&
      !target.closest?.('.eb-toolbar,.eb-tabs button,.eb-tabs .eb-tab-scroll,.eb-tabs .eb-workspace-controls'))this.dismiss()

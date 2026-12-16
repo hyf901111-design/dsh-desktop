@@ -7,8 +7,11 @@ import { hash } from '../services/accounts/auth.js'
 import { AiQuotaLedger, AFP_UNITS } from '../services/accounts/ai-quota.js'
 import { cyclops, prize } from '../services/hosted-ai/cyclops.js'
 import { CaveGame, step } from '../src/preload/cyclops/game.ts'
+import { Movement } from '../src/preload/cyclops/movement.ts'
 import { caveRandom, RunLog, verifyVictory } from '../src/preload/cyclops/replay.ts'
-function victory(seed) {
+function victory(seed, slide = false) {
+  const movement = new Movement()
+  let assisted = false
   const g = new CaveGame(false, undefined, caveRandom(seed))
   g.enter(true)
   const log = new RunLog()
@@ -38,9 +41,21 @@ function victory(seed) {
         dy = g.hero.y < g.boss.y ? -1 : 1
       }
     }
+    if (slide) {
+      // Approach the lower left rubble before the first dodge.
+      if (g.scene === 'fight' && g.time < 1.2 && !dx && !dy) {
+        dx = -1
+        dy = 1
+      }
+      const direction = movement.next(g, dx, dy)
+      assisted ||= direction.x !== dx || direction.y !== dy
+      dx = direction.x
+      dy = direction.y
+    }
     log.tick(dx, dy)
     g.tick(step, dx, dy)
   }
+  if (slide) assert(assisted)
   return log
 }
 const slots = Array.from({ length: 100 }, (_, n) => prize(n))
@@ -51,6 +66,8 @@ assert.deepEqual(
 const seed = 34
 const { ticks, events } = victory(seed)
 assert(verifyVictory(seed, false, 60, ticks, events))
+const slidingRun = victory(seed, true)
+assert(verifyVictory(seed, false, 60, slidingRun.ticks, slidingRun.events))
 assert(!verifyVictory(seed, false, 1, ticks, events))
 assert(!verifyVictory(seed, false, 60, ticks - 1, events))
 assert(!verifyVictory(seed, false, 60, ticks, [events[0], [1, 'move', 5, 0]]))
@@ -167,7 +184,7 @@ try {
     Array.from({ length: 4 }, () => cyclops(ledger, 'alice', { ...tap(3), percent: 100 }, () => 20))
   )
   for (const r of results)
-    assert.deepEqual(r, { state: 'opened', percent: 20, restored: before.fiveHour.limit * 0.2, nextAt: a.nextAt })
+    assert.deepEqual(r, { state: 'opened', percent: 20, restoredPercent: 20, restored: before.fiveHour.limit * 0.2, nextAt: a.nextAt })
   assert.deepEqual(await api(tap(3)), results[0])
   const page = await inbox('alice')
   assert.equal(page.unreadCount, 1)
@@ -178,7 +195,8 @@ try {
   assert.equal(notice.type, 'quotaReset')
   assert.equal(notice.restored, results[0].restored)
   assert.equal(notice.nextAt, a.nextAt)
-  assert(notice.message.includes('5 小时额度已补充 ' + notice.restored.toLocaleString('zh-CN') + ' AFP'))
+  assert(notice.message.startsWith('已补充 5 小时额度的 20%。'))
+  assert.equal(notice.restoredPercent, 20)
   const rule = '可随时继续游玩。距本次通关满 5 小时后，再次获胜即可开启下一个宝箱。'
   assert(notice.message.endsWith(rule))
   assert.equal((await inbox('bob')).unreadCount, 0)
@@ -209,15 +227,19 @@ try {
   await assert.rejects(cyclops(ledger, 'alice', tap(3)), { code: 'CYCLOPS_EXPIRED' })
   assert.equal((await ledger.user('alice')).fiveHour.used, 0)
   await use('alice', 30)
-  assert.equal((await win('alice', 30)).restored, 30)
+  const cap = (await ledger.user('alice')).fiveHour.limit
+  const capped = await win('alice', 30)
+  assert.equal(capped.restored, 30)
+  assert.equal(capped.restoredPercent, 30 * 100 / cap)
   assert.equal((await ledger.user('alice')).fiveHour.used, 0)
-  assert.match((await inbox('alice')).notifications[1].message, /补充 30 AFP/)
+  assert.match((await inbox('alice')).notifications[1].message, /已补充 5 小时额度的 [0-9.]+%/)
   at += 1
   await use('bob', 12456)
   await use('bob', 125, false)
   const depleted = await ledger.user('bob')
   const jackpot = await win('bob', 100)
-  assert.match((await inbox('bob')).notifications[1].message, /补充 12,456 AFP/)
+  assert.equal(jackpot.restoredPercent, 12456 * 100 / depleted.fiveHour.limit)
+  assert.match((await inbox('bob')).notifications[1].message, /已补充 5 小时额度的 [0-9.]+%/)
   assert.equal(jackpot.percent, 100)
   assert.equal(jackpot.restored, depleted.fiveHour.used)
   const full = await ledger.user('bob')
@@ -242,6 +264,9 @@ try {
       assert.deepEqual(final.week, initial.week)
       const receipt = (await inbox('alice')).notifications.at(-1)
       assert.equal(receipt.restored, expected)
+      assert.equal(receipt.restoredPercent, expected * 100 / initial.fiveHour.limit)
+      assert.equal(reward.restoredPercent, receipt.restoredPercent)
+      assert(!receipt.message.includes('AFP'))
       assert(receipt.message.endsWith(rule))
     }
   }

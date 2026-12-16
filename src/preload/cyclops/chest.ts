@@ -1,3 +1,4 @@
+import { quotaGainLabel } from '../../shared/cyclops-reward'
 import { drawCoffer } from './coffer'
 import { invertInk } from './pixels'
 import type { ChestCue } from './chip'
@@ -7,7 +8,7 @@ type Reply =
   | { state: 'playing'; id: string; seed: number }
   | { state: 'cooldown'; nextAt: number }
   | { state: 'chest'; id: string; taps: number; nextAt: number }
-  | { state: 'opened'; percent: number; restored: number; nextAt: number }
+  | { state: 'opened'; percent: number; restored: number; restoredPercent?: number; nextAt: number }
   | { error: { code: string } }
 export type ChestRequest = (input: {
   op: string
@@ -142,14 +143,18 @@ export function mountChest(
       node.classList.add('opened')
       void animate(true)
       const amount = message.ownerDocument.createElement('strong')
-      amount.textContent = reply.restored
-        ? '+' + reply.restored.toLocaleString('en-US', { maximumFractionDigits: 6 }) + ' AFP'
-        : reply.percent
-          ? 'Quota full'
-          : 'Empty chest'
       const details = message.ownerDocument.createElement('span')
-      const prize = reply.percent === 100 ? 'Full refill' : reply.percent + '% prize'
-      details.textContent = reply.restored ? `${prize} · 5h quota` : 'No additional AFP'
+      if (!reply.restored) {
+        amount.textContent = reply.percent ? 'Quota full' : 'Empty chest'
+        details.textContent = '5-hour quota unchanged'
+      } else if (reply.restoredPercent !== undefined) {
+        const gain = quotaGainLabel(reply.restoredPercent)
+        amount.textContent = /^[<>]/.test(gain) ? gain : '+' + gain
+        details.textContent = '5-hour quota restored'
+      } else {
+        amount.textContent = reply.percent === 100 ? 'Full refill' : quotaGainLabel(reply.percent)
+        details.textContent = '5-hour quota reward'
+      }
       const next = message.ownerDocument.createElement('span')
       next.textContent = chestHint(reply.nextAt)
       message.replaceChildren(amount, details, next)

@@ -31,9 +31,13 @@ function extraFields(buffer, start, length) {
   return fields
 }
 
-function normalizeExtraFields(fields) {
+function normalizeExtraFields(fields, release = false) {
   for (const { tag, data } of fields) {
-    if (tag === 0x5455) {
+    if (release && tag === 0x7875 && data.length === 11 && data[0] === 1 && data[1] === 4 && data[6] === 4) {
+      // Info-ZIP records the staging directory's group on every file. macOS
+      // temporary directories inherit wheel, whereas a home build uses staff.
+      if (data.readUInt32LE(2) >= 501 && data.readUInt32LE(7) === 0) data.writeUInt32LE(20, 7)
+    } else if (tag === 0x5455) {
       // Central UT records may retain atime/ctime flags but only store mtime.
       assertZip(data.length >= 1 && data.length <= 13 && (data.length - 1) % 4 === 0, 'invalid UT timestamps')
       assertZip((data[0] & ~7) === 0, 'unsupported UT timestamp flags')
@@ -84,11 +88,20 @@ export async function verifyZipTimestamps(filename) {
   return processZipTimestamps(filename, false)
 }
 
-export async function prepareUpdateZip(filename) {
-  return processZipTimestamps(filename, true, true)
+export async function prepareUpdateZip(filename, previousFile) {
+  let previous
+  if (previousFile) {
+    try {
+      previous = await processZipTimestamps(previousFile, false, { indexOnly: true })
+    } catch (error) {
+      // Prior builds are optional hints. Never relax validation of the new ZIP.
+      if (error.code !== 'ENOENT') console.warn('Ignoring previous ZIP layout:', error.message)
+    }
+  }
+  return processZipTimestamps(filename, true, { optimize: true, previous })
 }
 
-async function processZipTimestamps(filename, normalize, optimize = false) {
+async function processZipTimestamps(filename, normalize, { optimize = false, previous, indexOnly = false } = {}) {
   const file = await open(filename, normalize ? 'r+' : 'r')
   try {
     const { size } = await file.stat()
@@ -139,6 +152,7 @@ async function processZipTimestamps(filename, normalize, optimize = false) {
     const patches = []
     const ranges = []
     const layout = []
+    const offsets = indexOnly ? new Map() : null
     let position = 0
     let entries = 0
     // Keep memory bounded to the central directory and changed local headers.
@@ -153,6 +167,13 @@ async function processZipTimestamps(filename, normalize, optimize = false) {
       const entry = zip64Entry(header, fields)
       const flags = header.readUInt16LE(8)
       assertZip((flags & 0x41) === 0, 'encrypted archive')
+      if (offsets) {
+        assertZip(entry.offset < centralPosition, 'local offset outside archive')
+        offsets.set(header.toString('utf8', 46, 46 + nameLength), entry.offset)
+        position += length
+        entries++
+        continue
+      }
       const localStart = await read(entry.offset, 30)
       assertZip(localStart.readUInt32LE(0) === 0x04034b50, 'invalid local header')
       const localNameLength = localStart.readUInt16LE(26)
@@ -196,7 +217,7 @@ async function processZipTimestamps(filename, normalize, optimize = false) {
         }
       }
       const original = Buffer.from(local)
-      normalizeExtraFields(localFields)
+      normalizeExtraFields(localFields, optimize)
       local.writeUInt16LE(0, 10)
       local.writeUInt16LE(DOS_DATE, 12)
       if (!local.equals(original)) {
@@ -204,7 +225,7 @@ async function processZipTimestamps(filename, normalize, optimize = false) {
         patches.push({ position: entry.offset, data: local })
       }
       const originalHeader = normalize ? null : Buffer.from(header)
-      normalizeExtraFields(fields)
+      normalizeExtraFields(fields, optimize)
       header.writeUInt16LE(0, 12)
       header.writeUInt16LE(DOS_DATE, 14)
       if (originalHeader && !header.equals(originalHeader)) {
@@ -221,6 +242,7 @@ async function processZipTimestamps(filename, normalize, optimize = false) {
     // macOS ditto writes legacy ZIPs with >65535 entries but no ZIP64 end
     // record, wrapping the entry count. Its central-directory size is accurate.
     assertZip(entries === count || (!zip64 && entries > 0xffff && entries % 0x10000 === count), 'inconsistent central entry count')
+    if (offsets) return offsets
     ranges.sort((left, right) => left[0] - right[0])
     for (let index = 1; index < ranges.length; index++) assertZip(ranges[index][0] >= ranges[index - 1][1], 'overlapping local entries')
     if (!normalize) return { entries, size }
@@ -236,7 +258,7 @@ async function processZipTimestamps(filename, normalize, optimize = false) {
     }
     await file.sync()
     const revised = optimize ? await layoutMacUpdate({
-      filename, read, central, centralPosition, centralEnd, endPosition, size, entries: layout, zip64
+      filename, read, central, centralPosition, centralEnd, endPosition, size, entries: layout, zip64, previous
     }) : undefined
     return { entries, size: revised ?? size }
   } finally {

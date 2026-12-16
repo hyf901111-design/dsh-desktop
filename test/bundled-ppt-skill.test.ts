@@ -56,7 +56,10 @@ describe('Sherlock bundled PowerPoint skill', () => {
       const metadata = JSON.parse(readFileSync(path.join(bundledSkillRoot, 'efund-ppt-maker/_meta.json'), 'utf8'))
       expect(metadata.version).toBe('v1.2.1')
       const packaging = JSON.parse(readFileSync(path.join(projectRoot, 'package.json'), 'utf8'))
-      expect(packaging.build.extraResources).toContainEqual({from: 'skills', to: 'sherlock-skills'})
+      expect(packaging.build.extraResources).toContainEqual({
+        from: 'skills', to: 'sherlock-skills',
+        filter: ['**/*', '!**/__pycache__{,/**}', '!**/*.pyc', '!**/*.pyo']
+      })
     } finally {
       await provider.dispose()
     }

@@ -1,4 +1,5 @@
 import { CaveGame, curtain, resultsAt, maxHealth, step, type Scene } from './game'
+import { Movement } from './movement'
 import { loadArt, render } from './draw'
 import { CaveSound } from './sound'
 import { CaveRun, chestMarkup, mountChest, type ChestRequest } from './chest'
@@ -102,6 +103,7 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
   const reduce = win.matchMedia('(prefers-reduced-motion: reduce)')
   const sound = new CaveSound(),
     assets = loadArt()
+  const movement = new Movement()
   const keys = new Set<string>(),
     controller = new AbortController(),
     opts = { signal: controller.signal }
@@ -148,12 +150,17 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
     b.title = text
     b.setAttribute('aria-label', text)
   }
-  function clearInput() {
-    keys.clear()
+  function cancelDraw() {
+    const captured = pointer
+    pointer = undefined
     if (game.charging) run?.log.cancel()
     game.cancel()
-    if (pointer !== undefined && canvas.hasPointerCapture(pointer)) canvas.releasePointerCapture(pointer)
-    pointer = undefined
+    if (captured !== undefined && canvas.hasPointerCapture(captured)) canvas.releasePointerCapture(captured)
+  }
+  function clearInput() {
+    keys.clear()
+    movement.reset()
+    cancelDraw()
   }
   function begin(hard = false, skip = false) {
     clearInput()
@@ -360,8 +367,7 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
     last = now
     const down = (key: string) => Number(keys.has('Key' + key))
     while (debt >= step) {
-      const dx = down('D') - down('A'),
-        dy = down('S') - down('W')
+      const { x: dx, y: dy } = movement.next(game, down('D') - down('A'), down('S') - down('W'))
       if (game.scene === 'sleep' || game.scene === 'wake' || game.scene === 'fight') run?.log.tick(dx, dy)
       game.tick(step, dx, dy)
       debt -= step
@@ -453,18 +459,18 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
   }
   canvas.onpointerup = (e) => {
     if (e.pointerId !== pointer) return
-    pointer = undefined
     const r = canvas.getBoundingClientRect()
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) {
-      clearInput()
+      cancelDraw()
       return
     }
+    pointer = undefined
     aim(e)
     run?.log.release(game.aim.x, game.aim.y)
     game.release()
   }
   canvas.onpointercancel = canvas.onlostpointercapture = (e) => {
-    if (e.pointerId === pointer) clearInput()
+    if (e.pointerId === pointer) cancelDraw()
   }
   function key(e: KeyboardEvent) {
     if (e.type === 'keyup') keys.delete(e.code)

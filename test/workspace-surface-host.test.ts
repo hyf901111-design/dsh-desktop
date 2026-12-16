@@ -186,6 +186,26 @@ it('keeps the native notes header interactive and positions content below it wit
  host.open('integrations');expect(center.inert).toBe(true);host.close('integrations');expect(center.inert).toBe(false);host.dispose();
 });
 
+it('does not overwrite the browser position with the rail or minimum content width during a drag', () => {
+ const w=new Window();windows.push(w);const doc=w.document as unknown as Document;
+ doc.body.innerHTML='<aside data-dsh-sidebar-root></aside><main class="pI_x6G_centerCol"></main>';
+ let resized!:()=>void
+ Object.defineProperty(w,'ResizeObserver',{value:class {constructor(callback:()=>void){resized=callback}observe(){}disconnect(){}}})
+ const host=new WorkspaceSurfaceHost(doc),browser=doc.createElement('section')
+ host.register('browser',browser)
+ host.open('browser')
+ try {
+  for(const [center,content] of [[205,80],[81,240],[188,240],[280,280]] as const){
+   doc.querySelector('aside')!.getBoundingClientRect=()=>({right:content} as DOMRect)
+   browser.style.left=center+'px'
+   browser.style.width=(1030-center)+'px'
+   resized()
+   expect(browser.style.left).toBe(center+'px')
+   expect(browser.style.width).toBe((1030-center)+'px')
+  }
+ } finally {host.dispose()}
+})
+
 it('observes notes geometry when the native sidebar and center mount after the host', async () => {
  const w=new Window();windows.push(w);const doc=w.document as unknown as Document;Object.defineProperty(w,'innerWidth',{value:1380});Object.defineProperty(w,'innerHeight',{value:900});
  let resized!:()=>void;const observed=new Set<Element>();Object.defineProperty(w,'ResizeObserver',{value:class {constructor(callback:()=>void){resized=callback}observe(element:Element){observed.add(element)}disconnect(){}}});

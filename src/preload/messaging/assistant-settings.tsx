@@ -51,9 +51,10 @@ function AssistantAvatarPicker({ character, onSelect }: {
   </div>
 }
 
-function AssistantSelect(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
+function AssistantSelect({ compactLabel, ...props }: React.SelectHTMLAttributes<HTMLSelectElement> & { compactLabel?: string }) {
   return <span className="im-assistant-select">
     <select {...props} />
+    {compactLabel && <span className="im-assistant-select-caption" aria-hidden="true">{compactLabel}</span>}
     <MessagingIcon name="right" />
   </span>
 }
@@ -427,6 +428,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
   const selectedLocalFolder = profile?.knowledgeFolderId && folders?.some(folder => folder.id === profile.knowledgeFolderId)
   const published = publishSkillIds ?? profile?.instructionSkills?.map(s => s.id) ?? []
   const skillCount = new Set([...(profile?.skillIds ?? []), ...published]).size
+  const allKnowledge = !profile?.cloudKnowledge && !profile?.knowledgeFolderId
   const knowledgeShared = profile?.shareGroupKnowledge === true
   return <Modal name={creating ? '创建智能体' : '助手设置'} className="im-assistant-settings" dismiss={close}>
     {profile ? <form onSubmit={async event => {
@@ -464,6 +466,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
             <label>
               <span id={`${knowledgeHint}-label`}>知识库</span>
               <AssistantSelect aria-labelledby={`${knowledgeHint}-label`} aria-describedby={knowledgeHint}
+                compactLabel={allKnowledge ? '全部知识库' : undefined}
                 value={profile.cloudKnowledge ? 'cloud' : profile.knowledgeFolderId ?? ''} onChange={event => {
                   const choice = event.currentTarget.value
                   setProfile({ ...profile, cloudKnowledge: choice === 'cloud',
@@ -471,7 +474,7 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
                     shareContactCloudKnowledge: choice === 'cloud' ? profile.shareContactCloudKnowledge : undefined,
                     shareGroupKnowledge: !!choice && (!(profile.cloudKnowledge || profile.knowledgeFolderId) || profile.shareGroupKnowledge !== false) })
               }}>
-                <option value="">全部知识库</option>
+                <option value="">全部知识库（仅限本人私聊）</option>
                 {(cloudKnowledgeAvailable || profile.cloudKnowledge) &&
                   <option value="cloud" disabled={!cloudKnowledgeAvailable}>{cloudKnowledgeDisplayName(primaryAssistantName)}{!cloudKnowledgeAvailable && '（暂不可用）'}</option>}
                 {profile.knowledgeFolderId && !selectedLocalFolder &&
@@ -509,9 +512,9 @@ export function AssistantSettings({ accountId, assistantId, request, accountSync
               })
             }} />
           </div>
-          <p id={knowledgeHint}>{profile.cloudKnowledge || profile.knowledgeFolderId
-            ? knowledgeShared ? '群成员可通过 @ 查询，群聊回复可能引用相关原文。' : '可在群聊权限中允许群成员查阅，群聊回复可能引用相关原文。'
-            : '你与自己智能体的私聊可用全部知识库。群聊查阅需选择云端知识库或本机文件夹。'}</p>
+          <p id={knowledgeHint}>{allKnowledge
+            ? '仅你与智能体私聊时可查阅全部知识库。联系人私聊和群聊均无法查阅。'
+            : knowledgeShared ? '群成员可通过 @ 查询，群聊回复可能引用相关原文。' : '可在群聊权限中允许群成员查阅，群聊回复可能引用相关原文。'}</p>
           {folderError && <div className="im-assistant-model-status" role="status">暂时无法加载知识库
             <button type="button" onClick={() => { setFolderError(false); setFolderAttempt(value => value + 1) }}>重试</button>
           </div>}

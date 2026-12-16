@@ -99,7 +99,7 @@ describe('Figma sidebar update states', () => {
 it('keeps automatic discovery quiet and offers a restart only after preparation',()=>{
   const {document,control,callbacks}=fixture();control.render({...available,manual:false})
   expect(document.querySelector<HTMLButtonElement>('#sherlock-sidebar-update-button')!.hidden).toBe(true);expect(panel(document).hidden).toBe(true)
-  control.render({...available,phase:'downloaded',manual:false});expect(panel(document).hidden).toBe(true)
+  control.render({...available,phase:'downloaded',manual:false});expect(panel(document).hidden).toBe(false)
   document.querySelector<HTMLButtonElement>('#sherlock-sidebar-update-button')!.click()
   expect(panel(document).hidden).toBe(false);expect(callbacks.install).not.toHaveBeenCalled()
   panel(document).querySelector<HTMLButtonElement>('[data-update-install]')!.click()
@@ -155,7 +155,7 @@ it.each([
   ['never opened',false],
   ['explicitly opened',true],
   ['dismissed outside',false]
-] as const)('keeps automatic transfer details %s through preparation and completion', async (interaction,open) => {
+] as const)('respects %s during transfer, then announces the new restart action', async (interaction,open) => {
   const {document,control,callbacks}=fixture()
   control.render({...available,manual:false})
   control.render({...available,phase:'downloading',manual:false,percent:25})
@@ -169,9 +169,10 @@ it.each([
   }
   for(const phase of ['preparing','downloaded'] as const){
     control.render({...available,phase,manual:false})
-    expect(panel(document).hidden,`${interaction}: ${phase}`).toBe(!open)
+    const visible = phase === 'downloaded' || open
+    expect(panel(document).hidden,`${interaction}: ${phase}`).toBe(!visible)
     expect(ring.hidden).toBe(false)
-    expect(ring.getAttribute('aria-expanded')).toBe(String(open))
+    expect(ring.getAttribute('aria-expanded')).toBe(String(visible))
     expect(document.activeElement).toBe(settings)
   }
   expect(panel(document).querySelector('[data-update-install]')?.textContent).toBe('重启更新')

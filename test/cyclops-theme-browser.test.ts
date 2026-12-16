@@ -11,6 +11,12 @@ it('keeps the palette, live crosshair and awakening framing correct across pause
       resolveDir: process.cwd(),
       contents: `
         import { mountCyclopsTabs } from './src/preload/cyclops'
+        import { CaveGame } from './src/preload/cyclops/game'
+        const tick = CaveGame.prototype.tick
+        CaveGame.prototype.tick = function(...args) {
+          tick.apply(this, args)
+          window.combat = { x: this.hero.x, charging: this.charging, shots: this.shots, dx: args[1] }
+        }
         mountCyclopsTabs(document, undefined, async ({op, tap}) => {
           if (op === 'start') return { state: 'cooldown', nextAt: 18000 }
           if (tap === 3) return { state: 'opened', percent: 10, restored: 17, nextAt: 18000 }
@@ -68,7 +74,8 @@ it('keeps the palette, live crosshair and awakening framing correct across pause
     await page.getByText('Tap the chest · 1 / 3').waitFor()
     await chest.click()
     await chest.click()
-    await page.getByText('+17 AFP').waitFor()
+    await page.getByText('10%', { exact: true }).waitFor({ timeout: 2200 })
+    expect(await page.locator('.loot').innerText()).not.toContain('AFP')
     await page.getByText(/Play anytime\. Win after .* for another chest\./).waitFor()
     const opened = await palette(false)
     expect(opened.chest).toBeGreaterThan(0.5)
@@ -121,6 +128,23 @@ it('keeps the palette, live crosshair and awakening framing correct across pause
     await page.locator('footer').getByRole('button', { name: 'Resume' }).click()
     await page.locator('section[data-scene="fight"]').waitFor()
     expect(await cursor()).toMatch(/12 12, crosshair$/)
+    // Pointer capture ends outside a narrow game pane quite often. Releasing
+    // there cancels the shot, but must not require another keydown to move.
+    const state = () => page.evaluate(() =>
+      (window as typeof window & { combat: { x: number; dx: number; charging: boolean; shots: number } }).combat
+    )
+    const area = (await field.boundingBox())!
+    await page.keyboard.down('d')
+    await page.mouse.move(area.x + 100, area.y + 100)
+    await page.mouse.down()
+    await expect.poll(state).toMatchObject({ charging: true, dx: 1 })
+    await page.mouse.move(area.x + area.width + 5, area.y + 100)
+    await page.mouse.up()
+    await expect.poll(state).toMatchObject({ charging: false, dx: 1, shots: 1 })
+    const atRelease = (await state()).x
+    await expect.poll(async () => (await state()).x).toBeGreaterThan(atRelease + 4)
+    await page.keyboard.up('d')
+    await expect.poll(state).toMatchObject({ dx: 0 })
   } finally {
     await browser.close()
   }

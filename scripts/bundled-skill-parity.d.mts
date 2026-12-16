@@ -9,7 +9,7 @@ export interface BundledSkillParityResult {
   fingerprint: string
 }
 
-export function bundledSkillFingerprint(root: string): string
+export function bundledSkillFingerprint(root: string, options?: { excludePythonCaches?: boolean }): string
 
 export function verifyClientBundledSkillsParity(options: {
   sourceSkillRoot: string

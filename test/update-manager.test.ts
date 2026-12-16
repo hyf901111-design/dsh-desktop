@@ -92,6 +92,7 @@ describe('desktop update manager', () => {
 
     for (const channel of [
       'updates:status',
+      'updates:activity',
       'updates:check',
       'updates:download',
       'updates:install'

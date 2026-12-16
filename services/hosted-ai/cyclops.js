@@ -1,4 +1,5 @@
 import { AiQuotaError, AFP_UNITS } from '../accounts/ai-quota.js'
+import { chestNotificationMessage } from '../../src/shared/cyclops-reward.ts'
 import { verifyVictory } from '../../src/preload/cyclops/replay.ts'
 
 const cooldown = 5 * 3600
@@ -20,7 +21,10 @@ function view(row, id) {
   if (!row) return { state: 'available' }
   const nextAt = row.won_at + cooldown
   if (row.taps < 3) return { state: 'chest', id: row.id, taps: row.taps, nextAt }
-  if (id === row.id) return { state: 'opened', percent: row.percent, restored: row.units / AFP_UNITS, nextAt }
+  if (id === row.id) return {
+    state: 'opened', percent: row.percent, restored: row.units / AFP_UNITS, nextAt,
+    ...(typeof row.restored_percent === 'number' && { restoredPercent: row.restored_percent })
+  }
   return { state: 'cooldown', nextAt }
 }
 
@@ -32,8 +36,12 @@ export async function cyclops(ledger, userId, input, roll = draw) {
   const sql = (...args) => ledger.statement(...args)
   const recent = () =>
     sql(
-      `SELECT * FROM cyclops_runs WHERE user_id=? AND won_at>?
-    ORDER BY won_at DESC LIMIT 1`,
+      `SELECT c.*, CASE WHEN c.taps=3 THEN (
+         SELECT json_extract(n.payload,'$.restoredPercent') FROM research_notifications n
+         WHERE n.id='cyclops-chest:' || c.id AND n.recipient_id=c.user_id
+       ) END AS restored_percent
+       FROM cyclops_runs c WHERE c.user_id=? AND c.won_at>?
+       ORDER BY c.won_at DESC LIMIT 1`,
       userId,
       at - cooldown
     ).first()
@@ -101,14 +109,12 @@ export async function cyclops(ledger, userId, input, roll = draw) {
     // the original amount above, without enqueuing a second notification.
     const noticeId = 'cyclops-chest:' + row.id
     const restored = units / AFP_UNITS
-    const amount = restored.toLocaleString('zh-CN', { maximumFractionDigits: 6 })
-    const credit = units
-      ? `5 小时额度已补充 ${amount} AFP。`
-      : used ? '本次未增加 5 小时额度。' : '5 小时额度已满，本次未增加额度。'
+    const restoredPercent = limit > 0 ? units * 100 / limit : 0
     const receipt = JSON.stringify({
       category: 'cyclopsChest',
       boardTitle: '独眼巨人宝箱',
-      message: credit + '可随时继续游玩。距本次通关满 5 小时后，再次获胜即可开启下一个宝箱。',
+      message: chestNotificationMessage({ restored, restoredPercent, percent }),
+      restoredPercent,
       restored,
       percent,
       nextAt: row.won_at + cooldown

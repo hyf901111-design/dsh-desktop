@@ -16,7 +16,7 @@ it('keeps the coffer on the same floor while unlocking, then reveals only a conf
       window.cues = []
       const request = async input => {
         if (input.tap === 3) return new Promise(resolve => {
-          window.confirmReward = () => resolve({ state: 'opened', percent: 10, restored: 31, nextAt: 18000 })
+          window.confirmReward = () => resolve({ state: 'opened', percent: 30, restored: 31, restoredPercent: 8.25, nextAt: 18000 })
         })
         return { state: 'chest', taps: input.tap || 0, id: 'run' }
       }
@@ -77,7 +77,8 @@ it('keeps the coffer on the same floor while unlocking, then reveals only a conf
       expect(await page.locator('.loot').innerText()).toContain('Opening')
       expect(await button.isDisabled()).toBe(true)
       await page.evaluate(() => (window as any).confirmReward())
-      await page.getByText('+31 AFP').waitFor({ state: 'visible' })
+      await page.getByText('+8.25%').waitFor({ state: 'visible', timeout: 2200 })
+      expect(await page.locator('.loot').innerText()).not.toMatch(/AFP|30%/)
       await expect.poll(async () => (await state()).sprite).not.toBe(first.sprite)
       const end = await state()
       expect(end.values).toEqual([0, 255])
