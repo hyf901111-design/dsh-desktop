@@ -6,7 +6,7 @@ import { AiQuotaError, AiQuotaLedger } from '../accounts/ai-quota.js'
 import { openVikingKey, vikingMemory } from './openviking.js'
 import { ARK_TEXT_MODELS, ARK_PLAN_BASE } from './ark-catalog.js'
 import { handleSeedance, seedanceEnabled } from './seedance.js'
-import { ChatReplay, replayRetentionMs, replayStatus, streamOffset } from './chat-replay.js'
+import { ChatReplay, replayRetentionMs, replayWindowBytes, replayStatus, streamOffset } from './chat-replay.js'
 import { createHostedChatIdleDeadline, hostedChatUpstreamTimeoutMs } from '../../packages/dsh-research-task-runtime/hosted-ai-timeouts.js'
 import { hostedImageModel, legacyHostedImageModels } from '../../packages/dsh-research-task-runtime/hosted-image-model.js'
 
@@ -495,8 +495,12 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
           return replayStatus(requestId, 'HOSTED_AI_STREAM_BUSY', 429)
         }
         stage = 'stream-route'
-        const objectId = env.HOSTED_CHAT_STREAMS.idFromName(JSON.stringify([user.id, requestId]))
-        return await env.HOSTED_CHAT_STREAMS.get(objectId).fetch(request)
+        const streams = env.HOSTED_CHAT_STREAMS
+        const account = streams.idFromName(JSON.stringify([user.id]))
+        // Overwrite even on GET. The client must never choose a fallback object.
+        const routed = new Request(request)
+        routed.headers.set(dedicatedHeader, streams.idFromName(JSON.stringify([user.id, requestId])).toString())
+        return await streams.get(account).fetch(routed)
       }
       if (action === 'cyclops') {
         stage = 'cyclops'
@@ -653,11 +657,81 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
 const handle = createHostedAiHandler()
 export default { fetch: handle }
 
-// The authenticated public router selects this object by account and request ID.
-// Only this object owns the Ark connection. Every HTTP response is a reader of
-// its normalized bytes, including the original POST response.
+// Overlapping replies for one authenticated account share wall-clock time.
+// Keep the original per-request address for oversized/busy streams and cold
+// resume lookups. Neither object writes model content to persistent storage.
+const dedicatedHeader = 'x-ework-internal-chat-object'
+const accountReplayBudget = 3 * replayWindowBytes
+const maxActiveChats = 2
+const maxCachedChats = 64
+const maxPooledInputBytes = 1024 * 1024
+const maxForwardedIds = 256
+
 export class HostedChatStream {
   constructor(ctx, env) {
+    this.ctx = ctx
+    this.env = env
+    this.chats = new Map()
+    this.forwarded = new Set()
+  }
+
+  async fetch(request) {
+    const id = request.headers.get('x-ework-request-id')
+    const dedicated = request.headers.get(dedicatedHeader)
+    const now = Date.now()
+    let active = 0, reserved = 0, opening = false
+    for (const [key, chat] of this.chats) {
+      if (chat.replay?.expiresAt <= now || chat.rejection?.expiresAt <= now) {
+        if (chat.replay) chat.discard(chat.replay)
+        else this.chats.delete(key)
+      } else if (chat.opening || (chat.replay && chat.replay.expiresAt === undefined)) {
+        // Reserve the full sliding window before admission, even before headers.
+        opening ||= chat.opening
+        active++
+        reserved += replayWindowBytes
+      } else {
+        reserved += chat.replay?.allocatedBytes ?? 0
+      }
+    }
+    const existing = this.chats.get(id)
+    if (existing) return existing.fetch(request)
+
+    const resume = request.method === 'GET'
+    // Chunked bodies may lack Content-Length. Avoid concurrent parsing even
+    // in that case. The original readJson limit still applies to every POST.
+    const length = Number(request.headers.get('content-length'))
+    if (dedicated && (resume || this.forwarded.has(id) || length > maxPooledInputBytes ||
+        opening || active >= maxActiveChats || reserved + replayWindowBytes > accountReplayBudget ||
+        this.chats.size >= maxCachedChats)) {
+      // A GET miss must still reach a dedicated stream after account eviction.
+      // Remember recent POSTs so a duplicate follows the same route after load drops.
+      if (!resume) {
+        this.forwarded.add(id)
+        if (this.forwarded.size > maxForwardedIds) this.forwarded.delete(this.forwarded.values().next().value)
+      }
+      const streams = this.env.HOSTED_CHAT_STREAMS
+      const forwarded = new Request(request)
+      forwarded.headers.delete(dedicatedHeader)
+      return streams.get(streams.idFromString(dedicated)).fetch(forwarded)
+    }
+    if (resume) return replayStatus(id, 'HOSTED_AI_STREAM_GONE', 410)
+
+    const chat = new ChatSession(this.ctx, this.env, () => {
+      if (this.chats.get(id) === chat) this.chats.delete(id)
+    })
+    this.chats.set(id, chat)
+    try {
+      return await chat.fetch(request)
+    } finally {
+      if (!chat.replay && !chat.rejection) chat.remove()
+    }
+  }
+}
+
+// One admission, provider connection, replay window and expiry per request ID.
+class ChatSession {
+  constructor(ctx, env, remove) {
+    this.remove = remove
     this.ctx = ctx
     this.env = env
   }
@@ -666,9 +740,7 @@ export class HostedChatStream {
     const id = request.headers.get('x-ework-request-id')
     const resume = request.method === 'GET'
     const offset = resume ? streamOffset(request) : 0
-    if (this.replay?.expiresAt <= Date.now()) this.discard(this.replay)
     if (this.replay) return this.replay.response(offset, resume)
-    if (this.rejection?.expiresAt <= Date.now()) this.rejection = undefined
     if (this.rejection) {
       if (offset !== 0) return replayStatus(id, 'HOSTED_AI_STREAM_OFFSET', 416)
       return new Response(this.rejection.body, { status: 504, headers: this.rejection.headers })
@@ -723,6 +795,9 @@ export class HostedChatStream {
 
   discard(replay) {
     replay.expire()
-    if (this.replay === replay) this.replay = undefined
+    if (this.replay === replay) {
+      this.replay = undefined
+      this.remove()
+    }
   }
 }
