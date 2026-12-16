@@ -182,15 +182,55 @@ html[data-odyssey-locale="en"] .odyssey-explore [data-odyssey-operations-deck] .
 [data-explore-trigger][data-quota-available]:is(:hover,:focus-visible) .odyssey-explore-orb img{filter:brightness(.58)}
 @media(prefers-reduced-motion:reduce){.odyssey-quota-ring,.odyssey-quota-value,[data-explore-trigger] .odyssey-explore-orb img{transition:none!important}}
 
-.odyssey-explore-quota{position:absolute;inset:0;display:grid;place-items:center;padding:0 clamp(0px,2.25vw,22px);overflow:auto}
-.odyssey-explore-quota-card{width:100%;border-radius:16px;background:var(--explore-tool);backdrop-filter:blur(20px);padding:0 22px}
+.odyssey-explore-quota{position:absolute;inset:0;display:grid;grid-template-columns:minmax(0,1fr);align-content:safe center;gap:18px;padding:6px;overflow:auto}
+.odyssey-explore-quota-details{display:contents}
+.odyssey-explore-quota-status{justify-self:center}
+.odyssey-explore-quota-card,.odyssey-explore button.odyssey-quota-game{min-width:0;border-radius:16px;background:var(--explore-tool);backdrop-filter:blur(20px)}
+.odyssey-explore-quota-card{padding:0 22px}
+.odyssey-explore button.odyssey-quota-game{
+  display:flex;flex-direction:column;align-items:stretch;overflow:hidden;text-align:center;
+  transition:background 160ms ease;white-space:normal
+}
+.odyssey-quota-game strong{font-size:16px;line-height:24px;font-weight:600}
+.odyssey-quota-reward{color:var(--explore-muted);font-size:12px;line-height:18px;margin:4px 10px 0;text-wrap:balance}
+.odyssey-quota-play{
+  display:flex;align-items:center;justify-content:center;gap:7px;margin:15px 18px 18px;
+  font-size:13px;font-weight:550;line-height:34px;border-radius:100px;background:var(--explore-ink);color:#fff
+}
+.odyssey-quota-play::before{content:'';width:9px;height:10px;background:currentColor;clip-path:polygon(0 0,100% 50%,0 100%)}
+[data-ds-dark-theme] .odyssey-quota-play{color:#191b1e}
+/* The third 360 × 640 frame of the game's scene sheet shows the Cyclops. */
+.odyssey-quota-cover{
+  flex:1;min-height:100px;background:100% 18% / 300% auto no-repeat;
+  mask-image:linear-gradient(#000 62%,transparent);mix-blend-mode:multiply;transition:scale 220ms ease
+}
+[data-ds-dark-theme] .odyssey-quota-cover{filter:invert(1);mix-blend-mode:screen}
+.odyssey-explore button.odyssey-quota-game:is(:hover,:focus-visible){background:var(--explore-tool-hover)}
+@media(prefers-reduced-motion:no-preference){
+  .odyssey-quota-game:is(:hover,:focus-visible) .odyssey-quota-cover{scale:1.04}
+}
+@media(min-width:700px){
+  .odyssey-explore-quota:has(.odyssey-quota-game:not([hidden])){grid-template-columns:clamp(196px,26%,224px) minmax(0,1fr)}
+}
+@media(max-width:699px){
+  .odyssey-explore-quota{gap:12px}
+  .odyssey-explore button.odyssey-quota-game{
+    display:grid;grid-template-columns:28% minmax(0,1fr);align-items:center;column-gap:14px;
+    padding-right:12px;text-align:left
+  }
+  .odyssey-quota-cover{grid-row:1/4;height:100%;min-height:114px;mask-image:linear-gradient(90deg,#000 70%,transparent)}
+  .odyssey-quota-game strong{margin-top:10px;font-size:15px}
+  .odyssey-quota-reward{margin:2px 0 0}
+  .odyssey-quota-play{margin:8px 0 12px;justify-self:start;line-height:28px;padding:0 16px}
+  .odyssey-explore-quota-card .odyssey-explore-quota-row{padding:16px 0}
+}
 .odyssey-explore-quota-plan{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;padding:16px 0;border-bottom:1px solid var(--explore-row);color:var(--explore-muted);font-size:13px;line-height:20px}
 .odyssey-explore-quota-plan strong{color:var(--explore-ink);font-weight:550}
 .odyssey-explore-quota-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(84px,12%);gap:22px;align-items:center;padding:24px 0}
 .odyssey-explore-quota-row+.odyssey-explore-quota-row{border-top:1px solid var(--explore-row)}
 .odyssey-explore-quota-heading{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin-bottom:11px}
 .odyssey-explore-quota-heading strong{font-size:15px;font-weight:500}
-.odyssey-explore-quota-heading small{font-size:11px;line-height:20px;padding:0 8px;border-radius:7px;background:var(--explore-tool-hover);white-space:nowrap}
+.odyssey-explore-quota-heading small{font-size:11px;line-height:20px;padding:0 8px;border-radius:7px;background:var(--explore-tool-hover);max-width:100%;white-space:normal}
 .odyssey-explore-quota-track{height:7px;border-radius:100px;background:var(--explore-row);overflow:hidden}
 .odyssey-explore-quota-track i{display:block;height:100%;border-radius:inherit;background:var(--explore-ink)}
 .odyssey-explore-quota-track i[data-low]{background:#e36670}

@@ -74,10 +74,10 @@ it.each(['快速开始', '管理用量'])('dismisses Explore from visible backdr
     {area:'bottom',x:viewport.left+viewport.width/2,y:viewport.bottom+24},
    ]
    if (node.querySelector('.odyssey-explore-quota-card')) {
-    const card = box('.odyssey-explore-quota-card')
+    const card = box('.odyssey-explore-quota-card'), game = box('.odyssey-quota-game')
     points.push(
      {area:'above usage card',x:card.left+card.width/2,y:(viewport.top+card.top)/2},
-     {area:'beside usage card',x:(viewport.left+card.left)/2,y:card.top+card.height/2},
+     {area:'between the game and usage cards',x:(game.right+card.left)/2,y:card.top+card.height/2},
      {area:'below usage card',x:card.left+card.width/2,y:(card.bottom+viewport.bottom)/2},
     )
    } else {

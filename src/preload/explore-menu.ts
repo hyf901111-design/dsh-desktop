@@ -1,5 +1,7 @@
 import styles from './explore-menu.css?raw'
 import {createExploreApps} from './explore-apps'
+import {homeAppLabel} from './home-apps'
+import cyclopsScenes from './cyclops/scenes.png?inline'
 import {factoryCatalogChanged} from './app-factory/catalog'
 import type {HomeApp} from '../shared/navigation-shortcuts'
 import {createExploreOrb} from './explore-orb'
@@ -116,6 +118,34 @@ export function mountExploreMenu(doc:Document,options:Options){
   const wallpapers=doc.createElement('div');wallpapers.className='odyssey-explore-wallpapers';wallpapers.id='odyssey-explore-wallpapers';wallpapers.role='tabpanel';wallpapers.setAttribute('aria-labelledby',wallpaperTab.id)
   const usage=doc.createElement('div');usage.className='odyssey-explore-quota';usage.id='odyssey-explore-usage'
   usage.role='tabpanel';usage.setAttribute('aria-labelledby',usageTab.id)
+  // Keep the game button mounted so a quota refresh never steals keyboard focus.
+  const details = doc.createElement('div')
+  details.className = 'odyssey-explore-quota-details'
+  const game = doc.createElement('button')
+  game.type = 'button'
+  game.className = 'odyssey-quota-game'
+  game.dataset.uiPreserve = ''
+  game.onclick = () => void launchApp('odyssey-cyclops')
+  const cover = doc.createElement('span'), title = doc.createElement('strong')
+  const reward = doc.createElement('span'), play = doc.createElement('span')
+  cover.className = 'odyssey-quota-cover'
+  cover.setAttribute('aria-hidden', 'true')
+  reward.className = 'odyssey-quota-reward'
+  play.className = 'odyssey-quota-play'
+  game.append(cover, title, reward, play)
+  usage.append(game, details)
+  function renderUsage() {
+    const en = english()
+    game.hidden = !quota || quota.paused
+    if (!game.hidden) {
+      if (!cover.style.backgroundImage) cover.style.backgroundImage = `url("${cyclopsScenes}")`
+      title.textContent = homeAppLabel('odyssey-cyclops', en)
+      reward.textContent = text('通关开宝箱，补充 5 小时额度', 'Win a chest to refill your 5-hour quota')
+      play.textContent = text('开始挑战', 'Play now')
+      game.title = text('每 5 小时可开一次宝箱', 'One chest every 5 hours')
+    }
+    renderExploreQuota(details, quota, quotaLoading ? 'loading' : 'unavailable', en)
+  }
   const panels={quick,apps,wallpapers,usage}
   const gallery=createHomeThemeGallery(doc,options.themeController,{fitHeight:true,livePreview:true,paged:true});wallpapers.append(gallery.element)
   const searchPanel=doc.createElement('section');searchPanel.className='odyssey-explore-results';searchPanel.setAttribute('aria-label','搜索结果');searchPanel.hidden=true
@@ -159,7 +189,7 @@ export function mountExploreMenu(doc:Document,options:Options){
     syncTabPanels()
     applications.setVisible(opened&&tab==='apps'&&!searching)
     gallery.setVisible(opened&&tab==='wallpapers'&&!searching)
-    if(tab==='usage'&&!usage.hidden)renderExploreQuota(usage,quota,quotaLoading?'loading':'unavailable',doc.documentElement.dataset.odysseyLocale==='en')
+    if(tab==='usage'&&!usage.hidden)renderUsage()
     syncQuotaRefresh()
     const appearanceLabel=dark()?copy().light:copy().dark;appearance.title=appearanceLabel;appearance.setAttribute('aria-label',appearanceLabel);appearance.querySelector('img')!.src=homeAppearanceIcon(dark())
     deck.refresh()
@@ -232,7 +262,7 @@ export function mountExploreMenu(doc:Document,options:Options){
     const state=(event as CustomEvent).detail
     if(!accountOwner||state?.accountId!==accountOwner)return
     quota=readExploreQuota(state.quota);quotaLoading=state.loading===true
-    if(tab==='usage'&&!searching)renderExploreQuota(usage,quota,quotaLoading?'loading':'unavailable',doc.documentElement.dataset.odysseyLocale==='en')
+    if(tab==='usage'&&!searching)renderUsage()
   }
   function open(){
     if(disposed||opened)return;if(closing){void closing.then(open);return}
