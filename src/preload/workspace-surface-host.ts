@@ -194,7 +194,10 @@ export class WorkspaceSurfaceHost {
         for (const [name, element] of this.surfaces) {
             if (name !== current.surface) continue;
             element.dataset.settingsOpen = String(this.settingsOpen());
-            if (!this.usesCenterBounds(name) && element.style.left !== left)
+            // BrowserAppView positions both its toolbar and native viewport from
+            // the center column. During the sidebar reveal, the inner content
+            // can already be 80 or 240 px while the column is still moving.
+            if (name !== 'browser' && !this.usesCenterBounds(name) && element.style.left !== left)
                 element.style.left = left;
             if (element.dataset.dark !== String(dark))
                 element.dataset.dark = String(dark);

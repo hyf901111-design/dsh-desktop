@@ -44,6 +44,93 @@ it('tracks the left sidebar before each paint with the work panel open',async()=
  }finally{await page.close()}
 })
 
+it('keeps a single frame aligned with the sidebar through reversals and restores the native page at the snapped width',async()=>{
+ const {page,errors}=await fixture()
+ try{
+  await page.evaluate(()=>{
+   const state=window.snapshot()
+   state.tabs[0].url='https://example.test/scroll'
+   window.setBrowserState(state)
+   const sidebar=document.createElement('aside')
+   sidebar.className='pI_x6G_sidebarCol'
+   sidebar.innerHTML='<div data-sidebar-appearance></div>'
+   document.body.append(sidebar)
+  })
+  const live=()=>page.evaluate(()=>window.browserCalls.filter(([m])=>m==='layout').at(-1)?.[1])
+  await expect.poll(async()=>(await live())?.visible).toBe(true)
+  await page.evaluate(()=>{
+   window.browserCalls=[]
+   document.querySelector('[data-sidebar-appearance]').setAttribute('data-sidebar-resizing','true')
+  })
+  await expect.poll(async()=>(await live())?.visible).toBe(false)
+  const result=await page.evaluate(async()=>{
+   const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve))
+   const center=document.querySelector('.pI_x6G_centerCol')
+   const initial=document.querySelector('.eb-viewport canvas')
+   const mismatches=[]
+   // Start each width change in rAF, before ResizeObserver and paint.
+   await frame()
+   for(const x of [246,184,86,231,412,175,80,188]){
+    center.style.left=x+'px'
+    await frame()
+    const canvas=document.querySelector('.eb-viewport canvas')
+    const box=canvas?.getBoundingClientRect()
+    const bar=document.querySelector('.eb-toolbar').getBoundingClientRect()
+    if(!box||canvas!==initial||bar.x!==box.x||bar.right!==box.right||box.x!==x)mismatches.push([x,box?.x,bar.x])
+   }
+   document.querySelector('[data-sidebar-appearance]').removeAttribute('data-sidebar-resizing')
+   for(const x of [205,225,240]){center.style.left=x+'px';await frame()}
+   return mismatches
+  })
+  expect(result).toEqual([])
+  await expect.poll(async()=>(await live())?.visible).toBe(true)
+  expect((await live()).bounds).toMatchObject({x:240,width:1260})
+  await page.waitForSelector('.eb-viewport canvas',{state:'detached'})
+  expect(await page.evaluate(()=>window.browserCalls.filter(([m])=>m==='capture').length)).toBe(1)
+  expect(await page.evaluate(()=>window.browserCalls.filter(([m])=>m==='layout').map(([,v])=>v.visible))).toEqual([false,true])
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+})
+
+it('leaves the page live on capture failure and discards a late sidebar preview after switching tabs',async()=>{
+ const {page,errors}=await fixture()
+ try{
+  await page.evaluate(()=>{
+   const state=window.snapshot()
+   state.tabs[0].url='https://example.test/first'
+   window.setBrowserState(state)
+   const sidebar=document.createElement('aside')
+   sidebar.className='pI_x6G_sidebarCol'
+   sidebar.innerHTML='<div data-sidebar-appearance></div>'
+   document.body.append(sidebar)
+   window.browserCapture=async()=>{throw Error('No frame available')}
+  })
+  const resize=on=>page.evaluate(on=>document.querySelector('[data-sidebar-appearance]').toggleAttribute('data-sidebar-resizing',on),on)
+  await resize(true)
+  await page.waitForFunction(()=>window.browserCalls.some(([m])=>m==='capture'))
+  await resize(false)
+  await page.evaluate(async()=>{
+   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
+   window.browserCapture=()=>new Promise(resolve=>{window.finishCapture=resolve})
+  })
+  await resize(true)
+  await page.waitForFunction(()=>!!window.finishCapture)
+  await page.evaluate(async()=>{
+   const state=window.snapshot()
+   state.tabs.push({...state.tabs[0],id:'tab2',url:'https://example.test/next'})
+   state.activeId='tab2'
+   window.setBrowserState(state)
+   document.querySelector('[data-sidebar-appearance]').removeAttribute('data-sidebar-resizing')
+   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
+   window.finishCapture(document.createElement('canvas').toDataURL())
+   for(let i=0;i<6;i++)await new Promise(r=>requestAnimationFrame(r))
+  })
+  expect(await page.locator('.eb-viewport canvas').count()).toBe(0)
+  expect(await page.evaluate(()=>window.browserCalls.filter(([m])=>m==='layout').at(-1)?.[1].visible)).toBe(true)
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+})
+
 it('routes the wave to the visible browser and keeps its native viewport fixed', async () => {
  const {page,errors}=await fixture(900,760)
  const browser=page.locator('.eb-root')
@@ -1321,7 +1408,7 @@ it('opens workspace tabs on click and keeps them expanded after the pointer leav
   expect(await toggle.getAttribute('aria-expanded')).toBe('false')
   await toggle.click()
   expect(await toggle.getAttribute('aria-expanded')).toBe('true')
-  expect(await nav.locator('[data-workspace-native-view]').allTextContents()).toEqual(['对话','研究','笔记','表格'])
+  expect(await nav.locator('[data-workspace-native-view]').allTextContents()).toEqual(['工作','研究','笔记','表格'])
   expect(await toggle.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
   await toolbar.hover()
   await page.waitForTimeout(360)
