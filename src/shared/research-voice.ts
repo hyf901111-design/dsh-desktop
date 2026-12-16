@@ -18,6 +18,8 @@ type ResearchVoiceCaptureEvent =
   | { type: 'cancelled' }
 
 export type ResearchVoiceNativeEvent =
+  | { type: 'command-down'; requestId: string }
+  | { type: 'command-up'; requestId: string }
   | { type: 'toggle' }
   | { type: 'hold-start' }
   | { type: 'finish' }

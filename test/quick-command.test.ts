@@ -1,0 +1,102 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { it, expect, vi } from 'vitest'
+import { cleanSpeech, stopCommand } from '../src/main/quick-command/utterance'
+import { CommandController } from '../src/main/quick-command/controller'
+import { CommandExecution } from '../src/main/quick-command/execution'
+import type { ResearchVoiceEvent, ResearchVoiceRequest } from '../src/shared/research-voice'
+import type { Rpc } from '../src/main/scheduled/task-runner'
+
+it('distinguishes a spoken interruption from the object of an instruction', () => {
+  expect(cleanSpeech('[BLANK_AUDIO] (music) ♪')).toBe('')
+  expect(cleanSpeech('填入（已确认）')).toBe('填入（已确认）')
+  for (const s of ['先停一下！','停，停，停。','别点了','取消操作','请 停 止。','ok stop, stop please']) expect(stopCommand(s)).toBe(true)
+  for (const s of ['帮我停止计时器','点取消按钮','输入“停止”','stop the timer','取消订单']) expect(stopCommand(s)).toBe(false)
+})
+
+function panel() {
+  let send!: (text:string, final?:boolean) => void
+  const voice = {
+    startCommand: vi.fn((req:ResearchVoiceRequest, receive:(e:ResearchVoiceEvent)=>void) => {
+      send = (text, final) => receive({...req, type:final?'final':'partial', text})
+      receive({...req,type:'state',state:'listening'})
+      return {ok:true}
+    }),
+    cancel:vi.fn(()=>({ok:true})), stop:vi.fn(()=>({ok:true}))
+  }
+  const run = vi.fn(async (_text:string, _signal:AbortSignal) => '完成')
+  const draw = vi.fn()
+  const controller = new CommandController(voice, {run, dispose:vi.fn()}, draw)
+  return {voice, run, controller, draw, send:()=>send}
+}
+
+it('uses key release once and never acts on partial, stale or duplicate speech', async () => {
+  vi.useFakeTimers()
+  try {
+    const {voice, run, controller:c, send} = panel()
+    c.key(true); c.key(true)
+    expect(voice.startCommand).toHaveBeenCalledTimes(1)
+    const old = send()
+    old('搜索'); c.submit('无法并发')
+    await vi.advanceTimersByTimeAsync(600)
+    c.key(false)
+    expect(voice.stop).toHaveBeenCalledTimes(1)
+    expect(run).not.toHaveBeenCalled()
+    old('搜索上海', true); old('搜索上海', true)
+    await Promise.resolve()
+    expect(run).toHaveBeenCalledTimes(1)
+    c.key(true); c.key(false)
+    expect(voice.stop).toHaveBeenCalledTimes(1)
+    old('旧内容', true)
+    c.dispose()
+    send()('迟到的结果', true)
+    await Promise.resolve()
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(voice.cancel).toHaveBeenCalledOnce()
+  } finally { vi.useRealTimers() }
+})
+
+it('serializes correction behind cancellation, stops by voice without model calls', async () => {
+  const {controller:c, run, send, draw} = panel()
+  let release!: () => void
+  run.mockImplementationOnce(() => new Promise(resolve => {release = () => resolve('旧结果')}))
+  c.submit('第一条')
+  await Promise.resolve()
+  c.microphone()
+  send()('先停一下。',true)
+  expect(run.mock.calls[0]![1].aborted).toBe(true)
+  c.submit('第二条')
+  await Promise.resolve()
+  expect(run).toHaveBeenCalledTimes(1)
+  release()
+  await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
+  expect(run.mock.calls[1]![0]).toBe('第二条')
+  expect(draw.mock.calls.some(([state]) => state.message === '旧结果')).toBe(false)
+})
+
+it('keeps a dedicated session and does not retry an ambiguous prompt acknowledgement', async () => {
+  const path = await mkdtemp(join(tmpdir(),'command-'))
+  let id = ''
+  const rpc = vi.fn(async (method:string, args:any, rpcId?:string) => {
+    if (method==='workspace.create') return {workspace:{workspaceId:'private'}}
+    if (method==='session.create') return args
+    if (method==='session.models') return {current:{provider:'p',model:'m'},groups:[{id:'p',models:[{id:'m',supportsImageInput:true}]}]}
+    if (method==='session.prompt') { id = rpcId!; throw new TypeError('lost response') }
+    if (method==='session.history') return {events:[
+      {event:{seq:1,type:'turn/end',data:{reason:{kind:'failed'}}}},
+      {event:{seq:2,type:'user/message',data:{source:{rpcId:id}}}},
+      {event:{seq:3,type:'assistant/message',data:{message:{content:[{type:'text',text:'已核对'}]}}}},
+      {event:{seq:4,type:'turn/end',data:{reason:{kind:'completed'}}}}
+    ]}
+  })
+  const exec = new CommandExecution(rpc as Rpc,path)
+  try {
+    for (const text of ['打开','再看看']) expect(await exec.run(text,new AbortController().signal,vi.fn())).toBe('已核对')
+    const prompts = rpc.mock.calls.filter(([name])=>name==='session.prompt')
+    expect(prompts).toHaveLength(2)
+    expect(prompts[0]![1].sessionId).toMatch(/^quick-command-/)
+    expect(prompts[0]![1].sessionId).toBe(prompts[1]![1].sessionId)
+    expect(() => exec.signalFor(prompts[0]![1].sessionId,new AbortController().signal)).toThrow()
+  } finally { exec.dispose(); await rm(path,{recursive:true}) }
+})

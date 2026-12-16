@@ -53,6 +53,7 @@ import { createCanvasActionsBridge } from './canvas-actions'
 import { mountUiLocalization } from './ui-localization'
 import { mountFloatingSurfaces } from './floating-surfaces'
 import { createComposerFeedbackSubmitter } from './composer-feedback'
+import commandMark from '../shared/command-mark.svg?raw'
 import { mountResearchBoardNotifications } from './research-board-notifications-ui'
 import { mountAccountUi } from './account-ui'
 import { mountHistoryIndexProgress } from './history-index-progress'
@@ -572,12 +573,21 @@ function initializeUi(): void {
   const sidebarNewResearch=createSidebarNewNoteAction(document,flushBeforeCreate,'research')
   const workspaceAppActions = { note: sidebarNewNote, spreadsheet: sidebarNewSpreadsheet, presentation: sidebarNewPresentation, research: sidebarNewResearch }
   presentationView=mountPresentation(document, ipcRenderer, id => takeOfficeWelcome('presentation', id))
+  const command = document.createElement('button')
+  command.type = 'button'
+  command.className = 'odyssey-quick-command'
+  command.title = '随声指令 · 语音或文字控制电脑'
+  command.setAttribute('aria-label', '随声指令')
+  command.setAttribute('aria-pressed', 'false')
+  command.innerHTML = commandMark
+  command.onclick = () => { void ipcRenderer.invoke('quick-command:toggle') }
+  ipcRenderer.on('quick-command:shown', (_, shown) => command.setAttribute('aria-pressed', String(shown)))
   mountAccountUi(document, async (action, input) => {
     if (['login', 'register', 'logout', 'password'].includes(action)) {
       await flushBeforeCreate()
     }
     return ipcRenderer.invoke('account:invoke', action, input)
-  }, boards, { explore: useOdysseyShell })
+  }, boards, { explore: useOdysseyShell, command })
   const integrationBridge = { request: (command: import('../shared/integration-ui').IntegrationCommand) => ipcRenderer.invoke('integrations:request', command) }
   const skillUse = createSkillUseBridge(document, integrationBridge, () => { integrationView.close(); workspaceSurfaceHost.revealConversation() })
   const integrationView = new IntegrationView(document, { ...integrationBridge, getPathForFile: file => safePathForFile(file,webUtils.getPathForFile), useSkill: skillUse.useSkill, revealSource: async path => { await ipcRenderer.invoke('filesystem:show-item-in-folder', path) } }, workspaceSurfaceHost)

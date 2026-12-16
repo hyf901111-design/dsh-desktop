@@ -221,6 +221,7 @@ import {PowerPreferenceStore, PowerSettingsController} from './power/controller'
 import {LinuxLidGuard, linuxSleepPreventionSafe} from './power/linux-lid-guard'
 import {MacOSLidGuard} from './power/macos-lid-guard'
 import {registerPowerSettingsIpc} from './power/ipc'
+import { registerCommandPanel } from './quick-command/panel'
 import { ResearchVoiceController, registerResearchVoiceHandlers } from './state/research-voice'
 import { ResearchCanvasClipboard, registerResearchClipboardHandlers } from './state/research-canvas-clipboard'
 import { CanvasActionBridge, registerCanvasActionHandlers } from './state/canvas-action-bridge'
@@ -2346,6 +2347,8 @@ async function bootstrap(): Promise<void> {
   const browserApp = registerBrowserApp({
   runtimeUrl: () => runtime?.snapshot().url,ipcMain,getMainWindow:()=>mainWindow,root:join(app.getPath('userData'),'browser-app'),materialDirectory:async sessionId=>{const root=await new HarnessWorkspaceFileResolver(join(app.getPath('userData'),'harness')).resolveRoot(sessionId);if(!root)throw Error('会话工作区不可用。');return join(root,'浏览器工作材料')}})
   const conversationBrowser = registerConversationBrowser({ipcMain,getMainWindow:()=>mainWindow,locale:harnessLocale})
+  const taskRpc = harnessRpc(() => runtime?.snapshot().url)
+  const commandPanel = registerCommandPanel(() => mainWindow, researchVoiceController, taskRpc, integrationOwner)
   localSearchRuntime = await startLocalSearchRuntime({
     createWindow: createLocalSearchWindow,
     searchHosted: (query, maxResults, signal) => accountService!.searchHosted(query, maxResults, signal),
@@ -2362,12 +2365,13 @@ async function bootstrap(): Promise<void> {
       const { agentSessionId, op } = input as { agentSessionId?: unknown; op?: string }
       if (op !== 'release' && isGroupScheduledSession(agentSessionId))
         throw Error('定时任务需要本机前台操作时，请在群聊里重新 @ 自己的智能体。')
+      if (op !== 'release' && typeof agentSessionId === 'string' && agentSessionId.startsWith('quick-command-'))
+        return desktopComputer!.run(input, commandPanel.signalFor(agentSessionId, signal))
       return desktopComputer!.run(input, athena!.groupComputerSignal(input, signal))
     }
   })
   // Integrations are isolated from core startup: a damaged registry must never hide conversations.
   let scheduledStoreForIntegrations: TaskStore | undefined
-  const taskRpc = harnessRpc(() => runtime?.snapshot().url)
   const knowledgeWorkspaceFiles = new HarnessWorkspaceFileResolver(dshHome)
   registerTrustedMainWindowHandler(ipcMain, 'research:preview:admit-knowledge', () => mainWindow, (_event, input) =>
     admitKnowledgeResearchFile(input, {
@@ -2611,6 +2615,7 @@ async function bootstrap(): Promise<void> {
     execute: async () => unavailableIntegration(), readSkill: async () => unavailableIntegration(),
   })
   stopIntegrationIdentity = accountService.subscribeSessionChanged(() => {
+    commandPanel.close()
     memoryService?.rotateIdentity()
     knowledgeSearch?.reset()
     knowledgeEmbedding.close()

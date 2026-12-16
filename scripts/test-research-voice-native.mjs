@@ -252,3 +252,19 @@ for (const failed of [false, true]) {
     assert.equal(events.some(event => event.type === 'error'), false)
   })
 }
+
+for (const mode of ['failed', 'early', 'empty', 'released']) {
+  test('command requires a complete recognition after release: ' + mode, async () => {
+    const id = 'command-' + mode
+    native.start(id, 'zh-CN')
+    native.__testAuthorize(id)
+    native.__testResult(id, '点击', false, false)
+    if (mode !== 'early') native.stop(id)
+    native.__testResult(id, mode === 'empty' ? '' : '点击搜索按钮', true, mode === 'failed')
+    native.__testResult(id, '旧结果', true, false)
+    await flush()
+    assert.deepEqual(events.filter(event => event.type === 'final').map(event => event.text),
+      mode === 'released' ? ['点击搜索按钮'] : [])
+    assert.equal(events.some(event => event.type === 'error'), mode !== 'released')
+  })
+}

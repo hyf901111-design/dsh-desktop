@@ -1,0 +1,35 @@
+import { it, expect, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { JSDOM } from 'jsdom'
+import { EventEmitter } from 'node:events'
+
+it('keeps Chinese IME composition and a typed draft separate from speech and model output', async () => {
+  const read = path => readFileSync(new URL(path, import.meta.url),'utf8')
+  const dom = new JSDOM(read('../src/main/quick-command/panel.html'), {runScripts:'outside-only'})
+  const {window} = dom
+  const ipc = Object.assign(new EventEmitter(),{send:vi.fn()})
+  window.require = () => ({ipcRenderer:ipc})
+  window.eval(read('../src/preload/quick-command.cjs'))
+  await new Promise(resolve => window.addEventListener('DOMContentLoaded',resolve,{once:true}))
+  try {
+    const input = window.document.querySelector('input')
+    const key = (key, isComposing=false) => input.dispatchEvent(new window.KeyboardEvent('keydown',{key,isComposing,bubbles:true}))
+    input.value='输入北京'
+    input.dispatchEvent(new window.Event('input'))
+    key('Enter', true)
+    expect(ipc.send).not.toHaveBeenCalled()
+    ipc.emit('quick-command:state',{}, {speech:'listening',partial:'打开窗口',level:0.2})
+    expect(input.value).toBe('打开窗口')
+    expect(input.readOnly).toBe(true)
+    key('Escape')
+    expect(ipc.send).toHaveBeenCalledWith('quick-command:action','stop',undefined)
+    const message = '<img src=x onerror=alert(1)>'
+    ipc.emit('quick-command:state',{}, {message,level:0})
+    expect(window.document.querySelector('#status').textContent).toBe(message)
+    expect(window.document.querySelector('img')).toBe(null)
+    expect(input.value).toBe('输入北京')
+    key('Enter')
+    key('Enter')
+    expect(ipc.send.mock.calls.filter(([,action])=>action==='submit')).toEqual([['quick-command:action','submit','输入北京']])
+  } finally { window.close() }
+})

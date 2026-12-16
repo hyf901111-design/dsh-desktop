@@ -2,6 +2,7 @@
 // that process makes both local keyboard events and privacy prompts belong to
 // Sherlock. No audio is written to disk or sent to a network speech service.
 #import <AppKit/AppKit.h>
+#import <Carbon/Carbon.h>
 #import <AVFoundation/AVFoundation.h>
 #import <Speech/Speech.h>
 #import <os/lock.h>
@@ -98,6 +99,11 @@ static void DeliverEvent(napi_env env, napi_value callback, void *, void *data) 
 @interface SVVoiceController : NSObject
 @property(nonatomic) napi_threadsafe_function callback;
 @property(nonatomic) BOOL enabled;
+@property(nonatomic) EventHotKeyRef commandKey;
+@property(nonatomic) EventHandlerRef commandHandler;
+@property(nonatomic, copy) NSString *commandOwner;
+- (BOOL)bindCommand:(NSString *)owner;
+- (void)emit:(VoiceEvent)event;
 @property(nonatomic) BOOL disposed;
 @property(nonatomic, strong) id monitor;
 @property(nonatomic, strong) id blurObserver;
@@ -122,7 +128,37 @@ static void DeliverEvent(napi_env env, napi_value callback, void *, void *data) 
 - (void)tick:(SVVoiceSession *)session now:(double)now;
 @end
 
+// Only the registered chord is delivered. No global keyboard monitor or input permission.
+static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *context) {
+  EventHotKeyID key;
+  if (GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID, nullptr,
+                        sizeof(key), nullptr, &key) != noErr || key.signature != 'EwVC') return eventNotHandledErr;
+  SVVoiceController *owner = (__bridge SVVoiceController *)context;
+  if (!owner.commandOwner) return eventNotHandledErr;
+  VoiceEvent value;
+  value.type = GetEventKind(event) == kEventHotKeyPressed ? "command-down" : "command-up";
+  value.requestID = owner.commandOwner.UTF8String;
+  [owner emit:std::move(value)];
+  return noErr;
+}
+
 @implementation SVVoiceController
+- (BOOL)bindCommand:(NSString *)owner {
+  _commandOwner = nil;
+  if (_commandKey) { UnregisterEventHotKey(_commandKey); _commandKey = nullptr; }
+  if (_commandHandler) { RemoveEventHandler(_commandHandler); _commandHandler = nullptr; }
+  if (!owner || !NSApp || _disposed) return NO;
+  EventTypeSpec events[] = {{kEventClassKeyboard, kEventHotKeyPressed}, {kEventClassKeyboard, kEventHotKeyReleased}};
+  if (InstallApplicationEventHandler(CommandKeyEvent, 2, events, (__bridge void *)self, &_commandHandler) != noErr) return NO;
+  EventHotKeyID key = {'EwVC', 1};
+  if (RegisterEventHotKey(kVK_Space, controlKey | optionKey, key, GetApplicationEventTarget(), 0, &_commandKey) != noErr) {
+    [self bindCommand:nil];
+    return NO;
+  }
+  _commandOwner = owner;
+  return YES;
+}
+
 
 - (void)emit:(VoiceEvent)event {
   if (_disposed || !_callback) return;
@@ -352,6 +388,12 @@ static void DeliverEvent(napi_env env, napi_value callback, void *, void *data) 
 
 - (void)result:(SVVoiceSession *)session text:(NSString *)text final:(BOOL)final failed:(BOOL)failed {
   if (![self current:session] || [session.state isEqualToString:@"authorizing"]) return;
+  if ([session.requestID hasPrefix:@"command-"] && (failed || (final &&
+      (![session.state isEqualToString:@"transcribing"] ||
+       ![text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length)))) {
+    [self error:@"incomplete" message:@"语音意外中断，未执行指令。请重试。" session:session];
+    return;
+  }
   // Speech may emit an empty terminal result after endAudio. It must not
   // erase a usable partial transcript already shown to the user.
   if ([text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length &&
@@ -390,7 +432,10 @@ static void DeliverEvent(napi_env env, napi_value callback, void *, void *data) 
   if ([session.state isEqualToString:@"transcribing"]) {
     // A final callback is not guaranteed after endAudio (e.g. a recognizer
     // service interruption). Retain the last complete partial after a bound.
-    if (now - session.stoppedAt >= 5) [self finishText:session];
+    if (now - session.stoppedAt >= 5) {
+      if ([session.requestID hasPrefix:@"command-"]) [self error:@"incomplete" message:@"语音识别未完成，未执行指令。" session:session];
+      else [self finishText:session];
+    }
     return;
   }
   if (![session.state isEqualToString:@"listening"]) return;
@@ -513,6 +558,7 @@ static void DeliverEvent(napi_env env, napi_value callback, void *, void *data) 
 
 - (void)dispose {
   if (_disposed) return;
+  [self bindCommand:nil];
   _disposed = YES;
   _enabled = NO;
   [self resetFn];
@@ -597,6 +643,16 @@ static napi_value Init(napi_env env, napi_callback_info info) {
   state->controller = controller;
   [controller installMonitor];
   return Undefined(env);
+}
+
+static napi_value CommandKey(napi_env env, napi_callback_info info) {
+  napi_value values[1], result;
+  if (!Arguments(env, info, 1, values)) return nullptr;
+  NSString *owner = StringArgument(env, values[0], "commandOwner", 128); if (!owner) return nullptr;
+  AddonState *state = State(env); if (!state) return nullptr;
+  BOOL ok = [state->controller bindCommand:[owner isEqualToString:@"off"] ? nil : owner];
+  napi_get_boolean(env, ok, &result);
+  return result;
 }
 
 static napi_value SetEnabled(napi_env env, napi_callback_info info) {
@@ -713,6 +769,7 @@ static napi_value Register(napi_env env, napi_value exports) {
   state.release();
   const napi_property_descriptor methods[] = {
     {"init", nullptr, Init, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"commandKey", nullptr, CommandKey, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"setEnabled", nullptr, SetEnabled, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"start", nullptr, Start, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"stop", nullptr, Stop, nullptr, nullptr, nullptr, napi_default, nullptr},

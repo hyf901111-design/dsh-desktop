@@ -74,7 +74,7 @@ export async function buildResearchVoice(options = {}) {
       '-mmacosx-version-min=12.0', '-arch', arch === 'x64' ? 'x86_64' : 'arm64',
       '-DNAPI_VERSION=8', ...(options.testing ? ['-DSHERLOCK_VOICE_TESTING=1'] : []),
       '-I', headers,
-      '-framework', 'AppKit', '-framework', 'AVFoundation', '-framework', 'Speech',
+      '-framework', 'Carbon', '-framework', 'AppKit', '-framework', 'AVFoundation', '-framework', 'Speech',
       path.join(projectRoot, 'scripts', 'macos', 'research-voice.mm'), '-o', temporary
     ], { maxBuffer: 4 * 1024 * 1024 })
     await rename(temporary, output)

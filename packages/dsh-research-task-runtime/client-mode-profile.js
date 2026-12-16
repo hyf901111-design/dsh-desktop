@@ -77,6 +77,8 @@ function previousVideoBrief(events, message, mode) {
   }
 }
 
+export const isQuickCommand = session => session?.id?.startsWith('quick-command-')
+
 // The first prompt is assembled after the inbox claim but before user/message.
 // Queuing, replacing or cancelling a later prompt must never retarget this one.
 export function clientModeTurn(session) {
@@ -144,6 +146,7 @@ export function clientModeTurn(session) {
   const backgroundWork = stamp === 'group-work'
   state.profile = {...profile, workspaceTagged:text!==(recovered?.text ?? authored), messageId:message.id,
     ...(backgroundWork && {backgroundWork, workspaceTargets:[]}),
+    ...(isQuickCommand(session) && {quickCommand:true}),
     ...(videoRevision && {videoRevision}),
     ...(mode === 'athena' && { athenaGroupTools: groupToolsFor(session, message.id) }),
     ...(welcome ? {welcome, welcomeHelp:welcomeHelpQuestion.test(text.trim())} : {}),

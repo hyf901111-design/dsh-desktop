@@ -22,6 +22,7 @@ export type ResearchVoiceWindow = TrustedWindow & {
 
 export type ResearchVoiceNative = {
   init(listener: (event: ResearchVoiceNativeEvent) => void): void
+  commandKey?(owner: string): boolean
   setEnabled(enabled: boolean): void
   start(requestId: string, locale: string): void
   stop(requestId: string): void
@@ -44,6 +45,7 @@ type ResearchVoiceOptions = {
 }
 
 type ActiveResearch = {
+  command?: (event: ResearchVoiceEvent) => void
   sessionId: string
   window: ResearchVoiceWindow
   frame: { processId: number; routingId: number }
@@ -91,6 +93,32 @@ export class ResearchVoiceController {
   private disposed = false
   private active?: ActiveResearch
   private composer?: ActiveResearch
+  private binding?: { id: string; key: (down: boolean) => void }
+
+  bindCommandKey(key?: (down: boolean) => void) {
+    this.binding = undefined
+    try {
+      if (!key) { this.native?.commandKey?.('off'); return false }
+      const id = randomUUID()
+      if (this.platform !== 'darwin' || !this.ensureNative()?.commandKey?.(id)) return false
+      this.binding = { id, key }
+      return true
+    } catch { return false }
+  }
+
+  /** The main-process command panel owns this capture even when another app has focus. */
+  startCommand(value: ResearchVoiceRequest, command: (event: ResearchVoiceEvent) => void): ResearchVoiceResult {
+    const window = this.options.getMainWindow()
+    if (!window || window.isDestroyed() || window.webContents.isDestroyed() || this.disposed) return invalid()
+    if (this.capture) return { ok: false, error: '其他语音输入正在使用麦克风。' }
+    this.attachWindow(window)
+    const { processId, routingId } = window.webContents.mainFrame
+    const owner = { sessionId: value.sessionId, window, frame: { processId, routingId }, command }
+    this.composer = owner
+    this.updateShortcut()
+    return this.beginLocalComposer(value, owner)
+  }
+
   private capture?: Capture
   private attachedWindow?: ResearchVoiceWindow
   private detachWindow?: () => void
@@ -246,7 +274,7 @@ export class ResearchVoiceController {
     const native = this.ensureNative()
     if (!native) return unavailable(this.nativeFailure)
     // A private native ID prevents late callbacks from matching a reused renderer ID.
-    const capture: Capture = { ...value, nativeRequestId: randomUUID(), active, state: 'authorizing' }
+    const capture: Capture = { ...value, nativeRequestId: (active.command ? 'command-' : '') + randomUUID(), active, state: 'authorizing' }
     this.capture = capture
     this.send(active, { ...value, type: 'state', state: 'authorizing' })
     try {
@@ -351,6 +379,10 @@ export class ResearchVoiceController {
 
   private receive(event: ResearchVoiceNativeEvent): void {
     if (!event || this.disposed) return
+    if (event.type === 'command-down' || event.type === 'command-up') {
+      if (this.binding?.id === event.requestId) this.binding.key(event.type === 'command-down')
+      return
+    }
     if (event.type === 'toggle' || event.type === 'hold-start' || event.type === 'finish') {
       if (this.composer) return
       if (this.currentActive(this.active, true)) this.send(this.active, { type: event.type, sessionId: this.active.sessionId })
@@ -397,6 +429,7 @@ export class ResearchVoiceController {
 
   private send(active: ActiveResearch, event: ResearchVoiceEvent): void {
     if (!this.currentActive(active)) return
+    if (active.command) return active.command(event)
     try { active.window.webContents.send('research:voice:event', event) } catch { /* A destroyed renderer cannot own a result. */ }
   }
 

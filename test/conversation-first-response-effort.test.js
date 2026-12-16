@@ -179,3 +179,22 @@ it('leaves the first public app reply to the authenticated project handler',asyn
   expect(await context({agent,step:1,turn:1},async()=>request)).toBe(request)
   expect(budgets).toEqual([])
 })
+
+it('sends the first command straight to the desktop tool and skips progress-only model calls', async () => {
+  const handlers = {}
+  const ctx = {on:(name,fn)=>{handlers[name]=fn}}
+  registerModelTaskReplies(ctx)
+  registerFirstResponseEffort(ctx)
+  const session = turn('在测试应用填写上海并点击一次确认，核对显示的城市与次数。','conversation')
+  session.id = 'quick-command-example'
+  session.events[0].data.id = 'command'
+  const agent = {session}
+  const request = {system:'guard',tools:[{name:'computer_use'}],messages:[{role:'user',...session.events[0].data}]}
+  await handlers['agent/request']({agent,step:1,supportsTaskOpening:true,supportsTaskFindings:true},async()=>({}))
+  expect(wantsTaskOpening(clientModeTurn(session))).toBe(false)
+  for (const step of [1,2,5]) {
+    const result = await handlers['agent/request-context']({agent,turn:1,step},async()=>request)
+    expect(result.tools).toEqual(request.tools)
+    expect(result.messages).toEqual(request.messages)
+  }
+})

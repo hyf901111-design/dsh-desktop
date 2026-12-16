@@ -215,6 +215,10 @@
         ]
       },
       {
+        "from": "docs/licenses/Freefall-MIT.txt",
+        "to": "third-party/Freefall-MIT.txt"
+      },
+      {
         "from": "docs/licenses/peekaboo-MIT.txt",
         "to": "third-party/Peekaboo-MIT.txt"
       },

@@ -1,0 +1,12 @@
+<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs>
+    <linearGradient id="echoWave" x1="2" y1="22" x2="28" y2="11" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#00BDA6"/><stop offset=".39" stop-color="#08BFE5"/><stop offset=".7" stop-color="#5275FD"/><stop offset="1" stop-color="#B060F6"/>
+    </linearGradient>
+    <linearGradient id="echoTrail" x1="6" y1="8" x2="22" y2="26" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#48E4CA"/><stop offset=".55" stop-color="#4B9EFF"/><stop offset="1" stop-color="#9561F7"/>
+    </linearGradient>
+  </defs>
+  <path d="M4 18C7 5 10 5 15 17S23 31 28 13" stroke="url(#echoTrail)" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M3 16C5 26 9 29 14 16S21 1 25 15L27 18" stroke="url(#echoWave)" stroke-width="4" stroke-linecap="round"/>
+</svg>

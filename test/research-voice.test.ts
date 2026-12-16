@@ -492,3 +492,21 @@ describe('hosted composer dictation selection', () => {
     expect(f.window.delivered.at(-1)).toEqual({ ...composer, type: 'final', text: '云端转写' })
   })
 })
+
+it('keeps command speech isolated from research dictation when another app owns focus', () => {
+  const {controller, window, emit, calls, request} = setup()
+  controller.setActive(active)
+  window.blur()
+  const sink = vi.fn()
+  const req = {sessionId:'command',requestId:'only-this-panel'}
+  expect(controller.startCommand(req,sink).ok).toBe(true)
+  expect(request()).toMatch(/^command-/)
+  expect(controller.startCommand(req,vi.fn()).ok).toBe(false)
+  emit({type:'partial',text:'打开'})
+  expect(window.delivered).toEqual([])
+  controller.stop(req)
+  emit({type:'final',text:'打开测试窗口'})
+  expect(sink).toHaveBeenLastCalledWith({...req,type:'final',text:'打开测试窗口'})
+  window.focus()
+  expect(calls.at(-1)).toEqual(['enabled',true])
+})
