@@ -21,7 +21,7 @@ import type {BrowserSnapshot,BrowserDownload,BrowserTab} from '../../shared/brow
 
 const channel='browser-app:request',eventChannel='browser-app:state'
 type Options={ipcMain:IpcMain;getMainWindow():BrowserWindow|undefined;root:string;materialDirectory(sessionId:string):Promise<string>;findPreload?:string;menuPreload?:string;regionPreload?:string;runtimeUrl?:()=>string|undefined}
-type Live={view:WebContentsView;awake?:boolean;epoch:number;documentEpoch:number;findRequestId?:number;timeout?:ReturnType<typeof setTimeout>}
+type Live={view:WebContentsView;awake?:boolean;bounds?:Electron.Rectangle;epoch:number;documentEpoch:number;findRequestId?:number;timeout?:ReturnType<typeof setTimeout>}
 type DownloadOwner={id:string;private:boolean;view:WebContentsView}
 const retryDownloadAddress=(url:string)=>{if(!/^https?:\/\//i.test(url))throw Error('只能重试 HTTP(S) 下载，请重新打开原网页导出其他文件。');return browserAddress(url)}
 export function registerBrowserApp(options:Options){
@@ -97,14 +97,25 @@ export function registerBrowserApp(options:Options){
   let shown=false
   for(const [id,e]of live){
    const tab=model.tab(id),show=visible&&id===model.activeId&&!tab.page&&!!tab.url&&!tab.error
-   if(show&&rect){e.view.setBounds(rect);shown=true}e.view.setVisible(show&&!!rect)
+   // During a drag keep the same child visible. Re-presenting it on each
+   // layout also invalidates the composited page on macOS.
+   const last=e.bounds
+   if(show&&rect){
+    if(!last||last.x!==rect.x||last.y!==rect.y||last.width!==rect.width||last.height!==rect.height)e.view.setBounds(rect)
+    if(!last)e.view.setVisible(true)
+    e.bounds=rect
+    shown=true
+   }else if(last){
+    e.view.setVisible(false)
+    e.bounds=undefined
+   }
    // First activation needs an attached surface; a prepared page stays awake behind overlays.
    const awake=appActive&&id===model.activeId&&!tab.page&&!!tab.url&&!tab.error&&(e.awake===true||show&&!!rect)
    if(e.awake!==awake){e.view.webContents.setBackgroundThrottling(!awake);e.awake=awake}
   }
   // Valid region operations pin the viewport. Re-adding the corner siblings
   // here would unseat its native pointer capture on every shell layout pass.
-  if(!regionScope)corners.layout(rect,shown,cornerColor,shown?window().webContents.getZoomFactor():1);finder?.raise();region.raise();menu.raise();notices.raise()
+  if(!regionScope)corners.layout(rect,shown,cornerColor,shown?window().webContents.getZoomFactor():1,model.activeId);finder?.raise();region.raise();menu.raise();notices.raise()
  }
  const sessionFor=(tab:Pick<BrowserTab,'private'>)=>{
   const s=tab.private?(privateSession??=session.fromPartition('browser-private-'+randomUUID())):session.fromPartition('persist:odyssey-browser-app')
@@ -263,7 +274,16 @@ export function registerBrowserApp(options:Options){
    const active=input.active===true,owner=typeof input.sessionId==='string'?input.sessionId:'';
    if(appActive!==active||ownerSessionId!==owner){const ownHandoff=active&&appActive&&regionScope?.owner===''&&regionScope.handoffOwner===owner&&!!owner;if(ownHandoff){regionScope!.owner=owner;regionScope!.handoffOwner=undefined}else cancelRegion();translation.cancel(current().id);contextScope=undefined;appEpoch++;ownerEpoch++;pageAgent.invalidate();const wasEdited=pageEdited;pageEdited=false;if(wasEdited)publish()}appActive=active;ownerSessionId=owner;
    visible=false;const r=input.bounds,win=window(),z=win.webContents.getZoomFactor(),[w,h]=win.getContentSize()
-   if(input.visible===true&&r&&['x','y','width','height'].every(k=>Number.isFinite(r[k]))){const b={x:Math.round(r.x*z),y:Math.round(r.y*z),width:Math.round(r.width*z),height:Math.round(r.height*z)};if(b.x>=0&&b.y>=0&&b.width>0&&b.height>0&&b.x+b.width<=(w??0)&&b.y+b.height<=(h??0)){rect=b;visible=true}}
+   if(input.visible===true&&r&&['x','y','width','height'].every(k=>Number.isFinite(r[k]))){
+    // Snap edges independently so a fixed right edge doesn't wobble by a
+    // pixel (or fail the window bounds check) at fractional UI zoom.
+    const x=Math.round(r.x*z),y=Math.round(r.y*z)
+    const right=Math.round((r.x+r.width)*z),bottom=Math.round((r.y+r.height)*z)
+    if(x>=0&&y>=0&&right>x&&bottom>y&&right<=(w??0)&&bottom<=(h??0)){
+     rect={x,y,width:right-x,height:bottom-y}
+     visible=true
+    }
+   }
    sync();const f=input.find;let findBounds:typeof rect;if(visible&&rect&&current().url&&!current().page&&f?.bounds&&['x','y','width','height'].every(k=>Number.isFinite(f.bounds[k]))){const b={x:Math.round(f.bounds.x*z),y:Math.round(f.bounds.y*z),width:Math.round(f.bounds.width*z),height:Math.round(f.bounds.height*z)};if(b.x>=rect.x&&b.y>=0&&b.width>0&&b.height>0&&b.width<=468*z+2&&b.height<=60*z+2&&b.x+b.width<=rect.x+rect.width&&b.y+b.height<=rect.y+rect.height)findBounds=b}finder?.layout(findBounds,{...f,zoom:z},current());return true
   }
   if(['new','select','close','restore','duplicate','internal-page'].includes(method)){cancelRegion();translation.cancel(current().id);contextScope=undefined;appEpoch++;ownerEpoch++;pageAgent.invalidate();pageEdited=false}

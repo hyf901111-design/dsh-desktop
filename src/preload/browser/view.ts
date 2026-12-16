@@ -52,7 +52,18 @@ export class BrowserAppView {
   document.addEventListener('keydown',this.shortcut);document.addEventListener('pointerdown',this.outside,true);document.addEventListener('sherlock:browser-overlay-prepare',this.prepareExternalOverlay);document.addEventListener('sherlock:browser-native-menu-dismiss',this.nativeMenuDismiss);document.addEventListener('sherlock:browser-open',this.onOpen);document.addEventListener('sherlock:browser-close',this.onClose);document.addEventListener('sherlock:browser-context',this.onContext);document.addEventListener('sherlock:workspace-surface-change',this.surface)
   const win=document.defaultView!;win.addEventListener('blur',this.addressBlur);win.addEventListener('resize',this.schedule);win.addEventListener('sherlock:browser-shortcut',this.nativeShortcut)
   if(win.MutationObserver){this.observer=new win.MutationObserver(records=>{if(records.some(r=>r.type!=='attributes'||r.attributeName!=='style'||!this.root.contains(r.target)))this.schedule()});this.observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','data-dsh-sidebar-wide','data-ds-dark-theme','data-theme','data-odyssey-panel-right','data-odyssey-panel-bottom','data-home-guide-entry-run','aria-expanded','style','hidden','open','aria-hidden','inert']});this.observer.observe(document.documentElement,{attributes:true,attributeFilter:['style']})}
-  if(win.ResizeObserver){this.resize=new win.ResizeObserver(this.schedule);this.resize.observe(this.root)}
+  if(win.ResizeObserver){
+   this.resize=new win.ResizeObserver(entries=>{
+    // A sidebar drag can change the column after this frame's animation
+    // callbacks. Publish its final rectangle before paint, not one frame later.
+    if(!this.disposed&&!this.root.hidden&&entries.some(entry=>entry.target.matches('.pI_x6G_centerCol'))){
+     if(this.frame)win.cancelAnimationFrame(this.frame)
+     this.frame=0
+     void this.layout()
+    }else this.schedule()
+   })
+   this.resize.observe(this.root)
+  }
  }
  async open(sessionId='',url?:string,fromSidebar=false){
   this.closePageContextMenu();this.sessionId=sessionId;this.sidebarEntry=fromSidebar;const epoch=++this.epoch

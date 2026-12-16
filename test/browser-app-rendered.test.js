@@ -20,6 +20,30 @@ let surface='browser';window.workspaceReveals=0;const back=()=>{surface=undefine
 afterAll(async()=>browser?.close())
 async function fixture(width=1920,height=1080,dark=true){const page=await browser.newPage({viewport:{width,height}}),errors=[];page.on('pageerror',error=>errors.push(error.message));await page.setContent(`<html><head><style>body{margin:0;background:#151515}.pI_x6G_centerCol{position:fixed;left:${width===1920?306:64}px;top:10px;right:${width===1920?420:10}px;bottom:10px}</style></head><body ${dark?'data-ds-dark-theme':''}><main class="pI_x6G_centerCol" style="position:fixed;left:${width===1920?306:64}px;right:${width===1920?420:10}px;top:10px;bottom:10px;width:auto;height:auto;margin:0;box-sizing:border-box"></main></body></html>`);await page.addScriptTag({content:code});await page.getByRole('heading',{name:'从这里，打开一个新视野。'}).waitFor();return {page,errors}}
 
+it('tracks the left sidebar before each paint with the work panel open',async()=>{
+ const {page,errors}=await fixture()
+ try{
+  const frames=await page.evaluate(async()=>{
+   const center=document.querySelector('.pI_x6G_centerCol')
+   window.setBrowserState({tabs:[{...window.snapshot().tabs[0],url:'https://example.test/',title:'Example'}]})
+   const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve))
+   await frame();await frame()
+   window.browserCalls.length=0
+   const samples=[]
+   for(const x of [289,247,183,119,80,93,201,267,416,264,145,80,240]){
+    center.style.left=x+'px'
+    await frame()
+    const box=center.getBoundingClientRect()
+    const last=window.browserCalls.filter(([method])=>method==='layout').at(-1)?.[1]
+    if(!last?.visible||last.bounds.x!==box.x||last.bounds.width!==box.width) samples.push([box.x,last?.bounds?.x])
+   }
+   return {samples,hidden:window.browserCalls.some(([method,p])=>method==='layout'&&!p.visible)}
+  })
+  expect(frames).toEqual({samples:[],hidden:false})
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+})
+
 it('routes the wave to the visible browser and keeps its native viewport fixed', async () => {
  const {page,errors}=await fixture(900,760)
  const browser=page.locator('.eb-root')
@@ -1885,7 +1909,8 @@ it('shares editable shortcuts between the composer and sidebar while keeping the
   const moreBeforeEdit = await moreY()
   const maskGeometry = button => button.evaluate(element => {
    const icon = getComputedStyle(element, '::before')
-   return [element.getBoundingClientRect().width, icon.width, icon.maskSize]
+   // Chromium can serialize an implicit second mask dimension as "auto".
+   return [element.getBoundingClientRect().width, icon.width, icon.maskSize.replace(/^(\S+px) auto$/, '$1')]
   })
   expect(await maskGeometry(sidebar.getByRole('button', { name: '浏览器' }))).toEqual([36, '28px', '22px'])
   expect(await maskGeometry(sidebar.getByRole('button', { name: '知识库' }))).toEqual([36, '28px', '25px'])
@@ -1900,7 +1925,7 @@ it('shares editable shortcuts between the composer and sidebar while keeping the
   await expect.poll(() => page.locator('[data-sidebar-home]').getAttribute('aria-pressed')).toBe('true')
   const titleIcon = () => page.locator('.wSkVaW_crumbs').evaluate(node => {
    const style = getComputedStyle(node, '::before')
-   return [style.width, style.height, style.maskImage, style.maskSize]
+   return [style.width, style.height, style.maskImage, style.maskSize.replace(/^(\S+px) auto$/, '$1')]
   })
   const browserIconSize = await page.locator('.eb-app-label > .eb-icon').evaluate(node => {
    const style = getComputedStyle(node)
@@ -2003,7 +2028,8 @@ it('shares editable shortcuts between the composer and sidebar while keeping the
    aside.querySelector('[data-sidebar-home]').hidden = true
    aside.querySelector('.st-more-zone').remove()
    aside.dataset.dshSidebarWide = 'true'
-   aside.style.width = '190px'
+   // The expanded sidebar starts at 240px and reserves a permanent chat button.
+   aside.style.width = '240px'
    window.scheduledMenuView.surfaceHost = {}
    window.scheduledMenuView.sidebarActions = {
     newNote: () => Promise.resolve(),
@@ -2069,7 +2095,7 @@ it('shares editable shortcuts between the composer and sidebar while keeping the
   await pinResearch.click()
   await expect.poll(visibleApps).toEqual(['browser', 'knowledge', 'note', 'scheduled', 'plugin', 'research'])
   expect(await page.locator('body[data-navigation-editing]').count()).toBe(1)
-  await page.evaluate(() => { document.querySelector('[data-dsh-sidebar-root]').style.width = '190px' })
+  await page.evaluate(() => { document.querySelector('[data-dsh-sidebar-root]').style.width = '240px' })
   await expect.poll(visibleApps).toEqual(['browser', 'knowledge'])
   await page.locator('[data-navigation-delete][aria-label="删除知识库"]').click()
   await expect.poll(visibleApps).toEqual(['browser', 'note'])
