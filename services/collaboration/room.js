@@ -547,13 +547,18 @@ export class ResearchBoardRoom {
     ).first()
     return row ? JSON.parse(row.response) : null
   }
+  async ensureRoomAlarm() {
+    // Saves and new connections must not keep deferring lease expiry.
+    if ((await this.ctx.storage.getAlarm()) === null)
+      await this.ctx.storage.setAlarm(now() + 10000)
+  }
   async checkpoint(current) {
     try {
       await this.ctx.storage.put({
         boardId: current.board.boardId,
         checkpoint: current
       })
-      await this.ctx.storage.setAlarm(now() + 10000)
+      await this.ensureRoomAlarm()
     } catch {
       /* D1 committed checkpoint remains authority; next request/alarm repairs cache. */
     }
@@ -1374,7 +1379,7 @@ export class ResearchBoardRoom {
     this.ctx.acceptWebSocket(socket)
     socket.serializeAttachment(attachment)
     await this.ctx.storage.put('boardId', boardId)
-    await this.ctx.storage.setAlarm(now() + 10000)
+    await this.ensureRoomAlarm()
     socket.send(
       JSON.stringify({
         type: 'welcome',
@@ -1424,11 +1429,14 @@ export class ResearchBoardRoom {
           fail('MESSAGE_SIZE_LIMIT', 413)
         const message = JSON.parse(data)
         requestId = message.requestId
+        const wasAbsent = now() - a.seenAt > LIMITS.leaseMs
         a.seenAt = now()
         socket.serializeAttachment(a)
         if (message.type === 'ping') {
           socket.send(JSON.stringify({ type: 'pong' }))
-          await this.sendPresence()
+          // An ordinary lease renewal changes no visible state. The room
+          // alarm still reconciles all members, independent of peer count.
+          if (wasAbsent) await this.sendPresence()
         } else if (message.type === 'activity') {
           if(now()-(a.activityWindow??0)>=1000){a.activityWindow=now();a.activityCount=0}
           if((a.activityCount=(a.activityCount??0)+1)>20)fail('RATE_LIMITED',429)
