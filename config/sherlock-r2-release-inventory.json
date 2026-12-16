@@ -139,15 +139,20 @@
       "releases/v1.9.18/sherlock-mac-arm64.zip.blockmap"
     ],
     "2.0.0": [
-      "releases/v2.0.0/sherlock-dev-windows-x64-setup.exe",
       "releases/v2.0.0/sherlock-dev-windows-x64-setup.exe.blockmap",
-      "releases/v2.0.0/sherlock-linux-x64.AppImage",
-      "releases/v2.0.0/sherlock-linux-x64.deb",
-      "releases/v2.0.0/sherlock-mac-arm64-legacy.zip",
       "releases/v2.0.0/sherlock-mac-arm64-legacy.zip.blockmap",
-      "releases/v2.0.0/sherlock-mac-arm64.dmg",
-      "releases/v2.0.0/sherlock-mac-arm64.zip",
       "releases/v2.0.0/sherlock-mac-arm64.zip.blockmap"
+    ],
+    "2.0.1": [
+      "releases/v2.0.1/sherlock-dev-windows-x64-setup.exe",
+      "releases/v2.0.1/sherlock-dev-windows-x64-setup.exe.blockmap",
+      "releases/v2.0.1/sherlock-linux-x64.AppImage",
+      "releases/v2.0.1/sherlock-linux-x64.deb",
+      "releases/v2.0.1/sherlock-mac-arm64-legacy.zip",
+      "releases/v2.0.1/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v2.0.1/sherlock-mac-arm64.dmg",
+      "releases/v2.0.1/sherlock-mac-arm64.zip",
+      "releases/v2.0.1/sherlock-mac-arm64.zip.blockmap"
     ]
   }
 }
