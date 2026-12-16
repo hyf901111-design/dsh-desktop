@@ -5,12 +5,12 @@ import type { ResearchVoiceController } from '../state/research-voice'
 import { isTrustedMainWindowEvent, registerTrustedMainWindowHandler } from '../ipc-trust'
 import type { Rpc } from '../scheduled/task-runner'
 import { CommandController } from './controller'
-import { CommandExecution } from './execution'
+import { CommandExecution, type RefreshModels } from './execution'
 import html from './panel.html?raw'
 import mark from '../../shared/command-mark.svg?raw'
 
 export function registerCommandPanel(main: () => BrowserWindow | undefined, voice: ResearchVoiceController,
-  rpc: Rpc, owner: () => string | undefined) {
+  rpc: Rpc, owner: () => string | undefined, refreshModels: RefreshModels) {
   let active: { window: BrowserWindow; controller: CommandController; execution: CommandExecution; dispose(): void } | undefined
   function close() { active?.dispose() }
 
@@ -34,7 +34,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     window.webContents.setWindowOpenHandler(() => ({action:'deny'}))
     window.webContents.on('will-navigate', event => event.preventDefault())
     const path = join(app.getPath('userData'), 'quick-commands', createHash('sha256').update(owner() || 'local').digest('hex'))
-    const execution = new CommandExecution(rpc, path)
+    const execution = new CommandExecution(rpc, path, refreshModels)
     const controller = new CommandController(voice, execution, state => {
       if (!window.isDestroyed()) window.webContents.send('quick-command:state', state)
     })
@@ -87,8 +87,8 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
   app.once('before-quit', close)
   powerMonitor.on('lock-screen', close)
   powerMonitor.on('suspend', close)
-  return { close, signalFor(id: string, signal: AbortSignal) {
+  return { close, signalFor(id: string, signal: AbortSignal, op?: string) {
     if (!active) throw Error('随声指令已关闭')
-    return active.execution.signalFor(id, signal)
+    return active.execution.signalFor(id, signal, op)
   }}
 }

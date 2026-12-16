@@ -65,7 +65,7 @@ export class AccountService {
     confirmed?: { value: HostedCatalog; at: number }
     result?: HostedCatalogResult
     pending?: Promise<HostedCatalogResult | undefined>
-    shortRetryUsed?: boolean
+    coldRetries?: number
   }
   private readonly listeners = new Set<() => void>()
   constructor(
@@ -473,7 +473,7 @@ export class AccountService {
     let value: HostedCatalog | undefined
     let retrySoon = true
     try {
-      const response = await this.requestHostedCatalog(!cache.confirmed && !cache.shortRetryUsed)
+      const response = await this.requestHostedCatalog(!cache.confirmed && !cache.coldRetries)
       retrySoon = retryableCatalogStatuses.has(response.status) && !response.headers.has('retry-after')
       if (response.ok) {
         const result = await response.json()
@@ -504,9 +504,12 @@ export class AccountService {
       cache.expires = Math.min(now + hostedCatalogRetryMs, staleUntil)
       return cache.result = { ...last.value, status: 'stale' }
     }
-    if (!last && retrySoon && !cache.shortRetryUsed) {
-      cache.shortRetryUsed = true
-      cache.expires = now + hostedCatalogFirstRetryMs
+    const retries = cache.coldRetries ?? 0
+    if (!last && retrySoon && retries < 3) {
+      // Only cold transient failures get the short backoff. All local consumers
+      // share this deadline and the same pending request for this generation.
+      cache.coldRetries = retries + 1
+      cache.expires = now + hostedCatalogFirstRetryMs * 2 ** retries
     } else {
       cache.expires = now + hostedCatalogRetryMs
     }
@@ -597,7 +600,11 @@ export class AccountService {
         // Tell the runtime which login superseded this request without returning its catalog.
         res.writeHead(409).end(JSON.stringify({ generation: this.generation, status: 'session-changed' }))
       } else if (result) res.end(JSON.stringify({ ...result, generation }))
-      else res.writeHead(503).end(JSON.stringify({ generation, status: 'unavailable' }))
+      else {
+        const retryMs = (this.hostedCatalog?.expires ?? 0) - Date.now()
+        if (retryMs > 0 && retryMs <= 8_000) res.setHeader('retry-after', Math.ceil(retryMs / 1000))
+        res.writeHead(503).end(JSON.stringify({ generation, status: 'unavailable' }))
+      }
       return
     }
     if (!['chat/completions', 'images', 'videos', 'videos/status'].includes(path ?? '') || req.method !== 'POST' || !equal(secret + '.' + generation) || !this.authenticated) {
@@ -677,7 +684,7 @@ export class AccountService {
       return result
     } catch { return { error: { code: 'HOSTED_AI_UNAVAILABLE' } } }
   }
-  private async hostedCatalogStatus(): Promise<{ catalogStatus: 'ready' | 'stale' | 'unavailable' | 'inactive' }> {
+  async hostedCatalogStatus(): Promise<{ catalogStatus: 'ready' | 'stale' | 'unavailable' | 'inactive' }> {
     const generation = this.generation
     if (!this.authenticated || !this.accountId) return { catalogStatus: 'inactive' }
     const result = await this.readHostedCatalog()

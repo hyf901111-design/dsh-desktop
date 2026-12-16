@@ -7,16 +7,17 @@ type Message = { source?: { rpcId?: string }; content?: Array<{type: string; tex
 type History = { events: Array<{ event: { type: string; seq: number; data: Message & {
   message?: Message; reason?: { kind?: string }; name?: string
 } } }> }
-type Models = { current?: { provider: string; model: string; reasoningEffort?: string }
+export type RefreshModels = (signal: AbortSignal) => Promise<string>
+type Models = { routable?: boolean; current?: { provider: string; model: string; reasoningEffort?: string } | null
   groups: Array<{id: string; models: Array<{id: string; supportsImageInput?: boolean; reasoning?: {efforts: Array<{id:string}>}}>}> }
 
 export class CommandExecution {
   private workspace?: Promise<string>
   private session?: string
-  private running?: { sessionId: string; signal: AbortSignal }
+  private running?: { sessionId: string; signal: AbortSignal; progress: (label: string) => void }
   private readonly lifetime = new AbortController()
 
-  constructor(private rpc: Rpc, private path: string) {}
+  constructor(private rpc: Rpc, private path: string, private refreshModels?: RefreshModels) {}
 
   // Warm the workspace while the user speaks. No microphone, model or desktop lease here.
   prepare() {
@@ -35,24 +36,52 @@ export class CommandExecution {
 
   dispose() { this.lifetime.abort() }
 
-  signalFor(sessionId: string, signal: AbortSignal) {
+  signalFor(sessionId: string, signal: AbortSignal, op?: string) {
     if (!this.running || this.running.sessionId !== sessionId) throw Error('随声指令已停止')
     this.running.signal.throwIfAborted()
+    if (op === 'tools') this.running.progress('正在读取电脑工具')
+    if (op === 'call') this.running.progress('正在操作电脑')
     return AbortSignal.any([signal, this.running.signal])
   }
 
-  private async startSession(signal: AbortSignal) {
+  private async startSession(signal: AbortSignal, progress: (label: string) => void) {
     const sessionId = 'quick-command-' + randomUUID()
     const workspaceId = await this.prepare()
     signal.throwIfAborted()
     const result = await this.rpc('session.create', {workspaceId, sessionId}, undefined, signal)
     if (result.sessionId !== sessionId) throw Error('无法建立独立指令会话')
-    const [models] = await Promise.all([
+    let [models] = await Promise.all([
       this.rpc<Models>('session.models', {sessionId}, undefined, signal),
       this.rpc('session.rename', {sessionId, title:'随声指令'}, undefined, signal)
     ])
+    // A cold hosted adapter can be registered after session creation. Wait only
+    // before submission and keep the original session and model selection.
+    if (this.refreshModels && (!models.current || models.routable === false)) {
+      progress('正在加载模型，可随时停止')
+      const wait = AbortSignal.any([signal, AbortSignal.timeout(20_000)])
+      let status
+      try {
+        for (const ms of [0, 400, 700, 1200, 2200, 3000, 3500, 4000, 4000]) {
+          if (ms) await delay(ms, undefined, {signal: wait})
+          wait.throwIfAborted()
+          status = await this.refreshModels(wait)
+          wait.throwIfAborted()
+          if (status === 'inactive') break
+          models = await this.rpc<Models>('session.models', {sessionId}, undefined, wait)
+          if (models.current && models.routable !== false) break
+          if (status === 'ready' || status === 'stale') break
+        }
+      } catch (error) {
+        signal.throwIfAborted()
+        if (!wait.aborted) throw error
+        throw Error('模型列表加载超时，指令未发送')
+      }
+      if (status === 'unavailable' && (!models.current || models.routable === false))
+        throw Error('模型列表暂时无法加载，指令未发送')
+    }
+    signal.throwIfAborted()
     const route = models.current
-    if (!route) throw Error('请先在对话中选择支持图片的模型')
+    if (!route || models.routable === false) throw Error('请先在对话中选择支持图片的模型')
     const model = models.groups.find(g => g.id === route.provider)?.models.find(m => m.id === route.model)
     if (model?.supportsImageInput === false) throw Error('当前模型不支持图片，请切换到视觉模型')
     // Only this short-lived session uses a faster setting. Keep explicit reasoning preferences.
@@ -65,15 +94,16 @@ export class CommandExecution {
 
   async run(text: string, stop: AbortSignal, progress: (label: string) => void) {
     const signal = AbortSignal.any([stop, this.lifetime.signal, AbortSignal.timeout(600_000)])
-    const sessionId = this.session ?? await this.startSession(signal)
+    const sessionId = this.session ?? await this.startSession(signal, progress)
     signal.throwIfAborted()
     this.session = sessionId
-    this.running = { sessionId, signal }
+    this.running = { sessionId, signal, progress }
     const rpcId = randomUUID()
     let finished = false
     try {
       progress('正在理解指令')
       const started = Date.now()
+      signal.throwIfAborted()
       // An uncertain acknowledgement must never replay a click, keystroke or submission.
       try {
         await this.rpc('session.prompt', { sessionId, mode:'queue', clientMode:'conversation',

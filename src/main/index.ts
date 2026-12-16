@@ -1919,6 +1919,17 @@ async function bootstrap(): Promise<void> {
     }
   })
   const accountEndpoint = await accountService.start()
+  // Start the authenticated directory read in parallel with local runtime startup.
+  if (accountService.accountId) void accountService.hostedCatalogStatus().catch(() => {})
+  async function syncHostedModels(signal: AbortSignal) {
+    const runtimeUrl = runtime?.snapshot().url
+    if (!runtimeUrl) return
+    const response = await fetch(new URL('/sherlock/hosted-ai/account-changed', runtimeUrl), {
+      method: 'POST', headers: { authorization: 'Bearer ' + accountEndpoint.token },
+      redirect: 'error', signal
+    })
+    await response.body?.cancel()
+  }
   const assistantKnowledgeGuard = (owner: string, signal: AbortSignal) => {
     const { generation } = knowledgeIdentity()
     const check = () => {
@@ -2321,14 +2332,9 @@ async function bootstrap(): Promise<void> {
     const account = accountService!
     const generation = account.generation
     const result = await account.invoke(action, input)
-    const runtimeUrl = runtime?.snapshot().url
-    if (runtimeUrl && generation !== account.generation) {
+    if (generation !== account.generation) {
       try {
-        const response = await fetch(new URL('/sherlock/hosted-ai/account-changed', runtimeUrl), {
-          method: 'POST', headers: { authorization: 'Bearer ' + accountEndpoint.token },
-          redirect: 'error', signal: AbortSignal.timeout(12_000)
-        })
-        await response.body?.cancel()
+        await syncHostedModels(AbortSignal.timeout(12_000))
       } catch {
         // The runtime's catalog poll will recover if its server is restarting.
       }
@@ -2348,7 +2354,21 @@ async function bootstrap(): Promise<void> {
   runtimeUrl: () => runtime?.snapshot().url,ipcMain,getMainWindow:()=>mainWindow,root:join(app.getPath('userData'),'browser-app'),materialDirectory:async sessionId=>{const root=await new HarnessWorkspaceFileResolver(join(app.getPath('userData'),'harness')).resolveRoot(sessionId);if(!root)throw Error('会话工作区不可用。');return join(root,'浏览器工作材料')}})
   const conversationBrowser = registerConversationBrowser({ipcMain,getMainWindow:()=>mainWindow,locale:harnessLocale})
   const taskRpc = harnessRpc(() => runtime?.snapshot().url)
-  const commandPanel = registerCommandPanel(() => mainWindow, researchVoiceController, taskRpc, integrationOwner)
+  const commandPanel = registerCommandPanel(() => mainWindow, researchVoiceController, taskRpc, integrationOwner,
+    async signal => {
+      if (!accountService?.accountId) return 'inactive'
+      // A stopped command should not wait behind the shared catalog fetch.
+      let abort!: () => void
+      const stopped = new Promise<never>((_, reject) => {
+        abort = () => reject(signal.reason)
+        signal.addEventListener('abort', abort, {once:true})
+      })
+      const status = await Promise.race([accountService.hostedCatalogStatus(), stopped])
+        .finally(() => signal.removeEventListener('abort', abort))
+      signal.throwIfAborted()
+      if (status.catalogStatus === 'ready' || status.catalogStatus === 'stale') await syncHostedModels(signal)
+      return status.catalogStatus
+    })
   localSearchRuntime = await startLocalSearchRuntime({
     createWindow: createLocalSearchWindow,
     searchHosted: (query, maxResults, signal) => accountService!.searchHosted(query, maxResults, signal),
@@ -2366,7 +2386,7 @@ async function bootstrap(): Promise<void> {
       if (op !== 'release' && isGroupScheduledSession(agentSessionId))
         throw Error('定时任务需要本机前台操作时，请在群聊里重新 @ 自己的智能体。')
       if (op !== 'release' && typeof agentSessionId === 'string' && agentSessionId.startsWith('quick-command-'))
-        return desktopComputer!.run(input, commandPanel.signalFor(agentSessionId, signal))
+        return desktopComputer!.run(input, commandPanel.signalFor(agentSessionId, signal, op))
       return desktopComputer!.run(input, athena!.groupComputerSignal(input, signal))
     }
   })

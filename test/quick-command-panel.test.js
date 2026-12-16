@@ -16,6 +16,7 @@ it('keeps Chinese IME composition and a typed draft separate from speech and mod
   window.eval(read('../src/preload/quick-command.cjs'))
   await new Promise(resolve => window.addEventListener('DOMContentLoaded',resolve,{once:true}))
   try {
+    expect(window.document.querySelector('#mic .microphone rect').getAttribute('fill')).toBe('currentColor')
     const input = window.document.querySelector('input')
     const key = (key, isComposing=false) => input.dispatchEvent(new window.KeyboardEvent('keydown',{key,isComposing,bubbles:true}))
     input.value='输入北京'

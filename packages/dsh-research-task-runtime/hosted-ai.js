@@ -218,7 +218,9 @@ export function registerHostedAi(ctx, { request = globalThis.fetch, bridge = pro
     if (clear || Date.now() >= retainUntil) apply(undefined)
     catalogUnavailable = true
   }
+  let retryTimer
   const refresh = () => pending ??= (async () => {
+    clearTimeout(retryTimer)
     try {
       const response = await request(base + '/catalog', { redirect: 'error', headers: { authorization: 'Bearer ' + token },
         signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(10000)]) })
@@ -230,6 +232,13 @@ export function registerHostedAi(ctx, { request = globalThis.fetch, bridge = pro
       } else {
         const value = await response.json().catch(() => undefined)
         unavailable(value?.status === 'session-changed' || value?.status === 'unavailable')
+        // Follow the account bridge's shared cold-start deadline instead of
+        // waiting for the next steady-state poll to register the adapter.
+        const retryMs = Number(response.headers.get('retry-after')) * 1000
+        if (!disposed && value?.status === 'unavailable' && retryMs >= 1000 && retryMs < pollMs) {
+          retryTimer = setTimeout(() => void refresh(), retryMs)
+          retryTimer.unref?.()
+        }
       }
     } catch { if (!disposed) unavailable() }
   })().finally(() => { pending = undefined })
@@ -307,6 +316,6 @@ export function registerHostedAi(ctx, { request = globalThis.fetch, bridge = pro
     }
   })
   return { image, video, refresh, dispose() {
-    disposed = true; state = undefined; lifetime.abort(); clearInterval(timer); unregisterAccountChange?.(); unregisterRetryContext?.(); registration?.()
+    disposed = true; state = undefined; lifetime.abort(); clearInterval(timer); clearTimeout(retryTimer); unregisterAccountChange?.(); unregisterRetryContext?.(); registration?.()
   } }
 }

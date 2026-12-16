@@ -100,3 +100,36 @@ it('keeps a dedicated session and does not retry an ambiguous prompt acknowledge
     expect(() => exec.signalFor(prompts[0]![1].sessionId,new AbortController().signal)).toThrow()
   } finally { exec.dispose(); await rm(path,{recursive:true}) }
 })
+
+it.each(['ready','stop','no-vision'])('waits for cold model registration without replay or fallback (%s)', async scenario => {
+  const path = await mkdtemp(join(tmpdir(),'command-'))
+  const stop = new AbortController()
+  let available = false, id = ''
+  const refresh = vi.fn(async () => {
+    if (scenario === 'stop') stop.abort()
+    available = true
+    return 'ready'
+  })
+  const rpc = vi.fn(async (method:string, args:any, rpcId?:string) => {
+    if (method==='workspace.create') return {workspace:{workspaceId:'private'}}
+    if (method==='session.create') return args
+    if (method==='session.models') return available
+      ? {routable:true,current:{provider:'p',model:'m'},groups:[{id:'p',models:[{id:'m',supportsImageInput:scenario!=='no-vision'}]}]}
+      : {routable:false,current:null,groups:[]}
+    if (method==='session.prompt') id = rpcId!
+    if (method==='session.history') return {events:[
+      {event:{seq:1,type:'user/message',data:{source:{rpcId:id}}}},
+      {event:{seq:2,type:'turn/end',data:{reason:{kind:'completed'}}}}
+    ]}
+  })
+  const exec = new CommandExecution(rpc as Rpc,path,refresh)
+  try {
+    const result = exec.run('查看窗口',stop.signal,vi.fn())
+    if (scenario==='ready') await expect(result).resolves.toContain('本轮结束')
+    else if (scenario==='stop') await expect(result).rejects.toMatchObject({name:'AbortError'})
+    else await expect(result).rejects.toThrow('不支持图片')
+    expect(refresh).toHaveBeenCalledOnce()
+    expect(rpc.mock.calls.filter(([method]) => method==='session.create')).toHaveLength(1)
+    expect(rpc.mock.calls.filter(([method]) => method==='session.prompt')).toHaveLength(scenario==='ready'?1:0)
+  } finally { exec.dispose(); await rm(path,{recursive:true,force:true}) }
+})

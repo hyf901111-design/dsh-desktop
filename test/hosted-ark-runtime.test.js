@@ -399,3 +399,24 @@ test('account changes synchronize the catalog before the runtime acknowledges th
   } finally { service.dispose() }
   expect(handler).toBeUndefined()
 })
+
+test('retries a cold catalog at the bridge deadline and cancels the retry on disposal', async () => {
+  vi.useFakeTimers()
+  const request = vi.fn(async () => Response.json({status:'unavailable'}, {status:503,headers:{'retry-after':'2'}}))
+  const service = registerHostedAi({}, {
+    request, bridge: JSON.stringify({ url: 'http://127.0.0.1:6789/fund-research', token: 'a'.repeat(64) })
+  })
+  try {
+    await service.refresh()
+    await vi.advanceTimersByTimeAsync(1999)
+    expect(request).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(request).toHaveBeenCalledTimes(2)
+    service.dispose()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(request).toHaveBeenCalledTimes(2)
+  } finally {
+    service.dispose()
+    vi.useRealTimers()
+  }
+})
