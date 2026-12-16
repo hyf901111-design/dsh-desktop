@@ -50,6 +50,32 @@ describe('packaged bundled skill parity', () => {
     ).toMatchObject({ slug: 'efund-ppt-maker', version: 'v1.0.6' })
   })
 
+  it('excludes build-time Python caches only from the source comparison', () => {
+    const root = scratchDirectory()
+    const source = path.join(root, 'source')
+    const packaged = path.join(root, 'packaged')
+    for (const dir of [source, packaged]) {
+      writeSkill(dir, 'v1.0.6', 'same-content')
+      mkdirSync(path.join(dir, 'scripts'))
+      writeFileSync(path.join(dir, 'scripts', 'run.py'), 'print(1)')
+    }
+    const verify = () => verifyBundledSkillParity({
+      sourceSkillDirectory: source,
+      packagedSkillDirectory: packaged
+    })
+    const clean = verify()
+    const cache = path.join(source, 'scripts', '__pycache__')
+    mkdirSync(cache)
+    writeFileSync(path.join(cache, 'run.cpython-312.pyc'), 'cache')
+    for (const ext of ['pyc', 'pyo']) writeFileSync(path.join(source, 'scripts', 'run.' + ext), 'cache')
+    expect(verify()).toEqual(clean)
+    writeFileSync(path.join(packaged, 'scripts', 'run.pyc'), 'cache')
+    expect(verify).toThrow('packaged bundled skill content does not match source')
+    rmSync(path.join(packaged, 'scripts', 'run.pyc'))
+    writeFileSync(path.join(packaged, 'scripts', 'run.py'), 'print(2)')
+    expect(verify).toThrow('packaged bundled skill content does not match source')
+  })
+
   it('rejects a packaged copy whose files differ from the source', () => {
     const root = scratchDirectory()
     const source = path.join(root, 'source')

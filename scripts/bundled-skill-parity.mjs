@@ -28,7 +28,7 @@ function readMetadata(skillDirectory) {
   return metadata
 }
 
-export function bundledSkillFingerprint(root) {
+export function bundledSkillFingerprint(root, { excludePythonCaches = false } = {}) {
   const hash = createHash('sha256')
 
   function visit(directory, relativeDirectory) {
@@ -36,6 +36,9 @@ export function bundledSkillFingerprint(root) {
       left.name.localeCompare(right.name, 'en')
     )
     for (const entry of entries) {
+      // Match the extraResources filter on the source side only. A cache
+      // present in the signed package must still fail the comparison.
+      if (excludePythonCaches && (entry.name === '__pycache__' || /\.py[co]$/.test(entry.name))) continue
       const relativePath = path.posix.join(relativeDirectory, entry.name)
       const absolutePath = path.join(directory, entry.name)
       if (entry.isDirectory()) {
@@ -77,7 +80,7 @@ export function verifyBundledSkillParity({
     )
   }
 
-  const sourceFingerprint = bundledSkillFingerprint(sourceSkillDirectory)
+  const sourceFingerprint = bundledSkillFingerprint(sourceSkillDirectory, { excludePythonCaches: true })
   const packagedFingerprint = bundledSkillFingerprint(packagedSkillDirectory)
   if (sourceFingerprint !== packagedFingerprint) {
     throw new Error(

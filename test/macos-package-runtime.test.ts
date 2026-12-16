@@ -80,26 +80,11 @@ describe('macOS package runtime verification', () => {
             copyFileSync(path.join(nodeModulesPath, '@deepseek-ai', packageName, file), path.join(pluginPackageRoot, file))
           }
         }
-        symlinkSync(
-          path.join(projectRoot, 'skills', 'efund-ppt-maker'),
-          path.join(packagedSkillRoot, 'efund-ppt-maker')
-        )
-        symlinkSync(
-          path.join(projectRoot, 'skills', 'ework-workbench-components'),
-          path.join(packagedSkillRoot, 'ework-workbench-components')
-        )
-        symlinkSync(
-          path.join(projectRoot, 'skills', 'ework-free-data-sources'),
-          path.join(packagedSkillRoot, 'ework-free-data-sources')
-        )
-        symlinkSync(
-          path.join(projectRoot, 'skills', 'ework-finance-analysis'),
-          path.join(packagedSkillRoot, 'ework-finance-analysis')
-        )
-        symlinkSync(
-          path.join(projectRoot, 'skills', 'ework-equity-research'),
-          path.join(packagedSkillRoot, 'ework-equity-research')
-        )
+        // Mirror extraResources rather than linking in the developer's Python caches.
+        cpSync(path.join(projectRoot, 'skills'), packagedSkillRoot, {
+          recursive: true,
+          filter: file => path.basename(file) !== '__pycache__' && !/\.py[co]$/.test(file)
+        })
 
         const strictResult = spawnSync(
           process.execPath,
