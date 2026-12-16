@@ -63,7 +63,7 @@ export async function prepareMacosDualRelease(options) {
     ]) {
       const zip = path.join(stage, archive)
       await copyFile(path.join(directory, archive), zip)
-      await prepareUpdateZip(zip)
+      await prepareUpdateZip(zip, existing ? path.join(outputDirectory, archive) : undefined)
       // Hash and blockmap must describe the final bytes, not builder's original ZIP.
       const updateInfo = await buildBlockMap(zip, 'gzip', `${zip}.blockmap`)
       const entry = metadata.files.find(file => file.url === archive)

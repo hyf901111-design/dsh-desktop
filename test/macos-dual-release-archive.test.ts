@@ -147,6 +147,58 @@ function storedZip(options: { extra?: Buffer; zip64Offset?: boolean; zip64Sizes?
 }
 
 describe('final macOS release archive metadata', () => {
+  it('stabilizes the macOS staging group only for user-owned release files', async () => {
+    const { root } = await fixture()
+    async function prepare(uid: number, gid: number, release = true) {
+      const file = path.join(root, 'group.zip')
+      const extra = Buffer.from('75780b000104000000000400000000', 'hex')
+      extra.writeUInt32LE(uid, 6)
+      extra.writeUInt32LE(gid, 11)
+      await writeFile(file, storedZip({ extra }))
+      if (release) await prepareUpdateZip(file)
+      else await normalizeZipTimestamps(file)
+      return readFile(file)
+    }
+    expect(await prepare(501, 0)).toEqual(await prepare(501, 20, false))
+    expect(await prepare(0, 0)).toEqual(await prepare(0, 0, false))
+    expect(await prepare(502, 80)).toEqual(await prepare(502, 80, false))
+  })
+
+  it.each([false, true])('keeps stable offsets after removing a cache file (ZIP64 %s)', async zip64 => {
+    const { root } = await fixture()
+    const before = path.join(root, 'old.zip')
+    const after = path.join(root, 'new.zip')
+    const script = 'Resources/app/out/preload/index.cjs'
+    const state = 'Resources/sherlock-plugin-profile/modules/.pnpm-workspace-state-v1.json'
+    const stable = Array.from({ length: 32 }, (_, i) => 'stable-' + i + '.txt')
+    for (const name of [script, state, 'start', 'cache.pyc', ...stable]) {
+      await mkdir(path.join(root, path.dirname(name)), { recursive: true })
+      await writeFile(path.join(root, name), name)
+    }
+    async function pack(zip: string, cache: string[]) {
+      await execFile('/usr/bin/zip', ['-q', zip, 'start', ...cache, state, ...stable, script], { cwd: root })
+      if (zip64) await writeFile(zip, zip64Envelope(await readFile(zip)))
+    }
+    await pack(before, ['cache.pyc'])
+    await prepareUpdateZip(before)
+    const original = await readFile(before)
+    await writeFile(path.join(root, state), 'different build path')
+    await pack(after, [])
+    await prepareUpdateZip(after, path.join(root, 'absent.zip'))
+    expect((await readFile(after)).indexOf('stable-0.txt')).toBeLessThan(original.indexOf('stable-0.txt'))
+    await prepareUpdateZip(after, before)
+    const output = await readFile(after)
+    for (const name of stable) expect(output.indexOf(name)).toBe(original.indexOf(name))
+    expect(output.includes('cache.pyc')).toBe(false)
+    expect(output.indexOf(state)).toBeGreaterThan(output.indexOf('stable-31.txt'))
+    expect((await execFile('/usr/bin/unzip', ['-p', after, 'start'])).stdout).toBe('start')
+    await execFile('/usr/bin/unzip', ['-t', after])
+    await verifyZipTimestamps(after)
+    await prepareUpdateZip(after, before)
+    expect((await readFile(after)).equals(output)).toBe(true)
+    expect((await readFile(before)).equals(original)).toBe(true)
+  })
+
   it.each([false, true])('relocates large bundles without changing file bytes (ZIP64 %s)', async zip64 => {
     const { root } = await fixture()
     const archive = path.join(root, 'layout.zip')

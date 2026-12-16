@@ -31,6 +31,9 @@ function priority({ name, size }) {
   const file = name.replace(/^__MACOSX\//, '').replace(/\/\._([^/]+)$/, '/$1')
   if (hot.test(file)) return 4
   if (name.startsWith('__MACOSX/') && size > 512) return 3
+  // pnpm records the build directory here. Keep this tiny variable-length
+  // file (and its sidecar) out of the middle of the stable plugin tree.
+  if (file.endsWith('/sherlock-plugin-profile/modules/.pnpm-workspace-state-v1.json')) return 2
   if (/\/(?:Info\.plist|[^/]+\.(?:so|dylib|node|tgz)|RECORD|\.modules\.yaml|\.pnpm\/lock\.yaml|pnpm-lock\.yaml|app-update\.yml)$/.test(file) ||
       /\/(?:MacOS|_CodeSignature|native|bin|Frameworks)\//.test(file) ||
       /\/(?:spawn-helper|Resources\/app\/(?:package\.json|out\/.*))$/.test(file)) return 2
@@ -38,9 +41,45 @@ function priority({ name, size }) {
   return 0
 }
 
+// ZIP stores an absolute local-header offset in every directory record. When
+// a file disappears, a small private extra field in the preceding local header
+// can restore a long run of offsets. No archive member or payload is added.
+function planPadding(entries, previous) {
+  if (!previous?.size) return
+  // Compute contiguous runs once, even for archives with many small files.
+  const span = new Uint32Array(entries.length)
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i]
+    if (entry.priority >= 2) continue
+    const old = previous.get(entry.name)
+    if (old === undefined) continue
+    span[i] = entry.header.length
+    if (span[i + 1] && previous.get(entries[i + 1].name) === old + (entry.end - entry.offset)) {
+      span[i] += span[i + 1]
+    }
+  }
+  let offset = 0
+  let budget = 128 * 1024
+  for (let i = 0; i + 1 < entries.length && budget >= 4; i++) {
+    const entry = entries[i]
+    if (entries[i + 1].priority >= 2) break // only the two stable, byte-copied sections
+    offset += entry.end - entry.offset
+    if (!span[i + 1]) continue
+    const gap = previous.get(entries[i + 1].name) - offset
+    if (gap < 4 || gap > Math.min(60 * 1024, budget)) continue
+    const extraLength = entry.localLength - 30 - entry.header.readUInt16LE(28)
+    if (extraLength + gap > 0xffff) continue
+    // Pay at most half of the directory bytes the alignment could save.
+    if (span[i + 1] < 2 * gap) continue
+    entry.padding = gap
+    offset += gap
+    budget -= gap
+  }
+}
+
 // Called only for the disposable release copy after ZIP validation. Keep
 // directory records before their children. Leave uncommon ZIP variants intact.
-export async function layoutMacUpdate({ filename, read, central, centralPosition, centralEnd, endPosition, size, entries, zip64 }) {
+export async function layoutMacUpdate({ filename, read, central, centralPosition, centralEnd, endPosition, size, entries, zip64, previous }) {
   if (size >= 0xffffffff || !entries.some(e => hot.test(e.name))) return
   let offset = 0
   for (const e of entries) {
@@ -52,6 +91,7 @@ export async function layoutMacUpdate({ filename, read, central, centralPosition
   }
   if (offset !== centralPosition) return
   entries.sort((a, b) => a.priority - b.priority)
+  planPadding(entries, previous)
   const temp = filename + '.' + randomUUID()
   const output = await open(temp, 'wx')
   try {
@@ -78,10 +118,20 @@ export async function layoutMacUpdate({ filename, read, central, centralPosition
     for (const e of entries) {
       const rewrite = (hot.test(e.name) || (e.name.endsWith('.so') && e.compressed >= 2 * 1024 * 1024)) && e.header.readUInt16LE(10) === 8 &&
         e.size >= 512 * 1024 && e.size <= 128 * 1024 * 1024
-      if (end !== e.offset || rewrite) await flush()
+      if (end !== e.offset || rewrite || e.padding) await flush()
       if (written + end - start >= 0xffffffff) return
       e.header.writeUInt32LE(written + end - start, 42)
-      if (rewrite) {
+      if (e.padding) {
+        const local = await read(e.offset, e.localLength)
+        const extra = Buffer.alloc(e.padding)
+        extra.writeUInt16LE(0x4f44, 0)
+        extra.writeUInt16LE(e.padding - 4, 2)
+        local.writeUInt16LE(local.readUInt16LE(28) + e.padding, 28)
+        await append(local)
+        await append(extra)
+        start = e.offset + e.localLength
+        end = e.end
+      } else if (rewrite) {
         const local = await read(e.offset, e.localLength)
         const content = inflateRawSync(await read(e.offset + e.localLength, e.compressed), { maxOutputLength: e.size })
         if (content.length !== e.size) throw Error('Incorrect ZIP payload size')
