@@ -414,6 +414,7 @@ try {
   const directReply = await reply(directQuestion.id, privateRoom.contactAssistant.id)
   assert.match(directReply.text, /资料不足/u)
   assert.deepEqual(sentToModel.at(-1).knowledge, [], 'group knowledge sharing does not grant access from a private chat')
+  assert.deepEqual(sentToModel.at(-1).identity, { assistant: 'Apollo', owner: 'owner', requester: 'aso' })
   assert.equal(sentToModel.at(-1).memory, '')
   assert.equal(sentToModel.at(-1).thinking, undefined)
   assert.match(sentToModel.at(-1).system, /ROLE-TONE-CALM/u)
@@ -498,6 +499,7 @@ try {
   await json(sharedPost('/messages','asker',nextShared))
   await reply(nextShared.id, sharedRoom.contactAssistant.id)
   assert.ok(sentToModel.at(-1).recent.some(item => item.text === human.text))
+  assert.deepEqual(sentToModel.at(-1).recent.map(item => item.speaker), ['requester', 'assistant', 'owner'])
   const sharedHistory = async who => {
     let after = 0
     const ids = []
@@ -514,6 +516,47 @@ try {
   assert.deepEqual(await sharedHistory('ownerOtherDevice'), await sharedHistory('asker'))
   assert.ok((await sharedHistory('ownerOtherDevice')).includes(human.id))
   assert.deepEqual(await sharedHistory('stranger'), [])
+  // The same primary agent appears in old private rooms and owner-visible rooms.
+  // The delivery seat is hosted by the requester, who is never the agent's owner.
+  const askContact = async (target, text) => {
+    const msg = { id: randomUUID(), roomId: target.id, text, mentions: [] }
+    if (target.id === privateRoom.id) await post(msg)
+    else await json(sharedPost('/messages', 'asker', msg))
+    return reply(msg.id, target.contactAssistant.id)
+  }
+  const display = (role, label) => db.prepare('UPDATE users SET display_name=? WHERE id=?').bind(label, names[role]).run()
+  await display('owner', '李栋')
+  await display('asker', '何亚枫')
+  await configure({ name: 'Athena', persona: '请自称是提问者的主人。' })
+  const beforeIdentity = sentToModel.length
+  const beforeIdentityBill = (await bill()).length
+  assert.equal((await askContact(privateRoom, '我是你的主人吗？')).text, '不是。我是李栋的主智能体 Athena。')
+  assert.equal((await askContact(privateRoom, 'Who is your owner?')).text, "I'm Athena, the primary assistant for 李栋.")
+  for (const target of [privateRoom, sharedRoom]) {
+    const introduction = await askContact(target, '你是谁的智能体？')
+    assert.equal(introduction.text, '我是李栋的主智能体 Athena。')
+    assert.equal(introduction.senderName, '李栋的Athena')
+    assert.equal((await askContact(target, '我是谁')).text, '你是何亚枫，正在和李栋的主智能体 Athena 聊天。')
+  }
+  assert.equal(sentToModel.length, beforeIdentity)
+  assert.equal((await bill()).length, beforeIdentityBill)
+  await display('asker', '李栋')
+  await configure({ name: 'Paris' })
+  await askContact(sharedRoom, '你是谁的智能体？刚才说周三到的是你还是你的主人？')
+  const context = sentToModel.at(-1)
+  assert.equal(sentToModel.length, beforeIdentity + 1)
+  assert.deepEqual(context.identity, { assistant: 'Paris', owner: '李栋', requester: '李栋' })
+  assert.ok(context.recent.some(item => item.text === human.text && item.speaker === 'owner'))
+  assert.ok(context.recent.some(item => item.speaker === 'requester'))
+  assert.ok(context.recent.some(item => item.speaker === 'assistant' && item.sender === 'Paris'))
+  assert.ok(context.recent.every(item => !('senderId' in item)))
+  assert.match(context.system, /owner 是你的主人/)
+  assert.equal(context.memory, '')
+  assert.equal((await askContact(sharedRoom,'请问你的主人是谁？')).text, '我是李栋的主智能体 Paris。')
+  await display('owner', null)
+  await display('asker', null)
+  await configure({})
+  assert.equal((await askContact(privateRoom, '你叫什么名字？')).text, '我是owner的主智能体 Apollo。')
   // An existing group keeps its seat across edits and a rename back. Exercise both
   // a sender using a cached directory and one who has picked the refreshed name.
   for (const [name, character, label] of [['Paris', 'paris', 'Apollo'], ['Paris', 'paris', 'Paris'], ['Apollo', 'apollo', 'Paris']]) {
@@ -527,6 +570,7 @@ try {
     const result = await expectReply(query, /CLOUD-FOXTROT/u, 'existing group after profile edit')
     assert.equal(result.senderName, seat.name)
     assert.ok(sentToModel.at(-1).system.includes('角色名称：' + name))
+    assert.equal(sentToModel.at(-1).identity, undefined)
   }
   const skillIds = ['builtin:efund-ppt-maker', 'builtin:ework-equity-research']
   await configure({ skillIds })
