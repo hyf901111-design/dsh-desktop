@@ -129,7 +129,7 @@ it.each(['settled','unchanged','stopped','abort'])('checks a live frame against 
   const run=vi.fn().mockResolvedValueOnce(shot()).mockImplementationOnce(async()=>{
     if(mode==='abort') abort.abort()
     return {...next,data:{...next.data,isError:true,metadata:{...next.data.metadata,mutation_dispatched:true}}}
-  })
+  }).mockResolvedValueOnce({...next,data:{...next.data,isError:false}})
   await control.execute({name:'see'},abort.signal,run)
   expect(monitor).not.toHaveBeenCalled()
   inspect.mockClear()
@@ -139,11 +139,11 @@ it.each(['settled','unchanged','stopped','abort'])('checks a live frame against 
   else {
     const result=await job
     expect(result.data?.metadata?.commandPageChanged).toBe(mode==='settled')
-    expect(inspect).toHaveBeenCalledTimes(mode==='settled'?3:5)
+    expect(inspect).toHaveBeenCalledTimes(mode==='settled'?3:6)
   }
   expect(monitor).toHaveBeenCalledOnce()
   expect(close).toHaveBeenCalledOnce()
-  expect(run).toHaveBeenCalledTimes(2)
+  expect(run.mock.calls.map(([input])=>input.name)).toEqual(mode==='unchanged'?['see','action','see']:['see','action'])
 })
 
 it('only combines a single exact site with a single explicit search',()=>{
@@ -153,4 +153,40 @@ it('only combines a single exact site with a single explicit search',()=>{
       '打开 example.org，搜索星空然后点击地图','打开 example.org，搜索星空再点第二个','打开 example.org，填写星空',
       '打开 example.org/?q=搜索星空','打开 example.org，搜索星空但是别提交'])
     expect(websiteSearch(text,site)).toBeUndefined()
+})
+
+it.each(['matched','wrong','cached','stale','failed'])('reads an unconfirmed value once and only submits a verified exact search (%s)',async scenario=>{
+  const {control}=fixture()
+  const page=(snapshot:string,value:string,isError=false,dispatched=false)=>{
+    const result=shot()
+    result.data.content[0]!.text=text.replace('ps1_abc',snapshot).replace('[value settable]','value: "'+value+'" - [value settable]')
+    return {...result,data:{...result.data,isError,metadata:{...result.data.metadata,mutation_dispatched:dispatched,
+      used_cache:scenario==='cached' && snapshot==='ps1_read'}}}
+  }
+  const run=vi.fn()
+    .mockResolvedValueOnce(page('ps1_abc',''))
+    .mockResolvedValueOnce(page('ps1_post','',true,true))
+    .mockResolvedValueOnce(page(scenario==='stale'?'ps1_abc':'ps1_read',scenario==='wrong'?'广州':'上海',scenario==='failed'))
+    .mockResolvedValueOnce(page('ps1_final','上海',false,true))
+  await control.execute({name:'see'},signal,run)
+  await control.searchOnce({name:'set_value',arguments:{on:'elem_4',snapshot:'ps1_abc',value:'上海',submit_search:true}},signal,run,()=>true)
+  const actions=run.mock.calls.map(([input])=>input.name)
+  expect(actions).toEqual(scenario==='matched'?['see','set_value','see','action']:['see','set_value','see'])
+})
+
+it('blocks a repeated unconfirmed press on unchanged page controls across utterances',async()=>{
+  const page={site,target:{...target}}
+  const inspect=vi.fn(async()=>({...target}))
+  const fresh=shot()
+  fresh.data.content[0]!.text=text.replace('ps1_abc','ps1_again')
+  const result={...fresh,data:{...fresh.data,isError:true,metadata:{...fresh.data.metadata,mutation_dispatched:true}}}
+  const run=vi.fn().mockResolvedValueOnce(shot()).mockResolvedValueOnce(result)
+    .mockResolvedValue({...fresh,data:{...fresh.data,isError:false}})
+  const first=new PageControl(page,page.target,inspect)
+  await first.execute({name:'see'},signal,run)
+  await first.execute(click,signal,run)
+  const next=new PageControl(page,page.target,inspect)
+  await next.execute({name:'see'},signal,run)
+  await expect(next.execute({name:'action',arguments:{snapshot:'ps1_again',on:'elem_2',action:'AXPress'}},signal,run)).rejects.toThrow('避免重复')
+  expect(run.mock.calls.filter(([input])=>input.name==='action')).toHaveLength(1)
 })

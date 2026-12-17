@@ -85,3 +85,13 @@ it.runIf(process.platform==='darwin')('uses the agent loop for one cancellable c
     await expect(Array.fromAsync(localCommandStream(plan,AbortSignal.abort()))).rejects.toMatchObject({name:'AbortError'})
   }finally{dispose()}
 })
+
+it('accepts an uncertain write only if an independent fresh readback actually matches',()=>{
+  const plan=planCommand('在城市输入框填写杭州',shot(),target)
+  const changed=view.replace('ps1_abc','ps1_after').replace('value: ""','value: "杭州"')
+  const check=(body,commandReadback)=>commandResult(plan,answer(plan,shot(body,{mutation_dispatched:true,commandReadback},true)))
+  expect(check(changed,true)).toBe('已填写「城市」')
+  expect(check(changed,false)).toContain('未能核对')
+  expect(check(changed.replace('杭州','北京'),true)).toContain('未能核对')
+  expect(check(view,true)).toContain('未能核对')
+})

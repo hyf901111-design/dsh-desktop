@@ -3,14 +3,15 @@
 // interruption, session ownership and the driver's snapshot checks.
 export const commandStep = Symbol('local command step')
 
-function observation(blocks,posted=false) {
+function observation(blocks,posted) {
   try {
     const {data} = JSON.parse(blocks.find(block=>block.type==='text').text)
     const meta = data.metadata?.post_observation ?? data.metadata
     const target = meta?.target_receipt
     const dispatched = data.metadata?.mutation_dispatched===true
     const changed = data.metadata?.commandPageChanged===true
-    if (data.isError!==false && !(posted && dispatched && changed)) return
+    const readback = posted==='fill' && data.metadata?.commandReadback===true
+    if (data.isError!==false && !(posted && dispatched && (changed || readback))) return
     if (!Number.isSafeInteger(target?.pid) || !Number.isSafeInteger(target.window_id) ||
         target.pid<=0 || target.window_id<=0 || meta.used_cache || !blocks.some(block=>block.type==='image' && block.attachment?.attachmentId)) return
     const text = data.content.map(item=>item.text).join('\n')
@@ -100,7 +101,7 @@ export function commandResult(plan,messages) {
     block=>block.type==='tool-result' && block.toolCallId===plan.id))
   if (!result || plan.more) return
   const block = result.content.find(item=>item.toolCallId===plan.id)
-  const after = !block.isError && observation(block.content,true)
+  const after = !block.isError && observation(block.content,plan.kind)
   if (!after?.dispatched || after.snapshot===plan.args.snapshot || after.target.pid!==plan.target.pid ||
       after.target.window_id!==plan.target.window_id ||
       after.target.process_start_identity_decimal!==plan.target.process_start_identity_decimal) return '未能核对操作结果，请检查目标窗口'

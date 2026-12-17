@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { WebTarget } from './web'
 
@@ -17,6 +18,7 @@ export type Observation = {
     mutation_dispatched?:boolean
     commandSearchDispatched?:boolean
     commandPageChanged?:boolean
+    commandReadback?:boolean
   }}
   screenshots?: unknown[]
 }
@@ -24,6 +26,8 @@ export class PageChanged extends Error {}
 const observationArgs = ({pid,windowId}: WindowTarget) =>
   ({app_target:'PID:'+pid, window_id:windowId, fresh:true, max_depth:30, max_elements:240})
 const changed = '网页或窗口已切换，已停止操作。请切回目标页再继续。'
+// Carry only a digest across utterances, never the observed page or field values.
+const unconfirmed = new WeakMap<Page,{signature:string; on:string; name:string; until:number}>()
 
 function matches(url: URL, requested: URL) {
   const host = (value: URL) => value.hostname.replace(/^www\./i,'')
@@ -84,8 +88,9 @@ export class PageControl {
     const result = await this.execute({...call,name:'set_value'},signal,run) as Observation
     signal.throwIfAborted()
     const after = this.search
-    if (!stillCurrent() || !this.snapshot || this.snapshot===args.snapshot || result.data?.isError !== false ||
-        !result.data.metadata?.mutation_dispatched || !after || form.label !== after.label ||
+    const checked = result.data?.isError===false || result.data?.metadata?.commandReadback===true
+    if (!stillCurrent() || !this.snapshot || this.snapshot===args.snapshot || !checked ||
+        !result.data?.metadata?.mutation_dispatched || !after || form.label !== after.label ||
         after.value !== args.value || form.field !== after.field || form.button !== after.button) return result
     const pressed = await this.execute({...call,name:'action',arguments:{
       snapshot:this.snapshot,on:after.button,action:'AXPress'
@@ -128,6 +133,10 @@ export class PageControl {
           next = {...call,arguments:{snapshot,pid,window_id:windowId,key:args.key}}
         } else throw Error('仅使用当前网页新观察中的元素编号，输入用 set_value，单击用 action AXPress')
       }
+      const pendingInput = unconfirmed.get(this.page)
+      if (pendingInput && pendingInput.until>Date.now() && pendingInput.signature===this.lastPage &&
+          pendingInput.name===next.name && pendingInput.on===next.arguments?.on)
+        throw new PageChanged('网页还未确认上次操作，为避免重复已停止。请检查页面后再继续。')
       this.invalidate()
       signal.throwIfAborted()
       // Only a validated action in the pinned browser may start a stream.
@@ -146,6 +155,7 @@ export class PageControl {
       }
       let live = await read()
       const pending = !result.data?.content?.some(c=>c.text?.includes('AXWebArea ('))
+      let unchanged = false
       if (navigation) {
         // A click can return before the browser commits navigation. Wait for
         // the document to settle; a fresh read is safe, a second click isn't.
@@ -153,6 +163,7 @@ export class PageControl {
         const page = !pending && result.screenshots?.length && pageElements(body)
         const changedControls = page && page.area && page.controls.size && this.lastPage &&
           this.lastPage !== page.signature
+        unchanged = !changedControls && result.data?.isError===true
         for (let i=0;i<(pending ? 9 : 3);i++) {
           const frame = frames?.read()
           if (frame?.stopped) throw new PageChanged('系统已停止共享，已停止网页操作')
@@ -175,11 +186,16 @@ export class PageControl {
       this.target.document=live.document
       let observed = result
       const needsRead = next.name==='set_value' && dispatched && result.data?.isError
-      if (needsRead || navigation && (changedPage || !result.screenshots?.length || pending)) {
+      // A driver can report an accepted but unconfirmed mutation before
+      // Chromium has published its next accessibility tree. Read once only.
+      if (needsRead || navigation && (changedPage || !result.screenshots?.length || pending || unchanged)) {
         const fresh = await run({...call,name:'see',arguments:observationArgs(this.target)}) as Observation
         signal.throwIfAborted()
         await resolvePage(this.page,this.inspect,signal)
-        observed = {...fresh, data:{...fresh.data, isError:result.data?.isError, metadata:{...fresh.data?.metadata,mutation_dispatched:true},
+        const commandReadback = fresh.data?.isError===false && !!fresh.screenshots?.length &&
+          !fresh.data.metadata?.used_cache
+        observed = {...fresh, data:{...fresh.data, isError:result.data?.isError, metadata:{...fresh.data?.metadata,
+          mutation_dispatched:true,commandReadback},
           content:[{text:'上一步已投递，以下是刷新后的页面，请核对结果，不要重复操作。'},...fresh.data?.content??[]]}}
       }
       if (observed.screenshots?.length) {
@@ -189,8 +205,12 @@ export class PageControl {
         const text = observed.data?.content?.map(v=>v.text).join('\n') ?? ''
         this.snapshot = /^Snapshot ID: (ps1_\w+)$/m.exec(text)?.[1]
         const page = pageElements(text)
-        const updated = !!navigation && !!page.area && !!page.signature && !!this.lastPage &&
+        const updated = !!navigation && (observed===result || meta?.commandReadback) && !!page.area && !!page.signature && !!this.lastPage &&
           (changedPage || this.lastPage !== page.signature) && !(meta?.post_observation ?? meta)?.used_cache
+        if (this.lastPage && page.signature===this.lastPage && dispatched && result.data?.isError &&
+            typeof next.arguments?.on==='string' && (next.name==='action' || next.name==='set_value')) {
+          unconfirmed.set(this.page,{signature:this.lastPage,on:next.arguments.on,name:next.name,until:Date.now()+30_000})
+        } else if (unconfirmed.get(this.page)?.signature!==page.signature) unconfirmed.delete(this.page)
         this.area = page.area
         this.lastPage = page.signature
         this.controls = page.controls
@@ -246,7 +266,8 @@ export function pageElements(text: string) {
   }
   if (!bounds) rows.push('网页内容尚未就绪，请等待后重新 see。')
   const search = fields.length===1 && buttons.length===1 ? {...fields[0]!,button:buttons[0]!} : undefined
-  const signature = rows.filter(row=>/^(?:Button|Link|TextField|SearchField|StaticText) elem_/.test(row))
+  const visible = rows.filter(row=>/^(?:Button|Link|TextField|SearchField|StaticText) elem_/.test(row))
     .map(row=>row.replace(/ elem_\d+ - /,' ')).join('\n')
+  const signature = visible ? createHash('sha256').update(visible).digest('hex') : ''
   return {controls,search,signature,area:bounds ? /^  (elem_\d+) - /.exec(lines[area+1]!)?.[1] : undefined,text:rows.join('\n')}
 }
