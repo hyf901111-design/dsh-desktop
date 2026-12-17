@@ -324,6 +324,24 @@ test('command endpointing waits for quiet and stable text, then accepts exactly 
   native.cancel(id)
 })
 
+test('an ordinal or unfinished verb can continue across a short pause', async () => {
+  const id = 'command-ordinal'
+  native.start(id, 'zh-CN')
+  native.__testAuthorize(id)
+  for (const [i,words] of ['点开','点开第','点开第二'].entries()) {
+    native.__testResult(id, words, false, false)
+    native.__testTick(id, 2+i, .64, true, 0)
+  }
+  await flush()
+  assert.equal(events.some(e=>e.state==='transcribing'),false)
+  native.__testResult(id, '点开第二条结果', false, false)
+  native.__testTick(id, 6, .52, true, 0)
+  native.__testResult(id, '点开第二条结果', true, false)
+  await flush()
+  assert.deepEqual(events.filter(e=>e.type==='utterance').map(e=>e.text), ['点开第二条结果'])
+  native.cancel(id)
+})
+
 test('a silent terminal request can recover without submitting or looping on errors', async () => {
   const id = 'command-idle'
   native.start(id, 'zh-CN')

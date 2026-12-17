@@ -33,6 +33,24 @@ it('allows elliptical follow-ups only while context is fresh and clears it on st
   expect(gate.accept('下一个',38000)).toBeUndefined()
 })
 
+it('repairs narrow recognition mistakes only in complete commands, never inside dictated content',()=>{
+  const gate = new VoiceIntent()
+  expect(gate.preview('点开第三想')).toBe('点开第三想')
+  expect(gate.accept('打开，百度')).toBe('打开百度')
+  expect(gate.accept('搜索，星空')).toBe('搜索星空')
+  expect(gate.accept('点开第三想')).toBe('点开第三项')
+  expect(gate.accept('点击第二')).toBeUndefined()
+  expect(gate.accept('点开第四响')).toBe('点开第四项')
+  expect(gate.accept('点一下收拾框')).toBe('点一下搜索框')
+  expect(gate.accept('点击第一个连接')).toBe('点击第一个链接')
+  expect(gate.accept('回到上一页')).toBe('回到上一页')
+  expect(gate.accept('然后点击第二像。')).toBe('然后点击第二项。')
+  expect(gate.accept('输入“点开第三想”')).toBe('输入“点开第三想”')
+  expect(gate.accept('搜索点开第三想')).toBe('搜索点开第三想')
+  for(const noise of ['年纪发送后关闭豆包','联机发送后关闭豆包','你刚才说要打开百度吗？','他说点开第二想','点击，发送了吗？','打开，空调','不要点击发送'])
+    expect(gate.accept(noise)).toBeUndefined()
+})
+
 it('suppresses impulses and distant speech without suppressing an emergency stop',()=>{
   const gate = new VoiceIntent()
   const hear=(text:string,amplitude:number,peaks=8)=>{

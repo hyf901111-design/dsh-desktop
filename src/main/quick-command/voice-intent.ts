@@ -15,6 +15,21 @@ const standalone = /^(?:回车|按回车|截屏|截图|刷新|刷新页面|返�
 const follow = /^(?:第[一二两三四五六七八九十百\d]+[个条项行页张]|下一个|上一个|继续|再来一次|返回|往上|往下|换一个|点这里|点这个|选这个|改成.+|换成.+|选择.+|the (?:first|second|third) one|next|previous)$/iu
 const english = /^(?:open|launch|visit|go to|click|double click|select|type|enter|search(?: for)?|find|fill|press|switch to|close|copy|paste|save|scroll|create|rename|move|drag)\s+\S/iu
 
+// Only repair the command boundary, never the contents of a field or query.
+// Don't infer a click, send or deletion from a similar-sounding verb.
+function commandTranscript(text:string, recent:boolean) {
+  const prefix = text.match(polite)?.[0] ?? ''
+  const words = text.slice(prefix.length)
+  if (question.test(words) || narration.test(words) || /不要|别|不许|取消|禁止|如果|先不|暂时|等我/u.test(words)) return text
+  let body = words.replace(/^(打开|进入|访问|点击|点开|点一下|搜索|搜一下|查找|输入|填写)[，,：:]\s*(?=[\p{L}\p{N}])/u,'$1')
+  if (recent) {
+    body = body.replace(/^((?:点击|点开|点一下|单击|打开|选择|点)第[一二两三四五六七八九十\d]{1,2})[想像响](?=[。！]?$)/u,'$1项')
+      .replace(/^(点击|点开|点一下|单击|选中)(?:收索|搜素|收拾)框(?=[。！]?$)/u,'$1搜索框')
+      .replace(/^((?:点击|点开|点一下|打开)第[一二两三四五六七八九十\d]{1,2}[条个])连接(?=[。！]?$)/u,'$1链接')
+  }
+  return prefix + body
+}
+
 export function directedSpeech(text: string, recent: boolean) {
   const phrase = text.replace(/[。！!.]+$/u,'').trim()
   if (phrase === '继续') return recent
@@ -26,12 +41,14 @@ export function directedSpeech(text: string, recent: boolean) {
   if (question.test(body) || narration.test(body) ||
       /^(?:打不开|没打开|搜不到|搜索结果|输入框|点击率|下载速度|安装不了|发送失败)/u.test(body) && !scopedAction.test(body)) return false
   if (clientDestination(text)) return true
+  if (/^(?:点击|点一下|点开|单击|选择|打开|点)第[一二两三四五六七八九十\d]*$/u.test(body)) return false
   if (/^(?:点击|点一下|点|单击)发送(?:后|之后|然后|再|并|并且|后关闭|后关掉)$/u.test(body.replace(/[，, 。]/gu,''))) return false
   if (/^(?:打开|点击|搜索|查看|输入|选择|关闭|关掉|填写)(?:一下|这个|那个)?$/u.test(body)) return false
   // Spoken button names often omit 击. Require a UI verb and a whole
   // label, never a mention inside reported speech (or a question).
   if (/^点(?:一下)?[，, ]*[“「"]?(?:发送|提交|确认|确定|取消|保存|搜索|下一步|完成|关闭|返回)[”」"]?(?:按钮)?(?:$|[，,。 ]|然后|之?后|再|并|关闭|关掉)/u.test(body)) return true
   if (follow.test(body)) return recent || body.startsWith('选择') && desktop.test(body)
+  if (/^回到(?:上一页|下一页)$/u.test(body)) return recent
   if (standalone.test(body)) return true
   if (english.test(body)) return !/\b(?:yesterday|did you|said|told|the door|the fridge|the lights?)\b/iu.test(body)
   if (scopedAction.test(body)) return !/(?:打开了|点击了|输入了|网页上说|听到|有人说)/u.test(body)
@@ -77,7 +94,8 @@ export class VoiceIntent {
   }
 
   accept(raw: string, now = Date.now(), ignored?: (message:string)=>void) {
-    const text = cleanSpeech(raw).replace(address,'').trim()
+    const recent = this.last > 0 && now-this.last < 30_000
+    const text = commandTranscript(cleanSpeech(raw).replace(address,'').trim(), recent)
     const peak = this.peaks[0]!
     const measured = this.frames >= 4
     this.frames = 0
@@ -86,7 +104,6 @@ export class VoiceIntent {
       this.reset()
       return text
     }
-    const recent = this.last > 0 && now-this.last < 30_000
     if (!directedSpeech(text,recent)) {
       if (text) ignored?.('未识别为指令')
       return

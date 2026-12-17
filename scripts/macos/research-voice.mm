@@ -313,14 +313,17 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   }
 }
 
-- (SFSpeechAudioBufferRecognitionRequest *)newAudioRequest {
+- (SFSpeechAudioBufferRecognitionRequest *)newAudioRequest:(SVVoiceSession *)session {
 #if SHERLOCK_VOICE_TESTING
   return nil;
 #else
   SFSpeechAudioBufferRecognitionRequest *request = [SFSpeechAudioBufferRecognitionRequest new];
   request.requiresOnDeviceRecognition = YES;
   request.shouldReportPartialResults = YES;
-  request.taskHint = SFSpeechRecognitionTaskHintDictation;
+  // Short Mandarin control phrases use the on-device query recognizer.
+  // Long-form chat dictation retains its own language model on every turn.
+  request.taskHint = [session.requestID hasPrefix:@"command-"] && [session.locale hasPrefix:@"zh"]
+    ? SFSpeechRecognitionTaskHintSearch : SFSpeechRecognitionTaskHintDictation;
   if (@available(macOS 13.0, *)) request.addsPunctuation = YES;
   return request;
 #endif
@@ -346,7 +349,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 // the next on-device request already accepts audio, bounded by the final timeout.
 - (void)rotateCommand:(SVVoiceSession *)session submit:(BOOL)submit {
   session->background = {};
-  SFSpeechAudioBufferRecognitionRequest *next = [self newAudioRequest];
+  SFSpeechAudioBufferRecognitionRequest *next = [self newAudioRequest:session];
   SFSpeechAudioBufferRecognitionRequest *previous = session.request;
   os_unfair_lock_lock(&session->audioLock);
   session.request = next;
@@ -388,7 +391,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       return;
     }
     session.recognizer.queue = NSOperationQueue.mainQueue;
-    session.request = [self newAudioRequest];
+    session.request = [self newAudioRequest:session];
     session.engine = [AVAudioEngine new];
     AVAudioInputNode *input = session.engine.inputNode;
     AVAudioFormat *format = [input outputFormatForBus:0];
@@ -550,7 +553,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     if (session.transcript.length && (quiet || backgroundPause) &&
         now - session.lastSpeechAt >= (backgroundPause ? 0.45 : 0.30) && now - lastVoice >= 0.48) {
       NSString *words = [session.transcript stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-      BOOL unfinished = [words rangeOfString:@"(帮我|请|打开|进入|搜索|查找|点击|输入|填写|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的|[，,、：:])$"
+      BOOL unfinished = [words rangeOfString:@"(帮我|请|打开|进入|搜索|搜一下|查找|点击|点开|点一下|选择|第[一二两三四五六七八九十0-9]*|输入|填写|填入|键入|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的|[，,、：:])$"
                                     options:NSRegularExpressionSearch].location != NSNotFound;
       if (!unfinished || now - std::max(session.lastSpeechAt, lastVoice) >= 0.85) {
         [self rotateCommand:session submit:YES];
