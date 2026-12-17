@@ -374,7 +374,7 @@ test('only a missing microphone callback warns, and recovery drops the old parti
 test('speech conditioning preserves the raw meter, silence, strong signals and stereo input',()=>{
   for (const rate of [44100,48000]) {
     assert.deepEqual(native.__testSpeechBuffer(rate,0,1),[0,0,0])
-    for (const [rms,channels] of [[.1,1],[.004,2]]) {
+    for (const [rms,channels] of [[.1,1],[.009,1],[.004,2]]) {
       assert.deepEqual(native.__testSpeechBuffer(rate,rms,channels),Array(3).fill(Math.fround(rms)))
     }
     const [raw,attack,steady]=native.__testSpeechBuffer(rate,.004,1)

@@ -91,8 +91,13 @@ struct CommandBackground {
 // All activity, meter and intent checks continue to use the original PCM.
 struct CommandSpeech {
   double low = 0;
+  double recent = 0;
   AVAudioPCMBuffer *buffer(AVAudioPCMBuffer *raw, double rms) {
-    const double mix = std::clamp((0.018-rms)/0.009, 0.0, 1.0);
+    // Don't keep amplifying the quiet gaps between louder syllables or
+    // bursts of background speech. Back off immediately, recover slowly.
+    const double seconds = raw.frameLength / std::max(1.0,raw.format.sampleRate);
+    recent = std::max(rms, recent * std::exp(-seconds/0.55));
+    const double mix = std::clamp((0.009-recent)/0.003, 0.0, 1.0);
     if (mix<=0 || !raw.floatChannelData || raw.format.channelCount!=1 ||
         !raw.frameLength || raw.format.sampleRate<16000) {
       low = 0;
