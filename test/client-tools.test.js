@@ -200,3 +200,22 @@ it('sends only the admitted foreground mode to Main with the first useful operat
  await f.tools.get('client_action').execute({requestId:'read',capability:'spreadsheet.inspect',arguments:{scope:'workbook'}},execution(events))
  expect(f.calls.map(value=>value.body)).toEqual([expect.objectContaining({method:'execute',expectedMode:'spreadsheet',authorityId:'u',authoritySeq:12})])
 })
+
+it.each(['scheduled','integrations'])('reads %s inventory only under its own authority and keeps sensitive fields out of context',async expectedMode=>{
+ const {agent,signal}=execution([{type:'turn/start',data:{turn:7}},{seq:13,type:'user/message',data:{
+  id:'human',source:{kind:'user',clientMode:expectedMode},content:[{type:'text',text:'当前列表有几个？'}]
+ }}])
+ const schedule=expectedMode==='scheduled'
+ const data=schedule?{tasks:[{title:'早报',state:'paused',prompt:'private'}],workspaces:[{title:'private'}]}:
+  [{kind:'plugin',name:'示例',enabled:true,path:'private'},{kind:'skill',name:'写作',enabled:false}]
+ const fetch=vi.fn(async()=>Response.json({status:'succeeded',data}))
+ const snapshot=await readWorkspaceReference(agent,signal,{env,fetch,expectedMode})
+ expect(snapshot?.counts).toEqual(schedule?{paused:1}:{'plugin.enabled':1,'skill.disabled':1})
+ expect(JSON.stringify(snapshot)).not.toContain('private')
+ expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({
+  method:'execute',expectedMode,authorityId:'human',authoritySeq:13,call:{capability:expectedMode+'.list',arguments:{}}
+ })
+ const other=schedule?'integrations':'scheduled'
+ expect(await readWorkspaceReference(agent,signal,{env,fetch,expectedMode:other})).toBeUndefined()
+ expect(fetch).toHaveBeenCalledTimes(1)
+})

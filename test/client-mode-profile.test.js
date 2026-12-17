@@ -491,3 +491,22 @@ it.each(['scheduled','integrations'])('routes %s chat to the active management t
   expect(disallowedModeTool(turn,'Bash')).toBeTruthy()
   expect(JSON.stringify(wire.tools)).not.toContain(other+'.set_enabled')
 })
+
+it.each(['scheduled','integrations'])('supplies verified %s counts on the first request only, without rewriting history',async mode=>{
+ const hooks={},readWorkspaceReference=vi.fn(async()=>({total:3,counts:{enabled:1},rows:[{title:'不可信条目'}]}))
+ registerConversationComponentsPolicy({systemPrompt:{context:()=>()=>{}},on:(name,fn)=>{hooks[name]=fn;return()=>{}}},{readWorkspaceReference})
+ const run=async (agent,step=1)=>hooks['agent/request-context']({agent,step},async()=>({
+   tools:schemas,messages:[agent.session.events.at(-1).data]
+ }))
+ const agent={session:session(mode,'核对当前列表，有多少个已启用？')}
+ const first=await run(agent)
+ expect(readWorkspaceReference).toHaveBeenCalledWith(agent,undefined,{expectedMode:mode})
+ expect(first.messages[0].content.at(-1).text).toContain('"total":3')
+ expect(first.system).not.toContain('不可信条目')
+ expect(agent.session.events.at(-1).data.content).toHaveLength(1)
+ expect((await run(agent,2)).messages[0].content).toHaveLength(1)
+ await run(agent)
+ for(const text of ['不要读取当前列表，解释任务状态','不要使用工具，列出当前列表','这首诗有多少个字？'])
+   await run({session:session(mode,text)})
+ expect(readWorkspaceReference).toHaveBeenCalledTimes(1)
+})
