@@ -322,8 +322,15 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   request.shouldReportPartialResults = YES;
   // Short Mandarin control phrases use the on-device query recognizer.
   // Long-form chat dictation retains its own language model on every turn.
-  request.taskHint = [session.requestID hasPrefix:@"command-"] && [session.locale hasPrefix:@"zh"]
-    ? SFSpeechRecognitionTaskHintSearch : SFSpeechRecognitionTaskHintDictation;
+  if ([session.requestID hasPrefix:@"command-"] && [session.locale hasPrefix:@"zh"]) {
+    request.taskHint = SFSpeechRecognitionTaskHintSearch;
+    // Bias the recognizer toward UI terms, without rewriting the user's
+    // words or turning ambiguous transcripts into potentially unsafe clicks.
+    request.contextualStrings = @[@"点击", @"打开", @"点开", @"点一下", @"搜索框", @"搜索结果",
+                                  @"输入框", @"链接", @"按钮", @"第一项", @"第二项", @"第三项"];
+  } else {
+    request.taskHint = SFSpeechRecognitionTaskHintDictation;
+  }
   if (@available(macOS 13.0, *)) request.addsPunctuation = YES;
   return request;
 #endif
