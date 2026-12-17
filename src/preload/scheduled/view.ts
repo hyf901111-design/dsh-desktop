@@ -266,7 +266,6 @@ export class ScheduledTaskView {
       const sidebar = group.closest('[data-dsh-sidebar-root]')
       const wide = sidebar?.getAttribute('data-dsh-sidebar-wide') !== 'false'
       const pinned = this.sidebarActions?.pinnedApps?.()
-      const addWorkspace = sidebar?.querySelector<HTMLButtonElement>('[data-sidebar-add-workspace]')
       const english = this.document.documentElement.dataset.odysseyLocale === 'en'
       const openApp = this.sidebarActions?.openWorkspaceApp
       const documentEntry = (kind: Exclude<WorkspaceWelcomeApp, 'research'>) => (event: MouseEvent) => {
@@ -276,19 +275,16 @@ export class ScheduledTaskView {
         else openApp(kind)
       }
       const entries: MenuItem[] = []
-      const hasCreate = (action: string) => sidebar?.querySelector(
-        `[data-sidebar-create="${action}"]:not([hidden]), [data-navigation-rail] > [data-navigation-app="${action}"]:not([hidden])`
+      const hasNewChat = sidebar?.querySelector(
+        '[data-sidebar-create="new-chat"]:not([hidden]), [data-navigation-rail] > [data-navigation-app="new-chat"]:not([hidden])'
       )
       const home = group.querySelector('[data-sidebar-home]')
       const onHome = home?.getAttribute('aria-pressed') === 'true'
-      if (onHome && !hasCreate('new-chat')) entries.push({
+      if (onHome && !hasNewChat) entries.push({
         label: english ? 'New conversation' : '新建对话', icon: 'chat', run: () => {
           if (home.getAttribute('aria-pressed') === 'true') group.dispatchEvent(new CustomEvent('sherlock:sidebar-new-chat', { bubbles: true }))
         }
       })
-      if (!hasCreate('new-workspace') && (!wide || addWorkspace)) entries.push(
-        { app: 'new-workspace', label: english ? 'New workspace' : '新建工作区', icon: 'workspaceAdd', disabled: !addWorkspace || addWorkspace.disabled, run: () => addWorkspace?.click() }
-      )
       if (!wide || pinned) entries.push(
         { app: 'research', label: english ? 'Research' : '研究', icon: 'research', run: () => {
           if (openApp) openApp('research')

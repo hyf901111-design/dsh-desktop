@@ -957,8 +957,8 @@ function recentWorkspaceSessions(snapshot, workspace, english) {
       status: status.state !== 'done' || node.completed ? status : undefined }
   })
 }
-// Filter only the rendered nodes. The host registry, drag order, rename/delete
-// handlers and empty workspace folders stay common to all applications.
+// Home shows the shared workspace registry. App directories project it onto
+// their visible session IDs without changing the registry or its order.
 function useSidebarDirectory() {
   const snapshot = () => {
     const app = document.documentElement.dataset.sidebarFilter
@@ -977,17 +977,38 @@ function useSidebarDirectory() {
 }
 
 function patchAppDirectory(source) {
-  if (source.includes('function useSidebarDirectory(')) return source
+  if (source.includes('sidebarDirectory: directory,')) return source
   const groups = 'const groups = (0, react.useMemo)(() => deriveGroups(list, orderedWorkspaces, archivedSessionIds, {'
-  source = replace(source, groups, useSidebarDirectory.toString() + '\nconst directory = useSidebarDirectory();\n' + groups)
-  source = replace(source, 'groups.map((group) => {\n\t\t\t\t\t\t\tconst workspaceId = group.workspaceId;',
-    `groups.map((original) => {
+  if (!source.includes('function useSidebarDirectory(')) {
+    source = replace(source, groups, useSidebarDirectory.toString() + '\nconst directory = useSidebarDirectory();\n' + groups)
+    source = installDirectoryActions(source)
+  } else {
+    // Upgrade clients that used to filter the expanded rows at render time.
+    source = replace(source, `groups.map((original) => {
               const group = directory ? {
                 ...original,
                 containsCurrent: original.containsCurrent && !!directory.ids?.has(current),
                 sessions: original.sessions.filter(node => directory.ids?.has(node.id))
               } : original;
-              const workspaceId = group.workspaceId;`)
+              const workspaceId = group.workspaceId;`,
+      'groups.map((group) => {\n\t\t\t\t\t\t\tconst workspaceId = group.workspaceId;')
+  }
+  source = replace(source, groups, groups + '\n\t\t\t\tsidebarDirectory: directory,')
+  const deps = 'ungroupedOrder: sessionOrderByAccount[""] }\n\t\t\t}), ['
+  source = replace(source, deps, deps + '\n\t\t\t\tdirectory,')
+  // Check membership before collapsing the group. A collapsed folder still
+  // needs its matching count and an expander even though it renders no rows.
+  source = replace(source, 'for (const g of groupByWorkspace(list, workspaces, archived, view.ungroupedOrder)) {',
+    `const directory = view.sidebarDirectory;
+            for (const group of groupByWorkspace(list, workspaces, archived, view.ungroupedOrder)) {
+                const g = directory ? { ...group, sessions: group.sessions.filter(session => directory.ids?.has(session.id)) } : group;
+                if (directory && !g.sessions.length) continue;`)
+  source = replace(source, 'containsCurrent: g.key === currentGroup,',
+    'containsCurrent: g.key === currentGroup && (!directory || !!directory.ids?.has(list.current)),')
+  return replace(source, 'children: [groups.length === 0 &&', 'children: [!directory && groups.length === 0 &&')
+}
+
+function installDirectoryActions(source) {
   const tree = source.indexOf('function SessionTree(')
   const open = source.indexOf('onOpen: open,', tree)
   if (tree < 0 || open < 0 || open > source.indexOf('function FlatList(', tree)) throw Error('Workspace session opener drifted')

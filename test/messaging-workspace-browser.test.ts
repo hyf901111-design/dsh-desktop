@@ -1870,12 +1870,12 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
           document.documentElement.dataset.sidebarFilter = 'messaging'
           node.dataset.sidebarSessionOrder = 'directory'
           const shared = document.createElement('div')
-          shared.dataset.srbWorkspaceList = ''
-          shared.textContent = '共享项目目录'
+          shared.dataset.srbSectionHeader = ''
+          shared.textContent = '添加工作区'
           node.querySelector('[data-srb-navigation-scroll]')!.append(shared)
         })
         await page.locator('.im-sidebar-section').getByText('私聊').waitFor()
-        expect(await page.getByText('共享项目目录').isVisible()).toBe(true)
+        expect(await page.getByText('添加工作区').isVisible()).toBe(true)
         await rail.evaluate((node: HTMLElement) => { node.dataset.dshSidebarWide='false' })
         await page.locator('[data-messaging-entry]').press('ArrowDown')
         const panel = page.getByRole('navigation',{name:'切换聊天会话'})
@@ -1895,7 +1895,7 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
           node.dataset.sidebarSessionOrder='recent'
         })
         await page.locator('.im-sidebar-section').waitFor({state:'detached'})
-        expect(await page.getByText('共享项目目录').isVisible()).toBe(false)
+        expect(await page.getByText('添加工作区').isVisible()).toBe(false)
         await reception.click()
         const back = page.getByRole('button',{name:'返回最近会话'})
         await back.waitFor()

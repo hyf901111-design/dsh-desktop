@@ -41,19 +41,18 @@ it('updates the native sidebar from the new note label to its body and then the 
   await sidebar.getByText('资产配置会议纪要', {exact:true}).waitFor()
  } finally { await page.close() }
 }, 30000)
-it('shows one collapsed Home action with a native tooltip and follows the visible main view', async () => {
+it('keeps one Home action, follows the visible main view and offers workspace creation only at the directory', async () => {
  const page=await fixture()
  try {
   await page.evaluate(()=>window.newNoteFixture.setCollapsed(true))
   const rail=page.locator('[data-dsh-sidebar-root][data-dsh-sidebar-wide="false"]')
   await rail.waitFor()
   expect(await rail.locator('button[aria-label]:visible').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label'))))
-   .toEqual(['打开侧边栏','主页','浏览器','知识库','更多'])
+   .toEqual(['打开侧边栏','主页','浏览器','图像','知识库','更多'])
   const home=rail.getByRole('button',{name:'主页',exact:true})
-  await home.hover()
-  await page.getByText('主页',{exact:true}).waitFor()
   await home.click()
-  expect(await page.evaluate(()=>window.newNoteFixture.events.filter(e=>e.type==='original-chat').length)).toBe(1)
+  expect(await page.evaluate(()=>window.newNoteFixture.events.filter(e=>e.type==='open-home').length)).toBe(1)
+  expect(await page.evaluate(()=>window.newNoteFixture.events.filter(e=>e.type==='original-chat').length)).toBe(0)
   await page.evaluate(()=>{
    delete document.body.dataset.workspaceSurface
    document.body.insertAdjacentHTML('beforeend','<main class="pI_x6G_centerCol"><div class="wSkVaW_root" data-odyssey-page="home"></div></main>')
@@ -75,17 +74,17 @@ it('shows one collapsed Home action with a native tooltip and follows the visibl
   await page.evaluate(()=>{document.querySelector('.wSkVaW_root').dataset.odysseyPage='home'})
   await expect.poll(()=>home.getAttribute('aria-pressed')).toBe('true')
   await rail.locator('.st-more').click()
-  expect(await page.getByRole('menuitem').allTextContents()).toEqual(['新建工作区','新建工作','新建研究','新建笔记','新建表格','插件','定时任务'])
-  await page.getByRole('menuitem',{name:'新建工作区',exact:true}).click()
+  expect(await page.getByRole('menuitem').allTextContents()).toEqual(['新建对话','研究','笔记','表格','插件','定时任务'])
+  await page.keyboard.press('Escape')
+  await page.evaluate(()=>window.newNoteFixture.setCollapsed(false))
+  await expect.poll(()=>home.count()).toBe(0)
+  await page.locator('[data-sidebar-home]').waitFor()
+  await page.locator('[data-sidebar-add-workspace]').click()
   const directoryFlow=page.locator('[data-fixture-directory-flow]')
   await directoryFlow.waitFor({state:'attached'})
   await directoryFlow.evaluate(button=>button.click())
   await directoryFlow.waitFor({state:'detached'})
-  await page.evaluate(()=>window.newNoteFixture.setCollapsed(false))
-  await expect.poll(()=>home.count()).toBe(0)
-  await page.getByRole('button',{name:'新建工作',exact:true}).waitFor()
-  await page.getByRole('button',{name:'新建研究',exact:true}).waitFor()
-  await page.getByRole('button',{name:'添加工作区',exact:true}).waitFor()
+  expect(await page.locator('[data-sidebar-add-workspace]').isVisible()).toBe(true)
  } finally {await page.close()}
 },30000)
 it('keeps the Figma row/icon geometry and bilingual colors in both modes',async()=>{const page=await fixture();try{for(const dark of[false,true])for(const locale of['zh','en']){

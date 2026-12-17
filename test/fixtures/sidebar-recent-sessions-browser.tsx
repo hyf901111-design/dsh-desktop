@@ -142,15 +142,22 @@ if (residentImage) {
 const root = createRoot(document.querySelector('#root')!)
 const use = <T,>(source: { getSnapshot(): T; subscribe(fn: () => void): () => void }) =>
   (select: (value: T) => unknown) => select(React.useSyncExternalStore(source.subscribe, source.getSnapshot))
-const workspaceView = { groupExpansion: { one: true, two: true }, sessionOrderByAccount: {}, sessionUpdatedAtByAccount: {} }
+const workspaceView = store({ groupExpansion: { one: true, two: true } as Record<string,boolean>, sessionOrderByAccount: {}, sessionUpdatedAtByAccount: {} })
 const noop = () => {}
-const workspaceActions = { retainAccountKeys: noop, syncSessionOrderAccount: noop, setGroupExpanded: noop }
+const workspaceActions = {
+  retainAccountKeys: noop, syncSessionOrderAccount: noop,
+  setGroupExpanded(key: string, expanded: boolean) {
+    const state = workspaceView.getSnapshot()
+    if (state.groupExpansion[key] !== expanded)
+      workspaceView.set({ ...state, groupExpansion: { ...state.groupExpansion, [key]: expanded } })
+  }
+}
 const workspaceActionFixture = new URLSearchParams(location.search).has('workspace-actions')
 const canCreateWorkspace = new URLSearchParams(location.search).has('app-directory')
 
 function WorkspaceDirectory(props: Record<string, any>) {
   return <workspace.Browser {...props} useSessions={use(list)} useWorkspaces={use(workspaces.list)}
-    useStore={(select: any) => select(workspaceView)} actions={workspaceActions} useDirectoryFlow={(select: any) => select(canCreateWorkspace)}
+    useStore={use(workspaceView)} actions={workspaceActions} useDirectoryFlow={(select: any) => select(canCreateWorkspace)}
     startSession={(id: string) => opens.push('new-chat:' + id)}
     createWorkspace={async ({path}: {path: string}) => {
       const folder = { workspaceId: 'three', title: '通用空工作区', path, sessionIds: [] }

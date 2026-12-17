@@ -628,7 +628,8 @@ it('offers pin actions in both sidebar modes and removes visible apps from More'
   view.mount()
   const more = doc.querySelector<HTMLButtonElement>('.st-more')!
   more.click()
-  for (const [app, label] of [['new-workspace', '新建工作区'], ['research', '研究'], ['spreadsheet', '表格']]) {
+  expect(doc.querySelector('[data-st-menu-pin="new-workspace"]')).toBeNull()
+  for (const [app, label] of [['research', '研究'], ['spreadsheet', '表格']]) {
     expect(doc.querySelector('[data-st-menu-pin=' + app + ']')?.previousElementSibling?.textContent).toBe(label)
   }
   const pin = doc.querySelector<HTMLButtonElement>('[data-st-menu-pin=note]')!
@@ -697,14 +698,18 @@ it.each(['menu-first','rail-first'])('settles More and creation controls across 
     const add = vi.fn(), chat = vi.fn()
     sidebar.querySelector('[data-sidebar-add-workspace]')!.addEventListener('click', add)
     sidebar.addEventListener('sherlock:sidebar-new-chat', chat)
-    menu().find(item => item.textContent === '新建对话')!.click()
+    const homeItems = menu()
+    expect(homeItems.some(item => item.textContent === '新建工作区')).toBe(false)
+    homeItems.find(item => item.textContent === '新建对话')!.click()
     expect(chat).toHaveBeenCalledTimes(1)
     for (const surface of ['messaging','scheduled','integrations','image-factory','browser']) {
       doc.body.dataset.workspaceSurface = surface
       await vi.waitFor(() => expect(doc.documentElement.dataset.sidebarFilter).toBe(surface === 'integrations' ? 'plugin' : surface))
       const items = menu()
       expect(items.some(item => item.textContent === '新建对话')).toBe(false)
-      items.find(item => item.textContent === '新建工作区')!.click()
+      expect(items.some(item => item.textContent === '新建工作区')).toBe(false)
+      group.querySelector<HTMLButtonElement>('.st-more')!.click()
+      sidebar.querySelector<HTMLButtonElement>('[data-sidebar-add-workspace]')!.click()
       expect(doc.body.dataset.workspaceSurface).toBe(surface)
     }
     expect(add).toHaveBeenCalledTimes(5)
