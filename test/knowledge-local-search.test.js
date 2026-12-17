@@ -100,3 +100,37 @@ it('runs the official tool through a visible host against a real account store; 
     expect((await run('other-owner',title)).data.count).toBe(0)
   }finally{dispose();service.dispose();await rm(root,{recursive:true,force:true})}
 })
+
+it('saves a private Markdown copy through right chat, re-reads the revision and refuses stale edits',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'ework-knowledge-write-'))
+  const scope=()=>({owner:'isolated',generation:1})
+  const store=new KnowledgeStore(join(root,'catalog'),scope,()=>{})
+  const instruction='请保存修改，将 QA-Workspace-Note.md 中的第一句替换成“新版”。'
+  const session=sessionFor(instruction)
+  const service=new ClientCapabilityService({owner:()=>scope().owner,canRead:()=>true,canWrite:()=>true,scheduled:()=>false,
+    knowledge:current=>knowledgeCapabilityHandlers(store,{},{},{},current),
+    send:vi.fn(),canvasAvailable:()=>false,canvas:vi.fn(),window:vi.fn()})
+  const tools=new Map()
+  const dispose=registerClientTools({tools:{register:tool=>{tools.set(tool.name,tool);return()=>{}}}},{
+    env:{SHERLOCK_RESEARCH_CONTEXT_URL:'http://127.0.0.1:1234',SHERLOCK_RESEARCH_CONTEXT_TOKEN:'test'},
+    fetch:async(_,options)=>Response.json(await service.request(JSON.parse(options.body),options.signal))
+  })
+  try {
+    const path=join(root,'QA-Workspace-Note.md')
+    await writeFile(path,'旧版。\n保留这行。')
+    const {id}=await store.importFile(path)
+    service.bind({sessionId:session.id,mode:'knowledge',active:true})
+    const run=async (requestId,capability,args={})=>{
+      expect(ids(instruction)).toContain(capability)
+      return JSON.parse(await tools.get('client_action').execute({requestId,capability,arguments:{id,...args}},
+        {agent:{session},signal:new AbortController().signal}))
+    }
+    const {text,revision}=(await run('read','knowledge.markdown.inspect')).data
+    expect(text).toBe('旧版。\n保留这行。')
+    const saved=await run('write','knowledge.markdown.save',{revision,text:text.replace('旧版','新版')})
+    expect(saved).toMatchObject({status:'succeeded',data:{saved:true}})
+    expect(saved.data.revision).not.toEqual(revision)
+    expect((await run('stale','knowledge.markdown.save',{revision,text:'过期编辑'})).status).toBe('failed')
+    expect((await run('reread','knowledge.markdown.inspect')).data).toEqual({revision:saved.data.revision,text:'新版。\n保留这行。'})
+  } finally {dispose();service.dispose();await rm(root,{recursive:true,force:true})}
+})
