@@ -1,5 +1,6 @@
 import { cleanSpeech, stopCommand } from './utterance'
 import { clientDestination } from '../../shared/command-navigation'
+import { commandWebsite } from './web'
 
 // Classify locally, before creating a session or forwarding a new step. Never
 // extract an imperative from the middle of a conversation or quoted speech.
@@ -46,7 +47,7 @@ export function directedSpeech(text: string, recent: boolean) {
   if (/^(?:不要|不用|并非|不想|不要再|别|不许|没让|暂时不|先别|有人|听到|听见|要是|假设|比如说)|(?:告诉我|说过|说要|说让|说应该|的时候|就好了|就可以|就行[啦啊吧]?$|来着|对不对|了吧|了吗|要不要|能不能|行吗|好不好|是吗)/u.test(body)) return false
   if (question.test(body) || narration.test(body) ||
       /^(?:打不开|没打开|搜不到|搜索结果|输入框|点击率|下载速度|安装不了|发送失败)/u.test(body) && !scopedAction.test(body)) return false
-  if (clientDestination(text)) return true
+  if (clientDestination(text) || commandWebsite(text)) return true
   if (/^在.{0,32}(?:输入|填写|填入|键入|搜一下|搜索)[，,：: 。]*$/u.test(body)) return false
   if (/^(?:点击|点一下|点开|单击|选择|打开|点)第[一二两三四五六七八九十\d]*$/u.test(body)) return false
   if (/^(?:点击|点一下|点|单击)发送(?:后|之后|然后|再|并|并且|后关闭|后关掉)$/u.test(body.replace(/[，, 。]/gu,''))) return false

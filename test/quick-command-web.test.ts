@@ -5,6 +5,9 @@ import { CommandController } from '../src/main/quick-command/controller'
 import type { ResearchVoiceEvent } from '../src/shared/research-voice'
 
 it.each([
+  ['把浏览器切到百度','https://www.baidu.com/'],
+  ['请帮我将浏览器切换到知乎','https://www.zhihu.com/'],
+  ['浏览器转到 example.org','https://example.org/'],
   ['帮我打开百度网页', 'https://www.baidu.com/'],
   ['打开浏览器访问百度', 'https://www.baidu.com/'],
   ['请打开浏览器，然后打开知乎', 'https://www.zhihu.com/'],
@@ -59,6 +62,24 @@ it('dispatches final speech and typing once, even with no model, and never retri
   expect(open).toHaveBeenCalledTimes(2)
   expect(rpc).not.toHaveBeenCalled()
   c.dispose()
+})
+
+it('binds explicit site searches without a model session and keeps arbitrary input out of URLs',async()=>{
+  const rpc=vi.fn(),external=vi.fn()
+  const execution=new CommandExecution(rpc,'unused',undefined,external)
+  for(const [spoken,base,query] of [
+    ['在百度的搜索框里搜索今天的天气','https://www.baidu.com/s?wd=','今天的天气'],
+    ['用必应搜索山海长跑','https://www.bing.com/search?q=','山海长跑'],
+    ['在 GitHub 上搜一下语音处理','https://github.com/search?q=','语音处理']
+  ] as const){
+    await execution.run(spoken,new AbortController().signal,vi.fn())
+    expect(external.mock.calls.at(-1)?.[0].url).toBe(base+encodeURIComponent(query))
+  }
+  expect(rpc).not.toHaveBeenCalled()
+  for(const text of ['在百度的搜索框里输入天气','在百度搜索天气然后点击第一条','在百度搜索密钥',
+    '在百度搜索天气吗','他说在百度搜索天气','在百度搜索天气，不要提交','在百度搜索天气并打开第一条','在百度搜索登录验证码','在陌生网站搜索猫'])
+    expect(commandWebsite(text),text).toBeUndefined()
+  execution.dispose()
 })
 
 it('opens a requested client surface directly and never falls back to other apps on failed navigation',async()=>{

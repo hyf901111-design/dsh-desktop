@@ -87,6 +87,13 @@ export class CommandExecution {
     // A web element hint is derived only from a freshly verified PageControl
     // observation, never from the tool request or the model.
     const {webControl: _ignored, ...request} = input as {name:string; arguments?:Record<string,unknown>; webControl?:unknown}
+    // Window titles are already returned in the Mac list. The driver
+    // rejects "title" as a value for its optional detail selector.
+    if (process.platform==='darwin' && op==='call' && name==='window' &&
+        request.arguments?.action==='list' && request.arguments.include_window_details==='title') {
+      const {include_window_details: _unused, ...list} = request.arguments
+      request.arguments = list
+    }
     const args = request.arguments
     const application = active.inputs[active.current]?.application
     if (op === 'call') active.progress(name === 'see' ? '正在观察目标窗口' :

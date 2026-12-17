@@ -259,8 +259,12 @@ static void inspectBrowser(napi_env,void* raw) {
   }
   if (!bundle.length) return;
   NSArray<NSRunningApplication*>* running=[NSRunningApplication runningApplicationsWithBundleIdentifier:bundle];
-  if (running.count!=1) return;
-  pid_t pid=running.firstObject.processIdentifier;
+  // Independent profiles can have identical display names and bundle IDs.
+  // Only the frontmost instance is eligible if more than one is running.
+  // The caller still verifies the document, PID and window before mutation.
+  NSRunningApplication* selected=running.count==1 ? running.firstObject : NSWorkspace.sharedWorkspace.frontmostApplication;
+  if (!selected || ![running containsObject:selected] || selected.terminated) return;
+  pid_t pid=selected.processIdentifier;
   AXUIElementRef app=AXUIElementCreateApplication(pid);
   if (!app) return;
   AXUIElementSetMessagingTimeout(app,0.25);

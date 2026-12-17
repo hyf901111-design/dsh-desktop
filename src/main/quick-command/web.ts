@@ -20,11 +20,33 @@ const macBrowsers = new Map([
 
 export type WebTarget = { url: string; bundle?: string }
 
+// Only explicit public site searches. Never treat an instruction to fill a
+// field as consent to submit, or pass credentials or a second action as a query.
+const searches = new Map([
+  ['www.baidu.com','/s?wd='], ['www.google.com','/search?q='], ['www.bing.com','/search?q='],
+  ['github.com','/search?q='], ['www.youtube.com','/results?search_query='],
+  ['zh.wikipedia.org','/w/index.php?search='], ['www.zhihu.com','/search?q=']
+])
+
+function namedSearch(command:string) {
+  const match = /^(?:在|用|使用)\s*([\p{L}\p{N}]{1,24}?)\s*(?:网站|网页|首页)?(?:上|里|中)?(?:的?(?:搜索框|搜索栏|搜索条)(?:中|里|内)?)?[，, ]*(?:帮我)?(?:搜索|搜一下|搜一搜|检索)(.+)$/iu.exec(command)
+  if (!match) return
+  const host = sites.get(match[1]!.toLowerCase())
+  const path = host && searches.get(host)
+  const raw = match[2]!.trim()
+  if (!path || /[.]|密码|验证码|口令|密钥|私钥|授权|登录|助记词|银行卡|身份证|token|password|secret|并|再|接着|顺便|以后|完后|点第|点开|按下|下载|转账|付款|吗[。！]?$/iu.test(raw)) return
+  const query = searchQuery('搜索'+raw)
+  if (query) return {url:'https://'+host+path+encodeURIComponent(query)}
+}
+
 export function commandWebsite(input: string, platform = process.platform): WebTarget | undefined {
   const text = input.trim().replace(/[。！]+$/u,'').trim()
   if (/[\\\p{Cc}\p{Cf}]/u.test(text)) return
   const command = text.replace(/^(?:请|麻烦你?)\s*/u,'').replace(/^(?:帮我|给我|帮忙)\s*/u,'')
+    .replace(/^(?:把|将)?\s*((?:默认|谷歌)?浏览器|google chrome|chrome|safari|edge|firefox)\s*(?:切换到|切到|转到|跳转到|换成|改到)\s*/iu,'用$1打开')
     .replace(/^打开\s*((?:默认)?浏览器)\s*[，,]?\s*(?:然后|再)?(?=打开|访问|进入|前往|转到)/u,'用$1')
+  const search = namedSearch(command)
+  if (search) return search
   const browser = /^(?:使用|用|在)\s*(默认浏览器|浏览器|谷歌浏览器|google chrome|chrome|safari|edge|firefox)\s*(?:中|里)?\s*/iu.exec(command)
   const bundle = macBrowsers.get(browser?.[1]?.toLowerCase() ?? '')
   if (bundle && platform !== 'darwin') return
