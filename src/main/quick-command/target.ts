@@ -8,7 +8,8 @@ export type Page = { site: WebTarget; target?: BrowserTarget }
 export type Observation = {
   data?: { isError?:boolean; content?: {type?:string; text?:string}[]; metadata?: {
     target_receipt?: {pid:number; window_id:number}
-    post_observation?: {target_receipt?: {pid:number; window_id:number}}
+    used_cache?:boolean
+    post_observation?: {used_cache?:boolean; target_receipt?: {pid:number; window_id:number}}
     mutation_dispatched?:boolean
   }}
   screenshots?: unknown[]
@@ -57,7 +58,34 @@ export class PageControl {
   private failures = 0
   private area?: string
   private controls = new Set<string>()
+  private search?: {field:string; button:string; value:string; label:string}
   constructor(readonly page: Page, readonly target: BrowserTarget, private inspect: InspectBrowser) {}
+
+  invalidate() {
+    this.snapshot = undefined
+    this.search = undefined
+  }
+
+  // One model decision, two separately validated driver actions. An unknown
+  // delivery or any change in form identity leaves the second action to review.
+  async searchOnce(call: Call, signal: AbortSignal, run: (input: Call) => Promise<unknown>, stillCurrent: () => boolean) {
+    const form = this.search
+    const args = call.arguments
+    if (!form || form.value || args?.on !== form.field || typeof args.value !== 'string')
+      throw Error('搜索框不唯一或已有内容，未输入，请重新核对页面')
+    const result = await this.execute({...call,name:'set_value'},signal,run) as Observation
+    signal.throwIfAborted()
+    const after = this.search
+    if (!stillCurrent() || !this.snapshot || this.snapshot===args.snapshot || result.data?.isError !== false ||
+        !result.data.metadata?.mutation_dispatched || !after || form.label !== after.label ||
+        after.value !== args.value || form.field !== after.field || form.button !== after.button) return result
+    const pressed = await this.execute({...call,name:'action',arguments:{
+      snapshot:this.snapshot,on:after.button,action:'AXPress'
+    }},signal,run) as Observation
+    return {...pressed,data:{...pressed.data,content:[
+      {type:'text',text:'已核对输入并尝试单击搜索一次，请核对最新页面，勿重复提交。'},...pressed.data?.content??[]
+    ]}}
+  }
 
   async execute(call: Call, signal: AbortSignal, run: (input: Call) => Promise<unknown>) {
     if (this.busy) throw Error('上一步还未完成，请等待最新观察')
@@ -90,7 +118,7 @@ export class PageControl {
           next = {...call,arguments:{snapshot,pid,window_id:windowId,key:args.key}}
         } else throw Error('仅使用当前网页新观察中的元素编号，输入用 set_value，单击用 action AXPress')
       }
-      this.snapshot = undefined
+      this.invalidate()
       signal.throwIfAborted()
       const result = await run(next) as Observation
       signal.throwIfAborted()
@@ -136,6 +164,7 @@ export class PageControl {
         const page = pageElements(text)
         this.area = page.area
         this.controls = page.controls
+        this.search = (meta?.post_observation ?? meta)?.used_cache ? undefined : page.search
         observed = {...observed,data:{...observed.data,content:[{type:'text',text:page.text}]}}
       }
       this.failures = 0
@@ -157,6 +186,8 @@ export function pageElements(text: string) {
   const bounds = area>=0 && lines[area+1]?.match(rect)
   const [left=0,top=0,w=0,h=0] = bounds ? bounds.slice(1).map(Number) : []
   const rows: string[] = []
+  const fields: {field:string; value:string; label:string}[] = []
+  const buttons: string[] = []
   let role = ''
   for (const line of lines) {
     const group = /^(AX\w+) \(/.exec(line)
@@ -171,9 +202,18 @@ export function pageElements(text: string) {
     if (!bounds || !match) continue
     const [x=0,y=0,width=0,height=0] = match.slice(1).map(Number)
     if (!width || !height || x+width<=left || y+height<=top || x>=left+w || y>=top+h) continue
-    if (!line.includes('[not actionable]') && !/Secure|Password/i.test(role)) controls.add(id)
+    if (!line.includes('[not actionable]') && !/Secure|Password/i.test(role)) {
+      controls.add(id)
+      const label = /^  elem_\d+ - "([^"]*)" - at /.exec(line)?.[1]
+      if (role==='AXButton' && label && /^(搜索|检索|搜一下|百度一下|Search)$/iu.test(label)) buttons.push(id)
+      if ((role==='AXTextField' || role==='AXSearchField') && line.includes('[value settable]')) {
+        const value = / - value: "([^"]*)" - \[value settable\]$/.exec(line)?.[1]
+        if (label && value !== undefined && /搜|检索|查|search/i.test(label)) fields.push({field:id,label,value})
+      }
+    }
     rows.push(role.slice(2)+' '+line.trim().replace(rect,'').replace(' - [not actionable]','').replace(' - value: ""','').slice(0,320))
   }
   if (!bounds) rows.push('网页内容尚未就绪，请等待后重新 see。')
-  return {controls,area:bounds ? /^  (elem_\d+) - /.exec(lines[area+1]!)?.[1] : undefined,text:rows.join('\n')}
+  const search = fields.length===1 && buttons.length===1 ? {...fields[0]!,button:buttons[0]!} : undefined
+  return {controls,search,area:bounds ? /^  (elem_\d+) - /.exec(lines[area+1]!)?.[1] : undefined,text:rows.join('\n')}
 }

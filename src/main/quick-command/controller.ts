@@ -17,13 +17,15 @@ export class CommandController {
   private readonly sessionId = randomUUID()
   private capture?: ResearchVoiceRequest
   private pressed = false
-  private readonly tasks = new Set<AbortController>()
-  private queue = Promise.resolve()
+  private task?: AbortController
+  private pending: string[] = []
+  private latest = ''
+  private draining?: Promise<void>
   private disposed = false
   private view: CommandView = { partial:'', level:0, running:false, message:'', error:false }
 
   constructor(private voice: Pick<ResearchVoiceController, 'startCommand' | 'stop' | 'cancel'>,
-    private execution: Pick<CommandExecution, 'run' | 'dispose'>, private draw: (state: CommandView) => void) {}
+    private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer'>>, private draw: (state: CommandView) => void) {}
 
   private update(patch: Partial<CommandView>) {
     this.view = { ...this.view, ...patch }
@@ -71,7 +73,7 @@ export class CommandController {
           this.endListening()
           return
         }
-        if (text) this.enqueue(text,true)
+        if (text) this.dispatch(text,true)
         break
       }
       case 'final': {
@@ -84,15 +86,15 @@ export class CommandController {
   }
 
   submit(value: string) {
-    if (!this.capture) this.enqueue(value.trim(),false)
+    if (!this.capture) this.dispatch(value.trim(),false)
   }
 
   private cancelTasks() {
-    for (const task of this.tasks) task.abort()
-    this.tasks.clear()
+    this.pending = []
+    this.task?.abort()
   }
 
-  private enqueue(text: string, spoken: boolean) {
+  private dispatch(text: string, spoken: boolean) {
     if (this.disposed || !text) return
     if (stopCommand(text)) {
       this.cancelTasks()
@@ -101,29 +103,44 @@ export class CommandController {
     }
     if (text.length > 2000) return this.update({error:true, message:'指令过长，请分段操作'})
     if (!spoken) this.cancelTasks()
-    if (this.tasks.size >= 5) return this.update({error:true, message:'待执行的指令较多，请稍后再说'})
-    const task = new AbortController()
-    this.tasks.add(task)
-    this.update({running:true, message:(this.tasks.size>1 ? '已排队 · ' : '正在准备 · ') + text, error:false})
-    // Voice follow-ups wait for the preceding result and lease cleanup.
-    // Typed corrections and stop commands can still interrupt immediately.
-    this.queue = this.queue.then(async () => {
-      if (task.signal.aborted) return
-      try {
-        const result = await this.execution.run(text, task.signal, label => {
-          if (!task.signal.aborted) this.update({message:label + ' · ' + text})
-        })
-        if (!task.signal.aborted) this.update({running:this.tasks.size>1, message:result, error:false})
-      } catch (error) {
-        if (!task.signal.aborted) {
-          // A queued click may depend on a page which failed to open.
-          this.cancelTasks()
-          this.update({running:false, error:true,
-            message:error instanceof Error ? error.message.slice(0, 300) : '操作中断，请检查目标窗口'})
+    this.latest = text
+    this.update({running:true, message:text, error:false})
+    this.pending.push(text)
+    this.forwardSpeech()
+    this.startDrain()
+  }
+
+  // While the model is working, send speech straight into its next step.
+  // Only setup, a target switch or cancellation needs a separate run.
+  private forwardSpeech() {
+    if (!this.task || this.task.signal.aborted) return
+    while (this.pending.length && this.execution.steer?.(this.pending[0]!)) this.pending.shift()
+  }
+
+  private startDrain() {
+    if (this.draining || !this.pending.length) return
+    this.draining = Promise.resolve().then(async () => {
+      while (this.pending.length) {
+        const text = this.pending.shift()!
+        const task = this.task = new AbortController()
+        try {
+          const result = await this.execution.run(text, task.signal, label => {
+            if (!task.signal.aborted && !this.pending.length) this.update({message:label + ' · ' + this.latest})
+          }, () => this.forwardSpeech())
+          if (!task.signal.aborted && !this.pending.length) this.update({running:false, message:result, error:false})
+        } catch (error) {
+          if (!task.signal.aborted) {
+            this.cancelTasks()
+            this.update({running:false, error:true,
+              message:error instanceof Error ? error.message.slice(0, 300) : '操作中断，请检查目标窗口'})
+          }
+        } finally {
+          this.task = undefined
         }
-      } finally {
-        this.tasks.delete(task)
       }
+    }).finally(() => {
+      this.draining = undefined
+      this.startDrain()
     })
   }
 

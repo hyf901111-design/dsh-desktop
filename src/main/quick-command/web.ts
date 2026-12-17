@@ -68,6 +68,12 @@ export function websiteSequence(text: string) {
 }
 
 export function isContinuation(text: string) {
-  return !/[\r\n]|不要(?:看|操作|打开|截|读取|点击|输入|搜索)|禁止|如果|假如|怎么|是否|能否|密码|验证码|密钥|口令|不许截|私钥|助记词|授权码|[？]|怎么|如何|[？]/u.test(text) &&
-    /^(?:请|麻烦你?)?(?:帮我)?(?:再|然后|接着|继续)?(?:在(?:这里|上面|里面|刚才|这个|该|当前页|搜索框|输入框)|点第|搜索|搜一下|搜一搜|查询|查找|点击|点开|点一下|打开第|选择|选中|输入|填写|填入|把搜索框|把输入框|滚动|下拉|向[上下]滚|查看第|回车|按下|click\b|search\b|type\b|scroll\b)/iu.test(text)
+  return !/[\r\n]|不要(?:看|操作|打开|截|读取|点击|输入|搜索)|禁止|如果|假如|怎么|是否|能否|密码|验证码|密钥|口令|不许截|私钥|助记词|授权码|如何|[?？]/u.test(text) &&
+    /^(?:请|麻烦你?)?(?:帮我)?(?:再|然后|接着|继续)?(?:在(?:这里|上面|里面|刚才|这个|该|当前页|搜索框|输入框)|点第|往[上下]|向[上下]翻|翻页|下一个|上一个|返回|搜索|检索|搜一下|搜一搜|查询|查找|点击|点开|点一下|打开第|选择|选中|输入|填写|填入|把搜索框|把输入框|滚动|下拉|向[上下]滚|查看第|回车|按下|click\b|search\b|type\b|scroll\b)/iu.test(text)
+}
+
+// Only an explicit, single search instruction may combine filling and submitting.
+export function searchQuery(text: string) {
+  if (!isContinuation(text) || /不要|不许|别|然后|之后|提交|发送|点击|打开|不准|禁止|暂时|输入|填写|只填|先填|等我|搜索框|搜索栏|搜索按钮|取消|停止|do not|only|[，,；;？?]/u.test(text)) return
+  return /^(?:请)?(?:帮我)?(?:搜索|搜一下|搜一搜|检索|search\s+)\s*([\p{L}\p{N}][\p{L}\p{N} ._-]{0,79})[。！]?$/iu.exec(text)?.[1]?.trim()
 }

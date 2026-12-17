@@ -198,3 +198,59 @@ it('keeps listening through execution, serializes utterances and interrupts the 
   c.dispose()
   expect(run).toHaveBeenCalledTimes(3)
 })
+
+it('admits rapid speech during a running step and ignores the earlier turn ending during handoff',async()=>{
+  const path=await mkdtemp(join(tmpdir(),'command-steer-'))
+  const prompts: {id:string; text:string; mode:string}[]=[]
+  let release!: ()=>void, notify!: ()=>void
+  const history = new Promise<void>(resolve=>{release=resolve})
+  const entered = new Promise<void>(resolve=>{notify=resolve})
+  const draw=vi.fn()
+  let speak!: (text:string)=>void
+  let session=''
+  const rpc=vi.fn(async(method:string,args:any,rpcId?:string)=>{
+    if (method==='workspace.create') return {workspace:{workspaceId:'private'}}
+    if (method==='session.create') {session=args.sessionId;return args}
+    if (method==='session.models') return {current:{provider:'p',model:'m'},groups:[]}
+    if (method==='session.prompt') {
+      prompts.push({id:rpcId!,text:args.content[0].text,mode:args.mode})
+      if (prompts.length===3) throw new TypeError('ack lost')
+    }
+    if (method==='session.history') {
+      notify()
+      await history
+      const events: {type:string;data:unknown}[] = prompts.flatMap(({id},i)=>[
+        {type:'user/message',data:{source:{rpcId:id}}},
+        ...(i===0 ? [{type:'turn/end',data:{reason:{kind:'completed'}}}] : [])
+      ])
+      events.push({type:'assistant/message',data:{content:[{type:'text',text:'已填好'}]}},
+        {type:'turn/end',data:{reason:{kind:'completed'}}})
+      return {events:events.map((e,seq)=>({event:{...e,seq}}))}
+    }
+  })
+  const exec=new CommandExecution(rpc as Rpc,path)
+  const c=new CommandController({startCommand(req,send){
+    speak=text=>send({...req,type:'utterance',text})
+    send({...req,type:'state',state:'listening'})
+    return {ok:true}
+  },stop:vi.fn(),cancel:vi.fn()},exec,draw)
+  try {
+    c.microphone()
+    const commands=['查看窗口','搜索星空','点击第二条','向下滚动','点击备注','输入上海','按下回车']
+    speak(commands[0]!)
+    speak(commands[1]!) // still establishing the session
+    await entered
+    for (const text of commands.slice(2)) speak(text)
+    await vi.waitFor(()=>expect(prompts.map(p=>p.text)).toEqual(commands))
+    expect(prompts.every(p=>p.mode==='steer')).toBe(true)
+    expect(draw.mock.calls.some(([view])=>/排队|稍后再说/.test(view.message))).toBe(false)
+    const observe=(i:number)=>exec.runTool(session,new AbortController().signal,
+      {op:'call',name:'see',commandRpcId:prompts[i]!.id},async()=>({}))
+    await observe(0)
+    await observe(6)
+    await expect(observe(0)).rejects.toThrow('指令已变化')
+    release()
+    await vi.waitFor(()=>expect(draw.mock.calls.at(-1)![0]).toMatchObject({message:'已填好',running:false,speech:'listening'}))
+    expect(rpc.mock.calls.filter(([name])=>name==='session.create')).toHaveLength(1)
+  } finally { release(); c.dispose(); await rm(path,{recursive:true,force:true}) }
+})

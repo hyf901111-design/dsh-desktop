@@ -232,5 +232,12 @@ it.runIf(process.platform==='darwin')('observes one exact window once through th
     expect(JSON.stringify(await wire(1))).not.toContain('snapshot-latest')
     expect(JSON.stringify(await wire(1))).not.toContain('qa-only')
     expect(f.requests.filter(v=>v.name==='see')).toHaveLength(1)
+    add('再次查看测试程序','request-three')
+    add('查看测试程序','request-four')
+    const steered = await wire(4)
+    expect(steered.messages.at(-1).content.at(-1).type).toBe('image')
+    expect(f.requests.at(-1)).toMatchObject({commandRpcId:'request-four',name:'see'})
+    expect(JSON.stringify(steered.messages)).not.toContain('snapshot-latest')
+    expect(steered.tools[0].parameters.properties.op.enum).toEqual(['call'])
   } finally {dispose()}
 })

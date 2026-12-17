@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { PageChanged, PageControl, pageElements, resolvePage } from '../src/main/quick-command/target'
-import { isContinuation, websiteSequence } from '../src/main/quick-command/web'
+import { isContinuation, searchQuery, websiteSequence } from '../src/main/quick-command/web'
 
 const site = { url:'https://example.org/' }
 const target = { pid:42, windowId:7, document:site.url }
@@ -84,4 +84,36 @@ it('waits for the requested page instead of operating on a similar hostname',asy
   const inspect=vi.fn().mockResolvedValueOnce({...target,document:'https://example.org.example.com/'}).mockResolvedValue(target)
   expect(await resolvePage({site},inspect,signal)).toEqual(target)
   expect(inspect).toHaveBeenCalledTimes(2)
+})
+
+it.each(['ok','changed','cancelled','stale','ambiguous','unconfirmed','new-speech'])('combines search only with two fresh, consistent observations (%s)',async scenario=>{
+  const {control}=fixture()
+  const page=(snapshot:string,value:string)=>{
+    const result=shot()
+    result.data.content[0]!.text=text.replace('ps1_abc',snapshot)
+      .replace('[value settable]',`value: "${value}" - [value settable]`)
+    return {...result,data:{...result.data,isError:false,metadata:{...result.data.metadata,mutation_dispatched:scenario!=='unconfirmed'}}}
+  }
+  const after=page(scenario==='stale'?'ps1_abc':'ps1_def',scenario==='changed'?'广州':'上海')
+  if (scenario==='ambiguous') after.data.content[0]!.text=after.data.content[0]!.text.replace('看不到','搜索').replace('840','140')
+  const abort=new AbortController()
+  const run=vi.fn().mockResolvedValueOnce(page('ps1_abc','')).mockImplementationOnce(async()=>{
+    if (scenario==='cancelled') abort.abort()
+    return after
+  }).mockResolvedValueOnce(shot())
+  await control.execute({name:'see'},abort.signal,run)
+  const job=control.searchOnce({name:'set_value',arguments:{on:'elem_4',snapshot:'ps1_abc',value:'上海',submit_search:true}},
+    abort.signal,run,()=>scenario!=='new-speech')
+  if (scenario==='cancelled') await expect(job).rejects.toMatchObject({name:'AbortError'})
+  else await job
+  expect(run.mock.calls[1]![0]).toEqual({name:'set_value',arguments:{on:'elem_4',snapshot:'ps1_abc',value:'上海'}})
+  if (scenario==='ok') expect(run.mock.calls[2]![0]).toEqual({name:'action',arguments:{on:'elem_2',snapshot:'ps1_def',action:'AXPress'}})
+  expect(run).toHaveBeenCalledTimes(scenario==='ok'?3:2)
+})
+
+it('does not infer permission to submit from a field edit or a conditional instruction',()=>{
+  expect(searchQuery('搜索上海')).toBe('上海')
+  expect(searchQuery('请帮我搜一下天气。')).toBe('天气')
+  for (const text of ['在搜索框输入上海','搜索框输入上海','搜索上海但不要提交','搜索上海然后点第一项','搜索验证码','如何搜索上海？'])
+    expect(searchQuery(text)).toBeUndefined()
 })

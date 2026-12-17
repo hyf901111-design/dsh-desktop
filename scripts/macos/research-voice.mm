@@ -518,10 +518,19 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   const double elapsed = now - session.startedAt;
   const BOOL heardSpeech = session.heardSpeech || session->heardAudio.load();
   if ([session.requestID hasPrefix:@"command-"]) {
-    if (session.transcript.length && quiet &&
-        now - std::max(session.lastSpeechAt, session->lastSoundTime.load()) >= 0.85) {
-      [self rotateCommand:session submit:YES];
-    } else if (elapsed >= 45 && !session.transcript.length && quiet) {
+    // Recognition often revises the final word after the sound has stopped.
+    // Count those intervals in parallel. Allow a longer pause mid-phrase.
+    if (session.transcript.length && quiet && now - session.lastSpeechAt >= 0.30 &&
+        now - session->lastSoundTime.load() >= 0.48) {
+      NSString *words = [session.transcript stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+      BOOL unfinished = [words rangeOfString:@"(帮我|请|打开|进入|搜索|查找|点击|输入|填写|然后|接着|并且|再|不要|把|的|[，,、：:])$"
+                                    options:NSRegularExpressionSearch].location != NSNotFound;
+      if (!unfinished || now - std::max(session.lastSpeechAt, session->lastSoundTime.load()) >= 0.85) {
+        [self rotateCommand:session submit:YES];
+        return;
+      }
+    }
+    if (elapsed >= 45 && !session.transcript.length && quiet) {
       session.retriedIdle = NO;
       [self rotateCommand:session submit:NO];
     } else if (elapsed >= 90) {
