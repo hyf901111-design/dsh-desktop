@@ -295,3 +295,75 @@ it('only admits cross-session search when the latest human explicitly requests p
  expect((await h.service.request({ ...request('不用搜索历史对话，只用当前资料', 3), method: 'execute', call: { ...call, requestId: 'withdrawn' } })).status).toBe('unavailable')
  expect(h.o.history).toHaveBeenCalledTimes(1)
 })
+
+import { managementCapabilities, type TaskRequest } from '../src/main/state/management-capabilities'
+import { TaskStore } from '../src/main/scheduled/task-store'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+function managementTurn(h: ReturnType<typeof harness>, mode:string, sourceInstruction:string, turnId='1') {
+  const scope = {sessionId:'s', turnId, authorityId:'msg'+turnId,authoritySeq:1,expectedMode:mode,sourceInstruction}
+  return (capability:string,args:Record<string,unknown>={},requestId=capability) =>
+    h.service.request({...scope,method:'execute',call:{requestId,capability,arguments:args}}) as Promise<any>
+}
+
+it('edits an isolated task through a bound right panel and rejects stale or cross-app actions', async () => {
+  const root = await mkdtemp(join(tmpdir(),'odyssey-task-chat-'))
+  try {
+    const store = new TaskStore(join(root,'tasks.json'))
+    const tasks:TaskRequest = async (method,args) => {
+      if (method==='workspaces') return [{workspaceId:'w',title:'工作区',path:'/sensitive'}]
+      if (method==='list') return store.list()
+      if (method==='save') return store.save(args?.input,args?.id)
+      return store.action(args!.id!,method)
+    }
+    const h=harness(), changed=vi.fn()
+    h.o.management=(instruction:string,current:()=>boolean)=>managementCapabilities({tasks,integrations:vi.fn(),changed},instruction,current)
+    h.bind('scheduled')
+    const run=managementTurn(h,'scheduled','新建早报任务，每天九点整理资料')
+    const read=await run('scheduled.list')
+    expect(read.data.workspaces).toEqual([{workspaceId:'w',title:'工作区'}])
+    const input={title:'早报',prompt:'整理资料',workspaceId:'w',frequency:'daily',time:'09:00'}
+    const saved=await run('scheduled.save',input)
+    expect(saved).toMatchObject({status:'succeeded',data:{state:'enabled',title:'早报'}})
+    expect(await run('scheduled.save',input)).toEqual(saved)
+    expect(store.list()).toHaveLength(1)
+    const {id,revision}=saved.data
+    const edit=managementTurn(h,'scheduled','把早报的时间改为十点','2')
+    const updated=await edit('scheduled.save',{id,revision,time:'10:00'})
+    expect(updated).toMatchObject({status:'succeeded',data:{schedule:{time:'10:00'}}})
+    const pause=managementTurn(h,'scheduled','暂停早报','3')
+    expect((await pause('scheduled.set_enabled',{id,revision,enabled:false})).status).toBe('failed')
+    expect((await pause('scheduled.set_enabled',{id,revision:updated.data.revision,enabled:false},'fresh')).status).toBe('succeeded')
+    expect(store.list()[0]).toMatchObject({state:'paused',prompt:'整理资料',schedule:{time:'10:00'}})
+    expect(changed).toHaveBeenCalledTimes(3)
+    h.bind('integrations')
+    await expect(run('scheduled.list')).rejects.toThrow()
+  } finally { await rm(root,{recursive:true,force:true}) }
+})
+
+it('returns only display fields for plugins and verifies switches against a new snapshot', async () => {
+  const h=harness(),changed=vi.fn()
+  const item={kind:'plugin',name:'示例工具',id:'sample',enabled:true,toggleable:true,revision:1,token:'private'}
+  const integrations=vi.fn(async (cmd:any):Promise<any>=>{
+    if(cmd.type==='snapshot') return {type:'snapshot',snapshot:{rows:[item]}}
+    expect(cmd).toMatchObject({type:'set-enabled',kind:'plugin',id:'sample',meta:{expectedRevision:1}})
+    item.enabled=cmd.enabled
+    item.revision++
+    return {type:'operation',operation:{status:'succeeded'}}
+  })
+  h.o.management=(instruction:string,current:()=>boolean)=>managementCapabilities({tasks:vi.fn(),integrations,changed},instruction,current)
+  h.bind('integrations')
+  const read=managementTurn(h,'integrations','哪些插件已停用？')
+  const args={id:'sample',kind:'plugin',enabled:false,revision:1}
+  const rows=await read('integrations.list')
+  expect(rows.data[0].name).toBe(item.name)
+  expect(JSON.stringify(rows)).not.toContain('private')
+  expect((await read('integrations.set_enabled',args)).status).toBe('failed')
+  expect(item.enabled).toBe(true)
+  const toggle=managementTurn(h,'integrations','停用示例工具','2')
+  expect((await toggle('integrations.set_enabled',{...args,revision:0},'old')).status).toBe('failed')
+  expect(await toggle('integrations.set_enabled',args)).toMatchObject({status:'succeeded',data:{enabled:false,revision:2}})
+  expect(changed).toHaveBeenCalledOnce()
+})

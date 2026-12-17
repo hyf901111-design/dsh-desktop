@@ -4,6 +4,7 @@ import { sidebarEditsKey, parseSidebarTimes } from '../shared/sidebar-session-st
 import { projectSkillText } from '../shared/skill-display.mjs'
 import type { ResearchBoardsState } from '../shared/research-boards'
 import { sidebarContentTimes, subscribeSidebarUsage } from '../../scripts/lib/sidebar-session-recency.mjs'
+import { openSidebarAppSession, sidebarFilter } from './sidebar-app-sessions'
 import type { ResearchBoardsPage } from './research-boards-ui'
 import type { SidebarSearchResult } from './sidebar-session-search'
 
@@ -198,16 +199,19 @@ export function SidebarRecentSessions({ page, english }: { page: ResearchBoardsP
   React.useLayoutEffect(() => {
     const off = page.subscribeSearch(refresh), offActivity = subscribeSidebarUsage(refresh)
     const offLabels = (window as any).__eworkSkillPresentationV1?.subscribe(refresh)
+    document.addEventListener('sherlock:sidebar-filter', refresh)
     window.addEventListener('sherlock-sidebar-skin', refresh)
     window.addEventListener('sherlock:research-session-engaged', refresh)
     refresh()
     return () => {
       off(); offActivity(); offLabels?.()
+      document.removeEventListener('sherlock:sidebar-filter', refresh)
       window.removeEventListener('sherlock-sidebar-skin', refresh)
       window.removeEventListener('sherlock:research-session-engaged', refresh)
     }
   }, [page])
-  const rows = page.recentSessions(english), current = page.current()
+  const app = sidebarFilter(document)
+  const rows = page.recentSessions(english, app), current = page.current()
   const sessionMenu = (window as Window & { __sherlockWorkspaceSidebarSkin?: {
     recentSessionMenu?(title: string, english: boolean): SessionMenu
   } }).__sherlockWorkspaceSidebarSkin?.recentSessionMenu
@@ -219,6 +223,7 @@ export function SidebarRecentSessions({ page, english }: { page: ResearchBoardsP
   async function open(row: RecentSession) {
     try {
       let id = row.sessionId
+      if (app && id && !row.boardId) return await openSidebarAppSession(document, app, id)
       if (row.boardId) id = await page.openBoard(row.boardId)
       else if (id && row.area === 'boards') await page.openPersonal(id)
       else if (id) await page.openSearchSession(id)
@@ -228,7 +233,7 @@ export function SidebarRecentSessions({ page, english }: { page: ResearchBoardsP
     } catch (error) { page.showError(error) }
   }
   return <RecentViewport rows={rows} label={english ? 'Recent conversations' : '最近使用的会话'}
-    empty={page.sessionListLoading() ? <div data-recent-loading="" role="status" aria-busy="true" aria-label={english ? 'Loading conversations' : '正在加载会话'}>
+    empty={page.sessionListLoading() || (app && page.appSessionsLoading(app)) ? <div data-recent-loading="" role="status" aria-busy="true" aria-label={english ? 'Loading conversations' : '正在加载会话'}>
       <i /><i /><i /><i />
     </div> : <p>{english ? 'No conversations yet' : '暂无会话'}</p>} render={row => {
       const id = row.sessionId

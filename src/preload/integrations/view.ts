@@ -113,6 +113,7 @@ export class IntegrationView {
             this.history = [parseIntegrationRoute(path)];
         }
         this.host.open('integrations',undefined,'visit');
+        this.host.setRightPaneExpanded(true);
         this.render();
         await this.refresh();
         if (this.route.page === 'market')
@@ -204,7 +205,7 @@ export class IntegrationView {
         this.history.pop();
         this.render(this.route.scrollTop ?? 0);
     }
-    private async refresh(quiet = false) { const epoch = this.epoch, seq = ++this.refreshSeq; if(!quiet){this.loading = true; this.render();} try {
+    async refresh(quiet = false) { const epoch = this.epoch, seq = ++this.refreshSeq; if(!quiet){this.loading = true; this.render();} try {
         const reply = await this.request({ type: 'snapshot' }, 'snapshot');
         if (epoch !== this.epoch || seq !== this.refreshSeq)
             return;

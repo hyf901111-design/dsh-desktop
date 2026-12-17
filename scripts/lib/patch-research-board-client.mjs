@@ -556,6 +556,19 @@ function patchRecentSidebar(source) {
 
 // Upgrade a sidebar that already has the original browser-local view switch.
 function persistRecentSidebarMode(source) {
+  if (!source.includes('sherlock:sidebar-filter')) {
+    source = replace(source, 'const [recent, setRecent] = react.useState(', `const appFilter = react.useSyncExternalStore(react.useCallback(listener => {
+        document.addEventListener('sherlock:sidebar-filter', listener);
+        return () => document.removeEventListener('sherlock:sidebar-filter', listener);
+      }, []), () => document.documentElement.dataset.sidebarFilter || '');
+      const [manualRecent, setRecent] = react.useState(`)
+    source = replace(source, 'const viewport = react.useRef(null), directoryScroll = react.useRef(0);',
+      'const recent = !!appFilter || manualRecent; const viewport = react.useRef(null), directoryScroll = react.useRef(0);')
+    source = replace(source, 'viewport.current.scrollTop = recent ? 0 : directoryScroll.current;\n      }, [recent]);',
+      'viewport.current.scrollTop = recent ? 0 : directoryScroll.current;\n      }, [recent,appFilter]);')
+    source = replace(source, 'wide && react.createElement(\'button\', {\n        type: \'button\', className: SidebarRoot_module_css_default.iconButton,\n        "data-sidebar-session-view"',
+      'wide && !appFilter && react.createElement(\'button\', {\n        type: \'button\', className: SidebarRoot_module_css_default.iconButton,\n        "data-sidebar-session-view"')
+  }
   if (source.includes('function readSidebarViewMode(')) return source
   const anchor = "const modeKey = 'ework.sidebar.session-view.v1';"
   source = replace(source, anchor, readSidebarViewMode.toString() + '\n' + writeSidebarViewMode.toString() + '\n' + anchor)

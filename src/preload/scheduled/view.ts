@@ -420,7 +420,7 @@ export class ScheduledTaskView {
       .querySelector('[data-dsh-sidebar-root]')
       ?.getBoundingClientRect()
     const left = Math.max(10, sidebar?.right || 10) + 'px'
-    if (this.root && this.root.style.left !== left) this.root.style.left = left
+    if (!this.surfaceHost && this.root && this.root.style.left !== left) this.root.style.left = left
     this.attachDetail()
     const dark = String(this.dark())
     if (this.root && this.root.dataset.dark !== dark) this.root.dataset.dark = dark
@@ -435,28 +435,29 @@ export class ScheduledTaskView {
     if (!this.surfaceActive()) {
       delete this.document.body.dataset.scheduledPage
       delete this.document.body.dataset.scheduledDetail
-      if (this.componentMode) this.document.body.dataset.scheduledComponent = 'false'
+      delete this.document.body.dataset.scheduledComponent
+      this.componentTab?.remove()
       if (this.detail) this.detail.style.display = 'none'
       this.document.defaultView?.dispatchEvent(new CustomEvent('sherlock:scheduled-panel', {detail:{active:false,open:false}}))
       return
     }
     if (this.detail) this.detail.style.display = ''
-    if (this.componentMode) this.document.body.dataset.scheduledComponent = String(this.componentVisible)
-    else this.document.body.dataset.scheduledPage = 'true'
+    this.document.body.dataset.scheduledComponent = String(this.componentVisible)
     this.document.body.dataset.scheduledDetail = String(this.detailOpen)
     this.document.defaultView?.dispatchEvent(new CustomEvent('sherlock:scheduled-panel', {
-      detail: { active: !this.componentMode || this.componentVisible, open: this.detailOpen, component: this.componentMode },
+      detail: { active: this.componentVisible, open: this.detailOpen, component: true },
     }))
     this.attachDetail()
   }
   private attachDetail() {
     if (this.detail) this.detail.style.display = this.surfaceActive() ? '' : 'none'
-    if (this.componentMode) this.attachComponentTab()
+    if (this.surfaceActive() && (this.componentMode || this.draft)) this.attachComponentTab()
     const slot = this.document.querySelector('[data-scheduled-panel-slot]')
     if (slot && this.detail && this.detail.parentElement !== slot) slot.append(this.detail)
   }
   async open(taskId?: string) {
     if (this.componentMode) this.close()
+    this.componentVisible = false
     const revision = ++this.viewRevision
     this.closeMenu()
     if (!this.root) {
@@ -530,7 +531,10 @@ export class ScheduledTaskView {
       tab.dataset.odysseyPanelTab = 'true'; tab.dataset.odysseyPanelTabId = 'sherlock-component-schedule'
       tab.title = '定时任务'; tab.setAttribute('aria-label', '定时任务')
       tab.innerHTML = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-odyssey-tab-icon="schedule"><path d="M14 8A6 6 0 1 1 2 8a6 6 0 0 1 12 0ZM8 4v4l3 2"/></svg><span class="st-component-tab-label t8lSSG_tabTitle">定时任务</span><span class="st-component-close t8lSSG_tabClose" aria-label="关闭定时任务">×</span>`
-      tab.onclick = e => { if ((e.target as Element).closest('.st-component-close')) this.close(); else { this.componentVisible = true; this.detailOpen = true; this.syncPanel() } }
+      tab.onclick = e => { if ((e.target as Element).closest('.st-component-close')) {
+        if (this.componentMode) this.close()
+        else { this.componentVisible = false; this.componentTab?.remove(); this.draft = undefined; this.draftId = undefined; this.selected = undefined; this.detailOpen = false; this.render() }
+      } else { this.componentVisible = true; this.detailOpen = true; this.syncPanel() } }
       this.componentTab = tab
     }
     this.componentTab.setAttribute('aria-selected', String(this.componentVisible))
@@ -539,7 +543,7 @@ export class ScheduledTaskView {
     if (!tabBar.dataset.scheduledTabBound) {
       tabBar.dataset.scheduledTabBound = 'true'
       tabBar.addEventListener('click', e => {
-        if (!this.componentMode || this.componentTab?.contains(e.target as Node)) return
+        if (!this.componentVisible || this.componentTab?.contains(e.target as Node)) return
         if (!(e.target as Element).closest('[role=tab],[data-odyssey-tab-overflow-option]')) return
         this.componentVisible = false; this.syncPanel()
       }, true)
@@ -575,7 +579,7 @@ export class ScheduledTaskView {
     this.surfaceHost?.close('scheduled')
     clearInterval(this.poll)
   }
-  private async refresh() {
+  async refresh() {
     if (!this.root && !this.componentMode) return
     const revision = this.viewRevision, request = ++this.refreshRequest
     try {
@@ -798,7 +802,7 @@ export class ScheduledTaskView {
     this.selected = task.id
     this.draftId = task.id
     this.draft = structuredClone(task)
-    this.detailOpen = true
+    this.componentVisible = this.detailOpen = true
     this.render()
   }
   private newDraft() {
@@ -819,7 +823,7 @@ export class ScheduledTaskView {
     }
     this.draftId = undefined
     this.selected = undefined
-    this.detailOpen = true
+    this.componentVisible = this.detailOpen = true
     this.error = ''
     this.render()
     this.detail?.querySelector<HTMLTextAreaElement>('.st-prompt')?.focus()
@@ -1005,7 +1009,8 @@ export class ScheduledTaskView {
         this.draft = undefined
         this.draftId = undefined
         this.selected = undefined
-        this.detailOpen = false
+        this.componentVisible = this.detailOpen = false
+        this.componentTab?.remove()
         if (this.componentMode) this.close()
       }
       await this.refresh()

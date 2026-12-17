@@ -61,7 +61,7 @@ function ResidentWelcomeSkeleton({mode,sessionId,label,residentStatus}) {
   const lines = (tag, content, widths, className) => h(tag,{className}, content.map((line,index) =>
     h('span',{key:line,style:{'--welcome-placeholder-width':widths[index]}},h('span',null,line))))
   return h('div',{className:'ew-sheet-welcome','data-mode-welcome-skeleton':welcomeMode,
-    'data-fit-panel-welcome':['app-factory','app-factory-run','browser','knowledge','messaging'].includes(welcomeMode)?'':undefined,
+    'data-fit-panel-welcome':['app-factory','app-factory-run','browser','knowledge','messaging','scheduled','integrations'].includes(welcomeMode)?'':undefined,
     'data-resident-conversation-status':residentStatus?'':undefined,role:'status','aria-label':label,'aria-busy':true},
     h('div',{className:'ew-sheet-welcome-content','aria-hidden':true},
       lines('h2',copy?.heading??[''],['58%','75%'],'ew-welcome-placeholder-title'),
@@ -155,7 +155,7 @@ export function patchResidentConversationClient(input) {
  eworkResidentChats=resident;`)
   after('return()=>{offSettings();','resident.dispose();if(eworkResidentChats===resident)eworkResidentChats=undefined;')
   before('const locksRightProject=',`
- const residentEligible=sidebarMode&&!subagentPanel&&(composerApp==='session-project-welcome'||rightProjectMode==='chat'&&eworkResidentChats?.hasChatHandoff(sessionId)||['research','notes','spreadsheet','presentation','browser','knowledge','image-factory','app-factory','messaging'].includes(rightProjectMode));
+ const residentEligible=sidebarMode&&!subagentPanel&&(composerApp==='session-project-welcome'||rightProjectMode==='chat'&&eworkResidentChats?.hasChatHandoff(sessionId)||['research','notes','spreadsheet','presentation','browser','knowledge','image-factory','app-factory','messaging','scheduled','integrations'].includes(rightProjectMode));
  react.useSyncExternalStore(eworkResidentChats?.subscribe||(()=>()=>{}),eworkResidentChats?.snapshot||(()=>0));
  const resident=residentEligible?eworkResidentChats?.read(rightProjectMode,sessionId,messagingThread):undefined;
  const scopedResident=resident?.id;
@@ -210,7 +210,7 @@ export function patchResidentConversationClient(input) {
          resident.placeholder?'新应用会话创建失败，请在加号菜单重试。':'项目对话读取失败，请在加号菜单重试。')
    : scopedResident ? renderSlot('conversation.resident',{mode:rightProjectMode,owner:sessionId,composerHost:composerPortalHost,seatResizeRef,renderSlot,renderSlotChain,researchFileReferences,researchArtifactReferences},{sessionId:scopedResident})
    : loadingRightWelcome ? react.createElement(ResidentWelcomeSkeleton,{mode:loadingWelcomeMode,sessionId,label:t('chat.loadingHistory')})
-   : resident?.pending&&rightProjectMode==='messaging' ? react.createElement(EWorkModeWelcome,{mode:'messaging',pending:true})
+   : resident?.pending&&['messaging','scheduled','integrations'].includes(rightProjectMode) ? react.createElement(EWorkModeWelcome,{mode:rightProjectMode,pending:true})
    : resident?.pending&&rightProjectMode==='app-factory' ? react.createElement(EWorkFactoryWelcome,{pending:true})
    : `)
   change("children:{...odysseyConversationOptions.children,'conversation.subagent.panel':", "children:{...odysseyConversationOptions.children,'conversation.resident':{kind:'single',scope:'session'},'conversation.subagent.panel':")

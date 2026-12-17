@@ -454,3 +454,24 @@ it('keeps the exact knowledge conversation, its draft and its owner after native
   expect(h.sessions.create).toHaveBeenCalledOnce()
  }finally{h.route.dispose();await h.win.happyDOM.abort()}
 })
+
+it.each(['scheduled','integrations'])('binds %s only to the submitted draft or the requested history conversation',async mode=>{
+  const h=fixture(), bind=vi.fn(async()=>({ok:true}))
+  h.win.dshDesktop.clientCapabilities={bind}
+  try {
+    h.present(mode)
+    expect(h.sessions.create).not.toHaveBeenCalled()
+    const draft=h.route.read(mode,docOwner).pending
+    draft.shell.setDraft('查看状态')
+    await draft.shell.submit()
+    const id=h.route.active(mode)
+    expect(id).toBeTruthy()
+    expect(bind).toHaveBeenLastCalledWith({sessionId:id,mode,active:true})
+    h.emit('workspace-project-chat-handoff',{sessionId:docOwner,conversationId:docOwner,mode})
+    await Promise.resolve()
+    expect(h.route.active(mode)).toBeUndefined()
+    expect(bind).toHaveBeenLastCalledWith({sessionId:docOwner,mode,active:true})
+    h.present('research')
+    expect(bind).toHaveBeenLastCalledWith({sessionId:docOwner,mode,active:false})
+  } finally {h.route.dispose();await h.win.close()}
+})

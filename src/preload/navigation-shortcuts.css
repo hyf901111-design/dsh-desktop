@@ -35,16 +35,16 @@ body [data-dsh-sidebar-root][data-dsh-sidebar-wide=true] .hHd-Xa_newSessionGroup
   gap: 6px;
   overflow: hidden;
 }
-html[data-navigation-sidebar-only] body [data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-sidebar-chat-entry] {
+html[data-navigation-sidebar-only] body [data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-sidebar-home] {
   flex: none !important;
   box-sizing: border-box;
   width: 36px;
   height: 36px !important;
 }
-html[data-navigation-sidebar-only] body [data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-sidebar-chat-entry] > span {
+html[data-navigation-sidebar-only] body [data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-sidebar-home] > span {
   display: none;
 }
-html[data-navigation-sidebar-only] body [data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-sidebar-chat-entry]::before {
+html[data-navigation-sidebar-only] body [data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-sidebar-home]::before {
   width: 21.5px;
   height: 21.5px;
 }
@@ -274,7 +274,7 @@ body > [data-navigation-menu][role=menu] > [role=menuitem] > svg { width: 14px; 
 [data-navigation-status]:empty { display: none }
 
 [data-dsh-frame] > [data-pane="conversation"] { anchor-name: --ework-switcher-workspace }
-[data-dsh-sidebar-wide=false] :is([data-sidebar-home],[data-messaging-entry])[aria-expanded=true] { anchor-name: --ework-switcher-entry }
+[data-dsh-sidebar-wide=false] :is([data-sidebar-home],[data-messaging-entry],[data-navigation-app])[aria-expanded=true] { anchor-name: --ework-switcher-entry }
 
 .ework-session-switcher {
   position: fixed;

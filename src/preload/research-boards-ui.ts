@@ -31,6 +31,8 @@ import { promoteSidebarOrder } from './sidebar-manual-order'
 import {recordSidebarDirectoryUse,recordSidebarSessionUse,sidebarUsageSnapshot,sidebarUsageTimes,subscribeSidebarUsage} from '../../scripts/lib/sidebar-session-recency.mjs'
 import { sidebarSearchResults, showSidebarSessionSearch, type SidebarSearchResult } from './sidebar-session-search'
 import { mountSidebarSessionSwitcher, type SwitcherActivitySlot, type SwitcherGroup } from './sidebar-session-switcher'
+import { openSidebarAppSession, sidebarAppSessions, watchSidebarApps } from './sidebar-app-sessions'
+import type { NavigationApp } from '../shared/navigation-shortcuts'
 import { SidebarRecentSessions, recentSidebarRows, trackSidebarEdits } from './sidebar-recent-sessions'
 import { installExploreSearch } from './explore-search'
 import type {
@@ -287,6 +289,11 @@ export function createResearchBoardsPage(deps: PageDependencies) {
   doc.addEventListener('sherlock:history-session-will-select', previewWorkspaceRow)
   cleanups.push(() => doc.removeEventListener('sherlock:history-session-will-select', previewWorkspaceRow),
     historyPreview.dispose, deps.sessions.list.subscribe(historyPreview.changed))
+  const appSessions = sidebarAppSessions(
+    (app, ids) => (win as any).dshDesktop?.sidebarContent?.(app, ids) ?? Promise.resolve([]),
+    () => win.dispatchEvent(new win.Event('sherlock-sidebar-skin')))
+  doc.addEventListener('sherlock:knowledge-identity-changed', appSessions.reset)
+  cleanups.push(() => { appSessions.reset(); doc.removeEventListener('sherlock:knowledge-identity-changed', appSessions.reset) })
   const sidebarEdits = trackSidebarEdits(doc, notify)
   cleanups.push(sidebarEdits.dispose)
   const view = (id?: string): BoardView | null =>
@@ -2017,11 +2024,12 @@ export function createResearchBoardsPage(deps: PageDependencies) {
       return sidebarSwitcherGroups(visibleBoardState(), deps.sessions.list.getSnapshot(), deps.workspaces.list.getSnapshot(), english)
     },
     sessionListLoading: () => deps.sessions.list.getSnapshot().phase === 'pending',
-    recentSessions(english: boolean) {
+    appSessionsLoading: appSessions.loading,
+    recentSessions(english: boolean, app?: NavigationApp) {
       const sessions = deps.sessions.list.getSnapshot(), workspace = deps.workspaces.list.getSnapshot()
       const workspaceRows = (win as any).__sherlockWorkspaceSidebarSkin?.recentWorkspaceSessions?.(sessions, workspace, english) ?? []
       const excluded = new Set<string>(workspace.archivedSessionIds)
-      return recentSidebarRows(visibleBoardState(), workspaceRows,
+      const rows = recentSidebarRows(visibleBoardState(), workspaceRows,
         id => excluded.has(id) || !!sessions.byId[id]?.removed || !!deps.sessions.officeSessionHidden?.(id),
         // The host catalog clocks creation and human prompts. Running state, selection
         // and session projections do not advance this timestamp.
@@ -2030,6 +2038,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
           const time = promptOnly ? session?.projectionValues?.sessionListMetadata?.lastPromptAt : session?.updatedAt ?? session?.createdAt
           return Math.max(typeof time === 'number' ? time : 0, sidebarEdits.time(id))
         }, english)
+      return app ? appSessions.rows(rows, app, id => sessions.byId[id]?.projectionValues?.sessionListMetadata) : rows
     },
     searchSessions(query: string) { return sidebarSearchResults(visibleBoardState(), deps.sessions.list.getSnapshot().byId, deps.workspaces.list.getSnapshot().archivedSessionIds ?? [], query) },
     async searchHistory(query: string) {
@@ -2750,9 +2759,10 @@ export function SidebarSessionSearch({ page, buttonClass }: { page: ResearchBoar
   }, [page])
   React.useEffect(() => {
     const root = search.current?.closest<HTMLElement>('[data-dsh-sidebar-root]')
-    if (root) return mountSidebarSessionSwitcher(root, {
-      recentRows: english => root.dataset.sidebarSessionOrder === 'recent'
-        ? page.recentSessions(english).map(row => ({ ...row, running: row.status?.state === 'ongoing' }))
+    if (!root) return
+    const mount = (app?: NavigationApp) => mountSidebarSessionSwitcher<SidebarSearchResult & {running?: boolean}>(root, {
+      recentRows: english => app || root.dataset.sidebarSessionOrder === 'recent'
+        ? page.recentSessions(english, app).map(row => ({ ...row, running: row.status?.state === 'ongoing' }))
         : undefined,
       groups: page.switcherGroups, subscribe: refresh => {
         const off = page.subscribeSearch(refresh), offUsage = subscribeSidebarUsage(refresh)
@@ -2760,8 +2770,15 @@ export function SidebarSessionSearch({ page, buttonClass }: { page: ResearchBoar
         document.addEventListener('sherlock:research-session-engaged', refresh)
         return () => { off(); offUsage(); window.removeEventListener('sherlock-sidebar-skin', refresh); document.removeEventListener('sherlock:research-session-engaged', refresh) }
       },
-      current: page.current, setActivitySlots, showError: page.showError, open
-    })
+      current: page.current, setActivitySlots, showError: page.showError,
+      open: async row => {
+        if (!app) return open(row)
+        if (row.boardId) await page.openBoard(row.boardId)
+        else if (row.sessionId) await openSidebarAppSession(document, app, row.sessionId)
+      }
+    }, app ?? 'home')
+    const home = mount(), others = watchSidebarApps(root, mount)
+    return () => { home(); others() }
   }, [page, open])
   return h(React.Fragment, null, h('button', { ref: search, type: 'button', className: buttonClass, 'data-sidebar-session-search': '', 'aria-label': label, title: label, onClick: () => showSidebarSessionSearch(document, {
     results: page.searchSessions, searchHistory: page.searchHistory, subscribe: page.subscribeSearch, open

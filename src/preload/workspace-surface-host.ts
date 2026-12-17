@@ -63,7 +63,7 @@ export class WorkspaceSurfaceHost {
         }
     }
     private usesCenterBounds(surface: WorkspaceSurface) {
-        return ['knowledge', 'shared-session', 'image-factory', 'app-factory', 'app-welcome', 'messaging'].includes(surface);
+        return ['knowledge', 'shared-session', 'image-factory', 'app-factory', 'app-welcome', 'messaging', 'integrations', 'scheduled'].includes(surface);
     }
     register(surface: WorkspaceSurface, element: HTMLElement) {
         this.surfaces.set(surface, element);

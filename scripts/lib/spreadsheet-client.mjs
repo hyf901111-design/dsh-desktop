@@ -30,6 +30,20 @@ const modeWelcome={
    labels:['Summarize this page','Help me fill out a form','Extract a table'],
    prompts:['Summarize the current webpage in a few sentences, then list its key points.','Look at the form on this page, ask me for the information it needs, then fill it in with my answers. Leave the completed form for me to review.','Extract the table from this webpage into a table I can copy. Keep the headings, units, and row and column order. If there are several tables, ask which one I want.']}
  },
+ scheduled:{
+  zh:{heading:['安排任务，','按时执行。'],body:['我可以查看任务状态和执行时间，','也可以按你的要求新建、修改或暂停任务。'],
+   labels:['查看今天的任务','检查暂停的任务','安排每日任务'],
+   prompts:['列出今天还要执行的定时任务。','哪些任务目前已暂停？','帮我新建一个每日任务，请先询问工作区、执行时间和任务内容。']},
+  en:{heading:['Plan your tasks,','stay on schedule.'],body:['Check task status and timing,','or create, update and pause tasks.'],
+   labels:['Review today’s tasks','Check paused tasks','Plan a daily task'],prompts:['List tasks due today.','List paused tasks.','Help me create a daily task. Ask for the workspace, time and instructions first.']}
+ },
+ integrations:{
+  zh:{heading:['查看插件，','管理开关。'],body:['我可以查看已安装的插件、技能和连接，','也可以按名称启用或停用。'],
+   labels:['查看已启用的插件','检查连接状态','列出可用技能'],
+   prompts:['列出已启用的插件。','检查连接状态，哪些需要处理？','有哪些可用的技能？']},
+  en:{heading:['Find plugins,','manage access.'],body:['Review plugins, skills and connections,','and enable or disable them by name.'],
+   labels:['Show enabled plugins','Check connections','List available skills'],prompts:['List enabled plugins.','Check the connection status.','Which skills are available?']}
+ },
  messaging:{
   zh:{heading:['整理消息，','起草回复。'],body:['我可以帮你总结当前会话，提取待办。','起草的回复会写入聊天输入框，等你确认发送。'],
    inactiveBody:['先在左侧打开一个单聊或群聊。','选中会话后，可以用下面的示例开始。'],
@@ -89,7 +103,7 @@ function installModeWelcomeShortcuts(sessions,inputHub) {
   }
   const rightMode=mode==='app-factory-run'?'app-factory':mode
   const factory=rightMode==='app-factory'
-  const appSurface=factory||mode==='browser'||mode==='knowledge'
+  const appSurface=factory||['browser','knowledge','scheduled','integrations'].includes(mode)
   if((appSurface&&surface!==rightMode)||(factory&&mode!==eworkFactoryWelcomeMode()))return
   if(mode==='browser'&&tabId!==document.body.dataset.browserActiveTab)return
   // A separate right-hand session can be active while the center still owns another session.
@@ -286,7 +300,7 @@ function EWorkModeWelcome({sessionId,mode,pending=false}){
  const copy=idle?inactiveBody:body;
  const choose=index=>window.dispatchEvent(new CustomEvent('sherlock:mode-quick-prompt',{detail:{sessionId,mode,index,pending,tabId}}));
  const h=react.createElement,br=()=>h('br');
- return h('div',{className:'ew-sheet-welcome','data-mode-welcome':mode,'data-fit-panel-welcome':['app-factory','app-factory-run','browser','knowledge','messaging'].includes(mode)?'':undefined,'data-research-empty-state':['notes','research'].includes(mode)?'':undefined,'data-note-empty-state':mode==='notes'?'':undefined},
+ return h('div',{className:'ew-sheet-welcome','data-mode-welcome':mode,'data-fit-panel-welcome':['app-factory','app-factory-run','browser','knowledge','messaging','scheduled','integrations'].includes(mode)?'':undefined,'data-research-empty-state':['notes','research'].includes(mode)?'':undefined,'data-note-empty-state':mode==='notes'?'':undefined},
   h('div',{className:'ew-sheet-welcome-content'},
   h('h2',null,heading[0],br(),heading[1]),
   h('p',null,copy[0],br(),copy[1]),

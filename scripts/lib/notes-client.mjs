@@ -83,8 +83,9 @@ const previousBoundAppMode=`/* ework:bound-app-mode:v1 */
  };`
 const previousAppWelcomeMode=previousBoundAppMode.replace('const surface=document.body.dataset.workspaceSurface;',
   "const surface=document.body.dataset.workspaceSurface;\n  if(surface==='app-factory')return 'conversation';\n  if(surface==='app-welcome')return document.body.dataset.workspaceWelcomeSession===sessionId?'conversation':undefined;")
-const boundAppMode=previousAppWelcomeMode.replace("  if(surface==='app-factory')return 'conversation';",
+const messagingAppMode=previousAppWelcomeMode.replace("  if(surface==='app-factory')return 'conversation';",
   "  if(surface==='messaging')return undefined;\n  if(surface==='app-factory')return 'conversation';")
+const boundAppMode=messagingAppMode.replace("if(surface==='messaging')", "if(['messaging','scheduled','integrations'].includes(surface))")
 const bindVisibleMode=`const current=visible();
    if(!current){
     const previous=boundMode;boundMode=undefined;
@@ -94,7 +95,7 @@ const bindVisibleMode=`const current=visible();
 const canNavigate="value.sessionId===sessionId&&document.body.dataset.workspaceSurface!=='app-welcome'&&visible()!=='knowledge'"
 
 export function patchBoundAppMode(source) {
-  if (source.includes('ework:bound-app-mode:v1')) return source.replace(previousBoundAppMode,boundAppMode).replace(previousAppWelcomeMode,boundAppMode)
+  if (source.includes('ework:bound-app-mode:v1')) return source.replace(messagingAppMode,boundAppMode).replace(previousBoundAppMode,boundAppMode).replace(previousAppWelcomeMode,boundAppMode)
     .replace("const current=visible();\n   if(current==='research'",bindVisibleMode+"\n   if(current==='research'")
     .replace("value.sessionId===sessionId&&visible()!=='knowledge'",canNavigate)
   const old = "const visible=()=>document.body.dataset.workspaceSurface==='knowledge'?'knowledge':mode;"

@@ -480,3 +480,14 @@ it('does not stream an answer before a history lookup returns a usable receipt',
  current.events.push(...attempt({items:[],projectAvailable:true}))
  expect(await received([...text,end])).toEqual([...text,end])
 })
+
+it.each(['scheduled','integrations'])('routes %s chat to the active management tools only', mode => {
+  const {turn,wire} = route(mode, '列出当前应用中的项目')
+  const other = mode === 'scheduled' ? 'integrations' : 'scheduled'
+  expect(turn.management).toBe(true)
+  expect(names(wire)).toEqual(['client_capabilities','client_action'])
+  expect(disallowedModeTool(turn,'client_action',{capability:mode+'.list'})).toBeUndefined()
+  expect(disallowedModeTool(turn,'client_action',{capability:other+'.list'})).toBeTruthy()
+  expect(disallowedModeTool(turn,'Bash')).toBeTruthy()
+  expect(JSON.stringify(wire.tools)).not.toContain(other+'.set_enabled')
+})

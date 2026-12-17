@@ -88,7 +88,7 @@ import { mountFigmaMotionController } from './figma-motion-controller'
 import { getFactoryProfile, getFactoryApp, setFactoryCatalogStorage, setFactoryProfile } from './app-factory/catalog'
 import { mountHomeAppShortcuts } from './home-app-shortcuts'
 import { mountNavigationShortcuts } from './navigation-shortcuts'
-import { defaultNavigationShortcuts, isFactoryAppId, type HomeApp, type NavigationRegion, type NavigationShortcut } from '../shared/navigation-shortcuts'
+import { defaultNavigationShortcuts, isFactoryAppId, isNavigationApp, type HomeApp, type NavigationRegion, type NavigationShortcut } from '../shared/navigation-shortcuts'
 import { mountImageGenerationFlow } from './image-generation-flow'
 import { imageFactoryOpenEvent, mountImageFactory } from './image-factory/view'
 import { mountImagePosterGuide } from './image-factory/poster-guide'
@@ -770,6 +770,13 @@ function initializeUi(): void {
     openWorkspaceApp: app => navigationShortcuts?.openSidebar(app),
     pinApp: app => navigationShortcuts?.pinSidebar(app)})
   scheduledView.mount()
+  const refreshManagement = (_event: unknown, app: string) => {
+    if (app !== workspaceSurfaceHost.current()?.surface) return
+    if (app === 'scheduled') void scheduledView.refresh()
+    if (app === 'integrations') void integrationView.refresh(true)
+  }
+  ipcRenderer.on('management:changed',refreshManagement)
+  window.addEventListener('unload',()=>ipcRenderer.removeListener('management:changed',refreshManagement),{once:true})
   if (process.platform === 'darwin') {
     const publishUsage = () => void ipcRenderer.invoke(MENU_BAR_RECENCY,
       Object.entries(sidebarUsageTimes()).sort(([, a], [, b]) => b - a).slice(0, 60)).catch(() => {})
@@ -936,6 +943,36 @@ function initializeUi(): void {
     else if (app === 'plugin') window.dispatchEvent(new CustomEvent('sherlock:integrations-open'))
     else await scheduledView.open()
   }
+  // A click inside an app is an explicit destination, even when the session
+  // was last viewed in a different workspace. Flush before changing the owner.
+  document.addEventListener('sherlock:sidebar-app-session', event => {
+    const {app, sessionId, resolve, reject} = (event as CustomEvent).detail ?? {}
+    if (!isNavigationApp(app) || typeof sessionId !== 'string' || !sessionId ||
+        typeof resolve !== 'function' || typeof reject !== 'function') return
+    event.preventDefault()
+    const request = ++workspaceViewRequest, origin = workspaceSurfaceHost.current()
+    void (async () => {
+      await flushBeforeCreate()
+      if (request !== workspaceViewRequest || workspaceSurfaceHost.current() !== origin) return
+      if (app === 'image-factory') return openImageFactorySource(sessionId)
+      const native = app === 'note' ? 'notes' : app === 'research' || app === 'spreadsheet' || app === 'presentation' ? app : 'chat'
+      if (!await openKnowledgeSession(document, sessionId, native, false, true)) throw Error('无法打开此会话')
+      if (request !== workspaceViewRequest) return
+      if (isFactoryAppId(app)) {
+        const location = await appFactory?.conversationLocation(sessionId)
+        if (request === workspaceViewRequest && location?.projectId === app) await appFactory?.restoreConversation(sessionId,location)
+        return
+      }
+      if (native !== 'chat') {
+        if (origin && workspaceSurfaceHost.current() === origin) workspaceSurfaceHost.revealConversation()
+        return
+      }
+      const mode = app === 'plugin' ? 'integrations' : app
+      handoffWorkspaceChat(sessionId, mode, sessionId)
+      document.body.dataset.sessionWorkspaceSwitch = sessionId
+      await openNavigationApp(app, new AbortController().signal, 'top', sessionId)
+    })().then(resolve, reject)
+  })
   const commandNavigation = new Map<string, AbortController>()
   let commandBrowser: {view:ReturnType<typeof workspaceSurfaceHost.current>; tab:string} | undefined
   ipcRenderer.on('quick-command:cancel-navigation', (_, id: string) => commandNavigation.get(id)?.abort())
@@ -1250,6 +1287,7 @@ contextBridge.exposeInMainWorld(
       check: (rows: unknown) => ipcRenderer.sendSync('office-sessions:check', rows)
     }),
     standaloneConversationDirectory: (): Promise<string> => ipcRenderer.invoke('conversation:standalone-directory'),
+    sidebarContent: (app: string, ids: string[]) => ipcRenderer.invoke('workspace-views:sidebar', app, ids),
     historyWorkspaceMode: (id: string) => ipcRenderer.sendSync('history:workspace-mode', id),
     rememberHistoryWorkspaceMode: (id: string, mode: string) => ipcRenderer.sendSync('history:workspace-mode', id, mode) === true,
     imageFactoryTasks: Object.freeze({

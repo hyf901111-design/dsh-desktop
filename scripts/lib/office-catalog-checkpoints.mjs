@@ -18,7 +18,7 @@ export function patchOfficeCatalogHost(source) {
 
 export function patchOfficeCatalogCache(source) {
   const marker = '/* ework:office-catalog-list-snapshot */'
-  if (source.includes(marker)) return source
+  if (source.includes(marker)) return source.replace('sessionListMetadata:{ver:3,seq,val:metadata}', 'sessionListMetadata:{ver:4,seq,val:metadata}')
   const anchor = '\n\tinstallWritePath() {'
   return replaceOnce(source, anchor, `
   ${marker}
@@ -36,7 +36,7 @@ export function patchOfficeCatalogCache(source) {
     // just these two values. Opening the session restores other units normally.
     const rows = {
       ...(original && identityMatches(original.identity, identity) ? original.rows : {}),
-      sessionListMetadata:{ver:3,seq,val:metadata}, title:{ver:1,seq,val:title}
+      sessionListMetadata:{ver:4,seq,val:metadata}, title:{ver:1,seq,val:title}
     };
     checkpoints.push({id:meta.id, original, record:{identity,rows}});
     const previous = this.cachedSnapshot(meta);

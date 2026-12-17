@@ -417,7 +417,8 @@ it('preserves Home activation and releases the floating panel on leave, Escape, 
     await page.getByRole('button', { name: '其他' }).click(); await panel.waitFor({ state: 'detached' })
     await home.hover(); await panel.waitFor()
     await page.evaluate(() => (window as any).fixture.expand())
-    await home.waitFor({ state: 'detached' }); await panel.waitFor({ state: 'detached' })
+    await home.waitFor({ state: 'visible' }); await panel.waitFor({ state: 'detached' })
+    expect(await home.getAttribute('aria-controls')).toBeNull()
     expect(await page.evaluate(() => (window as any).fixture.listeners.size)).toBe(0)
   } finally { await page.close() }
 })

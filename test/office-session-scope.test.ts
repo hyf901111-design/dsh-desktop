@@ -28,7 +28,7 @@ function definitions(source: string, names: string[]) {
   visit(syntax)
   return names.map(name=>found.get(name)).join('\n')
 }
-const metadata = runInNewContext(definitions(host,['foldOfficeScope','applySessionListMetadata','sessionListMetadata']) + ';sessionListMetadata')
+const metadata = runInNewContext(definitions(host,['foldOfficeScope','foldSidebarApps','applySessionListMetadata','sessionListMetadata']) + ';sessionListMetadata')
 const clientMethods = definitions(client,['projectList','open','officeAccessNotice','officeSessionHidden'])
 const dirs: string[] = []
 afterEach(()=>{for(const dir of dirs.splice(0))rmSync(dir,{recursive:true,force:true})})
@@ -176,7 +176,7 @@ it('replays legacy list metadata once per journal and saves the entire catalog i
   await runtime.saveListCheckpoints(pending)
   expect(publish).toHaveBeenCalledOnce()
   expect(unit.records('sessions').get('old-0')).toBe(live)
-  expect(unit.records('sessions').get('old-1').rows).toMatchObject({other:{ver:7,seq:1,val:'keep'},sessionListMetadata:{ver:3,seq:2},title:{ver:1,seq:2,val:'新演示'}})
+  expect(unit.records('sessions').get('old-1').rows).toMatchObject({other:{ver:7,seq:1,val:'keep'},sessionListMetadata:{ver:4,seq:2},title:{ver:1,seq:2,val:'新演示'}})
   const before=unit.records('sessions')
   publish.mockRejectedValueOnce(Error('Disk not writable'))
   await expect(table.putUnchanged([{id:'next',original:undefined,record:{}}])).rejects.toThrow('Disk not writable')
@@ -198,4 +198,12 @@ it('bounds full catalog upgrades separately while preserving external cancellati
   expect(signal.aborted).toBe(true)
   api.sessions.list({identitySessionId:'s'},controller.signal)
   expect(capture.mock.calls[1]).toEqual(['session.list',{identitySessionId:'s'},controller.signal])
+})
+
+it('indexes every used app in a mixed session without relying on its last tab or title', () => {
+  const messages = ['image','notes','research','notes','scheduled','integrations','chat'].map((clientMode,seq) =>
+    ({seq, time:10+seq, type:'user/message',data:{source:{kind:'user',clientMode}}}))
+  expect(metadata([{type:'session/title',data:{title:'图像'}}]).sidebarApps).toBeUndefined()
+  expect(metadata([...messages,{type:'user/message',data:{source:{kind:'tool',clientMode:'browser'}}}]).sidebarApps)
+    .toEqual(['image-factory','note','research','scheduled','plugin'])
 })

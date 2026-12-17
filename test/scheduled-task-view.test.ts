@@ -510,7 +510,8 @@ it('shares one More menu and preserves the scheduled draft through the integrati
   pluginBack.click()
   expect(doc.querySelector<HTMLElement>('.st-root')!.hidden).toBe(false)
   expect(doc.querySelector<HTMLTextAreaElement>('.st-prompt')!.value).toBe('定时任务未提交草稿')
-  expect(doc.body.dataset.scheduledPage).toBe('true')
+  expect(doc.body.dataset.scheduledComponent).toBe('true')
+  expect(doc.body.dataset.scheduledPage).toBeUndefined()
   scheduled.close();integrations.dispose();host.dispose()
 })
 
@@ -614,7 +615,7 @@ it('offers pin actions in both sidebar modes and removes visible apps from More'
   view.mount()
   const more = doc.querySelector<HTMLButtonElement>('.st-more')!
   more.click()
-  for (const [app, label] of [['new-chat', '对话'], ['research', '研究'], ['spreadsheet', '表格']]) {
+  for (const [app, label] of [['new-chat', '新建工作'], ['research', '研究'], ['spreadsheet', '表格']]) {
     expect(doc.querySelector('[data-st-menu-pin=' + app + ']')?.previousElementSibling?.textContent).toBe(label)
   }
   const pin = doc.querySelector<HTMLButtonElement>('[data-st-menu-pin=note]')!

@@ -61,12 +61,12 @@ export class TaskStore {
     this.queue = pending.catch(() => {})
     return pending
   }
-  async save(value: unknown, id?: string, assertCurrent?: () => void): Promise<ScheduledTask> {
+  async save(value: unknown, id?: string, assertCurrent?: () => void, explicitTitle = false): Promise<ScheduledTask> {
     const input = validateTask(value)
     const previous = id ? this.tasks.find(task => task.id === id && !task.deletedAt) : undefined
-    const needsTitle = !input.watch && !input.groupOrigin && !!this.summarizeTitle && (!previous || previous.prompt !== input.prompt || previous.title === previous.prompt)
+    const needsTitle = !explicitTitle && !input.watch && !input.groupOrigin && !!this.summarizeTitle && (!previous || previous.prompt !== input.prompt || previous.title === previous.prompt)
     if (needsTitle) input.title = fallbackTaskTitle(input.prompt)
-    else if (previous && this.summarizeTitle) input.title = previous.title
+    else if (!explicitTitle && previous && this.summarizeTitle) input.title = previous.title
     const saved = await this.change((tasks) => {
       assertCurrent?.()
       if (!id && input.groupOrigin) {
@@ -109,6 +109,7 @@ export class TaskStore {
       }
       return task
     })
+    if (explicitTitle) this.titleRequests.delete(saved.id)
     if (needsTitle) this.refineTitle(saved)
     return saved
   }
@@ -129,8 +130,9 @@ export class TaskStore {
       if (this.titleRequests.get(saved.id) === token) this.titleRequests.delete(saved.id)
     })
   }
-  action(id: string, action: 'pause' | 'resume' | 'delete'): Promise<void> {
+  action(id: string, action: 'pause' | 'resume' | 'delete', assertCurrent?: () => void): Promise<void> {
     return this.change((tasks) => {
+      assertCurrent?.()
       const t = tasks.find((t) => t.id === id && !t.deletedAt)
       if (!t) throw new Error('任务不存在')
       if (action === 'delete') {

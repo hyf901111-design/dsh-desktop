@@ -186,10 +186,16 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       editableSlots = []
     } else {
       const active = currentShortcut()
+      const filter = isNavigationApp(active) ? active : ''
+      if ((doc.documentElement.dataset.sidebarFilter ?? '') !== filter) {
+        if (filter) doc.documentElement.dataset.sidebarFilter = filter
+        else delete doc.documentElement.dataset.sidebarFilter
+        doc.dispatchEvent(new win.Event('sherlock:sidebar-filter'))
+      }
       const collapsed = sidebar?.getAttribute('data-dsh-sidebar-wide') === 'false'
       const more = group.querySelector('.st-more-zone')
       if (rail.parentElement !== group || (more && rail.nextElementSibling !== more)) group.insertBefore(rail, more)
-      const fixedFirst = group.querySelector(collapsed ? '[data-sidebar-home]' : '[data-sidebar-chat-entry]')
+      const fixedFirst = group.querySelector('[data-sidebar-home]') ?? group.querySelector('[data-sidebar-chat-entry]')
       if (fixedFirst && fixedFirst.nextElementSibling !== messaging) fixedFirst.after(messaging)
       else if (!fixedFirst && messaging.nextElementSibling !== rail) rail.before(messaging)
       setAttribute(messaging, 'aria-pressed', String(active === 'messaging'))

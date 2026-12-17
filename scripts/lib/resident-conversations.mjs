@@ -17,13 +17,17 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   function bindMessaging(entry = selected, id = entry?.id, refresh = false) {
     const bridge = win.dshDesktop?.clientCapabilities
     if (!bridge) return Promise.resolve()
-    const next = entry?.mode === 'messaging' && entry.tabId && id &&
+    const surface = doc.body.dataset.workspaceSurface
+    const managedId = id ?? (!entry && view?.mode === surface ? view?.owner : undefined)
+    const next = managedId && (entry?.mode ?? view?.mode) === surface && ['integrations','scheduled'].includes(surface)
+      ? {sessionId:managedId, mode:surface}
+      : entry?.mode === 'messaging' && entry.tabId && id &&
       doc.body.dataset.workspaceSurface === 'messaging' &&
       doc.body.dataset.eworkMessagingConversation === entry.tabId &&
       doc.body.dataset.eworkMessagingAiVisible === 'true'
       ? {sessionId:entry.owner ?? id, conversationId:id, messagingConversationId:entry.tabId, mode:'messaging'} : undefined
     const previous = messagingBinding
-    const same = previous && next && previous.sessionId === next.sessionId &&
+    const same = previous && next && previous.mode === next.mode && previous.sessionId === next.sessionId &&
       previous.conversationId === next.conversationId && previous.messagingConversationId === next.messagingConversationId
     if (!refresh && (same || !previous && !next)) return bindingWork
     const serial = ++bindingSerial
@@ -152,7 +156,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
         ])
         for (const result of results) if (result.status === 'rejected') throw result.reason
         if (!isCurrent(entry)) throw Error('当前工作区已变化。')
-        if (entry.mode === 'messaging') await bindMessaging(entry,id)
+        if (['messaging','scheduled','integrations'].includes(entry.mode)) await bindMessaging(entry,id)
         if (entry.projectId && bindProject)
           await win.dshDesktop.appFactoryBindConversation(entry.projectId, id)
         if (!isCurrent(entry)) throw Error('当前工作区已变化。')
@@ -249,7 +253,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   }
   const show = activateProject => {
     selected = view && entries.get(view.key)
-    if (view?.mode === 'messaging' && !selected) {
+    if (['messaging','scheduled','integrations'].includes(view?.mode) && !selected) {
       const entry = makeEntry()
       entries.set(entry.key, selected = entry)
       addPending(entry)
@@ -433,10 +437,12 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   listen('resident-new-chat', event => {if(view){event.preventDefault();void start().catch(error)}})
   listen('workspace-project-chat-handoff', ({detail}) => {
     const {sessionId,mode,conversationId} = detail ?? {}
-    if (sessionId !== sessions.list.getSnapshot().current || !sessionId || !['chat','notes','research','spreadsheet','presentation','knowledge'].includes(mode)) return
+    if (sessionId !== sessions.list.getSnapshot().current || !sessionId || !['chat','notes','research','spreadsheet','presentation','knowledge','browser','scheduled','integrations'].includes(mode)) return
     if (conversationId && conversationId !== sessionId &&
       (view?.owner !== sessionId || selected?.id !== conversationId || !listed(conversationId))) return
     projectChatHandoff = {owner:sessionId,mode,id:conversationId === sessionId ? undefined : view?.owner === sessionId ? selected?.id : undefined}
+    // Selecting the conversation already hosting the app does not remount the panel.
+    if (view?.mode === mode && view.owner === sessionId && conversationId === sessionId) present({...view})
   })
   listen('app-factory-chat-scope',changeFactory)
   listen('app-factory-open-chat',openFactory)

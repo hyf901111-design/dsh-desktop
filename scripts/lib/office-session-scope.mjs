@@ -55,7 +55,36 @@ export function patchAthenaSessionCatalog(source) {
   return replaceOnce(source, scoped, scoped.replace('item => ', 'item => ' + visible + '(item.sessionId) && '))
 }
 
+// A session can have several documents and turns from several apps. Keep only
+// membership here. The sidebar never needs to read message bodies or titles.
+export function foldSidebarApps(previous, event) {
+  let app
+  if (event.type === 'workspace-knowledge/copied') app = 'knowledge'
+  if (event.type === 'user/message' && event.data?.source?.kind === 'user') {
+    const mode = event.data.source.clientMode
+    if (['image','research','notes','spreadsheet','presentation','knowledge','browser','scheduled','integrations'].includes(mode)) app = mode
+  }
+  if (!app) return previous
+  app = app === 'notes' ? 'note' : app === 'image' ? 'image-factory' : app === 'integrations' ? 'plugin' : app
+  return previous?.includes(app) ? previous : [...(previous ?? []), app]
+}
+
 export function patchOfficeSessionHost(source) {
+  source = patchPresentationCatalog(source)
+  if (source.includes('function foldSidebarApps(')) return source
+  const start = 'function applySessionListMetadata(state, event) {'
+  source = replaceOnce(source, start, foldSidebarApps.toString() + '\n' + start)
+  const office = 'const office = foldOfficeScope(state.office, event);'
+  source = replaceOnce(source, office, 'const sidebarApps = foldSidebarApps(state.sidebarApps, event);\n' + office)
+  source = replaceOnce(source, 'return presentationTitleManaged === state.presentationTitleManaged &&',
+    'return sidebarApps === state.sidebarApps && presentationTitleManaged === state.presentationTitleManaged &&')
+  source = replaceOnce(source, '...(office ? {office} : {}),', '...(sidebarApps ? {sidebarApps} : {}), ...(office ? {office} : {}),')
+  source = replaceOnce(source, 'presentationTitleManaged:z$1.boolean().optional(),', 'sidebarApps:z$1.array(z$1.string()).optional(), presentationTitleManaged:z$1.boolean().optional(),')
+  const version = 'apply: applySessionListMetadata,\n\t\t\tview: (state) => state,\n\t\t\tstateVersion: '
+  return replaceOnce(source, version+'3', version+'4')
+}
+
+function patchPresentationCatalog(source) {
   source = installOfficeSessionHost(source)
   const marker = '/* ework:office-presentation-title */'
   if (source.includes(marker)) return patchOfficeCatalogHost(source)
