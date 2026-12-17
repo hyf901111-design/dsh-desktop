@@ -298,9 +298,10 @@ export class CommandExecution {
     const destination: Page | undefined = website ? {site:website} : follow?.page
     if (destination && this.inspectBrowser) {
       progress('正在核对网页')
+      const opening = !destination.target
       destination.target = await resolvePage(destination,this.inspectBrowser,signal)
       window = destination.target
-      page = new PageControl(destination,destination.target,this.inspectBrowser,this.monitor)
+      page = new PageControl(destination,destination.target,this.inspectBrowser,this.monitor,opening)
     }
     const sessionId = this.session ?? await this.startSession(signal, progress)
     signal.throwIfAborted()

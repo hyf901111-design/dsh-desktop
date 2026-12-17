@@ -136,6 +136,57 @@ it('rejects the wrong observation receipt, stale turns and chrome controls',asyn
   expect(run).toHaveBeenCalledTimes(2)
 })
 
+it.each(['landing','different-origin','other-window','explicit-path','already-bound'])('only re-reads an initial homepage redirect before any input (%s)',async scenario=>{
+  const url=scenario==='explicit-path'?'https://example.org/document':site.url
+  const start={...target,document:url}
+  const next={...start,document:scenario==='different-origin'?'https://example.org.evil.com/home':'https://example.org/home',
+    windowId:scenario==='other-window'?9:7}
+  const pinned={...start},inspect=vi.fn().mockResolvedValueOnce(start).mockResolvedValue(next)
+  const control=new PageControl({site:{url},target:pinned},pinned,inspect,undefined,scenario!=='already-bound')
+  const after=shot()
+  after.data.content[0]!.text=text.replace('ps1_abc','ps1_fresh')
+  const run=vi.fn().mockResolvedValueOnce(shot()).mockResolvedValue(after)
+  const job=control.execute({name:'see'},signal,run)
+  if(scenario==='landing'){
+    const observed=await job
+    expect(observed.data?.content?.[0]?.text).toContain('ps1_fresh')
+    expect(pinned.document).toBe(next.document)
+    await expect(control.execute(click,signal,run)).rejects.toThrow('snapshot')
+    expect(run.mock.calls.map(([c])=>c.name)).toEqual(['see','see'])
+  }else{
+    await expect(job).rejects.toBeInstanceOf(PageChanged)
+    expect(run).toHaveBeenCalledOnce()
+  }
+})
+
+it.each(['results','new-title','other-window','other-origin','abort'])('handles a delayed document change and never presses twice (%s)',async scenario=>{
+  const {control,inspect}=fixture()
+  const abort=new AbortController(), pending=shot()
+  pending.data.content[0]!.text='Window: 首页\nAXToolbar (1 found)'
+  const loading=shot()
+  loading.data.content[0]!.text=scenario==='new-title'?'Window: 修订历史\n'+text:'AXToolbar (1 found)'
+  const final=shot()
+  final.data.content[0]!.text=text.replace('ps1_abc','ps1_results').replace('搜索"', '查看历史"')
+  const next={...target,windowId:scenario==='other-window'?9:7,
+    document:scenario==='other-origin'?'https://other.org/':'https://example.org/results'}
+  const run=vi.fn().mockResolvedValueOnce(shot())
+    .mockResolvedValueOnce({...pending,data:{...pending.data,metadata:{...pending.data.metadata,mutation_dispatched:true}}})
+    .mockImplementationOnce(async()=>{
+      if(scenario==='abort')abort.abort()
+      inspect.mockResolvedValue(next)
+      return loading
+    }).mockResolvedValueOnce({...final,data:{...final.data,isError:false}})
+  await control.execute({name:'see'},abort.signal,run)
+  const result=control.execute(click,abort.signal,run)
+  if(scenario==='results' || scenario==='new-title'){
+    expect((await result).data?.metadata?.commandPageChanged).toBe(true)
+    expect(control.target.document).toBe(next.document)
+    expect(run.mock.calls.map(([c])=>c.name)).toEqual(['see','action','see','see'])
+  }else if(scenario==='abort')await expect(result).rejects.toMatchObject({name:'AbortError'})
+  else await expect(result).rejects.toBeInstanceOf(PageChanged)
+  expect(run.mock.calls.filter(([c])=>c.name==='action')).toHaveLength(1)
+})
+
 it('uses a page scroll instead of sending PageUp to an unknown focused element',async()=>{
   const {control}=fixture()
   const run=vi.fn().mockResolvedValue(shot())

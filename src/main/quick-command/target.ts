@@ -41,6 +41,12 @@ function matches(url: URL, requested: URL) {
     (!requested.search || url.search === requested.search) && (!requested.hash || url.hash === requested.hash)
 }
 
+function sameOrigin(from:string, to:string) {
+  const source=URL.parse(from), destination=URL.parse(to)
+  return source?.protocol==='https:' && source.origin===destination?.origin &&
+    !destination.username && !destination.password
+}
+
 // Only the host sees the browser URL. A model cannot supply its own window
 // identity or select another tab after the user gives a follow-up command.
 export async function resolvePage(page: Page, inspect: InspectBrowser, signal: AbortSignal) {
@@ -82,7 +88,7 @@ export class PageControl {
   private search?: {field:string; button:string; value:string; label:string}
   private lastPage?: string
   constructor(readonly page: Page, readonly target: BrowserTarget, private inspect: InspectBrowser,
-    private monitor?: MonitorWindow) {}
+    private monitor?: MonitorWindow, private opening=false) {}
 
   invalidate() {
     this.snapshot = undefined
@@ -120,10 +126,24 @@ export class PageControl {
     this.busy = true
     let frames: ReturnType<MonitorWindow>
     try {
-      await resolvePage(this.page,this.inspect,signal)
       const {pid,windowId} = this.target
       const args = call.arguments ?? {}
       const {name} = call
+      // A just-opened home page may redirect before its first observation.
+      // Never transfer a previous snapshot, query URL or follow-up to a new page.
+      let landing = this.opening && name==='see' && this.target.document===this.page.site.url &&
+        new URL(this.page.site.url).origin+'/'===this.target.document
+      this.opening=false
+      if (!landing) await resolvePage(this.page,this.inspect,signal)
+      else {
+        signal.throwIfAborted()
+        const initial=await this.inspect({bundle:this.page.site.bundle})
+        signal.throwIfAborted()
+        if (!initial || initial.pid!==pid || initial.windowId!==windowId || !sameOrigin(this.target.document,initial.document))
+          throw new PageChanged(changed)
+        landing=initial.document===this.target.document
+        this.target.document=initial.document
+      }
       let next: Call
       let click: {on:string; snapshot:string} | undefined
       if (name==='see') {
@@ -208,16 +228,42 @@ export class PageControl {
         }
       }
       if (!live) throw new PageChanged(changed)
-      const changedPage = live.document!==this.target.document
-      if (changedPage && !navigation) throw new PageChanged(changed)
+      let changedPage = live.document!==this.target.document
+      if (changedPage && !navigation && !(landing && sameOrigin(this.target.document,live.document))) throw new PageChanged(changed)
       this.target.document=live.document
       let observed = result
       const needsRead = next.name==='set_value' && dispatched && result.data?.isError
-      // A driver can report an accepted but unconfirmed mutation before
-      // Chromium has published its next accessibility tree. Read once only.
-      if (needsRead || navigation && (changedPage || !result.screenshots?.length || pending || unchanged)) {
-        const fresh = await run({...call,name:'see',arguments:observationArgs(this.target)}) as Observation
+      const observe = async () => {
+        const fresh=await run({...call,name:'see',arguments:observationArgs(this.target)}) as Observation
         signal.throwIfAborted()
+        const receipt=fresh.data?.metadata?.target_receipt
+        if (fresh.screenshots?.length && (receipt?.pid!==pid || receipt.window_id!==windowId)) throw new PageChanged(changed)
+        return fresh
+      }
+      if (landing && changedPage) {
+        observed=await observe()
+        await resolvePage(this.page,this.inspect,signal)
+      } else if (needsRead || navigation && (changedPage || !result.screenshots?.length || pending || unchanged)) {
+        let fresh = await observe()
+        // A new window title (or just the toolbar) can appear before the
+        // browser updates AXDocument. These are wait hints only. Never trust
+        // a URL from page text or repeat the click that started navigation.
+        const title=(shot:Observation)=>/^Window: (.+)$/m.exec(shot.data?.content?.[0]?.text ?? '')?.[1]
+        const loading=!fresh.data?.content?.some(c=>c.text?.includes('AXWebArea ('))
+        const stale=!changedPage && title(result) && title(fresh) && title(result)!==title(fresh)
+        if (navigation && fresh.screenshots?.length && (loading || stale)) {
+          for (let i=0;i<12;i++) {
+            await delay(100,undefined,{signal})
+            const current=await read()
+            if (!current || frames?.read()?.stopped) throw new PageChanged(changed)
+            if (current.document===this.target.document) continue
+            if (!sameOrigin(this.target.document,current.document)) throw new PageChanged(changed)
+            this.target.document=current.document
+            changedPage=true
+            break
+          }
+          if (loading || changedPage) fresh=await observe()
+        }
         await resolvePage(this.page,this.inspect,signal)
         const commandReadback = fresh.data?.isError===false && !!fresh.screenshots?.length &&
           !fresh.data.metadata?.used_cache
