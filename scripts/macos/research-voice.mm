@@ -135,6 +135,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
                         sizeof(key), nullptr, &key) != noErr || key.signature != 'EwVC') return eventNotHandledErr;
   SVVoiceController *owner = (__bridge SVVoiceController *)context;
   if (!owner.commandOwner) return eventNotHandledErr;
+  if (GetEventKind(event) == kEventHotKeyPressed) [owner resetFn];
   VoiceEvent value;
   value.type = GetEventKind(event) == kEventHotKeyPressed ? "command-down" : "command-up";
   value.requestID = owner.commandOwner.UTF8String;
@@ -151,7 +152,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   EventTypeSpec events[] = {{kEventClassKeyboard, kEventHotKeyPressed}, {kEventClassKeyboard, kEventHotKeyReleased}};
   if (InstallApplicationEventHandler(CommandKeyEvent, 2, events, (__bridge void *)self, &_commandHandler) != noErr) return NO;
   EventHotKeyID key = {'EwVC', 1};
-  if (RegisterEventHotKey(kVK_Space, controlKey | optionKey, key, GetApplicationEventTarget(), 0, &_commandKey) != noErr) {
+  if (RegisterEventHotKey(kVK_Space, kEventKeyModifierFnMask, key, GetApplicationEventTarget(), 0, &_commandKey) != noErr) {
     [self bindCommand:nil];
     return NO;
   }
@@ -446,11 +447,17 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   VoiceEvent event;
   event.type = "level"; event.requestID = session.requestID.UTF8String;
   event.level = std::clamp(std::sqrt(std::max(0.0, session->peakRMS.exchange(0))) * 2, 0.0, 1.0);
+  const bool quiet = event.level < 0.19;
   [self emit:std::move(event)];
   const double elapsed = now - session.startedAt;
   const BOOL heardSpeech = session.heardSpeech || session->heardAudio.load();
   if (!heardSpeech && elapsed >= 10) {
     [self error:@"no_speech" message:@"没有识别到语音，请重试。" session:session];
+  } else if ([session.requestID hasPrefix:@"command-"] && session.transcript.length &&
+             quiet && now - std::max(session.lastSpeechAt, session->lastSoundTime.load()) >= 0.85) {
+    // Close the stream only. The command still requires a nonempty final
+    // result after endAudio; partial hypotheses must never trigger an action.
+    [self stop:session.requestID];
   } else if (elapsed >= 90) {
     [self stop:session.requestID];
   }

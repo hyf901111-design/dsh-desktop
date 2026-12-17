@@ -41,7 +41,7 @@ window.addEventListener('DOMContentLoaded', () => {
     $('stop').hidden = !(state.speech || state.running)
     $('send').title = state.running ? '停止当前任务并发送新指令' : '发送指令'
     $('mic').classList.toggle('active', !!state.speech)
-    $('mic').title = state.speech ? '结束说话并执行' : shortcut ? '点击说话，再点结束 · '+shortcut : '快捷键被占用，点击说话'
+    $('mic').title = state.speech ? '结束说话并执行' : shortcut ? '说完自动执行，再点可提前结束 · '+shortcut : '快捷键被占用，点击说话'
     $('status').textContent = message
     $('status').classList.toggle('busy', !!state.running)
     $('more').hidden = true

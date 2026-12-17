@@ -23,10 +23,10 @@ it('keeps Chinese IME composition and a typed draft separate from speech and mod
     ipc.emit('quick-command:activate')
     expect(border.appear).toHaveBeenCalledOnce()
     const input = window.document.querySelector('input')
-    ipc.emit('quick-command:shortcut',{},'⌃ ⌥ 空格')
+    ipc.emit('quick-command:shortcut',{},'Fn + 空格')
     const mic = window.document.querySelector('#mic')
     expect(input.placeholder).toBe('控制电脑')
-    expect(mic.title).toContain('⌃ ⌥ 空格')
+    expect(mic.title).toContain('Fn + 空格')
     expect(mic.querySelector('#mark')).not.toBeNull()
     const key = (key, isComposing=false) => input.dispatchEvent(new window.KeyboardEvent('keydown',{key,isComposing,bubbles:true}))
     input.value='输入北京'

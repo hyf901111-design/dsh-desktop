@@ -16,7 +16,7 @@ export type CommandView = {
 export class CommandController {
   private readonly sessionId = randomUUID()
   private capture?: ResearchVoiceRequest
-  private pressed?: number
+  private pressed = false
   private current?: AbortController
   private queue = Promise.resolve()
   private disposed = false
@@ -31,18 +31,10 @@ export class CommandController {
   }
 
   key(down: boolean) {
-    if (this.disposed) return
-    if (down) {
-      if (this.pressed !== undefined) return
-      this.pressed = Date.now()
-      this.microphone()
-    } else if (this.pressed !== undefined) {
-      const held = Date.now() - this.pressed
-      this.pressed = undefined
-      // Tap toggles dictation, hold is push-to-talk. Do not leave a microphone
-      // running when the key is released during a system permission dialog.
-      if (held >= 300 && this.capture) this.finish()
-    }
+    if (this.disposed || this.pressed === down) return
+    this.pressed = down
+    // A chord starts hands-free capture. Key repeat and release never submit.
+    if (down) this.microphone()
   }
 
   microphone() {
@@ -110,7 +102,7 @@ export class CommandController {
   stop() {
     const request = this.capture
     this.capture = undefined
-    this.pressed = undefined
+    this.pressed = false
     if (request) this.voice.cancel(request)
     this.current?.abort()
     this.current = undefined

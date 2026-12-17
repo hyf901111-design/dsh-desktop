@@ -268,3 +268,25 @@ for (const mode of ['failed', 'early', 'empty', 'released']) {
     assert.equal(events.some(event => event.type === 'error'), mode !== 'released')
   })
 }
+
+test('command endpointing waits for quiet and stable text, then accepts exactly one final', async () => {
+  const id = 'command-pause'
+  native.start(id, 'zh-CN')
+  native.__testAuthorize(id)
+  native.__testTick(id, 2, 1, true, 0)
+  native.__testResult(id, '打开', false, false)
+  native.__testTick(id, 3, .65, true, 0)
+  native.__testTick(id, 3.4, .9, true, .1)
+  native.__testResult(id, '打开网页搜索', false, false)
+  await flush()
+  assert.equal(events.some(e => e.state === 'transcribing' || e.type === 'final'), false)
+  native.__testTick(id, 5, .9, true, 0)
+  await flush()
+  assert.equal(events.filter(e => e.state === 'transcribing').length, 1)
+  assert.equal(events.some(e => e.type === 'final'), false)
+  native.stop(id)
+  native.__testResult(id, '打开网页搜索天气', true, false)
+  native.__testResult(id, '重复识别', true, false)
+  await flush()
+  assert.deepEqual(events.filter(e => e.type === 'final').map(e => e.text), ['打开网页搜索天气'])
+})

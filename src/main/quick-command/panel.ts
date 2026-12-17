@@ -18,10 +18,16 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
   let active: { window: BrowserWindow; controller: CommandController; execution: CommandExecution; dispose(): void } | undefined
   function close() { active?.dispose() }
 
-  registerTrustedMainWindowHandler(ipcMain, 'quick-command:toggle', main, () => {
-    if (active) return close()
+  let locked = false
+  const bound = process.platform === 'darwin' && voice.bindCommandKey(down => {
+    if (locked) return
+    if (active) active.controller.key(down)
+    else if (down) show(true)
+  })
+  registerTrustedMainWindowHandler(ipcMain, 'quick-command:toggle', main, () => active ? close() : show(false))
+  function show(listen: boolean) {
     const parent = main()
-    if (!parent || !parent.isFocused()) return
+    if (!parent || parent.isDestroyed() || parent.webContents.isDestroyed() || (!listen && !parent.isFocused())) return
     const contents = parent.webContents
     const placement = () => {
       const host = parent.getBounds()
@@ -132,7 +138,6 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       unfollowHost()
       unfollowDisplays()
       controller.dispose()
-      voice.bindCommandKey()
       if (fallback) globalShortcut.unregister(chord)
       contents.off('did-start-navigation', navigation)
       contents.off('render-process-gone', dispose)
@@ -158,22 +163,26 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       dismiss.loadURL(dataUrl(closeHtml))
     ]).then(() => {
       if (active?.window !== window) return
-      const hold = voice.bindCommandKey(down => controller.key(down))
-      if (!hold) {
+      if (!bound && process.platform !== 'darwin') {
         try { fallback = globalShortcut.register(chord, () => controller.microphone()) } catch { /* button remains available */ }
       }
-      window.webContents.send('quick-command:shortcut', hold ? '⌃ ⌥ 空格' :
+      window.webContents.send('quick-command:shortcut', bound ? 'Fn + 空格' :
         fallback ? 'Ctrl + Alt + 空格' : '')
       contents.send('quick-command:shown', true)
       place()
-      window.show()
-      window.focus()
+      if (listen) {
+        window.showInactive()
+        controller.microphone()
+      } else {
+        window.show()
+        window.focus()
+      }
       window.webContents.send('quick-command:activate')
       place()
       schedulePlacement()
       void execution.prepare()
     }).catch(dispose)
-  })
+  }
   ipcMain.on('quick-command:action', (event, action, value) => {
     if (!active || !isTrustedMainWindowEvent(event, active.window)) return
     const controller = active.controller
@@ -183,8 +192,13 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     if (action === 'stop') controller.stop()
     if (action === 'submit' && typeof value === 'string') controller.submit(value)
   })
-  app.once('before-quit', close)
-  powerMonitor.on('lock-screen', close)
+  app.once('before-quit', () => {
+    locked = true
+    if (bound) voice.bindCommandKey()
+    close()
+  })
+  powerMonitor.on('lock-screen', () => { locked = true; close() })
+  powerMonitor.on('unlock-screen', () => { locked = false })
   powerMonitor.on('suspend', close)
   return { close, runTool(id: string, signal: AbortSignal, input: unknown, run: (signal: AbortSignal) => Promise<unknown>) {
     if (!active) throw Error('随声指令已关闭')

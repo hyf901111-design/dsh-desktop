@@ -31,7 +31,7 @@ function panel() {
   return {voice, run, controller, draw, send:()=>send}
 }
 
-it('uses key release once and never acts on partial, stale or duplicate speech', async () => {
+it('starts on shortcut down, keeps listening after release and ignores partial, stale or duplicate speech', async () => {
   vi.useFakeTimers()
   try {
     const {voice, run, controller:c, send} = panel()
@@ -41,13 +41,13 @@ it('uses key release once and never acts on partial, stale or duplicate speech',
     old('搜索'); c.submit('无法并发')
     await vi.advanceTimersByTimeAsync(600)
     c.key(false)
-    expect(voice.stop).toHaveBeenCalledTimes(1)
+    expect(voice.stop).not.toHaveBeenCalled()
     expect(run).not.toHaveBeenCalled()
     old('搜索上海', true); old('搜索上海', true)
     await Promise.resolve()
     expect(run).toHaveBeenCalledTimes(1)
     c.key(true); c.key(false)
-    expect(voice.stop).toHaveBeenCalledTimes(1)
+    expect(voice.stop).not.toHaveBeenCalled()
     old('旧内容', true)
     c.dispose()
     send()('迟到的结果', true)
