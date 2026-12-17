@@ -33,15 +33,15 @@ window.addEventListener('DOMContentLoaded', () => {
 
   function render() {
     const text = !state.speech && !!input.value.trim()
-    const message = state.speech || input.value ? '' : state.message || ''
-    input.placeholder = state.speech ? ({authorizing:'正在开启麦克风…', listening:'正在聆听…', transcribing:'正在识别…'})[state.speech]
-      : message ? '' : '控制电脑'
+    const message = input.value || state.speech && state.speech !== 'listening' ? '' : state.message || ''
+    input.placeholder = message ? '' : state.speech ? ({authorizing:'正在开启麦克风…', listening:'正在聆听…', transcribing:'正在识别…'})[state.speech]
+      : '控制电脑'
     $('send').hidden = !text
     $('mic').hidden = text
     $('stop').hidden = !(state.speech || state.running)
     $('send').title = state.running ? '停止当前任务并发送新指令' : '发送指令'
     $('mic').classList.toggle('active', !!state.speech)
-    $('mic').title = state.speech ? '结束说话并执行' : shortcut ? '说完自动执行，再点可提前结束 · '+shortcut : '快捷键被占用，点击说话'
+    $('mic').title = state.speech ? '停止监听' : shortcut ? '连续语音控制 · '+shortcut : '快捷键被占用，点击说话'
     $('status').textContent = message
     $('status').classList.toggle('busy', !!state.running)
     $('more').hidden = true
@@ -95,7 +95,7 @@ window.addEventListener('DOMContentLoaded', () => {
       input.value = state.partial
       input.scrollLeft = input.scrollWidth
     }
-    if (state.message === previous.message && state.speech === previous.speech && state.running === previous.running) return
+    if (!!state.partial === !!previous.partial && state.message === previous.message && state.speech === previous.speech && state.running === previous.running) return
     expand(false)
     render()
   })

@@ -162,3 +162,39 @@ it('ties an observation to the active prompt and reports analysis only after a s
     expect(progress.mock.calls.map(([label])=>label)).toEqual(['正在理解指令','正在观察目标窗口','正在分析窗口'])
   } finally { exec.dispose(); await rm(path,{recursive:true,force:true}) }
 })
+
+it('keeps listening through execution, serializes utterances and interrupts the whole queue without muting', async()=>{
+  const draw = vi.fn()
+  let speak!: (text:string)=>void
+  const cancel=vi.fn(()=>({ok:true}))
+  const releases: (()=>void)[]=[]
+  const run=vi.fn((_text:string,_signal:AbortSignal)=>new Promise<string>(resolve=>releases.push(()=>resolve('完成'))))
+  const c=new CommandController({startCommand(req,send){
+    send({...req,type:'state',state:'listening'})
+    speak=text=>send({...req,type:'utterance',text})
+    return {ok:true}
+  },stop:vi.fn(),cancel},{run,dispose:vi.fn()},draw)
+  c.key(true); c.key(false)
+  speak('打开网页')
+  await Promise.resolve()
+  speak('搜索星空')
+  expect(run).toHaveBeenCalledOnce()
+  expect(run.mock.calls[0]![1].aborted).toBe(false)
+  releases.shift()!()
+  await vi.waitFor(()=>expect(run).toHaveBeenCalledTimes(2))
+  speak('点击第二条')
+  speak('停止。')
+  expect(run.mock.calls[1]![1].aborted).toBe(true)
+  expect(draw.mock.calls.at(-1)![0]).toMatchObject({speech:'listening',running:false})
+  releases.shift()!()
+  speak('打开另一个网页')
+  await vi.waitFor(()=>expect(run).toHaveBeenCalledTimes(3))
+  expect(run.mock.calls[2]![0]).toBe('打开另一个网页')
+  expect(cancel).not.toHaveBeenCalled()
+  speak('停止监听。')
+  expect(cancel).toHaveBeenCalledOnce()
+  speak('迟到的语音')
+  releases.shift()!()
+  c.dispose()
+  expect(run).toHaveBeenCalledTimes(3)
+})

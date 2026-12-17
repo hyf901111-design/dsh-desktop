@@ -37,7 +37,7 @@ static void DeliverEvent(napi_env env, napi_value callback, void *, void *data) 
   SetString(env, object, "type", event->type);
   if (!event->requestID.empty()) SetString(env, object, "requestId", event->requestID);
   if (event->type == "state") SetString(env, object, "state", event->state);
-  if (event->type == "partial" || event->type == "final") SetString(env, object, "text", event->text);
+  if (event->type == "partial" || event->type == "final" || event->type == "utterance") SetString(env, object, "text", event->text);
   if (event->type == "error") {
     SetString(env, object, "code", event->code);
     SetString(env, object, "message", event->message);
@@ -69,6 +69,8 @@ static void DeliverEvent(napi_env env, napi_value callback, void *, void *data) 
 @property(nonatomic) BOOL tapInstalled;
 @property(nonatomic) BOOL audioEnded;
 @property(nonatomic) BOOL heardSpeech;
+@property(nonatomic) BOOL segmentPending;
+@property(nonatomic) NSUInteger generation;
 @property(nonatomic) double startedAt;
 @property(nonatomic) double lastSpeechAt;
 @property(nonatomic) double stoppedAt;
@@ -288,6 +290,60 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   }
 }
 
+- (SFSpeechAudioBufferRecognitionRequest *)newAudioRequest {
+#if SHERLOCK_VOICE_TESTING
+  return nil;
+#else
+  SFSpeechAudioBufferRecognitionRequest *request = [SFSpeechAudioBufferRecognitionRequest new];
+  request.requiresOnDeviceRecognition = YES;
+  request.shouldReportPartialResults = YES;
+  request.taskHint = SFSpeechRecognitionTaskHintDictation;
+  if (@available(macOS 13.0, *)) request.addsPunctuation = YES;
+  return request;
+#endif
+}
+
+- (void)recognize:(SVVoiceSession *)session {
+    const NSUInteger generation = ++session.generation;
+    __weak SVVoiceController *weakSelf = self;
+    __weak SVVoiceSession *weakSession = session;
+    session.task = [session.recognizer recognitionTaskWithRequest:session.request resultHandler:^(SFSpeechRecognitionResult *result, NSError *error) {
+      // Speech normally uses the configured queue, but explicitly serialize all
+      // state changes with cancellation and the main-process keyboard monitor.
+      dispatch_async(dispatch_get_main_queue(), ^{
+        SVVoiceController *owner = weakSelf;
+        SVVoiceSession *current = weakSession;
+        if (current.generation != generation) return;
+        [owner result:current text:result.bestTranscription.formattedString final:result.isFinal failed:error != nil];
+      });
+    }];
+}
+
+// Keep the engine and tap alive. While Speech finalizes the previous phrase,
+// the next on-device request already accepts audio, bounded by the final timeout.
+- (void)rotateCommand:(SVVoiceSession *)session submit:(BOOL)submit {
+  SFSpeechAudioBufferRecognitionRequest *next = [self newAudioRequest];
+  SFSpeechAudioBufferRecognitionRequest *previous = session.request;
+  os_unfair_lock_lock(&session->audioLock);
+  session.request = next;
+  session->heardAudio.store(false);
+  session->soundRunSeconds = 0;
+  os_unfair_lock_unlock(&session->audioLock);
+  if (submit) {
+    session.segmentPending = YES;
+    session.stoppedAt = Now();
+    [self state:@"transcribing" session:session];
+  } else {
+    session.generation++;
+    [session.task cancel];
+    session.startedAt = Now();
+    session.lastSpeechAt = session.startedAt;
+    session.heardSpeech = NO;
+    [self recognize:session];
+  }
+  [previous endAudio];
+}
+
 - (void)beginListening:(SVVoiceSession *)session {
   if (![self current:session] || ![session.state isEqualToString:@"authorizing"]) return;
   session.startedAt = Now();
@@ -308,11 +364,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       return;
     }
     session.recognizer.queue = NSOperationQueue.mainQueue;
-    session.request = [SFSpeechAudioBufferRecognitionRequest new];
-    session.request.requiresOnDeviceRecognition = YES;
-    session.request.shouldReportPartialResults = YES;
-    session.request.taskHint = SFSpeechRecognitionTaskHintDictation;
-    if (@available(macOS 13.0, *)) session.request.addsPunctuation = YES;
+    session.request = [self newAudioRequest];
     session.engine = [AVAudioEngine new];
     AVAudioInputNode *input = session.engine.inputNode;
     AVAudioFormat *format = [input outputFormatForBus:0];
@@ -322,15 +374,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     }
     __weak SVVoiceController *weakSelf = self;
     __weak SVVoiceSession *weakSession = session;
-    session.task = [session.recognizer recognitionTaskWithRequest:session.request resultHandler:^(SFSpeechRecognitionResult *result, NSError *error) {
-      // Speech normally uses the configured queue, but explicitly serialize all
-      // state changes with cancellation and the main-process keyboard monitor.
-      dispatch_async(dispatch_get_main_queue(), ^{
-        SVVoiceController *owner = weakSelf;
-        SVVoiceSession *current = weakSession;
-        [owner result:current text:result.bestTranscription.formattedString final:result.isFinal failed:error != nil];
-      });
-    }];
+    [self recognize:session];
     session->acceptsAudio = YES;
     [input installTapOnBus:0 bufferSize:1024 format:format block:^(AVAudioPCMBuffer *buffer, __unused AVAudioTime *time) {
       SVVoiceSession *current = weakSession;
@@ -410,7 +454,18 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       [self emit:std::move(event)];
     }
   }
-  if (final) [self finishText:session];
+  if (final && session.segmentPending) {
+    VoiceEvent event;
+    event.type = "utterance"; event.requestID = session.requestID.UTF8String; event.text = text.UTF8String;
+    session.segmentPending = NO;
+    session.transcript = @"";
+    session.heardSpeech = NO;
+    session.startedAt = Now();
+    session.lastSpeechAt = session.startedAt;
+    [self recognize:session];
+    [self emit:std::move(event)];
+    [self state:@"listening" session:session];
+  } else if (final) [self finishText:session];
   else if (failed) {
     if ([session.state isEqualToString:@"transcribing"] && session.transcript.length) [self finishText:session];
     else [self error:@"speech_error" message:@"语音识别中断，请重试。" session:session];
@@ -451,13 +506,17 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   [self emit:std::move(event)];
   const double elapsed = now - session.startedAt;
   const BOOL heardSpeech = session.heardSpeech || session->heardAudio.load();
-  if (!heardSpeech && elapsed >= 10) {
+  if ([session.requestID hasPrefix:@"command-"]) {
+    if (session.transcript.length && quiet &&
+        now - std::max(session.lastSpeechAt, session->lastSoundTime.load()) >= 0.85) {
+      [self rotateCommand:session submit:YES];
+    } else if (elapsed >= 45 && !session.transcript.length && quiet) {
+      [self rotateCommand:session submit:NO];
+    } else if (elapsed >= 90) {
+      [self error:@"incomplete" message:@"指令过长，未执行，请分段说。" session:session];
+    }
+  } else if (!heardSpeech && elapsed >= 10) {
     [self error:@"no_speech" message:@"没有识别到语音，请重试。" session:session];
-  } else if ([session.requestID hasPrefix:@"command-"] && session.transcript.length &&
-             quiet && now - std::max(session.lastSpeechAt, session->lastSoundTime.load()) >= 0.85) {
-    // Close the stream only. The command still requires a nonempty final
-    // result after endAudio; partial hypotheses must never trigger an action.
-    [self stop:session.requestID];
   } else if (elapsed >= 90) {
     [self stop:session.requestID];
   }

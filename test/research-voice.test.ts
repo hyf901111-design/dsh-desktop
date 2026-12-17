@@ -510,3 +510,19 @@ it('keeps command speech isolated from research dictation when another app owns 
   window.focus()
   expect(calls.at(-1)).toEqual(['enabled',true])
 })
+
+it('delivers only finalized command segments, with the same capture active until cancelled',()=>{
+  const {controller,emit}=setup()
+  const req={sessionId:'command',requestId:'continue-listening'}
+  const sink=vi.fn()
+  controller.startCommand(req,sink)
+  for(const text of ['搜索中文','打开第二条']){
+    emit({type:'state',state:'transcribing'})
+    emit({type:'utterance',text})
+    emit({type:'utterance',text})
+    emit({type:'state',state:'listening'})
+  }
+  controller.cancel(req)
+  emit({type:'utterance',text:'过期'})
+  expect(sink.mock.calls.filter(([e])=>e.type==='utterance').map(([e])=>e.text)).toEqual(['搜索中文','打开第二条'])
+})

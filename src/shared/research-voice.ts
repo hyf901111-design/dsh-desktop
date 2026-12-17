@@ -14,6 +14,7 @@ type ResearchVoiceCaptureEvent =
   | { type: 'partial'; text: string }
   | { type: 'level'; level: number }
   | { type: 'final'; text: string }
+  | { type: 'utterance'; text: string }
   | { type: 'error'; code: string; message: string }
   | { type: 'cancelled' }
 
