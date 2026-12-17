@@ -1,4 +1,5 @@
 import { browserAddress } from '../browser/model'
+import { clientDestination } from '../../shared/command-navigation'
 
 // Only complete, standalone instructions from the command bar are eligible.
 // Never infer a URL from a model reply, a page, or a partial transcript.
@@ -23,6 +24,7 @@ export function commandWebsite(input: string, platform = process.platform): WebT
   const text = input.trim().replace(/[。！]+$/u,'').trim()
   if (/[\\\p{Cc}\p{Cf}]/u.test(text)) return
   const command = text.replace(/^(?:请|麻烦你?)\s*/u,'').replace(/^(?:帮我|给我|帮忙)\s*/u,'')
+    .replace(/^打开\s*((?:默认)?浏览器)\s*[，,]?\s*(?:然后|再)?(?=打开|访问|进入|前往|转到)/u,'用$1')
   const browser = /^(?:使用|用|在)\s*(默认浏览器|浏览器|谷歌浏览器|google chrome|chrome|safari|edge|firefox)\s*(?:中|里)?\s*/iu.exec(command)
   const bundle = macBrowsers.get(browser?.[1]?.toLowerCase() ?? '')
   if (bundle && platform !== 'darwin') return
@@ -76,6 +78,25 @@ export function isContinuation(text: string) {
 export function searchQuery(text: string) {
   if (!isContinuation(text) || /再点|再按|再搜|并且|并点|接着|不要|不许|别|然后|之后|提交|发送|点击|打开|不准|禁止|暂时|输入|填写|只填|先填|等我|搜索框|搜索栏|搜索按钮|取消|停止|do not|only|[，,；;？?]/u.test(text)) return
   return /^(?:请)?(?:帮我)?(?:搜索|搜一下|搜一搜|检索|search\s+)\s*([\p{L}\p{N}][\p{L}\p{N} ._-]{0,79})[。！]?$/iu.exec(text)?.[1]?.trim()
+}
+
+// Browser input may become a URL. Keep it on the same narrow allowlist as
+// a standalone site request, or accept one plain, non-sensitive search.
+export function clientBrowserInput(text: string) {
+  const website = commandWebsite(text)
+  if (website && !website.bundle && !/默认浏览器/.test(text)) return {address:website.url}
+  const query = searchQuery(text)
+  if (query && !/[.]|密码|验证码|口令|密钥|私钥|授权码|登录|助记词|银行卡|身份证|token|password|secret/iu.test(query))
+    return {address:query,query}
+}
+
+export function clientBrowserRequest(text: string) {
+  if (/[\r\n]/u.test(text)) return
+  const parts = /^(.{1,56}?浏览器)(?:里面|里|中|内)?\s*[，,。]?\s*(?:然后|接着|并且|再|并|后)?\s*(.+)$/u.exec(text.trim())
+  if (!parts) return
+  const target = parts[1]!.replace(/^((?:请|麻烦你?)?(?:帮我|给我)?)(?:在|使用|用)\s*/u,'$1打开')
+  if (clientDestination(target)?.app !== 'browser') return
+  return clientBrowserInput(parts[2]!)
 }
 
 // Require exactly one approved site prefix and one complete search. The

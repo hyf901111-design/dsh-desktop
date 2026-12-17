@@ -944,7 +944,8 @@ function initializeUi(): void {
         if (task.signal.aborted || workspaceSurfaceHost.current()!==origin || !tab || tab.id!==previous.tab ||
             document.body.dataset.browserActiveTab!==tab.id) return
         const opened = await requestBrowser('new',{url:address,private:tab.private})
-        ok = !!opened?.activeId && opened.activeId!==tab.id && workspaceSurfaceHost.current()===origin
+        ok = !task.signal.aborted && !!opened?.activeId && opened.activeId!==tab.id && workspaceSurfaceHost.current()===origin
+        if (ok) commandBrowser = {view:origin,tab:opened.activeId}
         return
       }
       if (origin?.surface !== surface) {

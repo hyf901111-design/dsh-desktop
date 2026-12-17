@@ -1,4 +1,5 @@
 import { cleanSpeech, stopCommand } from './utterance'
+import { clientDestination } from '../../shared/command-navigation'
 
 // Classify locally, before creating a session or forwarding a new step. Never
 // extract an imperative from the middle of a conversation or quoted speech.
@@ -24,6 +25,7 @@ export function directedSpeech(text: string, recent: boolean) {
   if (/^(?:输入|键入|填入|填写|搜索|搜一下)[，,:： ]*[“「《"].+[”」》"]$/u.test(body)) return true
   if (question.test(body) || narration.test(body) ||
       /^(?:打不开|没打开|搜不到|搜索结果|输入框|点击率|下载速度|安装不了|发送失败)/u.test(body) && !scopedAction.test(body)) return false
+  if (clientDestination(text)) return true
   if (/^(?:点击|点一下|点|单击)发送(?:后|之后|然后|再|并|并且|后关闭|后关掉)$/u.test(body.replace(/[，, 。]/gu,''))) return false
   if (/^(?:打开|点击|搜索|查看|输入|选择|关闭|关掉|填写)(?:一下|这个|那个)?$/u.test(body)) return false
   // Spoken button names often omit 击. Require a UI verb and a whole

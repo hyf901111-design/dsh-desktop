@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import { PageChanged, PageControl, resolvePage, type InspectBrowser, type MonitorWindow, type Observation, type Page, type WindowTarget } from './target'
-import { commandWebsite, isContinuation, searchQuery, websiteSearch, websiteSequence, type WebTarget } from './web'
+import { clientBrowserInput, clientBrowserRequest, commandWebsite, isContinuation, searchQuery, websiteSearch, websiteSequence, type WebTarget } from './web'
 import { sendThenClose, SendThenClose } from './send-then-close'
 import type { Rpc } from '../scheduled/task-runner'
 
@@ -212,7 +212,8 @@ export class CommandExecution {
 
   steer(text: string) {
     const active = this.running
-    if (!active || active.signal.aborted || clientDestination(text) || commandWebsite(text) || websiteSequence(text)) return false
+    if (!active || active.signal.aborted || clientDestination(text) || clientBrowserRequest(text) ||
+      commandWebsite(text) || websiteSequence(text)) return false
     // A send and close pair needs its own fresh observation and receipt.
     if (active.delivery || process.platform==='darwin' && sendThenClose(text)) return false
     if (active.page && !isContinuation(text)) return false
@@ -224,29 +225,28 @@ export class CommandExecution {
     const cancel = new AbortController()
     const signal = AbortSignal.any([stop, cancel.signal, this.lifetime.signal, AbortSignal.timeout(600_000)])
     signal.throwIfAborted()
+    const previous = this.recent
+    this.recent = undefined
     const local = clientDestination(text)
-    if (local && this.navigate) {
-      this.recent = undefined
+    const browser = !local && this.navigate ? clientBrowserRequest(text) : undefined
+    const followBrowser = previous?.clientBrowser && Date.now()-previous.at<180_000
+    const input = browser ?? (!local && followBrowser ? clientBrowserInput(text) : undefined)
+    if (this.navigate && (local || input)) {
       this.session = undefined
-      await this.navigate(local.app,signal)
-      signal.throwIfAborted()
-      if (local.app==='browser') this.recent = {at:Date.now(),clientBrowser:true}
-      return '已打开客户端' + local.label
+      if (local || browser) {
+        await this.navigate(local?.app ?? 'browser',signal)
+        signal.throwIfAborted()
+      }
+      if (input) {
+        await this.navigate('browser',signal,input.address)
+        signal.throwIfAborted()
+      }
+      if (local?.app==='browser' || input) this.recent = {at:Date.now(),clientBrowser:true}
+      if (input) return input.query ? '已在客户端浏览器请求搜索「'+input.query+'」' : '已在客户端浏览器请求打开 '+new URL(input.address).hostname
+      return '已打开客户端' + local!.label
     }
     const direct = this.openWebsite && commandWebsite(text)
     const website = direct ?? (this.openWebsite && this.inspectBrowser && websiteSequence(text))
-    const previous = this.recent
-    this.recent = undefined
-    if (this.navigate && previous?.clientBrowser && Date.now()-previous.at<180_000) {
-      const query = searchQuery(text)
-      const address = direct && !direct.bundle && !/默认浏览器/.test(text) ? direct.url :
-        query && !/[.]|密码|验证码|口令|密钥|私钥|授权码|登录/.test(query) ? query : undefined
-      if (address) {
-        await this.navigate('browser',signal,address)
-        signal.throwIfAborted()
-        return query ? '已在客户端浏览器请求搜索「'+query+'」' : '已在客户端浏览器请求打开 '+new URL(address).hostname
-      }
-    }
     const follow = previous && Date.now()-previous.at<180_000 && isContinuation(text) ? previous : undefined
     let page: PageControl | undefined
     let window = follow?.window

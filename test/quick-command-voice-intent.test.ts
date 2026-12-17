@@ -13,7 +13,8 @@ it.each(['关掉窗户','你点击发送了吗？','眼睛发送，然后关闭�
 it.each(['点击发送后关闭豆包','点击发送后，关闭豆包','点发送关掉豆包','点保存然后关闭窗口','打开百度网页','请帮我在浏览器里打开知乎','打开 example.com','搜索星空','点击星空摄影指南',
   '在这个页面的个人备注输入，周五去图书馆不要保存','在搜索框输入上海','输入“停止”','把这个页面往下滚动',
   '请点击第二项','向下滚动','打开另一个网页','按下回车','查看窗口','切换到微信','请帮我打开谷歌浏览器',
-  '输入“你下班了吗？”','你帮我打开百度','在网页上搜一下星空','click the search box','please type hello','scroll down'])('accepts direct computer requests: %s',text=>{
+  '输入“你下班了吗？”','你帮我打开百度','在网页上搜一下星空','打开客户端里面浏览器','进入当前客户端内的消息',
+  '在 EWork 里面打开知识库','click the search box','please type hello','scroll down'])('accepts direct computer requests: %s',text=>{
   expect(directedSpeech(text,false)).toBe(true)
 })
 

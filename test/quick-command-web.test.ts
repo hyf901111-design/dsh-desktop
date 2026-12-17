@@ -6,6 +6,8 @@ import type { ResearchVoiceEvent } from '../src/shared/research-voice'
 
 it.each([
   ['帮我打开百度网页', 'https://www.baidu.com/'],
+  ['打开浏览器访问百度', 'https://www.baidu.com/'],
+  ['请打开浏览器，然后打开知乎', 'https://www.zhihu.com/'],
   ['打开个百度网页', 'https://www.baidu.com/'],
   ['打开谷歌', 'https://www.google.com/'],
   ['请帮我打开一下百度的首页。', 'https://www.baidu.com/'],
@@ -76,6 +78,52 @@ it('only routes explicit, final client destinations',async()=>{
   const {clientDestination}=await import('../src/shared/command-navigation')
   for (const text of ['输入打开客户端的浏览器','打开客户端的浏览器并搜索杭州','如果可以打开客户端的浏览器','打开浏览器','不要打开客户端的浏览器','打开客户端的浏览器吗？'])
     expect(clientDestination(text)).toBeUndefined()
+})
+
+it.each([
+  ['打开客户端里面浏览器','browser'],['请帮我打开客户端里面的浏览器。','browser'],
+  ['在 EWork Odyssey 客户端里，打开一下知识库','knowledge'],['请把客户端里的插件中心打开','plugin'],
+  ['帮我切换到 EWork 里面的定时任务','scheduled'],['进入当前客户端内的消息','messaging'],
+  ['打开内置的图片工厂','image-factory']
+])('routes spoken navigation without any model, screen or desktop call: %s',async (words,dest)=>{
+  const rpc=vi.fn(),external=vi.fn(),navigate=vi.fn()
+  const exec=new CommandExecution(rpc,'unused',undefined,external,undefined,navigate)
+  await exec.run(words,new AbortController().signal,vi.fn())
+  expect(navigate.mock.calls.map(([app])=>app)).toEqual([dest])
+  expect(rpc).not.toHaveBeenCalled()
+  expect(external).not.toHaveBeenCalled()
+  exec.dispose()
+})
+
+it('binds explicit client browser sequences and further requests to the acknowledged tab',async()=>{
+  const rpc=vi.fn(),external=vi.fn(),navigate=vi.fn()
+  const exec=new CommandExecution(rpc,'unused',undefined,external,undefined,navigate)
+  const run=(s:string)=>exec.run(s,new AbortController().signal,vi.fn())
+  await run('打开客户端里面的浏览器，然后搜索星空')
+  await run('搜索晚霞')
+  await run('打开 example.org')
+  await run('在客户端的浏览器里打开知乎')
+  expect(navigate.mock.calls.map(([app,,address])=>[app,address])).toEqual([
+    ['browser',undefined],['browser','星空'],['browser','晚霞'],['browser','https://example.org/'],
+    ['browser',undefined],['browser','https://www.zhihu.com/']
+  ])
+  expect(external).not.toHaveBeenCalled()
+  expect(rpc).not.toHaveBeenCalled()
+  exec.dispose()
+})
+
+it('never sends a follow-up after cancellation, or treats quoted, ambiguous or sensitive phrases as direct navigation',async()=>{
+  const {clientBrowserRequest}=await import('../src/main/quick-command/web')
+  for (const text of ['叫他打开客户端浏览器搜索杭州','别打开客户端浏览器搜索杭州','打开客户端浏览器搜索密码',
+    '打开客户端浏览器搜索上海然后点第一项','打开客户端浏览器，搜索星空吗？','用客户端浏览器打开 file:///tmp',
+    '在浏览器里搜索星空','输入“打开客户端浏览器搜索杭州”','打开客户端浏览器，搜索账号验证码',
+    '将客户端里面的浏览器打开后搜索我刚才的密钥','打开客户端浏览器搜索星空，不要提交'])
+    expect(clientBrowserRequest(text),text).toBeUndefined()
+  const stop=new AbortController(), navigate=vi.fn(async()=>stop.abort())
+  const exec=new CommandExecution(vi.fn(),'unused',undefined,vi.fn(),undefined,navigate)
+  await expect(exec.run('用客户端浏览器搜索星空',stop.signal,vi.fn())).rejects.toMatchObject({name:'AbortError'})
+  expect(navigate).toHaveBeenCalledTimes(1)
+  exec.dispose()
 })
 
 it('keeps a direct search in the just-opened client browser and never falls through to external controls',async()=>{
