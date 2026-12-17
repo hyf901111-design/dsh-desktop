@@ -28,17 +28,14 @@ window.addEventListener('DOMContentLoaded', () => {
   function render() {
     const text = !state.speech && !!input.value.trim()
     const message = state.speech || input.value ? '' : state.message || ''
-    const idle = !text && !state.speech && !message
     input.placeholder = state.speech ? ({authorizing:'正在开启麦克风…', listening:'正在聆听…', transcribing:'正在识别…'})[state.speech]
-      : message ? '' : shortcut.startsWith('⌃') ? '输入指令或按住说话' : '输入指令或点击说话'
-    $('hint').textContent = idle ? shortcut : ''
-    $('hint').hidden = !idle || !shortcut
+      : message ? '' : '控制电脑'
     $('send').hidden = !text
     $('mic').hidden = text
     $('stop').hidden = !(state.speech || state.running)
     $('send').title = state.running ? '停止当前任务并发送新指令' : '发送指令'
     $('mic').classList.toggle('active', !!state.speech)
-    $('mic').title = state.speech ? '结束说话' : shortcut ? '点击说话，再点结束' : '快捷键被占用，点击说话'
+    $('mic').title = state.speech ? '结束说话并执行' : shortcut ? '点击说话，再点结束 · '+shortcut : '快捷键被占用，点击说话'
     $('status').textContent = message
     $('status').classList.toggle('busy', !!state.running)
     $('more').hidden = true

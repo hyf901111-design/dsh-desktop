@@ -5,49 +5,48 @@
 <title>随声指令</title>
 <style>
 *{box-sizing:border-box}
-:root{color-scheme:light;--paper:#ffffff50;--ink:#171717;--soft:#0009;--hover:#0000000d;--hairline:#0002;--edge:#fffa}
+:root{color-scheme:light;--paper:#f6f8fbb8;--ink:#1c1f24;--soft:#555a65;--well:#161a2414;--hover:#161a2424;--hairline:#14152512;--edge:#ffffffb0}
 @media(prefers-color-scheme:dark){
-  :root{color-scheme:dark;--paper:#1818183d;--ink:#fafafa;--soft:#fffb;--hover:#ffffff19;--hairline:#fff2;--edge:#ffffff24}
+  :root{color-scheme:dark;--paper:#202633b8;--ink:#fafafa;--soft:#b4b9c4;--well:#ffffff1c;--hover:#ffffff30;--hairline:#ffffff12;--edge:#ffffff2e}
 }
-body{margin:0;font:14px -apple-system,"PingFang SC",sans-serif;color:var(--ink);user-select:none}
-main{height:100vh;background:var(--paper);border-radius:14px;box-shadow:inset 0 0 0 1px var(--edge);-webkit-app-region:drag}
-@media(prefers-reduced-transparency:reduce){main{background:Canvas}}
-main.solid{background:color-mix(in srgb,Canvas 93%,transparent);backdrop-filter:blur(25px)}
+body{margin:0;font:500 13px -apple-system,"PingFang SC",sans-serif;color:var(--ink);user-select:none}
+main{height:100vh;background:var(--paper);border-radius:18px;box-shadow:inset 0 1px 1px var(--edge),inset 0 -1px 1px var(--edge);-webkit-app-region:drag;cursor:grab}
+main.solid{background:color-mix(in srgb,var(--paper),Canvas 78%);backdrop-filter:blur(25px)}
+@media(prefers-reduced-transparency:reduce){main,main.solid{background:Canvas}}
 .row,button,#mark{display:flex;align-items:center}
-.row{height:54px;padding:0 12px 0 11px;gap:4px}
-#mark{width:34px;height:42px;justify-content:center;cursor:grab;position:relative}
-#mark svg{width:24px;height:24px}
-.field{position:relative;flex:1;min-width:0;margin:0 3px}
+.row{height:36px;padding:0 6px 0 15px;gap:5px}
+.field{position:relative;flex:1;min-width:0;margin-right:2px}
 button,input,#full{-webkit-app-region:no-drag}
-input,#status{width:100%;margin:0;background:none;color:inherit;font:inherit;font-size:14.5px;line-height:30px;border:none;outline:none;padding:0}
-input::placeholder,#hint{color:var(--soft)}
+input,#status{display:block;width:100%;margin:0;background:none;color:inherit;font:inherit;line-height:22px;border:none;outline:none;padding:0}
+input::placeholder{color:var(--soft);font-weight:550}
 #status{position:absolute;inset:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;pointer-events:none}
 #status.busy{color:var(--soft)}
-#hint{font-size:12px;white-space:nowrap;letter-spacing:.25px;margin-right:6px}
-button{border:0;justify-content:center;width:30px;height:30px;border-radius:50%;background:none;color:inherit;padding:0;cursor:pointer;transition:background .16s}
+button{border:0;justify-content:center;flex:none;width:24px;height:24px;border-radius:50%;background:none;color:inherit;padding:0;cursor:pointer;transition:background .16s}
 button:hover{background:var(--hover)}
 button:focus-visible{outline:1px solid var(--soft)}
-button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-#mic,#send{color:Canvas;background:var(--ink)}
-#mic:hover,#send:hover{opacity:.8}
-#mic svg{width:17px;height:17px}
-#mic.active .microphone,#mic:not(.active) .done{display:none}
-#more{color:var(--soft)}
-#more svg{width:16px;height:16px}
+button svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#mic{background:var(--well)}
+#mic:hover{background:var(--hover)}
+#mic.active{background:none}
+#mic.active>.mic-glyph,#mic:not(.active) #mark{display:none}
+#mark svg{width:22px;height:22px;overflow:visible}
+#send,#stop{color:Canvas;background:var(--ink)}
+#send:hover,#stop:hover{opacity:.85}
+#stop svg{width:18px;height:18px;stroke:none}
+#more{color:var(--soft);width:18px;height:18px}
+#more svg{width:14px;height:14px}
 main.expanded #more svg{transform:rotate(180deg)}
-#full{margin:0 16px;padding:7px 0 0;max-height:70px;overflow:auto;scrollbar-width:thin;white-space:pre-wrap;user-select:text;line-height:20px;font-size:13px;border-top:1px solid var(--hairline)}
+#full{margin:0 14px;padding:6px 0 0;max-height:88px;overflow:auto;scrollbar-width:thin;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;line-height:20px;font-size:13px;border-top:1px solid var(--hairline)}
 [hidden]{display:none!important}
 </style>
 <main>
   <div class="row">
-    <div id="mark" title="随声指令 · 拖动浮条"><!--mark--></div>
     <div class="field">
-      <input type="text" maxlength="2000" placeholder="输入指令或按住说话" aria-label="输入电脑操作指令" autofocus autocomplete="off">
+      <input type="text" maxlength="2000" placeholder="控制电脑" aria-label="输入电脑操作指令" autofocus autocomplete="off">
       <span id="status" role="status"></span>
     </div>
-    <span id="hint"></span>
     <button id="more" title="展开结果" aria-expanded="false" hidden><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
-    <button id="mic" title="点击说话，再点结束"><svg viewBox="0 0 24 24"><g class="microphone"><rect x="8" y="1.75" width="8" height="13.25" rx="4" fill="currentColor" stroke="none"/><path d="M4.75 11a7.25 7.25 0 0 0 14.5 0M12 18.25v3.5M9 21.75h6" stroke-width="2.15"/></g><path class="done" d="m5 12 5 5L20 7"/></svg></button>
+    <button id="mic" title="点击说话，再点结束"><svg class="mic-glyph" viewBox="0 0 24 24"><g class="microphone"><rect x="8" y="1.75" width="8" height="13.25" rx="4" fill="currentColor" stroke="none"/><path d="M4.75 11a7.25 7.25 0 0 0 14.5 0M12 18.25v3.5M9 21.75h6" stroke-width="2.15"/></g></svg><span id="mark"><!--mark--></span></button>
     <button id="send" title="发送指令" hidden><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
     <button id="stop" title="停止本次操作" hidden><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg></button>
   </div>

@@ -10,6 +10,8 @@ import html from './panel.html?raw'
 import closeHtml from './close.html?raw'
 import mark from '../../shared/command-mark.svg?raw'
 
+const rowHeight = 36, closeSize = 20, overlap = 5
+
 export function registerCommandPanel(main: () => BrowserWindow | undefined, voice: ResearchVoiceController,
   rpc: Rpc, owner: () => string | undefined, refreshModels: RefreshModels) {
   let active: { window: BrowserWindow; controller: CommandController; execution: CommandExecution; dispose(): void } | undefined
@@ -21,23 +23,21 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     if (!parent || !parent.isFocused()) return
     const contents = parent.webContents
     const area = screen.getDisplayMatching(parent.getBounds()).workArea
-    const height = 54, diameter = 40, gap = 10
-    const inset = (height - diameter) / 2
-    const width = Math.min(420, area.width - diameter - gap)
-    const x = area.x + Math.min(Math.round((area.width - width)/2), area.width - width - diameter - gap)
+    const width = Math.min(240, area.width - 2*overlap)
+    const x = area.x + Math.round((area.width - width)/2)
+    const y = area.y + 14
     const webPreferences = { preload:join(import.meta.dirname, '../preload/quick-command.cjs'),
       sandbox:true, contextIsolation:true, nodeIntegration:false, webSecurity:true, spellcheck:false }
     const window = new BrowserWindow({
-      width, height, x, y:area.y + 14,
+      width, height:rowHeight, x, y,
       title:'随声指令', frame:false, show:false, transparent:true, resizable:false,
       minimizable:false, maximizable:false, fullscreenable:false, hasShadow:true, skipTaskbar:true, backgroundColor:'#00000000',
       ...(process.platform === 'darwin' ? {type:'panel', vibrancy:'menu', visualEffectState:'active', roundedCorners:true} : {}),
       webPreferences
     })
-    // Native vibrancy covers the whole window, including transparent CSS gaps.
-    // Keep the circle in a non-key child so the gap is clear and typing stays focused.
+    // Float over the native material without clipping the circle or taking keyboard focus.
     const dismiss = new BrowserWindow({
-      parent:window, width:diameter, height:diameter, x:x+width+gap, y:area.y+14+inset, show:false,
+      parent:window, width:closeSize, height:closeSize, x:x-overlap, y:y-overlap, show:false,
       frame:false, transparent:true, backgroundColor:'#00000000', hasShadow:false,
       roundedCorners:false, focusable:false, acceptFirstMouse:true, movable:false,
       minimizable:false, maximizable:false, fullscreenable:false, resizable:false, skipTaskbar:true,
@@ -46,7 +46,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     function alignDismiss() {
       if (window.isDestroyed() || dismiss.isDestroyed()) return
       const rect = window.getBounds()
-      dismiss.setPosition(rect.x + rect.width + gap, rect.y + inset, false)
+      dismiss.setPosition(rect.x - overlap, rect.y - overlap, false)
     }
     // macOS moves attached children automatically, other platforms need tracking.
     if (process.platform !== 'darwin') window.on('move', alignDismiss)
@@ -120,7 +120,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
   ipcMain.on('quick-command:action', (event, action, value) => {
     if (!active || !isTrustedMainWindowEvent(event, active.window)) return
     const controller = active.controller
-    if (action === 'expand') active.window.setSize(active.window.getBounds().width, value === true ? 134 : 54)
+    if (action === 'expand') active.window.setSize(active.window.getBounds().width, value === true ? rowHeight + 98 : rowHeight)
     if (action === 'close') close()
     if (action === 'mic') controller.microphone()
     if (action === 'stop') controller.stop()

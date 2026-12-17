@@ -18,6 +18,11 @@ it('keeps Chinese IME composition and a typed draft separate from speech and mod
   try {
     expect(window.document.querySelector('#mic .microphone rect').getAttribute('fill')).toBe('currentColor')
     const input = window.document.querySelector('input')
+    ipc.emit('quick-command:shortcut',{},'⌃ ⌥ 空格')
+    const mic = window.document.querySelector('#mic')
+    expect(input.placeholder).toBe('控制电脑')
+    expect(mic.title).toContain('⌃ ⌥ 空格')
+    expect(mic.querySelector('#mark')).not.toBeNull()
     const key = (key, isComposing=false) => input.dispatchEvent(new window.KeyboardEvent('keydown',{key,isComposing,bubbles:true}))
     input.value='输入北京'
     input.dispatchEvent(new window.Event('input'))
@@ -25,6 +30,8 @@ it('keeps Chinese IME composition and a typed draft separate from speech and mod
     expect(ipc.send).not.toHaveBeenCalled()
     ipc.emit('quick-command:state',{}, {speech:'listening',partial:'打开窗口',level:0.2})
     expect(input.value).toBe('打开窗口')
+    expect(mic.classList.contains('active')).toBe(true)
+    expect(window.document.querySelector('#stop').hidden).toBe(false)
     expect(mark.update).toHaveBeenLastCalledWith('listening',.2)
     ipc.emit('quick-command:state',{}, {speech:'listening',partial:'打开窗口',level:.6})
     expect(mark.update).toHaveBeenLastCalledWith('listening',.6)
@@ -35,6 +42,8 @@ it('keeps Chinese IME composition and a typed draft separate from speech and mod
     const message = '<img src=x onerror=alert(1)>'
     ipc.emit('quick-command:state',{}, {message,level:0})
     expect(mark.update).toHaveBeenLastCalledWith(undefined,0)
+    expect(mic.classList.contains('active')).toBe(false)
+    expect(window.document.querySelector('#stop').hidden).toBe(true)
     expect(window.document.querySelector('#status').textContent).toBe('')
     input.value=''
     input.dispatchEvent(new window.Event('input'))
