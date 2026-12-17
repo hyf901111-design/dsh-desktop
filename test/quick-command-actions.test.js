@@ -64,24 +64,39 @@ it.runIf(process.platform==='darwin')('uses the agent loop for one cancellable c
   })
   const dispose=registerConversationComponentsPolicy({tools:{execute},on:(key,fn)=>{hooks.set(key,fn);return ()=>{}},systemPrompt:{context:()=>()=>{}}})
   const human={id:'m',role:'user',content:[{type:'text',text:'在城市输入框填写杭州'}],source:{kind:'user',rpcId:'u',clientMode:'conversation'}}
-  const agent={session:{id:'quick-command-test',header:{},events:[{type:'turn/start',data:{turn:1}},{type:'user/message',data:human}]}}
+  const system={id:'s',role:'user',source:{kind:'plugin',plugin:'@deepseek-ai/dsh-system-prompt',form:'snapshot'},content:[{type:'text',text:'输入北京'}]}
+  const skills={id:'c',role:'user',source:{kind:'skill-catalog',form:'catalog'},content:[]}
+  const input=[human,system,skills]
+  const agent={session:{id:'quick-command-test',header:{},events:[{type:'turn/start',data:{turn:1}},
+    {type:'step/start',data:{turn:1,step:1}},...input.map(data=>({type:'user/message',data}))]}}
   const signal=new AbortController().signal
   const wire=messages=>hooks.get('agent/request-context')({agent,signal,step:1,turn:1},async()=>({messages,tools:[{name:'computer_use'}]}))
   const external=vi.fn()
   const stream=request=>Array.fromAsync(hooks.get('llm/stream')({...request,signal},external))
   try{
-    const first=await wire([human])
+    const first=await wire(input)
+    expect(first.messages.map(message=>message.id)).toEqual(['m','s'])
+    expect(first.messages[1]).toBe(system)
     const plan=first[commandStep]
     expect(plan?.args.value).toBe('杭州')
     const events=await stream(first)
     expect(events[2].block).toMatchObject({name:'computer_use',id:plan.id,type:'tool-call'})
     expect(JSON.parse(events[2].block.arguments).name).toBe('set_value')
-    expect((await wire([human]))[commandStep]).toBeUndefined()
+    expect((await wire(input))[commandStep]).toBeUndefined()
     const after=shot(view.replace('ps1_abc','ps1_next').replace('value: ""','value: "杭州"'),{mutation_dispatched:true})
-    const final=await stream(await wire([human,{role:'assistant'},...answer(plan,after)]))
+    const final=await stream(await wire([...input,{role:'assistant'},...answer(plan,after)]))
     expect(final[2].block.text).toBe('已填写「城市」')
     expect(external).not.toHaveBeenCalled()
     expect(execute).toHaveBeenCalledTimes(2)
+    for(const messages of [
+      [{...human,id:'before'},system,human,skills],
+      [...input,{role:'assistant'}],
+      [...input,...answer(plan,after)],
+      [human,{...system,source:{...system.source,plugin:'other'}}],
+    ]){
+      agent.session={...agent.session}
+      expect((await wire(messages))[commandStep]).toBeUndefined()
+    }
     await expect(Array.fromAsync(localCommandStream(plan,AbortSignal.abort()))).rejects.toMatchObject({name:'AbortError'})
   }finally{dispose()}
 })

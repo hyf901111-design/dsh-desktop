@@ -313,9 +313,12 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
    // turn a previous tool result, a retry, or an interrupted step into input.
    if (observed && !entry.decided) {
     entry.decided = true
-    // Two utterances admitted together may depend on one another.
-    const batched = messages[userIndex-1]?.source?.kind==='user'
-    if (!batched && userIndex===messages.length-1 && !session.header?.delegationDepth && session.header?.origin!=='subagent') {
+    // The runtime appends a prompt snapshot as a user-role message. Keep it
+    // on the wire, but don't count it as a second instruction or a tool step.
+    const actions = messages.filter(({role,source})=>!(role==='user' && source?.kind==='plugin' &&
+     source.plugin==='@deepseek-ai/dsh-system-prompt' && source.form==='snapshot'))
+    const single = actions.at(-1)===messages[userIndex] && actions.at(-2)?.source?.kind!=='user'
+    if (single && !session.header?.delegationDepth && session.header?.origin!=='subagent') {
      const plan = planCommand(current.text,catalog.observation,catalog.commandTarget)
      if (plan) {
       entry.plan = plan
