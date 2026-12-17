@@ -7,6 +7,7 @@ import type { Rpc } from '../scheduled/task-runner'
 import { CommandController } from './controller'
 import { CommandExecution, type RefreshModels } from './execution'
 import html from './panel.html?raw'
+import closeHtml from './close.html?raw'
 import mark from '../../shared/command-mark.svg?raw'
 
 export function registerCommandPanel(main: () => BrowserWindow | undefined, voice: ResearchVoiceController,
@@ -20,19 +21,42 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     if (!parent || !parent.isFocused()) return
     const contents = parent.webContents
     const area = screen.getDisplayMatching(parent.getBounds()).workArea
-    const width = Math.min(420, area.width)
+    const height = 54, diameter = 40, gap = 10
+    const inset = (height - diameter) / 2
+    const width = Math.min(420, area.width - diameter - gap)
+    const x = area.x + Math.min(Math.round((area.width - width)/2), area.width - width - diameter - gap)
+    const webPreferences = { preload:join(import.meta.dirname, '../preload/quick-command.cjs'),
+      sandbox:true, contextIsolation:true, nodeIntegration:false, webSecurity:true, spellcheck:false }
     const window = new BrowserWindow({
-      width, height:54, x:area.x + Math.round((area.width - width)/2), y:area.y + 14,
+      width, height, x, y:area.y + 14,
       title:'随声指令', frame:false, show:false, transparent:true, resizable:false,
       minimizable:false, maximizable:false, fullscreenable:false, hasShadow:true, skipTaskbar:true, backgroundColor:'#00000000',
       ...(process.platform === 'darwin' ? {type:'panel', vibrancy:'menu', visualEffectState:'active', roundedCorners:true} : {}),
-      webPreferences:{ preload:join(import.meta.dirname, '../preload/quick-command.cjs'),
-        sandbox:true, contextIsolation:true, nodeIntegration:false, webSecurity:true, spellcheck:false }
+      webPreferences
     })
-    window.setAlwaysOnTop(true, 'floating')
-    window.setVisibleOnAllWorkspaces(true, {visibleOnFullScreen:true, skipTransformProcessType:true})
-    window.webContents.setWindowOpenHandler(() => ({action:'deny'}))
-    window.webContents.on('will-navigate', event => event.preventDefault())
+    // Native vibrancy covers the whole window, including transparent CSS gaps.
+    // Keep the circle in a non-key child so the gap is clear and typing stays focused.
+    const dismiss = new BrowserWindow({
+      parent:window, width:diameter, height:diameter, x:x+width+gap, y:area.y+14+inset, show:false,
+      frame:false, transparent:true, backgroundColor:'#00000000', hasShadow:false,
+      roundedCorners:false, focusable:false, acceptFirstMouse:true, movable:false,
+      minimizable:false, maximizable:false, fullscreenable:false, resizable:false, skipTaskbar:true,
+      webPreferences
+    })
+    function alignDismiss() {
+      if (window.isDestroyed() || dismiss.isDestroyed()) return
+      const rect = window.getBounds()
+      dismiss.setPosition(rect.x + rect.width + gap, rect.y + inset, false)
+    }
+    // macOS moves attached children automatically, other platforms need tracking.
+    if (process.platform !== 'darwin') window.on('move', alignDismiss)
+    window.on('resize', alignDismiss)
+    for (const surface of [window, dismiss]) {
+      surface.setAlwaysOnTop(true, 'floating')
+      surface.setVisibleOnAllWorkspaces(true, {visibleOnFullScreen:true, skipTransformProcessType:true})
+      surface.webContents.setWindowOpenHandler(() => ({action:'deny'}))
+      surface.webContents.on('will-navigate', event => event.preventDefault())
+    }
     const path = join(app.getPath('userData'), 'quick-commands', createHash('sha256').update(owner() || 'local').digest('hex'))
     const execution = new CommandExecution(rpc, path, refreshModels)
     const controller = new CommandController(voice, execution, state => {
@@ -53,15 +77,22 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       contents.off('render-process-gone', dispose)
       parent?.off('closed', dispose)
       if (!contents.isDestroyed()) contents.send('quick-command:shown', false)
+      if (!dismiss.isDestroyed()) dismiss.destroy()
       if (!window.isDestroyed()) window.destroy()
     }
     active = { window, execution, controller, dispose }
     parent.once('closed', dispose)
     contents.on('did-start-navigation', navigation)
     contents.once('render-process-gone', dispose)
+    dismiss.once('closed', dispose)
+    dismiss.webContents.once('render-process-gone', dispose)
     window.once('closed', dispose)
     window.webContents.once('render-process-gone', dispose)
-    void window.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html.replace('<!--mark-->',mark))).then(() => {
+    const dataUrl = (markup:string) => 'data:text/html;charset=utf-8,' + encodeURIComponent(markup)
+    void Promise.all([
+      window.loadURL(dataUrl(html.replace('<!--mark-->',mark))),
+      dismiss.loadURL(dataUrl(closeHtml))
+    ]).then(() => {
       if (active?.window !== window) return
       const hold = voice.bindCommandKey(down => controller.key(down))
       if (!hold) {
@@ -71,6 +102,8 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
         fallback ? 'Ctrl + Alt + 空格' : '')
       contents.send('quick-command:shown', true)
       window.show()
+      alignDismiss()
+      dismiss.showInactive()
       window.focus()
       void execution.prepare()
     }).catch(dispose)

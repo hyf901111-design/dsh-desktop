@@ -3,6 +3,11 @@ const { mountGenerationStrands } = require('./app-factory/generation-strands.ts'
 
 window.addEventListener('DOMContentLoaded', () => {
   const $ = id => document.getElementById(id)
+  const close = $('close')
+  if (close) {
+    close.onclick = () => window.close()
+    return
+  }
   const input = document.querySelector('input')
   const main = document.querySelector('main')
   const sphere = document.querySelector('canvas')
@@ -53,7 +58,6 @@ window.addEventListener('DOMContentLoaded', () => {
   $('send').onclick = submit
   $('mic').onclick = () => dispatch('mic')
   $('stop').onclick = () => dispatch('stop')
-  $('close').onclick = () => dispatch('close')
   $('more').onclick = () => expand($('full').hidden)
   window.addEventListener('keydown', event => {
     if (event.isComposing || event.keyCode === 229 || event.repeat) return

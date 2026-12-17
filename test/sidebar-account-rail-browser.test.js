@@ -99,6 +99,10 @@ it('places the command above notifications when collapsed and between explore an
  const {page,errors}=await fixture('command')
  try {
   const rect=selector=>page.locator(selector).boundingBox()
+  const trigger=page.locator('.odyssey-quick-command')
+  await trigger.evaluate(el=>el.setAttribute('aria-pressed','true'))
+  await expect.poll(()=>trigger.evaluate(el=>getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
+  expect(await trigger.evaluate(el=>[getComputedStyle(el).boxShadow,getComputedStyle(el).borderWidth])).toEqual(['none','0px'])
   const command=await rect('.odyssey-quick-command'), bell=await rect('.srb-bell')
   expect(command.y+command.height).toBeLessThanOrEqual(bell.y)
   await page.evaluate(()=>window.railFixture.setCollapsed(false))

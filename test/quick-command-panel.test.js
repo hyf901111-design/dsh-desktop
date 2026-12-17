@@ -48,3 +48,17 @@ it('keeps Chinese IME composition and a typed draft separate from speech and mod
     expect(ipc.send.mock.calls.filter(([,action])=>action==='submit')).toEqual([['quick-command:action','submit','输入北京']])
   } finally { window.close() }
 })
+
+it('keeps the dismiss circle outside the glass input and closes without mounting voice controls', async()=>{
+  const read = name=>readFileSync(new URL('../src/main/quick-command/'+name+'.html',import.meta.url),'utf8')
+  expect(read('panel')).not.toContain('id="close"')
+  const {window}=new JSDOM(read('close'),{runScripts:'outside-only'})
+  const close = vi.spyOn(window,'close').mockImplementation(()=>{})
+  window.require=()=>({})
+  window.eval(readFileSync(new URL('../src/preload/quick-command.cjs',import.meta.url),'utf8'))
+  await new Promise(resolve=>window.addEventListener('DOMContentLoaded',resolve,{once:true}))
+  window.document.querySelector('button[aria-label="关闭随声指令"]').click()
+  expect(close).toHaveBeenCalledOnce()
+  close.mockRestore()
+  window.close()
+})
