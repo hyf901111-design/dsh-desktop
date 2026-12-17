@@ -3,7 +3,6 @@ import noteIcon from '../../build/brand/odyssey-app-note.svg?inline'
 import researchIcon from '../../build/brand/odyssey-app-research.svg?inline'
 import presentationIcon from '../../build/brand/odyssey-app-presentation.svg?inline'
 import spreadsheetIcon from '../../build/brand/odyssey-app-spreadsheet.svg?inline'
-import newWorkspaceIcon from '../../build/brand/odyssey-b-workspace-add-18.svg?inline'
 import knowledgeApp from '../../build/brand/odyssey-knowledge-base.svg?inline'
 import cyclopsIcon from '../../build/brand/odyssey-home-cyclops-28.svg?inline'
 import browserIcon from '../../build/brand/odyssey-home-browser-28.svg?inline'
@@ -27,8 +26,7 @@ const appIcons = {
   note: noteIcon,
   spreadsheet: spreadsheetIcon,
   presentation: presentationIcon,
-  'new-chat': icons.chat,
-  'new-workspace': newWorkspaceIcon
+  'new-chat': icons.chat
 } as const
 
 export const iconMask = (uri: string) => 'url("' + uri.replaceAll('"', '%22') + '")'

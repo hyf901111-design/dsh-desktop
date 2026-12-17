@@ -58,8 +58,8 @@ it('normalizes six sidebar positions and retains legacy top preferences', () => 
   expect(replaceNavigationShortcut(defaultNavigationShortcuts, 'top', 3, 'browser').top[3]).toBe('browser')
   expect(normalizeNavigationShortcuts({ side: ['browser', null, 'knowledge', 'image-factory'] }).side)
     .toEqual(['browser', 'knowledge', 'image-factory', null, null, null])
-  expect(normalizeNavigationShortcuts({ top: ['new-chat'], side: ['new-chat', 'new-workspace'] })).toEqual({
-    top: [null, null, null, null], side: ['new-chat', 'new-workspace', null, null, null, null]
+  expect(normalizeNavigationShortcuts({ top: ['new-chat'], side: ['new-chat', 'new-workspace', 'research'] })).toEqual({
+    top: [null, null, null, null], side: ['new-chat', 'research', null, null, null, null]
   })
 })
 
@@ -602,7 +602,7 @@ it('keeps the Cyclops launcher out of both customizable navigation regions', () 
   expect(config.top).not.toContain('odyssey-cyclops')
 })
 
-it('reserves the header for view and search, shows new chat on Home only and keeps the common workspace action', async () => {
+it('shows new chat on Home only and drops legacy workspace shortcuts in both sidebar layouts', async () => {
   const win = new Window()
   const doc = win.document as unknown as Document
   const open = vi.fn()
@@ -611,14 +611,18 @@ it('reserves the header for view and search, shows new chat on Home only and kee
     <div class="hHd-Xa_newSessionGroup"><button data-sidebar-home></button><span class="st-more-zone"><button class="st-more"></button></span></div>
     </aside><main class="pI_x6G_centerCol"><div class="wSkVaW_root" data-odyssey-page="home"></div></main>`
   const manager = mountNavigationShortcuts(doc, {
-    read:()=>normalizeNavigationShortcuts({side:['browser','new-workspace']}),save:()=>true,open
+    read:()=>({side:['browser','new-workspace','research']}),save:()=>true,open
   })
   try {
     const home = doc.querySelector('[data-sidebar-home]')!
     expect(home.getAttribute('aria-pressed')).toBe('true')
+    const workspaceShortcut = '[data-sidebar-create=new-workspace],[data-navigation-app=new-workspace]'
+    expect(doc.querySelector(workspaceShortcut)).toBeNull()
     expect(doc.querySelector('[data-sidebar-creation]')).toBeNull()
     doc.querySelector('aside')!.setAttribute('data-dsh-sidebar-wide','false')
     await vi.waitFor(()=>expect(doc.querySelector('.st-more-zone + [data-sidebar-creation]')).not.toBeNull())
+    expect(doc.querySelector(workspaceShortcut)).toBeNull()
+    expect(manager.visibleSidebar()).toEqual(['browser','research'])
     const chat = doc.querySelector<HTMLButtonElement>('[data-sidebar-create=new-chat]')!
     expect(chat.hidden).toBe(false)
     chat.click()
@@ -631,9 +635,7 @@ it('reserves the header for view and search, shows new chat on Home only and kee
     expect(chat.hidden).toBe(true)
     chat.click()
     expect(open).toHaveBeenCalledTimes(1)
-    expect(doc.querySelectorAll('[data-sidebar-create=new-workspace]:not([hidden]),[data-navigation-app=new-workspace]:not([hidden])')).toHaveLength(1)
-    doc.querySelector<HTMLButtonElement>('[data-navigation-app=new-workspace]')!.click()
-    expect(open).toHaveBeenCalledWith('new-workspace', expect.anything(), 'side')
+    expect(doc.querySelector(workspaceShortcut)).toBeNull()
     doc.querySelector('aside')!.setAttribute('data-dsh-sidebar-wide','true')
     await vi.waitFor(()=>expect(doc.querySelector('[data-sidebar-creation]')).toBeNull())
   } finally { manager.dispose(); await win.happyDOM.close() }

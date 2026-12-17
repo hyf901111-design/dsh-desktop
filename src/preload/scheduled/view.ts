@@ -179,7 +179,7 @@ export class ScheduledTaskView {
     // sidebar handler is responsible for switching the conversation.
     if (this.surfaceHost && !this.componentMode && this.document.documentElement.dataset.sidebarFilter &&
         target.closest('[data-sidebar-recent-row]')) return
-    if (target.closest('[data-sidebar-creation],[data-sidebar-add-workspace],[data-navigation-app=new-workspace],[data-srb-section-header]')) return
+    if (target.closest('[data-sidebar-creation],[data-sidebar-add-workspace],[data-srb-section-header]')) return
     if (this.document.documentElement.dataset.sidebarFilter && target.closest('[data-srb-workspace-list]')) return
     const app=target.closest<HTMLElement>('[data-navigation-app]')?.dataset.navigationApp
     if(this.surfaceHost && !this.componentMode && (app==='plugin' || app==='scheduled' || isFactoryAppId(app)))return

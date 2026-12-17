@@ -18,8 +18,7 @@ const presentation = {
   note: ['笔记', 'Notes'],
   spreadsheet: ['表格', 'Spreadsheet'],
   presentation: ['演示', 'Presentation'],
-  'new-chat': ['新建对话', 'New conversation'],
-  'new-workspace': ['新建工作区', 'New workspace']
+  'new-chat': ['新建对话', 'New conversation']
 } as const
 const groupSelector = '[data-dsh-sidebar-root] .hHd-Xa_newSessionGroup'
 const expandedGroupSelector = '[data-dsh-sidebar-root][data-dsh-sidebar-wide=true] .hHd-Xa_newSessionGroup'
@@ -76,18 +75,15 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   })
   const creation = doc.createElement('div')
   creation.dataset.sidebarCreation = ''
-  const createButtons = (['new-chat', 'new-workspace'] as const).map(action => {
-    const button = doc.createElement('button')
-    button.type = 'button'
-    button.dataset.sidebarCreate = action
-    button.style.setProperty('--navigation-glyph', navigationAppIcon(action))
-    button.addEventListener('click', () => {
-      if (editing) setEditing(false)
-      openSidebar(action)
-    })
-    creation.append(button)
-    return {button,action}
+  const newChat = doc.createElement('button')
+  newChat.type = 'button'
+  newChat.dataset.sidebarCreate = 'new-chat'
+  newChat.style.setProperty('--navigation-glyph', navigationAppIcon('new-chat'))
+  newChat.addEventListener('click', () => {
+    if (editing) setEditing(false)
+    openSidebar('new-chat')
   })
+  creation.append(newChat)
   const deletes = doc.createElement('div')
   deletes.dataset.navigationDeletes = ''
   const ghost = doc.createElement('div')
@@ -270,11 +266,8 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       if (focusedSlot?.hidden) more?.querySelector<HTMLButtonElement>('button.st-more')?.focus({ preventScroll:true })
       shown = editableSlots.map(index => value.side[index]).filter(isNavigationShortcut)
 
-      // Pinned actions can move into overflow as the window shrinks.
-      for (const {action,button} of createButtons) {
-        setAttribute(button, 'aria-label', label(action))
-        button.toggleAttribute('hidden', shown.includes(action) || (action === 'new-chat' && !onHome))
-      }
+      setAttribute(newChat, 'aria-label', label('new-chat'))
+      newChat.toggleAttribute('hidden', !onHome || shown.includes('new-chat'))
       const home = group.querySelector('[data-sidebar-home]')
       if (home) setAttribute(home, 'aria-pressed', String(onHome))
       const chat = group.querySelector('[data-sidebar-chat-entry]')

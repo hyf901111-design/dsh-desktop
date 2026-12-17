@@ -375,6 +375,7 @@ it('moves trailing collapsed shortcuts into More as vertical space runs out and 
   const clearance = () => page.evaluate(() => document.querySelector('.srb-bell').getBoundingClientRect().top -
     document.querySelector('.st-more').getBoundingClientRect().bottom)
   await expect.poll(visible,{timeout:5000}).toEqual(pins)
+  expect(await page.getByRole('button', { name:'新建工作区', exact:true }).count()).toBe(0)
   await rail.locator('[data-navigation-app="image-factory"]').focus()
   // An 800 × 640 native window at the desktop's default zoom has a 730 × 584 viewport.
   await page.setViewportSize({ width:730, height:584 })

@@ -305,7 +305,7 @@ export class WorkspaceSurfaceHost {
     };
     private onNavigate = (event: Event) => {
         const target = event.target as Element;
-        if(target?.closest?.('[data-sidebar-home],[data-sidebar-chat-entry],[data-sidebar-session-view],[data-sidebar-creation],[data-navigation-app=new-workspace],[data-sidebar-add-workspace]')) return;
+        if(target?.closest?.('[data-sidebar-home],[data-sidebar-chat-entry],[data-sidebar-session-view],[data-sidebar-creation],[data-sidebar-add-workspace]')) return;
         if (this.document.documentElement.dataset.sidebarFilter && target?.closest?.('[data-srb-workspace-list],[data-srb-section-header]')) return;
         if(this.departure && target?.closest?.('[data-dsh-sidebar-root] button,[data-dsh-sidebar-root] [role=row],.VOzbGW_trigger')) this.closeAll();
         if (!this.current())return;

@@ -104,7 +104,7 @@ body:not([data-navigation-editing]) [data-dsh-sidebar-wide=false] [data-navigati
 }
 
 /* Scale the artwork within the same 36px hit area, correcting for SVG padding. */
-:is([data-navigation-app=scheduled], [data-navigation-app=new-chat], [data-navigation-app=new-workspace]) {
+:is([data-navigation-app=scheduled], [data-navigation-app=new-chat]) {
   --navigation-rail-mask-size: 21.5px;
 }
 [data-navigation-app=knowledge] { --navigation-rail-mask-size: 25px }
@@ -489,7 +489,7 @@ button[data-messaging-entry] > [data-messaging-glyph] {
   box-sizing: border-box;
 }
 
-/* Compact rail only. In the expanded sidebar the actions live in More. */
+/* Home's new conversation action moves into More in the expanded sidebar. */
 [data-sidebar-creation] {
   display: flex;
   flex: none;

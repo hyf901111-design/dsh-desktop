@@ -16,8 +16,7 @@ export const sidebarShortcutCount = 6
 export type NavigationApp = typeof navigationApps[number] | FactoryAppId
 export type FactoryAppDestination = FactoryAppId | 'app-factory' | 'manage-apps'
 export type HomeApp = NavigationApp | FactoryAppDestination | 'messaging' | 'odyssey-cyclops'
-const sidebarActions = ['new-workspace', 'new-chat'] as const
-export type NavigationShortcut = NavigationApp | typeof sidebarActions[number]
+export type NavigationShortcut = NavigationApp | 'new-chat'
 export type NavigationRegion = 'top' | 'side'
 type TopShortcut = NavigationApp | 'messaging'
 export type NavigationShortcuts = {
@@ -35,7 +34,7 @@ export function isNavigationApp(value: unknown): value is NavigationApp {
 }
 
 export function isNavigationShortcut(value: unknown): value is NavigationShortcut {
-  return isNavigationApp(value) || sidebarActions.some(action => action === value)
+  return isNavigationApp(value) || value === 'new-chat'
 }
 
 function compactSidebar(slots: readonly (NavigationShortcut | null)[]) {

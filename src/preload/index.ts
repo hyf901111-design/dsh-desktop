@@ -913,20 +913,19 @@ function initializeUi(): void {
       }
       return
     }
-    if (app === 'new-workspace' || app === 'new-chat') {
-      if (app === 'new-chat' && region === 'side' && !document.querySelector('[data-sidebar-home][aria-pressed=true]')) return
-      if (app === 'new-chat' && region === 'top' && surface && !sessionId) {
+    if (app === 'new-chat') {
+      if (region === 'side' && !document.querySelector('[data-sidebar-home][aria-pressed=true]')) return
+      if (region === 'top' && surface && !sessionId) {
         const rail = document.querySelector('[data-dsh-sidebar-root]')
         if (rail && !rail.dispatchEvent(new CustomEvent('sherlock:sidebar-show-home',{bubbles:true,cancelable:true}))) return
       }
-      if (app === 'new-chat' && region === 'top' && surface === 'image-factory' && !sessionId) {
+      if (region === 'top' && surface === 'image-factory' && !sessionId) {
         imageFactory.restoreNewChat()
         workspaceSurfaceHost.revealConversation()
         return
       }
       const sidebar = document.querySelector('[data-dsh-sidebar-root]')
-      if (app === 'new-workspace') sidebar?.querySelector<HTMLButtonElement>('[data-sidebar-add-workspace]')?.click()
-      else sidebar?.querySelector('.hHd-Xa_newSessionGroup')?.dispatchEvent(new CustomEvent('sherlock:sidebar-new-chat', { bubbles: true }))
+      sidebar?.querySelector('.hHd-Xa_newSessionGroup')?.dispatchEvent(new CustomEvent('sherlock:sidebar-new-chat', { bubbles: true }))
       return
     }
     if (app === 'image-factory') {
