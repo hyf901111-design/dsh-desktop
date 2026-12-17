@@ -1,4 +1,4 @@
-import {patchOfficeCatalogHost, patchOfficeCatalogCache} from './office-catalog-checkpoints.mjs'
+import {patchOfficeCatalogHost, patchOfficeCatalogCache, sessionListMetadataVersion} from './office-catalog-checkpoints.mjs'
 // New documents bind their provisional session to the local profile or account.
 // Older clients recorded only participation. The desktop checks their existing
 // owner-keyed files, including recovery drafts, without moving document bytes.
@@ -58,21 +58,26 @@ export function patchAthenaSessionCatalog(source) {
 // A session can have several documents and turns from several apps. Keep only
 // membership here. The sidebar never needs to read message bodies or titles.
 export function foldSidebarApps(previous, event) {
-  let app
-  if (event.type === 'workspace-knowledge/copied') app = 'knowledge'
-  if (event.type === 'user/message' && event.data?.source?.kind === 'user') {
-    const mode = event.data.source.clientMode
-    if (['image','research','notes','spreadsheet','presentation','knowledge','browser','scheduled','integrations'].includes(mode)) app = mode
-  }
-  if (!app) return previous
-  app = app === 'notes' ? 'note' : app === 'image' ? 'image-factory' : app === 'integrations' ? 'plugin' : app
+  // Imports and copies belong to the document catalog, not the chat history.
+  if (event.type !== 'user/message' || event.data?.source?.kind !== 'user') return previous
+  const mode = event.data.source.clientMode
+  if (!['image','research','notes','spreadsheet','presentation','knowledge','browser','scheduled','integrations'].includes(mode)) return previous
+  const app = mode === 'notes' ? 'note' : mode === 'image' ? 'image-factory' : mode === 'integrations' ? 'plugin' : mode
   return previous?.includes(app) ? previous : [...(previous ?? []), app]
 }
 
 export function patchOfficeSessionHost(source) {
   source = patchPresentationCatalog(source)
-  if (source.includes('function foldSidebarApps(')) return source
   const start = 'function applySessionListMetadata(state, event) {'
+  const version = 'apply: applySessionListMetadata,\n\t\t\tview: (state) => state,\n\t\t\tstateVersion: '
+  const installed = source.indexOf('function foldSidebarApps(')
+  if (installed >= 0) {
+    if (source.includes(version + sessionListMetadataVersion)) return source
+    const end = source.indexOf(start, installed)
+    if (end < 0) throw Error('Sidebar app metadata fold drifted')
+    source = source.slice(0, installed) + foldSidebarApps.toString() + '\n' + source.slice(end)
+    return replaceOnce(source, version + '4', version + sessionListMetadataVersion)
+  }
   source = replaceOnce(source, start, foldSidebarApps.toString() + '\n' + start)
   const office = 'const office = foldOfficeScope(state.office, event);'
   source = replaceOnce(source, office, 'const sidebarApps = foldSidebarApps(state.sidebarApps, event);\n' + office)
@@ -80,8 +85,7 @@ export function patchOfficeSessionHost(source) {
     'return sidebarApps === state.sidebarApps && presentationTitleManaged === state.presentationTitleManaged &&')
   source = replaceOnce(source, '...(office ? {office} : {}),', '...(sidebarApps ? {sidebarApps} : {}), ...(office ? {office} : {}),')
   source = replaceOnce(source, 'presentationTitleManaged:z$1.boolean().optional(),', 'sidebarApps:z$1.array(z$1.string()).optional(), presentationTitleManaged:z$1.boolean().optional(),')
-  const version = 'apply: applySessionListMetadata,\n\t\t\tview: (state) => state,\n\t\t\tstateVersion: '
-  return replaceOnce(source, version+'3', version+'4')
+  return replaceOnce(source, version + '3', version + sessionListMetadataVersion)
 }
 
 function patchPresentationCatalog(source) {

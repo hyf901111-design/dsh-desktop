@@ -1,4 +1,6 @@
 // Imported into the native host bundle by the desktop's existing patch entry.
+export const sessionListMetadataVersion = 5
+
 function replaceOnce(source, before, after) {
   if (source.split(before).length !== 2) throw Error('Office catalog anchor drifted: ' + before.slice(0, 65))
   return source.replace(before, () => after)
@@ -18,7 +20,19 @@ export function patchOfficeCatalogHost(source) {
 
 export function patchOfficeCatalogCache(source) {
   const marker = '/* ework:office-catalog-list-snapshot */'
-  if (source.includes(marker)) return source.replace('sessionListMetadata:{ver:3,seq,val:metadata}', 'sessionListMetadata:{ver:4,seq,val:metadata}')
+  if (!source.includes('/* ework:office-catalog-knowledge-chat */')) {
+    // v4 counted a file copy as a Knowledge conversation. Only v4 rows that
+    // actually contain that flag need replay. Never mutate persisted records.
+    source = replaceOnce(source, 'const values = this.ctx.sessionProjections.viewCheckpoint(record.rows);', `
+    /* ework:office-catalog-knowledge-chat */
+    const list = record.rows.sessionListMetadata;
+    const compatible = list?.ver === 4 && !list.val?.sidebarApps?.includes('knowledge');
+    const values = this.ctx.sessionProjections.viewCheckpoint(compatible
+      ? { ...record.rows, sessionListMetadata: { ...list, ver: 5 } }
+      : record.rows);`)
+  }
+  if (source.includes(marker)) return source.replace(/sessionListMetadata:\{ver:[34],seq,val:metadata\}/,
+    `sessionListMetadata:{ver:${sessionListMetadataVersion},seq,val:metadata}`)
   const anchor = '\n\tinstallWritePath() {'
   return replaceOnce(source, anchor, `
   ${marker}
@@ -36,7 +50,7 @@ export function patchOfficeCatalogCache(source) {
     // just these two values. Opening the session restores other units normally.
     const rows = {
       ...(original && identityMatches(original.identity, identity) ? original.rows : {}),
-      sessionListMetadata:{ver:4,seq,val:metadata}, title:{ver:1,seq,val:title}
+      sessionListMetadata:{ver:${sessionListMetadataVersion},seq,val:metadata}, title:{ver:1,seq,val:title}
     };
     checkpoints.push({id:meta.id, original, record:{identity,rows}});
     const previous = this.cachedSnapshot(meta);
