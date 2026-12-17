@@ -54,6 +54,7 @@ import { mountUiLocalization } from './ui-localization'
 import { mountFloatingSurfaces } from './floating-surfaces'
 import { createComposerFeedbackSubmitter } from './composer-feedback'
 import commandMark from '../shared/command-mark.svg?raw'
+import { createCommandMarkMotion } from './command-mark'
 import { mountResearchBoardNotifications } from './research-board-notifications-ui'
 import { mountAccountUi } from './account-ui'
 import { mountHistoryIndexProgress } from './history-index-progress'
@@ -580,7 +581,13 @@ function initializeUi(): void {
   command.setAttribute('aria-label', '随声指令')
   command.setAttribute('aria-pressed', 'false')
   command.innerHTML = commandMark
-  command.onclick = () => { void ipcRenderer.invoke('quick-command:toggle') }
+  const commandMotion = createCommandMarkMotion(command)
+  command.onclick = () => {
+    commandMotion.pulse()
+    void ipcRenderer.invoke('quick-command:toggle')
+  }
+  ipcRenderer.on('quick-command:meter', (_, speech, level) => commandMotion.update(speech,level))
+  window.addEventListener('pagehide', commandMotion.dispose, {once:true})
   ipcRenderer.on('quick-command:shown', (_, shown) => command.setAttribute('aria-pressed', String(shown)))
   mountAccountUi(document, async (action, input) => {
     if (['login', 'register', 'logout', 'password'].includes(action)) {

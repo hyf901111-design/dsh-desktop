@@ -1,5 +1,5 @@
 const { ipcRenderer } = require('electron')
-const { mountGenerationStrands } = require('./app-factory/generation-strands.ts')
+const { createCommandMarkMotion } = require('./command-mark.ts')
 
 window.addEventListener('DOMContentLoaded', () => {
   const $ = id => document.getElementById(id)
@@ -10,11 +10,10 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   const input = document.querySelector('input')
   const main = document.querySelector('main')
-  const sphere = document.querySelector('canvas')
-  const motion = window.matchMedia('(prefers-reduced-motion:reduce)')
+  const mark = createCommandMarkMotion($('mark'))
   main.classList.toggle('solid', process.platform !== 'darwin')
   const dispatch = (action, value) => ipcRenderer.send('quick-command:action', action, value)
-  let state = {}, shortcut = '', draft = '', disposeSphere
+  let state = {}, shortcut = '', draft = ''
 
   function expand(yes) {
     if (main.classList.contains('expanded') === yes) return
@@ -82,27 +81,19 @@ window.addEventListener('DOMContentLoaded', () => {
     if (state.speech && !previous.speech) {
       draft = input.value
       input.readOnly = true
-      $('mark').classList.add('voice')
-      disposeSphere = mountGenerationStrands(sphere, motion, () => state.level || 0)
     }
     if (!state.speech && previous.speech) {
-      disposeSphere?.()
-      disposeSphere = undefined
-      $('mark').classList.remove('voice')
       input.readOnly = false
       input.value = draft
     }
-    if (state.speech) {
-      const amount = Math.sqrt(Math.max(0, Math.min(1, state.level * 2.6)))
-      sphere.style.setProperty('--size', String(motion.matches ? 1 : .84 + .29 * amount))
-      if (input.value !== state.partial) {
-        input.value = state.partial
-        input.scrollLeft = input.scrollWidth
-      }
+    if (state.speech || previous.speech) mark.update(state.speech, state.level)
+    if (state.speech && input.value !== state.partial) {
+      input.value = state.partial
+      input.scrollLeft = input.scrollWidth
     }
     if (state.message === previous.message && state.speech === previous.speech && state.running === previous.running) return
     expand(false)
     render()
   })
-  window.addEventListener('pagehide', () => disposeSphere?.(), { once:true })
+  window.addEventListener('pagehide', mark.dispose, { once:true })
 })

@@ -17,9 +17,6 @@ main.solid{background:color-mix(in srgb,Canvas 93%,transparent);backdrop-filter:
 .row{height:54px;padding:0 12px 0 11px;gap:4px}
 #mark{width:34px;height:42px;justify-content:center;cursor:grab;position:relative}
 #mark svg{width:24px;height:24px}
-canvas{position:absolute;width:39px;height:39px;transform:scale(var(--size,1));transition:transform 105ms ease-out}
-canvas:not([data-rendered]){background:radial-gradient(ellipse 44% 12% at 50% 51%,#fff,#fff0),radial-gradient(circle at 50% 50%,#303030 30%,#666 57%,transparent 63%)}
-#mark.voice svg,#mark:not(.voice) canvas{display:none}
 .field{position:relative;flex:1;min-width:0;margin:0 3px}
 button,input,#full{-webkit-app-region:no-drag}
 input,#status{width:100%;margin:0;background:none;color:inherit;font:inherit;font-size:14.5px;line-height:30px;border:none;outline:none;padding:0}
@@ -40,11 +37,10 @@ button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8
 main.expanded #more svg{transform:rotate(180deg)}
 #full{margin:0 16px;padding:7px 0 0;max-height:70px;overflow:auto;scrollbar-width:thin;white-space:pre-wrap;user-select:text;line-height:20px;font-size:13px;border-top:1px solid var(--hairline)}
 [hidden]{display:none!important}
-@media(prefers-reduced-motion:reduce){canvas{transition:none}}
 </style>
 <main>
   <div class="row">
-    <div id="mark" title="随声指令 · 拖动浮条"><!--mark--><canvas aria-hidden="true"></canvas></div>
+    <div id="mark" title="随声指令 · 拖动浮条"><!--mark--></div>
     <div class="field">
       <input type="text" maxlength="2000" placeholder="输入指令或按住说话" aria-label="输入电脑操作指令" autofocus autocomplete="off">
       <span id="status" role="status"></span>

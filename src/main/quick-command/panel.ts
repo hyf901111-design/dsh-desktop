@@ -59,7 +59,13 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     }
     const path = join(app.getPath('userData'), 'quick-commands', createHash('sha256').update(owner() || 'local').digest('hex'))
     const execution = new CommandExecution(rpc, path, refreshModels)
+    let metering = false
     const controller = new CommandController(voice, execution, state => {
+      // The sidebar receives only the capture phase and normalized volume.
+      if (active?.window === window && !contents.isDestroyed() && (state.speech || metering)) {
+        contents.send('quick-command:meter', state.speech, state.level)
+        metering = !!state.speech
+      }
       if (!window.isDestroyed()) window.webContents.send('quick-command:state', state)
     })
     const chord = 'Control+Alt+Space'
@@ -76,7 +82,10 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       contents.off('did-start-navigation', navigation)
       contents.off('render-process-gone', dispose)
       parent?.off('closed', dispose)
-      if (!contents.isDestroyed()) contents.send('quick-command:shown', false)
+      if (!contents.isDestroyed()) {
+        if (metering) contents.send('quick-command:meter', undefined, 0)
+        contents.send('quick-command:shown', false)
+      }
       if (!dismiss.isDestroyed()) dismiss.destroy()
       if (!window.isDestroyed()) window.destroy()
     }
