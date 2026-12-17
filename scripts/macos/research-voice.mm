@@ -679,7 +679,9 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   const size_t tail = clip.last;
   const double quiet = clip.quiet();
   const BOOL eligible = clip.eligible();
-  const BOOL start = eligible && tail != session->analyzed && quiet >= .14;
+  // Weak final fricatives can sit below a noisy room's activity threshold.
+  // Include an extra hardware buffer in the decode, inside the same pause.
+  const BOOL start = eligible && tail != session->analyzed && quiet >= .23;
   auto samples = start ? clip.clip() : std::vector<float>();
   os_unfair_lock_unlock(&session->audioLock);
   if (!eligible) return NO;
