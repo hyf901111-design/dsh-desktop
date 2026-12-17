@@ -10,12 +10,14 @@ export function imageBriefText(text) {
 export function canvasLayoutIntent(text) {
   const body = imageBriefText(text).replace(/“[^”]*”|「[^」]*」|"[^"]*"/gu, '…')
   if (/文档|表格|简历|文件|幻灯片|演示稿|报告|快评|网页|邮件|代码|文章|附件|工作簿|工作表|\b(?:word|excel|slides?|document|spreadsheet|files?|pptx?|docx?|xlsx?|pdf)\b/iu.test(body)) return
-  const layout = /排版|排布|排列|重排|版面|版式|布局|构图|间距|对齐|留白|边距|排一下|排一排|排得|排的|\b(?:layout|spacing|alignment|rearrange|reflow|realign|tidy up)\b/iu
+  const layout = /排版|排布|排列|重排|版面|版式|布局|构图|间距|对齐|留白|边距|排一下|排一排|排得|排的|(?:整理|重整|摆好).{0,8}(?:画布|画板|图层|元素)|(?:画布|画板|图层|元素).{0,6}(?:整理|重整|摆好)|\b(?:layout|spacing|alignment|rearrange|reflow|realign|tidy up)\b/iu
   if (!layout.test(body)) return
+  if (/(?:别|不要|不用|无需|禁止)(?:再|先|直接|帮我|重新|动手)?(?:整理|调整|优化|重排|排版|改|动|执行)|(?:好不好|行不行|可以吗|好吗|吗|么)[。!！\s]*$/u.test(body)) return 'discuss'
   if (/建议|方案|思路|教程|解释|如何|怎么|为什么|觉得|是否|合适吗|只讨论|只分析|不要(?:动手|实际|执行|修改|调整|改图|排版|改动)|不(?:用|要|必)改[。!！,，\s]*$|先不|暂不|请勿|别改|[?？]|\b(?:how|suggest|explain|do not|don.t|advice)\b/iu.test(body)) return 'discuss'
-  if (/生成|重新画|重绘|换(?:个|一张|掉|成)|替换|新建|做一|设计一|创建|修改文案|改成|改为|改写|删除|加上|\b(?:create|generate|replace|redraw)\b/iu.test(body)) return
+  const direction=body.replace(/(布局|排版|版面|版式|构图|间距|留白|边距)(?:改成|改为|换成|调整为|换个)/gu,'$1调整')
+  if (/生成|重新画|重绘|换(?:个|一张|掉|成)|替换|新建|做一|设计一|创建|修改文案|改成|改为|改写|删除|加上|\b(?:create|generate|replace|redraw)\b/iu.test(direction)) return
   const action = /^(?:(?:请你?|麻烦你?|能不能|能否|帮我|给我|把|将|对|再|重新|整体|一下|先|继续|直接|这个|这张|当前|整个|所有|的|上|里|中|下|画布|画板|图片|图像|模板|海报|图层|元素|文字|标题|版面|版式|排版|布局|构图|间距|边距|留白)\s*)*(?:整理|梳理|调整|优化|美化|改善|修改|重排|重做|重整|改进|对齐|排列|排布|排一下|排下|排一排|排得|排的|排版(?:一下|下|吧|$)|改一下|改下|调一下|调下)/u
-  return body.split(/[，,。;；!！\n]/u).some(part=>action.test(part.trim()) ||
+  return direction.split(/[，,。;；!！\n]/u).some(part=>action.test(part.trim()) ||
     /^(?:please )?(?:rearrange|reflow|realign|tidy up|fix|improve|adjust|clean up|redo|optimize)\b/iu.test(part.trim())) ? 'edit' : 'discuss'
 }
 

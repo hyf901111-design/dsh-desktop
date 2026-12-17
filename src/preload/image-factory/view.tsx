@@ -1,7 +1,7 @@
 import { formatDesktopShortcut, primaryShortcutModifier } from '../../shared/keyboard-shortcuts'
 import { mountWorkspaceKnowledgeDrop } from '../knowledge/office-drop'
 import { canOpenKnowledgeImage } from '../../shared/knowledge-library'
-import { startsNewImage } from '../../../packages/dsh-research-task-runtime/image-canvas-intent.js'
+import { canvasLayoutIntent, startsNewImage } from '../../../packages/dsh-research-task-runtime/image-canvas-intent.js'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
@@ -28,7 +28,7 @@ import { aiWatermarkColor, aiWatermarkFamily, aiWatermarkLayout, aiWatermarkText
 import { applyRegion, between, canvasFor, canvasPoint, canvasRatioPresets, drawContainedRaster, drawFit, encode, loadRaster, preservesRegionTransparency, providerDimensions, providerSize, ratios,
   regionEditBounds, regionEditFrame, requestedImageSize, type Point, type Raster, type Region, type Size } from './raster'
 import { drawImageLayer, drawLayers, imageFonts, imageLayerBounds, moveLayer, normalRotation, placedImageRegions, renderCanvasPreview, resizeImageLayer, rotateVector, rotationBetween, originalCanvasSize, resizeTextLayer, textLayerStyle, textResizeHandles, textTopInsideCanvas,
-  type CanvasLayer, type ImageScene, type TextLayer, type TextResizeHandle } from './layers'
+  imageLayerFrame, placeCanvasImage, type CanvasLayer, type ImageScene, type TextLayer, type TextResizeHandle } from './layers'
 import styles from './style.css?raw'
 
 export const imageFactoryOpenEvent = 'sherlock:image-factory-open'
@@ -43,7 +43,7 @@ type T = (zh: string, en: string) => string
 type LiveLayers = { pending: number; settled: boolean; imageFailed: boolean
   images: Set<string>; imageRead?: AbortController; ignored: Set<string> }
 type CanvasJob = { id: string; sessionId: string; scope: CanvasScope; scene?: ImageScene; edit?: { area: Region; frame: Region; preserveTransparency: boolean; original?: Raster; composition?: Raster };
-  targets?: { key: number; layer: CanvasLayer }[]; live?: LiveLayers; cutout?: boolean; size: Size; title: string; delivering: boolean; release(): void }
+  targets?: { key: number; layer: CanvasLayer }[]; layoutOnly?: boolean; live?: LiveLayers; cutout?: boolean; size: Size; title: string; delivering: boolean; release(): void }
 type PosterPlayback = {runId: string; signal: AbortSignal; wait: (ms: number) => Promise<void>}
 type PosterPreview = {jobId: string; scene: ImageScene; layers: CanvasLayer[]; activeId: string}
 type SelectionDraft = { area: Region; text: string; requestId?: string; phase?: 'sending' | 'processing'; error?: string }
@@ -1245,7 +1245,8 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
           area: selection, frame: regionEditFrame(selection, outputSize, projected ?? image.raster),
           preserveTransparency: preservesRegionTransparency(prompt), original: projected,
         } : undefined
-        job = { id, sessionId, scope: requestedScope, scene: base, edit, targets, cutout: cutout === true, size, title, delivering: false, release: releaseSource }
+        job = { id, sessionId, scope: requestedScope, scene: base, edit, targets, cutout: cutout === true, size, title, delivering: false, release: releaseSource,
+          layoutOnly:wholeCanvas && canvasLayoutIntent(prompt)==='edit' }
         active.current.set(id, job)
         let reference
         if (edit && painted && base) {
@@ -1281,7 +1282,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
           let details = description
           if (wholeCanvas) details = JSON.stringify({
             content: layer.kind === 'text' ? layer.text : description,
-            ...(layer.kind === 'image' ? layer.frame : { x: layer.x, y: layer.y, width: layer.width }),
+            ...(layer.kind === 'image' ? imageLayerFrame(layer, base!) : { x: layer.x, y: layer.y, width: layer.width }),
             ...(layer.kind !== 'text' && layer.kind !== 'image' && { height: layer.height }),
             ...(layer.kind === 'text' && {fontSize:layer.fontSize,color:layer.color,weight:layer.weight,align:layer.align}),
             ...(layer.kind === 'brand' && layer.colors && {colors:layer.colors}),
@@ -1341,7 +1342,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       const job = active.current.get(id)
       const blobUrl = typeof url === 'string' && url.startsWith('blob:') ? url : undefined
       if (live === true && blobUrl) event.preventDefault()
-      if (!job?.targets || job.sessionId !== sessionId || job.delivering || job.live?.settled || job.live && !live) {
+      if (!job?.targets || job.sessionId !== sessionId || job.delivering || job.live?.settled || job.live && !live || job.layoutOnly && blobUrl) {
         if (blobUrl) URL.revokeObjectURL(blobUrl)
         return
       }
@@ -1373,7 +1374,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
               if (!next || state.ignored.has(layer.id)) return layer
               if (layer.kind === 'image') {
                 if (scene.width !== job.size.width || scene.height !== job.size.height) return layer
-                previousImageUrl = layer.raster.url
+                if (next.kind === 'image' && next.raster !== layer.raster) previousImageUrl = layer.raster.url
               }
               changed.push(layer.id)
               return next
@@ -1392,7 +1393,14 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
           const changes = new Map<CanvasLayer, CanvasLayer>()
           for (const {key, patch} of edits ?? []) {
             const layer = job.targets.find(row => row.key === key)?.layer
-            if (!layer || layer.kind === 'image' || !patch || state.ignored.has(layer.id)) continue
+            if (!layer || !patch || state.ignored.has(layer.id)) continue
+            if (layer.kind === 'image') {
+              if (job.layoutOnly) {
+                const next = placeCanvasImage(layer,job.size,patch)
+                if (next !== layer) changes.set(layer,next)
+              }
+              continue
+            }
             const previous = (changes.get(layer) ?? layer) as EditableLayer
             const next = patchTargetLayer(previous, patch)
             if (Object.entries(next).some(([key, value]) => Reflect.get(previous, key) !== value)) changes.set(layer, next)

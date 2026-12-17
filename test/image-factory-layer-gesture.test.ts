@@ -23,7 +23,7 @@ async function withLiveCanvas(check: (f: {
   id:string; owner:string; canvas:StoredCanvas; writes:CanvasWrite[]
   send(edits: {key:number;patch:object}[], sessionId?: string):Promise<void>
   select(scope:string):Promise<void>; settle(error?:string):Promise<void>
-}) => Promise<void>, withImage: boolean | 'only' = false) {
+}) => Promise<void>, withImage: boolean | 'only' = false, prompt='更换主题') {
   const owner = 'live-owner', id = randomUUID()
   const canvas: StoredCanvas = {version:1,id:randomUUID(),title:'海报',width:800,height:1000,layers:[
     {kind:'text',id:randomUUID(),text:'旧标题',fontSize:40,width:.8,x:.1,y:.1,align:'left',color:'#000000',family:'system-ui',weight:400},
@@ -31,7 +31,8 @@ async function withLiveCanvas(check: (f: {
     {kind:'brand',id:randomUUID(),asset:'logo-blue',x:0,y:.8,width:.3,height:.1},
   ]}
   if (withImage === 'only') canvas.layers = []
-  if (withImage) canvas.layers.push({kind:'image',id:randomUUID(),assetId:randomUUID(),mediaType:'image/png'})
+  if (withImage) canvas.layers.push({kind:'image',id:randomUUID(),assetId:randomUUID(),mediaType:'image/png',
+    ...(prompt==='重新整理下排版' && {frame:{x:-.2,y:-.1,width:.75,height:.75}})})
   const other = {...canvas,id:randomUUID(),title:'其他会话'}
   const records = new Map([ [owner,canvas], ['other',other] ])
   const writes:CanvasWrite[] = []
@@ -58,7 +59,7 @@ async function withLiveCanvas(check: (f: {
     await act(async()=>factory.openInSession(owner))
     await select(owner)
     const prepared = new Promise(resolve=>document.addEventListener('sherlock:image-factory-prepared',e=>resolve((e as CustomEvent).detail),{once:true}))
-    await act(async()=>{ emit('prepare',{id,scope:owner,sessionId:owner,editSceneId:canvas.id,prompt:'更换主题'}); await prepared })
+    await act(async()=>{ emit('prepare',{id,scope:owner,sessionId:owner,editSceneId:canvas.id,prompt}); await prepared })
     expect(await prepared).toMatchObject({id,operation:withImage === 'only' ? 'edit' : 'layer'})
     await check({id,owner,canvas,writes,select,
       send:async(edits,sessionId=owner)=>{await act(async()=>{emit('deliver-layers',{id,sessionId,edits,live:true})})},
@@ -94,6 +95,20 @@ it('shows each live receipt before settlement, ignores repeats, and undoes the w
     expect(writes.at(-1)?.canvas.layers).toEqual(canvas.layers)
     expect(undo.disabled).toBe(true)
   })
+})
+
+it('can bring a displaced background back under a title and undo both without replacing its asset',async()=>{
+  await withLiveCanvas(async({send,settle,writes,canvas})=>{
+    const image=canvas.layers[3]!
+    await send([{key:4,patch:{cover:true}},{key:1,patch:{y:.72}}])
+    expect(writes.at(-1)?.canvas.layers[3]).toMatchObject({...image,frame:{x:0,y:0,width:1,height:1}})
+    expect(writes.at(-1)?.canvas.layers[0]).toMatchObject({text:'旧标题',y:.72})
+    await send([{key:4,patch:{width:.8,x:.1}}])
+    expect(writes.at(-1)?.canvas.layers[3]).toMatchObject({...image,frame:{x:.1,y:0,width:.8,height:.8}})
+    await settle()
+    await act(async()=>document.querySelector<HTMLButtonElement>('[aria-label="上一步"]')!.click())
+    expect(writes.at(-1)?.canvas.layers).toEqual(canvas.layers)
+  },true,'重新整理下排版')
 })
 
 it('preserves manual edits and undo while the remaining background receipts stay bound to their originating canvas', async()=>{

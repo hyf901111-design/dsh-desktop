@@ -83,7 +83,7 @@ function watchImageLayerJob(session, job, { win, owns, active, promote, deliver,
     }
     if (call.isError) return
     for (const [target, patch] of readImageLayerReceipts([node], job.id)) {
-      if (!targets.has(target) || targets.get(target) === 'image') continue
+      if (!targets.has(target) || (targets.get(target) === 'image' && !job.layoutOnly)) continue
       appliedCalls.add(callId)
       job.admitted = true
       const previous = values.get(target) ?? new Map()
@@ -391,7 +391,8 @@ export function installImageFactoryContext({
         title: receiptTitle, internalReference: !!reference, editBounds, targetLayers, ...(canvasPreview && {canvasPreview: true}), ...(wholeCanvas && { wholeCanvas: true }) }) }
       if (canvasPreview) next.push({ type: 'image', data: canvasPreview.data, mediaType: canvasPreview.mediaType, name: '画布预览' })
       if (reference) next.push({ type: 'image', data: reference.data, mediaType: reference.mediaType, name: targetLayers?.find(layer => layer.kind === 'image')?.label ?? '当前画布' })
-      jobs.set(id, { id, sessionId, targetLayers, draft: scope === null, timer: win.setTimeout(() => finish(id), 615000) })
+      jobs.set(id, { id, sessionId, targetLayers, layoutOnly:wholeCanvas && canvasLayoutIntent(text)==='edit',
+        draft: scope === null, timer: win.setTimeout(() => finish(id), 615000) })
       return { content: next, id }
     } catch (error) { finish(id); throw error }
   }

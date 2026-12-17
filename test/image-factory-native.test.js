@@ -1528,6 +1528,18 @@ it.each(['换成金科黑客松大赛的主题','重新整理下排版','帮我�
     expect(imageFactoryDisplayContent(sent)).toEqual(content)
     expect(imageFactoryQueueRow({content:sent,text:null}).preview).toBe(prompt+' [image] [image] [image]')
     expect(sent.slice(4)).toEqual([{type:'image',name:'画布预览',...canvasPreview},{type:'image',name:'模板底图',...reference}])
+    const deliver=vi.fn(), id=readImageFactoryContext(sent[0].text).id
+    f.doc.addEventListener('sherlock:image-factory-deliver-layers',deliver)
+    f.state.chat.order=['current','layout']
+    f.state.chat.nodes=new Map([
+      ['current',{kind:'user',data:{content:sent}}],
+      ['layout',{kind:'tool-call',data:{root:{name:'image_edit_layer',callId:'layout',content:[
+        {type:'text',text:JSON.stringify({kind:'odyssey-image-layer-edit',id,target:1,patch:{cover:true}})},
+      ]}}}],
+    ])
+    for(const notify of f.listeners)notify()
+    if(prompt.startsWith('换成')) expect(deliver).not.toHaveBeenCalled()
+    else expect(deliver.mock.calls[0][0].detail).toMatchObject({live:true,edits:[{key:1,patch:{cover:true}}]})
   } finally { f.binding.dispose();await f.win.happyDOM.abort() }
 })
 

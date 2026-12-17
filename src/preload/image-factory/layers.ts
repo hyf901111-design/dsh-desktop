@@ -65,6 +65,31 @@ export function imageLayerBounds(layer: ImageLayer, canvas: Size) {
     : containedRasterBounds(layer.raster, canvas)
 }
 
+export function imageLayerFrame(layer: ImageLayer, canvas: Size) {
+  if (layer.frame) return layer.frame
+  const box = imageLayerBounds(layer, canvas)
+  return { x:box.x / canvas.width, y:box.y / canvas.height, width:box.width / canvas.width, height:box.height / canvas.height }
+}
+
+// Layout is non-destructive. Move the same asset, keep the source pixels
+// and derive the other dimension from the original (not the canvas) ratio.
+export function placeCanvasImage(layer:ImageLayer, canvas:Size, patch:Record<string,unknown>): ImageLayer {
+  const old = imageLayerFrame(layer,canvas)
+  const ratio = layer.raster.width / layer.raster.height * canvas.height / canvas.width
+  const cover = patch.cover === true
+  const valid = (v:unknown, min:number, max:number):v is number =>
+    typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max
+  const width = cover ? Math.max(1,ratio) : valid(patch.width,.005,2) ? patch.width :
+    valid(patch.height,.005,2) ? patch.height * ratio : old.width
+  const height = cover ? Math.max(1,1/ratio) : width === old.width ? old.height : width / ratio
+  const x = cover ? (1-width)/2 : valid(patch.x,-2,2) ? patch.x : old.x
+  const y = cover ? (1-height)/2 : valid(patch.y,-2,2) ? patch.y : old.y
+  const rotation = cover ? 0 : valid(patch.rotation,-180,180) ? patch.rotation : layer.rotation
+  if (Math.max(width,height)>8 || x>=1 || y>=1 || x+width<=0 || y+height<=0) return layer
+  if (x===old.x && y===old.y && width===old.width && height===old.height && (rotation??0)===(layer.rotation??0)) return layer
+  return {...layer, frame:{x,y,width,height},rotation}
+}
+
 export function rotateVector(point: Point, degrees: number): Point {
   const angle = degrees * Math.PI / 180
   const cos = Math.cos(angle), sin = Math.sin(angle)

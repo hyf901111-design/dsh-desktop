@@ -119,7 +119,7 @@ it('keeps the public source pair alongside the selected image operation without 
  const offline=imageFactoryPrompt('请勿联网，把选区改成深绿色。',{...factory,operation:'region',editBounds:{left:.1,top:.1,right:.9,bottom:.9}})
  expect(names(route('image',offline).wire)).toEqual(['image_generate'])
 })
-it.each(['重新整理下排版','帮我整理一下画布布局','把画布重新排版','重新排一下','请调整留白和标题间距','海报排版优化一下','Please improve the layout'])('confines %s to this image turn, even on tool replay',text=>{
+it.each(['重新整理下排版','帮我整理一下画布布局','把画布重新排版','重新排一下','请调整留白和标题间距','海报排版优化一下','Please improve the layout','帮我重新整理一下画布','把排版改成左右分栏'])('confines %s to this image turn, even on tool replay',text=>{
  const layers={...factory,operation:'layer',wholeCanvas:true,canvasPreview:true,
   targetLayers:[{key:1,kind:'image',label:'底图',description:''},{key:2,kind:'text',label:'主标题',description:'山海长跑'}]}
  const {wire,turn}=route('image',imageFactoryPrompt(text,layers))
@@ -139,9 +139,20 @@ it.each(['重新整理下排版','帮我整理一下画布布局','把画布重�
 })
 
 it('keeps layout discussion read-only without affecting explicit documents',()=>{
- for(const text of ['排版怎么样？','只给排版建议','重新整理排版，先不要改图','如何调整图层间距'])
+ for(const text of ['排版怎么样？','只给排版建议','重新整理排版，先不要改图','如何调整图层间距','不要重新整理排版','把画布排版改一下但先别动','整理排版可以吗'])
   expect(names(route('image',text).wire)).toEqual(web)
  expect(names(route('image','帮我整理下附件文档的排版').wire)).toContain('Bash')
+})
+
+it('keeps the shared assistant directory unavailable in image mode even for unknown wording',()=>{
+ const files=['Bash','read','read_image','write','run_code','edit','list','computer_use','delegate']
+ for(const text of ['重新弄一下','把这块捋顺','让它松一点','把标志往上挪','把上一版再优化下']){
+  const {turn}=route('image',text)
+  expect(names(routeModeTools({tools:files.map(name=>({name}))},turn))).toEqual([])
+  for(const name of files)expect(disallowedModeTool(turn,name,{})).toBeTruthy()
+ }
+ expect(names(route('conversation','重新弄一下').wire)).toContain('Bash')
+ expect(names(route('image','读取附件中的设计要求').wire)).toContain('Bash')
 })
 
 it('routes an implicit edit of the current raster or layered canvas to its native tools',()=>{

@@ -137,6 +137,23 @@ it('keeps the rendered canvas for model context and sends only the source raster
  f.agent.session.events.push({type:'user/message',data:{id:'next',source:{kind:'user'},content:[{type:'text',text:'重绘前一张参考图'}]}})
  await expect(f.call({reference_image_ids:[preview.attachmentId]})).rejects.toThrow('当前会话已有')
 })
+it('reflows a poster in one batch without changing the original copy, colors or underlying asset',async()=>{
+ const f=fixture({uploaded:true}), user=f.agent.session.events[1].data
+ user.source.clientMode='image'
+ user.content[0].text=imageFactoryPrompt('重新整理下排版',{
+  id:'11898f5e-5fab-4913-b241-267ac863be0c',operation:'layer',size:'1024x1536',
+  width:900,height:1200,title:'海报',wholeCanvas:true,canvasPreview:true,internalReference:true,
+  targetLayers:[{key:1,kind:'image',label:'底图',description:'{}'},{key:2,kind:'text',label:'标题',description:'山海长跑'},
+    {key:3,kind:'brand',label:'标识',description:'logo-blue'}],
+ })
+ const apply=args=>f.tools.get('image_edit_layer').execute(args,{agent:f.agent})
+ const result=await apply({edits:[{target:1,cover:true},{target:2,y:.8,align:'center'},{target:3,x:.1}]})
+ expect(result.edits.map(e=>e.patch)).toEqual([{cover:true},{y:.8,align:'center'},{x:.1}])
+ expect(f.prompts[0].text({agent:f.agent})).toContain('画布排版')
+ for(const edit of [{target:2,text:'别的标题'},{target:3,asset:'logo-white'},{target:2,color:'#ffffff'},{target:1,cover:true,x:0},{target:1,markColor:'#111111'}])
+  await expect(apply(edit)).rejects.toThrow(/排版/)
+ expect(f.request).not.toHaveBeenCalled()
+})
 it('edits the sole native text layer from the current canvas without generating an image', async () => {
  const f=fixture({uploaded:true}),user=f.agent.session.events[1].data
  user.source.clientMode='image'

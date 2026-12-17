@@ -19,7 +19,7 @@ const modes = {
   notes: '笔记。用户要求读取或更改笔记时，用 notes.blocks.read 取得授权范围、块标识和 revision，再按请求操作。',
   spreadsheet: '表格。用户要求读取或编辑时，直接用 spreadsheet.inspect 获取工作簿、引用与 revision；用 spreadsheet.apply 保存真实单元格、公式和图表。只以保存回执确认。',
   presentation: '演示。实际读稿和改稿先用 presentation.inspect 读取引用、稳定 slideId 和 revision。按 nextPage 读取多页，按标注的 slideId、节点和范围执行 presentation.apply，按保存回执确认。',
-  image: '图像。可讨论任何话题，也可分析用户引用的图片和图层。当前画布、选区和历史成图都是参考。本轮明确要求出图、改图或操作图层时才使用对应图像工具。',
+  image: '图像。可讨论任何话题，也可分析用户引用的图片和图层。本轮明确要求出图、改图或操作图层时才使用对应图像工具。省略对象的操作指当前画布。没有本轮画布或选区时请用户重新打开，禁止从工作目录或历史成果猜测目标。',
   knowledge: '知识库。按标题检索本人资料使用 knowledge.local.search；按主题找正文、PPT 原页或材料用 scope=content。优先用清晰的主题词，必要时换一组同义词。coverage 尚有 pending、partial 或 unreadable 时，需要说明可检索范围。查看列表或筛选先用 knowledge.inspect。查找共享资料直接用 knowledge.shared.search，再按真实标识读取和引用。',
   browser: '浏览器。用户问当前页面时先用随消息附带的网页正文。需要补读、刷新或定位控件时，用 browser_use 的 observe 读取当前标签；明确要求打开网址时用 open，后续操作沿用实际观察回执。',
   trajectory: '轨迹。可以讨论工作过程及其他话题。仅依据可见会话记录或用户提供的证据说明执行状态。',
@@ -338,7 +338,7 @@ function turnCapabilities(turn) {
 function imageToolAllowed(turn, name) {
   if (!turn.image) return false
   const layers = turn.factory?.targetLayers ?? (turn.factory?.targetLayer ? [turn.factory.targetLayer] : [])
-  return name === 'image_edit_layer' ? layers.some(layer => layer.kind !== 'image') :
+  return name === 'image_edit_layer' ? layers.some(layer => layer.kind !== 'image') || Boolean(turn.factory?.wholeCanvas && canvasLayoutIntent(turn.text)==='edit') :
     !layers.length || layers.some(layer => layer.kind === 'image')
 }
 
@@ -373,6 +373,16 @@ function basisPointChange(text) {
     points + ' 个百分点 = ' + bp + ' bp。围绕所问区间作答，说明方向时保持算式和结论一致。'
 }
 
+// Image chats share a directory with other apps. An unfamiliar phrase must
+// never implicitly grant file or shell access. Explicit file tasks retain
+// normal routing, as do the existing scoped app and public data tools.
+function imageToolInScope(turn,name) {
+  if (turn.mode !== 'image' || turn.appFactory || turn.video || turn.namedMarkdown) return true
+  if (!turn.factory && /附件|📎|文档|文件|文件夹|目录|工作区|项目中|本地路径|表格|简历|幻灯片|演示稿|工作簿|工作表|终端|命令行|(?:^|\s)(?:~?\/|[A-Z]:\\)|\b(?:word|excel|slides?|documents?|spreadsheet|files?|attachments?|folder|directory|terminal|pptx?|docx?|xlsx?|pdf|csv)\b/iu.test(turn.text)) return true
+  return imageTools.has(name) || publicWebTools.includes(name) || name===workspaceAttachmentTool ||
+    ['client_capabilities','client_action','browser_use','financial_query','public_data_query','ask_user_question'].includes(name)
+}
+
 // Both the published catalog and the execution hook must obey the same
 // boundary, including stale queued turns without a valid canvas snapshot.
 function layoutScope(turn) {
@@ -383,7 +393,7 @@ function layoutScope(turn) {
   const canvas = turn.factory
   if (canvas?.operation === 'layer' && (!canvas.wholeCanvas || canvas.canvasPreview) &&
       imageToolAllowed(turn,'image_edit_layer')) return {tool:'image_edit_layer',
-    prompt:'仅整理本轮绑定的画布。按当前图层编号调整位置、尺寸、对齐、字号和留白，保留原文、底图与品牌素材。检查边界和遮挡，用 image_edit_layer 提交修改，根据实际回执说明结果。'}
+    prompt:'仅整理本轮绑定的画布。按当前图层编号调整位置、尺寸、对齐、字号和留白，保留原文、底图与品牌素材。先检查底图是否偏出边界、是否有意外透明区域，再检查文字是否落在承托色块内。使用 image_edit_layer 一次提交排版，根据实际回执说明结果。'}
   if (canvas?.operation === 'edit' && canvas.internalReference)
     return {tool:'image_generate',prompt:'仅在本轮绑定的原图上调整构图，保留画面主题、文案和品牌。'}
   if (canvas?.operation === 'region' || canvas?.operation === 'cutout') return
@@ -491,6 +501,7 @@ export function routeModeTools(request, turn) {
   const exclusiveImage = turn.image && !research && !turn.shared && !(turn.appEdit && turn.mode !== 'image') && !turn.hasFile && !additionalEvidence.test(turn.text)
   const tools = request.tools.flatMap(tool => {
     if (layout?.discuss && !publicWebTools.includes(tool.name)) return []
+    if (!imageToolInScope(turn,tool.name)) return []
     // The bound App Factory turn scopes these tools. General conversation
     // routing can mistake a dashboard or browser in the app brief for a mode change.
     if (turn.appFactory && ['app_factory','ask_user_question','run_code'].includes(tool.name)) return [tool]
@@ -535,6 +546,7 @@ export function disallowedModeTool(turn, name, args) {
   if (turn.noTools) return '用户要求直接作答，本轮不使用工具。'
   const layout = layoutScope(turn)
   if (layout && !(layout.discuss && publicWebTools.includes(name)) && (!layout.tool || name !== layout.tool)) return layout.prompt
+  if (!imageToolInScope(turn,name)) return '本轮图像操作没有指定工作区文件，请使用当前画布或请用户明确对象。'
   if (turn.welcomeHelp) return '直接根据本轮欢迎页信息回答功能用途。'
   if (turn.backgroundWork && isVisibleCapabilityTool(name)) return '群聊后台工作无法操作未绑定的前台视图。请使用工作区内的工具。'
   if (turn.mode === 'messaging') {
