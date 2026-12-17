@@ -516,6 +516,10 @@ it('delivers only finalized command segments, with the same capture active until
   const req={sessionId:'command',requestId:'continue-listening'}
   const sink=vi.fn()
   controller.startCommand(req,sink)
+  emit({type:'input-stalled'})
+  emit({type:'input-restored'})
+  expect(sink).toHaveBeenCalledWith({...req,type:'input-stalled'})
+  expect(sink).toHaveBeenCalledWith({...req,type:'input-restored'})
   for(const text of ['搜索中文','打开第二条']){
     emit({type:'state',state:'transcribing'})
     emit({type:'utterance',text})

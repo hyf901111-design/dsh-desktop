@@ -324,18 +324,80 @@ test('command endpointing waits for quiet and stable text, then accepts exactly 
   native.cancel(id)
 })
 
+test('a failed automatic segment cannot send a partial and leaves the next segment live', async () => {
+  const id = 'command-recover'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  native.__testResult(id,'点击发送',false,false)
+  native.__testTick(id,2,1,true,0)
+  native.__testResult(id,'',true,false)
+  native.__testResult(id,'搜索南京',false,false)
+  native.__testTick(id,2,1,true,0)
+  native.__testResult(id,'搜索南京',true,false)
+  await flush()
+  assert.equal(events.filter(e=>e.type==='input-incomplete').length,1)
+  assert.deepEqual(events.filter(e=>e.type==='utterance').map(e=>e.text),['搜索南京'])
+  assert.equal(events.at(-1).state,'listening')
+  for (let i=0;i<2;i++) {
+    native.__testResult(id,'打开菜单',false,false)
+    native.__testTick(id,2,1,true,0)
+    native.__testResult(id,'打开菜单',false,true)
+  }
+  await flush()
+  assert.equal(events.filter(e=>e.type==='utterance').length,1)
+  assert.equal(events.at(-1).type,'error')
+})
+
+test('only a missing microphone callback warns, and recovery drops the old partial', async () => {
+  const id = 'command-stall'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  native.__testTick(id, 3, 3, false, 0)
+  native.__testResult(id, '点击发送', false, false)
+  native.__testTick(id, 4, 1, true, -1)
+  native.__testTick(id, 5.1, 2.1, true, -1)
+  native.__testTick(id, 6, 3, true, -1)
+  native.__testResult(id, '点击发送', true, false)
+  native.__testTick(id, 6.1, 3.1, false, 0)
+  native.__testTick(id, 7, 4, false, 0)
+  await flush()
+  assert.deepEqual(events.filter(e=>e.type.startsWith('input-')).map(e=>e.type),['input-stalled','input-restored'])
+  assert.equal(events.some(e=>e.type==='error'||e.type==='utterance'||e.state==='transcribing'),false)
+  native.__testResult(id,'搜索杭州',false,false)
+  native.__testTick(id, 2, 1, true, 0)
+  native.__testResult(id,'搜索杭州',true,false)
+  await flush()
+  assert.deepEqual(events.filter(e=>e.type==='utterance').map(e=>e.text),['搜索杭州'])
+  native.cancel(id)
+})
+
+test('soft syllables hold the phrase across empty meter ticks', async () => {
+  const id = 'command-tail'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  native.__testResult(id,'搜索北京',false,false)
+  native.__testTick(id,2,.52,true,.007)
+  native.__testTick(id,2.06,.58,true,0)
+  await flush()
+  assert.equal(events.some(e=>e.state==='transcribing'),false)
+  native.__testTick(id,2.5,1.02,true,0)
+  await flush()
+  assert.equal(events.at(-1).state,'transcribing')
+  native.cancel(id)
+})
+
 test('an ordinal or unfinished verb can continue across a short pause', async () => {
   const id = 'command-ordinal'
   native.start(id, 'zh-CN')
   native.__testAuthorize(id)
-  for (const [i,words] of ['点开','点开第','点开第二'].entries()) {
+  for (const [i,words] of ['在搜索框','在搜索框里','点开','点开第','点开第二'].entries()) {
     native.__testResult(id, words, false, false)
     native.__testTick(id, 2+i, .64, true, 0)
   }
   await flush()
   assert.equal(events.some(e=>e.state==='transcribing'),false)
   native.__testResult(id, '点开第二条结果', false, false)
-  native.__testTick(id, 6, .52, true, 0)
+  native.__testTick(id, 7, .52, true, 0)
   native.__testResult(id, '点开第二条结果', true, false)
   await flush()
   assert.deepEqual(events.filter(e=>e.type==='utterance').map(e=>e.text), ['点开第二条结果'])

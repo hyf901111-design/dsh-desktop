@@ -13,6 +13,7 @@ type ResearchVoiceCaptureEvent =
   | { type: 'state'; state: ResearchVoiceState }
   | { type: 'partial'; text: string }
   | { type: 'level'; level: number }
+  | { type: 'input-stalled' | 'input-restored' | 'input-incomplete' }
   | { type: 'final'; text: string }
   | { type: 'utterance'; text: string }
   | { type: 'error'; code: string; message: string }

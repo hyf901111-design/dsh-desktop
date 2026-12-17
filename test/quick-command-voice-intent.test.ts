@@ -4,6 +4,7 @@ import { CommandController } from '../src/main/quick-command/controller'
 
 it.each(['关掉窗户','你点击发送了吗？','眼睛发送，然后关闭豆包','也发送关掉豆包','点击发送后','点发送的时候','嗯嗯','[噪音]','你刚说打开百度吗','你点击第二个了吗','老王说点击按钮就行',
   '我们中午去哪里吃饭','我昨天在这个页面输入了名字','如果打开网页你就能看到了','打开门吧',
+  '在搜索框里输入','请在输入框填入：','在这个页面搜索',
   '帮我打开空调','打开百度以后怎么办','打开了网页','点击之后就行了','点击第二个的时候',
   '选择哪个更好呢','打开门通通风','点击率提高了','刚才小王说打开音乐','输入的是我的名字','搜索结果出来了吗','保存了吗','请问怎么打开百度','关闭','然后','搜索',
   'he said open the browser','open the door','Did you click the button?'])('ignores ambient speech even during a task: %s',text=>{
@@ -133,6 +134,12 @@ it('shows new speech over progress, forwards one verified transcript and restore
   const speak=(text:string)=>emit({type:'utterance',text})
   try {
     c.microphone()
+    emit({type:'partial',text:'点击发送'})
+    emit({type:'input-stalled'})
+    expect(view()).toMatchObject({partial:'',speechHint:'未收到声音，请检查麦克风'})
+    emit({type:'input-restored'})
+    expect(view()).toMatchObject({partial:'',speechHint:undefined})
+    expect(run).not.toHaveBeenCalled()
     for(let i=0;i<6;i++)emit({type:'level',level:.7})
     speak('在豆包对话框里输入你好')
     await vi.advanceTimersByTimeAsync(1150)

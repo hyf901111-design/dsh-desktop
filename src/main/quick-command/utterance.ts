@@ -1,4 +1,5 @@
-// Adapted from Freefall src/freefall/audio/utterance.py @ 2c67a77 (see docs/licenses/Freefall-MIT.txt).
+// Adapted from Freefall src/freefall/audio/utterance.py, unchanged through
+// v0.3.0 (8fc22dd). See docs/licenses/Freefall-MIT.txt.
 // Preserve parenthesized instructions. Only discard recognized acoustic annotations.
 export function cleanSpeech(text: string) {
   const words = text.replace(/[\[(（*]\s*(?:blank_audio|silence|music|laughs?|coughs?|coughing|noise|applause|静音|音乐|噪音|掌声|笑声)\s*[\])）*]|[♪♫]+/giu, ' ')

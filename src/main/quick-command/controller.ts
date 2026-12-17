@@ -79,6 +79,15 @@ export class CommandController {
     if (this.disposed || request !== this.capture || !('requestId' in event) || event.requestId !== request.requestId) return
     switch (event.type) {
       case 'state': this.update({speech:event.state}); break
+      case 'input-stalled':
+      case 'input-restored':
+      case 'input-incomplete':
+        this.intent.reset()
+        this.loudFrames = 0
+        this.update({level:0})
+        if (event.type==='input-incomplete') this.displaySpeech('', '没听清，请再说一遍', 1600)
+        else this.displaySpeech('',event.type==='input-stalled' ? '未收到声音，请检查麦克风' : undefined)
+        break
       case 'level':
         this.intent.level(event.level)
         this.loudFrames = event.level >= .19 ? this.loudFrames+1 : 0

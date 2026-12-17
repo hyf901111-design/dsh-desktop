@@ -56,7 +56,21 @@ static void DeliverEvent(napi_env env, napi_value callback, void *, void *data) 
 // below the preceding utterance, never just a pause in text callbacks.
 struct CommandBackground {
   double since = 0, low = 0, high = 0, peak = 0;
+  double floor = 0.0035, lastSample = 0, lastTail = 0;
   unsigned samples = 0;
+
+  // A 100 ms hardware buffer may span multiple meter ticks. Empty ticks
+  // aren't silence samples. Soft syllables can defer an endpoint, never
+  // establish speech, change the level gate, or dispatch an instruction.
+  void trackTail(double rms, double now) {
+    if (rms <= 0) return;
+    const double dt = lastSample ? std::clamp(now-lastSample, 0.0, 0.12) : 0;
+    lastSample = now;
+    const double threshold = std::clamp(floor * 1.55, 0.0045, 0.009);
+    if (rms >= threshold) lastTail = now;
+    const double sample = std::min(rms, 0.009);
+    floor += (sample-floor) * (1-std::exp(-dt / (sample < floor ? 0.22 : 1.6)));
+  }
 
   bool settled(double rms, double now) {
     peak = std::max(peak, rms);
@@ -79,6 +93,8 @@ struct CommandBackground {
   BOOL acceptsAudio;
   std::atomic<double> peakRMS;
   std::atomic<double> lastSoundTime;
+  std::atomic<double> lastPCM;
+  bool stalled;
   std::atomic<bool> heardAudio;
   std::atomic<bool> audioFailed;
   double soundRunSeconds;
@@ -111,6 +127,8 @@ struct CommandBackground {
     acceptsAudio = NO;
     peakRMS.store(0);
     lastSoundTime.store(0);
+    lastPCM.store(0);
+    stalled = false;
     heardAudio.store(false);
     audioFailed.store(false);
     soundRunSeconds = 0;
@@ -383,6 +401,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   session.startedAt = Now();
   session.lastSpeechAt = session.startedAt;
   session->lastSoundTime.store(session.startedAt);
+  session->lastPCM.store(session.startedAt);
 #if SHERLOCK_VOICE_TESTING
   [self state:@"listening" session:session];
   return;
@@ -401,7 +420,10 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     session.request = [self newAudioRequest:session];
     session.engine = [AVAudioEngine new];
     AVAudioInputNode *input = session.engine.inputNode;
-    AVAudioFormat *format = [input outputFormatForBus:0];
+    // Freefall v0.3.0 (8fc22dd), Audio.swift: after a device switch the
+    // node can still report the output rate (44.1 kHz vs a 48 kHz mic).
+    AVAudioFormat *format = [input inputFormatForBus:0];
+    if (!(format.sampleRate > 0 && format.channelCount > 0)) format = [input outputFormatForBus:0];
     if (format.sampleRate <= 0 || format.channelCount == 0) {
       [self error:@"microphone_unavailable" message:@"没有可用的麦克风，请检查声音输入设备。" session:session];
       return;
@@ -415,6 +437,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       if (!current || !os_unfair_lock_trylock(&current->audioLock)) return;
       if (!current->acceptsAudio) { os_unfair_lock_unlock(&current->audioLock); return; }
       @try {
+      if (buffer.frameLength) current->lastPCM.store(Now());
       [current.request appendAudioPCMBuffer:buffer];
       double squares = 0;
       const AVAudioFrameCount frames = buffer.frameLength;
@@ -467,6 +490,25 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 
 - (void)result:(SVVoiceSession *)session text:(NSString *)text final:(BOOL)final failed:(BOOL)failed {
   if (![self current:session] || [session.state isEqualToString:@"authorizing"]) return;
+  if (session->stalled) return;
+  // During automatic segmentation the next request is already recording.
+  // Discard a failed final instead of replaying its partial or losing the
+  // next command. A second consecutive failure still surfaces an error.
+  if (session.segmentPending && !session.retriedIdle && (failed || (final &&
+      ![text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length))) {
+    session.retriedIdle = YES;
+    session.segmentPending = NO;
+    session.transcript = @"";
+    session.heardSpeech = NO;
+    session.startedAt = Now();
+    session.lastSpeechAt = session.startedAt;
+    [self recognize:session];
+    VoiceEvent notice;
+    notice.type = "input-incomplete"; notice.requestID = session.requestID.UTF8String;
+    [self emit:std::move(notice)];
+    [self state:@"listening" session:session];
+    return;
+  }
   // Speech can end an idle recognition request independently of the audio
   // engine. Replace it once, without treating silence as a spoken command.
   if ([session.requestID hasPrefix:@"command-"] && [session.state isEqualToString:@"listening"] &&
@@ -543,6 +585,38 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     [self error:@"audio_error" message:@"语音输入中断，请检查麦克风后重试。" session:session];
     return;
   }
+  // Freefall v0.3.0 MicrophoneAudioWatch: quiet PCM is healthy input. A
+  // stalled tap must never act as a pause and submit a clipped command.
+  if ([session.requestID hasPrefix:@"command-"]) {
+    const double gap = now - session->lastPCM.load();
+    if (gap >= 2.0 && !session->stalled) {
+      session->stalled = true;
+      session.generation++;
+      [session.task cancel];
+      session.transcript = @"";
+      SFSpeechAudioBufferRecognitionRequest *next = [self newAudioRequest:session];
+      os_unfair_lock_lock(&session->audioLock);
+      session.request = next;
+      session->heardAudio.store(false);
+      session->soundRunSeconds = 0;
+      os_unfair_lock_unlock(&session->audioLock);
+      VoiceEvent notice;
+      notice.type = "input-stalled"; notice.requestID = session.requestID.UTF8String;
+      [self emit:std::move(notice)];
+    }
+    if (gap >= 0.30) return;
+    if (session->stalled) {
+      session->stalled = false;
+      session->background = {};
+      session.startedAt = Now();
+      session.lastSpeechAt = session.startedAt;
+      session.heardSpeech = NO;
+      [self recognize:session];
+      VoiceEvent notice;
+      notice.type = "input-restored"; notice.requestID = session.requestID.UTF8String;
+      [self emit:std::move(notice)];
+    }
+  }
   VoiceEvent event;
   event.type = "level"; event.requestID = session.requestID.UTF8String;
   const double rms = std::max(0.0, session->peakRMS.exchange(0));
@@ -554,13 +628,15 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   if ([session.requestID hasPrefix:@"command-"]) {
     // Recognition often revises the final word after the sound has stopped.
     // Count those intervals in parallel. Allow a longer pause mid-phrase.
+    session->background.trackTail(rms, now);
     const bool steady = session->background.settled(rms, now);
     const bool backgroundPause = steady && session->background.peak >= session->background.high * 2.5;
     const double lastVoice = backgroundPause ? session->background.since : session->lastSoundTime.load();
     if (session.transcript.length && (quiet || backgroundPause) &&
+        (backgroundPause || now - session->background.lastTail >= 0.40) &&
         now - session.lastSpeechAt >= (backgroundPause ? 0.45 : 0.30) && now - lastVoice >= 0.48) {
       NSString *words = [session.transcript stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-      BOOL unfinished = [words rangeOfString:@"(帮我|请|打开|进入|搜索|搜一下|查找|点击|点开|点一下|选择|第[一二两三四五六七八九十0-9]*|输入|填写|填入|键入|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的|[，,、：:])$"
+      BOOL unfinished = [words rangeOfString:@"(帮我|请|打开|进入|搜索|搜一下|查找|点击|点开|点一下|选择|第[一二两三四五六七八九十0-9]*|在.{0,16}(搜索框|输入框|搜索栏|文本框|备注栏?)[中里内]?|输入|填写|填入|键入|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的|[，,、：:])$"
                                     options:NSRegularExpressionSearch].location != NSNotFound;
       if (!unfinished || now - std::max(session.lastSpeechAt, lastVoice) >= 0.85) {
         [self rotateCommand:session submit:YES];
@@ -857,7 +933,9 @@ static napi_value TestTick(napi_env env, napi_callback_info info) {
     session.heardSpeech = heard;
     session.lastSpeechAt = now - silence;
     session->lastSoundTime.store(now - silence);
-    session->peakRMS.store(rms);
+    // A negative test sample means the hardware callback never arrived.
+    if (rms >= 0) session->lastPCM.store(now);
+    session->peakRMS.store(std::max(0.0, rms));
     [state->controller tick:session now:now];
     if ([session.state isEqualToString:@"transcribing"] && session.stoppedAt < session.startedAt + elapsed)
       session.stoppedAt = now;
