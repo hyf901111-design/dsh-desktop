@@ -57,27 +57,35 @@ export function createCommandBorder(canvas: HTMLCanvasElement) {
     if (age>=1020) return stop()
     ctx.clearRect(0,0,width,height)
     const bright = dark.matches
-    ctx.strokeStyle = ctx.fillStyle = bright ? '#eff7ff' : '#47597a'
+    const color = bright ? '#eff7ff' : '#47597a'
+    ctx.fillStyle = color
     ctx.lineCap = ctx.lineJoin = 'round'
     ctx.globalCompositeOperation = bright ? 'lighter' : 'source-over'
     function streak(head:number, direction:number, tail:number, strength:number) {
       if (!ctx) return
       const tip = at(head)
-      // Wide diffused tail under a fine, tapering highlight.
+      // One continuous path per trail. Map distance to angle so the fade
+      // follows the rounded corners without overlapping segment caps.
+      const cx = width/2, cy = height/2
+      const gradient = ctx.createConicGradient(direction > 0 ? -Math.PI : 0,cx,cy)
+      for (let i=0;i<=24;i++) {
+        const t = i/24
+        const p = at(head-direction*tail*t)
+        const angle = Math.atan2(p.y-cy,direction*(p.x-cx))
+        const alpha = Math.round(255*(1-t)**1.6).toString(16).padStart(2,'0')
+        gradient.addColorStop(.5+direction*angle/(2*Math.PI),color+alpha)
+      }
+      ctx.strokeStyle = gradient
+      ctx.beginPath()
+      ctx.moveTo(tip.x,tip.y)
+      for (let d=1;d<=Math.ceil(tail);d++) {
+        const p = at(head-direction*Math.min(tail,d))
+        ctx.lineTo(p.x,p.y)
+      }
       for (const [size,opacity] of [[6,.065],[3,.14],[1.4,.62]] as const) {
         ctx.lineWidth = size
-        for (let i=0;i<10;i++) {
-          const from = tail*i/10, to = tail*(i+1)/10
-          const p = at(head-direction*from)
-          ctx.beginPath()
-          ctx.moveTo(p.x,p.y)
-          for (let d=from+1;d<to+1;d++) {
-            const q = at(head-direction*Math.min(to,d))
-            ctx.lineTo(q.x,q.y)
-          }
-          ctx.globalAlpha = strength*opacity*(1-i/10)**1.6
-          ctx.stroke()
-        }
+        ctx.globalAlpha = strength*opacity
+        ctx.stroke()
       }
       const halo = ctx.createRadialGradient(tip.x,tip.y,0,tip.x,tip.y,10)
       halo.addColorStop(0,bright?'#c3dfffba':'#4a609077')

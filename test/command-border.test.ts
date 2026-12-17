@@ -21,7 +21,9 @@ function fixture(reduced=false){
     requestAnimationFrame:(fn:FrameRequestCallback)=>{queue.set(++id,fn);return id},
     cancelAnimationFrame:(key:number)=>queue.delete(key),matchMedia:()=>({matches:reduced})}
   const heads=vi.fn((..._args:number[])=>({addColorStop:vi.fn()}))
-  const ctx = new Proxy({createRadialGradient:heads},{get:(target,k)=>Reflect.get(target,k)??(()=>{})})
+  const gradients=vi.fn(()=>({addColorStop:vi.fn()}))
+  const stroke=vi.fn()
+  const ctx = new Proxy({createRadialGradient:heads,createConicGradient:gradients,stroke},{get:(target,k)=>Reflect.get(target,k)??(()=>{})})
   const canvas={ownerDocument:{defaultView:win},isConnected:true,hidden:true,getContext:()=>ctx}
   const border=createCommandBorder(canvas as unknown as HTMLCanvasElement)
   const tick=(ms:number)=>{
@@ -31,7 +33,7 @@ function fixture(reduced=false){
     heads.mockClear()
     fns.forEach(fn=>fn(now))
   }
-  return {border,tick,canvas,heads,queue}
+  return {border,tick,canvas,heads,queue,gradients,stroke}
 }
 
 it('splits at the top center, rejoins at the bottom center and fades once',()=>{
@@ -64,4 +66,21 @@ it('immediately clears the entry effect on early speech and respects reduced mot
   const still=fixture(true)
   still.border.appear()
   expect(still.queue.size).toBe(0)
+})
+
+it('draws each light trail as a continuous gradient without overlapping line segments',()=>{
+  const {border,tick,gradients,stroke}=fixture()
+  border.appear()
+  tick(440)
+  expect(gradients).toHaveBeenCalledTimes(2)
+  expect(stroke).toHaveBeenCalledTimes(6) // three widths per trail
+  for(const {value} of gradients.mock.results){
+    const stops=value.addColorStop.mock.calls
+    expect(stops[0][1]).toMatch(/ff$/)
+    expect(stops.at(-1)[1]).toMatch(/00$/)
+    const offsets=stops.map(([offset]:[number])=>offset)
+    const direction=Math.sign(offsets[1]-offsets[0])
+    expect(direction).not.toBe(0)
+    for(let i=1;i<offsets.length;i++) expect(direction*(offsets[i]-offsets[i-1])).toBeGreaterThan(0)
+  }
 })
