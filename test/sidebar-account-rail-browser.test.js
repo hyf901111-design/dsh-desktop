@@ -122,14 +122,26 @@ it('leaves the bell clickable above the footer through open, fade-out and rapid 
    await page.evaluate(value=>window.railFixture.setCollapsed(value),collapsed)
    await page.emulateMedia({reducedMotion:'no-preference'})
    const frames=await bell.evaluate(el=>{
-    el.click()
     const icon=el.querySelector('.srb-bell-icon')
+    // Match the branded glyph, which is larger than the base 16px fallback.
+    icon.style.width=icon.style.height='20px'
+    el.click()
     const panel=document.querySelector('.srb-notifications')
-    return [icon.getAnimations()[0]?.effect.getKeyframes().map(f=>f.transform),
-     panel.getAnimations()[0]?.effect.getKeyframes().map(f=>f.opacity)]
+    const swing=icon.getAnimations()[0], b=el.getBoundingClientRect()
+    const keyframes=swing.effect.getKeyframes()
+    // Sample while rotating, since inspecting only the final frame misses
+    // a temporary loss of centering while the animation owns transform.
+    const offsets=keyframes.map(frame=>{
+     swing.currentTime=frame.computedOffset*swing.effect.getTiming().duration
+     const r=icon.getBoundingClientRect()
+     return Math.hypot(r.x+r.width/2-b.x-b.width/2,r.y+r.height/2-b.y-b.height/2)
+    })
+    return [keyframes.map(f=>f.transform),
+     panel.getAnimations()[0]?.effect.getKeyframes().map(f=>f.opacity),Math.max(...offsets)]
    })
    expect(frames[0]).toContain('rotate(-16deg)')
    expect(frames[1]).toEqual(['0','1'])
+   expect(frames[2]).toBeLessThan(3)
    const b=await bell.boundingBox(),p=await panel.boundingBox()
    expect(p.y).toBeGreaterThanOrEqual(11)
    expect(p.y+p.height).toBeLessThanOrEqual(b.y-9)
