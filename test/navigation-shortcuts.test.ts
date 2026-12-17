@@ -465,6 +465,37 @@ it('reuses one native mode switcher on published apps and preserves the owning c
   }
 })
 
+it('uses only the visible management conversation for the app title after switching or starting over', async () => {
+  const win = new Window({ url: 'https://odyssey.test/' })
+  const doc = win.document as unknown as Document
+  doc.body.innerHTML = `<main class="pI_x6G_centerCol"><article class="wSkVaW_root">
+    <header data-srb-session-header data-ework-notes-session="old">
+      <button class="wSkVaW_crumbCurrent">之前打开的插件会话</button>
+    </header></article></main>
+    <section data-workspace-surface="scheduled"><header class="workspace-app-topbar">定时任务</header></section>
+    <section data-workspace-surface="integrations"><header class="workspace-app-topbar">插件</header></section>`
+  const { dataset } = doc.body
+  Object.assign(dataset, { sessionWorkspaceSwitch: 'old', workspaceSurface: 'scheduled',
+    eworkResidentChatMode: 'integrations', eworkManagedChatTitle: '之前打开的插件会话' })
+  const dispose = mountSessionWorkspaceViewShortcuts(doc, () => {})
+  const title = () => doc.querySelector('[data-workspace-session-title]')?.textContent
+  try {
+    expect(title()).toBeUndefined()
+    dataset.eworkResidentChatMode = 'scheduled'
+    dataset.eworkManagedChatTitle = '检查计划'
+    await vi.waitFor(() => expect(title()).toBe('检查计划'))
+    delete dataset.eworkManagedChatTitle
+    await vi.waitFor(() => expect(title()).toBeUndefined())
+    dataset.workspaceSurface = dataset.eworkResidentChatMode = 'integrations'
+    dataset.eworkManagedChatTitle = '检查插件'
+    await vi.waitFor(() => expect(title()).toBe('检查插件'))
+    expect(doc.querySelector('[data-workspace-surface=scheduled] [data-workspace-session-title]')).toBeNull()
+  } finally {
+    dispose()
+    await win.happyDOM.abort()
+  }
+})
+
 it('opens each project welcome from the top bar and keeps switching without creating a session', async () => {
   const win = new Window({ url: 'https://odyssey.test/' })
   const doc = win.document as unknown as Document

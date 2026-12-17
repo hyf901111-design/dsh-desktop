@@ -42,14 +42,27 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     return bindingWork
   }
   const syncMessagingBinding = () => { void bindMessaging().catch(()=>{}) }
+  const visibleChatId = () => selected ? selected.id : view?.owner
+  const syncManagedTitle = () => {
+    // A pending management draft has no id. Only an explicit history handoff
+    // uses the host session, which might otherwise belong to a different app.
+    const id = (view?.mode === 'integrations' || view?.mode === 'scheduled') && visibleChatId()
+    const row = id && sessions.list.getSnapshot().byId[id]
+    const title = row && !row.removed && !row.blank && (row.title?.trim() || row.displayTitle?.trim())
+    const {dataset} = doc.body
+    if (!title) {
+      if (dataset.eworkManagedChatTitle !== undefined) delete dataset.eworkManagedChatTitle
+    } else if (dataset.eworkManagedChatTitle !== title) dataset.eworkManagedChatTitle = title
+  }
   const publish = () => {
     version++
     const {dataset} = doc.body
     const mode = view?.mode
-    const id = selected ? selected.id : view?.owner
+    const id = visibleChatId()
     const previousFactory = dataset.appFactoryChatSession
     if (mode) dataset.eworkResidentChatMode = mode
     else delete dataset.eworkResidentChatMode
+    syncManagedTitle()
     if (selected?.id && mode) dataset.eworkResidentChatSession = selected.id
     else delete dataset.eworkResidentChatSession
     if (mode === 'app-factory' && id && !selected?.loading) dataset.appFactoryChatSession = id
@@ -463,6 +476,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   listen('knowledge-identity-changed',()=>{historyRequest++;reset()})
   listen('knowledge-account-changed',()=>{historyRequest++})
   const catalogChanged = () => {
+    if (view?.mode === 'integrations' || view?.mode === 'scheduled') syncManagedTitle()
     if (selected?.loading && factory && view?.mode === 'app-factory' &&
         sessions.list.getSnapshot().phase !== 'pending' && workspaces.list.getSnapshot().phase !== 'pending' && selected.waitCatalog) {
       selected.waitCatalog = false

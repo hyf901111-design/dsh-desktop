@@ -209,17 +209,18 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
 
   function syncSurfaceTitle(surface: string | undefined, header?: HTMLElement) {
     if (!surface || surface === 'image-factory' || surface === 'messaging') { surfaceTitle.remove(); return }
-    const sessionId = surface === 'app-welcome'
-      ? document.body.dataset.workspaceWelcomeSession
-      : document.body.dataset.sessionWorkspaceSwitch
-    // Sidebar launches have their own creation flow, but the selected
-    // conversation still supplies the window title until a new one opens.
-    const resident = sessionId ? findWorkspaceSession(document, sessionId)
+    const { dataset } = document.body
+    const managed = surface === 'integrations' || surface === 'scheduled'
+    const sessionId = surface === 'app-welcome' ? dataset.workspaceWelcomeSession : dataset.sessionWorkspaceSwitch
+    // Management apps share the underlying page. Its breadcrumb can still
+    // name the previous app while the visible conversation is empty.
+    const resident = managed ? undefined : sessionId ? findWorkspaceSession(document, sessionId)
       : surface === 'app-welcome' ? findWorkspaceSession(document) : undefined
     const fromHome = surface === 'app-welcome' &&
       (sessionId ? !!resident?.closest('[data-odyssey-page=home]')
         : document.documentElement.hasAttribute(workspaceModeNavigationAttribute) && !!document.querySelector(homeRoot))
-    const current = fromHome ? homeTitleText()
+    const current = managed ? (dataset.eworkResidentChatMode === surface ? dataset.eworkManagedChatTitle : undefined)
+      : fromHome ? homeTitleText()
       : resident && !resident.closest('[data-odyssey-page=home]')
         ? resident.querySelector('.wSkVaW_crumbCurrent')?.textContent?.trim() : undefined
     const root = document.querySelector(`[data-workspace-surface="${surface}"]:not(body, [hidden])`)
@@ -393,6 +394,7 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
   observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: [
     'data-ework-notes-session', 'data-odyssey-home-header', 'data-odyssey-page', 'data-home-guide-board-only', 'data-home-guide-active',
     'data-workspace-app-view', 'data-workspace-welcome-view', 'data-workspace-welcome-session', 'data-session-workspace-switch',
+    'data-ework-resident-chat-mode', 'data-ework-managed-chat-title',
     'data-app-factory-app-id', 'aria-selected', 'disabled', 'aria-hidden', 'hidden'
   ] })
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-odyssey-locale', workspaceModeNavigationAttribute] })

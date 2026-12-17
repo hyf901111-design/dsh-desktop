@@ -472,6 +472,7 @@ it.each(['scheduled','integrations'])('starts a separate %s conversation from hi
     expect(h.list.current).toBe(docOwner)
     expect(h.records.get(docOwner).session.getSnapshot().chat.order).toEqual(['first'])
     expect(h.shells.get(id).snapshot.draft).toBe('')
+    expect(h.doc.body.dataset.eworkManagedChatTitle).toBeUndefined()
     await h.route.start()
     expect(h.sessions.create).toHaveBeenCalledExactlyOnceWith({workspaceId:'work',sessionId:id})
     expect(h.error).not.toHaveBeenCalled()
@@ -484,17 +485,28 @@ it.each(['scheduled','integrations'])('binds %s only to the submitted draft or t
   try {
     h.present(mode)
     expect(h.sessions.create).not.toHaveBeenCalled()
+    const {dataset}=h.doc.body
+    expect(dataset.eworkManagedChatTitle).toBeUndefined()
     const draft=h.route.read(mode,docOwner).pending
     draft.shell.setDraft('查看状态')
     await draft.shell.submit()
     const id=h.route.active(mode)
     expect(id).toBeTruthy()
     expect(bind).toHaveBeenLastCalledWith({sessionId:id,mode,active:true})
+    Object.assign(h.list.byId[id],{title:'已提交的会话',blank:false})
+    h.sessions.list.notify()
+    expect(dataset.eworkManagedChatTitle).toBe('已提交的会话')
+    h.list.byId[docOwner].title='原有的会话'
     h.emit('workspace-project-chat-handoff',{sessionId:docOwner,conversationId:docOwner,mode})
     await Promise.resolve()
     expect(h.route.active(mode)).toBeUndefined()
     expect(bind).toHaveBeenLastCalledWith({sessionId:docOwner,mode,active:true})
+    expect(dataset.eworkManagedChatTitle).toBe('原有的会话')
+    h.list.byId[docOwner].title='重命名后的会话'
+    h.sessions.list.notify()
+    expect(dataset.eworkManagedChatTitle).toBe('重命名后的会话')
     h.present('research')
+    expect(dataset.eworkManagedChatTitle).toBeUndefined()
     expect(bind).toHaveBeenLastCalledWith({sessionId:docOwner,mode,active:false})
   } finally {h.route.dispose();await h.win.close()}
 })
