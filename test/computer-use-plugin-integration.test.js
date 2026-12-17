@@ -21,7 +21,7 @@ import { createIntegrationRuntime, inject } from '../packages/dsh-integration-ru
 const cleanups = []
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close() })
 const bundle = resolve('packages/dsh-integration-runtime')
-async function fixture(binary = process.execPath, hasWorkspace = true, sessionId = 'computer-plugin-test') {
+async function fixture(binary = process.execPath, hasWorkspace = true, sessionId = 'computer-plugin-test', respond) {
   const requests = []
   const data = Buffer.from([1, 2, 3])
   const screenshot = { dataBase64: data.toString('base64'), mimeType: 'image/png' }
@@ -32,6 +32,7 @@ async function fixture(binary = process.execPath, hasWorkspace = true, sessionId
     const input = JSON.parse(init.body)
     requests.push(input)
     service.assertComputerUseAccess(input)
+    if (respond) return Response.json(respond(input,screenshot))
     return new Response(JSON.stringify({ data: { op: input.op, ...(input.op === 'tools' && {tools:[{name:'see',inputSchema:{type:'object'}},{name:'click',inputSchema:{type:'object'}}]}) }, screenshots: input.op === 'call' ? [screenshot] : [] }))
   }
   const root = await mkdtemp(join(tmpdir(), 'ework-computer-plugin-'))
@@ -178,5 +179,49 @@ it.runIf(process.platform==='darwin')('reads metadata only once on an admitted c
     expect(f.saveImage).not.toHaveBeenCalled()
     controller.abort()
     await expect(wire(1,enabled)).rejects.toMatchObject({name:'AbortError'})
+  } finally {dispose()}
+})
+
+it.runIf(process.platform==='darwin')('observes one exact window once through the real guarded plugin and scopes its evidence to the command', async()=>{
+  const f = await fixture(process.execPath,true,'quick-command-exact',(input,screenshot)=>{
+    if (input.op==='tools') return {data:{tools:['app','window','see','click'].map(name=>({name,inputSchema:{type:'object'}}))}}
+    const text = {
+      app:'[info] OtherApp (PID: 100)\n[info] 测试程序 (PID: 42)',
+      window:'[ok] Found 1 window for 测试程序 (qa.demo) - PID: 42\nWindows:\n1. "测试" [ID: 7, ON-SCREEN, Bounds: 0, 10 480×240, Observation: combined_eligible]',
+      see:'Snapshot ID: qa-only'
+    }[input.name]
+    return {data:{isError:false,content:[{type:'text',text}],metadata:{target_receipt:{pid:42,window_id:7}}},screenshots:input.name==='see'?[screenshot]:[]}
+  })
+  const hooks = new Map()
+  const dispose = registerConversationComponentsPolicy({
+    tools:f.ctx.tools, systemPrompt:{context:()=>()=>{}},
+    on:(name,fn)=>{hooks.set(name,fn);return ()=>{}}
+  })
+  const messages = []
+  function add(text,id) {
+    const message={id,role:'user',source:{kind:'user',clientMode:'conversation',rpcId:id},content:[{type:'text',text}]}
+    messages.push(message)
+    f.agent.session.append('user/message',message,{surfaceOp:'append'})
+  }
+  const wire = step => hooks.get('agent/request-context')({
+    agent:f.agent, signal:new AbortController().signal, turn:1, step
+  },async()=>({tools:[{name:'computer_use'}],messages}))
+  try {
+    add('帮我在测试程序里填写上海','request-one')
+    const [request,duplicate] = await Promise.all([wire(1),wire(1)])
+    expect(f.requests.map(v=>v.name??v.op)).toEqual(['tools','app','window','see'])
+    expect(f.requests.at(-1)).toMatchObject({commandRpcId:'request-one',arguments:{app_target:'PID:42',window_id:7,fresh:true}})
+    expect(f.resolveModelInfo).toHaveBeenCalled()
+    expect(f.saveImage).toHaveBeenCalledOnce()
+    expect(request.messages[0].content.at(-1)).toMatchObject({type:'image',attachment:{attachmentId:'computer-screenshot'}})
+    expect(request.system).toContain('"name":"click"')
+    expect(request.system).not.toContain('qa-only')
+    expect(JSON.stringify(request)).not.toContain('OtherApp')
+    expect(duplicate.messages).toEqual(request.messages)
+    expect((await wire(2)).messages).toEqual(request.messages)
+    expect(messages[0].content).toHaveLength(1)
+    add('请解释“查看测试程序”','request-two')
+    expect(JSON.stringify(await wire(1))).not.toContain('qa-only')
+    expect(f.requests.filter(v=>v.name==='see')).toHaveLength(1)
   } finally {dispose()}
 })

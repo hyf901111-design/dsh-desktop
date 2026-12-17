@@ -133,3 +133,32 @@ it.each(['ready','stop','no-vision'])('waits for cold model registration without
     expect(rpc.mock.calls.filter(([method]) => method==='session.prompt')).toHaveLength(scenario==='ready'?1:0)
   } finally { exec.dispose(); await rm(path,{recursive:true,force:true}) }
 })
+
+it('ties an observation to the active prompt and reports analysis only after a screenshot returns', async()=>{
+  const path = await mkdtemp(join(tmpdir(),'command-'))
+  const progress = vi.fn(), stop = new AbortController()
+  const capture = vi.fn(async()=>({data:{isError:false},screenshots:[{}]}))
+  let id = ''
+  const rpc = async (method:string, args:any, rpcId?:string) => {
+    if (method==='workspace.create') return {workspace:{workspaceId:'private'}}
+    if (method==='session.create') return args
+    if (method==='session.models') return {current:{provider:'p',model:'m'},groups:[]}
+    if (method==='session.prompt') {
+      id = rpcId!
+      const observe=(commandRpcId?:string)=>exec.runTool(args.sessionId, stop.signal,{op:'call',name:'see',commandRpcId},capture)
+      await expect(observe()).rejects.toThrow('指令已变化')
+      await expect(observe('previous')).rejects.toThrow('指令已变化')
+      await observe(id)
+    }
+    if (method==='session.history') return {events:[
+      {event:{seq:1,type:'user/message',data:{source:{rpcId:id}}}},
+      {event:{seq:2,type:'turn/end',data:{reason:{kind:'completed'}}}}
+    ]}
+  }
+  const exec = new CommandExecution(rpc as Rpc,path)
+  try {
+    await exec.run('查看窗口', stop.signal, progress)
+    expect(capture).toHaveBeenCalledOnce()
+    expect(progress.mock.calls.map(([label])=>label)).toEqual(['正在理解指令','正在观察目标窗口','正在分析窗口'])
+  } finally { exec.dispose(); await rm(path,{recursive:true,force:true}) }
+})

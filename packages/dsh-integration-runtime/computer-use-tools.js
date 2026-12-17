@@ -110,7 +110,11 @@ export function registerComputerUseTool(ctx, { endpoint = computerHostEndpoint(p
         argumentsValue = JSON.parse(args.arguments_json ?? '{}')
         if (!argumentsValue || typeof argumentsValue !== 'object' || Array.isArray(argumentsValue)) throw Error('arguments_json 必须是 JSON 对象')
       }
-      const result = await request({ op: args.op, name: args.name, arguments: argumentsValue, sessionId, agentSessionId }, signal)
+      // Prevent late observations from an earlier command in the same panel.
+      const commandRpcId = agentSessionId.startsWith('quick-command-')
+        ? exec.agent.session.events?.findLast(event => event.type === 'user/message' && event.data?.source?.kind === 'user')?.data.source.rpcId
+        : undefined
+      const result = await request({ op: args.op, name: args.name, arguments: argumentsValue, sessionId, agentSessionId, commandRpcId }, signal)
       signal.throwIfAborted()
       const attachments = ctx.get?.('attachments')
       result.images = []

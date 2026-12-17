@@ -120,8 +120,8 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
   app.once('before-quit', close)
   powerMonitor.on('lock-screen', close)
   powerMonitor.on('suspend', close)
-  return { close, signalFor(id: string, signal: AbortSignal, op?: string) {
+  return { close, runTool(id: string, signal: AbortSignal, input: unknown, run: (signal: AbortSignal) => Promise<unknown>) {
     if (!active) throw Error('随声指令已关闭')
-    return active.execution.signalFor(id, signal, op)
+    return active.execution.runTool(id, signal, input, run)
   }}
 }

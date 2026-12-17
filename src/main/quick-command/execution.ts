@@ -14,7 +14,7 @@ type Models = { routable?: boolean; current?: { provider: string; model: string;
 export class CommandExecution {
   private workspace?: Promise<string>
   private session?: string
-  private running?: { sessionId: string; signal: AbortSignal; progress: (label: string) => void }
+  private running?: { sessionId: string; rpcId: string; signal: AbortSignal; progress: (label: string) => void }
   private readonly lifetime = new AbortController()
 
   constructor(private rpc: Rpc, private path: string, private refreshModels?: RefreshModels) {}
@@ -36,12 +36,27 @@ export class CommandExecution {
 
   dispose() { this.lifetime.abort() }
 
-  signalFor(sessionId: string, signal: AbortSignal, op?: string) {
+  signalFor(sessionId: string, signal: AbortSignal) {
     if (!this.running || this.running.sessionId !== sessionId) throw Error('随声指令已停止')
     this.running.signal.throwIfAborted()
-    if (op === 'tools') this.running.progress('正在读取电脑工具')
-    if (op === 'call') this.running.progress('正在操作电脑')
     return AbortSignal.any([signal, this.running.signal])
+  }
+
+  async runTool(sessionId: string, signal: AbortSignal, input: unknown, run: (signal: AbortSignal) => Promise<unknown>) {
+    const active = this.running
+    const {op, name, commandRpcId} = input as {op:string; name?:string; commandRpcId?:string}
+    if (!active || (op === 'call' && commandRpcId !== active.rpcId)) throw Error('随声指令已变化')
+    const current = this.signalFor(sessionId, signal)
+    current.throwIfAborted()
+    if (op === 'tools') active.progress('正在读取电脑工具')
+    if (op === 'call') active.progress(name === 'see' ? '正在观察目标窗口' :
+      name === 'app' || name === 'window' ? '正在定位窗口' : '正在操作电脑')
+    const result = await run(current)
+    current.throwIfAborted()
+    const shot = result as {data?: {isError?: boolean}; screenshots?: unknown[]}
+    if (active === this.running && name === 'see' && shot?.data?.isError === false && shot.screenshots?.length)
+      active.progress('正在分析窗口')
+    return result
   }
 
   private async startSession(signal: AbortSignal, progress: (label: string) => void) {
@@ -97,8 +112,8 @@ export class CommandExecution {
     const sessionId = this.session ?? await this.startSession(signal, progress)
     signal.throwIfAborted()
     this.session = sessionId
-    this.running = { sessionId, signal, progress }
     const rpcId = randomUUID()
+    this.running = { sessionId, signal, progress, rpcId }
     let finished = false
     try {
       progress('正在理解指令')
@@ -124,7 +139,6 @@ export class CommandExecution {
           if (type === 'user/message' && (data.message?.source ?? data.source)?.rpcId) throw Error('指令会话发生变化，已停止操作')
           if (type === 'tool/call' && data.name === 'computer_use' && !observed) {
             observed = true
-            progress('正在操作电脑')
           }
           if (type === 'assistant/message') answer = (data.message ?? data).content?.filter(c => c.type === 'text').map(c => c.text).join('\n').trim() || ''
           if (type === 'turn/end') {
