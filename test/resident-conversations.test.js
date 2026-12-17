@@ -433,7 +433,8 @@ it('replays the native resident menu and renderer patches against the installed 
  expect(sidebar).toContain(menuIcon)
  const previousMenu=sidebar.replace(menuIcon,'icon:getTabIcon(residentChat)')
  expect(patchResidentConversationMenu(previousMenu)===sidebar).toBe(true)
- expect(sidebar).toContain('onActivate(residentChat.id)')
+ expect(sidebar).toContain('onActivate(residentChat.id,true)')
+ expect(sidebar.match(/'data-odyssey-new-app-session':true/g)).toHaveLength(1)
 })
 
 it('keeps the exact knowledge conversation, its draft and its owner after native navigation to an editor',async()=>{
@@ -453,6 +454,28 @@ it('keeps the exact knowledge conversation, its draft and its owner after native
   expect(h.route.active('notes')).toBeUndefined()
   expect(h.sessions.create).toHaveBeenCalledOnce()
  }finally{h.route.dispose();await h.win.happyDOM.abort()}
+})
+
+it.each(['scheduled','integrations'])('starts a separate %s conversation from history and reuses its empty composer', async mode=>{
+  const h=fixture(), bind=vi.fn(async()=>({ok:true}))
+  h.win.dshDesktop.clientCapabilities={bind}
+  try {
+    h.present(mode)
+    h.emit('resident-new-chat')
+    expect(h.sessions.create).not.toHaveBeenCalled()
+    h.emit('workspace-project-chat-handoff',{sessionId:docOwner,conversationId:docOwner,mode})
+    h.emit('resident-new-chat')
+    h.emit('resident-new-chat')
+    await vi.waitFor(()=>expect(h.route.active(mode)).toBeTruthy())
+    const id=h.route.active(mode)
+    expect(bind).toHaveBeenLastCalledWith({sessionId:id,mode,active:true})
+    expect(h.list.current).toBe(docOwner)
+    expect(h.records.get(docOwner).session.getSnapshot().chat.order).toEqual(['first'])
+    expect(h.shells.get(id).snapshot.draft).toBe('')
+    await h.route.start()
+    expect(h.sessions.create).toHaveBeenCalledExactlyOnceWith({workspaceId:'work',sessionId:id})
+    expect(h.error).not.toHaveBeenCalled()
+  } finally {h.route.dispose();await h.win.close()}
 })
 
 it.each(['scheduled','integrations'])('binds %s only to the submitted draft or the requested history conversation',async mode=>{

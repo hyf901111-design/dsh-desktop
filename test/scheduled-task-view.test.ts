@@ -427,7 +427,7 @@ it('collapses the whole component panel without deselecting its tab or losing th
   const w = new Window(); windows.push(w)
   vi.stubGlobal('MutationObserver', w.MutationObserver); vi.stubGlobal('CustomEvent', w.CustomEvent)
   const doc = w.document as unknown as Document
-  doc.body.innerHTML = '<div data-dsh-panel-host><div class="native_tabList"><button role="tab" id="chat">对话</button></div><div data-scheduled-panel-slot></div></div>'
+  doc.body.innerHTML = '<div data-dsh-panel-host><div class="native_tabList"><button role="tab" id="chat">对话</button><button data-odyssey-new-app-session>新会话</button></div><div data-scheduled-panel-slot></div></div>'
   const states: any[] = []
   w.addEventListener('sherlock:scheduled-panel', (e: any) => states.push(e.detail))
   const view = new ScheduledTaskView(doc, {list: async () => [], workspaces: async () => [], save: vi.fn(), action: vi.fn()})
@@ -442,6 +442,10 @@ it('collapses the whole component panel without deselecting its tab or losing th
     expect(doc.querySelector('.st-component-tab')?.getAttribute('aria-selected')).toBe('true')
     expect(doc.querySelector<HTMLTextAreaElement>('.st-prompt')!.value).toBe('未保存的组件设置')
   }
+  doc.querySelector<HTMLButtonElement>('[data-odyssey-new-app-session]')!.click()
+  expect(states.at(-1).active).toBe(false)
+  doc.querySelector<HTMLButtonElement>('.st-component-tab')!.click()
+  expect(doc.querySelector<HTMLTextAreaElement>('.st-prompt')!.value).toBe('未保存的组件设置')
   doc.querySelector<HTMLButtonElement>('#chat')!.click()
   expect(states.at(-1).active).toBe(false)
   doc.querySelector<HTMLButtonElement>('.st-component-tab')!.click()

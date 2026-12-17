@@ -145,7 +145,14 @@ body:has([data-odyssey-page]) .t8lSSG_bottomPanel {
   margin-top:0;
   line-height:0;
 }
-.t8lSSG_panel .t8lSSG_tabBarPlus {
+.t8lSSG_panel [data-odyssey-new-app-session] {
+  box-sizing:border-box; flex:0 0 28px; width:28px; height:28px;
+  align-items:center; justify-content:center;
+  border:0; border-radius:7px; background:transparent;
+  cursor:pointer; -webkit-app-region:no-drag;
+}
+.t8lSSG_panel [data-odyssey-new-app-session]:focus-visible { outline:2px solid currentColor; outline-offset:-2px; }
+.t8lSSG_panel :is(.t8lSSG_tabBarPlus,[data-odyssey-new-app-session]) {
   position:static;
   display:flex;
   padding:6px;
@@ -153,9 +160,9 @@ body:has([data-odyssey-page]) .t8lSSG_bottomPanel {
 }
 .t8lSSG_panel .t8lSSG_tabBarPlus>svg { display:block; flex:none; }
 .t8lSSG_panel .t8lSSG_tabBarPlus>svg path { stroke-width:1.25; }
-[data-ds-dark-theme] .t8lSSG_panel .t8lSSG_tabBarPlus { color:#a0a0a0; }
-.t8lSSG_panel .t8lSSG_tabBarPlus:hover { background:rgb(0 0 0 / .045); color:var(--odyssey-text); }
-[data-ds-dark-theme] .t8lSSG_panel .t8lSSG_tabBarPlus:hover { background:rgb(255 255 255 / .08); }
+[data-ds-dark-theme] .t8lSSG_panel :is(.t8lSSG_tabBarPlus,[data-odyssey-new-app-session]) { color:#a0a0a0; }
+.t8lSSG_panel :is(.t8lSSG_tabBarPlus,[data-odyssey-new-app-session]):hover { background:rgb(0 0 0 / .045); color:var(--odyssey-text); }
+[data-ds-dark-theme] .t8lSSG_panel :is(.t8lSSG_tabBarPlus,[data-odyssey-new-app-session]):hover { background:rgb(255 255 255 / .08); }
 
 /* Groups 14–15: native drag handlers own width and persistence. This layer
    only follows their rendered boundary, without taking pointer capture. */

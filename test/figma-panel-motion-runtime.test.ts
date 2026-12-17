@@ -311,6 +311,54 @@ describe('Figma panel production lifecycle', () => {
     } finally { await mounted.restore() }
   })
 
+  it('starts one app conversation from Files, keeping Work and the new-tab menu distinct', async () => {
+    const mounted = await mountStatefulSidebar(true)
+    const { browserWindow, host, store, service } = mounted
+    const doc = browserWindow.document
+    const chatId = 'sherlock-research-conversation'
+    const pane = '#odyssey-right-workspace-panel '
+    const create = () => host.querySelector(pane + '[data-odyssey-new-app-session]')
+    const changeMode = (mode: string) => act(async () => {
+      doc.body.dataset.eworkResidentChatMode = mode
+      doc.dispatchEvent(new browserWindow.Event('sherlock:resident-chat-change'))
+    })
+    const starts: string[] = []
+    doc.addEventListener('sherlock:resident-new-chat', () => starts.push(doc.body.dataset.eworkResidentChatMode!))
+    try {
+      const placement = { subscribe: () => () => {}, getSnapshot: () => ({ binding: { active: true } }) }
+      service.registerTab({ id: chatId, title: '工作', component: () => null, conversationPlacement: () => placement })
+      await act(async () => store.reduce((state: any) => ({
+        ...state, panelOpen: true, activePane: state.splits.id,
+        splits: { ...state.splits, active: chatId, tabs: [
+          { id: chatId, type: chatId, title: '工作', meta: { sherlockPinned: true } },
+          { id: 'files', type: 'editor', title: '文件' }
+        ] }
+      })))
+      expect(create()).toBeNull()
+      const modes = ['browser','research','notes','presentation','spreadsheet','image-factory','knowledge',
+        'messaging','app-factory','scheduled','integrations']
+      for (const mode of modes) {
+        await changeMode(mode)
+        await act(async () => service.activateTab('files', { sessionId: 'motion-session' }, true))
+        expect(host.querySelector(pane + '[aria-selected=true]')?.getAttribute('data-odyssey-panel-tab-id')).toBe('files')
+        expect(store.getSnapshot().state.rightFilesSelectedByUser).toBe(true)
+        expect(create()?.getAttribute('aria-label')).toBe('新建当前应用会话')
+        expect(create()?.previousElementSibling?.getAttribute('data-odyssey-panel-tab-id')).toBe(chatId)
+        await act(async () => { create()!.dispatchEvent(new browserWindow.MouseEvent('click', { bubbles: true })) })
+        expect(host.querySelector(pane + '[aria-selected=true]')?.getAttribute('data-odyssey-panel-tab-id')).toBe(chatId)
+        expect(store.getSnapshot().state.rightFilesSelectedByUser).toBe(false)
+        expect(host.querySelector(pane + '.t8lSSG_tabBarPlus')).not.toBeNull()
+      }
+      expect(starts).toEqual(modes)
+      doc.body.dataset.workspaceSurface = 'app-welcome'
+      await changeMode('research')
+      expect(create()).toBeNull()
+      delete doc.body.dataset.workspaceSurface
+      await changeMode('chat')
+      expect(create()).toBeNull()
+    } finally { await mounted.restore() }
+  })
+
   it('defaults old research sessions to Chat and remembers a trusted Files choice per session', async () => {
     const mounted = await mountStatefulSidebar(true)
     const { browserWindow, host, store, service, selectSession } = mounted

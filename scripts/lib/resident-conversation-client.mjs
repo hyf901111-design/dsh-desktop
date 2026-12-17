@@ -259,23 +259,46 @@ export function patchResidentConversationMenu(source) {
   if(start<0||end<0) throw Error('Resident conversation tab menu missing')
   let bar=source.slice(start,end)
   const menuIcon='icon:researchTabIcon(residentChat,react_jsx_runtime.jsx)'
+  const eligible='const canStartResident=!!residentChat&&!!residentMode;'
+  const menuAction="if(id==='sherlock-new-resident-conversation'&&canStartResident)"
   if(bar.includes(marker)) {
     if(!bar.includes(menuIcon)) bar=replaceOne(bar,'icon:getTabIcon(residentChat)',menuIcon)
-    return source.slice(0,start)+bar.replace("label:systemEnglish?'New chat':'新对话'", "label:systemEnglish?'New work':'新建工作'")+source.slice(end)
-  }
-  const anchor="const residentChat = tabs.find(tab => tab.id === 'sherlock-research-conversation');"
-  bar=replaceOne(bar,anchor,anchor+`
+    bar=bar.replace("label:systemEnglish?'New chat':'新对话'", "label:systemEnglish?'New work':'新建工作'")
+    // Upgrade a previously installed tab menu to use the same action as the button.
+    if(!bar.includes('data-odyssey-new-app-session')) {
+      bar=replaceOne(bar,`${menuAction}{
+    onActivate(residentChat.id);
+    document.dispatchEvent(new CustomEvent('sherlock:resident-new-chat',{cancelable:true}));
+   }else`,`${menuAction} startResidentChat(); else`)
+    }
+  } else {
+    const anchor="const residentChat = tabs.find(tab => tab.id === 'sherlock-research-conversation');"
+    bar=replaceOne(bar,anchor,anchor+`
     ${marker}
     const residentMode=react.useSyncExternalStore(fn=>{
       document.addEventListener('sherlock:resident-chat-change',fn);
       return()=>document.removeEventListener('sherlock:resident-chat-change',fn);
     },()=>document.body.dataset.eworkResidentChatMode,()=>undefined);
-    const canStartResident=!!residentChat&&!!residentMode;`)
-  const opts='items: newTabOptions.map((option) => ({'
-  bar=replaceOne(bar,opts,`items:(canStartResident?[{id:'sherlock-new-resident-conversation',label:systemEnglish?'New work':'新建工作',${menuIcon}},...newTabOptions]:newTabOptions).map((option) => ({`)
-  bar=replaceOne(bar,'onNewTab(id);',`if(id==='sherlock-new-resident-conversation'&&canStartResident){
-    onActivate(residentChat.id);
-    document.dispatchEvent(new CustomEvent('sherlock:resident-new-chat',{cancelable:true}));
-   }else onNewTab(id);`)
+    ${eligible}`)
+    const opts='items: newTabOptions.map((option) => ({'
+    bar=replaceOne(bar,opts,`items:(canStartResident?[{id:'sherlock-new-resident-conversation',label:systemEnglish?'New work':'新建工作',${menuIcon}},...newTabOptions]:newTabOptions).map((option) => ({`)
+    bar=replaceOne(bar,'onNewTab(id);',`${menuAction} startResidentChat(); else onNewTab(id);`)
+  }
+  if(!bar.includes('data-odyssey-new-app-session')) {
+    bar=replaceOne(bar,eligible,eligible+`
+    const newChatLabel=systemEnglish?'New conversation in this app':'新建当前应用会话';
+    const startResidentChat=()=>{
+      onActivate(residentChat.id,true);
+      document.dispatchEvent(new CustomEvent('sherlock:resident-new-chat',{cancelable:true}));
+    };`)
+    const workTab='residentChat && renderTab(residentChat, true),'
+    bar=replaceOne(bar,workTab,workTab+`
+      canStartResident && residentMode!=='chat' && document.body.dataset.workspaceSurface!=='app-welcome' &&
+        react_jsx_runtime.jsx('button',{
+          type:'button','data-odyssey-new-app-session':true,'aria-label':newChatLabel,title:newChatLabel,
+          onClick:startResidentChat,
+          children:react_jsx_runtime.jsx(_deepseek_ai_dsh_client_ui_primitives.IconNewChatOutline16,{})
+        }),`)
+  }
   return source.slice(0,start)+bar+source.slice(end)
 }
