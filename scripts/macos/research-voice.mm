@@ -86,9 +86,38 @@ struct CommandBackground {
   }
 };
 
+// Compensate for quiet mono microphones in the local Mandarin command
+// recognizer. Reduce the low-frequency component before applying soft gain.
+// All activity, meter and intent checks continue to use the original PCM.
+struct CommandSpeech {
+  double low = 0;
+  AVAudioPCMBuffer *buffer(AVAudioPCMBuffer *raw, double rms) {
+    const double mix = std::clamp((0.018-rms)/0.009, 0.0, 1.0);
+    if (mix<=0 || !raw.floatChannelData || raw.format.channelCount!=1 ||
+        !raw.frameLength || raw.format.sampleRate<16000) {
+      low = 0;
+      return raw;
+    }
+    AVAudioPCMBuffer *result = [[AVAudioPCMBuffer alloc] initWithPCMFormat:raw.format frameCapacity:raw.frameLength];
+    if (!result.floatChannelData) return raw;
+    result.frameLength = raw.frameLength;
+    const float *source = raw.floatChannelData[0];
+    float *output = result.floatChannelData[0];
+    // A one-pole low pass at ~977 Hz, independent of the tap's sample rate.
+    const double alpha = 1 - std::exp(-6136.0 / raw.format.sampleRate);
+    for (AVAudioFrameCount i=0; i<raw.frameLength; ++i) {
+      const double x = source[i];
+      low += alpha * (x-low);
+      output[i] = static_cast<float>(x + mix * (std::tanh((x-0.72*low)*6)-x));
+    }
+    return result;
+  }
+};
+
 @interface SVVoiceSession : NSObject {
 @public
   CommandBackground background;
+  CommandSpeech commandSpeech;
   os_unfair_lock audioLock;
   BOOL acceptsAudio;
   std::atomic<double> peakRMS;
@@ -345,7 +374,9 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     // Bias the recognizer toward UI terms, without rewriting the user's
     // words or turning ambiguous transcripts into potentially unsafe clicks.
     request.contextualStrings = @[@"点击", @"打开", @"点开", @"点一下", @"搜索框", @"搜索结果",
-                                  @"输入框", @"链接", @"按钮", @"第一项", @"第二项", @"第三项"];
+                                  @"输入框", @"链接", @"按钮", @"输入", @"搜索", @"查询", @"查看",
+                                  @"点击链接", @"点击搜索框", @"在搜索框里输入", @"在输入框中输入",
+                                  @"第一项", @"第二项", @"第三项"];
   } else {
     request.taskHint = SFSpeechRecognitionTaskHintDictation;
   }
@@ -431,6 +462,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     __weak SVVoiceController *weakSelf = self;
     __weak SVVoiceSession *weakSession = session;
     [self recognize:session];
+    const BOOL enhance = [session.requestID hasPrefix:@"command-"] && [session.locale hasPrefix:@"zh"];
     session->acceptsAudio = YES;
     [input installTapOnBus:0 bufferSize:1024 format:format block:^(AVAudioPCMBuffer *buffer, __unused AVAudioTime *time) {
       SVVoiceSession *current = weakSession;
@@ -438,7 +470,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       if (!current->acceptsAudio) { os_unfair_lock_unlock(&current->audioLock); return; }
       @try {
       if (buffer.frameLength) current->lastPCM.store(Now());
-      [current.request appendAudioPCMBuffer:buffer];
+      AVAudioPCMBuffer *audio = buffer;
       double squares = 0;
       const AVAudioFrameCount frames = buffer.frameLength;
       const AVAudioChannelCount channels = buffer.format.channelCount;
@@ -452,6 +484,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
           }
         }
         const double rms = std::sqrt(squares / (static_cast<double>(frames) * channels));
+        if (enhance) audio = current->commandSpeech.buffer(buffer,rms);
         double prior = current->peakRMS.load();
         while (rms > prior && !current->peakRMS.compare_exchange_weak(prior, rms)) {}
         if (rms >= 0.009) {
@@ -462,6 +495,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
           }
         } else current->soundRunSeconds = 0;
       }
+      [current.request appendAudioPCMBuffer:audio];
       } @catch (__unused NSException *exception) {
         current->acceptsAudio = NO;
         current->audioFailed.store(true);
@@ -919,6 +953,31 @@ static napi_value TestResult(napi_env env, napi_callback_info info) {
   return Undefined(env);
 }
 
+static napi_value TestSpeechBuffer(napi_env env, napi_callback_info info) {
+  napi_value values[3]; if (!Arguments(env, info, 3, values)) return nullptr;
+  double rate=0, level=0;
+  uint32_t channels=0;
+  napi_get_value_double(env,values[0],&rate);
+  napi_get_value_double(env,values[1],&level);
+  napi_get_value_uint32(env,values[2],&channels);
+  if (!(rate>=8000 && rate<=96000) || channels<1 || channels>2) return Undefined(env);
+  AVAudioFormat *format=[[AVAudioFormat alloc] initStandardFormatWithSampleRate:rate channels:channels];
+  AVAudioPCMBuffer *raw=[[AVAudioPCMBuffer alloc] initWithPCMFormat:format frameCapacity:512];
+  raw.frameLength=512;
+  for (uint32_t c=0;c<channels;++c)
+    std::fill_n(raw.floatChannelData[c],512,static_cast<float>(level));
+  CommandSpeech speech;
+  AVAudioPCMBuffer *result=speech.buffer(raw,level);
+  napi_value output, number;
+  napi_create_array_with_length(env,3,&output);
+  const float samples[]={raw.floatChannelData[0][0],result.floatChannelData[0][0],result.floatChannelData[0][511]};
+  for (uint32_t i=0;i<3;i++) {
+    napi_create_double(env,samples[i],&number);
+    napi_set_element(env,output,i,number);
+  }
+  return output;
+}
+
 static napi_value TestTick(napi_env env, napi_callback_info info) {
   napi_value values[5]; if (!Arguments(env, info, 5, values)) return nullptr;
   NSString *requestID = StringArgument(env, values[0], "requestId", 256); if (!requestID) return nullptr;
@@ -981,6 +1040,7 @@ static napi_value Register(napi_env env, napi_value exports) {
     {"__testAuthorize", nullptr, TestAuthorize, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testResult", nullptr, TestResult, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testTick", nullptr, TestTick, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"__testSpeechBuffer", nullptr, TestSpeechBuffer, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testFn", nullptr, TestFn, nullptr, nullptr, nullptr, napi_default, nullptr},
 #endif
   };
