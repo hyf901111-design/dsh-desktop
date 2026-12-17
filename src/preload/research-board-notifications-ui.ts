@@ -539,6 +539,9 @@ export function mountResearchBoardNotifications(
     bell?.setAttribute('aria-expanded', 'false')
     bell?.focus()
     if (!current) return
+    // The native browser layer owns the whole fade. Restoring this copy would
+    // briefly expose only the part of the panel outside the live webpage.
+    if (current.dataset.browserProjected === 'true') { current.remove(); return }
     current.inert = true
     current.setAttribute('aria-hidden', 'true')
     const fade = motion() && current.animate?.(

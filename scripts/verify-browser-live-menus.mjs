@@ -48,6 +48,7 @@ function rendererFixture(){
    document.head.append(font)
    const host=document.createElement('div')
    host.dataset.researchBoardBellHost=''
+   host.style.cssText='position:absolute;bottom:64px;left:12px'
    document.querySelector('[data-dsh-sidebar-root]').append(host)
    const notifications=Array.from({length:count},(_,index)=>({
     notificationId:'notice-'+index,eventVersion:1,type:'invitationResult',boardId:'board-'+index,
@@ -242,6 +243,8 @@ async function nativeFixture(config){
    }
    await ui('document.body.setAttribute("data-ds-dark-theme","");qa.openNotificationCenter(1000)')
    const bounds=await centerPainted('notification center painted')
+   const bellTop=await ui('document.querySelector(".srb-bell").getBoundingClientRect().top')
+   assert.ok(bounds.y+bounds.height<=bellTop*win.webContents.getZoomFactor()+1,'even the transparent native margin clears the bell')
    const panel=await menuDOM(`(()=>{
     const root=document.querySelector('.srb-notifications[data-native-menu-root]')
     const list=root?.querySelector('.srb-notification-list')
@@ -289,6 +292,48 @@ async function nativeFixture(config){
    assert.match(light,/^rgb\(/);assert.notEqual(light,panel.background)
    await centerClick('.srb-notifications-close')
    await until(()=>!locateMenu(),'close button dismisses the light center')
+   // Capture both renderers throughout a real page click. A source fade is
+   // clipped to the sidebar because the live webpage sits above the shell.
+   await ui('qa.click(".srb-bell")')
+   await centerPainted('notification center before a page click')
+   await menuDOM('Promise.all(document.getElementById("native-menu-content").getAnimations().map(a=>a.finished)).then(()=>true)')
+   await ui(`(()=>{
+    const panel=document.querySelector('.srb-notifications')
+    window.sourceFlashes=0
+    requestAnimationFrame(function sample(){
+     if(!panel.isConnected)return
+     if(+getComputedStyle(panel).opacity>0)window.sourceFlashes++
+     requestAnimationFrame(sample)
+    })
+   })()`)
+   await menuDOM(`(()=>{
+    const root=document.getElementById('native-menu-content')
+    window.centerFrames=[]
+    requestAnimationFrame(function sample(){
+     if(!root.querySelector('.srb-notifications'))return
+     window.centerFrames.push(+getComputedStyle(root).opacity)
+     requestAnimationFrame(sample)
+    })
+   })()`)
+   await page.executeJavaScript('window.centerClicks=0;document.addEventListener("click",()=>window.centerClicks++)')
+   const pointOutside={x:pageView.getBounds().width-60,y:120,button:'left',clickCount:1}
+   for(const type of ['mouseDown','mouseUp'])page.sendInputEvent({...pointOutside,type})
+   await until(async()=>!locateMenu()&&await ui('!document.querySelector(".srb-notifications")'),'page click closes both layers')
+   assert.equal(await ui('window.sourceFlashes'),0,'the hidden sidebar copy must never flash back')
+   assert.equal(await page.executeJavaScript('window.centerClicks'),1,'deliver the original page click exactly once')
+   const opacity=await menuDOM('window.centerFrames')
+   if(!wireState.reducedMotion)assert.ok(opacity.some(value=>value>0&&value<1),'the entire native center fades out')
+   assert.ok(opacity.every((value,index)=>!index||value<=opacity[index-1]),'the panel never brightens during dismissal')
+   assert.equal(pageView.getVisible(),true)
+   await ui('qa.click(".srb-bell")')
+   await centerPainted('center before toggling')
+   const previousId=wireState.id
+   await ui('qa.click(".srb-bell");qa.click(".srb-bell")')
+   await until(()=>wireState.id!==previousId,'fresh projection after rapid reopen')
+   await centerPainted('reopened center after interrupted exit')
+   assert.equal(await menuDOM('document.querySelectorAll(".srb-notifications").length'),1)
+   await ui('qa.click(".srb-bell")')
+   await until(()=>!locateMenu(),'the bell closes the reopened center')
    const originalSize=win.getContentSize()
    try {
     win.setContentSize(600,420)
@@ -303,7 +348,7 @@ async function nativeFixture(config){
     await centerClick('.srb-notifications-close')
     await until(()=>!locateMenu(),'narrow center closes')
    } finally { win.setContentSize(...originalSize) }
-   return {bounds,darkBackground:panel.background,lightBackground:light,cards:panel.cards,scroll:true,keyboard:true,narrow:true}
+   return {bounds,darkBackground:panel.background,lightBackground:light,cards:panel.cards,scroll:true,keyboard:true,narrow:true,opacity}
   })
 
   await check('state updates do not restore a stale source address over the focused native menu',async()=>{
@@ -647,7 +692,7 @@ async function nativeFixture(config){
  }catch(error){const failure=await diagnostics();failure.error=String(error?.stack||error);await writeFile(join(config.evidence,'failure.json'),JSON.stringify(failure,null,2));console.error(JSON.stringify(failure,null,2));api?.dispose();server?.close();win?.destroy();app.exit(1)}
 }
 
-await build({stdin:{resolveDir:root,contents:`import {contextBridge,ipcRenderer} from 'electron';import {mountSidebarSessionSwitcher} from './src/preload/sidebar-session-switcher';import switcherStyles from './src/preload/navigation-shortcuts.css?inline';import {createRoot} from 'react-dom/client';import {jsx} from 'react/jsx-runtime';import {HoverCard} from '@deepseek-ai/dsh-client-ui-primitives';import {BrowserAppView} from './src/preload/browser/view';import {mountResearchBoardNotifications} from './src/preload/research-board-notifications-ui';import {NativeBrowserMenuProjection} from './src/preload/browser/native-menus';import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host';import {ScheduledTaskView} from './src/preload/scheduled/view';import {scheduledStyles} from './src/preload/scheduled/style';(${rendererFixture.toString()})();`},bundle:true,platform:'node',format:'cjs',outfile:preload,external:['electron'],plugins:[inline],loader:{'.css':'empty'},logLevel:'silent'})
+await build({stdin:{resolveDir:root,contents:`import {contextBridge,ipcRenderer} from 'electron';import {mountSidebarSessionSwitcher} from './src/preload/sidebar-session-switcher';import switcherStyles from './src/preload/navigation-shortcuts.css?inline';import {createRoot} from 'react-dom/client';import {jsx} from 'react/jsx-runtime';import {HoverCard} from '@deepseek-ai/dsh-client-ui-primitives';import {BrowserAppView} from './src/preload/browser/view';import {mountResearchBoardNotifications} from './src/preload/research-board-notifications-ui';import {NativeBrowserMenuProjection} from './src/preload/browser/native-menus';import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host';import {ScheduledTaskView} from './src/preload/scheduled/view';import {scheduledStyles} from './src/preload/scheduled/style';(${rendererFixture.toString()})();`},bundle:true,platform:'browser',format:'cjs',outfile:preload,external:['electron'],plugins:[inline],loader:{'.css':'empty'},logLevel:'silent'})
 const config={tableOnly:process.env.BROWSER_LIVE_MENU_TABLE_ONLY==='1',homeSwitcherOnly:process.env.BROWSER_LIVE_MENU_HOME_SWITCHER_ONLY==='1',notificationsOnly:process.env.BROWSER_LIVE_MENU_NOTIFICATIONS_ONLY==='1',workspaceTabsOnly:process.env.BROWSER_LIVE_MENU_WORKSPACE_TABS_ONLY==='1',downloadsOnly:process.env.BROWSER_LIVE_MENU_DOWNLOADS_ONLY==='1',hoverOnly:process.env.BROWSER_LIVE_MENU_HOVER_ONLY==='1',profile:join(scratch,'profile'),state:join(scratch,'state'),materials:join(scratch,'materials'),evidence,preload,menuPreload:join(root,'src/preload/browser/menu-preload.cjs'),fontPath:join(root,'build/fonts/NotoSansSC.woff2'),initialPass:process.env.BROWSER_LIVE_MENU_INITIAL_PASS==='1',supplementOnly:process.env.BROWSER_LIVE_MENU_SUPPLEMENT_ONLY==='1',scrollbarOnly:process.env.BROWSER_LIVE_MENU_SCROLLBAR_ONLY==='1',focusOnly:process.env.BROWSER_LIVE_MENU_FOCUS_ONLY==='1'}
 await build({stdin:{resolveDir:root,contents:`import {registerBrowserApp} from './src/main/browser/service';const {join}=require('node:path');(${nativeFixture.toString()})(${JSON.stringify(config)});`},bundle:true,platform:'node',format:'cjs',outfile:entry,external:['electron'],logLevel:'silent'})
 const code=await new Promise((done,reject)=>{

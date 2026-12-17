@@ -51,3 +51,31 @@ it('scales the Home switcher mask and clears it when the material popup is reuse
  expect(mock.popups).toHaveLength(1)
  expect(mask).toHaveBeenLastCalledWith(0)
 })
+
+it('revokes center actions immediately but keeps its native view until the final frame',async()=>{
+ const {overlay}=fixture()
+ await overlay.show(state({material:undefined,notificationCenter:true}))
+ const view=mock.views[0],wc=view.webContents
+ const wire=wc.send.mock.calls.find(([name]:any)=>name==='browser-app:menu-state')[1]
+ overlay.hide('dismiss')
+ expect(overlay.isShown()).toBe(false)
+ expect(view.visible).toBe(true)
+ expect(wc.send).toHaveBeenLastCalledWith('browser-app:menu-clear',expect.objectContaining({fade:true}))
+ mock.listeners.get('browser-app:menu-action')!({sender:wc,senderFrame:wc.mainFrame},{...wire,kind:'click',controlId:'one'})
+ expect(mock.actions).toEqual([])
+ await overlay.show(state({id:'next',material:undefined}))
+ expect(view.visible).toBe(true)
+ expect(overlay.isShown()).toBe(true)
+})
+
+it.each([
+ {notificationCenter:true,reducedMotion:true,reason:'dismiss' as const},
+ {notificationCenter:true,reducedMotion:false,reason:undefined},
+ {notificationCenter:false,reducedMotion:false,reason:'dismiss' as const},
+])('immediately hides other menus, reduced motion and forced clears %o',async({notificationCenter,reducedMotion,reason})=>{
+ const {overlay}=fixture()
+ await overlay.show(state({material:undefined,notificationCenter,reducedMotion}))
+ overlay.hide(reason)
+ expect(mock.views[0].visible).toBe(false)
+ expect(mock.views[0].webContents.send).toHaveBeenLastCalledWith('browser-app:menu-clear',expect.objectContaining({fade:false}))
+})
