@@ -33,7 +33,8 @@ function observation(blocks,posted) {
       rows.push({role,id:row[2],label:row[3],value,writable:row[4].endsWith('[value settable]')})
     }
     return {snapshot:ids[0][1],target,rows,app:/^Application: (.+)$/m.exec(text)?.[1],
-      dispatched, changed, submitted:data.metadata.commandSearchDispatched===true}
+      dispatched, changed, submitted:data.metadata.commandSearchDispatched===true,
+      resultIds:data.metadata.commandResultIds}
   } catch { return }
 }
 
@@ -53,6 +54,13 @@ function actionText(text,shot) {
     }
   }
   return body.replace(/[。！!]$/u,'').trim()
+}
+
+function resultIndex(text) {
+  const match = /^(?:点击|点开|单击|点|打开)(?:一下)?\s*第\s*([一二两三四五六七八九十]|[1-9]|10)\s*(?:个|条|项)(?:搜索|检索|查询)?(?:结果)?$/u.exec(text)
+  if (!match) return
+  const n = match[1].replace('两','二')
+  return /^\d+$/u.test(n) ? Number(n)-1 : '一二三四五六七八九十'.indexOf(n)
 }
 
 export function planCommand(text,blocks,target) {
@@ -77,12 +85,20 @@ export function planCommand(text,blocks,target) {
       return plan('search',field,{value:query,submit_search:true})
     return
   }
+  const ordinal = target?.web ? resultIndex(body) : undefined
+  if (ordinal!==undefined) {
+    if (!Array.isArray(shot.resultIds)) return
+    const row = unique(shot.rows.filter(r=>r.id===shot.resultIds[ordinal] && ['Button','Link'].includes(r.role)))
+    if (row?.label && !sensitive.test(row.label) && !/保存|取消|开始|预订|订阅|购买|save|subscribe|order/iu.test(row.label))
+      return plan('click',row,{action:'AXPress'})
+    return
+  }
   const label = /^(?:点击|点开|单击|点一下)(?:一下)?(?:下方|上方|下面的|上面的)?[「“"]?([\p{L}\p{N} _-]{2,40})[」”"]?$/u.exec(body)?.[1]
   if (label && !sensitive.test(label) && !/然后|之后|并且|接着|不要|取消|保存|开始|运行/.test(label)) {
     const button = unique(shot.rows.filter(r=>['Button','Link','Tab'].includes(r.role) && r.label===label))
     if (button) return plan('click',button,{action:'AXPress'})
   }
-  const edit = /^(?:在(?:这个页面|当前页|此页面)?(?:的)?([^，,。]{1,32}?)(?:输入框|文本框|栏)?(?:中|里|内)?)?(?:填写|填入|输入|键入)[，,：: ]*([^，,。；;！？\n]{1,120})(.*)$/u.exec(body)
+  const edit = /^(?:在(?:这个页面|当前页|此页面)?(?:的)?([^，,。]{1,32}?)(?:输入框|文本框|栏)?(?:中|里|内)?[，, ]*)?(?:填写|填入|输入|键入)[，,：: ]*([^，,。；;！？\n]{1,120})(.*)$/u.exec(body)
   if (!edit || sensitive.test(edit[1]??'') || /不要|禁止|能否|不许|如果|别|不准/.test(edit[1]??'')) return
   const field = unique(fields.filter(r=>!edit[1] || r.label===edit[1]))
   if (field?.value!=='' || sensitive.test(field.label) || !field.label || !edit[1] && !field.label.match(/输入框|文本框|备注|搜索|内容|城市|姓名|标题|名称|地址|查找|search|name|title/iu)) return
@@ -92,6 +108,29 @@ export function planCommand(text,blocks,target) {
   const tail = edit[3].replace(/^[，,。；;]\s*/u,'')
   if (tail && (!/^(?:再|然后)?(?:点击|单击|点开|搜索|查找|查看|核对)/u.test(tail) || /不填|不输入|别填|先别|改成|如果|改为/.test(tail))) return
   return plan('fill',field,{value},!!tail)
+}
+
+// A model may need to choose a result by meaning. Once the host confirms
+// dispatch against this exact observation, don't ask it to click again.
+// Compound instructions still need the model to continue with the receipt.
+export function singleClickResult(text,blocks,target,messages) {
+  if (!target?.web || target.search) return
+  const shot = observation(blocks)
+  if (!shot || shot.target.pid!==target.pid || shot.target.window_id!==target.windowId) return
+  const body = actionText(text,shot)
+  if (!body || !/^(?:点击|点开|单击|点一下)[\p{L}\p{N} _-]{1,48}$/u.test(body) ||
+      /然后|之后|后|再|并|接着|不要|取消|保存|开始|执行|继续|接下来|输入|填写|复制|查看|告诉|总结|返回|滚动|打开|选择|点击|点开|单击|刷新|阅读|提取|两次|多次/u.test(body.slice(2)) ||
+      sensitive.test(body)) return
+  const results = messages.filter(m=>m.role==='tool' || m.source?.kind==='tool')
+    .flatMap(m=>m.content?.filter(b=>b.type==='tool-result')??[])
+  const result = results[0]
+  if (results.length!==1 || !result?.toolCallId) return
+  let meta
+  try { meta = JSON.parse(result.content.find(b=>b.type==='text').text).data.metadata } catch { return }
+  if (!meta?.mutation_dispatched || meta.commandClick?.snapshot!==shot.snapshot) return
+  const control = shot.rows.find(r=>r.id===meta.commandClick.on && ['Button','Link','Tab'].includes(r.role))
+  if (!control?.label) return
+  return commandResult({kind:'click',id:result.toolCallId,label:control.label,target:shot.target,args:meta.commandClick},messages)
 }
 
 // Only a correlated tool result can finish a local step. A compound

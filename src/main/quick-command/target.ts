@@ -9,7 +9,7 @@ export type MonitorWindow = (target:WindowTarget, signal:AbortSignal) => {
 } | undefined
 export type BrowserTarget = WindowTarget & { document: string }
 export type InspectBrowser = (request: {bundle?: string}) => Promise<BrowserTarget | undefined>
-export type Page = { site: WebTarget; target?: BrowserTarget }
+export type Page = { site: WebTarget; target?: BrowserTarget; results?: { query:string; signature:string } }
 export type Observation = {
   data?: { isError?:boolean; content?: {type?:string; text?:string}[]; metadata?: {
     target_receipt?: {pid:number; window_id:number}
@@ -19,6 +19,8 @@ export type Observation = {
     effect?:string
     commandSearchDispatched?:boolean
     commandPageChanged?:boolean
+    commandResultIds?:string[]
+    commandClick?:{on:string; snapshot:string}
     commandReadback?:boolean
   }}
   screenshots?: unknown[]
@@ -96,6 +98,8 @@ export class PageControl {
     const pressed = await this.execute({...call,name:'action',arguments:{
       snapshot:this.snapshot,on:after.button,action:'AXPress'
     }},signal,run) as Observation
+    if (pressed.data?.metadata?.commandPageChanged && this.lastPage && stillCurrent())
+      this.page.results = {query:args.value, signature:this.lastPage}
     return {...pressed,data:{...pressed.data,metadata:{...pressed.data?.metadata,
       commandSearchDispatched:pressed.data?.metadata?.mutation_dispatched===true},content:[
       {type:'text',text:'已核对输入并尝试单击搜索一次，请核对最新页面，勿重复提交。'},...pressed.data?.content??[]
@@ -112,6 +116,7 @@ export class PageControl {
       const args = call.arguments ?? {}
       const {name} = call
       let next: Call
+      let click: {on:string; snapshot:string} | undefined
       if (name==='see') {
         next = {...call, arguments:observationArgs(this.target)}
       } else {
@@ -122,7 +127,8 @@ export class PageControl {
             !args.double && !args.triple && !args.right && !args.middle && !args.modifiers) {
           // A generic click may escalate through several delivery paths.
           // Invoke a single accessibility action and inspect the new state.
-          next = {...call,name:'action',arguments:{on,snapshot,action:'AXPress'}}
+          click = {on,snapshot}
+          next = {...call,name:'action',arguments:{...click,action:'AXPress'}}
         } else if (name==='set_value' && on && typeof args.value==='string') {
           next = {...call,arguments:{on,snapshot,value:args.value}}
         } else if (this.area && (name==='scroll' && ['up','down','left','right'].includes(String(args.direction)) ||
@@ -138,6 +144,7 @@ export class PageControl {
       if (pendingInput && pendingInput.until>Date.now() && pendingInput.signature===this.lastPage &&
           pendingInput.name===next.name && pendingInput.on===next.arguments?.on)
         throw new PageChanged('网页还未确认上次操作，为避免重复已停止。请检查页面后再继续。')
+      if (next.name!=='see') this.page.results = undefined
       this.invalidate()
       signal.throwIfAborted()
       // Only a validated action in the pinned browser may start a stream.
@@ -205,7 +212,9 @@ export class PageControl {
         if (receipt?.pid!==pid || receipt.window_id!==windowId) throw new PageChanged(changed)
         const text = observed.data?.content?.map(v=>v.text).join('\n') ?? ''
         this.snapshot = /^Snapshot ID: (ps1_\w+)$/m.exec(text)?.[1]
-        const page = pageElements(text)
+        const results = this.page.results
+        const page = pageElements(text,results?.query)
+        if (results && results.signature!==page.signature) this.page.results = undefined
         const updated = !!navigation && (observed===result || meta?.commandReadback) && !!page.area && !!page.signature && !!this.lastPage &&
           (changedPage || this.lastPage !== page.signature) && !(meta?.post_observation ?? meta)?.used_cache
         if (this.lastPage && page.signature===this.lastPage && dispatched && result.data?.isError &&
@@ -216,7 +225,9 @@ export class PageControl {
         this.lastPage = page.signature
         this.controls = page.controls
         this.search = (meta?.post_observation ?? meta)?.used_cache ? undefined : page.search
-        observed = {...observed,data:{...observed.data,metadata:{...meta,commandPageChanged:updated},
+        observed = {...observed,data:{...observed.data,metadata:{...meta,commandPageChanged:updated,
+          commandResultIds:this.page.results ? page.resultIds : undefined,
+          commandClick:dispatched ? click : undefined},
           content:[{type:'text',text:page.text}]}}
       }
       this.failures = 0
@@ -228,9 +239,31 @@ export class PageControl {
   }
 }
 
+type PageRow = {id:string; role:string; label:string; x:number; y:number; height:number; clipped:boolean}
+
+// Only a single, fully visible column of matching results beneath a real
+// heading has a reliable ordinal. Accessibility IDs and AX role order don't.
+function orderedResults(rows:PageRow[], controls:Set<string>, query:string) {
+  const headings = rows.filter(r=>r.role==='AXHeading' && /^(?:搜索结果|检索结果|查询结果|Search results)$/i.test(r.label))
+  const heading = headings[0]
+  if (!heading || heading.clipped || headings.length!==1) return
+  const list = rows.filter(r=>r.y>=heading.y+heading.height && r.role!=='AXWebArea').sort((a,b)=>a.y-b.y)
+  const first = list[0]
+  if (!first || !['AXButton','AXLink'].includes(first.role) || list.length<2 ||
+      new Set(list.map(r=>r.label)).size!==list.length) return
+  for (const [i,row] of list.entries()) {
+    const prev = list[i-1]
+    if (row.clipped || row.role!==first.role || !controls.has(row.id) ||
+        Math.abs(row.x-first.x)>3 || Math.abs(row.height-first.height)>3 ||
+        prev && row.y<prev.y+prev.height || !row.label.includes(query) ||
+        /广告|推广|赞助|更多|筛选|排序|sponsored|advert/i.test(row.label)) return
+  }
+  return list.map(r=>r.id)
+}
+
 // Keep link and field labels while omitting layout containers and native
 // browser chrome. Only fresh, visible page controls are eligible for input.
-export function pageElements(text: string) {
+export function pageElements(text: string, query?:string) {
   const controls = new Set<string>()
   const rect = / - at \((-?\d+), (-?\d+)\) size (\d+)×(\d+)/
   const lines = text.split('\n')
@@ -238,6 +271,7 @@ export function pageElements(text: string) {
   const bounds = area>=0 && lines[area+1]?.match(rect)
   const [left=0,top=0,w=0,h=0] = bounds ? bounds.slice(1).map(Number) : []
   const rows: string[] = []
+  const positions:PageRow[] = []
   const fields: {field:string; value:string; label:string}[] = []
   const buttons: string[] = []
   let role = ''
@@ -254,9 +288,11 @@ export function pageElements(text: string) {
     if (!bounds || !match) continue
     const [x=0,y=0,width=0,height=0] = match.slice(1).map(Number)
     if (!width || !height || x+width<=left || y+height<=top || x>=left+w || y>=top+h) continue
+    const label = /^  elem_\d+ - "([^"]*)" - at /.exec(line)?.[1]
+    if (query) positions.push({id,role,label:label??'',x,y,height,
+      clipped:x<left || y<top || x+width>left+w || y+height>top+h})
     if (!line.includes('[not actionable]') && !/Secure|Password/i.test(role)) {
       controls.add(id)
-      const label = /^  elem_\d+ - "([^"]*)" - at /.exec(line)?.[1]
       if (role==='AXButton' && label && /^(搜索|检索|搜一下|百度一下|Search)$/iu.test(label)) buttons.push(id)
       if ((role==='AXTextField' || role==='AXSearchField') && line.includes('[value settable]')) {
         const value = / - value: "([^"]*)" - \[value settable\]$/.exec(line)?.[1]
@@ -270,5 +306,7 @@ export function pageElements(text: string) {
   const visible = rows.filter(row=>/^(?:Button|Link|TextField|SearchField|StaticText) elem_/.test(row))
     .map(row=>row.replace(/ elem_\d+ - /,' ')).join('\n')
   const signature = visible ? createHash('sha256').update(visible).digest('hex') : ''
-  return {controls,search,signature,area:bounds ? /^  (elem_\d+) - /.exec(lines[area+1]!)?.[1] : undefined,text:rows.join('\n')}
+  const resultIds = query && search?.value===query && lines[area]?.startsWith('AXWebArea (1 found,')
+    ? orderedResults(positions,controls,query) : undefined
+  return {controls,search,signature,resultIds,area:bounds ? /^  (elem_\d+) - /.exec(lines[area+1]!)?.[1] : undefined,text:rows.join('\n')}
 }

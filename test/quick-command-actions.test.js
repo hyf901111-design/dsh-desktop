@@ -1,5 +1,5 @@
 import {it, expect, vi} from 'vitest'
-import {planCommand, commandStep, commandResult, localCommandStream} from '../packages/dsh-research-task-runtime/quick-command-actions.js'
+import {planCommand, commandStep, commandResult, localCommandStream, singleClickResult} from '../packages/dsh-research-task-runtime/quick-command-actions.js'
 import {registerConversationComponentsPolicy} from '../packages/dsh-research-task-runtime/conversation-components-policy.js'
 
 const text = '只在后台操作 示例程序 应用（PID 42），在城市输入框填写杭州，单击一次确认。核对结果和次数，不要重复点击，不操作其他窗口。'
@@ -12,6 +12,34 @@ function shot(body=view,meta={},error=false) {
   return [{type:'text',text:JSON.stringify({data})},{type:'image',attachment:{attachmentId:'image1'}}]
 }
 const answer = (plan,content)=>[{role:'user',source:{kind:'tool',callId:plan.id},content:[{type:'tool-result',toolCallId:plan.id,content}]}]
+const pageTarget = {...target,web:true}
+const resultsView = 'Snapshot ID: ps1_view\nApplication: Browser\nButton elem_8 - "山海游记"\nButton elem_4 - "山海摄影"\nButton elem_7 - "搜索"'
+it('uses host-ordered results only for single ordinal clicks and continues using literal field input',()=>{
+  const list={commandResultIds:['elem_8','elem_4']}
+  const page=shot(resultsView,list)
+  for(const words of ['点击第二个结果','点一下第二条搜索结果','点开第2项','打开第二个'])
+    expect(planCommand(words,page,pageTarget)?.args).toEqual({snapshot:'ps1_view',on:'elem_4',action:'AXPress'})
+  for(const words of ['点击第二个结果然后填写姓名','点击第3项','点击第二个吗？','点击第一个再点击第二个','不要点第二个'])
+    expect(planCommand(words,page,pageTarget)).toBeUndefined()
+  expect(planCommand('点击第二个',shot(resultsView),pageTarget)).toBeUndefined()
+  expect(planCommand('点击第二个',shot(resultsView.replace('摄影','支付'),list),pageTarget)).toBeUndefined()
+  expect(planCommand('点击第二个',page,target)).toBeUndefined()
+  expect(planCommand('在个人备注里，输入周五去图书馆',shot(view.replaceAll('城市','个人备注')),target)?.args.value).toBe('周五去图书馆')
+})
+
+it('finishes a single model-directed web click only with the matching host receipt',()=>{
+  const clicked={mutation_dispatched:true,commandPageChanged:true,commandClick:{on:'elem_4',snapshot:'ps1_view'}}
+  const delivered = meta=>answer({id:'model'},shot(resultsView.replace('ps1_view','ps1_after'),meta,true))
+  const result=(words,meta=clicked)=>singleClickResult(words,shot(resultsView),pageTarget,delivered(meta))
+  const words='点击和摄影相关的那本书'
+  expect(result(words)).toBe('已请求点击「山海摄影」，页面已更新')
+  expect(result(words,{...clicked,commandPageChanged:false})).toContain('未能核对')
+  expect(result(words,{...clicked,commandClick:{on:'elem_4',snapshot:'ps1_stale'}})).toBeUndefined()
+  expect(result(words,{...clicked,mutation_dispatched:false})).toBeUndefined()
+  expect(result(words,{...clicked,commandClick:undefined})).toBeUndefined()
+  for (const complex of [words+'并填写表单',words+'然后返回',words+'，告诉我价格','点击保存','点击两次','输入点击按钮'])
+    expect(result(complex)).toBeUndefined()
+})
 it('only accelerates the explicit first edit and passes compound work back with the receipt',()=>{
   const plan=planCommand(text,shot())
   expect(plan).toMatchObject({name:'set_value',args:{snapshot:'ps1_abc',on:'elem_1',value:'杭州'},more:true})

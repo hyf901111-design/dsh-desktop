@@ -32,9 +32,37 @@ it('splits site and actions only on a direct command and accepts follow-ups with
     expect(websiteSequence(input)).toBeUndefined()
   expect(websiteSequence('打开百度搜索天气')?.url).toBe('https://www.baidu.com/')
   expect(isContinuation('在搜索框输入天气，不要提交。')).toBe(true)
+  expect(isContinuation('在个人备注里，输入周五去图书馆')).toBe(true)
+  expect(isContinuation('在标题栏里输入季度计划')).toBe(true)
+  expect(isContinuation('在另一个应用里输入你好')).toBe(false)
+  expect(isContinuation('在密码输入框里输入你好')).toBe(false)
+  expect(isContinuation('在备注里输入验证码')).toBe(false)
   expect(isContinuation('请点击第二项')).toBe(true)
   expect(isContinuation('怎么点击第二项')).toBe(false)
   expect(isContinuation('输入密码')).toBe(false)
+})
+
+it('orders only a fresh, single, fully visible result column with the verified query',()=>{
+  const results = text.replace('AXButton (3','AXButton (6')
+    .replace(' - [value settable]',' - value: "山海" - [value settable]')
+    .replace('AXTextField',[
+      '  elem_21 - "山海画册" - at (15, 400) size 90×32',
+      '  elem_54 - "山海游记" - at (15, 240) size 90×32',
+      '  elem_17 - "山海地图" - at (15, 320) size 90×32',
+      'AXHeading (1 found, 0 actionable):',
+      '  elem_30 - "搜索结果" - at (10, 180) size 200×30 - [not actionable]',
+      'AXTextField'
+    ].join('\n'))
+  expect(pageElements(results,'山海').resultIds).toEqual(['elem_54','elem_17','elem_21'])
+  expect(pageElements(results).resultIds).toBeUndefined()
+  expect(pageElements(results,'别的').resultIds).toBeUndefined()
+  for(const changed of [
+    results.replace('山海游记','广告山海游记'), results.replace('山海地图','山海游记'),
+    results.replace('山海地图','切换视图'), results.replace('搜索结果','相关文章'),
+    results.replace('(15, 320)','(250, 320)'), results.replace('(15, 320)','(15, 241)'),
+    results.replace('(15, 400)','(15, 790)'), results.replace('AXWebArea (1','AXWebArea (2'),
+    results.replace('240) size 90×32','240) size 90×32 - [not actionable]')
+  ]) expect(pageElements(changed,'山海').resultIds).toBeUndefined()
 })
 
 it('filters browser chrome and offscreen elements from the page',()=>{

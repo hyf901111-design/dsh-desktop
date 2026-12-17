@@ -1,4 +1,4 @@
-import {commandStep, planCommand, commandResult, localCommandStream} from './quick-command-actions.js'
+import {commandStep, planCommand, commandResult, singleClickResult, localCommandStream} from './quick-command-actions.js'
 import {observeCommandTarget, planApplication} from './quick-command-observation.js'
 import {interruptedBoardRequest} from './workbench-resume-request.js'
 import {manualCanvasDraftSelected} from './manual-canvas-draft.js'
@@ -321,6 +321,7 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
      source.plugin==='@deepseek-ai/dsh-system-prompt' && source.form==='snapshot'))
     const single = actions.at(-1)===messages[userIndex] && actions.at(-2)?.source?.kind!=='user'
     if (single && !session.header?.delegationDepth && session.header?.origin!=='subagent') {
+     entry.singleWeb = observed && catalog.commandTarget?.web
      const plan = observed ? planCommand(current.text,catalog.observation,catalog.commandTarget)
        : await planApplication(ctx,agent,signal,current.text,isCurrent)
      signal.throwIfAborted()
@@ -333,6 +334,9 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
    }
    if (entry.plan && (observed || entry.plan.kind==='launch')) {
     const summary = commandResult(entry.plan,messages.slice(userIndex+1))
+    if (summary) return {...request, messages, tools, [commandStep]:summary}
+   } else if (entry.singleWeb && observed && latest>userIndex) {
+    const summary = singleClickResult(current.text,catalog.observation,catalog.commandTarget,messages.slice(userIndex+1))
     if (summary) return {...request, messages, tools, [commandStep]:summary}
    }
    const phase = observed
