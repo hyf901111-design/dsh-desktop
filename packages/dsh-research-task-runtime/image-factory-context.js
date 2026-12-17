@@ -6,6 +6,8 @@ export function readImageFactoryContext(text) {
   if (!match) return
   try {
     const value = JSON.parse(match[1])
+    if (value?.operation === 'detached' && Object.keys(value).length === 1)
+      return { operation: 'detached', text: text.slice(0, match.index) }
     if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(value.id) ||
         !['generate', 'edit', 'region', 'cutout', 'layer', 'inspect'].includes(value.operation) ||
         !['1024x1024', '1024x1536', '1536x1024'].includes(value.size) ||
@@ -13,6 +15,8 @@ export function readImageFactoryContext(text) {
         !Number.isInteger(value.height) || value.height < 1 || value.height > 4096 ||
         typeof value.title !== 'string' || value.title.length < 1 || value.title.length > 100 ||
         typeof value.internalReference !== 'boolean' || ['region', 'cutout'].includes(value.operation) && !value.internalReference) return
+    if (value.independent !== undefined && (value.independent !== true || value.internalReference ||
+        !['generate','edit'].includes(value.operation) || value.targetLayers || value.targetLayer || value.canvasPreview)) return
     const inspection = value.operation === 'inspect'
     if (inspection && (value.internalReference || !value.canvasPreview || !value.wholeCanvas)) return
     let targetLayer
@@ -48,7 +52,7 @@ export function readImageFactoryContext(text) {
       editBounds = { left, top, right, bottom }
     }
     return { id: value.id, operation: value.operation, size: value.size, width: value.width, height: value.height,
-      title: value.title, internalReference: value.internalReference, ...(editBounds && { editBounds }), ...(targetLayer && { targetLayer }), ...(targetLayers && { targetLayers }), ...(value.wholeCanvas && { wholeCanvas: true }), ...(value.canvasPreview && { canvasPreview: true }), text: text.slice(0, match.index) }
+      title: value.title, internalReference: value.internalReference, ...(value.independent && {independent:true}), ...(editBounds && { editBounds }), ...(targetLayer && { targetLayer }), ...(targetLayers && { targetLayers }), ...(value.wholeCanvas && { wholeCanvas: true }), ...(value.canvasPreview && { canvasPreview: true }), text: text.slice(0, match.index) }
   } catch { return }
 }
 

@@ -34,12 +34,15 @@ export function canvasLayoutIntent(text) {
 
 // View-only requests can include the visible scene even when no edit is
 // authorized. No implicit file lookup, canvas history or unrelated uploads.
-export function canvasReadIntent(text) {
+export function canvasReadIntent(text, automatic = false) {
   const body = imageBriefText(text).replace(/“[^”]*”|「[^」]*」|"[^"]*"/gu,'…')
   if (/文档|表格|文件|附件|目录|文件夹|网页|链接|上一张|另一张|其他会话|怎么(?:新建|创建|打开)|如何(?:新建|创建|打开)|不要(?:读取|看|使用)|不(?:用|要)参考|https?:\/\//iu.test(body)) return false
   const current = /画布|画板|图层|(?:这[个张幅份]?|左侧|左边|上面|当前|眼前|此|正在编辑).{0,9}(?:海报|图片?|图像|照片|模板|画面|封面|设计稿|作品|宣传页)|\b(?:canvas|this (?:poster|image|picture|design|cover))\b/iu
   const read = /看|读|分析|识别|检查|提取|整理|总结|评价|描述|概括|列出|列给|有哪些|什么|多少|几个|哪里|问题|建议|吗|[?？]|\b(?:read|see|look|review|describe|what|analy[sz]e|extract|check)\b/iu
-  return current.test(body) && (read.test(body) || canvasLayoutIntent(body)==='discuss')
+  if (current.test(body)) return read.test(body) || canvasLayoutIntent(body)==='discuss'
+  // The visible scope badge supplies the missing object in short follow-ups.
+  // A new task, a supplied file or a request for external sources stays independent.
+  return automatic && !/(?:换个话题|换成.{0,4}回答|切换到|切换至|联网|搜一下|搜索|查一下|查询|查找|知识库|浏览器|工作表|演示稿|PPT|视频|语音|从头生成|新建|(?:另|重新)做一|^(?:你好|嗨|谢谢|好的|收到|明白了|ok|thanks|hello)[。.！!\s]*$|\b(?:search|web|look up|new topic|new image|new poster)\b)/iu.test(body)
 }
 
 // Only a direct edit binds a writable canvas. Read-only references are separate.
@@ -70,6 +73,8 @@ export function imageFactoryNeedsCanvas(text, targeted = false, currentCanvas = 
       if (/^(?:换成|换为|改成|改为|更改成|更改为|更换为|更换成|替换成|替换为|调整为|调整成|改换成)\s*[^\s。！？?]/u.test(output)) return true
       if (editCopy) return true
       const element=/^(?:(?:把|将)\s*)?(?:(?:这个|这张|当前|整张|整幅|整个|现有|原有)\s*)?(?:模板|主题|画板|画布|背景|布局|版式|配色|颜色|标题|副标题|字体|文字|图层|字号|色调|风格|底色)/u
+      if (!/[?？]|吗|么|建议|讨论|不要|先不|只看|只读/u.test(direction) &&
+          /^(?:把|将|让|给)?(?:这个|这张|当前|画面中|画布上|画板上|左侧|左边)?(?:的)?(?:主标题|副标题|标题|文字|正文|底图|背景|色块|标识|图标|图片|图层|字号|字体|logo|第.{1,3}行)(?:再|稍微|往|向|整体|都|的|[上下左右]){0,5}(?:挪|移动|移|调|加粗|变[大小]|大一?点|小一?点|缩小|放大|改[为成]|换[为成]|居中|去掉|删除|移除)/iu.test(output)) return true
       if (element.test(output) && /(?:换成|换为|改成|改为|换一下|改一下|替换|调整|改大|改小|放大|缩小|移到|移动|删除|去掉|居中|对齐)/u.test(output)) return true
       if (/^(?:更换|调整|替换|修改|重做|改变)(?:一下|整个|当前|这个|这张|画布的|模板的)?(?:配色|主题|版式|字体|字号|标题|背景色|色调|风格)/u.test(output)) return true
       if (/^(?:(?:change|switch|convert|adapt|turn|make) (?:it|this|its theme|the theme|the title|the layout|the colou?r scheme) (?:to|into|a |an )|retheme (?:it|this)\b)/iu.test(output)) return true

@@ -138,6 +138,24 @@ it.each(['整理下这个海报','整理下海报','这张海报帮我整理一�
  }
 })
 
+it('omits the canvas, its previous preview and its replies even when an opt-out turn has no tools',()=>{
+ const old=message('image',imageFactoryPrompt('整理',factory),'old')
+ old.content.push({type:'image',attachment:{attachmentId:'old-preview'}})
+ for(const text of ['主标题是什么？','整理下这个海报','别用工具，回答问题']){
+   const prompt=imageFactoryPrompt(text,{operation:'detached'})
+   const {turn}=route('image',prompt),current=message('image',prompt)
+   expect(turn.omitCanvas).toBe(true)
+   expect(turn.factory).toBeUndefined()
+   expect(modeProfilePrompt(turn)).toContain('关闭画板参考')
+   const history=[old,{role:'assistant',content:[{type:'text',text:'old answer'}]},current]
+   const wire=routeModeTools({messages:history,tools:schemas},turn)
+   expect(wire.messages).toEqual([current])
+   expect(names(wire)).not.toContain('image_edit_layer')
+   expect(names(wire)).not.toContain('image_generate')
+   expect(disallowedModeTool(turn,'image_edit_layer',{})).toBeTruthy()
+ }
+})
+
 it('binds inspection to the current poster without authorizing edits or reading older documents',()=>{
  const prompt=imageFactoryPrompt('这张海报的标题是什么？',{...factory,operation:'inspect',internalReference:false,
    wholeCanvas:true,canvasPreview:true,targetLayers:[{key:1,kind:'image',label:'图片',description:''}]})

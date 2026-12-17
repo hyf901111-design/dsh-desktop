@@ -1503,7 +1503,7 @@ it('distinguishes edits of existing poster copy from advice or free-standing wri
   }
 })
 
-it.each(['整理下这个海报','请把左侧这张海报整理一下','帮我理一理这张图','换成金科黑客松大赛的主题','重新整理下排版','帮我重新排一下画布','优化一下图层间距和对齐'])('binds %s to the owner canvas and keeps internal images separate from uploads', async (prompt) => {
+it.each(['主标题再小一点','把副标题往上挪一点','整理下这个海报','请把左侧这张海报整理一下','帮我理一理这张图','换成金科黑客松大赛的主题','重新整理下排版','帮我重新排一下画布','优化一下图层间距和对齐'])('binds %s to the owner canvas and keeps internal images separate from uploads', async (prompt) => {
   const f=fixture(), sceneId=f.win.crypto.randomUUID(), scope=f.session.sessionId
   const session={...f.session,sessionId:'resident-image-chat'}
   const external={type:'image',name:'素材',mediaType:'image/png',data:'QQ=='}
@@ -1538,12 +1538,12 @@ it.each(['整理下这个海报','请把左侧这张海报整理一下','帮我�
       ]}}}],
     ])
     for(const notify of f.listeners)notify()
-    if(prompt.startsWith('换成')) expect(deliver).not.toHaveBeenCalled()
+    if(['换成金科黑客松大赛的主题','主标题再小一点','把副标题往上挪一点'].includes(prompt)) expect(deliver).not.toHaveBeenCalled()
     else expect(deliver.mock.calls[0][0].detail).toMatchObject({live:true,edits:[{key:1,patch:{cover:true}}]})
   } finally { f.binding.dispose();await f.win.happyDOM.abort() }
 })
 
-it.each(['看看左侧画板上有什么','这张海报的标题是什么？','帮我分析下这张图的布局，先不要改','读取当前画布的内容','整理一下这张海报里的文字，列给我'])('attaches a current preview without arming a write for %s',async text=>{
+it.each(['说下主标题和两栏分别写了什么','读一下','这个怎么样？','哪里需要调整？','怎么改成黑客松主题？','先讨论配色，不要改图。','换成黑客松主题怎么样？','换成黑客松的主题，这里只讨论，不实际修改。','How do I change the theme?','看看左侧画板上有什么','这张海报的标题是什么？','帮我分析下这张图的布局，先不要改','读取当前画布的内容','整理一下这张海报里的文字，列给我'])('attaches a current preview without arming a write for %s',async text=>{
   const f=fixture(), {session,doc,binding}=f, scope=session.sessionId, sceneId=f.win.crypto.randomUUID()
   const canvasPreview={mediaType:'image/jpeg',data:'Qg=='}
   const targetLayers=[{key:1,kind:'image',label:'底图',description:'{}'},{key:2,kind:'text',label:'主标题',description:'主动有章法'}]
@@ -1564,6 +1564,67 @@ it.each(['看看左侧画板上有什么','这张海报的标题是什么？','�
     expect(sent.slice(1)).toEqual([{type:'image',name:'画布预览',...canvasPreview}])
     expect(imageFactoryDisplayContent(sent)).toEqual(content)
     expect(f.listeners.size).toBe(0)
+  } finally { f.binding.dispose();await f.win.happyDOM.abort() }
+})
+
+it('defaults to the visible canvas per task and opts out without sending artwork or authorizing an edit',async()=>{
+  const f=fixture(),{session,doc,binding}=f,scope=session.sessionId,sceneId=f.win.crypto.randomUUID()
+  const state={scope,sceneId,current:true,busy:false}
+  const reference=()=>binding.getSnapshot().reference
+  const resident={...session,sessionId:'resident'}
+  try {
+    Object.assign(doc.body.dataset,{workspaceSurface:'image-factory',eworkResidentChatMode:'image-factory',eworkResidentChatSession:resident.sessionId})
+    f.events('state',{scope,current:false,busy:false})
+    expect(reference()).toBeUndefined()
+    f.events('state',state)
+    const initial=reference()
+    expect(initial).toEqual({scope,sceneId,enabled:true})
+    f.events('state',{...state,selected:true})
+    expect(reference()).toBeUndefined()
+    binding.toggleReference(initial)
+    f.events('state',state)
+    expect(reference().enabled).toBe(true)
+    binding.toggleReference(reference())
+    expect(reference().enabled).toBe(false)
+    const prepare=vi.fn()
+    doc.addEventListener('sherlock:image-factory-prepare',prepare)
+    for(const text of ['主标题写的是什么？','整理下这个海报','请把底图换成蓝色']){
+      const content=[{type:'text',text}]
+      await binding.prompt(resident,content,'queue')
+      const sent=session.prompt.mock.lastCall[0]
+      expect(sent).toHaveLength(1)
+      expect(readImageFactoryContext(sent[0].text)).toEqual({operation:'detached',text})
+      expect(imageFactoryDisplayContent(sent)).toEqual(content)
+    }
+    expect(prepare).not.toHaveBeenCalled()
+    f.sessionCatalog.open('other-task')
+    f.events('state',{...state,scope:'other-task',sceneId:f.win.crypto.randomUUID()})
+    expect(reference().enabled).toBe(true)
+    f.sessionCatalog.open(scope)
+    f.events('state',state)
+    expect(reference().enabled).toBe(false)
+    binding.toggleReference(reference())
+    expect(reference().enabled).toBe(true)
+    expect(f.listeners.size).toBe(0)
+  } finally { f.binding.dispose();await f.win.happyDOM.abort() }
+})
+
+it('starts a new image independently when canvas reference is off',async()=>{
+  const f=fixture(),{session,doc,binding}=f,scope=session.sessionId,sceneId=f.win.crypto.randomUUID()
+  try {
+    doc.body.dataset.workspaceSurface='image-factory'
+    f.events('state',{scope,sceneId,current:true,busy:false})
+    binding.toggleReference(binding.getSnapshot().reference)
+    const prepare=vi.fn()
+    doc.addEventListener('sherlock:image-factory-prepare',prepare)
+    f.respond()
+    const text='帮我生成一张全新的海报'
+    await binding.prompt(session,[{type:'text',text}],'queue')
+    expect(prepare.mock.calls[0][0].detail).toMatchObject({independent:true,uploaded:false})
+    expect(prepare.mock.calls[0][0].detail.editSceneId).toBeUndefined()
+    const sent=session.prompt.mock.lastCall[0]
+    expect(sent).toHaveLength(1)
+    expect(readImageFactoryContext(sent[0].text)).toMatchObject({operation:'generate',independent:true,internalReference:false,text})
   } finally { f.binding.dispose();await f.win.happyDOM.abort() }
 })
 
@@ -1594,7 +1655,7 @@ it('preserves ordinary conversation, blank canvases, other resident modes, and r
     await binding.prompt(session,prompt,'queue')
     expect(session.prompt).toHaveBeenLastCalledWith(prompt,'queue')
     f.events('state',{scope,sceneId,current:true,busy:false})
-    for(const text of ['换个话题','怎么改成黑客松主题？','先讨论配色，不要改图。','换成黑客松主题怎么样？','换成黑客松的主题，这里只讨论，不实际修改。','换成英文回答','How do I change the theme?']){
+    for(const text of ['换个话题','谢谢','换成英文回答','搜索一下明天的天气','帮我查一下公司官网']){
       const parts=[{type:'text',text}]
       await binding.prompt(session,parts,'queue')
       expect(session.prompt).toHaveBeenLastCalledWith(parts,'queue')

@@ -1183,7 +1183,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       job.release(); if (mounted.current) refreshBusy()
     }
     const prepare = async (event: Event) => {
-      const { id, sessionId, scope: requestedScope, prompt, uploaded, region, cutout, layers, editSceneId, inspect } = (event as CustomEvent).detail ?? {}
+      const { id, sessionId, scope: requestedScope, prompt, uploaded, region, cutout, layers, editSceneId, inspect, independent } = (event as CustomEvent).detail ?? {}
       if (doc.body.dataset.workspaceSurface !== 'image-factory' || typeof id !== 'string' ||
           typeof sessionId !== 'string' || !validCanvasScope(sessionId) || typeof prompt !== 'string') return
       const reply = (data: object) => emit('prepared', { id, sessionId, ...data })
@@ -1213,7 +1213,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
           throw Error(t('当前画布无法读取，请重试。', 'The current canvas cannot be read. Please retry.'))
         if (editingShownScene && (!ready?.layers.length || ready !== shownScene.current || ready.id !== editSceneId))
           throw Error(t('当前画板已变化，请重试。', 'The current canvas changed. Try again.'))
-        const newImage = !editingShownScene && !layers && !region && !cutout && (galleryScope === requestedScope || startsNewImage(prompt))
+        const newImage = !editingShownScene && !layers && !region && !cutout && (independent || galleryScope === requestedScope || startsNewImage(prompt))
         const base = newImage ? undefined : ready
         const wholeCanvas = !layers && !region && !cutout && !!base &&
           (inspect || base.layers.length > 1 || editingShownScene && base.layers.length === 1 && base.layers[0]?.kind !== 'image')
@@ -1577,12 +1577,13 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       if (doc.body.dataset.workspaceSurface === 'image-factory' && (event as CustomEvent).detail?.kind === 'import' && !busy) file.current?.click()
     }
     shownScene.current = current
-    const publish = () => emit('state', { current: !!current, busy: chatBusy, scope, sceneId: current?.layers.length ? current.id : undefined })
+    const publish = () => emit('state', { current: !!current, busy: chatBusy, scope,
+      selected: selectedIds.length > 0, sceneId: current?.layers.length ? current.id : undefined })
     const events = { prepare, settled, deliver, 'deliver-layers': deliverLayers, action, 'comment-result': commentResult, 'cutout-result': cutoutResult, 'request-state': publish }
     for (const [event, callback] of Object.entries(events)) doc.addEventListener('sherlock:image-factory-' + event, callback)
     publish()
     return () => { for (const [event, callback] of Object.entries(events)) doc.removeEventListener('sherlock:image-factory-' + event, callback) }
-  }, [doc, t, bridge, workspace, scope, galleryScope, current, busy, chatBusy])
+  }, [doc, t, bridge, workspace, scope, galleryScope, current, busy, chatBusy, selectedIds.length])
   function sendComment() {
     if (!current || busy) return
     const draft = selectionDrafts.current.get(current.id)
