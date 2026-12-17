@@ -10,13 +10,18 @@ it('keeps Chinese IME composition and a typed draft separate from speech and mod
   const ipc = Object.assign(new EventEmitter(),{send:vi.fn()})
   const mark = {update:vi.fn(), dispose:vi.fn()}
   const createCommandMarkMotion = vi.fn(() => mark)
-  window.require = id => id === 'electron' ? {ipcRenderer:ipc} : {createCommandMarkMotion}
+  const border = {appear:vi.fn(),voice:vi.fn(),dispose:vi.fn()}
+  const createCommandBorder = vi.fn(() => border)
+  window.require = id => id === 'electron' ? {ipcRenderer:ipc} : {createCommandMarkMotion,createCommandBorder}
   window.process = {platform:'darwin'}
   window.matchMedia = () => ({matches:false})
   window.eval(read('../src/preload/quick-command.cjs'))
   await new Promise(resolve => window.addEventListener('DOMContentLoaded',resolve,{once:true}))
   try {
     expect(window.document.querySelector('#mic .microphone rect').getAttribute('fill')).toBe('currentColor')
+    ipc.emit('quick-command:activate')
+    ipc.emit('quick-command:activate')
+    expect(border.appear).toHaveBeenCalledOnce()
     const input = window.document.querySelector('input')
     ipc.emit('quick-command:shortcut',{},'⌃ ⌥ 空格')
     const mic = window.document.querySelector('#mic')
@@ -35,6 +40,7 @@ it('keeps Chinese IME composition and a typed draft separate from speech and mod
     expect(mark.update).toHaveBeenLastCalledWith('listening',.2)
     ipc.emit('quick-command:state',{}, {speech:'listening',partial:'打开窗口',level:.6})
     expect(mark.update).toHaveBeenLastCalledWith('listening',.6)
+    expect(border.voice.mock.calls).toEqual([[true]])
     expect(createCommandMarkMotion).toHaveBeenCalledTimes(1)
     expect(input.readOnly).toBe(true)
     key('Escape')
@@ -42,6 +48,7 @@ it('keeps Chinese IME composition and a typed draft separate from speech and mod
     const message = '<img src=x onerror=alert(1)>'
     ipc.emit('quick-command:state',{}, {message,level:0})
     expect(mark.update).toHaveBeenLastCalledWith(undefined,0)
+    expect(border.voice.mock.calls).toEqual([[true],[false]])
     expect(mic.classList.contains('active')).toBe(false)
     expect(window.document.querySelector('#stop').hidden).toBe(true)
     expect(window.document.querySelector('#status').textContent).toBe('')

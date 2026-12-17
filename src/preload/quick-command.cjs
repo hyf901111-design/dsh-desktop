@@ -1,4 +1,5 @@
 const { ipcRenderer } = require('electron')
+const { createCommandBorder } = require('./command-border.ts')
 const { createCommandMarkMotion } = require('./command-mark.ts')
 
 window.addEventListener('DOMContentLoaded', () => {
@@ -11,6 +12,8 @@ window.addEventListener('DOMContentLoaded', () => {
   const input = document.querySelector('input')
   const main = document.querySelector('main')
   const mark = createCommandMarkMotion($('mark'))
+  const border = createCommandBorder($('border'))
+  ipcRenderer.once('quick-command:activate', border.appear)
   main.classList.toggle('solid', process.platform !== 'darwin')
   const dispatch = (action, value) => ipcRenderer.send('quick-command:action', action, value)
   let state = {}, shortcut = '', draft = ''
@@ -84,6 +87,7 @@ window.addEventListener('DOMContentLoaded', () => {
       input.value = draft
     }
     if (state.speech || previous.speech) mark.update(state.speech, state.level)
+    if (state.speech !== previous.speech) border.voice(state.speech === 'listening' || state.speech === 'transcribing')
     if (state.speech && input.value !== state.partial) {
       input.value = state.partial
       input.scrollLeft = input.scrollWidth
@@ -92,5 +96,5 @@ window.addEventListener('DOMContentLoaded', () => {
     expand(false)
     render()
   })
-  window.addEventListener('pagehide', mark.dispose, { once:true })
+  window.addEventListener('pagehide', () => {mark.dispose(); border.dispose()}, { once:true })
 })

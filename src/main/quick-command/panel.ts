@@ -162,6 +162,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       place()
       window.show()
       window.focus()
+      window.webContents.send('quick-command:activate')
       place()
       schedulePlacement()
       void execution.prepare()
