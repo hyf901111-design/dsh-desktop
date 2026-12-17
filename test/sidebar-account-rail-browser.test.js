@@ -113,3 +113,48 @@ it('places the command above notifications when collapsed and between explore an
   expect(errors).toEqual([])
  }finally{await page.evaluate(()=>window.railFixture.dispose());await page.close()}
 },10000)
+
+it('leaves the bell clickable above the footer through open, fade-out and rapid toggles',async()=>{
+ const {page,errors}=await fixture('command',520)
+ try {
+  const bell=page.locator('.srb-bell'),panel=page.locator('.srb-notifications')
+  for(const collapsed of [true,false]){
+   await page.evaluate(value=>window.railFixture.setCollapsed(value),collapsed)
+   await page.emulateMedia({reducedMotion:'no-preference'})
+   const frames=await bell.evaluate(el=>{
+    el.click()
+    const icon=el.querySelector('.srb-bell-icon')
+    const panel=document.querySelector('.srb-notifications')
+    return [icon.getAnimations()[0]?.effect.getKeyframes().map(f=>f.transform),
+     panel.getAnimations()[0]?.effect.getKeyframes().map(f=>f.opacity)]
+   })
+   expect(frames[0]).toContain('rotate(-16deg)')
+   expect(frames[1]).toEqual(['0','1'])
+   const b=await bell.boundingBox(),p=await panel.boundingBox()
+   expect(p.y).toBeGreaterThanOrEqual(11)
+   expect(p.y+p.height).toBeLessThanOrEqual(b.y-9)
+   expect(await bell.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})).toBe(true)
+   await panel.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)))
+   await page.screenshot({path:join(output,'center-'+collapsed+'.png')})
+   await bell.click()
+   expect(await bell.getAttribute('aria-expanded')).toBe('false')
+   await panel.waitFor({state:'detached'})
+   expect(await bell.evaluate(el=>{
+    el.click();el.click()
+    const old=document.querySelector('.srb-notifications[inert]')
+    const fading=old?.getAnimations().some(a=>a.effect.getKeyframes().at(-1).opacity==='0')
+    el.click()
+    return fading
+   })).toBe(true)
+   await expect.poll(()=>panel.count()).toBe(1)
+   await page.keyboard.press('Escape')
+   await panel.waitFor({state:'detached'})
+   await page.emulateMedia({reducedMotion:'reduce'})
+   await bell.click()
+   expect(await panel.evaluate(el=>el.getAnimations().length)).toBe(0)
+   await bell.click()
+   expect(await panel.count()).toBe(0)
+  }
+  expect(errors).toEqual([])
+ }finally{await page.evaluate(()=>window.railFixture.dispose());await page.close()}
+},15000)

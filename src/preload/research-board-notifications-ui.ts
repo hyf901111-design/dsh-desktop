@@ -97,8 +97,11 @@ export function mountResearchBoardNotifications(
     const bounds = (doc.querySelector<HTMLElement>('.VOzbGW_nav') ?? sidebar)?.getBoundingClientRect()
     const width = Math.min(420, win.innerWidth - 24)
     el.style.left = `${Math.max(12, Math.min((bounds?.left ?? 0) + 18, win.innerWidth - width - 12))}px`
-    // Keep a fixed panel above the account footer; only its list scrolls.
-    const bottom = Math.min(82, Math.max(12, win.innerHeight - 112))
+    // The footer stacks differently in the compact rail. Keep the whole
+    // toggle clickable and let the list shrink on shorter windows.
+    const rect = bell?.getBoundingClientRect()
+    const bottom = rect?.height ? Math.max(12, Math.ceil(win.innerHeight - rect.top) + 10)
+      : Math.min(82, Math.max(12, win.innerHeight - 112))
     el.style.bottom = `${bottom}px`
     el.style.maxHeight = `calc(100vh - ${bottom + 12}px)`
   }
@@ -513,8 +516,21 @@ export function mountResearchBoardNotifications(
   function updateUnread() {
     return !!latestUpdate?.availableVersion && latestUpdate.availableVersion !== updateReadVersion
   }
+  let leaving: HTMLElement | undefined
+  let swing: Animation | undefined
+  const motion = () => !win.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  function toggleFromBell() {
+    const icon = bell?.querySelector<HTMLElement>('.srb-bell-icon')
+    swing?.cancel()
+    if (icon && motion()) {
+      swing = icon.animate?.([0, -16, 13, -8, 4, 0].map(angle => ({
+        transformOrigin: '50% 15%', transform: `rotate(${angle}deg)`, easing: 'ease-in-out'
+      })), 370)
+    }
+    openPanel()
+  }
   function closePanel() {
-    panel?.remove()
+    const current = panel
     panel = undefined
     panelSignature = ''
     renderedFilter = undefined
@@ -522,6 +538,18 @@ export function mountResearchBoardNotifications(
     clearFeedbackToast()
     bell?.setAttribute('aria-expanded', 'false')
     bell?.focus()
+    if (!current) return
+    current.inert = true
+    current.setAttribute('aria-hidden', 'true')
+    const fade = motion() && current.animate?.(
+      [{opacity: win.getComputedStyle(current).opacity}, {opacity: 0}],
+      {duration: 125, easing: 'ease-in', fill: 'forwards'})
+    if (!fade) { current.remove(); return }
+    leaving = current
+    fade.onfinish = fade.oncancel = () => {
+      current.remove()
+      if (leaving === current) leaving = undefined
+    }
   }
   async function markAllRead() {
     const ids = state?.account.user ? state.notifications.notifications.filter(n => !n.readAt).map(n => n.notificationId) : []
@@ -956,6 +984,8 @@ export function mountResearchBoardNotifications(
   }
   function openPanel() {
     if (panel) { closePanel(); return }
+    leaving?.remove()
+    leaving = undefined
     filter = 'all'
     panel = doc.createElement('section')
     panel.className = 'srb-notifications'
@@ -964,6 +994,7 @@ export function mountResearchBoardNotifications(
     doc.body.append(panel)
     bell?.setAttribute('aria-expanded', 'true')
     renderPanel()
+    if (motion()) panel.animate?.([{opacity: 0}, {opacity: 1}], {duration: 165, easing: 'ease-out'})
     if (problemForm) problemForm.querySelector('textarea')?.focus()
     else panel.querySelector<HTMLButtonElement>('[aria-selected=true]')?.focus()
   }
@@ -1004,13 +1035,14 @@ export function mountResearchBoardNotifications(
     if (!host) return
     if (!bell?.isConnected || bell.parentElement !== host) {
       bell?.remove()
-      bell = boardButton(doc, '', openPanel, '消息中心')
+      bell = boardButton(doc, '', toggleFromBell, '消息中心')
       bell.className = 'srb-bell'
       bell.setAttribute('aria-haspopup', 'dialog')
-      bell.setAttribute('aria-expanded', 'false')
+      bell.setAttribute('aria-expanded', String(!!panel))
       bell.innerHTML = '<span class="srb-bell-icon" aria-hidden="true"></span>'
       host.append(bell)
     }
+    if (panel) anchor(panel)
     const unread = (state?.account.user ? state.notifications.unreadCount : 0) + Number(updateUnread())
     bell.dataset.unread = String(unread > 0)
     bell.setAttribute('aria-description', unread ? `${unread} 条未读消息` : '')
@@ -1028,6 +1060,8 @@ export function mountResearchBoardNotifications(
       clearProblemLogImport()
       problemForm = undefined
       if (panel && account) closePanel()
+      leaving?.remove()
+      leaving = undefined
       queue = []
       aggregate = []
       burst = 0
@@ -1113,7 +1147,7 @@ export function mountResearchBoardNotifications(
   })
   const observer = new win.MutationObserver(reconcile)
   observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: [
-    'data-notice-unpositioned', 'data-odyssey-locale', 'data-workspace-surface-hidden', 'aria-hidden', 'inert', 'hidden'
+    'data-dsh-sidebar-wide', 'data-sidebar-collapsed', 'data-notice-unpositioned', 'data-odyssey-locale', 'data-workspace-surface-hidden', 'aria-hidden', 'inert', 'hidden'
   ] })
   const visibility = () => { if (doc.visibilityState === 'hidden') pause(); else { reconcile(); resume() } }
   doc.addEventListener('visibilitychange', visibility)
@@ -1174,6 +1208,8 @@ export function mountResearchBoardNotifications(
     feedbackAttachmentDialog?.close()
     closeBubble(false)
     clearFeedbackToast()
+    swing?.cancel()
+    leaving?.remove()
     panel?.remove()
     bell?.remove()
     doc.removeEventListener('keydown', keyboard)
