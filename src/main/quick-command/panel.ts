@@ -9,8 +9,7 @@ import { CommandExecution, type RefreshModels } from './execution'
 import html from './panel.html?raw'
 import closeHtml from './close.html?raw'
 import mark from '../../shared/command-mark.svg?raw'
-
-const rowHeight = 36, closeSize = 20, overlap = 5
+import { commandBounds, overCommand, rowHeight, closeSize, overlap } from './placement'
 
 export function registerCommandPanel(main: () => BrowserWindow | undefined, voice: ResearchVoiceController,
   rpc: Rpc, owner: () => string | undefined, refreshModels: RefreshModels) {
@@ -22,24 +21,28 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     const parent = main()
     if (!parent || !parent.isFocused()) return
     const contents = parent.webContents
-    const area = screen.getDisplayMatching(parent.getBounds()).workArea
-    const width = Math.min(240, area.width - 2*overlap)
-    const x = area.x + Math.round((area.width - width)/2)
-    const y = area.y + 14
+    const placement = () => {
+      const host = parent.getBounds()
+      const display = screen.getDisplayNearestPoint({
+        x:host.x+Math.floor(host.width/2), y:host.y+Math.floor(host.height/2)
+      })
+      return commandBounds(display)
+    }
+    const {width,x,y} = placement()
     const webPreferences = { preload:join(import.meta.dirname, '../preload/quick-command.cjs'),
       sandbox:true, contextIsolation:true, nodeIntegration:false, webSecurity:true, spellcheck:false }
     const window = new BrowserWindow({
       width, height:rowHeight, x, y,
       title:'随声指令', frame:false, show:false, transparent:true, resizable:false,
       minimizable:false, maximizable:false, fullscreenable:false, hasShadow:true, skipTaskbar:true, backgroundColor:'#00000000',
-      ...(process.platform === 'darwin' ? {type:'panel', vibrancy:'menu', visualEffectState:'active', roundedCorners:true} : {}),
+      ...(process.platform === 'darwin' ? {type:'panel', enableLargerThanScreen:true, vibrancy:'menu', visualEffectState:'active', roundedCorners:true} : {}),
       webPreferences
     })
     // Float over the native material without clipping the circle or taking keyboard focus.
     const dismiss = new BrowserWindow({
       parent:window, width:closeSize, height:closeSize, x:x-overlap, y:y-overlap, show:false,
       frame:false, transparent:true, backgroundColor:'#00000000', hasShadow:false,
-      roundedCorners:false, focusable:false, acceptFirstMouse:true, movable:false,
+      roundedCorners:false, enableLargerThanScreen:true, focusable:false, acceptFirstMouse:true, movable:false,
       minimizable:false, maximizable:false, fullscreenable:false, resizable:false, skipTaskbar:true,
       webPreferences
     })
@@ -48,7 +51,49 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       const rect = window.getBounds()
       dismiss.setPosition(rect.x - overlap, rect.y - overlap, false)
     }
-    // macOS moves attached children automatically, other platforms need tracking.
+    // Native window placement can be constrained to the old display while
+    // showing a panel, particularly when displays have different scale factors.
+    let reposition: ReturnType<typeof setTimeout> | undefined
+    let hoverCheck: ReturnType<typeof setTimeout> | undefined
+    function checkHover() {
+      clearTimeout(hoverCheck)
+      hoverCheck = undefined
+      if (window.isDestroyed() || dismiss.isDestroyed() || !window.isVisible()) return
+      const visible = dismiss.isVisible()
+      if (!overCommand(window.getBounds(), screen.getCursorScreenPoint(), visible)) {
+        if (visible) dismiss.hide()
+        return
+      }
+      if (!visible) {
+        alignDismiss()
+        dismiss.showInactive()
+      }
+      // The non-key child may consume mouse-leave events. Only monitor the
+      // pointer during a hover, including the small overhang above the capsule.
+      hoverCheck = setTimeout(checkHover, 100)
+    }
+    window.webContents.on('before-mouse-event', (_, input) => {
+      if (!hoverCheck && (input.type === 'mouseMove' || input.type === 'mouseEnter')) checkHover()
+    })
+    function place() {
+      if (active?.window !== window || parent?.isDestroyed() || window.isDestroyed()) return
+      const target = placement()
+      const current = window.getBounds()
+      if (current.x !== target.x || current.y !== target.y || current.width !== target.width)
+        window.setBounds({...target, height:current.height}, false)
+      alignDismiss()
+      checkHover()
+    }
+    function schedulePlacement() {
+      clearTimeout(reposition)
+      reposition = setTimeout(place, 100)
+    }
+    function follow(emitter: NodeJS.EventEmitter, ...events: string[]) {
+      for (const event of events) emitter.on(event, schedulePlacement)
+      return () => { for (const event of events) emitter.off(event, schedulePlacement) }
+    }
+    const unfollowHost = follow(parent,'move','resize','restore','enter-full-screen','leave-full-screen')
+    const unfollowDisplays = follow(screen,'display-added','display-removed','display-metrics-changed')
     if (process.platform !== 'darwin') window.on('move', alignDismiss)
     window.on('resize', alignDismiss)
     for (const surface of [window, dismiss]) {
@@ -76,6 +121,10 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     function dispose() {
       if (active?.window !== window) return
       active = undefined
+      clearTimeout(reposition)
+      clearTimeout(hoverCheck)
+      unfollowHost()
+      unfollowDisplays()
       controller.dispose()
       voice.bindCommandKey()
       if (fallback) globalShortcut.unregister(chord)
@@ -110,10 +159,11 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       window.webContents.send('quick-command:shortcut', hold ? '⌃ ⌥ 空格' :
         fallback ? 'Ctrl + Alt + 空格' : '')
       contents.send('quick-command:shown', true)
+      place()
       window.show()
-      alignDismiss()
-      dismiss.showInactive()
       window.focus()
+      place()
+      schedulePlacement()
       void execution.prepare()
     }).catch(dispose)
   })
