@@ -257,7 +257,7 @@ it.each([false, true])('keeps a borderless frosted Work composer with an inset t
    await page.setViewportSize({ width, height: 740 })
    const surface = await readPaint(wrapper)
    expect(surface).toMatchObject({ own: 'none', fill: 'rgba(0, 0, 0, 0)', corner: '30px', hit: 'none', overflow: 'visible', glassShadow: 'none', borderWidth: '0px' })
-   expect(surface.blur).toMatch(/blur\(2[4-8]px\)/)
+   expect(surface.blur).toBe('blur(18px) saturate(1.12)')
    const panel = await readPaint(card)
    expect(panel).toMatchObject({ own: 'none', blur: 'none', panelCorner: '20px' })
    expect(opacity(surface.glassFill)).toBeLessThan(0.45)
@@ -319,7 +319,7 @@ it.each([false, true])('keeps a borderless frosted Work composer with an inset t
   await picker.hover()
   expect(await row.getByRole('button', { name: '不在项目中工作', exact: true }).evaluate(el => getComputedStyle(el).opacity)).toBe('1')
   await card.evaluate(el => el.closest('[data-odyssey-composer-project]').replaceWith(el))
-  expect((await readPaint(page.locator('#app .uV2eYG_card'))).blur).toMatch(/blur\(2[4-8]px\)/)
+  expect((await readPaint(page.locator('#app .uV2eYG_card'))).blur).toBe('blur(18px) saturate(1.12)')
  } finally { await page.close() }
 }, 15000)
 it('provides a home drag region before the session header is mounted', async () => {
@@ -509,12 +509,13 @@ it.each(['back', 'home'])('restores the conversation homepage with the right pan
  } finally { await page.close() }
 },15000)
 
-it('hides a retained right-hand Chat tab when an opened session returns to ordinary chat', async () => {
+it.each(['browser','scheduled','integrations'])('shows the right-hand Work tab in %s and hides it when an opened session returns to ordinary chat', async surface => {
  const page = await browser.newPage({ viewport: { width: 1380, height: 900 } });
  try {
+  page.setDefaultTimeout(4500)
   await page.route('http://workspace.test/chat-panel', route => route.fulfill({
    contentType: 'text/html',
-   body: '<style>' + css + '</style><div id="app" class="pI_x6G_centerCol"></div><aside id="right" class="t8lSSG_panel"><div id="right-body" class="t8lSSG_panelBody"></div></aside>'
+   body: '<style>' + css + 'body{margin:0}#app{height:100vh;width:1000px}#right{position:fixed;right:10px;top:10px;bottom:10px;width:340px}</style><div id="app" class="pI_x6G_centerCol"></div><aside id="right" class="t8lSSG_panel"><div id="right-body" class="t8lSSG_panelBody"></div></aside>'
   }));
   await page.goto('http://workspace.test/chat-panel');
   await page.evaluate(input => window.pendingInput = { ...input, recentWorkspaceId: 'A', verifyRightProject: true, verifyHistory: true }, input);
@@ -524,7 +525,7 @@ it('hides a retained right-hand Chat tab when an opened session returns to ordin
   const filesTab = right.locator('[role=tab]').filter({ hasText: '文件' });
   await filesTab.waitFor();
   expect(await chatTab.count()).toBe(0);
-  await page.evaluate(() => window.pendingFixture.openSurface('browser'));
+  await page.evaluate(surface => window.pendingFixture.openSurface(surface),surface);
   await chatTab.waitFor();
   await filesTab.click();
   await page.getByRole('button', { name: '返回工作区' }).click();

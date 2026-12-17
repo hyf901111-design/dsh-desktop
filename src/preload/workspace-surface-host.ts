@@ -240,9 +240,9 @@ export class WorkspaceSurfaceHost {
     };
     private onPanelState = (event: Event) => {
         const detail=(event as CustomEvent<{surface?:string;open?:boolean}>).detail;
-        if(detail?.surface==='integrations' && typeof detail.open==='boolean') {
+        if((detail?.surface==='integrations' || detail?.surface==='scheduled') && typeof detail.open==='boolean') {
             this.expanded=detail.open;
-            if (this.current()?.surface === 'integrations') {
+            if (this.current()?.surface === detail.surface) {
                 this.document.body.dataset.workspaceRightExpanded=String(detail.open);
                 // The same native button remains mounted in both states, so focus stays put.
             }

@@ -18,7 +18,7 @@ const presentation = {
   note: ['笔记', 'Notes'],
   spreadsheet: ['表格', 'Spreadsheet'],
   presentation: ['演示', 'Presentation'],
-  'new-chat': ['新建工作', 'New work'],
+  'new-chat': ['新建对话', 'New conversation'],
   'new-workspace': ['新建工作区', 'New workspace']
 } as const
 const groupSelector = '[data-dsh-sidebar-root] .hHd-Xa_newSessionGroup'
@@ -27,7 +27,7 @@ const residentSelector = '.pI_x6G_centerCol .wSkVaW_root[data-odyssey-page]:not(
 const traySelector = '[data-home-app-shortcuts]'
 const sourceSelector = traySelector + ' button[data-home-app]'
 const slotSelector = '[data-navigation-rail] > [data-navigation-slot]'
-const tooltipSelector = slotSelector + ':not([data-empty]), [data-dsh-sidebar-root] :is([data-sidebar-home], [data-sidebar-chat-entry], [data-messaging-entry])'
+const tooltipSelector = slotSelector + ':not([data-empty]), [data-dsh-sidebar-root] :is([data-sidebar-home], [data-sidebar-chat-entry], [data-messaging-entry], [data-sidebar-create])'
 const holdTime = 360
 
 type ShortcutDestination = NavigationShortcut | FactoryAppDestination | 'messaging'
@@ -73,6 +73,20 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
     if (Number(doc.body.dataset.messagingUnread) > 0)
       doc.dispatchEvent(new doc.defaultView!.Event('sherlock:messaging-show-recent'))
     openSidebar('messaging')
+  })
+  const creation = doc.createElement('div')
+  creation.dataset.sidebarCreation = ''
+  const createButtons = (['new-chat', 'new-workspace'] as const).map(action => {
+    const button = doc.createElement('button')
+    button.type = 'button'
+    button.dataset.sidebarCreate = action
+    button.style.setProperty('--navigation-glyph', navigationAppIcon(action))
+    button.addEventListener('click', () => {
+      if (editing) setEditing(false)
+      openSidebar(action)
+    })
+    creation.append(button)
+    return {button,action}
   })
   const deletes = doc.createElement('div')
   deletes.dataset.navigationDeletes = ''
@@ -182,6 +196,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
     if (!group) {
       rail.remove()
       messaging.remove()
+      creation.remove()
       shown = []
       editableSlots = []
     } else {
@@ -226,6 +241,11 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
         if (!existing) rail.append(button)
       }
 
+      const before = sidebar?.querySelector('[data-sidebar-session-view],[data-sidebar-session-search]')
+      if (collapsed) {
+        if (creation.parentElement !== group || creation.nextElementSibling) group.append(creation)
+      } else if (before && creation.nextElementSibling !== before) before.before(creation)
+      else if (!before) creation.remove()
       const layout = win.getComputedStyle(rail)
       const size = parseFloat(layout.getPropertyValue('--navigation-shortcut-size')) || 36
       let capacity: number = sidebarShortcutCount
@@ -240,7 +260,8 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
           // The footer can be displaced below the window before the shortcuts have folded.
           const bottom = Math.min(sidebar.getBoundingClientRect().bottom, win.innerHeight)
           const footerTop = Math.min(footerBox.top, bottom - footerBox.height)
-          const available = rail.getBoundingClientRect().height + footerTop - moreBox.bottom - 8
+          const actionsBottom = Math.max(moreBox.bottom, creation.getBoundingClientRect().bottom)
+          const available = rail.getBoundingClientRect().height + footerTop - actionsBottom - 8
           capacity = Math.max(0, Math.min(capacity, Math.floor((available + gap) / (size + gap))))
         }
       }
@@ -250,6 +271,11 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       if (focusedSlot?.hidden) more?.querySelector<HTMLButtonElement>('button.st-more')?.focus({ preventScroll:true })
       shown = editableSlots.map(index => value.side[index]).filter(isNavigationShortcut)
 
+      // Pinned actions can move into overflow as the window shrinks.
+      for (const {action,button} of createButtons) {
+        setAttribute(button, 'aria-label', label(action))
+        button.toggleAttribute('hidden', shown.includes(action))
+      }
       const home = group.querySelector('[data-sidebar-home]')
       const onHome = active === 'home' || (active === 'new-chat' && !value.side.includes('new-chat'))
       if (home) setAttribute(home, 'aria-pressed', String(onHome))
@@ -634,7 +660,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   // Message tokens, grid cells and card children do not affect shortcut state.
   // Geometry changes are delivered by ResizeObserver. Still track replacement
   // of the native header, its active tab, and the sidebar/footer themselves.
-  const inputs = '.hHd-Xa_toggle, [data-sidebar-session-search], .srb-bell, [data-navigation-rail], button.st-more, .hHd-Xa_newSessionGroup, .hHd-Xa_footArea, [data-sidebar-home], [data-sidebar-chat-entry], .st-more-zone, [data-srb-session-header], [data-srb-tabs], [data-conversation-view-id], .wSkVaW_root[data-odyssey-page]'
+  const inputs = '.hHd-Xa_toggle, [data-sidebar-session-view], [data-sidebar-session-search], .srb-bell, [data-navigation-rail], button.st-more, .hHd-Xa_newSessionGroup, .hHd-Xa_footArea, [data-sidebar-home], [data-sidebar-chat-entry], .st-more-zone, [data-srb-session-header], [data-srb-tabs], [data-conversation-view-id], .wSkVaW_root[data-odyssey-page]'
   const hasInput = (node: Node) => node instanceof win.Element && (node.matches(inputs) || !!node.querySelector(inputs))
   const observer = new win.MutationObserver(records => {
     if (menuAnchor && !menuAnchor.isConnected || tooltipAnchor && !tooltipAnchor.isConnected) { sync(); return }
@@ -656,6 +682,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   })
   const resize = win.ResizeObserver ? new win.ResizeObserver(sync) : undefined
   resize?.observe(rail)
+  resize?.observe(creation)
   sync()
   const connectWorkspaceViews = () => setWorkspaceViewPreferences(doc, {
     get: () => value.top,
@@ -698,6 +725,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       setEditing(false)
       rail.remove()
       messaging.remove()
+      creation.remove()
       status.remove()
       style.remove()
       doc.documentElement.removeAttribute('data-navigation-sidebar-only')

@@ -50,7 +50,7 @@ export function revealWorkspaceTab(list: HTMLElement) {
   clipWorkspaceTabs(list)
 }
 
-const controls = 'body :is(.workspace-back-button, :is([data-scheduled-panel],[data-workspace-panel=integrations]) [data-odyssey-panel-entry=right])'
+const controls = 'body :is(.workspace-back-button, :is([data-scheduled-panel],[data-workspace-panel=integrations],[data-workspace-panel=scheduled]) [data-odyssey-panel-entry=right])'
 const workspaceDotSelectors = (['chat', ...workspaceContentViews]).map(view =>
   `html[data-workspace-view-content~="${view}"] :is(.eb-workspace-tabs,.workspace-view-overflow-menu) button[data-workspace-native-view="${view}"]:not([aria-current=true])::after`
 ).join(',')

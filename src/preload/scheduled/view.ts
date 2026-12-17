@@ -172,6 +172,11 @@ export class ScheduledTaskView {
   private navigateAway = (event: MouseEvent) => {
     if (!this.root && !this.componentMode) return
     const target = event.target as Element
+    // Filtered rows and their menus stay in the active application. The
+    // sidebar handler is responsible for switching the conversation.
+    if (this.surfaceHost && !this.componentMode && this.document.documentElement.dataset.sidebarFilter &&
+        target.closest('[data-sidebar-recent-row]')) return
+    if (target.closest('[data-sidebar-creation],[data-sidebar-add-workspace]')) return
     const app=target.closest<HTMLElement>('[data-navigation-app]')?.dataset.navigationApp
     if(this.surfaceHost && !this.componentMode && (app==='plugin' || app==='scheduled' || isFactoryAppId(app)))return
     if (
@@ -269,10 +274,11 @@ export class ScheduledTaskView {
         else openApp(kind)
       }
       const entries: MenuItem[] = []
-      if (!wide || pinned?.includes('new-workspace')) entries.push(
+      const hasCreate = (action:string) => sidebar?.querySelector('[data-sidebar-create="'+action+'"]:not([hidden])')
+      if (!hasCreate('new-workspace') && (!wide || pinned?.includes('new-workspace'))) entries.push(
         { app: 'new-workspace', label: english ? 'New workspace' : '新建工作区', icon: 'workspaceAdd', disabled: !addWorkspace || addWorkspace.disabled, run: () => addWorkspace?.click() }
       )
-      if (!wide) entries.push(
+      if (!wide && !hasCreate('new-chat')) entries.push(
         { app: 'new-chat', label: english ? 'New work' : '新建工作', icon: 'chat', run: () => group.dispatchEvent(new CustomEvent('sherlock:sidebar-new-chat', { bubbles: true })) }
       )
       if (!wide || pinned) entries.push(
@@ -442,6 +448,19 @@ export class ScheduledTaskView {
       return
     }
     if (this.detail) this.detail.style.display = ''
+    const header = this.root?.querySelector<HTMLElement>('.st-chrome')
+    if (header) {
+      const back = header.querySelector<HTMLButtonElement>('.st-back')
+      if (!this.componentVisible || !this.detailOpen) back?.remove()
+      else if (!back) {
+        header.insertAdjacentHTML('afterbegin', workspaceBackButton('st-back','previous-page'))
+        header.querySelector<HTMLButtonElement>('.st-back')!.onclick = () => {
+          // Return to the list without discarding the unsubmitted detail tab.
+          this.componentVisible = false
+          this.syncPanel()
+        }
+      }
+    }
     this.document.body.dataset.scheduledComponent = String(this.componentVisible)
     this.document.body.dataset.scheduledDetail = String(this.detailOpen)
     this.document.defaultView?.dispatchEvent(new CustomEvent('sherlock:scheduled-panel', {
@@ -471,6 +490,7 @@ export class ScheduledTaskView {
     if (this.surfaceHost) {
       if (this.root && !this.root.dataset.workspaceSurface) this.surfaceHost.register('scheduled', this.root)
       this.surfaceHost.open('scheduled',undefined,'visit')
+      this.surfaceHost.setRightPaneExpanded(true)
     }
     if (!this.surfaceHost && !this.background) {
       this.background =
@@ -714,7 +734,7 @@ export class ScheduledTaskView {
     if (!this.root) return
     this.listSignature = ''
     this.root.dataset.detail = String(this.detailOpen)
-    this.root.innerHTML = `<main class="st-center"><header class="st-chrome workspace-app-topbar">${workspaceBackButton('st-back','previous-page')}${workspaceAppHeading('scheduled')}</header><div class="st-page"><p class="st-subtitle">安排任务、定期跟踪，或在重要变化时收到提醒</p><label class="st-search">${icon('search')}<input aria-label="搜索已安排任务" placeholder="搜索已安排任务" value="${escape(this.query)}"></label><div class="st-toolbar" role="tablist" aria-label="任务状态">${[
+    this.root.innerHTML = `<main class="st-center"><header class="st-chrome workspace-app-topbar">${workspaceAppHeading('scheduled')}</header><div class="st-page"><p class="st-subtitle">安排任务、定期跟踪，或在重要变化时收到提醒</p><label class="st-search">${icon('search')}<input aria-label="搜索已安排任务" placeholder="搜索已安排任务" value="${escape(this.query)}"></label><div class="st-toolbar" role="tablist" aria-label="任务状态">${[
       ['all', '全部'],
       ['enabled', '已开启'],
       ['paused', '已暂停'],
@@ -730,8 +750,6 @@ export class ScheduledTaskView {
     const type = this.root.querySelector<HTMLSelectElement>('.st-type-filter select')!
     type.value = this.typeFilter
     type.onchange = () => { this.typeFilter = type.value; this.renderList() }
-    this.root.querySelector<HTMLButtonElement>('.st-back')!.onclick = () =>
-      this.surfaceHost ? this.surfaceHost.back() : this.close()
     this.root.querySelector<HTMLInputElement>('.st-search input')!.oninput = (
       e,
     ) => {

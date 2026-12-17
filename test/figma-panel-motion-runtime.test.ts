@@ -436,6 +436,9 @@ describe('Figma panel production lifecycle', () => {
       const style=(element:Element)=>doc.defaultView!.getComputedStyle(element)
       expect(nativeHost.querySelector('[data-workspace-panel=integrations]')).not.toBeNull()
       expect(doc.querySelectorAll('[data-odyssey-panel-entry=right]')).toHaveLength(1)
+      expect(nativeButton.getAttribute('aria-expanded')).toBe('true')
+      expect(nativeButton.getAttribute('aria-label')).toBe('收起右侧屏')
+      await click('[data-odyssey-panel-entry=right]')
       expect(nativeButton.getAttribute('aria-expanded')).toBe('false')
       expect(nativeButton.getAttribute('aria-label')).toBe('展开右侧屏')
       expect(style(nativeCluster).visibility).toBe('visible')
@@ -447,7 +450,7 @@ describe('Figma panel production lifecycle', () => {
       expect(workspace.isRightPaneExpanded()).toBe(true)
       expect(doc.activeElement).toBe(nativeButton)
       expect(style(nativeCluster).visibility).toBe('visible')
-      expect(style(nativeCluster).top).toBe('24px')
+      expect(style(nativeCluster).top).toBe('18px')
       expect(style(nativeButton).width).toBe('28px')
       expect(style(doc.querySelector('.workspace-back-button')!).display).not.toBe('none')
       await click('[data-odyssey-panel-entry=right]')
@@ -478,34 +481,39 @@ describe('Figma panel production lifecycle', () => {
       expect(store.getSnapshot().state).toEqual(before)
     } finally {await mounted.restore()}
   })
-  it('opens and closes the integrations pane without creating a conversation when no session exists', async () => {
+  it.each(['integrations','scheduled'])('opens and closes the %s pane without creating a conversation when no session exists', async surface => {
     const mounted=await mountStatefulSidebar(true,true)
     try {
       const {browserWindow,host,store}=mounted
-      await act(async()=>{browserWindow.dispatchEvent(new browserWindow.CustomEvent('sherlock:workspace-surface-change',{detail:{surface:'integrations',active:true}}))})
-      await act(async()=>{browserWindow.dispatchEvent(new browserWindow.CustomEvent('sherlock:workspace-panel',{detail:{surface:'integrations',open:true}}))})
+      const before=structuredClone(store.getSnapshot().state)
+      await act(async()=>{browserWindow.dispatchEvent(new browserWindow.CustomEvent('sherlock:workspace-surface-change',{detail:{surface,active:true}}))})
+      expect(host.querySelector('[data-workspace-panel]')?.getAttribute('data-workspace-panel')).toBe(surface)
+      await act(async()=>{browserWindow.dispatchEvent(new browserWindow.CustomEvent('sherlock:workspace-panel',{detail:{surface,open:true}}))})
       expect(host.querySelector('[data-dsh-panel-host]')!.getAttribute('data-odyssey-panel-right')).toBe('open')
       expect(store.getSnapshot().sessionId).toBeUndefined()
-      expect(store.getSnapshot().state).toBeUndefined()
+      expect(store.getSnapshot().state).toEqual(before)
       await act(async()=>{browserWindow.dispatchEvent(new browserWindow.CustomEvent('sherlock:workspace-surface-change',{detail:{active:false}}))})
-      expect(host.querySelector('#odyssey-right-workspace-panel')).toBeNull()
+      expect(host.querySelector('[data-workspace-panel]')).toBeNull()
+      expect(store.getSnapshot().state).toEqual(before)
     } finally {await mounted.restore()}
   })
   it('opens the global shell without creating or selecting a session', async () => {
     const mounted = await mountStatefulSidebar(true, true)
     try {
       const {browserWindow, host, store} = mounted
+      const before=structuredClone(store.getSnapshot().state)
       await act(async () => {
         browserWindow.dispatchEvent(new browserWindow.CustomEvent('sherlock:scheduled-panel', {detail:{active:true,open:true}}))
       })
       expect(host.querySelector('#odyssey-right-workspace-panel')).not.toBeNull()
       expect(host.querySelector('[data-scheduled-panel-slot]')!.hasAttribute('hidden')).toBe(false)
       expect(store.getSnapshot().sessionId).toBeUndefined()
-      expect(store.getSnapshot().state).toBeUndefined()
+      expect(store.getSnapshot().state).toEqual(before)
       await act(async () => {
         browserWindow.dispatchEvent(new browserWindow.CustomEvent('sherlock:scheduled-panel', {detail:{active:false,open:false}}))
       })
-      expect(host.querySelector('#odyssey-right-workspace-panel')).toBeNull()
+      expect(host.querySelector('[data-scheduled-panel]')).toBeNull()
+      expect(store.getSnapshot().state).toEqual(before)
     } finally { await mounted.restore() }
   })
   it('hosts global task detail in the native shell and restores workspace panel state', async () => {

@@ -34,6 +34,15 @@ export function patchFigmaWorkspaceMenus(source) {
   const addWorkspaceLabel = '"aria-label": t("workspace.add"),'
   const addWorkspaceAction = '"data-sidebar-add-workspace": "",'
   if (!source.includes(addWorkspaceAction)) exact(addWorkspaceLabel, addWorkspaceLabel + '\n' + addWorkspaceAction)
+  // The directory button stays mounted but has no bounds in filtered or recent
+  // views. Reuse the native picker and anchor it to the visible action instead.
+  const anchor = '() => anchorRef?.current?.getBoundingClientRect() ?? null, [anchorRef]'
+  if (source.includes(anchor)) exact(anchor, `() => {
+    const original = anchorRef?.current;
+    const shortcut = original?.ownerDocument?.querySelector('[data-sidebar-create="new-workspace"]:not([hidden]), [data-navigation-app="new-workspace"]:not([hidden])');
+    const rect = original?.getBoundingClientRect();
+    return shortcut && (!rect?.width || shortcut === original.ownerDocument.activeElement) ? shortcut.getBoundingClientRect() : rect ?? null;
+  }, [anchorRef]`)
   if (source.includes(marker)) return source
   exact('const workspaceSnapshot = useWorkspaces((state) => state);', `const workspaceSnapshot = useWorkspaces((state) => state);
       ${marker}

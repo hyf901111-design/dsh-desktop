@@ -761,6 +761,9 @@ body :is(.sherlock-account-menu,.st-menu,.ig-menu) button:is(:hover,:focus-visib
 body .sherlock-account-menu-profile:after { background:var(--odyssey-menu-border); }
 body .srb-avatar-info>svg { fill:var(--odyssey-menu)!important; stroke:var(--odyssey-menu-border)!important; }
 
+body[data-workspace-surface=integrations] [data-dsh-panel-host] .t8lSSG_toggleCluster,
+body[data-workspace-surface=scheduled] [data-dsh-panel-host] .t8lSSG_toggleCluster { pointer-events:auto; visibility:visible }
+
 /* Native composer slash menu shares the client neutral palette in every view. */
 ._3e4SsG_menu{background:var(--odyssey-menu)!important;border:1px solid var(--odyssey-menu-border)!important;border-radius:10px!important;box-shadow:var(--odyssey-menu-shadow)!important}
 ._3e4SsG_menu ._3e4SsG_item:is(:hover,._3e4SsG_active,[aria-selected=true]){background:var(--odyssey-menu-row)!important;color:inherit!important}._3e4SsG_menu ._3e4SsG_itemIcon{color:inherit!important;background:var(--odyssey-menu-row)!important}

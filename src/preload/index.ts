@@ -913,6 +913,8 @@ function initializeUi(): void {
       return
     }
     if (app === 'new-workspace' || app === 'new-chat') {
+      if (app === 'new-chat' && region === 'side' && document.documentElement.dataset.sidebarFilter &&
+          !document.dispatchEvent(new CustomEvent('sherlock:resident-new-chat', { cancelable:true }))) return
       if (app === 'new-chat' && region === 'top' && surface && !sessionId) {
         const rail = document.querySelector('[data-dsh-sidebar-root]')
         if (rail && !rail.dispatchEvent(new CustomEvent('sherlock:sidebar-show-home',{bubbles:true,cancelable:true}))) return

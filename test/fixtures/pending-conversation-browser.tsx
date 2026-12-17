@@ -149,14 +149,14 @@ if (data.realImageTabs) {
   saveProject:async()=>{},save:async()=>({})
  })
 }
-for (const name of ['browser','image-factory','knowledge','app-factory','app-welcome'] as const) {
+for (const name of ['browser','image-factory','knowledge','app-factory','app-welcome','integrations','scheduled'] as const) {
  if (name==='image-factory' && images) continue
  const surface=document.createElement('section')
  surface.innerHTML='<button type="button">返回工作区</button>'
  surface.firstElementChild!.addEventListener('click',()=>surfaces.back())
  surfaces.register(name,surface)
 }
-const openSurface=(name:'browser'|'image-factory'|'knowledge'|'app-factory'|'app-welcome', app?:string)=>{
+const openSurface=(name:'browser'|'image-factory'|'knowledge'|'app-factory'|'app-welcome'|'integrations'|'scheduled', app?:string)=>{
  if(name==='app-welcome'){
   if(current.current)document.body.dataset.workspaceWelcomeSession=current.current
   else delete document.body.dataset.workspaceWelcomeSession

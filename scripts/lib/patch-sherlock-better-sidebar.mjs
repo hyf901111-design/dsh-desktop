@@ -1143,6 +1143,48 @@ function patchIntegrationWorkspaceControls(source) {
   return source.slice(0, start) + part + source.slice(end)
 }
 
+// Both management apps temporarily own the native right pane. The scheduled
+// details tab takes precedence while selected. Switching back to Work must
+// not inherit the collapsed state of Home or modify the underlying chat.
+function patchManagementPane(source) {
+  const marker = '/* sherlock:management-pane:v1 */'
+  if (source.includes(marker)) return source
+  const from = source.indexOf('const [workspacePanel, setWorkspacePanel]')
+  const to = source.indexOf('const [scheduledPanel, setScheduledPanel]', from)
+  if (from < 0 || to < 0) throw Error('Management panel lifecycle missing')
+  const next = source.slice(0, from) + `${marker}
+      const managedSurface = surface => surface === 'integrations' || surface === 'scheduled';
+      const [workspacePanel, setWorkspacePanel] = react.useState(() => {
+        const surface = document.body.dataset.workspaceSurface;
+        return {surface, active:managedSurface(surface), open:document.body.dataset.workspaceRightExpanded !== 'false'};
+      });
+      react.useLayoutEffect(() => {
+        const activate = event => {
+          const surface = event.detail?.surface;
+          const active = event.detail?.active === true && managedSurface(surface);
+          setWorkspacePanel(value => value.surface === surface && value.active === active ? value : {surface, active, open:active});
+        };
+        const toggle = ({detail}) => {
+          if (managedSurface(detail?.surface) && typeof detail.open === 'boolean')
+            setWorkspacePanel(value => detail.surface === value.surface ? {...value, open:detail.open} : value);
+        };
+        window.addEventListener('sherlock:workspace-surface-change', activate);
+        window.addEventListener('sherlock:workspace-panel', toggle);
+        return () => {
+          window.removeEventListener('sherlock:workspace-surface-change', activate);
+          window.removeEventListener('sherlock:workspace-panel', toggle);
+        };
+      }, []);
+      react.useEffect(() => {
+        if (workspacePanel.active) window.dispatchEvent(new CustomEvent('sherlock:workspace-panel-state', {
+          detail:{surface:workspacePanel.surface, open:workspacePanel.open}
+        }));
+      }, [workspacePanel.active, workspacePanel.surface, workspacePanel.open]);
+      ` + source.slice(to)
+  return next.replace('"data-workspace-panel": workspacePanel.active ? \'integrations\' : void 0,',
+    '"data-workspace-panel": workspacePanel.active ? workspacePanel.surface : void 0,')
+}
+
 function patchIntegrationWorkspacePanel(source) {
   const marker = '/* sherlock:integration-workspace-panel:v1 */'
   if (source.includes(marker)) return source
@@ -1506,7 +1548,7 @@ function patchCyclopsTab(source) {
 
 export function patchBetterSidebarClient(source) {
   source = patchCyclopsTab(source)
-  const patched = patchRightTabStrip(patchTabLayoutReads(patchResidentConversationMenu(patchBetterSidebarLayout(source))))
+  const patched = patchManagementPane(patchRightTabStrip(patchTabLayoutReads(patchResidentConversationMenu(patchBetterSidebarLayout(source)))))
   const guard = 'if (!event.dataTransfer.types.includes(TAB_DRAG_TYPE)) return;'
   const start = patched.indexOf('function TabBar(props)')
   const end = patched.indexOf('function NodeView(props)', start)
