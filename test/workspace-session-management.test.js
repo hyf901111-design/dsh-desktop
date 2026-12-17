@@ -128,6 +128,10 @@ it('keeps quick commands private in live, cold and streamed catalogs while retai
     await value(host.wire.workspace.rename({workspaceId:workspace.workspaceId, title:'随声指令'}))
     await value(host.wire.sessions.create({workspaceId:workspace.workspaceId, sessionId:command}))
     await appendMessage(host.ctx, host.ctx.sessions.get(command), '打开网页')
+    // Older clients offered the internal folder as the default for New Work.
+    // Preserve those ordinary conversations as ungrouped items.
+    await value(host.wire.sessions.create({workspaceId:workspace.workspaceId, sessionId:'session-manual'}))
+    await appendMessage(host.ctx, host.ctx.sessions.get('session-manual'), '普通工作')
     const {workspace:normal} = await value(host.wire.workspace.create({path:root}))
     await value(host.wire.workspace.rename({workspaceId:normal.workspaceId, title:'随声指令'}))
     await value(host.wire.sessions.create({workspaceId:normal.workspaceId, sessionId:'ordinary'}))
@@ -143,7 +147,7 @@ it('keeps quick commands private in live, cold and streamed catalogs while retai
     await stream.return()
     const check = async () => {
       const visible = await value(host.wire.sessions.list({}))
-      expect(visible.items.map(row => row.sessionId)).toEqual(['ordinary'])
+      expect(visible.items.map(row => row.sessionId).sort()).toEqual(['ordinary','session-manual'])
       expect((await value(host.wire.workspace.list({}))).items.map(row => row.workspaceId)).toEqual([normal.workspaceId])
       expect((await value(host.wire.sessions.list({identitySessionId:command}))).items).toEqual([])
       expect((await value(host.wire.sessions.history({sessionId:command}))).events.length).toBeGreaterThan(0)
