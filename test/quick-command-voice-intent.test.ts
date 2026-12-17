@@ -1,0 +1,74 @@
+import { it, expect, vi } from 'vitest'
+import { VoiceIntent, directedSpeech } from '../src/main/quick-command/voice-intent'
+import { CommandController } from '../src/main/quick-command/controller'
+
+it.each(['嗯嗯','[噪音]','你刚说打开百度吗','你点击第二个了吗','老王说点击按钮就行',
+  '我们中午去哪里吃饭','我昨天在这个页面输入了名字','如果打开网页你就能看到了','打开门吧',
+  '帮我打开空调','打开百度以后怎么办','打开了网页','点击之后就行了','点击第二个的时候',
+  '选择哪个更好呢','打开门通通风','点击率提高了','刚才小王说打开音乐','输入的是我的名字','搜索结果出来了吗','保存了吗','请问怎么打开百度','关闭','然后','搜索',
+  'he said open the browser','open the door','Did you click the button?'])('ignores ambient speech even during a task: %s',text=>{
+  expect(directedSpeech(text,true)).toBe(false)
+})
+
+it.each(['打开百度网页','请帮我在浏览器里打开知乎','打开 example.com','搜索星空','点击星空摄影指南',
+  '在这个页面的个人备注输入，周五去图书馆不要保存','在搜索框输入上海','输入“停止”','把这个页面往下滚动',
+  '请点击第二项','向下滚动','打开另一个网页','按下回车','查看窗口','切换到微信','请帮我打开谷歌浏览器',
+  '输入“你下班了吗？”','你帮我打开百度','在网页上搜一下星空','click the search box','please type hello','scroll down'])('accepts direct computer requests: %s',text=>{
+  expect(directedSpeech(text,false)).toBe(true)
+})
+
+it('allows elliptical follow-ups only while context is fresh and clears it on stop',()=>{
+  const gate = new VoiceIntent()
+  expect(gate.preview('我们中午去哪里吃饭')).toBe('')
+  expect(gate.preview('打开')).toBe('打开')
+  expect(gate.accept('第二个',1000)).toBeUndefined()
+  expect(gate.accept('电脑助手，搜索星空',2000)).toBe('搜索星空')
+  expect(gate.accept('第二个',3000)).toBe('第二个')
+  expect(gate.accept('继续',3500)).toBe('继续')
+  expect(gate.accept('下一个',35000)).toBeUndefined()
+  gate.accept('点击第一条',36000)
+  expect(gate.accept('停一下',37000)).toBe('停一下')
+  expect(gate.accept('下一个',38000)).toBeUndefined()
+})
+
+it('suppresses impulses and distant speech without suppressing an emergency stop',()=>{
+  const gate = new VoiceIntent()
+  const hear=(text:string,amplitude:number,peaks=8)=>{
+    for(let i=0;i<20;i++)gate.level(i<peaks?amplitude:0)
+    return gate.accept(text)
+  }
+  expect(hear('打开网页',.8,2)).toBeUndefined()
+  expect(hear('打开网页',.6)).toBe('打开网页')
+  expect(hear('点击确认',.15)).toBeUndefined()
+  expect(hear('点击第二条',.45)).toBe('点击第二条')
+  expect(hear('停止',.01)).toBe('停止')
+  expect(hear('停止监听',0)).toBe('停止监听')
+})
+
+it('does not forward conversation to a running model, interrupt it or filter typed input',async()=>{
+  let say!: (text:string)=>void,release!:()=>void
+  const run=vi.fn((_s:string,_a:AbortSignal)=>new Promise<string>(resolve=>{release=()=>resolve('完成')}))
+  const steer=vi.fn(()=>true)
+  const c=new CommandController({startCommand(req,send){
+    say=text=>send({...req,type:'utterance',text})
+    return {ok:true}
+  },cancel:vi.fn(),stop:vi.fn()},{run,steer,dispose:vi.fn()},vi.fn())
+  c.microphone()
+  say('我们中午去吃什么')
+  await Promise.resolve()
+  expect(run).not.toHaveBeenCalled()
+  say('搜索星空')
+  await Promise.resolve()
+  say('他说要点击第二个')
+  say('打开门吧')
+  expect(steer).not.toHaveBeenCalled()
+  expect(run.mock.calls[0]![1].aborted).toBe(false)
+  say('点击第二个')
+  expect(steer).toHaveBeenCalledExactlyOnceWith('点击第二个')
+  say('停止监听')
+  release()
+  c.submit('这个网页讲的是什么')
+  await vi.waitFor(()=>expect(run).toHaveBeenCalledTimes(2))
+  release()
+  c.dispose()
+})

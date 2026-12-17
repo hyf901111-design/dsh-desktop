@@ -3,6 +3,7 @@ import type { ResearchVoiceController } from '../state/research-voice'
 import type { ResearchVoiceEvent, ResearchVoiceRequest, ResearchVoiceState } from '../../shared/research-voice'
 import type { CommandExecution } from './execution'
 import { cleanSpeech, stopCommand } from './utterance'
+import { endListening, VoiceIntent } from './voice-intent'
 
 export type CommandView = {
   speech?: ResearchVoiceState
@@ -16,6 +17,7 @@ export type CommandView = {
 export class CommandController {
   private readonly sessionId = randomUUID()
   private capture?: ResearchVoiceRequest
+  private readonly intent = new VoiceIntent()
   private pressed = false
   private task?: AbortController
   private pending: string[] = []
@@ -55,6 +57,7 @@ export class CommandController {
 
   private clearSpeech(error?: string) {
     this.capture = undefined
+    this.intent.reset()
     this.update({speech:undefined, partial:'', level:0, ...(error && {message:error, error:true})})
   }
 
@@ -62,18 +65,19 @@ export class CommandController {
     if (this.disposed || request !== this.capture || !('requestId' in event) || event.requestId !== request.requestId) return
     switch (event.type) {
       case 'state': this.update({speech:event.state}); break
-      case 'level': this.update({level:event.level}); break
-      case 'partial': this.update({partial:event.text}); break
+      case 'level': this.intent.level(event.level); this.update({level:event.level}); break
+      case 'partial': this.update({partial:this.intent.preview(event.text)}); break
       case 'error': this.clearSpeech(event.message); break
       case 'cancelled': this.clearSpeech(); break
       case 'utterance': {
-        const text = cleanSpeech(event.text)
+        const text = this.intent.accept(event.text)
         this.update({speech:'listening', partial:'', level:0})
-        if (/^(?:请)?(?:停止监听|退出监听|关闭麦克风|停止聆听|关闭语音控制|停止录音|别听了)[。！!]*$/u.test(text)) {
+        if (!text) break
+        if (endListening(text)) {
           this.endListening()
           return
         }
-        if (text) this.dispatch(text,true)
+        this.dispatch(text,true)
         break
       }
       case 'final': {
@@ -91,6 +95,7 @@ export class CommandController {
 
   private cancelTasks() {
     this.pending = []
+    this.intent.reset()
     this.task?.abort()
   }
 
