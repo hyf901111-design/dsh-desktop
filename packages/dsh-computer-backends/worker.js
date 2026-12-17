@@ -22,7 +22,7 @@ for await (const line of lines) {
     }
     backend ??= await createBackend(message.backend, { nativeDirectory: process.argv[2], hostPid: Number(process.argv[3]), signal: controller.signal })
     const result = message.op === 'tools' ? { data: { tools: backend.tools, guidance: backend.guidance } }
-      : resultForHost(await backend.call(message.name, message.arguments, controller.signal))
+      : resultForHost(await backend.call(message.name, message.arguments, controller.signal, {command:message.agentSessionId?.startsWith('quick-command-'),scrollTarget:message.scrollTarget}))
     output({ id: message.id, result })
   } catch (error) { output({ id: message?.id, error: String(error.message ?? error) }) }
   finally { busy = false }

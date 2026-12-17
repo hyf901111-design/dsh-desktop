@@ -1,5 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { createLinuxBackend } from './linux.js'
 import { createWindowsBackend } from './windows.js'
@@ -45,7 +46,7 @@ export async function createBackend(id, { nativeDirectory, signal, hostPid } = {
     return {
       tools, guidance: guidance[id],
       get connected() { return connected },
-      async call(name, args, signal) {
+      async call(name, args, signal, {command=false,scrollTarget}={}) {
         if (!connected) throw Error('桌面驱动已断开。请先 tools 重新连接并观察，不要直接重复上次输入。')
         if (!tools.some(tool => tool.name === name)) throw Error('当前插件没有提供此工具')
         if (!args || typeof args !== 'object' || Array.isArray(args)) throw Error('工具参数必须为对象')
@@ -59,11 +60,26 @@ export async function createBackend(id, { nativeDirectory, signal, hostPid } = {
         remember(result)
         if (name === 'image' && input.path && !result.isError) result.content.push({ type: 'text', text: `截图文件：${input.path}。图片已随本次结果返回，无需再次读取。` })
         const receipt = result._meta?.target_receipt||captures.get(args.coordinate_reference||args.snapshot)
+        // A clipped Chromium page may lack AXScrollArea. Only after an
+        // explicit non-dispatch, try AXScrollToVisible under this same lease.
+        if (command && name==='scroll' && scrollTarget && receipt?.pid===scrollTarget.pid &&
+            receipt.window_id===scrollTarget.windowId && result._meta?.mutation_dispatched===false &&
+            result.content.some(c=>c.text?.includes('Background scroll has no supported route')) &&
+            ['up','down'].includes(args.direction)) {
+          signal?.throwIfAborted()
+          const native = createRequire(import.meta.url)(join(nativeDirectory,'computer-launch.node'))
+          const revealed = await native.browserTarget({...scrollTarget, pid:String(receipt.pid),
+            windowId:String(receipt.window_id), reveal:args.direction})
+          if (revealed) {
+            result._meta={...result._meta,mutation_dispatched:true}
+            result.content=[{type:'text',text:'已请求滚动到网页内容，请检查新观察。'}]
+          }
+        }
         // Observe once locally, preserving the driver's unverified/error receipt. Never replay input.
         if (result._meta?.mutation_dispatched && receipt?.pid && receipt?.window_id && !result.content.some(item => item.type === 'image')) {
           signal?.throwIfAborted()
           try {
-            const observation = await client.callTool({ name: 'see', arguments: { app_target: `PID:${receipt.pid}`, window_id: receipt.window_id, max_elements:100 } }, undefined, { signal, timeout: 10000 })
+            const observation = await client.callTool({ name: 'see', arguments: { app_target: `PID:${receipt.pid}`, window_id: receipt.window_id, ...(command ? {fresh:true,max_elements:240,max_depth:30} : {max_elements:100}) } }, undefined, { signal, timeout: 10000 })
             remember(observation)
             result.content.push({ type: 'text', text: '以下为操作后的新观察（保留上方未确认回执，不表示业务成功）。如需下一步，请使用本次观察的新 snapshot。' },...observation.content)
             result._meta={...result._meta,post_observation:observation._meta}

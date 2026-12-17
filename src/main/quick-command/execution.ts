@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
-import { commandWebsite, type WebTarget } from './web'
+import { PageChanged, PageControl, resolvePage, type InspectBrowser, type Observation, type Page, type WindowTarget } from './target'
+import { commandWebsite, isContinuation, websiteSequence, type WebTarget } from './web'
 import type { Rpc } from '../scheduled/task-runner'
 
 type Message = { source?: { rpcId?: string }; content?: Array<{type: string; text?: string}> }
@@ -15,11 +16,13 @@ type Models = { routable?: boolean; current?: { provider: string; model: string;
 export class CommandExecution {
   private workspace?: Promise<string>
   private session?: string
-  private running?: { sessionId: string; rpcId: string; signal: AbortSignal; progress: (label: string) => void }
+  private recent?: { at: number; page?: Page; window?: WindowTarget }
+  private running?: { cancel: AbortController; page?: PageControl; window?: WindowTarget; sessionId: string; rpcId: string; signal: AbortSignal; progress: (label: string) => void }
   private readonly lifetime = new AbortController()
 
   constructor(private rpc: Rpc, private path: string, private refreshModels?: RefreshModels,
-    private openWebsite?: (target: WebTarget, signal: AbortSignal) => Promise<void>) {}
+    private openWebsite?: (target: WebTarget, signal: AbortSignal) => Promise<void>,
+    private inspectBrowser?: InspectBrowser) {}
 
   // Warm the workspace while the user speaks. No microphone, model or desktop lease here.
   prepare() {
@@ -44,7 +47,7 @@ export class CommandExecution {
     return AbortSignal.any([signal, this.running.signal])
   }
 
-  async runTool(sessionId: string, signal: AbortSignal, input: unknown, run: (signal: AbortSignal) => Promise<unknown>) {
+  async runTool(sessionId: string, signal: AbortSignal, input: unknown, run: (signal: AbortSignal, input: unknown) => Promise<unknown>) {
     const active = this.running
     const {op, name, commandRpcId} = input as {op:string; name?:string; commandRpcId?:string}
     if (!active || (op === 'call' && commandRpcId !== active.rpcId)) throw Error('随声指令已变化')
@@ -53,9 +56,23 @@ export class CommandExecution {
     if (op === 'tools') active.progress('正在读取电脑工具')
     if (op === 'call') active.progress(name === 'see' ? '正在观察目标窗口' :
       name === 'app' || name === 'window' ? '正在定位窗口' : '正在操作电脑')
-    const result = await run(current)
+    const result = active.page && op==='call'
+      ? await active.page.execute(input as {name:string},current, next=>run(current,next)).catch(error=>{
+        if (error instanceof PageChanged) active.cancel.abort(error)
+        throw error
+      })
+      : await run(current,input)
     current.throwIfAborted()
-    const shot = result as {data?: {isError?: boolean}; screenshots?: unknown[]}
+    const shot = result as Observation
+    if (op==='tools' && active.window && shot?.data) {
+      const {pid,windowId} = active.window
+      return {...shot,data:{...shot.data, commandTarget:{pid,windowId,web:!!active.page}}}
+    }
+    const meta = shot?.data?.metadata
+    const receipt = meta?.post_observation?.target_receipt ?? meta?.target_receipt
+    if (receipt && shot?.screenshots?.length && !active.page && Number.isSafeInteger(receipt.pid) &&
+        Number.isSafeInteger(receipt.window_id) && receipt.pid>0 && receipt.window_id>0)
+      active.window = {pid:receipt.pid,windowId:receipt.window_id}
     if (active === this.running && name === 'see' && shot?.data?.isError === false && shot.screenshots?.length)
       active.progress('正在分析窗口')
     return result
@@ -110,9 +127,16 @@ export class CommandExecution {
   }
 
   async run(text: string, stop: AbortSignal, progress: (label: string) => void) {
-    const signal = AbortSignal.any([stop, this.lifetime.signal, AbortSignal.timeout(600_000)])
+    const cancel = new AbortController()
+    const signal = AbortSignal.any([stop, cancel.signal, this.lifetime.signal, AbortSignal.timeout(600_000)])
     signal.throwIfAborted()
-    const website = this.openWebsite && commandWebsite(text)
+    const direct = this.openWebsite && commandWebsite(text)
+    const website = direct ?? (this.openWebsite && this.inspectBrowser && websiteSequence(text))
+    const previous = this.recent
+    this.recent = undefined
+    const follow = previous && Date.now()-previous.at<180_000 && isContinuation(text) ? previous : undefined
+    let page: PageControl | undefined
+    let window = follow?.window
     if (website && this.openWebsite) {
       progress('正在打开网页')
       signal.throwIfAborted()
@@ -124,13 +148,23 @@ export class CommandExecution {
         throw Error('浏览器未确认打开请求，请检查浏览器')
       }
       signal.throwIfAborted()
-      return '已请求打开 ' + new URL(website.url).hostname
+      if (direct) {
+        this.recent = {page:{site:website},at:Date.now()}
+        return '已请求打开 ' + new URL(website.url).hostname
+      }
+    }
+    const destination: Page | undefined = website ? {site:website} : follow?.page
+    if (destination && this.inspectBrowser) {
+      progress('正在核对网页')
+      destination.target = await resolvePage(destination,this.inspectBrowser,signal)
+      window = destination.target
+      page = new PageControl(destination,destination.target,this.inspectBrowser)
     }
     const sessionId = this.session ?? await this.startSession(signal, progress)
     signal.throwIfAborted()
     this.session = sessionId
     const rpcId = randomUUID()
-    this.running = { sessionId, signal, progress, rpcId }
+    this.running = { sessionId, signal, progress, rpcId, cancel, page, window }
     let finished = false
     try {
       progress('正在理解指令')
@@ -161,6 +195,7 @@ export class CommandExecution {
           if (type === 'turn/end') {
             finished = true
             if (data.reason?.kind !== 'completed') throw Error('操作中断，请检查目标窗口或查看「随声指令」记录')
+            if (this.running?.window) this.recent = {at:Date.now(),window:this.running.window,page:page?.page}
             return answer || '本轮结束，请核对目标窗口'
           }
         }

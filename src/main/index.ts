@@ -2386,7 +2386,7 @@ async function bootstrap(): Promise<void> {
       if (op !== 'release' && isGroupScheduledSession(agentSessionId))
         throw Error('定时任务需要本机前台操作时，请在群聊里重新 @ 自己的智能体。')
       if (op !== 'release' && typeof agentSessionId === 'string' && agentSessionId.startsWith('quick-command-'))
-        return commandPanel.runTool(agentSessionId, signal, input, current => desktopComputer!.run(input, current))
+        return commandPanel.runTool(agentSessionId, signal, input, (current, pinned) => desktopComputer!.run(pinned, current))
       return desktopComputer!.run(input, athena!.groupComputerSignal(input, signal))
     }
   })

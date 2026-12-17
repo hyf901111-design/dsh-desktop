@@ -48,3 +48,26 @@ export function commandWebsite(input: string, platform = process.platform): WebT
   if (!explicit && !/\.(?:com|org|cn|net|io|edu|gov|co|ai|dev|me|tv|hk|uk|jp|de|fr|us|info|xyz)$/i.test(url.hostname)) return
   return { url: browserAddress(url.href), bundle }
 }
+
+// Split only at an explicit action boundary, not at an arbitrary substring
+// of the URL or of quoted text. The model still sees the whole instruction.
+export function websiteSequence(text: string) {
+  if (/[\r\n]|不要打开|先别|如果|假如|不准|能否|是否|别打开|禁止|密码|验证码|口令|密钥|不要截|不许截|怎么|如何|[？]/u.test(text)) return
+  // Dictation often omits a comma between a known site and its first verb.
+  // Do not split inside the path of a literal URL.
+  const spoken = /^(.+?)(?=搜索|搜一下|查找|查询|点击|输入|填写)/u.exec(text)?.[1]
+  if (spoken && !spoken.includes('/')) {
+    const site = commandWebsite(spoken)
+    if (site) return site
+  }
+  const boundary = /(?:[，,。；;]\s*|\s+|然后|之后|并且|并|再|后)(?=(?:然后|之后|并且|并|再|帮我|在|用|点击|点开|找|搜|查询|查找|输入|填写|选择|滚动|下拉|查看|阅读|看看|click\b|search\b|type\b|and\b))/giu
+  for (const m of text.matchAll(boundary)) {
+    const website = commandWebsite(text.slice(0,m.index))
+    if (website && !/[?#]/.test(website.url)) return website
+  }
+}
+
+export function isContinuation(text: string) {
+  return !/[\r\n]|不要(?:看|操作|打开|截|读取|点击|输入|搜索)|禁止|如果|假如|怎么|是否|能否|密码|验证码|密钥|口令|不许截|私钥|助记词|授权码|[？]|怎么|如何|[？]/u.test(text) &&
+    /^(?:请|麻烦你?)?(?:帮我)?(?:再|然后|接着|继续)?(?:在(?:这里|上面|里面|刚才|这个|该|当前页|搜索框|输入框)|点第|搜索|搜一下|搜一搜|查询|查找|点击|点开|点一下|打开第|选择|选中|输入|填写|填入|把搜索框|把输入框|滚动|下拉|向[上下]滚|查看第|回车|按下|click\b|search\b|type\b|scroll\b)/iu.test(text)
+}

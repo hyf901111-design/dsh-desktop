@@ -18,7 +18,7 @@ function fixture({apps, windows, receipt, cache, error, stopped, changed}={}) {
     return {content:[{type:'text',text:JSON.stringify({data})},...(name==='see'?[{type:'image',attachment:{attachmentId:'local'}}]:[])]}
   })
   return {
-    run:(text=original)=>observeCommandTarget({tools:{execute}}, {}, controller.signal,text,()=>current),
+    run:(text=original,previous)=>observeCommandTarget({tools:{execute}}, {}, controller.signal,text,()=>current,previous),
     calls:()=>execute.mock.calls.map(([input])=>input.arguments.name)
   }
 }
@@ -59,4 +59,15 @@ it('propagates cancellation before any subsequent step',async()=>{
   const f=fixture({stopped:'window'})
   await expect(f.run()).rejects.toMatchObject({name:'AbortError'})
   expect(f.calls()).toEqual(['app','window'])
+})
+
+it('re-observes the pinned window on a follow-up and never reuses evidence across turns',async()=>{
+  const target={pid:42,windowId:7}
+  const f=fixture()
+  expect(await f.run('点击搜索',target)).toHaveLength(2)
+  expect(f.calls()).toEqual(['see'])
+  expect(await fixture({changed:'see'}).run('输入文字',target)).toBeUndefined()
+  expect(await fixture({cache:true}).run('输入文字',target)).toBeUndefined()
+  expect(await f.run('输入密码',target)).toBeUndefined()
+  expect(f.calls()).toEqual(['see'])
 })

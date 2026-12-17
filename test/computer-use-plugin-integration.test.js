@@ -220,7 +220,16 @@ it.runIf(process.platform==='darwin')('observes one exact window once through th
     expect(duplicate.messages).toEqual(request.messages)
     expect((await wire(2)).messages).toEqual(request.messages)
     expect(messages[0].content).toHaveLength(1)
+    const observation = id => ({role:'tool',source:{kind:'tool'},content:[{type:'tool-result',toolCallId:id,
+      content:[{type:'text',text:'snapshot-'+id},{type:'image',attachment:{attachmentId:id}}]}]})
+    messages.push(observation('old'),observation('latest'))
+    const updated = await wire(3)
+    expect(JSON.stringify(updated.messages)).not.toContain('snapshot-old')
+    expect(JSON.stringify(updated.messages)).not.toContain('qa-only')
+    expect(updated.messages.at(-1)).toEqual(observation('latest'))
+    expect(messages[1]).toEqual(observation('old'))
     add('请解释“查看测试程序”','request-two')
+    expect(JSON.stringify(await wire(1))).not.toContain('snapshot-latest')
     expect(JSON.stringify(await wire(1))).not.toContain('qa-only')
     expect(f.requests.filter(v=>v.name==='see')).toHaveLength(1)
   } finally {dispose()}

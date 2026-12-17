@@ -50,9 +50,9 @@ function selectWindow(list, app) {
   if (ids.length === 1 && ids[0] > 0) return ids[0]
 }
 
-export async function observeCommandTarget(ctx, agent, signal, text, isCurrent) {
+export async function observeCommandTarget(ctx, agent, signal, text, isCurrent, previous) {
   const target = addressedApp(text)
-  if (!target) return
+  if (!target && !previous) return
   async function read(name, args) {
     signal.throwIfAborted()
     if (!isCurrent()) return
@@ -66,14 +66,21 @@ export async function observeCommandTarget(ctx, agent, signal, text, isCurrent) 
     return {output, data, content:result.content}
   }
   try {
-    const apps = await read('app',{action:'list'})
-    const app = apps && selectApp(apps.output,target)
-    if (!app) return
-    const owner = 'PID:'+app.pid
-    const windows = await read('window',{action:'list',app:owner})
-    const id = windows && selectWindow(windows.output,app)
-    if (!id) return
-    const shot = await read('see',{app_target:owner,window_id:id,fresh:true})
+    let app, id
+    if (previous) {
+      if (!Number.isSafeInteger(previous.pid) || !Number.isSafeInteger(previous.windowId) ||
+          previous.pid<=0 || previous.windowId<=0 || restricted.test(text)) return
+      app = {pid:previous.pid}
+      id = previous.windowId
+    } else {
+      const apps = await read('app',{action:'list'})
+      app = apps && selectApp(apps.output,target)
+      if (!app) return
+      const windows = await read('window',{action:'list',app:'PID:'+app.pid})
+      id = windows && selectWindow(windows.output,app)
+      if (!id) return
+    }
+    const shot = await read('see',{app_target:'PID:'+app.pid,window_id:id,fresh:true})
     const receipt = shot?.data.metadata?.target_receipt
     if (receipt?.pid !== app.pid || receipt.window_id !== id || shot.data.metadata.used_cache ||
         !shot.output.includes('Snapshot ID:') || !shot.content.some(block=>block.type==='image' && block.attachment?.attachmentId)) return

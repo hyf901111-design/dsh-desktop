@@ -1,4 +1,6 @@
 import { app, BrowserWindow, globalShortcut, ipcMain, powerMonitor, screen, shell } from 'electron'
+import { createRequire } from 'node:module'
+import type { InspectBrowser } from './target'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createHash } from 'node:crypto'
@@ -111,11 +113,15 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       surface.webContents.on('will-navigate', event => event.preventDefault())
     }
     const path = join(app.getPath('userData'), 'quick-commands', createHash('sha256').update(owner() || 'local').digest('hex'))
+    const inspect: InspectBrowser | undefined = process.platform !== 'darwin' ? undefined : async options => {
+      const native = join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(),'build'), 'native','computer-launch.node')
+      return createRequire(import.meta.url)(native).browserTarget(options)
+    }
     const execution = new CommandExecution(rpc, path, refreshModels, async ({url,bundle},signal) => {
       signal.throwIfAborted()
       if (bundle) await promisify(execFile)('/usr/bin/open', ['-b', bundle, url], {signal, timeout:5000})
       else await shell.openExternal(url)
-    })
+    }, inspect)
     let metering = false
     const controller = new CommandController(voice, execution, state => {
       // The sidebar receives only the capture phase and normalized volume.
@@ -200,7 +206,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
   powerMonitor.on('lock-screen', () => { locked = true; close() })
   powerMonitor.on('unlock-screen', () => { locked = false })
   powerMonitor.on('suspend', close)
-  return { close, runTool(id: string, signal: AbortSignal, input: unknown, run: (signal: AbortSignal) => Promise<unknown>) {
+  return { close, runTool(id: string, signal: AbortSignal, input: unknown, run: (signal: AbortSignal, input: unknown) => Promise<unknown>) {
     if (!active) throw Error('随声指令已关闭')
     return active.execution.runTool(id, signal, input, run)
   }}

@@ -1,0 +1,179 @@
+import { setTimeout as delay } from 'node:timers/promises'
+import type { WebTarget } from './web'
+
+export type WindowTarget = { pid: number; windowId: number }
+export type BrowserTarget = WindowTarget & { document: string }
+export type InspectBrowser = (request: {bundle?: string}) => Promise<BrowserTarget | undefined>
+export type Page = { site: WebTarget; target?: BrowserTarget }
+export type Observation = {
+  data?: { isError?:boolean; content?: {type?:string; text?:string}[]; metadata?: {
+    target_receipt?: {pid:number; window_id:number}
+    post_observation?: {target_receipt?: {pid:number; window_id:number}}
+    mutation_dispatched?:boolean
+  }}
+  screenshots?: unknown[]
+}
+export class PageChanged extends Error {}
+const observationArgs = ({pid,windowId}: WindowTarget) =>
+  ({app_target:'PID:'+pid, window_id:windowId, fresh:true, max_depth:30, max_elements:240})
+const changed = '网页或窗口已切换，已停止操作。请切回目标页再继续。'
+
+function matches(url: URL, requested: URL) {
+  const host = (value: URL) => value.hostname.replace(/^www\./i,'')
+  return host(url) === host(requested) && url.port === requested.port &&
+    (url.protocol === requested.protocol || requested.protocol === 'http:' && url.protocol === 'https:') &&
+    !url.username && !url.password && (requested.pathname === '/' || url.pathname === requested.pathname) &&
+    (!requested.search || url.search === requested.search) && (!requested.hash || url.hash === requested.hash)
+}
+
+// Only the host sees the browser URL. A model cannot supply its own window
+// identity or select another tab after the user gives a follow-up command.
+export async function resolvePage(page: Page, inspect: InspectBrowser, signal: AbortSignal) {
+  const expected = new URL(page.site.url)
+  const deadline = Date.now()+4500
+  do {
+    signal.throwIfAborted()
+    const live = await inspect({bundle:page.site.bundle})
+    signal.throwIfAborted()
+    if (page.target) {
+      if (!live || page.target.pid!==live.pid || page.target.windowId!==live.windowId ||
+          page.target.document!==live.document) throw new PageChanged(changed)
+      return live
+    }
+    const url = live && URL.parse(live.document)
+    if (live && url && matches(url,expected)) return live
+    await delay(120,undefined,{signal})
+  } while (Date.now()<deadline)
+  throw Error('未能确认浏览器中的目标网页，已停止操作')
+}
+
+type Call = { scrollTarget?: BrowserTarget & {bundle?: string}; name?: string; arguments?: Record<string,unknown> }
+
+// The current command owns one exact browser window, and one fresh
+// observation at a time. Consume the snapshot before dispatch, even on error.
+export class PageControl {
+  private snapshot?: string
+  private busy = false
+  private failures = 0
+  private area?: string
+  private controls = new Set<string>()
+  constructor(readonly page: Page, readonly target: BrowserTarget, private inspect: InspectBrowser) {}
+
+  async execute(call: Call, signal: AbortSignal, run: (input: Call) => Promise<unknown>) {
+    if (this.busy) throw Error('上一步还未完成，请等待最新观察')
+    this.busy = true
+    try {
+      await resolvePage(this.page,this.inspect,signal)
+      const {pid,windowId} = this.target
+      const args = call.arguments ?? {}
+      const {name} = call
+      let next: Call
+      if (name==='see') {
+        next = {...call, arguments:observationArgs(this.target)}
+      } else {
+        if (!this.snapshot || args.snapshot!==this.snapshot) throw Error('请使用最新观察的 snapshot，必要时重新 see，勿重复输入')
+        const on = typeof args.on==='string' && this.controls.has(args.on) ? args.on : undefined
+        const snapshot = this.snapshot
+        if (on && (name==='click' || name==='action' && args.action==='AXPress') &&
+            !args.double && !args.triple && !args.right && !args.middle && !args.modifiers) {
+          // A generic click may escalate through several delivery paths.
+          // Invoke a single accessibility action and inspect the new state.
+          next = {...call,name:'action',arguments:{on,snapshot,action:'AXPress'}}
+        } else if (name==='set_value' && on && typeof args.value==='string') {
+          next = {...call,arguments:{on,snapshot,value:args.value}}
+        } else if (this.area && (name==='scroll' && ['up','down','left','right'].includes(String(args.direction)) ||
+                   name==='press' && /^page(up|down)$/i.test(String(args.key)))) {
+          const direction = name==='scroll' ? args.direction : String(args.key).slice(4).toLowerCase()
+          next = {...call, name:'scroll', scrollTarget:{...this.target,bundle:this.page.site.bundle},
+            arguments:{snapshot,on:on ?? this.area,direction,amount:args.amount ?? 5}}
+        } else if (name==='press' && /^(?:return|enter|tab|escape|down|up)$/i.test(String(args.key))) {
+          next = {...call,arguments:{snapshot,pid,window_id:windowId,key:args.key}}
+        } else throw Error('仅使用当前网页新观察中的元素编号，输入用 set_value，单击用 action AXPress')
+      }
+      this.snapshot = undefined
+      signal.throwIfAborted()
+      const result = await run(next) as Observation
+      signal.throwIfAborted()
+      const dispatched = result.data?.metadata?.mutation_dispatched
+      const navigation = dispatched && (next.name==='action' || next.name==='press')
+      const read = async () => {
+        const live = await this.inspect({bundle:this.page.site.bundle})
+        signal.throwIfAborted()
+        if (live && (live.pid!==pid || live.windowId!==windowId || !/^https?:\/\//i.test(live.document))) throw new PageChanged(changed)
+        return live
+      }
+      let live = await read()
+      const pending = !result.data?.content?.some(c=>c.text?.includes('AXWebArea ('))
+      if (navigation) {
+        // A click can return before the browser commits navigation. Wait for
+        // the document to settle; a fresh read is safe, a second click isn't.
+        for (let i=0;i<9;i++) {
+          await delay(150,undefined,{signal})
+          const previous = live
+          live = await read()
+          if (live && previous?.document===live.document && (i>=(pending ? 8 : 2) || live.document!==this.target.document)) break
+        }
+      }
+      if (!live) throw new PageChanged(changed)
+      const changedPage = live.document!==this.target.document
+      if (changedPage && !navigation) throw new PageChanged(changed)
+      this.target.document=live.document
+      let observed = result
+      const needsRead = next.name==='set_value' && dispatched && result.data?.isError
+      if (needsRead || navigation && (changedPage || !result.screenshots?.length || pending)) {
+        const fresh = await run({...call,name:'see',arguments:observationArgs(this.target)}) as Observation
+        signal.throwIfAborted()
+        await resolvePage(this.page,this.inspect,signal)
+        observed = {...fresh, data:{...fresh.data, isError:result.data?.isError, metadata:{...fresh.data?.metadata,mutation_dispatched:true},
+          content:[{text:'上一步已投递，以下是刷新后的页面，请核对结果，不要重复操作。'},...fresh.data?.content??[]]}}
+      }
+      if (observed.screenshots?.length) {
+        const meta = observed.data?.metadata
+        const receipt = meta?.post_observation?.target_receipt ?? meta?.target_receipt
+        if (receipt?.pid!==pid || receipt.window_id!==windowId) throw new PageChanged(changed)
+        const text = observed.data?.content?.map(v=>v.text).join('\n') ?? ''
+        this.snapshot = /^Snapshot ID: (ps1_\w+)$/m.exec(text)?.[1]
+        const page = pageElements(text)
+        this.area = page.area
+        this.controls = page.controls
+        observed = {...observed,data:{...observed.data,content:[{type:'text',text:page.text}]}}
+      }
+      this.failures = 0
+      return observed
+    } catch (error) {
+      if (error instanceof PageChanged || ++this.failures < 3) throw error
+      throw new PageChanged('连续操作未能定位目标，已停止，未重发操作')
+    } finally { this.busy=false }
+  }
+}
+
+// Keep link and field labels while omitting layout containers and native
+// browser chrome. Only fresh, visible page controls are eligible for input.
+export function pageElements(text: string) {
+  const controls = new Set<string>()
+  const rect = / - at \((-?\d+), (-?\d+)\) size (\d+)×(\d+)/
+  const lines = text.split('\n')
+  const area = lines.findIndex(line=>line.startsWith('AXWebArea ('))
+  const bounds = area>=0 && lines[area+1]?.match(rect)
+  const [left=0,top=0,w=0,h=0] = bounds ? bounds.slice(1).map(Number) : []
+  const rows: string[] = []
+  let role = ''
+  for (const line of lines) {
+    const group = /^(AX\w+) \(/.exec(line)
+    if (group) { role=group[1]!; continue }
+    const id = /^  (elem_\d+) - /.exec(line)?.[1]
+    if (!id) {
+      if (!role && line && !line.startsWith('Screenshot:')) rows.push(line)
+      continue
+    }
+    if (role==='AXGroup' || role==='AXWindow') continue
+    const match = line.match(rect)
+    if (!bounds || !match) continue
+    const [x=0,y=0,width=0,height=0] = match.slice(1).map(Number)
+    if (!width || !height || x+width<=left || y+height<=top || x>=left+w || y>=top+h) continue
+    if (!line.includes('[not actionable]') && !/Secure|Password/i.test(role)) controls.add(id)
+    rows.push(role.slice(2)+' '+line.trim().replace(rect,'').replace(' - [not actionable]','').replace(' - value: ""','').slice(0,320))
+  }
+  if (!bounds) rows.push('网页内容尚未就绪，请等待后重新 see。')
+  return {controls,area:bounds ? /^  (elem_\d+) - /.exec(lines[area+1]!)?.[1] : undefined,text:rows.join('\n')}
+}
