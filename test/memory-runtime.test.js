@@ -221,6 +221,23 @@ it('uses only verified excerpts in owner-authorized group Work and captures into
   expect(f.wire.find(call => call.path === '/commit').body.sessionId).toBe(work.id)
 })
 
+it('keeps short-lived computer commands out of long-term recall, evidence checks, and extraction', async () => {
+  const f = await fixture()
+  const panel = await f.createAgent('quick-command-' + crypto.randomUUID())
+  const request = '在城市输入框填写杭州'
+  await f.turn(request, panel)
+  await f.turn('点击第二个结果', panel)
+  expect(f.wire.filter(({ body }) => body.sessionId === panel.id)).toEqual([])
+  expect(f.evidenceCalls).toHaveLength(0)
+  expect(f.calls.filter(call => call.purpose)).toHaveLength(0)
+  expect(f.calls).toHaveLength(2)
+  expect(JSON.stringify(f.calls[1].messages)).toContain(request)
+  await f.turn(request)
+  expect(f.wire.some(({ path, body }) => path === '/recall' && body.sessionId === f.agent.id)).toBe(true)
+  expect(f.calls.some(call => call.purpose === 'memory-extraction' && call.sessionId === f.agent.id)).toBe(true)
+  expect(f.warnings).toEqual([])
+})
+
 it('does not extract shared, child, scheduled, or plugin-origin turns', async () => {
   const f = await fixture()
   const shared = await f.createAgent('shared-session')

@@ -17,6 +17,10 @@ const textOf = message => message?.content?.filter(block => block.type === 'text
 const sharedBoardRequest = message => typeof message?.id === 'string' && message.id.startsWith('shared-board-task:')
 const directUser = message => message?.role === 'user' && message.source?.kind === 'user' && !sharedBoardRequest(message)
 const eligibleHeader = header => header && !header.parentSession && header.origin !== 'subagent' && !(header.delegationDepth > 0)
+// The command panel retains its own conversation and live target. Long-term
+// recall would make a local action wait for a separate evidence model call,
+// and transient field values should not become personal memories.
+const eligibleSession = session => !session.id.startsWith('quick-command-') && eligibleHeader(session.header)
 const confirmation = text => bytes(text) <= 180 && /^(?:好的?[！!。.]?$|确认|采用|同意|确定|就这样|按.{0,40}方案)/u.test(text.trim())
 const simpleReply = text => /^(?:\s*(?:好(?:的)?|谢谢|收到|你好|您好|ok|thanks|hello|hi)[！!。.]?\s*)$/iu.test(text)
 const prompt = MEMORY_EXTRACTION_PROMPT
@@ -117,7 +121,7 @@ export function createMemoryRuntime(ctx, { env = process.env, fetch: fetchReques
     if (onWarning) onWarning(message)
     else ctx.logger?.('memory-runtime').warn(message)
   }
-  const live = agent => agent && ctx.agents.get(agent.id) === agent && ctx.sessions.get(agent.id) === agent.session && eligibleHeader(agent.session.header)
+  const live = agent => agent && ctx.agents.get(agent.id) === agent && ctx.sessions.get(agent.id) === agent.session && eligibleSession(agent.session)
   const recall = async (agent, query, turn, signal) => validateRecall(await request('/recall', { sessionId: agent.id, query, ...(agent.session.header.cwd ? { projectPath: agent.session.header.cwd } : {}), turnId: String(turn) }, signal))
   const valid = async (agent, snapshot, signal) => {
     const result = await request('/validate', { sessionId: agent.id, ownerEpoch: snapshot.ownerEpoch, revision: snapshot.revision, scopeEpoch: snapshot.scopeEpoch, entries:(snapshot.candidates??snapshot.entries).map(({id,revision})=>({id,revision})) }, signal)
@@ -286,7 +290,7 @@ export function createMemoryRuntime(ctx, { env = process.env, fetch: fetchReques
   }))
 
   listeners.push(ctx.on('session/event', (session, event) => {
-    if (disposed || event.type !== 'turn/end' || event.data.reason?.kind !== 'completed' || !eligibleHeader(session.header)) return
+    if (disposed || event.type !== 'turn/end' || event.data.reason?.kind !== 'completed' || !eligibleSession(session)) return
     let turns = seen.get(session); if (!turns) seen.set(session, turns = new Set())
     const key = `${event.data.turn}/${EXTRACTOR_VERSION}`
     if (turns.has(key)) return
