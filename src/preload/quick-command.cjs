@@ -33,7 +33,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   function render() {
     const text = !state.speech && !!input.value.trim()
-    const message = input.value || state.speech && state.speech !== 'listening' ? '' : state.message || ''
+    const message = input.value || state.speech && state.speech !== 'listening' ? '' : state.speechHint || state.message || ''
     input.placeholder = message ? '' : state.speech ? ({authorizing:'正在开启麦克风…', listening:'正在聆听…', transcribing:'正在识别…'})[state.speech]
       : '控制电脑'
     $('send').hidden = !text
@@ -45,7 +45,7 @@ window.addEventListener('DOMContentLoaded', () => {
     $('status').textContent = message
     $('status').classList.toggle('busy', !!state.running)
     $('more').hidden = true
-    $('more').hidden = !message || $('status').scrollWidth <= $('status').clientWidth
+    $('more').hidden = !!state.speechHint || !message || $('status').scrollWidth <= $('status').clientWidth
     if ($('more').hidden) expand(false)
   }
 
@@ -95,7 +95,7 @@ window.addEventListener('DOMContentLoaded', () => {
       input.value = state.partial
       input.scrollLeft = input.scrollWidth
     }
-    if (!!state.partial === !!previous.partial && state.message === previous.message && state.speech === previous.speech && state.running === previous.running) return
+    if (!!state.partial === !!previous.partial && state.speechHint === previous.speechHint && state.message === previous.message && state.speech === previous.speech && state.running === previous.running) return
     expand(false)
     render()
   })

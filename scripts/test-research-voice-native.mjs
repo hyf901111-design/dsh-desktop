@@ -269,6 +269,27 @@ for (const mode of ['failed', 'early', 'empty', 'released']) {
   })
 }
 
+test('command pauses tolerate a steady fan only after speech, never a varying signal', async () => {
+  const id = 'command-background'
+  native.start(id, 'zh-CN')
+  native.__testAuthorize(id)
+  native.__testResult(id, '点击发送后关闭豆包', false, false)
+  for (let i = 0; i < 30; i++) native.__testTick(id, 2+i/30, i/30, true, .012)
+  native.__testTick(id, 3, 0, true, .12)
+  for (let i = 1; i < 30; i++) native.__testTick(id, 3+i/30, i/30, true, i%2 ? .012 : .024)
+  for (let i = 0; i < 14; i++) native.__testTick(id, 4+i/30, i/30, true, .012)
+  await flush()
+  assert.equal(events.some(e => e.state === 'transcribing'), false)
+  native.__testTick(id, 4.55, .55, true, .012)
+  await flush()
+  assert.equal(events.filter(e => e.state === 'transcribing').length, 1)
+  assert.equal(events.some(e => e.type === 'utterance'), false)
+  native.__testResult(id, '点击发送后，关闭豆包', true, false)
+  await flush()
+  assert.deepEqual(events.filter(e => e.type === 'utterance').map(e => e.text), ['点击发送后，关闭豆包'])
+  native.cancel(id)
+})
+
 test('command endpointing waits for quiet and stable text, then accepts exactly one final', async () => {
   const id = 'command-pause'
   native.start(id, 'zh-CN')

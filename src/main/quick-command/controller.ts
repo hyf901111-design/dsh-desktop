@@ -3,11 +3,12 @@ import type { ResearchVoiceController } from '../state/research-voice'
 import type { ResearchVoiceEvent, ResearchVoiceRequest, ResearchVoiceState } from '../../shared/research-voice'
 import type { CommandExecution } from './execution'
 import { cleanSpeech, stopCommand } from './utterance'
-import { endListening, VoiceIntent } from './voice-intent'
+import { endListening, sendRequestKey, VoiceIntent } from './voice-intent'
 
 export type CommandView = {
   speech?: ResearchVoiceState
   partial: string
+  speechHint?: string
   level: number
   running: boolean
   message: string
@@ -19,6 +20,9 @@ export class CommandController {
   private capture?: ResearchVoiceRequest
   private readonly intent = new VoiceIntent()
   private pressed = false
+  private previewTimer?: ReturnType<typeof setTimeout>
+  private loudFrames = 0
+  private lastSend = ''
   private task?: AbortController
   private pending: string[] = []
   private latest = ''
@@ -58,25 +62,55 @@ export class CommandController {
   private clearSpeech(error?: string) {
     this.capture = undefined
     this.intent.reset()
-    this.update({speech:undefined, partial:'', level:0, ...(error && {message:error, error:true})})
+    this.loudFrames = 0
+    clearTimeout(this.previewTimer)
+    this.update({speech:undefined, speechHint:undefined, partial:'', level:0, ...(error && {message:error, error:true})})
+  }
+
+  private displaySpeech(partial: string, speechHint?: string, duration?: number) {
+    clearTimeout(this.previewTimer)
+    this.update({partial, speechHint})
+    if (duration) this.previewTimer = setTimeout(() => {
+      this.update({partial:'',speechHint:undefined})
+    }, duration)
   }
 
   private receive(request: ResearchVoiceRequest, event: ResearchVoiceEvent) {
     if (this.disposed || request !== this.capture || !('requestId' in event) || event.requestId !== request.requestId) return
     switch (event.type) {
       case 'state': this.update({speech:event.state}); break
-      case 'level': this.intent.level(event.level); this.update({level:event.level}); break
-      case 'partial': this.update({partial:this.intent.preview(event.text)}); break
+      case 'level':
+        this.intent.level(event.level)
+        this.loudFrames = event.level >= .19 ? this.loudFrames+1 : 0
+        if (this.loudFrames === 2 && (!this.view.partial || this.view.speechHint))
+          this.displaySpeech('', '正在聆听…', 1200)
+        this.update({level:event.level})
+        break
+      case 'partial': this.displaySpeech(this.intent.preview(event.text)); break
       case 'error': this.clearSpeech(event.message); break
       case 'cancelled': this.clearSpeech(); break
       case 'utterance': {
-        const text = this.intent.accept(event.text)
-        this.update({speech:'listening', partial:'', level:0})
-        if (!text) break
+        let ignored: string | undefined
+        const text = this.intent.accept(event.text,Date.now(),message=>{ignored=message})
+        this.loudFrames = 0
+        this.update({speech:'listening', level:0})
+        if (!text) {
+          this.displaySpeech('',ignored,1400)
+          break
+        }
         if (endListening(text)) {
           this.endListening()
           return
         }
+        // Repeated spoken send requests during a slow turn must not issue a
+        // second click. A different instruction starts a new operation.
+        const send = sendRequestKey(text)
+        if (send && this.view.running && send === this.lastSend) {
+          this.displaySpeech('', '正在处理，未重复发送', 1600)
+          break
+        }
+        this.lastSend = send
+        this.displaySpeech(stopCommand(text) ? '' : text,undefined,1100)
         this.dispatch(text,true)
         break
       }
@@ -95,6 +129,7 @@ export class CommandController {
 
   private cancelTasks() {
     this.pending = []
+    this.lastSend = ''
     this.intent.reset()
     this.task?.abort()
   }

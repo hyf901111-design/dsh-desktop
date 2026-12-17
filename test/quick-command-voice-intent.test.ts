@@ -2,7 +2,7 @@ import { it, expect, vi } from 'vitest'
 import { VoiceIntent, directedSpeech } from '../src/main/quick-command/voice-intent'
 import { CommandController } from '../src/main/quick-command/controller'
 
-it.each(['嗯嗯','[噪音]','你刚说打开百度吗','你点击第二个了吗','老王说点击按钮就行',
+it.each(['关掉窗户','你点击发送了吗？','眼睛发送，然后关闭豆包','也发送关掉豆包','点击发送后','点发送的时候','嗯嗯','[噪音]','你刚说打开百度吗','你点击第二个了吗','老王说点击按钮就行',
   '我们中午去哪里吃饭','我昨天在这个页面输入了名字','如果打开网页你就能看到了','打开门吧',
   '帮我打开空调','打开百度以后怎么办','打开了网页','点击之后就行了','点击第二个的时候',
   '选择哪个更好呢','打开门通通风','点击率提高了','刚才小王说打开音乐','输入的是我的名字','搜索结果出来了吗','保存了吗','请问怎么打开百度','关闭','然后','搜索',
@@ -10,7 +10,7 @@ it.each(['嗯嗯','[噪音]','你刚说打开百度吗','你点击第二个了�
   expect(directedSpeech(text,true)).toBe(false)
 })
 
-it.each(['打开百度网页','请帮我在浏览器里打开知乎','打开 example.com','搜索星空','点击星空摄影指南',
+it.each(['点击发送后关闭豆包','点击发送后，关闭豆包','点发送关掉豆包','点保存然后关闭窗口','打开百度网页','请帮我在浏览器里打开知乎','打开 example.com','搜索星空','点击星空摄影指南',
   '在这个页面的个人备注输入，周五去图书馆不要保存','在搜索框输入上海','输入“停止”','把这个页面往下滚动',
   '请点击第二项','向下滚动','打开另一个网页','按下回车','查看窗口','切换到微信','请帮我打开谷歌浏览器',
   '输入“你下班了吗？”','你帮我打开百度','在网页上搜一下星空','click the search box','please type hello','scroll down'])('accepts direct computer requests: %s',text=>{
@@ -19,7 +19,8 @@ it.each(['打开百度网页','请帮我在浏览器里打开知乎','打开 exa
 
 it('allows elliptical follow-ups only while context is fresh and clears it on stop',()=>{
   const gate = new VoiceIntent()
-  expect(gate.preview('我们中午去哪里吃饭')).toBe('')
+  expect(gate.preview('我们中午去哪里吃饭')).toBe('我们中午去哪里吃饭')
+  expect(gate.accept('我们中午去哪里吃饭')).toBeUndefined()
   expect(gate.preview('打开')).toBe('打开')
   expect(gate.accept('第二个',1000)).toBeUndefined()
   expect(gate.accept('电脑助手，搜索星空',2000)).toBe('搜索星空')
@@ -71,4 +72,45 @@ it('does not forward conversation to a running model, interrupt it or filter typ
   await vi.waitFor(()=>expect(run).toHaveBeenCalledTimes(2))
   release()
   c.dispose()
+})
+
+it('shows new speech over progress, forwards one verified transcript and restores results after the preview',async()=>{
+  vi.useFakeTimers()
+  let emit!: (event:object)=>void, finish!: (value:string)=>void
+  const draw=vi.fn(), steer=vi.fn(()=>true)
+  const run=vi.fn(()=>new Promise<string>(resolve=>{finish=resolve}))
+  const c=new CommandController({startCommand(req,send){
+    emit=event=>send({...req,...event} as Parameters<typeof send>[0])
+    return {ok:true}
+  },cancel:vi.fn(),stop:vi.fn()},{run,steer,dispose:vi.fn()},draw)
+  const view=()=>draw.mock.calls.at(-1)![0]
+  const speak=(text:string)=>emit({type:'utterance',text})
+  try {
+    c.microphone()
+    for(let i=0;i<6;i++)emit({type:'level',level:.7})
+    speak('在豆包对话框里输入你好')
+    await vi.advanceTimersByTimeAsync(1150)
+    for(let i=0;i<6;i++)emit({type:'level',level:.45})
+    expect(view().speechHint).toBe('正在聆听…')
+    emit({type:'partial',text:'点发'})
+    expect(view().partial).toBe('点发')
+    expect(steer).not.toHaveBeenCalled()
+    speak('点击发送后，关闭豆包')
+    expect(steer).toHaveBeenCalledExactlyOnceWith('点击发送后，关闭豆包')
+    speak('点发送关掉豆包')
+    expect(view().speechHint).toContain('未重复')
+    expect(steer).toHaveBeenCalledOnce()
+    emit({type:'partial',text:'你点击发送了吗'})
+    finish('操作结束')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(view()).toMatchObject({partial:'你点击发送了吗',message:'操作结束',running:false})
+    speak('你点击发送了吗？')
+    expect(view().speechHint).toBe('未识别为指令')
+    for(let i=0;i<6;i++)emit({type:'level',level:.13})
+    speak('点击发送')
+    expect(view().speechHint).toContain('声音较轻')
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(view()).toMatchObject({partial:'',speechHint:undefined,message:'操作结束'})
+    expect(run).toHaveBeenCalledOnce()
+  } finally { c.dispose();vi.useRealTimers() }
 })

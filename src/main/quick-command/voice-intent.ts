@@ -6,10 +6,10 @@ const address = /^(?:你好[，, ]*)?(?:随声助手|电脑助手|freefall|free 
 const polite = /^(?:(?:请你?|麻烦你?|你帮我|帮我|帮忙|给我|替我|现在|先|再|然后|接着|继续|在后台|后台|please\b)[，, ]*)+/iu
 const question = /[?？]|(?:吗|嘛|呢|了没|没有|好不好|行不行|对不对|是不是|怎么样|怎么办|怎么弄|对吧|是吧|对吗|知道吧|了吗)[呀啊吧]?$|^(?:怎么|如何|为什么|有没有|要不要|能不能|是不是|你|他|她|我们|刚才|听说|比如|假如|如果)/iu
 const narration = /^(?:打开|关闭|点击|输入|搜索|保存|下载|安装|发送|删除|选择|复制|粘贴)(?:了|过|的是|的|完了|不了|不到|不动|以后|之后)|(?:以后就|之后就|的时候|这句话|这条指令|这个命令|就可以了|就行了|会不会|能不能|是不是|已经|我说|他说|她说|你说|刚才|昨天|刚刚|说过|说了|你看|你觉得|咱们|你们|我们|要不然)/u
-const physical = /^(?:打开|关上?|关闭|开启|启动|开一下|换个|把)(?:一下|那个|这个|这扇|那扇|一扇)?(?:门(?!户)|窗户|灯|空调|风扇|电视机?|冰箱|水龙头|瓶盖|盒子|快递|雨伞|包裹|车门|抽屉|窗帘|热水器|电扇|炉子)(?!网页|网站|页面|链接|文档|文件|设置|软件|应用)/u
-const action = /^(?:打开|访问|进入|前往|转到|启动|切换到|关闭|退出|最小化|最大化|双击|右击|右键|单击|点击|点开|点一下|点选|勾选|取消勾选|选中|选取|拖动|拖拽|移动鼠标|定位到|搜索|搜一下|搜一搜|检索|查询|查找|输入|填入|填写|键入|粘贴|复制|剪切|替换|修改|重命名|新建|创建|另存为|上传|下载|保存到|按下|按住|执行|查看|观察|操作|检查|整理|总结|翻译|截图|截取|放大|缩小|播放|暂停播放|调整|调高|调低|切到|跳转到|清空|删除|发送|导出|导入|安装|卸载|全选|选第|点第|打开第)\s*(?:一下)?[\p{L}\p{N}“「《"'(（]/u
+const physical = /^(?:打开|关上?|关闭|关掉|开启|启动|开一下|换个|把)(?:一下|那个|这个|这扇|那扇|一扇)?(?:门(?!户)|窗户|灯|空调|风扇|电视机?|冰箱|水龙头|瓶盖|盒子|快递|雨伞|包裹|车门|抽屉|窗帘|热水器|电扇|炉子)(?!网页|网站|页面|链接|文档|文件|设置|软件|应用)/u
+const action = /^(?:打开|访问|进入|前往|转到|启动|切换到|关闭|关掉|退出|最小化|最大化|双击|右击|右键|单击|点击|点开|点一下|点选|勾选|取消勾选|选中|选取|拖动|拖拽|移动鼠标|定位到|搜索|搜一下|搜一搜|检索|查询|查找|输入|填入|填写|键入|粘贴|复制|剪切|替换|修改|重命名|新建|创建|另存为|上传|下载|保存到|按下|按住|执行|查看|观察|操作|检查|整理|总结|翻译|截图|截取|放大|缩小|播放|暂停播放|调整|调高|调低|切到|跳转到|清空|删除|发送|导出|导入|安装|卸载|全选|选第|点第|打开第)\s*(?:一下)?[\p{L}\p{N}“「《"'(（]/u
 const desktop = /(?:窗口|网页|页面|屏幕|桌面|浏览器|文件|文档|标签页|选项卡|应用|软件|按钮|链接|输入框|搜索框|表格|表单|光标|鼠标|剪贴板|回车|音量|备忘录|邮件|日历|终端|菜单|第.{1,4}[条个项行])/u
-const scopedAction = /^(?:在|用|使用|把|将|到|给|对|去).{1,90}(?:打开|访问|切换|搜索|搜一下|查找|查询|点击|选择|输入|填写|填入|复制|粘贴|新建|创建|编辑|修改|改成|写入|替换|下载|上传|保存|滚动|查看|检查|操作|关闭|翻译|截屏|截图|发送|删除|按下|选中|移动|放大|缩小|拖动|导出|整理|播放|总结)/u
+const scopedAction = /^(?:在|用|使用|把|将|到|给|对|去).{1,90}(?:打开|访问|切换|搜索|搜一下|查找|查询|点击|选择|输入|填写|填入|复制|粘贴|新建|创建|编辑|修改|改成|写入|替换|下载|上传|保存|滚动|查看|检查|操作|关闭|关掉|翻译|截屏|截图|发送|删除|按下|选中|移动|放大|缩小|拖动|导出|整理|播放|总结)/u
 const standalone = /^(?:回车|按回车|截屏|截图|刷新|刷新页面|返回上一页|上一页|下一页|向上翻页|向下翻页|切换窗口|切换标签页|撤销|重做|全选|复制|粘贴|保存|清空输入框|滚动到底部|滚动到顶部|(?:向|往)[上下左右](?:翻|滑|拉|滚动?|移动)(?:一点|一下|一页|到底|到头|到顶)?|(?:上拉|下拉|下滑|上滑)(?:一点|一下)?|scroll (?:up|down)|press enter|refresh|go back|undo|redo|paste|copy)$/iu
 const follow = /^(?:第[一二两三四五六七八九十百\d]+[个条项行页张]|下一个|上一个|继续|再来一次|返回|往上|往下|换一个|点这里|点这个|选这个|改成.+|换成.+|选择.+|the (?:first|second|third) one|next|previous)$/iu
 const english = /^(?:open|launch|visit|go to|click|double click|select|type|enter|search(?: for)?|find|fill|press|switch to|close|copy|paste|save|scroll|create|rename|move|drag)\s+\S/iu
@@ -24,7 +24,11 @@ export function directedSpeech(text: string, recent: boolean) {
   if (/^(?:输入|键入|填入|填写|搜索|搜一下)[，,:： ]*[“「《"].+[”」》"]$/u.test(body)) return true
   if (question.test(body) || narration.test(body) ||
       /^(?:打不开|没打开|搜不到|搜索结果|输入框|点击率|下载速度|安装不了|发送失败)/u.test(body) && !scopedAction.test(body)) return false
-  if (/^(?:打开|点击|搜索|查看|输入|选择|关闭|填写)(?:一下|这个|那个)?$/u.test(body)) return false
+  if (/^(?:点击|点一下|点|单击)发送(?:后|之后|然后|再|并|并且|后关闭|后关掉)$/u.test(body.replace(/[，, 。]/gu,''))) return false
+  if (/^(?:打开|点击|搜索|查看|输入|选择|关闭|关掉|填写)(?:一下|这个|那个)?$/u.test(body)) return false
+  // Spoken button names often omit 击. Require a UI verb and a whole
+  // label, never a mention inside reported speech (or a question).
+  if (/^点(?:一下)?[，, ]*[“「"]?(?:发送|提交|确认|确定|取消|保存|搜索|下一步|完成|关闭|返回)[”」"]?(?:按钮)?(?:$|[，,。 ]|然后|之?后|再|并|关闭|关掉)/u.test(body)) return true
   if (follow.test(body)) return recent || body.startsWith('选择') && desktop.test(body)
   if (standalone.test(body)) return true
   if (english.test(body)) return !/\b(?:yesterday|did you|said|told|the door|the fridge|the lights?)\b/iu.test(body)
@@ -34,6 +38,14 @@ export function directedSpeech(text: string, recent: boolean) {
       !recent && !desktop.test(body) && !/[a-zA-Z]/u.test(body) && !/帮我|请|麻烦|替我|给我/u.test(phrase)) return false
   if (/^(?:看看|看一下|看下|选择|整理|检查|调整|移动|把|将|操作|切换|查看|观察|放大|缩小)/u.test(body) && desktop.test(body)) return true
   return action.test(body)
+}
+
+// Normalize equivalent spoken button requests only for in-flight deduplication.
+// Preserve qualifiers and the target. Dispatch always uses the original words.
+export function sendRequestKey(text: string) {
+  const body = text.replace(polite,'').replace(/[\s\p{P}]/gu,'')
+  const match = /^(?:点击|单击|点)(?:一下)?发送(?:按钮)?(.*)$/u.exec(body)
+  return match ? '发送' + match[1]!.replace(/^(?:然后|之后|后|再|并)?(?:关闭|关掉)/u,'关闭') : ''
 }
 
 // The native meter reports sqrt(RMS)*2 at 30 Hz. Use the fourth strongest
@@ -56,14 +68,13 @@ export class VoiceIntent {
     this.peaks.fill(0)
   }
 
+  // Partial text belongs to the local display only. Execution requires a
+  // separate final recognition and all intent and volume checks below.
   preview(raw: string) {
-    const text = cleanSpeech(raw).replace(address,'').trim()
-    const preview = directedSpeech(text,Date.now()-this.last<30_000) || stopCommand(text) || endListening(text) ||
-      /^(?:打开|点击|输入|搜索|查看|填写|帮我|请帮我)$/u.test(text)
-    return preview ? text : ''
+    return cleanSpeech(raw)
   }
 
-  accept(raw: string, now = Date.now()) {
+  accept(raw: string, now = Date.now(), ignored?: (message:string)=>void) {
     const text = cleanSpeech(raw).replace(address,'').trim()
     const peak = this.peaks[0]!
     const measured = this.frames >= 4
@@ -74,8 +85,14 @@ export class VoiceIntent {
       return text
     }
     const recent = this.last > 0 && now-this.last < 30_000
-    if (!directedSpeech(text,recent)) return
-    if (measured && peak < Math.max(.08,recent ? this.reference * .38 : 0)) return
+    if (!directedSpeech(text,recent)) {
+      if (text) ignored?.('未识别为指令')
+      return
+    }
+    if (measured && peak < Math.max(.08,recent ? this.reference * .38 : 0)) {
+      ignored?.('声音较轻，未执行')
+      return
+    }
     if (measured) this.reference = recent ? (this.reference+peak)/2 : peak
     this.last = now
     return text

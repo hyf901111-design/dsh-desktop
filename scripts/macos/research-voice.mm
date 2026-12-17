@@ -51,8 +51,30 @@ static void DeliverEvent(napi_env env, napi_value callback, void *, void *data) 
   napi_call_function(env, receiver, callback, 1, &object, &ignored);
 }
 
+// Main-thread meter samples only. A low, steady fan can stay above the
+// fixed silence threshold indefinitely. Require a sustained flat band well
+// below the preceding utterance, never just a pause in text callbacks.
+struct CommandBackground {
+  double since = 0, low = 0, high = 0, peak = 0;
+  unsigned samples = 0;
+
+  bool settled(double rms, double now) {
+    peak = std::max(peak, rms);
+    if (rms < 0.004 || rms > 0.028 || low == 0 || rms > low * 1.25 || high > rms * 1.25) {
+      since = now;
+      low = high = rms;
+      samples = 1;
+      return false;
+    }
+    low = std::min(low, rms);
+    high = std::max(high, rms);
+    return ++samples >= 12 && now - since >= 0.50;
+  }
+};
+
 @interface SVVoiceSession : NSObject {
 @public
+  CommandBackground background;
   os_unfair_lock audioLock;
   BOOL acceptsAudio;
   std::atomic<double> peakRMS;
@@ -323,6 +345,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 // Keep the engine and tap alive. While Speech finalizes the previous phrase,
 // the next on-device request already accepts audio, bounded by the final timeout.
 - (void)rotateCommand:(SVVoiceSession *)session submit:(BOOL)submit {
+  session->background = {};
   SFSpeechAudioBufferRecognitionRequest *next = [self newAudioRequest];
   SFSpeechAudioBufferRecognitionRequest *previous = session.request;
   os_unfair_lock_lock(&session->audioLock);
@@ -512,7 +535,8 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   }
   VoiceEvent event;
   event.type = "level"; event.requestID = session.requestID.UTF8String;
-  event.level = std::clamp(std::sqrt(std::max(0.0, session->peakRMS.exchange(0))) * 2, 0.0, 1.0);
+  const double rms = std::max(0.0, session->peakRMS.exchange(0));
+  event.level = std::clamp(std::sqrt(rms) * 2, 0.0, 1.0);
   const bool quiet = event.level < 0.19;
   [self emit:std::move(event)];
   const double elapsed = now - session.startedAt;
@@ -520,17 +544,20 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   if ([session.requestID hasPrefix:@"command-"]) {
     // Recognition often revises the final word after the sound has stopped.
     // Count those intervals in parallel. Allow a longer pause mid-phrase.
-    if (session.transcript.length && quiet && now - session.lastSpeechAt >= 0.30 &&
-        now - session->lastSoundTime.load() >= 0.48) {
+    const bool steady = session->background.settled(rms, now);
+    const bool backgroundPause = steady && session->background.peak >= session->background.high * 2.5;
+    const double lastVoice = backgroundPause ? session->background.since : session->lastSoundTime.load();
+    if (session.transcript.length && (quiet || backgroundPause) &&
+        now - session.lastSpeechAt >= (backgroundPause ? 0.45 : 0.30) && now - lastVoice >= 0.48) {
       NSString *words = [session.transcript stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-      BOOL unfinished = [words rangeOfString:@"(帮我|请|打开|进入|搜索|查找|点击|输入|填写|然后|接着|并且|再|不要|把|的|[，,、：:])$"
+      BOOL unfinished = [words rangeOfString:@"(帮我|请|打开|进入|搜索|查找|点击|输入|填写|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的|[，,、：:])$"
                                     options:NSRegularExpressionSearch].location != NSNotFound;
-      if (!unfinished || now - std::max(session.lastSpeechAt, session->lastSoundTime.load()) >= 0.85) {
+      if (!unfinished || now - std::max(session.lastSpeechAt, lastVoice) >= 0.85) {
         [self rotateCommand:session submit:YES];
         return;
       }
     }
-    if (elapsed >= 45 && !session.transcript.length && quiet) {
+    if (elapsed >= 45 && !session.transcript.length && (quiet || steady)) {
       session.retriedIdle = NO;
       [self rotateCommand:session submit:NO];
     } else if (elapsed >= 90) {

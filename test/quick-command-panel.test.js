@@ -33,6 +33,13 @@ it('keeps Chinese IME composition and a typed draft separate from speech and mod
     input.dispatchEvent(new window.Event('input'))
     key('Enter', true)
     expect(ipc.send).not.toHaveBeenCalled()
+    const prior={speech:'listening',level:.3,message:'已在豆包对话框中输入你好'}
+    ipc.emit('quick-command:state',{}, {...prior, partial:'',speechHint:'正在聆听…'})
+    expect(window.document.querySelector('#status').textContent).toBe('正在聆听…')
+    ipc.emit('quick-command:state',{}, {...prior, partial:'点发'})
+    expect(input.value).toBe('点发')
+    expect(window.document.querySelector('#status').textContent).toBe('')
+    expect(window.document.querySelector('#more').hidden).toBe(true)
     ipc.emit('quick-command:state',{}, {speech:'listening',partial:'打开窗口',level:0.2})
     expect(input.value).toBe('打开窗口')
     expect(mic.classList.contains('active')).toBe(true)
