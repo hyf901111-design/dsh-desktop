@@ -13,6 +13,19 @@ function shot(body=view,meta={},error=false) {
 }
 const answer = (plan,content)=>[{role:'user',source:{kind:'tool',callId:plan.id},content:[{type:'tool-result',toolCallId:plan.id,content}]}]
 const pageTarget = {...target,web:true}
+it('requires a complete view instruction and a single identically named page link',()=>{
+  const page='Snapshot ID: ps1_web\nApplication: Browser\nLink elem_4 - "查看历史"'
+  expect(planCommand('查看历史',shot(page),pageTarget)?.args).toEqual({snapshot:'ps1_web',on:'elem_4',action:'AXPress'})
+  expect(planCommand('请查看详情。',shot(page.replace('历史','详情')),pageTarget)?.kind).toBe('click')
+  for(const text of ['历史','看历史','查看','不要查看历史','请查看历史吗','查看历史记录','点击查看']) {
+    expect(planCommand(text,shot(page),pageTarget)).toBeUndefined()
+  }
+  for(const body of [page+'\nLink elem_5 - "查看历史"',page+'\nButton elem_7 - "查看历史"',page.replace('Link','Button')]) {
+    expect(planCommand('查看历史',shot(body),pageTarget)).toBeUndefined()
+  }
+  expect(planCommand('查看历史',shot(page),target)).toBeUndefined()
+  expect(planCommand('查看支付',shot(page.replace('历史','支付')),pageTarget)).toBeUndefined()
+})
 it('maps a spoken search box to exactly one empty web field and never auto-submits a fill',()=>{
   const field='TextField elem_33 - "搜索百科" - value: "" - desc: "搜索百科" - help: "查找" - [value settable]'
   const page='Snapshot ID: ps1_web\nApplication: Browser\n'+field+'\nButton elem_34 - "搜索"'

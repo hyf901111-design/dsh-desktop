@@ -85,6 +85,14 @@ export function planCommand(text,blocks,target) {
       return plan('search',field,{value:query,submit_search:true})
     return
   }
+  // "查看详情" is already an imperative. Only match the entire phrase to
+  // one link in this web observation. Never infer a click from a bare noun.
+  if (target?.web && /^查看[\p{L}\p{N}]{1,20}$/u.test(body) && !sensitive.test(body) &&
+      !/然后|之后|并且|接着|不要|取消|保存|开始|运行/.test(body)) {
+    const exact = unique(shot.rows.filter(r=>['Button','Link','Tab'].includes(r.role) && r.label===body))
+    if (exact?.role==='Link') return plan('click',exact,{action:'AXPress'})
+    return
+  }
   const ordinal = target?.web ? resultIndex(body) : undefined
   if (ordinal!==undefined) {
     if (!Array.isArray(shot.resultIds)) return
