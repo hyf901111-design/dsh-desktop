@@ -46,7 +46,7 @@ export async function createBackend(id, { nativeDirectory, signal, hostPid } = {
     return {
       tools, guidance: guidance[id],
       get connected() { return connected },
-      async call(name, args, signal, {command=false,scrollTarget}={}) {
+      async call(name, args, signal, {command=false,scrollTarget,webControl}={}) {
         if (!connected) throw Error('桌面驱动已断开。请先 tools 重新连接并观察，不要直接重复上次输入。')
         if (!tools.some(tool => tool.name === name)) throw Error('当前插件没有提供此工具')
         if (!args || typeof args !== 'object' || Array.isArray(args)) throw Error('工具参数必须为对象')
@@ -74,7 +74,36 @@ export async function createBackend(id, { nativeDirectory, signal, hostPid } = {
           signal?.throwIfAborted()
           return see(args)
         }
-        const result = name==='see' ? await capture(input,60000) :
+        let result
+        if (command && webControl) {
+          const receipt = captures.get(args.snapshot)
+          const {bundle,pid,windowId,document,on,role,label,frame} = webControl
+          const press = name==='action' && args.action==='AXPress' &&
+            (role==='AXLink' || role==='AXButton' && /^(搜索|检索|搜一下|百度一下|Search)$/iu.test(label))
+          const fill = name==='set_value' && ['AXSearchField','AXTextField'].includes(role) &&
+            /搜|检索|查|search/i.test(label) && typeof args.value==='string' && /^[\p{L}\p{N} _-]{1,120}$/u.test(args.value)
+          if (!receipt || receipt.pid!==pid || receipt.window_id!==windowId || args.on!==on ||
+              !(press || fill) || !document?.startsWith('https://')) throw Error('网页目标已变化，请重新观察')
+          captures.delete(args.snapshot)
+          const native = createRequire(import.meta.url)(join(nativeDirectory,'computer-launch.node'))
+          signal?.throwIfAborted()
+          const status = await native.performBrowserControl?.({
+            bundle, pid:String(pid), windowId:String(windowId), document, role, label, frame,
+            value:fill ? args.value : ''
+          })
+          // The classic driver is eligible only before any dispatch. AX can
+          // report a timeout even after the browser accepted the action.
+          if (status==='changed') throw Error('网页控件已变化，未操作，请重新观察')
+          if (status && status!=='unsupported') {
+            result = {
+              isError:status!=='accepted',
+              content:[{type:'text',text:'已请求网页操作一次，请核对新观察，勿重复输入。'}],
+              _meta:{target_receipt:receipt,mutation_dispatched:true,effect:'unverified'}
+            }
+          }
+          signal?.throwIfAborted()
+        }
+        result ??= name==='see' ? await capture(input,60000) :
           await client.callTool({ name, arguments: input }, undefined, { signal, timeout: 60000 })
         remember(result)
         if (name === 'image' && input.path && !result.isError) result.content.push({ type: 'text', text: `截图文件：${input.path}。图片已随本次结果返回，无需再次读取。` })

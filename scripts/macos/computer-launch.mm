@@ -133,12 +133,91 @@ struct BrowserJob {
   napi_async_work work=nullptr;
   napi_deferred deferred=nullptr;
   std::string bundle, document, direction, expected, expectedPID, expectedWindow;
+  std::string role, label, frame, input, outcome;
+  std::chrono::steady_clock::time_point created=std::chrono::steady_clock::now();
   int pid=0, window=0;
 };
 static id readAX(AXUIElementRef element, CFStringRef attribute) {
   CFTypeRef result=nullptr;
   if (AXUIElementCopyAttributeValue(element,attribute,&result)!=kAXErrorSuccess) return nil;
   return CFBridgingRelease(result);
+}
+static bool axFrame(AXUIElementRef element, CGRect& bounds) {
+  id pos=readAX(element,kAXPositionAttribute), size=readAX(element,kAXSizeAttribute);
+  return pos && size && CFGetTypeID((__bridge CFTypeRef)pos)==AXValueGetTypeID() &&
+    CFGetTypeID((__bridge CFTypeRef)size)==AXValueGetTypeID() &&
+    AXValueGetValue((__bridge AXValueRef)pos,kAXValueTypeCGPoint,&bounds.origin) &&
+    AXValueGetValue((__bridge AXValueRef)size,kAXValueTypeCGSize,&bounds.size);
+}
+
+// An app-scoped hit test locates a candidate without traversing the whole
+// document. The point is never clicked. Require the live AX identity, frame,
+// containing document and focused window to still match before one AX action.
+static std::string performControl(BrowserJob* job, pid_t pid, AXUIElementRef window, NSString* document) {
+  const bool field = job->role=="AXTextField" || job->role=="AXSearchField";
+  if ((!field && job->role!="AXLink" && job->role!="AXButton") || field!=(!job->input.empty()) ||
+      job->label.empty() || ![document hasPrefix:@"https://"]) return "changed";
+  int x,y,w,h;
+  if (sscanf(job->frame.c_str(),"%d,%d,%d,%d",&x,&y,&w,&h)!=4 || w<=0 || h<=0) return "changed";
+  CGRect expected=CGRectMake(x,y,w,h);
+  __attribute__((objc_precise_lifetime)) id owner=CFBridgingRelease(AXUIElementCreateApplication(pid));
+  AXUIElementRef app=(__bridge AXUIElementRef)owner;
+  if (!app) return "changed";
+  AXUIElementSetMessagingTimeout(app,0.20);
+  AXUIElementRef hit=nullptr;
+  if (AXUIElementCopyElementAtPosition(app,CGRectGetMidX(expected),CGRectGetMidY(expected),&hit)!=kAXErrorSuccess ||
+      !hit) return "unsupported";
+  id node=CFBridgingRelease(hit);
+  __attribute__((objc_precise_lifetime)) id candidate=nil;
+  const auto deadline=job->created+std::chrono::milliseconds(350);
+  for (int i=0; i<22 && node; ++i) {
+    if (CFGetTypeID((__bridge CFTypeRef)node)!=AXUIElementGetTypeID() ||
+        std::chrono::steady_clock::now()>deadline) return "changed";
+    AXUIElementRef element=(__bridge AXUIElementRef)node;
+    AXUIElementSetMessagingTimeout(element,0.20);
+    NSString* role=readAX(element,kAXRoleAttribute);
+    if ([role isEqualToString:@"AXWebArea"]) {
+      NSURL* url=readAX(element,kAXURLAttribute);
+      if (![url isKindOfClass:NSURL.class]) return "unsupported";
+      if (!candidate || ![url.absoluteString isEqualToString:document]) return "changed";
+      AXUIElementRef control=(__bridge AXUIElementRef)candidate;
+      pid_t controlPID=0;
+      CGRect actual;
+      if (AXUIElementGetPid(control,&controlPID)!=kAXErrorSuccess || controlPID!=pid ||
+          ![readAX(control,kAXWindowAttribute) isEqual:(__bridge id)window] ||
+          ![readAX(control,kAXEnabledAttribute) isEqual:@YES] ||
+          !axFrame(control,actual) || !CGRectEqualToRect(expected,actual)) return "changed";
+      NSString* label=readAX(control,kAXTitleAttribute);
+      if (!label.length) label=readAX(control,kAXDescriptionAttribute);
+      if (![string(job->label) isEqualToString:label]) return "changed";
+      if (field) {
+        Boolean writable=false;
+        if ([readAX(control,kAXSubroleAttribute) isEqual:@"AXSecureTextField"] ||
+            ![readAX(control,kAXValueAttribute) isEqual:@""] ||
+            AXUIElementIsAttributeSettable(control,kAXValueAttribute,&writable)!=kAXErrorSuccess ||
+            !writable) return "changed";
+      } else if (job->role=="AXLink") {
+        NSURL* link=readAX(control,kAXURLAttribute);
+        if (![link isKindOfClass:NSURL.class] || ![link.scheme isEqualToString:url.scheme] ||
+            ![link.host isEqualToString:url.host] || !((!url.port && !link.port) || [link.port isEqual:url.port]) ||
+            link.user || link.password) return "unsupported";
+      }
+      if (![readAX(app,kAXFocusedWindowAttribute) isEqual:(__bridge id)window] ||
+          ![document isEqualToString:readAX(window,kAXDocumentAttribute)] ||
+          std::chrono::steady_clock::now()>deadline) return "changed";
+      const AXError result=field
+        ? AXUIElementSetAttributeValue(control,kAXValueAttribute,(__bridge CFStringRef)string(job->input))
+        : AXUIElementPerformAction(control,kAXPressAction);
+      return result==kAXErrorSuccess ? "accepted" : "uncertain";
+    }
+    if (!candidate) {
+      if ([role isEqualToString:string(job->role)]) candidate=node;
+      else if (i>=3 || !([role isEqualToString:@"AXStaticText"] || [role isEqualToString:@"AXImage"] ||
+                         [role isEqualToString:@"AXGroup"])) return "changed";
+    }
+    node=readAX(element,kAXParentAttribute);
+  }
+  return "unsupported";
 }
 // Some Chromium pages expose clipped descendants with AXScrollToVisible
 // but no scroll area. Only reveal content inside the observed web area.
@@ -150,11 +229,7 @@ static bool revealEdge(AXUIElementRef element, bool up, CGRect area, int depth, 
       ([role isEqualToString:@"AXTextField"] || [role isEqualToString:@"AXLink"] ||
        [role isEqualToString:@"AXHeading"] || [role isEqualToString:@"AXButton"]))) {
     CGRect bounds;
-    id pos=readAX(element,kAXPositionAttribute), size=readAX(element,kAXSizeAttribute);
-    if (!pos || !size || CFGetTypeID((__bridge CFTypeRef)pos)!=AXValueGetTypeID() ||
-        CFGetTypeID((__bridge CFTypeRef)size)!=AXValueGetTypeID() ||
-        !AXValueGetValue((__bridge AXValueRef)pos,kAXValueTypeCGPoint,&bounds.origin) ||
-        !AXValueGetValue((__bridge AXValueRef)size,kAXValueTypeCGSize,&bounds.size)) return false;
+    if (!axFrame(element,bounds)) return false;
     if ([role isEqualToString:@"AXWebArea"]) {
       if (!CGRectIsEmpty(area) || CGRectIsEmpty(bounds)) return false;
       area=bounds;
@@ -196,12 +271,8 @@ static void inspectBrowser(napi_env,void* raw) {
   AXUIElementSetMessagingTimeout(window,0.25);
   id document=readAX(window,kAXDocumentAttribute);
   if (![document isKindOfClass:NSString.class] || ![document length]) return;
-  id pos=readAX(window,kAXPositionAttribute), size=readAX(window,kAXSizeAttribute);
   CGRect frame;
-  if (!pos || !size || CFGetTypeID((__bridge CFTypeRef)pos)!=AXValueGetTypeID() ||
-      CFGetTypeID((__bridge CFTypeRef)size)!=AXValueGetTypeID() ||
-      !AXValueGetValue((__bridge AXValueRef)pos,kAXValueTypeCGPoint,&frame.origin) ||
-      !AXValueGetValue((__bridge AXValueRef)size,kAXValueTypeCGSize,&frame.size)) return;
+  if (!axFrame(window,frame)) return;
   NSArray* visible=CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly,kCGNullWindowID));
   NSString* title=readAX(window,kAXTitleAttribute);
   int match=0, count=0, titled=0, titleCount=0;
@@ -222,6 +293,11 @@ static void inspectBrowser(napi_env,void* raw) {
   // Use a title only to disambiguate otherwise identical frames.
   if (count!=1) match=titleCount==1 ? titled : 0;
   if (!match) return;
+  if (!job->outcome.empty()) {
+    if (job->expected==value(document) && job->expectedPID==std::to_string(pid) &&
+        job->expectedWindow==std::to_string(match)) job->outcome=performControl(job,pid,window,document);
+    return;
+  }
   if (!job->direction.empty()) {
     if ((job->direction!="up" && job->direction!="down") || job->expected!=value(document) ||
         job->expectedPID!=std::to_string(pid) || job->expectedWindow!=std::to_string(match)) return;
@@ -235,7 +311,9 @@ static void inspectBrowser(napi_env,void* raw) {
 static void browserResult(napi_env env,napi_status status,void* raw) {
   auto* job=static_cast<BrowserJob*>(raw);
   napi_value result;
-  if (status==napi_ok && job->window) {
+  if (!job->outcome.empty()) {
+    napi_create_string_utf8(env,status==napi_ok ? job->outcome.c_str() : "uncertain",NAPI_AUTO_LENGTH,&result);
+  } else if (status==napi_ok && job->window) {
     napi_create_object(env,&result);
     setInteger(env,result,"pid",job->pid);
     setInteger(env,result,"windowId",job->window);
@@ -245,17 +323,24 @@ static void browserResult(napi_env env,napi_status status,void* raw) {
   napi_delete_async_work(env,job->work);
   delete job;
 }
-static napi_value browserTarget(napi_env env,napi_callback_info info) {
+static napi_value browserJob(napi_env env,napi_callback_info info,bool control) {
   size_t argc=1;
   napi_value args[1],promise,name;
   napi_get_cb_info(env,info,&argc,args,nullptr,nullptr);
   auto* job=new BrowserJob();
+  if (control) job->outcome="changed";
   if(argc==1) {
     job->bundle=property(env,args[0],"bundle");
     job->direction=property(env,args[0],"reveal");
     job->expected=property(env,args[0],"document");
     job->expectedPID=property(env,args[0],"pid");
     job->expectedWindow=property(env,args[0],"windowId");
+    if (control) {
+      job->role=property(env,args[0],"role");
+      job->label=property(env,args[0],"label");
+      job->frame=property(env,args[0],"frame");
+      job->input=property(env,args[0],"value");
+    }
   }
   if(napi_create_promise(env,&job->deferred,&promise)!=napi_ok || napi_create_string_utf8(env,"ework.browser-target",NAPI_AUTO_LENGTH,&name)!=napi_ok
      || napi_create_async_work(env,nullptr,name,inspectBrowser,browserResult,job,&job->work)!=napi_ok || napi_queue_async_work(env,job->work)!=napi_ok) {
@@ -266,6 +351,8 @@ static napi_value browserTarget(napi_env env,napi_callback_info info) {
   }
   return promise;
 }
+static napi_value browserTarget(napi_env env,napi_callback_info info) { return browserJob(env,info,false); }
+static napi_value performBrowserControl(napi_env env,napi_callback_info info) { return browserJob(env,info,true); }
 
 struct InspectedApplication { std::string name,bundle,path; int pid=0; bool active=false; };
 struct InspectJob {
@@ -358,7 +445,12 @@ static napi_value cancelLaunch(napi_env env,napi_callback_info info) {
   napi_value result;napi_get_undefined(env,&result);return result;
 }
 static napi_value init(napi_env env,napi_value exports) {
-  napi_property_descriptor properties[]={{"browserTarget",nullptr,browserTarget,nullptr,nullptr,nullptr,napi_default,nullptr},{"inspect",nullptr,inspect,nullptr,nullptr,nullptr,napi_default,nullptr},{"launch",nullptr,launch,nullptr,nullptr,nullptr,napi_default,nullptr},{"cancelLaunch",nullptr,cancelLaunch,nullptr,nullptr,nullptr,napi_default,nullptr}};
-  napi_define_properties(env,exports,4,properties);return exports;
+  napi_property_descriptor properties[]={
+    {"browserTarget",nullptr,browserTarget,nullptr,nullptr,nullptr,napi_default,nullptr},
+    {"performBrowserControl",nullptr,performBrowserControl,nullptr,nullptr,nullptr,napi_default,nullptr},
+    {"inspect",nullptr,inspect,nullptr,nullptr,nullptr,napi_default,nullptr},
+    {"launch",nullptr,launch,nullptr,nullptr,nullptr,napi_default,nullptr},
+    {"cancelLaunch",nullptr,cancelLaunch,nullptr,nullptr,nullptr,napi_default,nullptr}};
+  napi_define_properties(env,exports,sizeof(properties)/sizeof(properties[0]),properties);return exports;
 }
 NAPI_MODULE(NODE_GYP_MODULE_NAME,init)

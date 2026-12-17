@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const native = vi.hoisted(() => {
-  const fixture = { call: vi.fn(), transport: vi.fn(), tools: [] }
+  const fixture = { call: vi.fn(), transport: vi.fn(), control: vi.fn(), tools: [] }
   const clientModule = () => ({ Client: class {
     async connect() {} async close() {} async listTools() { return { tools: fixture.tools } }
     callTool(...args) { return fixture.call(...args) }
@@ -11,6 +11,13 @@ const native = vi.hoisted(() => {
   return { fixture, clientModule, transportModule }
 })
 vi.mock('@modelcontextprotocol/sdk/client/index.js', native.clientModule)
+vi.mock('node:module',async importOriginal=>{
+  const original=await importOriginal()
+  return {...original,createRequire:source=>{
+    const load=original.createRequire(source)
+    return path=>path==='/native/computer-launch.node' ? {performBrowserControl:native.fixture.control} : load(path)
+  }}
+})
 vi.mock('@modelcontextprotocol/sdk/client/stdio.js', native.transportModule)
 vi.mock('../packages/dsh-computer-backends/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js', native.clientModule)
 vi.mock('../packages/dsh-computer-backends/node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js', native.transportModule)
@@ -21,6 +28,7 @@ beforeEach(() => {
     inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'launch', 'focus', 'restore', 'quit', 'hide'] } } } }))
   fixture.call.mockReset().mockResolvedValue({ content: [] })
   fixture.transport.mockClear()
+  fixture.control.mockReset()
 })
 afterEach(() => vi.unstubAllEnvs())
 it('rejects ambiguous desktop coordinates before dispatching input',async()=>{
@@ -144,6 +152,33 @@ it('launches only installed desktop entries discovered by the Linux driver', asy
   expect(fixture.call.mock.lastCall[0]).toMatchObject({
     name: 'launch_app', arguments: { launch_path: 'fixture-app --standard-flag', session: expect.any(String) }
   })
+})
+
+it.each(['accepted','uncertain','changed','unsupported'])('handles a native browser result of %s without duplicate input',async status=>{
+  fixture.tools.push({name:'action',inputSchema:{type:'object'}})
+  const backend=await createBackend('peekaboo',{nativeDirectory:'/native'})
+  const webControl={pid:42,windowId:7,document:'https://example.org/',frame:'25,145,80,20',role:'AXLink',label:'详情',on:'elem_7'}
+  const args={snapshot:'ps1_new',on:'elem_7',action:'AXPress'}
+  const command={command:true,webControl}
+  const capture={app_target:'PID:42',window_id:7,fresh:true}
+  const target_receipt={pid:42,window_id:7}
+  const image={content:[{type:'image',data:'AA=='}],_meta:{target_receipt,coordinate_context:{reference_id:'ps1_new'}}}
+  fixture.call.mockResolvedValueOnce(image)
+  await backend.call('see',capture,undefined,{command:true})
+  fixture.call.mockClear()
+  await expect(backend.call('action',{...args,on:'elem_8'},undefined,command)).rejects.toThrow('变化')
+  await expect(backend.call('action',args,undefined,{...command,webControl:{...webControl,pid:43}})).rejects.toThrow('变化')
+  expect(fixture.control).not.toHaveBeenCalled()
+  fixture.control.mockResolvedValueOnce(status)
+  fixture.call.mockResolvedValueOnce({...image,_meta:{target_receipt,coordinate_context:{reference_id:'ps1_after'}}})
+  const result=backend.call('action',args,undefined,command)
+  if(status==='changed') await expect(result).rejects.toThrow('变化')
+  else if(status!=='unsupported') {
+    expect(await result).toMatchObject({isError:status==='uncertain',_meta:{mutation_dispatched:true,post_observation:{target_receipt}}})
+  } else await result
+  expect(fixture.call.mock.calls.map(([input])=>input.name)).toEqual(status==='changed'?[]:[status==='unsupported'?'action':'see'])
+  await expect(backend.call('action',args,undefined,command)).rejects.toThrow('变化')
+  expect(fixture.control).toHaveBeenCalledTimes(1)
 })
 
 it('requests fast fresh pixels only for the exact voice target and never retries an input',async()=>{

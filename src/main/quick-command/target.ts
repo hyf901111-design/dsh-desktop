@@ -13,8 +13,9 @@ export type Page = { site: WebTarget; target?: BrowserTarget; results?: { query:
 export type Observation = {
   data?: { isError?:boolean; content?: {type?:string; text?:string}[]; metadata?: {
     target_receipt?: {pid:number; window_id:number}
+    coordinate_context?: {reference_id?:string}
     used_cache?:boolean
-    post_observation?: {used_cache?:boolean; target_receipt?: {pid:number; window_id:number}}
+    post_observation?: {used_cache?:boolean; target_receipt?: {pid:number; window_id:number}; coordinate_context?: {reference_id?:string}}
     mutation_dispatched?:boolean
     effect?:string
     commandSearchDispatched?:boolean
@@ -61,7 +62,13 @@ export async function resolvePage(page: Page, inspect: InspectBrowser, signal: A
   throw Error('未能确认浏览器中的目标网页，已停止操作')
 }
 
-type Call = { scrollTarget?: BrowserTarget & {bundle?: string}; name?: string; arguments?: Record<string,unknown> }
+type WebControl = { role:string; label:string; frame:string }
+type Call = {
+  scrollTarget?: BrowserTarget & {bundle?: string}
+  webControl?: BrowserTarget & WebControl & {bundle?:string; on:string}
+  name?: string
+  arguments?: Record<string,unknown>
+}
 
 // The current command owns one exact browser window, and one fresh
 // observation at a time. Consume the snapshot before dispatch, even on error.
@@ -71,6 +78,7 @@ export class PageControl {
   private failures = 0
   private area?: string
   private controls = new Set<string>()
+  private visible = new Map<string,WebControl>()
   private search?: {field:string; button:string; value:string; label:string}
   private lastPage?: string
   constructor(readonly page: Page, readonly target: BrowserTarget, private inspect: InspectBrowser,
@@ -79,6 +87,7 @@ export class PageControl {
   invalidate() {
     this.snapshot = undefined
     this.search = undefined
+    this.visible.clear()
   }
 
   // One model decision, two separately validated driver actions. An unknown
@@ -139,6 +148,12 @@ export class PageControl {
         } else if (name==='press' && /^(?:return|enter|tab|escape|down|up)$/i.test(String(args.key))) {
           next = {...call,arguments:{snapshot,pid,window_id:windowId,key:args.key}}
         } else throw Error('仅使用当前网页新观察中的元素编号，输入用 set_value，单击用 action AXPress')
+        const item = on && this.visible.get(on)
+        if (on && item && (next.name==='action' && (item.role==='AXLink' || this.search?.button===on) ||
+            next.name==='set_value' && this.search?.field===on && this.search.value==='' &&
+            typeof args.value==='string' && /^[\p{L}\p{N} _-]{1,120}$/u.test(args.value))) {
+          next.webControl = {...this.target,bundle:this.page.site.bundle,on,...item}
+        }
       }
       const pendingInput = unconfirmed.get(this.page)
       if (pendingInput && pendingInput.until>Date.now() && pendingInput.signature===this.lastPage &&
@@ -154,6 +169,7 @@ export class PageControl {
       const result = await run(next) as Observation
       signal.throwIfAborted()
       const dispatched = result.data?.metadata?.mutation_dispatched
+      const unverified = result.data?.isError || result.data?.metadata?.effect==='unverified'
       const navigation = dispatched && (next.name==='action' || next.name==='press')
       const read = async () => {
         const live = await this.inspect({bundle:this.page.site.bundle})
@@ -171,8 +187,11 @@ export class PageControl {
         const page = !pending && result.screenshots?.length && pageElements(body)
         const changedControls = page && page.area && page.controls.size && this.lastPage &&
           this.lastPage !== page.signature
-        unchanged = !changedControls && result.data?.isError===true
-        for (let i=0;i<(pending ? 9 : 3);i++) {
+        unchanged = !changedControls && !!unverified
+        // A native AXPress can finish before the previous document has even
+        // begun unloading. Keep watching that window until navigation settles.
+        const attempts = pending || (next.webControl && unchanged) ? 9 : 3
+        for (let i=0;i<attempts;i++) {
           const frame = frames?.read()
           if (frame?.stopped) throw new PageChanged('系统已停止共享，已停止网页操作')
           const changedFrame = !!changedControls && !!frame && frame.last > started
@@ -217,7 +236,7 @@ export class PageControl {
         if (results && results.signature!==page.signature) this.page.results = undefined
         const updated = !!navigation && (observed===result || meta?.commandReadback) && !!page.area && !!page.signature && !!this.lastPage &&
           (changedPage || this.lastPage !== page.signature) && !(meta?.post_observation ?? meta)?.used_cache
-        if (this.lastPage && page.signature===this.lastPage && dispatched && result.data?.isError &&
+        if (this.lastPage && page.signature===this.lastPage && dispatched && unverified &&
             typeof next.arguments?.on==='string' && (next.name==='action' || next.name==='set_value')) {
           unconfirmed.set(this.page,{signature:this.lastPage,on:next.arguments.on,name:next.name,until:Date.now()+30_000})
         } else if (unconfirmed.get(this.page)?.signature!==page.signature) unconfirmed.delete(this.page)
@@ -225,6 +244,9 @@ export class PageControl {
         this.lastPage = page.signature
         this.controls = page.controls
         this.search = (meta?.post_observation ?? meta)?.used_cache ? undefined : page.search
+        const capture = meta?.post_observation ?? meta
+        if (this.snapshot && capture?.coordinate_context?.reference_id===this.snapshot &&
+            !capture.used_cache && this.target.document.startsWith('https://')) this.visible = page.visibleControls
         observed = {...observed,data:{...observed.data,metadata:{...meta,commandPageChanged:updated,
           commandResultIds:this.page.results ? page.resultIds : undefined,
           commandClick:dispatched ? click : undefined},
@@ -265,6 +287,7 @@ function orderedResults(rows:PageRow[], controls:Set<string>, query:string) {
 // browser chrome. Only fresh, visible page controls are eligible for input.
 export function pageElements(text: string, query?:string) {
   const controls = new Set<string>()
+  const visibleControls = new Map<string,WebControl>()
   const rect = / - at \((-?\d+), (-?\d+)\) size (\d+)×(\d+)/
   const lines = text.split('\n')
   const area = lines.findIndex(line=>line.startsWith('AXWebArea ('))
@@ -299,6 +322,12 @@ export function pageElements(text: string, query?:string) {
       clipped:x<left || y<top || x+width>left+w || y+height>top+h})
     if (!line.includes('[not actionable]') && !/Secure|Password/i.test(role)) {
       controls.add(id)
+      // Host-only lookup hint for a subsequent native AX identity check.
+      // Never issue a coordinate click or expose the frame to the planner.
+      if (label && label.length<=100 && /^(AXLink|AXButton|AXTextField|AXSearchField)$/.test(role) &&
+          x>=left && y>=top && x+width<=left+w && y+height<=top+h) {
+        visibleControls.set(id,{role,label,frame:[x,y,width,height].join(',')})
+      }
       if (role==='AXButton' && label && /^(搜索|检索|搜一下|百度一下|Search)$/iu.test(label)) buttons.push(id)
       if (/^(AXTextField|AXSearchField|AXTextArea)$/.test(role) && line.endsWith(' - [value settable]')) {
         const value = /^ - value: "([^"]*)"(?: - desc: "[^"]*")?(?: - help: "[^"]*")? - \[value settable\]$/.exec(line.slice(match.index!+match[0].length))?.[1]
@@ -315,5 +344,5 @@ export function pageElements(text: string, query?:string) {
   const signature = visible ? createHash('sha256').update(visible).digest('hex') : ''
   const resultIds = query && search?.value===query && lines[area]?.startsWith('AXWebArea (1 found,')
     ? orderedResults(positions,controls,query) : undefined
-  return {controls,search,signature,resultIds,area:bounds ? /^  (elem_\d+) - /.exec(lines[area+1]!)?.[1] : undefined,text:rows.join('\n')}
+  return {controls,visibleControls,search,signature,resultIds,area:bounds ? /^  (elem_\d+) - /.exec(lines[area+1]!)?.[1] : undefined,text:rows.join('\n')}
 }

@@ -18,6 +18,6 @@ try {
     '-arch', process.arch === 'x64' ? 'x86_64' : 'arm64', '-DNAPI_VERSION=8', '-I', await findNodeApiHeaders(),
     '-framework', 'AppKit', join(root, 'scripts/macos/computer-launch.mm'), '-o', output], { stdio: 'inherit' })
   const native = createRequire(import.meta.url)(output)
-  if (!['inspect', 'launch', 'cancelLaunch'].every(key => typeof native[key] === 'function')) throw Error('Native launch API is missing')
+  if (!['inspect', 'launch', 'cancelLaunch','browserTarget','performBrowserControl'].every(key => typeof native[key] === 'function')) throw Error('Native launch API is missing')
   process.stdout.write('Native isolated compile and export verification passed; no native operation invoked.\n')
 } finally { rmSync(directory, { recursive: true, force: true }) }

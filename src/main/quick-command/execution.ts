@@ -84,7 +84,9 @@ export class CommandExecution {
       claim(active,index)
     }
     if (op === 'tools') active.progress('正在读取电脑工具')
-    const request = input as {name:string; arguments?:Record<string,unknown>}
+    // A web element hint is derived only from a freshly verified PageControl
+    // observation, never from the tool request or the model.
+    const {webControl: _ignored, ...request} = input as {name:string; arguments?:Record<string,unknown>; webControl?:unknown}
     const args = request.arguments
     const application = active.inputs[active.current]?.application
     if (op === 'call') active.progress(name === 'see' ? '正在观察目标窗口' :

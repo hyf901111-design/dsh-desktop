@@ -87,6 +87,22 @@ it('uses Chromium control descriptions when AXTitle is empty without treating fi
   ]) expect(pageElements(changed).search).toBeUndefined()
 })
 
+it.each(['fresh','cached','clipped','unrelated'] as const)('derives a host-only link hint from a %s snapshot',async mode=>{
+  const {control}=fixture()
+  const image=shot()
+  image.data.content[0]!.text=text.replace('AXWebArea',
+    'AXLink (1 found, 1 actionable):\n  elem_7 - "" - at (25, '+(mode==='clipped'?95:145)+') size 80×20 - value: "" - desc: "查看详情"\nAXWebArea')
+  Object.assign(image.data.metadata,{used_cache:mode==='cached',
+    coordinate_context:{reference_id:mode==='unrelated'?'ps1_old':'ps1_abc'}})
+  const run=vi.fn().mockResolvedValueOnce(image).mockRejectedValueOnce(Error('stop'))
+  const observation=await control.execute({name:'see'},signal,run)
+  expect(JSON.stringify(observation)).not.toContain('25,145,80,20')
+  await expect(control.execute({name:'click',arguments:{snapshot:'ps1_abc',on:'elem_7'}},signal,run)).rejects.toThrow('stop')
+  const hint=run.mock.calls[1]![0].webControl
+  if(mode==='fresh') expect(hint).toEqual({...target,on:'elem_7',label:'查看详情',role:'AXLink',frame:'25,145,80,20'})
+  else expect(hint).toBeUndefined()
+})
+
 it('pins the read, converts a click to a single AXPress and consumes the snapshot even on error', async()=>{
   const {control} = fixture()
   const run=vi.fn().mockResolvedValueOnce(shot()).mockRejectedValueOnce(Error('uncertain'))
@@ -219,12 +235,12 @@ it.each(['matched','wrong','cached','stale','failed'])('reads an unconfirmed val
   expect(actions).toEqual(scenario==='matched'?['see','set_value','see','action']:['see','set_value','see'])
 })
 
-it('blocks a repeated unconfirmed press on unchanged page controls across utterances',async()=>{
+it.each([true,false])('blocks an unconfirmed second press across utterances, error=%s',async isError=>{
   const page={site,target:{...target}}
   const inspect=vi.fn(async()=>({...target}))
   const fresh=shot()
   fresh.data.content[0]!.text=text.replace('ps1_abc','ps1_again')
-  const result={...fresh,data:{...fresh.data,isError:true,metadata:{...fresh.data.metadata,mutation_dispatched:true}}}
+  const result={...fresh,data:{...fresh.data,isError,metadata:{...fresh.data.metadata,mutation_dispatched:true,effect:'unverified'}}}
   const run=vi.fn().mockResolvedValueOnce(shot()).mockResolvedValueOnce(result)
     .mockResolvedValue({...fresh,data:{...fresh.data,isError:false}})
   const first=new PageControl(page,page.target,inspect)
