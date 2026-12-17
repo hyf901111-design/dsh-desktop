@@ -1,5 +1,6 @@
-/** Open image task tabs, linked to the same native sessions as the conversation pane. */
+/** Active image task and bounded history, linked to the conversation pane’s native sessions. */
 export function createImageFactoryTasks({ sessions, win, isActive, signal, syncSession, getWorkspace, getDefaultWorkspace = getWorkspace, standaloneDirectory, setView, storage, archiveTask, requestTitle, canSyncTitle, blankTitle = () => '新图像', isBoardOnly = () => false }) {
+  const historyLimit = 32
   let tabs = [], closed = [], active, draftSession, openToken, loading, pendingSync, epoch, emitted, publishedTabs, lastCreated
   let entryProject, navigation = 0, pendingFresh = false, account = {}, freshQueue = Promise.resolve()
   const checking = new Set(), replacements = new Set(), sending = new Map()
@@ -102,7 +103,7 @@ export function createImageFactoryTasks({ sessions, win, isActive, signal, syncS
     const start = account
     freshQueue = freshQueue.then(async () => {
       if (start !== account || !isActive()) return
-      await action({ kind: 'new', fresh: true, workspace, revision })
+      await action({ kind: 'new', workspace, revision })
     })
     return freshQueue
   }
@@ -155,7 +156,7 @@ export function createImageFactoryTasks({ sessions, win, isActive, signal, syncS
       const restored = Array.isArray(value.tabs) ? value.tabs.filter(tab => validScope(tab?.scope) && !closedScopes.has(tab.scope)) : []
       const current = new Map(tabs.map(tab => [tab.scope, tab]))
       tabs = [...restored.map(tab => ({ ...tab, ...current.get(tab.scope) })),
-        ...tabs.filter(tab => !closedScopes.has(tab.scope) && !restored.some(saved => saved.scope === tab.scope))].slice(0, 32)
+        ...tabs.filter(tab => !closedScopes.has(tab.scope) && !restored.some(saved => saved.scope === tab.scope))].slice(0, historyLimit)
     }).catch(() => {}).finally(() => {
       if (loading !== token) return
       loading = undefined
@@ -185,23 +186,20 @@ export function createImageFactoryTasks({ sessions, win, isActive, signal, syncS
   }
   function afterProjectChange(project) {
     const matches = tab => canOpen(tab) && getWorkspace(tab.scope ?? draftSession ?? null) === project
-    // Keep a legacy standalone drawing accessible, and keep all edited tabs if the strip is full.
+    // Never switch to another project's canvas just because the history is full.
     const next = tabs.find(tab => tab.scope === active && matches(tab)) ?? tabs.findLast(matches) ??
-      tabs.find(tab => tab.scope === null) ?? (tabs.length >= 32 ? tabs.findLast(canOpen) : undefined)
+      tabs.find(tab => tab.scope === null)
     if (next) {
       active = next.scope
       select(next.scope, false)
       publish()
       return next.scope
     }
-    if (tabs.length >= 32) {
-      publish()
-      return undefined
-    }
     if (closed.some(tab => tab.scope === null)) {
       if (!openToken) void action({ kind: 'new' })
       return undefined
     }
+    makeRoom()
     active = null
     tabs = [...tabs, uniqueTab({ scope: null })]
     save()
@@ -262,22 +260,14 @@ export function createImageFactoryTasks({ sessions, win, isActive, signal, syncS
         return undefined
       }
     }
-    if (!known && tabs.length >= 32) {
-      const previous = tabs.find(tab => tab.scope === active && canOpen(tab)) ?? tabs.findLast(canOpen)
-      if (previous) select(previous.scope, false)
-      if (reopen) signal('task-error', { message: '最多打开 32 个图片任务，请先关闭不用的页签。' })
-      return previous?.scope
+    if (!known) {
+      if (closedTab) closed = closed.filter(tab => tab !== closedTab)
+      makeRoom()
+      tabs = [...tabs, uniqueTab(closedTab ?? { scope })].sort(pinnedFirst)
+      save()
     }
     active = scope
     if (scope === null) draftSession = sessions.list.getSnapshot().current
-    if (closedTab) {
-      closed = closed.filter(tab => tab !== closedTab)
-      tabs = [...tabs, uniqueTab(closedTab)].sort(pinnedFirst)
-      save()
-    } else if (!known) {
-      tabs = [...tabs, uniqueTab({ scope })]
-      save()
-    }
     publish()
     return scope
   }
@@ -292,7 +282,7 @@ export function createImageFactoryTasks({ sessions, win, isActive, signal, syncS
   function registerReplacement(scope) {
     if (!validScope(scope) || !scope?.startsWith('image-task-') || owned(scope)) return
     replacements.add(scope)
-    closed = [{ scope, temporary: true }, ...closed].slice(0, 32)
+    closed = [{ scope, temporary: true }, ...closed].slice(0, historyLimit)
     return save()
   }
   function releaseReplacement(id) { replacements.delete(id); observe() }
@@ -349,7 +339,6 @@ export function createImageFactoryTasks({ sessions, win, isActive, signal, syncS
   }
   async function create(replacedTab, template, workspaceId = getDefaultWorkspace?.(), revision = navigation) {
     const replacing = replacedTab?.scope
-    if (replacing === undefined && tabs.length >= 32) throw Error('最多打开 32 个图片任务，请先关闭不用的页签。')
     const before = sessions.list.getSnapshot().current
     const id = 'image-task-' + win.crypto.randomUUID()
     const token = { tab: { scope: id, temporary: true }, replacing }
@@ -370,6 +359,8 @@ export function createImageFactoryTasks({ sessions, win, isActive, signal, syncS
         tabs = tabs.filter(tab => tab.scope !== replacing)
         rememberClosed([replacedTab])
       }
+      // Wait for the native session to exist before changing saved history.
+      makeRoom()
       lastCreated = id
       tabs = [...tabs, token.tab]
       if (template) { keep(id); setTitle({ scope: id, title: template }) }
@@ -390,10 +381,20 @@ export function createImageFactoryTasks({ sessions, win, isActive, signal, syncS
   }
   function rememberClosed(removed) {
     const scopes = new Set(removed.map(tab => tab.scope))
-    closed = [...removed, ...closed.filter(tab => !scopes.has(tab.scope))].slice(0, 32)
+    closed = [...removed, ...closed.filter(tab => !scopes.has(tab.scope))].slice(0, historyLimit)
+  }
+  function makeRoom() {
+    if (tabs.length < historyLimit) return
+    // The persisted open list is bounded. Move only a background entry to
+    // recent history, keeping the active canvas and any unbound draft in place.
+    const background = tabs.filter(tab => tab.scope !== null && tab.scope !== active)
+    const previous = background.find(tab => tab.temporary && !tab.pinned) ??
+      background.find(tab => !tab.pinned) ?? background[0]
+    tabs = tabs.filter(tab => tab !== previous)
+    rememberClosed([previous])
   }
   const pinnedFirst = (left, right) => Number(!!right.pinned) - Number(!!left.pinned)
-  async function action({ kind, scope, before, template, fresh, workspace, revision } = {}) {
+  async function action({ kind, scope, before, template, workspace, revision } = {}) {
     if ((!isActive() && kind !== 'close') || openToken || loading) return
     try {
       if (kind === 'new') {
@@ -402,14 +403,13 @@ export function createImageFactoryTasks({ sessions, win, isActive, signal, syncS
           setTitle({ scope: current, title: template })
           return current
         }
-        const displaced = fresh && tabs.length >= 32 && (tabs.find(tab => tab.temporary) ?? tabs.find(tab => !tab.pinned) ?? tabs[0])
-        return await create(displaced || undefined, template, workspace, revision)
+        return await create(undefined, template, workspace, revision)
       }
       if (kind === 'restore') {
         const tab = closed.find(item => !replacements.has(item.scope) && !tabs.some(open => open.scope === item.scope) && canOpen(item))
         if (!tab) return
-        if (tabs.length >= 32) throw Error('最多打开 32 个图片任务，请先关闭不用的页签。')
         closed = closed.filter(item => item !== tab)
+        makeRoom()
         tabs = [...tabs, uniqueTab(tab)].sort(pinnedFirst)
         select(tab.scope)
         save()

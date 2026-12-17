@@ -424,7 +424,7 @@ it('preserves legacy unmarked galleries and tracks new ones when the cleanup bri
   }
 })
 
-it('does not evict an open image tab to make room for another task', async () => {
+it('keeps an explicit sidebar selection when creating another image at the history limit', async () => {
   const stored = [{ scope: 'native-session' }, ...Array.from({ length: 31 }, (_, index) => ({ scope: 'tab-' + index }))]
   const f = fixture({ read: async () => ({ epoch: 4, tabs: stored }), write: async () => {} })
   let tasks
@@ -441,9 +441,14 @@ it('does not evict an open image tab to make room for another task', async () =>
     f.events('canvas-intent', 'extra-tab')
     f.sessionCatalog.open('extra-tab')
     f.events('canvas-intent-ended', 'extra-tab')
-    expect(tasks.tabs).toEqual(stored)
-    expect(f.sessionsState.current).toBe('native-session')
-    await vi.waitFor(() => expect(errors).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(tasks.busy).toBe(false))
+    expect(tasks.active).toBe('extra-tab')
+    expect(f.sessionsState.current).toBe('extra-tab')
+    expect(tasks.tabs).toHaveLength(32)
+    expect(tasks.tabs).toContainEqual({ scope: 'extra-tab' })
+    expect(tasks.tabs.some(tab => tab.scope?.startsWith('image-task-'))).toBe(true)
+    for (const { scope } of stored) expect(f.sessionCatalog.binding(scope)).toBeDefined()
+    expect(errors).not.toHaveBeenCalled()
   } finally { f.binding.dispose(); await f.win.happyDOM.abort() }
 })
 
@@ -477,6 +482,63 @@ it('shows a new tab while the Host is creating its session and rolls back on fai
     expect(tasks.tabs).toHaveLength(1)
     expect(storage.write).not.toHaveBeenCalled()
   } finally { f.binding.dispose(); await f.win.happyDOM.abort() }
+})
+
+it('can create and reopen images at the saved history limit without losing drafts or saved canvases', async () => {
+  const tabs = [{ scope: 'native-session' }, { scope: null }, { scope: 'pinned', pinned: true },
+    ...Array.from({ length: 29 }, (_, i) => ({ scope: 'image-task-' + i, title: '海报 ' + i }))]
+  const storage = { read: async () => ({ epoch: 1, tabs }), write: vi.fn(async () => {}) }
+  const f = fixture(storage)
+  let state
+  const errors = []
+  try {
+    for (const { scope } of tabs) if (scope) f.sessionsState.byId[scope] = { blank: false }
+    f.doc.addEventListener('sherlock:image-factory-task-state', e => { state = e.detail })
+    f.doc.addEventListener('sherlock:image-factory-task-error', e => errors.push(e.detail.message))
+    f.doc.body.dataset.workspaceSurface = 'image-factory'
+    f.events('request-session')
+    await vi.waitFor(() => expect(state).toMatchObject({ active: 'native-session', busy: false }))
+
+    f.sessionCatalog.create.mockRejectedValueOnce(Error('创建失败'))
+    f.events('task-action', { kind: 'new' })
+    await vi.waitFor(() => expect(errors).toEqual(['创建失败']))
+    expect(state.tabs).toEqual(tabs)
+
+    f.events('task-action', { kind: 'new' })
+    await vi.waitFor(() => expect(state.busy).toBe(false))
+    const created = state.active
+    expect(created).not.toBe('native-session')
+    expect(state.tabs).toHaveLength(32)
+    expect(state.tabs).toEqual(expect.arrayContaining(tabs.slice(0, 3)))
+    expect(state.tabs.some(tab => tab.scope === 'image-task-0')).toBe(false)
+    expect(f.shell.snapshot.draft).toBe('保留未发送的文字')
+
+    const reopen = id => {
+      f.events('canvas-intent', id)
+      f.sessionCatalog.open(id)
+      f.events('request-session', { reopen: id, entry: true })
+      f.events('canvas-intent-ended', id)
+      expect(state.active).toBe(id)
+      expect(state.tabs).toHaveLength(32)
+      expect(state.tabs.some(tab => tab.scope === id)).toBe(true)
+    }
+    reopen('image-task-0')
+    expect(state.tabs).toContainEqual(tabs[3])
+    f.sessionsState.byId['older-canvas'] = { blank: false }
+    reopen('older-canvas')
+    f.events('task-action', { kind: 'restore' })
+    expect(state.active).not.toBe('older-canvas')
+    expect(state.tabs).toHaveLength(32)
+    expect(state.tabs).toEqual(expect.arrayContaining(tabs.slice(1, 3)))
+    expect(errors).toEqual(['创建失败'])
+    for (const [value] of storage.write.mock.calls) {
+      expect(value.tabs.length).toBeLessThanOrEqual(32)
+      expect(new Set([...value.tabs, ...(value.closed ?? [])].map(tab => tab.scope)).size).toBe(value.tabs.length + (value.closed?.length ?? 0))
+    }
+  } finally {
+    f.binding.dispose()
+    await f.win.happyDOM.close()
+  }
 })
 
 it('keeps a closed canvas tab closed when Home leaves an older native scope to be restored', async () => {

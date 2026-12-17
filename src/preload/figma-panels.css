@@ -416,7 +416,7 @@ body:has(
   --odyssey-popup-window-drag:no-drag;
   & :is(
     #dsh-desktop-drag-region,.dsh-sidebar-drag-region,.wSkVaW_header,.wSkVaW_titleRow,
-    .workspace-app-title,.workspace-app-title *,.if-top,.if-top-title,
+    .workspace-app-title,.workspace-app-title *,.if-top,
     .eb-root > .eb-tabs,.eb-root > .eb-tabs :is(.eb-app-label,.eb-app-label *),.knowledge-header
   ) {
     -webkit-app-region:no-drag!important;

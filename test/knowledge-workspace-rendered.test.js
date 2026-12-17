@@ -1136,7 +1136,7 @@ it('uses the browser title collapse and drag regions in Image Factory', async ()
             <button type="button">返回对话</button>
             <div class="workspace-app-title"><i></i><span>图像</span></div>
             <div class="eb-workspace-controls"><button class="eb-workspace-toggle" type="button">页签</button></div>
-            <span class="if-top-title"></span>
+            <button type="button" class="eb-icon-button if-task-add">新建图片任务</button>
             <button type="button" class="if-more" aria-expanded="false">更多</button>
           </header>
         </section>
@@ -1149,7 +1149,7 @@ it('uses the browser title collapse and drag regions in Image Factory', async ()
     expect(await title.isVisible()).toBe(true)
     expect(await title.evaluate(region)).toBe('drag')
     expect(await header.evaluate(region)).toBe('drag')
-    expect(await header.locator('.if-top-title').evaluate(region)).toBe('drag')
+    expect(await header.locator('.if-task-add').evaluate(region)).toBe('no-drag')
     expect(await header.getByRole('button', { name: '页签' }).evaluate(region)).toBe('no-drag')
     await header.getByRole('button', { name: '更多' }).evaluate(button => button.setAttribute('aria-expanded', 'true'))
     expect(await title.evaluate(region)).toBe('no-drag')

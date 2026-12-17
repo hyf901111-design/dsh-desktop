@@ -5,10 +5,10 @@ import { canvasLayoutIntent, startsNewImage } from '../../../packages/dsh-resear
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
-import { mountWorkspaceTopbarStyles } from '../workspace-topbar'
+import { mountWorkspaceTopbarStyles, reserveWorkspaceRightControl } from '../workspace-topbar'
 import { imageOpeningArtwork, imageOpeningStatus, imageOpeningTools } from '../workspace-opening-markup'
 import { canNavigateGlobalWorkspace, findWorkspaceSession, navigateGlobalWorkspace, navigateWorkspaceView, sessionWorkspaceViews, observeWorkspaceViews, takeWorkspaceViewsExpansion, workspaceModeNavigationAttribute } from '../workspace-view-shortcuts'
-import { canvasImageTypes, maximumCanvasLayers, validCanvasScope, brandArtworkIds, type BrandArtworkId, type BrandColorPart, type BrandOverlay, type CanvasImageType, type CanvasScope, type CanvasStorage } from '../../shared/image-factory-canvas'
+import { canvasImageTypes, maximumCanvasLayers, validCanvasScope, brandArtworkIds, type BrandArtworkId, type BrandColorPart, type BrandOverlay, type CanvasImageType, type CanvasScope, type CanvasStorage, type ImageFactoryTaskTab } from '../../shared/image-factory-canvas'
 import { CanvasWorkspace, createImageLayer, layerColorEditKey } from './canvas-workspace'
 import { CanvasActionsMenu, type CanvasToolAction } from './actions-menu'
 import { brandArtwork, brandArtworkSource, brandColorParts, hitBrandColorPart, withBrandColor } from './brand-artwork'
@@ -21,7 +21,6 @@ import { galleryExamples, type GalleryExample } from './gallery-examples'
 import { displacedTemplatePositions, galleryPhotoPlacement, galleryTemplateLayers } from './gallery-layout'
 import { duplicateLayers, groupLayers, isEditableLayer, layerUnitId, removeLayerUnits, resizeCanvas, scaleGroup, transformLayers, translateLayers, ungroupLayers,
   type EditableLayer } from './layer-groups'
-import { ImageTaskTabs, type TaskAction, type TaskTabs } from './task-tabs'
 import { iconSource } from './icons'
 import { useImageViewport } from './viewport'
 import { aiWatermarkColor, aiWatermarkFamily, aiWatermarkLayout, aiWatermarkText, drawAiWatermark } from './watermark'
@@ -49,6 +48,14 @@ type PosterPreview = {jobId: string; scene: ImageScene; layers: CanvasLayer[]; a
 type SelectionDraft = { area: Region; text: string; requestId?: string; phase?: 'sending' | 'processing'; error?: string }
 type CanvasTool = 'text' | 'region'
 type DrawerTab = 'layers' | 'brand'
+type ImageTaskState = {
+  tabs: ImageFactoryTaskTab[]
+  active?: CanvasScope
+  busy: boolean
+  creating?: string
+  fresh?: string
+  canRestore?: boolean
+}
 type ToolbarCommand = CanvasToolAction & { icon?: string; title?: string; iconOnly?: boolean; controls?: string; switch?: boolean }
 type ToolbarGroup = { id: string; label?: string; commands: ToolbarCommand[] }
 const overlayHandles = ['nw', 'ne', 'sw', 'se'] as const
@@ -285,7 +292,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
   const uiOperations = useRef(new Set<CanvasScope>())
   const [toast, setToast] = useState('')
   const [posterPreview, setPosterPreview] = useState<PosterPreview>()
-  const [tasks, setTasks] = useState<TaskTabs>(() => ({ tabs: [], busy: false }))
+  const [tasks, setTasks] = useState<ImageTaskState>(() => ({ tabs: [], busy: false }))
   const [bounds, setBounds] = useState({ width: 0, height: 0 })
   const file = useRef<HTMLInputElement>(null), scroll = useRef<HTMLDivElement>(null), stage = useRef<HTMLDivElement>(null)
   const imageFrame = useRef<HTMLDivElement>(null), commentBubble = useRef<HTMLDivElement>(null)
@@ -425,12 +432,25 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
   const textOutside = inside && resizableText && (inside.x !== resizableText.x || inside.y !== resizableText.y)
 
   useLayoutEffect(() => {
+    const bar = header.current, win = doc.defaultView
+    if (!bar || !win) return
+    const layout = () => reserveWorkspaceRightControl(bar)
+    const observer = new ResizeObserver(layout)
+    observer.observe(bar)
+    win.addEventListener('sherlock:global-right-panel-state', layout)
+    layout()
+    return () => {
+      observer.disconnect()
+      win.removeEventListener('sherlock:global-right-panel-state', layout)
+    }
+  }, [doc])
+  useLayoutEffect(() => {
     const showCanvas = () => setGalleryScope(undefined)
     doc.addEventListener('sherlock:image-factory-show-canvas', showCanvas)
     return () => doc.removeEventListener('sherlock:image-factory-show-canvas', showCanvas)
   }, [doc])
   useLayoutEffect(() => {
-    const receive = (event: Event) => setTasks((event as CustomEvent<TaskTabs>).detail)
+    const receive = (event: Event) => setTasks((event as CustomEvent<ImageTaskState>).detail)
     const fail = (event: Event) => setToast((event as CustomEvent<{ message: string }>).detail.message)
     doc.addEventListener('sherlock:image-factory-task-state', receive)
     doc.addEventListener('sherlock:image-factory-task-error', fail)
@@ -783,15 +803,26 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       setSelectedId()
     }
   }
-  function historyShortcut(event: KeyboardEvent) {
-    if (!current || busy || event.defaultPrevented || event.isComposing || event.altKey ||
-        !(event.metaKey || event.ctrlKey) || event.metaKey && event.ctrlKey) return
+  function imageShortcut(event: KeyboardEvent) {
+    if (doc.body.dataset.workspaceSurface !== 'image-factory' || event.defaultPrevented || event.isComposing ||
+        event.altKey || !(event.metaKey || event.ctrlKey) || event.metaKey && event.ctrlKey) return
+    const key = event.key.toLowerCase()
+    if (key === 't' || key === 'w') {
+      event.preventDefault()
+      event.stopPropagation()
+      if (tasks.busy || event.repeat) return
+      if (key === 'w') {
+        if (tasks.active !== undefined) taskAction({ kind: 'close', scope: tasks.active })
+      } else if (!event.shiftKey || tasks.canRestore) {
+        taskAction({ kind: event.shiftKey ? 'restore' : 'new' })
+      }
+      return
+    }
+    if (!current || busy) return
     const target = event.target as Element | null
     const root = toolbar.current?.closest('.if-work')
     if (!target || (target !== doc.body && !root?.contains(target)) ||
-        target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false])') ||
-        doc.body.dataset.workspaceSurface !== 'image-factory') return
-    const key = event.key.toLowerCase()
+        target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false])')) return
     if (!['z', 'y', 'g', 'c', 'v'].includes(key)) return
     if (key === 'g' && !(event.shiftKey ? canUngroup : canGroup)) return
     if (key === 'c' && (!layerMenuAllowed || !selection.length || event.shiftKey)) return
@@ -804,8 +835,8 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
     else changeHistory(key === 'y' || event.shiftKey)
   }
   useEffect(() => {
-    doc.addEventListener('keydown', historyShortcut, true)
-    return () => doc.removeEventListener('keydown', historyShortcut, true)
+    doc.addEventListener('keydown', imageShortcut, true)
+    return () => doc.removeEventListener('keydown', imageShortcut, true)
   })
   function insertBrandAsset(asset: BrandAsset, point?: Point) {
     if (!current || busy) return
@@ -1663,8 +1694,8 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       if (mounted.current) refreshBusy()
     }
   }
-  function taskAction(detail: TaskAction) {
-    if (detail.kind === 'select' || detail.kind === 'new' || detail.kind === 'close' || detail.kind === 'restore') releaseText()
+  function taskAction(detail: { kind: 'new' | 'restore' } | { kind: 'close'; scope: CanvasScope }) {
+    releaseText()
     doc.dispatchEvent(new CustomEvent('sherlock:image-factory-task-action', { detail }))
   }
   const fromWorkspaceTopbar = doc.documentElement.hasAttribute(workspaceModeNavigationAttribute)
@@ -1694,8 +1725,9 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
     const placeholder = ownerHeader?.dataset.odysseyHomeHeader === 'true' && title === t('新工作', 'New work')
     if (placeholder && fromWorkspaceTopbar) return t('新工作', 'New work')
     if (title && !placeholder) return title
-    return savedTitle || (fromWorkspaceTopbar ? t('新工作', 'New work') : t('图像', 'Images'))
+    return savedTitle || (fromWorkspaceTopbar ? t('新工作', 'New work') : current?.title?.trim() || t('图像', 'Images'))
   })
+  const newTaskLabel = t('新建图片任务', 'New image task')
   const tabsLabel = workspaceExpanded ? t('收起工作区页签', 'Collapse workspace tabs') : t('展开工作区页签', 'Expand workspace tabs')
   const watermark = current?.aiWatermark ? aiWatermarkLayout(current, displayScale) : undefined
   function renderLayerRows(canvas: ImageScene) {
@@ -1821,7 +1853,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
     if (editing) imageFrame.current?.focus({ preventScroll: true })
     releaseText()
   }}>
-    <header className="if-top eb-tabs workspace-app-topbar" data-crowded={tasks.tabs.length > 6} ref={header} onKeyDown={event => {
+    <header className="if-top eb-tabs workspace-app-topbar" ref={header} onKeyDown={event => {
       if (event.key !== 'Escape' || !workspaceExpanded) return
       event.preventDefault(); event.stopPropagation(); setWorkspaceExpanded(false); workspaceToggle.current?.focus()
     }}>
@@ -1840,9 +1872,8 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
           <button type="button" className="eb-workspace-edit" data-workspace-view-customize="" aria-label={t('自定义顶栏', 'Customize top bar')} title={t('自定义顶栏', 'Customize top bar')}><i aria-hidden="true" /></button>
         </nav>
       </div>
-      <ImageTaskTabs doc={doc} header={header} state={tasks} current={scope}
-        title={scene?.title} t={t} action={taskAction}/>
-      {!tasks.tabs.length && current?.title && <span className="if-top-title" title={current.title}>{current.title}</span>}
+      <button type="button" className="eb-icon-button if-task-add" aria-label={newTaskLabel} title={newTaskLabel}
+        disabled={tasks.busy} onClick={() => taskAction({ kind: 'new' })}><Icon name="plus" size={20}/></button>
       <CanvasActionsMenu doc={doc} t={t} canExport={!!current?.layers.length && !busy} exporting={exportImage}
         galleryAction={scene && !busy ? galleryOpen ? { label: t('返回画布', 'Return to canvas'), run: closeGallery }
           : { label: t('打开灵感画廊', 'Open inspiration gallery'), run: showGallery } : undefined}/>

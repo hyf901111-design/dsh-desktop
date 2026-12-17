@@ -315,7 +315,8 @@ it('shows one original session title in Images through the first message and his
     expect(headline()).toBe('极光展海报配色')
     expect(showChat).toHaveBeenCalledOnce()
     expect(document.querySelector('.if-top [data-workspace-session-title]')).toBeNull()
-    expect(document.querySelector('.if-top [role=tab][aria-selected=true]')?.textContent).toContain('极光展海报配色')
+    expect(document.querySelector('.if-top [role=tab], .if-top [role=tablist], .if-top .eb-tab-switcher')).toBeNull()
+    expect(document.querySelector('.if-top')?.textContent?.match(/极光展海报配色/g)).toHaveLength(1)
   } finally {
     document.removeEventListener('sherlock:image-factory-show-chat', showChat)
     disposeShortcuts()
@@ -863,14 +864,16 @@ it('creates a task from the empty gallery and keeps it mounted while the session
     saveProject: async () => {}, save: async () => ({}),
   })
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  const activeTask = () => document.querySelector<HTMLElement>('.if-top [role=tab][aria-selected=true]')
+  const addTask = () => document.querySelector<HTMLButtonElement>('.if-top .if-task-add')
   const gallery = () => document.querySelector('.if-gallery')
   const galleryControl = () => gallery()?.querySelector<HTMLButtonElement>('.if-gallery-art')
   try {
     await act(async () => factory.open())
     const firstGallery = gallery()
     expect(firstGallery).not.toBeNull()
-    const newTask = activeTask()?.dataset.id
+    const newTask = create.mock.calls[0]?.[0].sessionId
+    expect(addTask()?.disabled).toBe(true)
+    expect(document.querySelector('.if-top [role=tab]')).toBeNull()
     expect(newTask).toMatch(/^image-task-/)
     expect(newTask).not.toBe(state.current)
     expect(create).toHaveBeenCalledExactlyOnceWith({ sessionId: newTask, workspaceId: 'selected-project' })
@@ -879,7 +882,8 @@ it('creates a task from the empty gallery and keeps it mounted while the session
 
     await act(async () => releaseSession!())
     expect(state.current).toBe(newTask)
-    expect(activeTask()?.dataset.id).toBe(newTask)
+    expect(document.querySelector<HTMLElement>('.if-stage')?.dataset.imageCanvasSession).toBe(newTask)
+    expect(addTask()?.disabled).toBe(false)
     expect(gallery()).toBe(firstGallery)
     expect(galleryControl()?.disabled).toBe(true)
 
