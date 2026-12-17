@@ -38,7 +38,16 @@ export async function readHistory(db, owner, after) {
       return { seq: row.seq, conversationId: row.conversation_id, before: row.created_at }
     if (row.deleted) return { id: row.id, seq: row.seq, deleted: true }
     const message = JSON.parse(row.private_payload ?? row.payload)
-    if (row.recalled) message.recalled = true
+    if (row.recalled || message.recalled === true) {
+      // Also repair old records on read. A hosted assignment with no matching
+      // mention invalidates the entire page on clients predating this fix.
+      message.recalled = true
+      message.text = ''
+      message.mentions = []
+      message.attachments = []
+      for (const key of ['groupAssignments', 'groupKnowledgeAssignments', 'groupContinuation', 'groupReportIds',
+        'groupRunFailed', 'replyTo', 'forwarded', 'forwardedChildren', 'recallUntil']) delete message[key]
+    }
     return { id: row.id, seq: row.seq, message, ...(row.title === null ? {} : { title: row.title }) }
   })
 }
