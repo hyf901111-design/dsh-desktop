@@ -457,6 +457,17 @@ body:has(
 @container odyssey-bar (width < 326px) {
   .t8lSSG_panel [data-odyssey-panel-tab][data-odyssey-resident-conversation-tab] { width:28px; }
 }
+/* The Chinese Knowledge Base label needs one more character than Files.
+   Share that difference without increasing the width of the tab strip. */
+.t8lSSG_panel [data-odyssey-new-app-session] + .t8lSSG_tabList [data-odyssey-panel-tab-id="sherlock-knowledge-library"] {
+  flex-basis:calc(12px + 13px); /* horizontal padding plus one character */
+}
+@container odyssey-tab (width < 59px) {
+  .t8lSSG_panel [data-odyssey-panel-tab-id="sherlock-knowledge-library"]:has(>svg) .t8lSSG_tabTitle {
+    position:absolute; width:1px; height:1px; clip-path:inset(50%);
+  }
+  .t8lSSG_panel [data-odyssey-panel-tab-id="sherlock-knowledge-library"] > svg { margin-inline:auto; }
+}
 /* Keep the accessible name and native full-title tooltip even in icon mode. */
 @container odyssey-tab (width < 46px) {
   .t8lSSG_panel [data-odyssey-panel-tab]:has(>svg) :is(.t8lSSG_tabTitle,.st-component-tab-label) {
