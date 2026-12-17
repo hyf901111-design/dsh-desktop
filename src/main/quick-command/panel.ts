@@ -1,4 +1,6 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, powerMonitor, screen } from 'electron'
+import { app, BrowserWindow, globalShortcut, ipcMain, powerMonitor, screen, shell } from 'electron'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import type { ResearchVoiceController } from '../state/research-voice'
@@ -103,7 +105,11 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       surface.webContents.on('will-navigate', event => event.preventDefault())
     }
     const path = join(app.getPath('userData'), 'quick-commands', createHash('sha256').update(owner() || 'local').digest('hex'))
-    const execution = new CommandExecution(rpc, path, refreshModels)
+    const execution = new CommandExecution(rpc, path, refreshModels, async ({url,bundle},signal) => {
+      signal.throwIfAborted()
+      if (bundle) await promisify(execFile)('/usr/bin/open', ['-b', bundle, url], {signal, timeout:5000})
+      else await shell.openExternal(url)
+    })
     let metering = false
     const controller = new CommandController(voice, execution, state => {
       // The sidebar receives only the capture phase and normalized volume.

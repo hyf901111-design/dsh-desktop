@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
+import { commandWebsite, type WebTarget } from './web'
 import type { Rpc } from '../scheduled/task-runner'
 
 type Message = { source?: { rpcId?: string }; content?: Array<{type: string; text?: string}> }
@@ -17,7 +18,8 @@ export class CommandExecution {
   private running?: { sessionId: string; rpcId: string; signal: AbortSignal; progress: (label: string) => void }
   private readonly lifetime = new AbortController()
 
-  constructor(private rpc: Rpc, private path: string, private refreshModels?: RefreshModels) {}
+  constructor(private rpc: Rpc, private path: string, private refreshModels?: RefreshModels,
+    private openWebsite?: (target: WebTarget, signal: AbortSignal) => Promise<void>) {}
 
   // Warm the workspace while the user speaks. No microphone, model or desktop lease here.
   prepare() {
@@ -109,6 +111,21 @@ export class CommandExecution {
 
   async run(text: string, stop: AbortSignal, progress: (label: string) => void) {
     const signal = AbortSignal.any([stop, this.lifetime.signal, AbortSignal.timeout(600_000)])
+    signal.throwIfAborted()
+    const website = this.openWebsite && commandWebsite(text)
+    if (website && this.openWebsite) {
+      progress('正在打开网页')
+      signal.throwIfAborted()
+      try {
+        await this.openWebsite(website, signal)
+      } catch {
+        signal.throwIfAborted()
+        // The OS may have received the request. Never replay it through the model.
+        throw Error('浏览器未确认打开请求，请检查浏览器')
+      }
+      signal.throwIfAborted()
+      return '已请求打开 ' + new URL(website.url).hostname
+    }
     const sessionId = this.session ?? await this.startSession(signal, progress)
     signal.throwIfAborted()
     this.session = sessionId
