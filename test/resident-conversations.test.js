@@ -502,10 +502,12 @@ it.each(['scheduled','integrations'])('binds %s only to the submitted draft or t
     expect(h.route.active(mode)).toBeUndefined()
     expect(bind).toHaveBeenLastCalledWith({sessionId:docOwner,mode,active:true})
     expect(dataset.eworkManagedChatTitle).toBe('原有的会话')
+    expect(dataset.eworkResidentChatSession).toBe(docOwner)
     h.list.byId[docOwner].title='重命名后的会话'
     h.sessions.list.notify()
     expect(dataset.eworkManagedChatTitle).toBe('重命名后的会话')
     h.present('research')
+    expect(dataset.eworkResidentChatSession).toBeUndefined()
     expect(dataset.eworkManagedChatTitle).toBeUndefined()
     expect(bind).toHaveBeenLastCalledWith({sessionId:docOwner,mode,active:false})
   } finally {h.route.dispose();await h.win.close()}

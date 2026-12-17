@@ -63,7 +63,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     if (mode) dataset.eworkResidentChatMode = mode
     else delete dataset.eworkResidentChatMode
     syncManagedTitle()
-    if (selected?.id && mode) dataset.eworkResidentChatSession = selected.id
+    if (id && mode && (selected || mode === 'scheduled' || mode === 'integrations')) dataset.eworkResidentChatSession = id
     else delete dataset.eworkResidentChatSession
     if (mode === 'app-factory' && id && !selected?.loading) dataset.appFactoryChatSession = id
     else delete dataset.appFactoryChatSession

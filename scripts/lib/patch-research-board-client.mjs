@@ -1023,6 +1023,13 @@ function installDirectoryActions(source) {
 export function patchResearchBoardWorkspace(source) {
   source = patchWorkspaceResearchPresence(source)
   source = patchAppDirectory(patchDirectoryWorkspace(source))
+  if (!source.includes('directory?.activeConversation')) {
+    source = replace(source, 'const directory = useSidebarDirectory();', '')
+    source = replace(source, 'const current = list.current;', `const directory = useSidebarDirectory();
+            const current = directory?.activeConversation === undefined ? list.current : directory.activeConversation ?? undefined;`)
+    source = replace(source, 'deriveGroups(list, orderedWorkspaces, archivedSessionIds, {',
+      'deriveGroups(current === list.current ? list : {...list, current}, orderedWorkspaces, archivedSessionIds, {')
+  }
   const draftActions = '!row.blank && (0, react_jsx_runtime.jsx)("span", {\n\t\t\t\t\t\t\tclassName: Rows_module_css_default.rowActions,'
   if (source.includes(draftActions)) source = replace(source, draftActions, draftActions.replace('!row.blank && ', ''))
   source = source.replace("area: 'workspaces', blank: node.blank, renameTitle:", "area: 'workspaces', renameTitle:")

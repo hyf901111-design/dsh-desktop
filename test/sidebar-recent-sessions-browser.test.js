@@ -276,6 +276,25 @@ it('shares native folders while filtering rows and remembering the view separate
     await matching.waitFor()
     await select('plugin')
     await expect.poll(keys).toEqual(['session:product'])
+    // The management conversation can change without opening another central document.
+    const showChat = sessionId => page.evaluate(id => {
+      document.body.dataset.eworkResidentChatMode = 'integrations'
+      document.body.dataset.eworkResidentChatSession = id
+      document.dispatchEvent(new Event('sherlock:resident-chat-change'))
+    }, sessionId)
+    const recent = page.locator('[data-recent-key="session:product"]')
+    await showChat('product')
+    await expect.poll(() => recent.getAttribute('aria-current')).toBe('true')
+    await showChat('empty')
+    await expect.poll(() => recent.getAttribute('aria-current')).toBeNull()
+    await toggle.click()
+    await folders('工作区一')
+    await showChat('product')
+    await expect.poll(() => matching.getAttribute('aria-selected')).toBe('true')
+    await showChat('empty')
+    await expect.poll(() => matching.getAttribute('aria-selected')).toBe('false')
+    await toggle.click()
+    await expect.poll(keys).toEqual(['session:product'])
     // Hover a different application. Its directory preference must not be
     // taken from the foreground plugin's chronological list.
     await page.getByRole('button', { name: '收起侧边栏' }).click()

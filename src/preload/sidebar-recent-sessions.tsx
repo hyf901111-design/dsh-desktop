@@ -200,18 +200,26 @@ export function SidebarRecentSessions({ page, english, directory }: { page: Rese
     const off = page.subscribeSearch(refresh), offActivity = subscribeSidebarUsage(refresh)
     const offLabels = (window as any).__eworkSkillPresentationV1?.subscribe(refresh)
     document.addEventListener('sherlock:sidebar-filter', refresh)
+    document.addEventListener('sherlock:resident-chat-change', refresh)
     window.addEventListener('sherlock-sidebar-skin', refresh)
     window.addEventListener('sherlock:research-session-engaged', refresh)
     refresh()
     return () => {
       off(); offActivity(); offLabels?.()
       document.removeEventListener('sherlock:sidebar-filter', refresh)
+      document.removeEventListener('sherlock:resident-chat-change', refresh)
       window.removeEventListener('sherlock-sidebar-skin', refresh)
       window.removeEventListener('sherlock:research-session-engaged', refresh)
     }
   }, [page])
   const app = sidebarFilter(document)
-  const rows = page.recentSessions(english, app), current = page.current()
+  const rows = page.recentSessions(english, app)
+  // These apps have no document of their own. A blank right pane must not
+  // select the background document in either version of the session list.
+  const mode = app === 'plugin' ? 'integrations' : app === 'scheduled' ? 'scheduled' : undefined
+  const { eworkResidentChatMode, eworkResidentChatSession } = document.body.dataset
+  const activeConversation = mode ? (mode === eworkResidentChatMode ? eworkResidentChatSession ?? null : null) : undefined
+  const current = activeConversation === undefined ? page.current() : activeConversation
   // The native directory and this slot run in the same renderer. Keep the
   // native workspace tree and its actions; only narrow its session membership.
   const visibleIds = directory && app
@@ -221,7 +229,7 @@ export function SidebarRecentSessions({ page, english, directory }: { page: Rese
     if (!app || !visibleIds) return
     const ids = new Set<string>(JSON.parse(visibleIds))
     const view = {
-      app, ids,
+      app, ids, activeConversation,
       open(id: string) {
         if (!ids.has(id) || sidebarFilter(document) !== app || host.__eworkSidebarDirectory !== view) return
         void openSidebarAppSession(document, app, id).catch(error => page.showError(error))
@@ -235,7 +243,7 @@ export function SidebarRecentSessions({ page, english, directory }: { page: Rese
       delete host.__eworkSidebarDirectory
       window.dispatchEvent(new Event('sherlock:sidebar-directory'))
     }
-  }, [app, visibleIds, page])
+  }, [app, visibleIds, page, activeConversation])
   if (directory) return null
   const sessionMenu = (window as Window & { __sherlockWorkspaceSidebarSkin?: {
     recentSessionMenu?(title: string, english: boolean): SessionMenu
