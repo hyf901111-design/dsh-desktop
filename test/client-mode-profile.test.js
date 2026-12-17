@@ -119,7 +119,7 @@ it('keeps the public source pair alongside the selected image operation without 
  const offline=imageFactoryPrompt('请勿联网，把选区改成深绿色。',{...factory,operation:'region',editBounds:{left:.1,top:.1,right:.9,bottom:.9}})
  expect(names(route('image',offline).wire)).toEqual(['image_generate'])
 })
-it.each(['重新整理下排版','帮我整理一下画布布局','把画布重新排版','重新排一下','请调整留白和标题间距','海报排版优化一下','Please improve the layout','帮我重新整理一下画布','把排版改成左右分栏'])('confines %s to this image turn, even on tool replay',text=>{
+it.each(['整理下这个海报','整理下海报','这张海报帮我整理一下','重新整理下这张宣传海报','请把左侧这张海报整理一下','整理一下这张图','帮我理一理这张图','把这幅图片规整一下','Tidy this poster up','重新整理下排版','帮我整理一下画布布局','把画布重新排版','重新排一下','请调整留白和标题间距','海报排版优化一下','Please improve the layout','帮我重新整理一下画布','把排版改成左右分栏'])('confines %s to this image turn, even on tool replay',text=>{
  const layers={...factory,operation:'layer',wholeCanvas:true,canvasPreview:true,
   targetLayers:[{key:1,kind:'image',label:'底图',description:''},{key:2,kind:'text',label:'主标题',description:'山海长跑'}]}
  const {wire,turn}=route('image',imageFactoryPrompt(text,layers))
@@ -136,6 +136,19 @@ it.each(['重新整理下排版','帮我整理一下画布布局','把画布重�
   for (const tool of ['bash','read','read_image','write','image_generate','image_edit_layer'])
    expect(disallowedModeTool(missing.turn,tool,{})).toBeTruthy()
  }
+})
+
+it('binds inspection to the current poster without authorizing edits or reading older documents',()=>{
+ const prompt=imageFactoryPrompt('这张海报的标题是什么？',{...factory,operation:'inspect',internalReference:false,
+   wholeCanvas:true,canvasPreview:true,targetLayers:[{key:1,kind:'image',label:'图片',description:''}]})
+ const {wire,turn}=route('image',prompt)
+ expect(turn.factory.operation).toBe('inspect')
+ expect(turn.image).toBe(false)
+ expect(names(wire)).toEqual([])
+ expect(modeProfilePrompt(turn)).toContain('只读')
+ const current=message('image',prompt)
+ expect(routeModeTools({messages:[message('image','上一张图','earlier'),current],tools:schemas},turn).messages).toEqual([current])
+ for (const name of ['image_edit_layer','image_generate','Bash']) expect(disallowedModeTool(turn,name,{})).toBeTruthy()
 })
 
 it('keeps layout discussion read-only without affecting explicit documents',()=>{

@@ -10,18 +10,39 @@ export function imageBriefText(text) {
 export function canvasLayoutIntent(text) {
   const body = imageBriefText(text).replace(/“[^”]*”|「[^」]*」|"[^"]*"/gu, '…')
   if (/文档|表格|简历|文件|幻灯片|演示稿|报告|快评|网页|邮件|代码|文章|附件|工作簿|工作表|\b(?:word|excel|slides?|document|spreadsheet|files?|pptx?|docx?|xlsx?|pdf)\b/iu.test(body)) return
+  // A short "tidy this poster" names the object, not the property to
+  // change. Match the whole object in either order, never a request to
+  // extract its copy, sort a set of files or make new artwork.
+  const whole = /^(?:左侧|左边|当前|眼前|上面|这[个张幅份]?|整[个张幅]|此|的|宣传|活动|产品|品牌)*(?:海报|图片?|图像|模板|画面|封面|画稿|设计稿|作品|画布|画板|图层|元素|照片|宣传图|宣传页)$/u
+  const tidyObject = body.split(/[，,。;；!！?？\n]/u).some(clause=>{
+    const brief = clause.trim().replace(/^(?:(?:请你?|麻烦你?|帮我|给我|替我|能否|能不能|再|先|直接|重新|整体|把|将|对)\s*)+/u,'')
+    if (/^(?:please\s+)?(?:tidy(?:\s+up)?|reorganize|straighten(?:\s+up)?)\s+(?:(?:this|the|my|current)\s+)*(?:poster|canvas|image|design|cover)(?:\s+up)?\.?$/iu.test(brief)) return true
+    const parts = brief.replace(/\s+/gu,'').replace(/吧$/u,'').split(/(?:帮我|给我|请)?(?:再|重新|整体)?(?:整理|规整|重整|理一理|摆好|排好|排整齐|理顺)(?:一下|下|好)?/u)
+    return parts.length===2 && (!parts[0] || !parts[1]) && whole.test(parts[0] || parts[1])
+  })
   const layout = /排版|排布|排列|重排|版面|版式|布局|构图|间距|对齐|留白|边距|排一下|排一排|排得|排的|(?:整理|重整|摆好).{0,8}(?:画布|画板|图层|元素)|(?:画布|画板|图层|元素).{0,6}(?:整理|重整|摆好)|\b(?:layout|spacing|alignment|rearrange|reflow|realign|tidy up)\b/iu
-  if (!layout.test(body)) return
+  if (!tidyObject && !layout.test(body)) return
+  if (/(?:提取|列出|列给我|整理成(?:文字|清单|列表))|(?:整理|梳理).{0,10}(?:画布|画板|图层|海报)[上中里的]*(?:文字|内容|文案)(?!的?(?:排版|对齐|间距))/u.test(body)) return 'discuss'
   if (/(?:别|不要|不用|无需|禁止)(?:再|先|直接|帮我|重新|动手)?(?:整理|调整|优化|重排|排版|改|动|执行)|(?:好不好|行不行|可以吗|好吗|吗|么)[。!！\s]*$/u.test(body)) return 'discuss'
   if (/建议|方案|思路|教程|解释|如何|怎么|为什么|觉得|是否|合适吗|只讨论|只分析|不要(?:动手|实际|执行|修改|调整|改图|排版|改动)|不(?:用|要|必)改[。!！,，\s]*$|先不|暂不|请勿|别改|[?？]|\b(?:how|suggest|explain|do not|don.t|advice)\b/iu.test(body)) return 'discuss'
   const direction=body.replace(/(布局|排版|版面|版式|构图|间距|留白|边距)(?:改成|改为|换成|调整为|换个)/gu,'$1调整')
   if (/生成|重新画|重绘|换(?:个|一张|掉|成)|替换|新建|做一|设计一|创建|修改文案|改成|改为|改写|删除|加上|\b(?:create|generate|replace|redraw)\b/iu.test(direction)) return
   const action = /^(?:(?:请你?|麻烦你?|能不能|能否|帮我|给我|把|将|对|再|重新|整体|一下|先|继续|直接|这个|这张|当前|整个|所有|的|上|里|中|下|画布|画板|图片|图像|模板|海报|图层|元素|文字|标题|版面|版式|排版|布局|构图|间距|边距|留白)\s*)*(?:整理|梳理|调整|优化|美化|改善|修改|重排|重做|重整|改进|对齐|排列|排布|排一下|排下|排一排|排得|排的|排版(?:一下|下|吧|$)|改一下|改下|调一下|调下)/u
-  return direction.split(/[，,。;；!！\n]/u).some(part=>action.test(part.trim()) ||
+  return tidyObject || direction.split(/[，,。;；!！\n]/u).some(part=>action.test(part.trim()) ||
     /^(?:please )?(?:rearrange|reflow|realign|tidy up|fix|improve|adjust|clean up|redo|optimize)\b/iu.test(part.trim())) ? 'edit' : 'discuss'
 }
 
-// Only direct image requests bind a turn to the canvas. Discussion stays in the native composer.
+// View-only requests can include the visible scene even when no edit is
+// authorized. No implicit file lookup, canvas history or unrelated uploads.
+export function canvasReadIntent(text) {
+  const body = imageBriefText(text).replace(/“[^”]*”|「[^」]*」|"[^"]*"/gu,'…')
+  if (/文档|表格|文件|附件|目录|文件夹|网页|链接|上一张|另一张|其他会话|怎么(?:新建|创建|打开)|如何(?:新建|创建|打开)|不要(?:读取|看|使用)|不(?:用|要)参考|https?:\/\//iu.test(body)) return false
+  const current = /画布|画板|图层|(?:这[个张幅份]?|左侧|左边|上面|当前|眼前|此|正在编辑).{0,9}(?:海报|图片?|图像|照片|模板|画面|封面|设计稿|作品|宣传页)|\b(?:canvas|this (?:poster|image|picture|design|cover))\b/iu
+  const read = /看|读|分析|识别|检查|提取|整理|总结|评价|描述|概括|列出|列给|有哪些|什么|多少|几个|哪里|问题|建议|吗|[?？]|\b(?:read|see|look|review|describe|what|analy[sz]e|extract|check)\b/iu
+  return current.test(body) && (read.test(body) || canvasLayoutIntent(body)==='discuss')
+}
+
+// Only a direct edit binds a writable canvas. Read-only references are separate.
 export function imageFactoryNeedsCanvas(text, targeted = false, currentCanvas = false) {
   const layout = canvasLayoutIntent(text)
   if (layout) return layout === 'edit' && (targeted || currentCanvas)

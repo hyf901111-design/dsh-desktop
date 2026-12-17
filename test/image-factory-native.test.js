@@ -1503,7 +1503,7 @@ it('distinguishes edits of existing poster copy from advice or free-standing wri
   }
 })
 
-it.each(['换成金科黑客松大赛的主题','重新整理下排版','帮我重新排一下画布','优化一下图层间距和对齐'])('binds %s to the owner canvas and keeps internal images separate from uploads', async (prompt) => {
+it.each(['整理下这个海报','请把左侧这张海报整理一下','帮我理一理这张图','换成金科黑客松大赛的主题','重新整理下排版','帮我重新排一下画布','优化一下图层间距和对齐'])('binds %s to the owner canvas and keeps internal images separate from uploads', async (prompt) => {
   const f=fixture(), sceneId=f.win.crypto.randomUUID(), scope=f.session.sessionId
   const session={...f.session,sessionId:'resident-image-chat'}
   const external={type:'image',name:'素材',mediaType:'image/png',data:'QQ=='}
@@ -1540,6 +1540,47 @@ it.each(['换成金科黑客松大赛的主题','重新整理下排版','帮我�
     for(const notify of f.listeners)notify()
     if(prompt.startsWith('换成')) expect(deliver).not.toHaveBeenCalled()
     else expect(deliver.mock.calls[0][0].detail).toMatchObject({live:true,edits:[{key:1,patch:{cover:true}}]})
+  } finally { f.binding.dispose();await f.win.happyDOM.abort() }
+})
+
+it.each(['看看左侧画板上有什么','这张海报的标题是什么？','帮我分析下这张图的布局，先不要改','读取当前画布的内容','整理一下这张海报里的文字，列给我'])('attaches a current preview without arming a write for %s',async text=>{
+  const f=fixture(), {session,doc,binding}=f, scope=session.sessionId, sceneId=f.win.crypto.randomUUID()
+  const canvasPreview={mediaType:'image/jpeg',data:'Qg=='}
+  const targetLayers=[{key:1,kind:'image',label:'底图',description:'{}'},{key:2,kind:'text',label:'主标题',description:'主动有章法'}]
+  try {
+    doc.body.dataset.workspaceSurface='image-factory'
+    f.events('state',{scope,sceneId,current:true,busy:false})
+    const prepare=vi.fn(({detail})=>{
+      expect(detail).toMatchObject({scope,editSceneId:sceneId,inspect:true})
+      f.events('prepared',{id:detail.id,sessionId:scope,operation:'inspect',size:'1024x1536',width:1008,height:1792,
+        title:'海报',wholeCanvas:true,targetLayers,canvasPreview})
+    })
+    doc.addEventListener('sherlock:image-factory-prepare',prepare)
+    const content=[{type:'text',text}]
+    await binding.prompt(session,content,'queue')
+    expect(prepare).toHaveBeenCalledOnce()
+    const sent=session.prompt.mock.calls[0][0]
+    expect(readImageFactoryContext(sent[0].text)).toMatchObject({operation:'inspect',text,targetLayers,internalReference:false})
+    expect(sent.slice(1)).toEqual([{type:'image',name:'画布预览',...canvasPreview}])
+    expect(imageFactoryDisplayContent(sent)).toEqual(content)
+    expect(f.listeners.size).toBe(0)
+  } finally { f.binding.dispose();await f.win.happyDOM.abort() }
+})
+
+it('never attaches another tab or the current scene in place of a supplied picture',async()=>{
+  const f=fixture(),{session,doc,binding}=f,scope=session.sessionId,sceneId=f.win.crypto.randomUUID()
+  try {
+    doc.body.dataset.workspaceSurface='image-factory'
+    f.events('state',{scope,sceneId,current:true,busy:false})
+    const question={type:'text',text:'看看这张图有什么问题？'}
+    for(const parts of [[question,{type:'image',name:'素材',mediaType:'image/png',data:'QQ=='}],
+      [{type:'text',text:'整理下附件文档'}],[{type:'text',text:'不要参考画布，看看附件。'}]]){
+      await binding.prompt(session,parts,'queue')
+      expect(session.prompt).toHaveBeenLastCalledWith(parts,'queue')
+    }
+    f.events('state',{scope:'other-tab',sceneId,current:true,busy:false})
+    await expect(binding.prompt(session,[question],'queue')).rejects.toThrow('切换')
+    expect(session.prompt).toHaveBeenCalledTimes(3)
   } finally { f.binding.dispose();await f.win.happyDOM.abort() }
 })
 

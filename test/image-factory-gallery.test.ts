@@ -4,9 +4,30 @@ import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import { ImageFactoryGallery, galleryArtwork } from '../src/preload/image-factory/gallery'
 import { galleryExamples } from '../src/preload/image-factory/gallery-examples'
-import { galleryPhotoPlacement, galleryTemplateLayers } from '../src/preload/image-factory/gallery-layout'
+import type { ImageScene } from '../src/preload/image-factory/layers'
+import { displacedTemplatePositions, galleryPhotoPlacement, galleryTemplateLayers } from '../src/preload/image-factory/gallery-layout'
 import { marketingExamples } from '../src/preload/image-factory/marketing-templates'
 import { marketingPrompts } from '../src/preload/image-factory/marketing-prompts'
+
+it('only recovers displaced positions for intact full-bleed layered designs', () => {
+  const example = galleryExamples.find(item => item.id === 'efund-active-prism')!
+  const size = { width: 1008, height: 1792 }
+  const layers = galleryTemplateLayers(example, size, zh => zh, () => crypto.randomUUID())
+  const data = Uint8Array.from(atob(galleryArtwork(example.id)!.split(',')[1]!), c => c.charCodeAt(0))
+  const photo = { kind: 'image', id: 'photo', assetId: 'source', mediaType: 'image/jpeg', raster: size, data,
+    frame: { x: -.34, y: -.07, width: 1, height: 1 } } as const
+  const scene = { ...size, id: 'scene', title: example.title[0], layers: [photo, ...layers.map((l, i) => i === 4 ? { ...l, x: .55 } : l)] } as ImageScene
+  const positions = displacedTemplatePositions(scene, galleryArtwork)
+  expect(positions).toHaveLength(22)
+  expect(positions).toEqual([{ x: 0, y: 0 }, ...layers.map(({ x, y }) => ({ x, y }))])
+  expect(scene.layers[5]).toMatchObject({ x: .55 })
+  const edited = scene.layers.map(l => l.kind === 'text' ? { ...l, text: 'edited' } : l)
+  expect(displacedTemplatePositions({ ...scene, layers: edited }, galleryArtwork)).toBeUndefined()
+  expect(displacedTemplatePositions({ ...scene, layers: [scene.layers[0]!, ...layers] }, galleryArtwork)).toBeUndefined()
+  expect(displacedTemplatePositions(scene, () => undefined)).toBeUndefined()
+  data[10] = data[10]! ^ 1
+  expect(displacedTemplatePositions(scene, galleryArtwork)).toBeUndefined()
+})
 
 it('shows only E Fund templates and offers a separate image-only prompt gallery without category filters', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)

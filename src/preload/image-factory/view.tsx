@@ -18,7 +18,7 @@ import { imageFactoryFontFaces } from './fonts'
 import { LiveLayerHighlight, useLiveLayerHighlights } from './live-layer-highlights'
 import { galleryArtwork, ImageFactoryGallery } from './gallery'
 import { galleryExamples, type GalleryExample } from './gallery-examples'
-import { galleryPhotoPlacement, galleryTemplateLayers } from './gallery-layout'
+import { displacedTemplatePositions, galleryPhotoPlacement, galleryTemplateLayers } from './gallery-layout'
 import { duplicateLayers, groupLayers, isEditableLayer, layerUnitId, removeLayerUnits, resizeCanvas, scaleGroup, transformLayers, translateLayers, ungroupLayers,
   type EditableLayer } from './layer-groups'
 import { ImageTaskTabs, type TaskAction, type TaskTabs } from './task-tabs'
@@ -1183,7 +1183,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       job.release(); if (mounted.current) refreshBusy()
     }
     const prepare = async (event: Event) => {
-      const { id, sessionId, scope: requestedScope, prompt, uploaded, region, cutout, layers, editSceneId } = (event as CustomEvent).detail ?? {}
+      const { id, sessionId, scope: requestedScope, prompt, uploaded, region, cutout, layers, editSceneId, inspect } = (event as CustomEvent).detail ?? {}
       if (doc.body.dataset.workspaceSurface !== 'image-factory' || typeof id !== 'string' ||
           typeof sessionId !== 'string' || !validCanvasScope(sessionId) || typeof prompt !== 'string') return
       const reply = (data: object) => emit('prepared', { id, sessionId, ...data })
@@ -1209,12 +1209,14 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
         if (!mounted.current || doc.body.dataset.workspaceSurface !== 'image-factory' || !ownsScope())
           throw Error(t('当前工作区已变化。', 'The active workspace changed.'))
         const editingShownScene = editSceneId !== undefined
+        if (inspect && (!editingShownScene || layers || region || cutout || uploaded))
+          throw Error(t('当前画布无法读取，请重试。', 'The current canvas cannot be read. Please retry.'))
         if (editingShownScene && (!ready?.layers.length || ready !== shownScene.current || ready.id !== editSceneId))
           throw Error(t('当前画板已变化，请重试。', 'The current canvas changed. Try again.'))
         const newImage = !editingShownScene && !layers && !region && !cutout && (galleryScope === requestedScope || startsNewImage(prompt))
         const base = newImage ? undefined : ready
         const wholeCanvas = !layers && !region && !cutout && !!base &&
-          (base.layers.length > 1 || editingShownScene && base.layers.length === 1 && base.layers[0]?.kind !== 'image')
+          (inspect || base.layers.length > 1 || editingShownScene && base.layers.length === 1 && base.layers[0]?.kind !== 'image')
         const targets: CanvasJob['targets'] = wholeCanvas ? base.layers.map((layer, index) => ({ key: index + 1, layer })) : layers?.map((reference: { sceneId: string; layerId: string; key: number; label: string }) => {
           const layer = base?.id === reference.sceneId ? base.layers.find(item => item.id === reference.layerId) : undefined
           if (!layer) throw Error(t('引用的图层已变化，请重新选择。', 'A referenced layer changed. Select it again.'))
@@ -1245,15 +1247,17 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
           area: selection, frame: regionEditFrame(selection, outputSize, projected ?? image.raster),
           preserveTransparency: preservesRegionTransparency(prompt), original: projected,
         } : undefined
-        job = { id, sessionId, scope: requestedScope, scene: base, edit, targets, cutout: cutout === true, size, title, delivering: false, release: releaseSource,
-          layoutOnly:wholeCanvas && canvasLayoutIntent(prompt)==='edit' }
-        active.current.set(id, job)
+        if (!inspect) {
+          job = { id, sessionId, scope: requestedScope, scene: base, edit, targets, cutout: cutout === true, size, title, delivering: false, release: releaseSource,
+            layoutOnly:wholeCanvas && canvasLayoutIntent(prompt)==='edit' }
+          active.current.set(id, job)
+        }
         let reference
         if (edit && painted && base) {
           const { canvas, context } = canvasFor(doc, base)
           await drawLayers(context, base)
           composition = await loadRaster(doc, await encode(canvas))
-          if (active.current.get(id) !== job) throw Error(t('图片编辑已经结束。', 'The edit has ended.'))
+          if (!job || active.current.get(id) !== job) throw Error(t('图片编辑已经结束。', 'The edit has ended.'))
           edit.composition = composition
           reference = await referenceData(doc, composition, { frame: edit.frame, size: outputSize })
         } else if (cutout && image) {
@@ -1266,13 +1270,14 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
           }
           if (blob.size > byteLimit) throw Error(t('图片过大，请缩小后再去背景。', 'The image is too large. Resize it before removing its background.'))
           reference = { data: await blobData(doc, blob), mediaType: blob.type }
-        } else reference = image
+        } else reference = image && !inspect
           ? await referenceData(doc, projected ?? image.raster, edit && { frame: edit.frame, size: outputSize })
           : undefined
         const canvasPreview = wholeCanvas ? await chatCanvasPreview(doc, base) : undefined
-        if (active.current.get(id) !== job || !mounted.current || doc.body.dataset.workspaceSurface !== 'image-factory' ||
+        if ((job && active.current.get(id) !== job) || !mounted.current || doc.body.dataset.workspaceSurface !== 'image-factory' ||
             !ownsScope() || editingShownScene && (workspace.getSnapshot().scene !== base || shownScene.current !== base))
           throw Error(t('当前工作区已变化。', 'The active workspace changed.'))
+        const anchors = job?.layoutOnly && base && !uploaded ? displacedTemplatePositions(base, galleryArtwork) : undefined
         const targetLayers = targets?.map(({ key, layer }, index) => {
           const description = layer.kind === 'text' ? JSON.stringify({ text: layer.text, color: layer.color,
             fontSize: layer.fontSize, weight: layer.weight, align: layer.align }) : layer.kind === 'shape' ? layer.color :
@@ -1282,6 +1287,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
           let details = description
           if (wholeCanvas) details = JSON.stringify({
             content: layer.kind === 'text' ? layer.text : description,
+            ...(anchors && { templatePosition: anchors[index] }),
             ...(layer.kind === 'image' ? imageLayerFrame(layer, base!) : { x: layer.x, y: layer.y, width: layer.width }),
             ...(layer.kind !== 'text' && layer.kind !== 'image' && { height: layer.height }),
             ...(layer.kind === 'text' && {fontSize:layer.fontSize,color:layer.color,weight:layer.weight,align:layer.align}),
@@ -1291,12 +1297,13 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
           else if (layer.kind === 'brand' && layer.colors) details = JSON.stringify({asset: layer.asset, colors: layer.colors})
           return { key, kind: layer.kind, label: label || t('图层', 'Layer'), description: details.slice(0, 1800) }
         })
-        reply({ operation: targets ? 'layer' : cutout ? 'cutout' : edit ? 'region' : reference || uploaded ? 'edit' : 'generate', size: output,
+        reply({ operation: inspect ? 'inspect' : targets ? 'layer' : cutout ? 'cutout' : edit ? 'region' : reference || uploaded ? 'edit' : 'generate', size: output,
           width: target.width, height: target.height, title, reference, canvasPreview, targetLayers, wholeCanvas, editBounds: edit && regionEditBounds(edit.area, edit.frame) })
       } catch (error) {
-        if (job) release(job); else releaseSource()
+        if (job) release(job)
         reply({ error: errorLabel(error, t('无法读取画布。', 'Could not read the canvas.')) })
       } finally {
+        if (!job) releaseSource()
         uiOperations.current.delete(requestedScope)
         if (mounted.current) refreshBusy()
       }

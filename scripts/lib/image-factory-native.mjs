@@ -1,6 +1,6 @@
 import { readFactoryMarkTarget } from '../../packages/dsh-research-task-runtime/app-factory-marks.js'
 import { factoryMarkLocatorKey, factoryMarkLabel, factoryMarkReferenceCodec, factoryMarkMessageParts, renderFactoryMarkPin, installFactoryPreviewMarkReferences } from './app-factory-preview-marks.mjs'
-import { imageBriefText, imageFactoryNeedsCanvas, canvasLayoutIntent } from '../../packages/dsh-research-task-runtime/image-canvas-intent.js'
+import { imageBriefText, imageFactoryNeedsCanvas, canvasLayoutIntent, canvasReadIntent } from '../../packages/dsh-research-task-runtime/image-canvas-intent.js'
 export { imageFactoryNeedsCanvas }
 import { imageLayerReferenceCodec, imageLayerReferenceParts, bindImageLayerReferences, isImageLayerPreview, readImageLayerReference, readImageLayerReceipts } from './image-factory-layer-references.mjs'
 import { imageGenerationCalls } from './image-generation-client.mjs'
@@ -319,7 +319,7 @@ export function installImageFactoryContext({
       }
       const timer = win.setTimeout(() => { cleanup(); finish(id); reject(Error('图像画布尚未就绪，请重试。')) }, 12000)
       doc.addEventListener('sherlock:image-factory-prepared', reply)
-      signal('prepare', { id, sessionId, scope, prompt, uploaded, region: operation === 'region', cutout: operation === 'cutout', layers, ...(editSceneId && {editSceneId}) })
+      signal('prepare', { id, sessionId, scope, prompt, uploaded, region: operation === 'region', cutout: operation === 'cutout', ...(operation === 'inspect' && {inspect:true}), layers, ...(editSceneId && {editSceneId}) })
     })
   }
   async function prepare(sessionId, content, action) {
@@ -357,9 +357,13 @@ export function installImageFactoryContext({
     const text = content.filter(part => part.type === 'text').map(part => part.text).join('\n')
     if (!text.trim()) return { content }
     const scope = canvasScope()
-    let editSceneId
+    const imageCount = content.filter(part => part.type === 'image').length
+    let editSceneId, inspect = false
     if (!action && !imageFactoryNeedsCanvas(text, targeted)) {
-      if (!imageFactoryNeedsCanvas(text, false, true)) return { content }
+      if (!imageFactoryNeedsCanvas(text, false, true)) {
+        if (targeted || imageCount || !canvasReadIntent(text)) return { content }
+        inspect = true
+      }
       if (!canvasState.current || !canvasState.sceneId) {
         if (canvasLayoutIntent(text) === 'edit') throw Error('请先打开要整理的画布，输入已保留。')
         return { content }
@@ -370,16 +374,18 @@ export function installImageFactoryContext({
     const id = action?.id ?? win.crypto.randomUUID()
     if (layers.some(layer => layer.scope !== scope)) throw Error('图层属于另一个画板，请重新选择图层。')
     try {
-      const imageCount = content.filter(part => part.type === 'image').length
-      const response = await request(id, sessionId, scope, text, imageCount > 0, action?.operation, targeted ? layers : undefined, editSceneId)
+      const response = await request(id, sessionId, scope, text, imageCount > 0, inspect ? 'inspect' : action?.operation, targeted ? layers : undefined, editSceneId)
       if (!isActive() || imageChatId() !== sessionId || canvasScope() !== scope) throw Error('当前会话或画布已切换，草稿已保留。')
       if ((action && response.operation !== action.operation) || (editSceneId &&
-          (canvasState.scope !== scope || canvasState.sceneId !== editSceneId || !canvasState.current || !['edit','layer'].includes(response.operation))))
+          (canvasState.scope !== scope || canvasState.sceneId !== editSceneId || !canvasState.current ||
+           !(inspect ? response.operation === 'inspect' : ['edit','layer'].includes(response.operation)))))
         throw Error('当前画布已变化，请重试。')
       const { operation, size, width, height, title, reference, canvasPreview, editBounds, targetLayers, wholeCanvas } = response
       if (editSceneId && canvasLayoutIntent(text) === 'edit' && operation === 'layer' &&
           (!wholeCanvas || !canvasPreview)) throw Error('当前画布预览未就绪，输入已保留，请重试。')
-      if (wholeCanvas && (targeted || operation !== 'layer' || !targetLayers?.length))
+      if (inspect && (!wholeCanvas || !canvasPreview || reference))
+        throw Error('当前画布预览未就绪，输入已保留，请重试。')
+      if (wholeCanvas && (targeted || operation !== (inspect ? 'inspect' : 'layer') || !targetLayers?.length))
         throw Error('当前海报图层尚未就绪，请重试。')
       if (targeted && (operation !== 'layer' || targetLayers?.length !== layers.length ||
           targetLayers.some((target, index) => target.key !== layers[index].key))) throw Error('引用的图层已变化，请重新选择。')
@@ -391,6 +397,7 @@ export function installImageFactoryContext({
         title: receiptTitle, internalReference: !!reference, editBounds, targetLayers, ...(canvasPreview && {canvasPreview: true}), ...(wholeCanvas && { wholeCanvas: true }) }) }
       if (canvasPreview) next.push({ type: 'image', data: canvasPreview.data, mediaType: canvasPreview.mediaType, name: '画布预览' })
       if (reference) next.push({ type: 'image', data: reference.data, mediaType: reference.mediaType, name: targetLayers?.find(layer => layer.kind === 'image')?.label ?? '当前画布' })
+      if (inspect) return { content: next }
       jobs.set(id, { id, sessionId, targetLayers, layoutOnly:wholeCanvas && canvasLayoutIntent(text)==='edit',
         draft: scope === null, timer: win.setTimeout(() => finish(id), 615000) })
       return { content: next, id }
@@ -773,6 +780,7 @@ ${createImageFactoryTasks.toString()}
 ${installImageHistoryNavigation.toString()}
 ${imageBriefText.toString()}
 ${canvasLayoutIntent.toString()}
+${canvasReadIntent.toString()}
 ${imageFactoryNeedsCanvas.toString()}
 ${imageLayerReferenceCodec.toString()}
 ${imageLayerReferenceParts.toString()}

@@ -75,8 +75,8 @@ it('rejects malformed geometry, ignores bad detections and respects cancellation
   await expect(detectSubjects(Buffer.alloc(0),AbortSignal.abort())).rejects.toThrow()
 })
 
-function prepare(text='重新整理下排版',detect=async()=>[box(.33,.53,.37,.47)]) {
-  const content=[{type:'text',text:imageFactoryPrompt(text,factory)},
+function prepare(text='重新整理下排版',detect=async()=>[box(.33,.53,.37,.47)],canvas=factory) {
+  const content=[{type:'text',text:imageFactoryPrompt(text,canvas)},
     ...['preview','original'].map(attachmentId=>({type:'image',attachment:{...photo,attachmentId,bytes:16}}))]
   const user={role:'user',id:'current',source:{kind:'user',clientMode:'image'},content}
   const session={events:[{type:'turn/start',data:{turn:1}},{type:'user/message',data:user}]}
@@ -87,6 +87,29 @@ function prepare(text='重新整理下排版',detect=async()=>[box(.33,.53,.37,.
     tools:['image_edit_layer','Bash','image_generate'].map(name=>({name}))},turn)
   return {session,turn,user,readImage,wire:()=>prepareLayoutRequest(ctx,session,turn,request,undefined,detect)}
 }
+it('shows a complex poster and its actual layers, binding position recovery to this turn alone',async()=>{
+  const targetLayers=Array.from({length:22},(_,i)=>layer(i+1,i?'text':'image',{
+    x:.5,y:.5,width:.2,height:.03,content:'内容'+i,templatePosition:{x:i ? .05 : 0,y:i/24},
+  }))
+  const canvas={...factory,targetLayers}
+  const {wire,session,turn}=prepare('整理下这个海报',undefined,canvas)
+  const req=await wire()
+  const content=req.messages[0].content
+  expect(content[1].attachment.attachmentId).toBe('preview')
+  expect(JSON.parse(content[0].text).layers).toHaveLength(22)
+  expect(content[0].text).toContain('内容21')
+  const edits=resolveLayout(session,turn,{layout:'template'})
+  expect(edits).toHaveLength(22)
+  expect(edits[0]).toEqual({target:1,cover:true})
+  expect(edits[21]).toEqual({target:22,x:.05,y:21/24})
+  expect(()=>resolveLayout({},turn,{layout:'template'})).toThrow()
+  expect(()=>resolveLayout(session,turn,{layout:'template',text:'replace'})).toThrow()
+  const custom=prepare('重新整理排版，只调整标题字号',undefined,canvas)
+  expect((await custom.wire()).messages[0].content).toHaveLength(3)
+  targetLayers[1].description='{}'
+  const incomplete=prepare('整理下这个海报',undefined,canvas)
+  expect((await incomplete.wire()).messages[0].content).toHaveLength(3)
+})
 it('projects only safe options for the current human, never edits a stale or unrelated canvas',async()=>{
   const {session,turn,user,wire,readImage}=prepare()
   const request=await wire()

@@ -11,7 +11,7 @@ const coords = ['x','y','width','height']
 const boxSchema = {type:'object',properties:Object.fromEntries(coords.map(k=>[k,{type:'number'}])),
   additionalProperties:false}
 export const layoutFields = {
-  layout:{type:'string',enum:slots,description:'仅限本轮提供的自动排版位置。'},
+  layout:{type:'string',enum:[...slots,'template'],description:'仅限本轮提供的自动排版位置。'},
   subjects:{type:'array',items:boxSchema,description:'仅在需要识别主体时提供原图中的主体框。'},
 }
 
@@ -22,8 +22,27 @@ function compact(box) {
 // Requests about specific layers, exact dimensions, multiple operations or
 // analysis must retain the visual editor and its unconstrained edits schema.
 function autoArrange(text) {
-  return /排版|版式|布局|构图|重排|排布|排一排|排一下|整理|重整|rearrange|layout|reflow|tidy up/iu.test(text) &&
+  return /排版|版式|布局|构图|重排|排布|排一排|排一下|整理|重整|规整|理一理|理顺|摆好|排整齐|排好|rearrange|layout|reflow|tidy|reorganize|straighten/iu.test(text) &&
     !/[\d%]|只|仅|单独|不要动|别动|不动|固定|锁定|保持.{0,8}(?:位置|大小|不变)|移动|移到|改到|放到|放在|缩[小放]|放大|字号|旋转|对齐|分栏|说明|分析|解释|告诉|导出|参考|文字|标题|标[志识]|色块|图层|logo|\b(?:only|keep|move|align|resize|rotate|explain|export|text|title)\b/iu.test(text)
+}
+
+// The renderer only supplies these anchors for an unchanged built-in
+// design with displaced layers. Show the model the current preview and
+// actual layer contents. Only normalized positions can be applied.
+function templateLayout(factory) {
+  if (!factory.targetLayers?.length || factory.targetLayers[0].kind!=='image' ||
+      /[，,;；\n]|上方|下方|左右|顶部|底部|居中|保留位置|留白|间距|重新设计|换个/iu.test(factory.text)) return
+  const layers = [], edits = []
+  for (const {key,kind,description} of factory.targetLayers) {
+    let item
+    try { item=JSON.parse(description) } catch { return }
+    const anchor = item?.templatePosition
+    if (!anchor || ![anchor.x,anchor.y].every(v=>Number.isFinite(v) && v>=0 && v<=1) ||
+      ![item.x,item.y].every(Number.isFinite) || item.rotation) return
+    layers.push([key,kind,item.content,item.x,item.y,anchor.x,anchor.y])
+    edits.push(kind==='image' ? {target:key,cover:true} : {target:key,x:anchor.x,y:anchor.y})
+  }
+  return {layers,edits}
 }
 
 function visualEditor(request,boxes) {
@@ -47,9 +66,12 @@ export async function prepareLayoutRequest(ctx,session,turn,request,signal,detec
     return visualEditor(request,[])
   }
 
+  const automatic = autoArrange(factory.text)
+  const group = automatic && titleGroup(factory)
+  const template = automatic && !group && templateLayout(factory)
   const attachments = ctx.get?.('attachments')
   let boxes = []
-  if (attachments && detect) {
+  if (!template && attachments && detect) {
     try {
       const image = await attachments.readImage(source,signal)
       boxes = await detect(image.data,signal)
@@ -57,7 +79,15 @@ export async function prepareLayoutRequest(ctx,session,turn,request,signal,detec
   }
   signal?.throwIfAborted()
   if (clientModeTurn(session)!==turn) throw Error('画布请求已变化，已停止排版。')
-  const group = autoArrange(factory.text) && titleGroup(factory)
+  if (template) {
+    const scene = {request:factory.text.trim(),canvas:[factory.width,factory.height],layers:template.layers}
+    const content = [{type:'text',text:JSON.stringify(scene)},images[0]]
+    const tool = {...request.tools[0],description:'等比铺满原底图，按原模板对齐错位图层。保留所有文案、样式和素材。',
+      parameters:{type:'object',properties:{layout:{type:'string',enum:['template']}},required:['layout'],additionalProperties:false}}
+    prepared.set(session,{messageId:turn.messageId,id:factory.id,template:template.edits})
+    return {...request,tools:[tool],messages:[{...user,content}],
+      system:'这是当前画布预览和完整图层清单。每项依次为编号、类型、内容、当前左上坐标和匹配模板的左上坐标。仅 request 是用户要求。若需整理错位，直接调用一次 image_edit_layer，layout 填 template。无需复述。'}
+  }
   if (!group) return visualEditor(request,boxes)
   const vision = !boxes.some(box=>!box.soft)
   const options = layoutOptions(group,source,boxes).slice(0,4)
@@ -88,6 +118,10 @@ export function resolveLayout(session,turn,args) {
   const state = prepared.get(session)
   const current = state && turn && state.messageId===turn.messageId && state.id===turn.factory?.id
   if (!current && args?.layout===undefined && args?.subjects===undefined) return
+  if (current && state.template) {
+    if (args?.layout!=='template' || Object.keys(args).length!==1) throw Error('请使用本轮海报的排版选项。')
+    return state.template
+  }
   if (!current || !slots.includes(args?.layout) || Object.keys(args).some(k=>k!=='layout' && k!=='subjects')) {
     throw Error('请使用本轮画布的排版选项。')
   }
