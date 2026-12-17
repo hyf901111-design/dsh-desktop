@@ -63,14 +63,46 @@ export function sidebarAppSessions(lookup: Lookup, changed: () => void) {
   }
 }
 
+// The sidebar renderer and the preload run in separate Electron worlds.
+// Only send cloneable data across them, never promise callbacks.
+const openEvent = 'sherlock:sidebar-app-session'
+const resultEvent = 'sherlock:sidebar-app-session-result'
+
 export function openSidebarAppSession(doc: Document, app: NavigationApp, sessionId: string) {
+  const win = doc.defaultView!
+  const requestId = win.crypto.randomUUID()
   return new Promise<void>((resolve, reject) => {
-    const win = doc.defaultView!
-    const event = new win.CustomEvent('sherlock:sidebar-app-session', {
-      detail: {app, sessionId, resolve, reject}, cancelable: true
-    })
-    if (doc.dispatchEvent(event)) reject(Error('当前工作区暂不可用'))
+    const finish = (error?: string) => {
+      win.clearTimeout(timer)
+      doc.removeEventListener(resultEvent, reply)
+      if (error) reject(Error(error))
+      else resolve()
+    }
+    const reply = (event: Event) => {
+      const result = (event as CustomEvent).detail
+      if (result?.requestId === requestId) finish(result.ok === true ? undefined : '无法打开此会话')
+    }
+    const timer = win.setTimeout(() => finish('打开会话超时，请重试'), 15000)
+    doc.addEventListener(resultEvent, reply)
+    if (doc.dispatchEvent(new win.CustomEvent(openEvent, {
+      detail: {app, sessionId, requestId}, cancelable: true
+    }))) finish('当前工作区暂不可用')
   })
+}
+
+export function onSidebarAppSession(doc: Document, open: (app: NavigationApp, sessionId: string) => Promise<unknown>) {
+  const listener = (event: Event) => {
+    const {app, sessionId, requestId} = (event as CustomEvent).detail ?? {}
+    if (!isNavigationApp(app) || typeof sessionId !== 'string' || !sessionId ||
+        typeof requestId !== 'string' || !requestId) return
+    event.preventDefault()
+    const reply = (ok: boolean) => doc.dispatchEvent(new doc.defaultView!.CustomEvent(resultEvent, {
+      detail: {requestId, ok}
+    }))
+    void open(app, sessionId).then(() => reply(true), () => reply(false))
+  }
+  doc.addEventListener(openEvent, listener)
+  return () => doc.removeEventListener(openEvent, listener)
 }
 
 // Bind only the shortcuts actually on the rail. Reordering or replacing a slot

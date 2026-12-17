@@ -1,6 +1,6 @@
 import { it, expect, vi } from 'vitest'
 import { Window } from 'happy-dom'
-import { sidebarAppSessions, sidebarFilter, watchSidebarApps } from '../src/preload/sidebar-app-sessions'
+import { onSidebarAppSession, openSidebarAppSession, sidebarAppSessions, sidebarFilter, watchSidebarApps } from '../src/preload/sidebar-app-sessions'
 
 const row = (id: string, time=1) => ({sessionId:id, title:id, area:'workspaces' as const,key:id,time})
 it('keeps mixed sessions in every used app, adds saved documents, and does not change the Home list', async () => {
@@ -53,4 +53,26 @@ it('tracks rail replacements, hidden items, expansion and Home without retaining
   expect(sidebarFilter(doc)).toBeUndefined()
   close()
   await w.close()
+})
+
+it('routes concurrent opens across isolated worlds using only serializable payloads and matched replies', async () => {
+  const win = new Window()
+  const doc = win.document as unknown as Document
+  const packets: unknown[] = []
+  for (const name of ['sherlock:sidebar-app-session','sherlock:sidebar-app-session-result']) {
+    doc.addEventListener(name, event => packets.push(structuredClone((event as CustomEvent).detail)))
+  }
+  const dispose = onSidebarAppSession(doc, async (app, id) => {
+    if (app !== 'scheduled' || id !== 'one') throw Error('unavailable')
+  })
+  try {
+    const a = openSidebarAppSession(doc, 'scheduled', 'one')
+    const b = openSidebarAppSession(doc, 'plugin', 'two')
+    expect(await Promise.allSettled([a,b])).toMatchObject([{status:'fulfilled'},{status:'rejected'}])
+    expect(packets).toHaveLength(4)
+    expect(packets[0]).toMatchObject({app:'scheduled',sessionId:'one',requestId:expect.any(String)})
+    expect(packets[1]).toMatchObject({app:'plugin',sessionId:'two',requestId:expect.any(String)})
+    dispose()
+    await expect(openSidebarAppSession(doc,'plugin','two')).rejects.toThrow('当前工作区暂不可用')
+  } finally { await win.happyDOM.close() }
 })

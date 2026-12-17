@@ -88,8 +88,9 @@ beforeAll(async () => {
         page.recentSessions=(en,filter)=>all(en).filter(row=>!filter || filter===app&&row.sessionId==='s2')
         document.addEventListener('sherlock:sidebar-app-session',event=>{
           event.preventDefault()
-          events.push([event.detail.app,event.detail.sessionId])
-          event.detail.resolve()
+          const {app,sessionId,requestId}=structuredClone(event.detail)
+          events.push([app,sessionId])
+          document.dispatchEvent(new CustomEvent('sherlock:sidebar-app-session-result',{detail:{requestId,ok:true}}))
         })
       },project:()=>{
         const host=document.createElement('div');host.className='eb-root';host.dataset.nativePage='true';host.dataset.nativeMenus='true';
