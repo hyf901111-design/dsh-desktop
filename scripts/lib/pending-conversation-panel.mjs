@@ -1,6 +1,18 @@
 const START='/* pending-conversation-panel:start:v1 */',END='/* pending-conversation-panel:end:v1 */'
 const exact=(s,a,b)=>{if(s.split(a).length!==2)throw Error('Pending conversation panel anchor drift: '+a.slice(0,100));return s.replace(a,b)}
-export function stripPendingConversationPanel(source){const at=source.indexOf(START);if(at<0)return source;const end=source.indexOf(END,at);if(end<0)throw Error('Pending panel journal missing');const pairs=JSON.parse(source.slice(at+START.length,end));source=source.slice(0,at)+source.slice(end+END.length);for(const[a,b]of pairs.reverse())source=exact(source,b,a);return source}
+export function stripPendingConversationPanel(source, recordedVariant) {
+ const at=source.indexOf(START)
+ if(at<0)return source
+ const end=source.indexOf(END,at)
+ if(end<0)throw Error('Pending panel journal missing')
+ const pairs=JSON.parse(source.slice(at+START.length,end))
+ source=source.slice(0,at)+source.slice(end+END.length)
+ for(const [before,after] of pairs.reverse()) {
+  const expected = recordedVariant && !source.includes(after) ? recordedVariant(after) : after
+  source=exact(source,expected,before)
+ }
+ return source
+}
 /** Keep a sessionless draft in the existing global store; all UI stays native. */
 export function patchPendingConversationPanel(input){
  let source=stripPendingConversationPanel(input);const pairs=[],replace=(a,b)=>{source=exact(source,a,b);pairs.push([a,b])}

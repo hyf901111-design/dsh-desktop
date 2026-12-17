@@ -1520,7 +1520,7 @@ function patchRightPanelDrag(source) {
 function patchRightPanel(source) {
   // Apply management changes before the pending-panel journal captures Sidebar.
   // Later edits inside that function would invalidate its exact restore record.
-  return patchPendingConversationPanel(patchManagementPane(patchRightPanelDrag(stripPendingConversationPanel(source))))
+  return patchPendingConversationPanel(patchManagementPane(patchRightPanelDrag(source)))
 }
 
 // Let the sidebar own deduplication, tab selection, splits and teardown. Only the
@@ -1563,9 +1563,13 @@ export function patchBetterSidebarClient(source) {
 }
 
 function patchBetterSidebarLayout(source) {
+  // A locally installed profile can contain the management pane added after
+  // journaling Sidebar. Accept only that exact transformation when restoring it.
+  source = stripPendingConversationPanel(source, recorded =>
+    recorded.startsWith('function Sidebar(props) {') && source.includes('/* sherlock:management-pane:v1 */')
+      ? patchManagementPane(recorded) : recorded)
   if(source.includes('/* sherlock:native-knowledge-editor:v1 */'))
     return patchSidebarPptxToolbar(patchRightPanel(patchResidentConversationTab(patchSidebarSystemTitles(patchResearchTabIcons(source)))))
-  source=stripPendingConversationPanel(source)
   source = patchSubagentAvatars(source, 'task-tree')
   source = patchSidebarPptxToolbar(source)
   source = patchResearchTabIcons(source)
