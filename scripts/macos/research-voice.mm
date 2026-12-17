@@ -73,6 +73,7 @@ static void DeliverEvent(napi_env env, napi_value callback, void *, void *data) 
 @property(nonatomic) NSUInteger generation;
 @property(nonatomic) double startedAt;
 @property(nonatomic) double lastSpeechAt;
+@property(nonatomic) BOOL retriedIdle;
 @property(nonatomic) double stoppedAt;
 @property(nonatomic, strong) AVAudioEngine *engine;
 @property(nonatomic, strong) SFSpeechRecognizer *recognizer;
@@ -433,6 +434,15 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 
 - (void)result:(SVVoiceSession *)session text:(NSString *)text final:(BOOL)final failed:(BOOL)failed {
   if (![self current:session] || [session.state isEqualToString:@"authorizing"]) return;
+  // Speech can end an idle recognition request independently of the audio
+  // engine. Replace it once, without treating silence as a spoken command.
+  if ([session.requestID hasPrefix:@"command-"] && [session.state isEqualToString:@"listening"] &&
+      (failed || final) && !session.retriedIdle && !session.transcript.length &&
+      ![text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length) {
+    session.retriedIdle = YES;
+    [self rotateCommand:session submit:NO];
+    return;
+  }
   if ([session.requestID hasPrefix:@"command-"] && (failed || (final &&
       (![session.state isEqualToString:@"transcribing"] ||
        ![text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length)))) {
@@ -457,6 +467,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   if (final && session.segmentPending) {
     VoiceEvent event;
     event.type = "utterance"; event.requestID = session.requestID.UTF8String; event.text = text.UTF8String;
+    session.retriedIdle = NO;
     session.segmentPending = NO;
     session.transcript = @"";
     session.heardSpeech = NO;
@@ -511,6 +522,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
         now - std::max(session.lastSpeechAt, session->lastSoundTime.load()) >= 0.85) {
       [self rotateCommand:session submit:YES];
     } else if (elapsed >= 45 && !session.transcript.length && quiet) {
+      session.retriedIdle = NO;
       [self rotateCommand:session submit:NO];
     } else if (elapsed >= 90) {
       [self error:@"incomplete" message:@"指令过长，未执行，请分段说。" session:session];

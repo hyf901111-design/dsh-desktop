@@ -296,3 +296,20 @@ test('command endpointing waits for quiet and stable text, then accepts exactly 
   assert.equal(events.some(e => e.type === 'final' || e.type === 'error'),false)
   native.cancel(id)
 })
+
+test('a silent terminal request can recover without submitting or looping on errors', async () => {
+  const id = 'command-idle'
+  native.start(id, 'zh-CN')
+  native.__testAuthorize(id)
+  native.__testResult(id, '', true, false)
+  native.__testResult(id, '打开网页', false, false)
+  native.__testTick(id, 2, 1, true, 0)
+  native.__testResult(id, '打开网页', true, false)
+  native.__testResult(id, '', false, true)
+  await flush()
+  assert.deepEqual(events.filter(e => e.type === 'utterance').map(e => e.text), ['打开网页'])
+  assert.equal(events.some(e => e.type === 'error'), false)
+  native.__testResult(id, '', false, true)
+  await flush()
+  assert.equal(events.at(-1).type, 'error')
+})
