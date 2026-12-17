@@ -35,25 +35,23 @@ function selectApp(list, target) {
 
 // Parse only the pinned macOS driver's list format. Reject ambiguous or
 // malformed listings. Never pick by index, focus, or fuzzy window title.
-function selectWindow(list, app) {
+export function selectWindow(list, app) {
   const [header, ...lines] = list.split('\n').filter(Boolean)
-  const match = /^\[ok\] Found (\d+) windows? for (.+) \([^()]*\) - PID: (\d+)$/u.exec(header)
-  if (!match || match[2] !== app.name || Number(match[3]) !== app.pid ||
+  const match = /^\[ok\] Found (\d+) windows? for (.+?)(?: \([^()]*\))? - PID: (\d+)$/u.exec(header)
+  if (!match || match[2].toLowerCase() !== app.name.toLowerCase() || Number(match[3]) !== app.pid ||
       lines.shift() !== 'Windows:' || lines.length !== Number(match[1])) return
   const ids = []
   for (const [index,line] of lines.entries()) {
     const row = /^(\d+)\. ".*" \[ID: (\d+), ([A-Z-]+), Bounds: -?\d+, -?\d+ (\d+)×(\d+), Observation: (.+)\]$/u.exec(line)
     if (!row || Number(row[1]) !== index+1) return
-    if (row[3] === 'ON-SCREEN' && row[6] === 'combined_eligible' && Number(row[5]) > 30)
+    if (row[3] === 'ON-SCREEN' && row[6] === 'combined_eligible' && Number(row[4]) > 0 && Number(row[5]) > 30)
       ids.push(Number(row[2]))
   }
-  if (ids.length === 1 && ids[0] > 0) return ids[0]
+  if (ids.length === 1 && Number.isSafeInteger(ids[0]) && ids[0] > 0) return ids[0]
 }
 
-export async function observeCommandTarget(ctx, agent, signal, text, isCurrent, previous) {
-  const target = addressedApp(text)
-  if (!target && !previous) return
-  async function read(name, args) {
+function commandReader(ctx, agent, signal, isCurrent) {
+  return async function read(name, args) {
     signal.throwIfAborted()
     if (!isCurrent()) return
     const result = await ctx.tools.execute({agent, signal, callId:globalThis.crypto.randomUUID(),
@@ -65,6 +63,35 @@ export async function observeCommandTarget(ctx, agent, signal, text, isCurrent, 
     const output = data.content.filter(block=>block.type==='text').map(block=>block.text).join('\n')
     return {output, data, content:result.content}
   }
+}
+
+// Resolve a standalone foreground request against the driver's *current*
+// process list. Never pass dictated names, paths or arguments to launch.
+export function applicationRequest(text) {
+  if (restricted.test(text) || /后台|终端|脚本|控制台|钥匙串|terminal|iterm|console|shell|warp|ghostty|password|keychain|EWork|客户端|然后|之后|接着|搜索|点击|发送|输入|填写|不要|取消|关闭|删除|付款|登录|并且/iu.test(text)) return
+  const match = /^(?:请你?|麻烦你?)?\s*(?:帮我|给我|帮忙)?\s*(?:打开|启动|切换到|切到)(?:一下)?\s*([\p{L}\p{N}][\p{L}\p{N} _-]{0,47}?)吧?[。！!]?$/u.exec(text.trim())
+  return match?.[1]?.trim()
+}
+
+export async function planApplication(ctx, agent, signal, text, isCurrent) {
+  const label = applicationRequest(text)
+  if (!label) return
+  try {
+    const apps = await commandReader(ctx,agent,signal,isCurrent)('app',{action:'list'})
+    const app = apps && selectApp(apps.output,label)
+    if (!app || app.name.toLowerCase()!==label.toLowerCase() || !Number.isSafeInteger(app.pid)) return
+    return {id:'call_'+crypto.randomUUID().replaceAll('-',''),kind:'launch',name:'app',label:app.name,pid:app.pid,
+      args:{action:'launch',name:'PID:'+app.pid,foreground:true}}
+  } catch {
+    signal.throwIfAborted()
+    // A missing or ambiguous match leaves normal tool discovery available.
+  }
+}
+
+export async function observeCommandTarget(ctx, agent, signal, text, isCurrent, previous) {
+  const target = addressedApp(text)
+  if (!target && !previous) return
+  const read = commandReader(ctx, agent, signal, isCurrent)
   try {
     let app, id
     if (previous) {

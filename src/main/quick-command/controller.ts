@@ -110,7 +110,10 @@ export class CommandController {
           break
         }
         this.lastSend = send
-        this.displaySpeech(stopCommand(text) ? '' : text,undefined,1100)
+        // Keep partial speech visible as long as it is being revised. After
+        // acceptance, briefly show the final wording without obscuring a
+        // quick local result. New speech cancels this timer immediately.
+        this.displaySpeech(stopCommand(text) ? '' : text,undefined,240)
         this.dispatch(text,true)
         break
       }

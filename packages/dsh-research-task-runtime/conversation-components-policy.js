@@ -1,5 +1,5 @@
 import {commandStep, planCommand, commandResult, localCommandStream} from './quick-command-actions.js'
-import {observeCommandTarget} from './quick-command-observation.js'
+import {observeCommandTarget, planApplication} from './quick-command-observation.js'
 import {interruptedBoardRequest} from './workbench-resume-request.js'
 import {manualCanvasDraftSelected} from './manual-canvas-draft.js'
 import {allowsWorkspaceAttachment,workspaceAttachmentTool,permittedWebReferences, permitsWebCall, publicWebTools, restrictsWebLookup, scopedWebTool} from './client-web-scope.js'
@@ -174,7 +174,8 @@ async function commandCatalog(ctx, agent, signal) {
    const plan = '已打开并绑定目标浏览器网页。禁止重新打开、切换窗口、操作浏览器控件或地址栏。工具 computer_use 的 name 只能是下列动作：see {}（自动定位当前窗口）；set_value {on,snapshot,value} 填写文本；action {on,snapshot,action:"AXPress"} 单击按钮或链接一次；scroll {direction,amount,snapshot}；press {key,snapshot} 限 Return/Tab/Escape/PageDown/PageUp/Down/Up。arguments_json 只放动作参数，不要再嵌套 op 和 name。'+search+'新页面跳转到正文且看不到搜索框时，先 scroll 向上，目标在下方时向下滚动。每步查看新观察，即使回执未确认也先检查变化。网页加载中只做 see，禁止重放点击、输入。页面切换或目标不明确时停止。'
    return {first:plan,full:plan,canObserve,commandTarget}
   }
-  return {first, canObserve, commandTarget, full:actions.length ? first+'\n其余工具参数：'+JSON.stringify(actions) : first}
+  const canLaunch = tools.some(tool=>tool.name==='app' && tool.inputSchema?.properties?.action?.enum?.includes('launch'))
+  return {first, canObserve, canLaunch, commandTarget, full:actions.length ? first+'\n其余工具参数：'+JSON.stringify(actions) : first}
  } catch {
   signal.throwIfAborted()
   // Discovery unavailable. Leave the ordinary model-driven discovery path intact.
@@ -275,6 +276,7 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
      if (catalog?.canObserve && current?.mode === 'conversation' && admitted?.source.rpcId &&
          admitted.source.clientMode === 'conversation' && admitted.content?.length === 1 &&
          admitted.content[0].type === 'text' && admitted.content[0].text === current.text) {
+      catalog.launch = catalog.canLaunch && !catalog.commandTarget
       catalog.observation = await observeCommandTarget(ctx,agent,signal,current.text,isCurrent,catalog.commandTarget)
      }
      return catalog
@@ -311,7 +313,7 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
    }
    // Only the first decision for one admitted utterance may be local. Never
    // turn a previous tool result, a retry, or an interrupted step into input.
-   if (observed && !entry.decided) {
+   if ((observed || catalog.launch) && !entry.decided) {
     entry.decided = true
     // The runtime appends a prompt snapshot as a user-role message. Keep it
     // on the wire, but don't count it as a second instruction or a tool step.
@@ -319,14 +321,17 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
      source.plugin==='@deepseek-ai/dsh-system-prompt' && source.form==='snapshot'))
     const single = actions.at(-1)===messages[userIndex] && actions.at(-2)?.source?.kind!=='user'
     if (single && !session.header?.delegationDepth && session.header?.origin!=='subagent') {
-     const plan = planCommand(current.text,catalog.observation,catalog.commandTarget)
+     const plan = observed ? planCommand(current.text,catalog.observation,catalog.commandTarget)
+       : await planApplication(ctx,agent,signal,current.text,isCurrent)
+     signal.throwIfAborted()
+     if (!isCurrent()) throw Error('当前指令已变化，已停止操作。')
      if (plan) {
       entry.plan = plan
       return {...request, messages, tools, [commandStep]:plan}
      }
     }
    }
-   if (entry.plan && observed) {
+   if (entry.plan && (observed || entry.plan.kind==='launch')) {
     const summary = commandResult(entry.plan,messages.slice(userIndex+1))
     if (summary) return {...request, messages, tools, [commandStep]:summary}
    }

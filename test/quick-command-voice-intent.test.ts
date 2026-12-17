@@ -75,6 +75,33 @@ it('does not forward conversation to a running model, interrupt it or filter typ
   c.dispose()
 })
 
+it('shows a quick result within a quarter second of acceptance without clearing fresh dictation',async()=>{
+  vi.useFakeTimers()
+  let emit!: (event:object)=>void
+  const draw=vi.fn(), run=vi.fn(async()=> '已打开客户端浏览器')
+  const c=new CommandController({startCommand(req,send){
+    emit=event=>send({...req,...event} as Parameters<typeof send>[0])
+    return {ok:true}
+  },cancel:vi.fn(),stop:vi.fn()},{run,dispose:vi.fn()},draw)
+  const view=()=>draw.mock.calls.at(-1)![0]
+  try {
+    c.microphone()
+    emit({type:'partial',text:'打开客户端里面'})
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(view().partial).toBe('打开客户端里面')
+    expect(run).not.toHaveBeenCalled()
+    emit({type:'utterance',text:'打开客户端里面浏览器'})
+    await vi.advanceTimersByTimeAsync(250)
+    expect(view()).toMatchObject({partial:'',message:'已打开客户端浏览器',speech:'listening',running:false})
+    emit({type:'utterance',text:'搜索星空'})
+    await vi.advanceTimersByTimeAsync(75)
+    emit({type:'partial',text:'然后点击'})
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(view().partial).toBe('然后点击')
+    expect(run).toHaveBeenCalledTimes(2)
+  } finally { c.dispose();vi.useRealTimers() }
+})
+
 it('shows new speech over progress, forwards one verified transcript and restores results after the preview',async()=>{
   vi.useFakeTimers()
   let emit!: (event:object)=>void, finish!: (value:string)=>void

@@ -16,6 +16,7 @@ export type Observation = {
     used_cache?:boolean
     post_observation?: {used_cache?:boolean; target_receipt?: {pid:number; window_id:number}}
     mutation_dispatched?:boolean
+    effect?:string
     commandSearchDispatched?:boolean
     commandPageChanged?:boolean
     commandReadback?:boolean

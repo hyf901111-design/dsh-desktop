@@ -54,6 +54,39 @@ it('uses host authorization and metadata, never page text, to verify submitted s
   }
   expect(planCommand('在这个页面的个人备注输入，周五去图书馆不要保存',shot(page.replace('搜索','个人备注')),target)?.args.value).toEqual('周五去图书馆')
 })
+it.runIf(process.platform==='darwin')('launches only through the live tool, correlates window confirmation, and never replays an uncertain launch',async()=>{
+  const hooks=new Map(), external=vi.fn()
+  const packet=data=>[{type:'text',text:JSON.stringify({data})}]
+  const execute=vi.fn(async({arguments:args})=>{
+    if(args.op==='tools')return {content:packet({tools:['app','window','see'].map(name=>({
+      name,inputSchema:{properties:{action:{enum:['list','launch']}}}
+    }))})}
+    expect(args).toEqual({op:'call',name:'app',arguments_json:'{"action":"list"}'})
+    return {content:packet({isError:false,content:[{type:'text',text:'[info] 示例程序 (PID: 42)'}]})}
+  })
+  const dispose=registerConversationComponentsPolicy({tools:{execute},on:(key,fn)=>{hooks.set(key,fn);return ()=>{}},systemPrompt:{context:()=>()=>{}}})
+  const human={id:'m',role:'user',content:[{type:'text',text:'打开示例程序'}],source:{kind:'user',rpcId:'u',clientMode:'conversation'}}
+  const agent={session:{id:'quick-command-launch',header:{},events:[{type:'turn/start',data:{turn:1}},
+    {type:'step/start',data:{turn:1,step:1}},{type:'user/message',data:human}]}}
+  const signal=new AbortController().signal
+  const wire=messages=>hooks.get('agent/request-context')({agent,signal,step:1,turn:1},async()=>({messages,tools:[{name:'computer_use'}]}))
+  try{
+    const first=await wire([human])
+    const plan=first[commandStep]
+    expect(plan).toMatchObject({kind:'launch',name:'app',pid:42,label:'示例程序'})
+    const events=await Array.fromAsync(hooks.get('llm/stream')({...first,signal},external))
+    expect(JSON.parse(events[2].block.arguments).name).toBe('app')
+    expect((await wire([human]))[commandStep]).toBeUndefined()
+    const reply=async data=>(await wire([human,{role:'assistant'},...answer(plan,packet(data))]))[commandStep]
+    const metadata={mutation_dispatched:true,effect:'confirmed',target_receipt:{pid:42}}
+    expect(await reply({isError:false,metadata,commandWindow:7})).toBe('已打开「示例程序」')
+    expect(await reply({isError:false,metadata})).toContain('未确认唯一')
+    expect(await reply({isError:true,metadata})).toContain('未确认是否')
+    expect(await reply({isError:false,metadata:{...metadata,target_receipt:{pid:43}},commandWindow:7})).toContain('未确认是否')
+    expect(execute).toHaveBeenCalledTimes(2)
+    expect(external).not.toHaveBeenCalled()
+  }finally{dispose()}
+})
 it.runIf(process.platform==='darwin')('uses the agent loop for one cancellable computer call and the correlated response',async()=>{
   const hooks=new Map()
   const execute=vi.fn(async({arguments:args})=>{

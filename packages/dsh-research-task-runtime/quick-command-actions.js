@@ -101,6 +101,17 @@ export function commandResult(plan,messages) {
     block=>block.type==='tool-result' && block.toolCallId===plan.id))
   if (!result || plan.more) return
   const block = result.content.find(item=>item.toolCallId===plan.id)
+  if (plan.kind==='launch') {
+    // A lost receipt is not permission for another launch or a fallback click.
+    let data
+    try { data = JSON.parse(block.content.find(item=>item.type==='text').text).data } catch {}
+    const meta = data?.metadata
+    if (block.isError || data?.isError!==false || meta?.mutation_dispatched!==true ||
+        meta.effect!=='confirmed' || meta.target_receipt?.pid!==plan.pid)
+      return '未确认是否已唤起「'+plan.label+'」，请检查应用'
+    return Number.isSafeInteger(data.commandWindow) && data.commandWindow>0
+      ? '已打开「'+plan.label+'」' : '已唤起「'+plan.label+'」，未确认唯一可见窗口'
+  }
   const after = !block.isError && observation(block.content,plan.kind)
   if (!after?.dispatched || after.snapshot===plan.args.snapshot || after.target.pid!==plan.target.pid ||
       after.target.window_id!==plan.target.window_id ||

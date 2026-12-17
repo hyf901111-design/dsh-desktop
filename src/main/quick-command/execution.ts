@@ -1,4 +1,5 @@
 import { clientDestination, type CommandDestination } from '../../shared/command-navigation'
+import { applicationRequest, selectWindow } from '../../../packages/dsh-research-task-runtime/quick-command-observation.js'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -12,7 +13,7 @@ type History = { events: Array<{ event: { type: string; seq: number; data: Messa
   message?: Message; reason?: { kind?: string }; name?: string
 } } }> }
 export type RefreshModels = (signal: AbortSignal) => Promise<string>
-type CommandInput = {id:string; query?:string; follow:boolean; sentAt?:number}
+type CommandInput = {id:string; query?:string; application?:string; follow:boolean; sentAt?:number}
 type ActiveCommand = {
   cancel: AbortController; signal: AbortSignal; progress: (label: string) => void
   page?: PageControl; window?: WindowTarget; sessionId: string
@@ -84,10 +85,12 @@ export class CommandExecution {
       claim(active,index)
     }
     if (op === 'tools') active.progress('正在读取电脑工具')
-    if (op === 'call') active.progress(name === 'see' ? '正在观察目标窗口' :
-      name === 'app' || name === 'window' ? '正在定位窗口' : '正在操作电脑')
     const request = input as {name:string; arguments?:Record<string,unknown>}
     const args = request.arguments
+    const application = active.inputs[active.current]?.application
+    if (op === 'call') active.progress(name === 'see' ? '正在观察目标窗口' :
+      name === 'app' && args?.action==='launch' && application ? '正在打开'+application :
+      name === 'app' || name === 'window' ? '正在定位窗口' : '正在操作电脑')
     // The Mac driver uses "text" for type, but "value" for set_value.
     // Normalize this one unambiguous spelling before the first dispatch.
     const call: typeof request = process.platform==='darwin' && op==='call' && name==='set_value' &&
@@ -131,6 +134,23 @@ export class CommandExecution {
     }
     const meta = shot?.data?.metadata
     const receipt = meta?.post_observation?.target_receipt ?? meta?.target_receipt
+    if (op==='call' && name==='app' && args?.action==='launch' && application && !active.page &&
+        receipt && args.name==='PID:'+receipt.pid && Number.isSafeInteger(receipt.pid) && receipt.pid>0 &&
+        shot.data?.isError===false && meta?.mutation_dispatched && meta.effect==='confirmed') {
+      active.window = undefined
+      // Focus success alone does not prove a usable window. Check the
+      // returned PID under the same lease without capturing desktop pixels.
+      const listed = await run(current,{...request,name:'window',arguments:{action:'list',app:args.name}})
+        .catch(()=>undefined) as Observation | undefined
+      current.throwIfAborted()
+      const text = listed?.data?.content?.map(part=>part.text).join('\n')
+      const windowId = text && listed?.data?.isError===false && !listed.data.metadata?.used_cache
+        ? selectWindow(text,{name:application,pid:receipt.pid}) : undefined
+      if (windowId && active.inputs[active.current]?.id===commandRpcId) {
+        active.window = {pid:receipt.pid,windowId}
+        return {...shot,data:{...shot.data,commandWindow:windowId}}
+      }
+    }
     if (receipt && shot?.screenshots?.length && !active.page && Number.isSafeInteger(receipt.pid) &&
         Number.isSafeInteger(receipt.window_id) && receipt.pid>0 && receipt.window_id>0)
       active.window = {pid:receipt.pid,windowId:receipt.window_id}
@@ -193,7 +213,8 @@ export class CommandExecution {
     const {signal, sessionId} = active
     const id = randomUUID()
     const query = searchQuery(text) ?? (!active.inputs.length && active.page ? websiteSearch(text,active.page.page.site) : undefined)
-    const input: CommandInput = {id, query, follow:isContinuation(text)}
+    const input: CommandInput = {id, query, follow:isContinuation(text),
+      application:process.platform==='darwin' ? applicationRequest(text) : undefined}
     active.inputs.push(input)
     active.sending = active.sending.then(async () => {
       if (signal.aborted) return
