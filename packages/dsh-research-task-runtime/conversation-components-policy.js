@@ -1,3 +1,4 @@
+import {prepareLayoutRequest} from './image-layout-request.js'
 import {commandStep, planCommand, commandResult, singleClickResult, localCommandStream} from './quick-command-actions.js'
 import {observeCommandTarget, planApplication} from './quick-command-observation.js'
 import {interruptedBoardRequest} from './workbench-resume-request.js'
@@ -400,6 +401,8 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
     if(effective.scopeGuidance)request={...request,system:(request.system??'')+'\n【本轮已受理的引用】'+effective.scopeGuidance}
    }
    request=routeModeTools(request,effective)
+   if(step===1 && effective===turn && turn.factory?.wholeCanvas)
+    request=await prepareLayoutRequest(ctx,session,turn,request,signal)
    if(effective.historySearch){
     const {receipts, boundarySeq}=currentHistorySearch(session)
     const evidence=historySearchModelMessage(receipts,boundarySeq)

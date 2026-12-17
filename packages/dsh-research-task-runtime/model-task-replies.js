@@ -1,3 +1,4 @@
+import {canvasLayoutIntent} from './image-canvas-intent.js'
 import {claimedWorkspaceMessage,clientModeTurn} from './client-mode-profile.js'
 import {authoredInstruction} from './client-web-scope.js'
 import {classifyResearchCreationRequest} from './component-delivery-intent.js'
@@ -367,6 +368,7 @@ export function registerModelTaskReplies(ctx) {
     // Image execution needs the actual provider, canvas and reference state already
     // present in this request. A standalone text-only call sees a different toolset.
     if (step === 1 && turn.factory?.wholeCanvas) {
+      if (canvasLayoutIntent(turn.factory.text)==='edit') return request
       return {...request, system:request.system+'\n先简短确认会按图层调整海报，然后在这一步执行所需的官网资料查询或图层工具。图片附件已随本轮绑定。'}
     }
     // A progress-only call sees just the latest tool receipt. A canvas edit can

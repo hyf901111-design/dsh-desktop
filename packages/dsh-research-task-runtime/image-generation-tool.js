@@ -6,6 +6,7 @@ import {clientModeTurn} from './client-mode-profile.js'
 import {requestsWebLookup} from './client-web-scope.js'
 import {providerSize,requestedImageSize} from './image-output-size.js'
 import {readImageFactoryContext} from './image-factory-context.js'
+import {layoutFields,resolveLayout} from './image-layout-request.js'
 import {canvasLayoutIntent} from './image-canvas-intent.js'
 import {cutoutMaskPrompt,describeCutoutSubjects,prepareImageCutout} from './image-cutout.js'
 import {saveGroupGeneratedImage} from './workspace-web-attachment.js'
@@ -300,7 +301,7 @@ export function registerImageGenerationTool(ctx,options={}){
   name:'image_edit_layer',
   description:'应用本轮引用或当前可编辑海报的图层修改。同一批已经确定的修改可通过 edits 提交。每项只传实际需改的属性。图片图层替换用 image_generate。',
   parameters:{
-   ...layerFields,
+   ...layerFields,...layoutFields,
    edits:{type:'array',items:{type:'object',properties:layerFields,additionalProperties:false},description:'海报多图层编辑列表。每项含独立 target 及属性。使用此列表时省略顶层各属性。'}
   },
   output:{schema:{type:'object',additionalProperties:true},render:(args,value)=>{
@@ -322,12 +323,18 @@ export function registerImageGenerationTool(ctx,options={}){
     fail('请先在图像画板中选择要修改的图层。')
    check(agent,session,authority,exec.signal)
    const layoutOnly=canvasLayoutIntent(factory.text)==='edit'
+   const arranged=resolveLayout(session,turn,args)
+   if(arranged)args={edits:arranged}
    if(args?.edits!==undefined){
     if(!factory.wholeCanvas||Object.keys(args).length!==1||!Array.isArray(args.edits)||
        args.edits.length<1||args.edits.length>factory.targetLayers.length)
      fail('请按照本轮海报的图层编号提交批量修改。')
     const edits=args.edits.map(edit=>validateLayerPatch(factory,edit,layoutOnly))
     if(new Set(edits.map(edit=>edit.target)).size!==edits.length)fail('每个图层只提交一项修改。')
+    // Only a complete validated reflow can end the turn here. Partial edits
+    // and image replacement still need their original follow-up steps.
+    if(!exec.parent && layoutOnly && arranged && edits.length===factory.targetLayers.length)
+     exec.concludeTurn?.()
     return {edits,callId:exec.callId}
    }
    const edit=validateLayerPatch(factory,args,layoutOnly)

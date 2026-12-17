@@ -2673,6 +2673,9 @@ async function bootstrap(): Promise<void> {
     bundledMarketInstallerEntry: bundledMarketInstallerEntry(),
     bundledResearchTaskEntry: bundledResearchTaskEntry(),
     bundledFundResearchEntry: bundledFundResearchEntry(),
+    imageSubjectsBinary: process.platform !== 'darwin' ? undefined : app.isPackaged
+      ? join(process.resourcesPath, 'native', 'sherlock-image-subjects')
+      : join(app.getAppPath(), 'build/native/sherlock-image-subjects'),
     computerUseBinary: computerUseExecutables?.['builtin:computer-use-peekaboo'],
     computerUseExecutables,
     bundledIntegrationEntry: pathToFileURL(join(app.getAppPath(), 'node_modules/dsh-integration-runtime/index.js')).href,

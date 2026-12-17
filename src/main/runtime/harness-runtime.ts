@@ -18,6 +18,7 @@ export interface HarnessRuntimeOptions {
   bundledResearchTaskEntry: string
   bundledFundResearchEntry?: string
   bundledIntegrationEntry?: string
+  imageSubjectsBinary?: string
   computerUseBinary?: string
   computerUseExecutables?: Record<string, string>
   integrationEndpoint?: {url:string;token:string}
@@ -260,6 +261,7 @@ export class HarnessRuntime {
           this.options.dshHome,
           process.platform,
           { ...process.env, SHERLOCK_ACCOUNT_BRIDGE: this.options.accountEndpoint ? JSON.stringify(this.options.accountEndpoint) : undefined,
+            EWORK_IMAGE_SUBJECTS_BINARY: this.options.imageSubjectsBinary,
             EWORK_COMPUTER_USE_BINARY:this.options.computerUseBinary,
             EWORK_COMPUTER_USE_EXECUTABLES: this.options.computerUseExecutables ? JSON.stringify(this.options.computerUseExecutables) : undefined,
             EWORK_INTEGRATION_BRIDGE:this.options.integrationEndpoint?JSON.stringify(this.options.integrationEndpoint):undefined,
