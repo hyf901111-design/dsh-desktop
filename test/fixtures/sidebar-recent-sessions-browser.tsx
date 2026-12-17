@@ -35,6 +35,12 @@ const summary = (id: string, title: string, updatedAt: number, flags = {}) => ({
 const entries = [summary('newest', '简报', 50), summary('product', '同名', 40, { pendingInteraction: 'approval' }),
   summary('review', '同名', 30), summary('pin', pinnedTitle, 20, { cwd: '/two' }), summary('image', '图像画布', 10),
   summary('removed', '已删除', 400, { removed: true }), summary('hidden', '已归档', 100), summary('sub', '子代理', 200, { origin: 'subagent' }), summary('blank', '', 300, { blank: true }), summary('draft', '', 299, { blank: true })]
+if (new URLSearchParams(location.search).has('app-directory')) {
+  for (const entry of entries) {
+    const sidebarApps = entry.id === 'product' ? ['browser', 'plugin'] : entry.id === 'image' ? ['image-factory'] : []
+    Object.assign(entry, { projectionValues: { sessionListMetadata: { sidebarApps } } })
+  }
+}
 if (residentImage) {entries.push(summary('image-two','第二张画布',9));items[1].sessionIds.push('image-two')}
 for (let i = 0, count = Number(new URLSearchParams(location.search).get('extra')); i < count; i++) {
   const id = 'history-' + i
@@ -140,11 +146,20 @@ const workspaceView = { groupExpansion: { one: true, two: true }, sessionOrderBy
 const noop = () => {}
 const workspaceActions = { retainAccountKeys: noop, syncSessionOrderAccount: noop, setGroupExpanded: noop }
 const workspaceActionFixture = new URLSearchParams(location.search).has('workspace-actions')
+const canCreateWorkspace = new URLSearchParams(location.search).has('app-directory')
 
 function WorkspaceDirectory(props: Record<string, any>) {
   return <workspace.Browser {...props} useSessions={use(list)} useWorkspaces={use(workspaces.list)}
-    useStore={(select: any) => select(workspaceView)} actions={workspaceActions} useDirectoryFlow={(select: any) => select(false)}
-    renderSlot={() => null} t={(key: string, values = {}) => Object.entries(values).reduce((label, [name, value]) =>
+    useStore={(select: any) => select(workspaceView)} actions={workspaceActions} useDirectoryFlow={(select: any) => select(canCreateWorkspace)}
+    startSession={(id: string) => opens.push('new-chat:' + id)}
+    createWorkspace={async ({path}: {path: string}) => {
+      const folder = { workspaceId: 'three', title: '通用空工作区', path, sessionIds: [] }
+      const current = workspaces.list.getSnapshot()
+      workspaces.list.set({ ...current, items: [...current.items, folder] })
+      return folder
+    }}
+    renderSlot={(name: string, owner: any) => name === 'sidebar.workspaces.directoryFlow' && owner.open
+      ? <button onClick={() => owner.onPicked('/three')}>确认测试目录</button> : null} t={(key: string, values = {}) => Object.entries(values).reduce((label, [name, value]) =>
       label.replace(`{${name}}`, String(value)), workspace.zh[key] ?? ({ cancel: '取消', close: '关闭' } as Record<string, string>)[key] ?? key)}
     open={sessions.open} renameSession={async (id: string, title: string) => {
       const current = list.getSnapshot()
@@ -160,7 +175,7 @@ function WorkspaceDirectory(props: Record<string, any>) {
 function Shell() {
   const [collapsed, setCollapsed] = React.useState(false)
   const slot = (name: string, props: Record<string, any>) => {
-    if (name === 'sidebar.recentSessions') return <SidebarRecentSessions page={page} english={props.english} />
+    if (name === 'sidebar.recentSessions') return <SidebarRecentSessions page={page} english={props.english} directory={props.directory} />
     if (name === 'sidebar.sessionSearch') return <SidebarSessionSearch page={page} buttonClass={props.buttonClass} />
     if (name === 'sidebar.workspaces') return workspaceActionFixture ? <WorkspaceDirectory {...props} />
       : <div data-srb-workspace-list=""><button onClick={() => sessions.open('review')}>测试目录</button></div>

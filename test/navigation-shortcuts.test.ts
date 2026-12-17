@@ -571,36 +571,40 @@ it('keeps the Cyclops launcher out of both customizable navigation regions', () 
   expect(config.top).not.toContain('odyssey-cyclops')
 })
 
-it('keeps one creation action per type beside search or below apps and restores overflowed actions', async () => {
+it('reserves the header for view and search, shows new chat on Home only and keeps the common workspace action', async () => {
   const win = new Window()
   const doc = win.document as unknown as Document
   const open = vi.fn()
   doc.body.innerHTML = `<aside data-dsh-sidebar-root data-dsh-sidebar-wide="true">
     <header><button data-sidebar-session-view></button><button data-sidebar-session-search></button></header>
     <div class="hHd-Xa_newSessionGroup"><button data-sidebar-home></button><span class="st-more-zone"><button class="st-more"></button></span></div>
-    </aside>`
+    </aside><main class="pI_x6G_centerCol"><div class="wSkVaW_root" data-odyssey-page="home"></div></main>`
   const manager = mountNavigationShortcuts(doc, {
     read:()=>normalizeNavigationShortcuts({side:['browser','new-workspace']}),save:()=>true,open
   })
   try {
-    const bar=doc.querySelector<HTMLElement>('[data-sidebar-creation]')!
-    const pick=(action:string)=>bar.querySelector<HTMLButtonElement>('[data-sidebar-create="'+action+'"]')!
-    expect(bar.nextElementSibling?.hasAttribute('data-sidebar-session-view')).toBe(true)
-    expect(pick('new-chat').getAttribute('aria-label')).toBe('新建对话')
-    // No measured rail width yet. Neither action should disappear.
-    expect(pick('new-workspace').hidden).toBe(false)
-    pick('new-chat').click()
-    expect(open).toHaveBeenCalledWith('new-chat', expect.anything(), 'side')
-    pick('new-workspace').click()
-    expect(open).toHaveBeenCalledWith('new-workspace', expect.anything(), 'side')
+    const home = doc.querySelector('[data-sidebar-home]')!
+    expect(home.getAttribute('aria-pressed')).toBe('true')
+    expect(doc.querySelector('[data-sidebar-creation]')).toBeNull()
     doc.querySelector('aside')!.setAttribute('data-dsh-sidebar-wide','false')
-    await vi.waitFor(()=>expect(bar.previousElementSibling?.classList.contains('st-more-zone')).toBe(true))
-    expect(pick('new-chat').hidden).toBe(false)
-    expect(pick('new-workspace').hidden).toBe(true)
-    expect(doc.querySelectorAll('[data-navigation-app=new-workspace]:not([hidden])')).toHaveLength(1)
+    await vi.waitFor(()=>expect(doc.querySelector('.st-more-zone + [data-sidebar-creation]')).not.toBeNull())
+    const chat = doc.querySelector<HTMLButtonElement>('[data-sidebar-create=new-chat]')!
+    expect(chat.hidden).toBe(false)
+    chat.click()
+    expect(open).toHaveBeenCalledWith('new-chat', expect.anything(), 'side')
+    doc.querySelector<HTMLElement>('[data-odyssey-page]')!.dataset.odysseyPage = 'conversation'
+    await vi.waitFor(()=>expect(chat.hidden).toBe(true))
+    expect(home.getAttribute('aria-pressed')).toBe('false')
+    doc.body.dataset.workspaceSurface = 'browser'
+    await vi.waitFor(()=>expect(doc.documentElement.dataset.sidebarFilter).toBe('browser'))
+    expect(chat.hidden).toBe(true)
+    chat.click()
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(doc.querySelectorAll('[data-sidebar-create=new-workspace]:not([hidden]),[data-navigation-app=new-workspace]:not([hidden])')).toHaveLength(1)
+    doc.querySelector<HTMLButtonElement>('[data-navigation-app=new-workspace]')!.click()
+    expect(open).toHaveBeenCalledWith('new-workspace', expect.anything(), 'side')
     doc.querySelector('aside')!.setAttribute('data-dsh-sidebar-wide','true')
-    await vi.waitFor(()=>expect(bar.parentElement?.tagName).toBe('HEADER'))
-    expect(doc.querySelectorAll('[data-sidebar-creation]')).toHaveLength(1)
+    await vi.waitFor(()=>expect(doc.querySelector('[data-sidebar-creation]')).toBeNull())
   } finally { manager.dispose(); await win.happyDOM.close() }
   expect(doc.querySelector('[data-sidebar-creation]')).toBeNull()
 })

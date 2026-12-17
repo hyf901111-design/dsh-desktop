@@ -12,7 +12,7 @@ import { patchFigmaFinalCanvas } from './figma-canvas-client.mjs'
 import { patchFigmaFilePreview } from './figma-file-preview-client.mjs'
 import { patchIntegrationSkillComposer } from './patch-integration-skill-composer.mjs'
 import {patchSidebarSessionExperience} from './sidebar-session-recency.mjs'
-import { readSidebarViewMode, writeSidebarViewMode } from '../../src/shared/sidebar-session-storage.mjs'
+import { readSidebarViewMode, writeSidebarViewMode, sidebarViewKey } from '../../src/shared/sidebar-session-storage.mjs'
 import {patchSkillConversationPresentation,patchSkillWorkspacePresentation,patchSkillToolPresentation} from './skill-presentation.mjs'
 import { build } from 'esbuild'
 import { patchWorkspaceResearchPresence } from './workspace-research-presence.mjs'
@@ -515,25 +515,7 @@ function patchUnifiedSidebarScroll(source) {
 function patchRecentSidebar(source) {
   if (source.includes('"data-sidebar-session-view"')) return persistRecentSidebarMode(source)
   const state = 'const [settled, setSettled] = (0, react.useState)(collapsed);'
-  source = replace(source, state, state + `
-      const modeKey = 'ework.sidebar.session-view.v1';
-      const [recent, setRecent] = react.useState(() => {
-        try { return localStorage.getItem(modeKey) === 'recent' } catch { return false }
-      });
-      react.useEffect(() => {
-        const sync = event => { if (event.key === modeKey || event.key === null) setRecent(event.newValue === 'recent') };
-        window.addEventListener('storage', sync);
-        return () => window.removeEventListener('storage', sync);
-      }, []);
-      const viewport = react.useRef(null), directoryScroll = react.useRef(0);
-      react.useLayoutEffect(() => {
-        if (viewport.current) viewport.current.scrollTop = recent ? 0 : directoryScroll.current;
-      }, [recent]);
-      const toggleView = () => {
-        if (!recent) directoryScroll.current = viewport.current?.scrollTop ?? 0;
-        setRecent(!recent);
-        try { localStorage.setItem(modeKey, recent ? 'directory' : 'recent') } catch {}
-      };`)
+  source = replace(source, state, state + "\n      /* sidebar-session-order */")
   source = replace(source, '"data-dsh-sidebar-root": "",', '"data-dsh-sidebar-root": "", "data-sidebar-session-order": recent ? "recent" : "directory",')
   const search = 'renderSlot("sidebar.sessionSearch",{buttonClass:SidebarRoot_module_css_default.iconButton})'
   source = replace(source, search, `wide && react.createElement('button', {
@@ -554,32 +536,65 @@ function patchRecentSidebar(source) {
   return persistRecentSidebarMode(source)
 }
 
-// Upgrade a sidebar that already has the original browser-local view switch.
-function persistRecentSidebarMode(source) {
-  if (!source.includes('sherlock:sidebar-filter')) {
-    source = replace(source, 'const [recent, setRecent] = react.useState(', `const appFilter = react.useSyncExternalStore(react.useCallback(listener => {
-        document.addEventListener('sherlock:sidebar-filter', listener);
-        return () => document.removeEventListener('sherlock:sidebar-filter', listener);
-      }, []), () => document.documentElement.dataset.sidebarFilter || '');
-      const [manualRecent, setRecent] = react.useState(`)
-    source = replace(source, 'const viewport = react.useRef(null), directoryScroll = react.useRef(0);',
-      'const recent = !!appFilter || manualRecent; const viewport = react.useRef(null), directoryScroll = react.useRef(0);')
-    source = replace(source, 'viewport.current.scrollTop = recent ? 0 : directoryScroll.current;\n      }, [recent]);',
-      'viewport.current.scrollTop = recent ? 0 : directoryScroll.current;\n      }, [recent,appFilter]);')
-    source = replace(source, 'wide && react.createElement(\'button\', {\n        type: \'button\', className: SidebarRoot_module_css_default.iconButton,\n        "data-sidebar-session-view"',
-      'wide && !appFilter && react.createElement(\'button\', {\n        type: \'button\', className: SidebarRoot_module_css_default.iconButton,\n        "data-sidebar-session-view"')
+// Keep each app's order and scroll position independent of the Home list.
+// The filter selects visible sessions only. Workspace membership stays global.
+function useSidebarSessionOrder(sidebarViewKey, readSidebarViewMode, writeSidebarViewMode) {
+  const appFilter = react.useSyncExternalStore(react.useCallback(listener => {
+    document.addEventListener('sherlock:sidebar-filter', listener)
+    return () => document.removeEventListener('sherlock:sidebar-filter', listener)
+  }, []), () => document.documentElement.dataset.sidebarFilter || '')
+  const key = sidebarViewKey(appFilter)
+  const [overrides, setOverrides] = react.useState({})
+  const recent = react.useMemo(() => overrides[key] ?? readSidebarViewMode(window, key) === 'recent', [key, overrides])
+  react.useEffect(() => {
+    const sync = event => {
+      if (event.key === null) setOverrides({})
+      else if (event.key === sidebarViewKey() || event.key.startsWith(sidebarViewKey() + ':')) {
+        setOverrides(previous => ({ ...previous, [event.key]: event.newValue ? event.newValue === 'recent' : undefined }))
+      }
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [])
+  const viewport = react.useRef(null), directoryScroll = react.useRef(new Map())
+  react.useLayoutEffect(() => {
+    const element = viewport.current
+    if (!element) return
+    element.scrollTop = recent ? 0 : directoryScroll.current.get(key) ?? 0
+    return () => { if (!recent) directoryScroll.current.set(key, element.scrollTop) }
+  }, [key, recent])
+  const toggleView = () => {
+    setOverrides(previous => ({ ...previous, [key]: !recent }))
+    writeSidebarViewMode(window, key, recent ? 'directory' : 'recent')
   }
-  if (source.includes('function readSidebarViewMode(')) return source
-  const anchor = "const modeKey = 'ework.sidebar.session-view.v1';"
-  source = replace(source, anchor, readSidebarViewMode.toString() + '\n' + writeSidebarViewMode.toString() + '\n' + anchor)
-  source = replace(source, "try { return localStorage.getItem(modeKey) === 'recent' } catch { return false }",
-    "return readSidebarViewMode(window, modeKey) === 'recent'")
-  source = replace(source, "try { localStorage.setItem(modeKey, recent ? 'directory' : 'recent') } catch {}",
-    "writeSidebarViewMode(window, modeKey, recent ? 'directory' : 'recent')")
-  return source
+  return {appFilter, recent, viewport, toggleView}
 }
+
+function persistRecentSidebarMode(source) {
+  const marker = '/* sidebar-session-order */'
+  const end = 'const {appFilter, recent, viewport, toggleView} = useSidebarSessionOrder(sidebarViewKey, readSidebarViewMode, writeSidebarViewMode);'
+  const block = [marker, sidebarViewKey, readSidebarViewMode, writeSidebarViewMode, useSidebarSessionOrder, end].join('\n')
+  if (source.includes(end)) {
+    return source.slice(0, source.indexOf(marker)) + block + source.slice(source.indexOf(end) + end.length)
+  }
+  if (!source.includes(marker)) {
+    // Upgrade both the local-only and the previously forced recent view.
+    const start = source.indexOf('function readSidebarViewMode(') >= 0
+      ? source.indexOf('function readSidebarViewMode(') : source.indexOf("const modeKey = 'ework.sidebar.session-view.v1';")
+    const toggle = source.indexOf('const toggleView = () => {', start)
+    const stop = source.indexOf('\n      };', toggle)
+    if (start < 0 || toggle < start || stop < toggle) throw Error('Sidebar session order patch drifted')
+    source = source.slice(0, start) + marker + source.slice(stop + '\n      };'.length)
+  }
+  source = source.replace("wide && !appFilter && react.createElement('button', {", "wide && react.createElement('button', {")
+  source = replace(source, marker, block)
+  return replace(source, 'wide && recent && renderSlot("sidebar.recentSessions",{english:',
+    'wide && appFilter !== "messaging" && (recent || !!appFilter) && renderSlot("sidebar.recentSessions",{directory:!recent,english:')
+}
+
 export function patchResearchBoardSidebarTypes(source) {
   if (!source.includes("'sidebar.recentSessions'")) source = replace(source, "'sidebar.workspaces': {", "'sidebar.recentSessions': {kind: 'list'; scope: 'root'; owner: {english:boolean}};\n        'sidebar.workspaces': {")
+  source = source.replace("'sidebar.recentSessions': {kind: 'list'; scope: 'root'; owner: {english:boolean}}", "'sidebar.recentSessions': {kind: 'list'; scope: 'root'; owner: {english:boolean;directory?:boolean}}")
   if (!source.includes("'sidebar.sessionSearch'")) source = replace(source, "'sidebar.workspaces': {", "'sidebar.sessionSearch': {kind: 'list'; scope: 'root'; owner: {buttonClass:string}};\n        'sidebar.workspaces': {")
 
   if (source.includes("'sidebar.researchBoards'")) return source
@@ -942,9 +957,51 @@ function recentWorkspaceSessions(snapshot, workspace, english) {
       status: status.state !== 'done' || node.completed ? status : undefined }
   })
 }
+// Filter only the rendered nodes. The host registry, drag order, rename/delete
+// handlers and empty workspace folders stay common to all applications.
+function useSidebarDirectory() {
+  const snapshot = () => {
+    const app = document.documentElement.dataset.sidebarFilter
+    if (!app) return null
+    const directory = window.__eworkSidebarDirectory
+    return directory?.app === app ? directory : app
+  }
+  return react.useSyncExternalStore(react.useCallback(refresh => {
+    document.addEventListener('sherlock:sidebar-filter', refresh)
+    window.addEventListener('sherlock:sidebar-directory', refresh)
+    return () => {
+      document.removeEventListener('sherlock:sidebar-filter', refresh)
+      window.removeEventListener('sherlock:sidebar-directory', refresh)
+    }
+  }, []), snapshot)
+}
+
+function patchAppDirectory(source) {
+  if (source.includes('function useSidebarDirectory(')) return source
+  const groups = 'const groups = (0, react.useMemo)(() => deriveGroups(list, orderedWorkspaces, archivedSessionIds, {'
+  source = replace(source, groups, useSidebarDirectory.toString() + '\nconst directory = useSidebarDirectory();\n' + groups)
+  source = replace(source, 'groups.map((group) => {\n\t\t\t\t\t\t\tconst workspaceId = group.workspaceId;',
+    `groups.map((original) => {
+              const group = directory ? {
+                ...original,
+                containsCurrent: original.containsCurrent && !!directory.ids?.has(current),
+                sessions: original.sessions.filter(node => directory.ids?.has(node.id))
+              } : original;
+              const workspaceId = group.workspaceId;`)
+  const tree = source.indexOf('function SessionTree(')
+  const open = source.indexOf('onOpen: open,', tree)
+  if (tree < 0 || open < 0 || open > source.indexOf('function FlatList(', tree)) throw Error('Workspace session opener drifted')
+  source = source.slice(0, open) + 'onOpen: directory ? directory.open : open,' + source.slice(open + 'onOpen: open,'.length)
+  source = replace(source, '"aria-label": t("actions.newSession.aria", { name: label }),',
+    '"data-sidebar-workspace-chat": "", "aria-label": t("actions.newSession.aria", { name: label }),')
+  // Adding a shared folder must never start an unrelated chat in the current app.
+  return replace(source, 'setWsPickerOpen(false);\n\t\t\t\t\t\t\t\t\tstartSession(workspaceId);',
+    'setWsPickerOpen(false);\n                                    actions.setGroupExpanded(workspaceId, true);')
+}
+
 export function patchResearchBoardWorkspace(source) {
   source = patchWorkspaceResearchPresence(source)
-  source = patchDirectoryWorkspace(source)
+  source = patchAppDirectory(patchDirectoryWorkspace(source))
   const draftActions = '!row.blank && (0, react_jsx_runtime.jsx)("span", {\n\t\t\t\t\t\t\tclassName: Rows_module_css_default.rowActions,'
   if (source.includes(draftActions)) source = replace(source, draftActions, draftActions.replace('!row.blank && ', ''))
   source = source.replace("area: 'workspaces', blank: node.blank, renameTitle:", "area: 'workspaces', renameTitle:")

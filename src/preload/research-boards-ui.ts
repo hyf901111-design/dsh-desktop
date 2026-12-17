@@ -30,7 +30,7 @@ import { projectSkillText } from '../shared/skill-display.mjs'
 import { promoteSidebarOrder } from './sidebar-manual-order'
 import {recordSidebarDirectoryUse,recordSidebarSessionUse,sidebarUsageSnapshot,sidebarUsageTimes,subscribeSidebarUsage} from '../../scripts/lib/sidebar-session-recency.mjs'
 import { sidebarSearchResults, showSidebarSessionSearch, type SidebarSearchResult } from './sidebar-session-search'
-import { mountSidebarSessionSwitcher, type SwitcherActivitySlot, type SwitcherGroup } from './sidebar-session-switcher'
+import { mountSidebarSessionSwitcher, switcherOrder, type SwitcherActivitySlot, type SwitcherGroup } from './sidebar-session-switcher'
 import { openSidebarAppSession, sidebarAppSessions, watchSidebarApps } from './sidebar-app-sessions'
 import type { NavigationApp } from '../shared/navigation-shortcuts'
 import { SidebarRecentSessions, recentSidebarRows, trackSidebarEdits } from './sidebar-recent-sessions'
@@ -2761,10 +2761,18 @@ export function SidebarSessionSearch({ page, buttonClass }: { page: ResearchBoar
     const root = search.current?.closest<HTMLElement>('[data-dsh-sidebar-root]')
     if (!root) return
     const mount = (app?: NavigationApp) => mountSidebarSessionSwitcher<SidebarSearchResult & {running?: boolean}>(root, {
-      recentRows: english => app || root.dataset.sidebarSessionOrder === 'recent'
+      recentRows: english => switcherOrder(root, app) === 'recent'
         ? page.recentSessions(english, app).map(row => ({ ...row, running: row.status?.state === 'ongoing' }))
         : undefined,
-      groups: page.switcherGroups, subscribe: refresh => {
+      groups: english => {
+        const groups = page.switcherGroups(english)
+        if (!app) return groups
+        const keys = new Set(page.recentSessions(english, app).map(row =>
+          app !== 'research' && row.sessionId ? 'session:' + row.sessionId : row.key))
+        return groups.map(group => ({ ...group, rows: group.rows.filter(row => keys.has(row.key)) }))
+          .filter(group => group.rows.length)
+      },
+      subscribe: refresh => {
         const off = page.subscribeSearch(refresh), offUsage = subscribeSidebarUsage(refresh)
         window.addEventListener('sherlock-sidebar-skin', refresh)
         document.addEventListener('sherlock:research-session-engaged', refresh)

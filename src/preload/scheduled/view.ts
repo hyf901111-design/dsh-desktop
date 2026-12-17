@@ -176,7 +176,8 @@ export class ScheduledTaskView {
     // sidebar handler is responsible for switching the conversation.
     if (this.surfaceHost && !this.componentMode && this.document.documentElement.dataset.sidebarFilter &&
         target.closest('[data-sidebar-recent-row]')) return
-    if (target.closest('[data-sidebar-creation],[data-sidebar-add-workspace]')) return
+    if (target.closest('[data-sidebar-creation],[data-sidebar-add-workspace],[data-navigation-app=new-workspace],[data-srb-section-header]')) return
+    if (this.document.documentElement.dataset.sidebarFilter && target.closest('[data-srb-workspace-list]')) return
     const app=target.closest<HTMLElement>('[data-navigation-app]')?.dataset.navigationApp
     if(this.surfaceHost && !this.componentMode && (app==='plugin' || app==='scheduled' || isFactoryAppId(app)))return
     if (
@@ -195,7 +196,7 @@ export class ScheduledTaskView {
     if (!path.includes(this.menu) && !(this.menuAnchor && path.includes(this.menuAnchor))) this.closeMenu()
   }
   private keyboard = (e: KeyboardEvent) => {
-    if (this.root && e.key === 'Enter' && (e.target as Element)?.closest?.('[data-dsh-sidebar-root] [role=row][aria-selected], [data-dsh-sidebar-root] [class*="_sessionRow"]')) this.close()
+    if (this.root && e.key === 'Enter' && !this.document.documentElement.dataset.sidebarFilter && (e.target as Element)?.closest?.('[data-dsh-sidebar-root] [role=row][aria-selected], [data-dsh-sidebar-root] [class*="_sessionRow"]')) this.close()
     if (e.key === 'Escape' && this.menu) {
       e.preventDefault()
       const anchor = this.menuAnchor
@@ -244,6 +245,7 @@ export class ScheduledTaskView {
       if (this.menuAnchor === this.more) {
         const wide = group.closest('[data-dsh-sidebar-root]')?.getAttribute('data-dsh-sidebar-wide') !== 'false'
         if (this.menu?.dataset.sidebarWide !== String(wide) ||
+            this.menu?.dataset.sidebarHome !== String(!!group.querySelector('[data-sidebar-home][aria-pressed=true]')) ||
             this.menu?.dataset.sidebarVisibleApps !== this.sidebarActions?.visibleApps?.().join(',') ||
             this.menu?.dataset.sidebarFull !== String(this.sidebarFull())) this.closeMenu()
       }
@@ -274,12 +276,18 @@ export class ScheduledTaskView {
         else openApp(kind)
       }
       const entries: MenuItem[] = []
-      const hasCreate = (action:string) => sidebar?.querySelector('[data-sidebar-create="'+action+'"]:not([hidden])')
-      if (!hasCreate('new-workspace') && (!wide || pinned?.includes('new-workspace'))) entries.push(
-        { app: 'new-workspace', label: english ? 'New workspace' : '新建工作区', icon: 'workspaceAdd', disabled: !addWorkspace || addWorkspace.disabled, run: () => addWorkspace?.click() }
+      const hasCreate = (action: string) => sidebar?.querySelector(
+        `[data-sidebar-create="${action}"]:not([hidden]), [data-navigation-rail] > [data-navigation-app="${action}"]:not([hidden])`
       )
-      if (!wide && !hasCreate('new-chat')) entries.push(
-        { app: 'new-chat', label: english ? 'New work' : '新建工作', icon: 'chat', run: () => group.dispatchEvent(new CustomEvent('sherlock:sidebar-new-chat', { bubbles: true })) }
+      const home = group.querySelector('[data-sidebar-home]')
+      const onHome = home?.getAttribute('aria-pressed') === 'true'
+      if (onHome && !hasCreate('new-chat')) entries.push({
+        label: english ? 'New conversation' : '新建对话', icon: 'chat', run: () => {
+          if (home.getAttribute('aria-pressed') === 'true') group.dispatchEvent(new CustomEvent('sherlock:sidebar-new-chat', { bubbles: true }))
+        }
+      })
+      if (!hasCreate('new-workspace') && (!wide || addWorkspace)) entries.push(
+        { app: 'new-workspace', label: english ? 'New workspace' : '新建工作区', icon: 'workspaceAdd', disabled: !addWorkspace || addWorkspace.disabled, run: () => addWorkspace?.click() }
       )
       if (!wide || pinned) entries.push(
         { app: 'research', label: english ? 'Research' : '研究', icon: 'research', run: () => {
@@ -328,6 +336,7 @@ export class ScheduledTaskView {
       if (opened) {
         opened.dataset.sidebarMore = 'true'
         opened.dataset.sidebarWide = String(wide)
+        opened.dataset.sidebarHome = String(onHome)
         opened.dataset.sidebarFull = String(full)
         if (shown) opened.dataset.sidebarVisibleApps = shown.join(',')
       }

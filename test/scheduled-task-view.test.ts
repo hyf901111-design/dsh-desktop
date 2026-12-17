@@ -628,7 +628,7 @@ it('offers pin actions in both sidebar modes and removes visible apps from More'
   view.mount()
   const more = doc.querySelector<HTMLButtonElement>('.st-more')!
   more.click()
-  for (const [app, label] of [['new-chat', '新建工作'], ['research', '研究'], ['spreadsheet', '表格']]) {
+  for (const [app, label] of [['new-workspace', '新建工作区'], ['research', '研究'], ['spreadsheet', '表格']]) {
     expect(doc.querySelector('[data-st-menu-pin=' + app + ']')?.previousElementSibling?.textContent).toBe(label)
   }
   const pin = doc.querySelector<HTMLButtonElement>('[data-st-menu-pin=note]')!
@@ -674,7 +674,8 @@ it.each(['menu-first','rail-first'])('settles More and creation controls across 
   doc.body.innerHTML = `<aside data-dsh-sidebar-root data-dsh-sidebar-wide="true">
     <header><button data-sidebar-session-search></button></header>
     <div class="hHd-Xa_newSessionGroup"><button data-sidebar-home></button></div>
-  </aside>`
+    <button data-sidebar-add-workspace></button>
+  </aside><main class="pI_x6G_centerCol"><div class="wSkVaW_root" data-odyssey-page="home"></div></main>`
   const group = doc.querySelector<HTMLElement>('.hHd-Xa_newSessionGroup')!
   const sidebar = doc.querySelector('aside')!
   const view = new ScheduledTaskView(doc, {list:async()=>[],workspaces:async()=>[],save:vi.fn(),action:vi.fn()},
@@ -689,6 +690,25 @@ it.each(['menu-first','rail-first'])('settles More and creation controls across 
   const nav = mountNavigationShortcuts(doc, {read:()=>({side:['browser']}),save:()=>true,open:vi.fn()})
   try {
     if (order === 'rail-first') view.mount()
+    const menu = () => {
+      group.querySelector<HTMLButtonElement>('.st-more')!.click()
+      return [...doc.querySelectorAll<HTMLButtonElement>('.st-menu [role=menuitem]')]
+    }
+    const add = vi.fn(), chat = vi.fn()
+    sidebar.querySelector('[data-sidebar-add-workspace]')!.addEventListener('click', add)
+    sidebar.addEventListener('sherlock:sidebar-new-chat', chat)
+    menu().find(item => item.textContent === '新建对话')!.click()
+    expect(chat).toHaveBeenCalledTimes(1)
+    for (const surface of ['messaging','scheduled','integrations','image-factory','browser']) {
+      doc.body.dataset.workspaceSurface = surface
+      await vi.waitFor(() => expect(doc.documentElement.dataset.sidebarFilter).toBe(surface === 'integrations' ? 'plugin' : surface))
+      const items = menu()
+      expect(items.some(item => item.textContent === '新建对话')).toBe(false)
+      items.find(item => item.textContent === '新建工作区')!.click()
+      expect(doc.body.dataset.workspaceSurface).toBe(surface)
+    }
+    expect(add).toHaveBeenCalledTimes(5)
+    expect(chat).toHaveBeenCalledTimes(1)
     for (const wide of [false, true, false]) {
       sidebar.dataset.dshSidebarWide = String(wide)
       await new Promise(resolve => setTimeout(resolve, 20))
@@ -696,7 +716,7 @@ it.each(['menu-first','rail-first'])('settles More and creation controls across 
       const more = group.querySelector('.st-more-zone')!
       expect(more.previousElementSibling?.hasAttribute('data-navigation-rail')).toBe(true)
       const actions = doc.querySelector('[data-sidebar-creation]')!
-      if (wide) expect(actions.parentElement?.tagName).toBe('HEADER')
+      if (wide) expect(actions).toBeNull()
       else expect(more.nextElementSibling === actions).toBe(true)
     }
     expect(doc.querySelectorAll('.st-more-zone')).toHaveLength(1)

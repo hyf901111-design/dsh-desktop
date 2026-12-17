@@ -1,4 +1,13 @@
+import { readSidebarViewMode, sidebarViewKey } from '../shared/sidebar-session-storage.mjs'
 import type { SidebarSearchResult } from './sidebar-session-search'
+
+// Hover can target a different app from the one currently on screen.
+export function switcherOrder(rail: HTMLElement, app?: string) {
+  const doc = rail.ownerDocument
+  if ((doc.documentElement.dataset.sidebarFilter || undefined) === app && rail.dataset.sidebarSessionOrder)
+    return rail.dataset.sidebarSessionOrder
+  return readSidebarViewMode(doc.defaultView!, sidebarViewKey(app))
+}
 
 export const sidebarSessionSwitcherMotionCss = `
   .ework-session-switcher > nav {
@@ -127,7 +136,7 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
     for (const group of groups) {
       const section = doc.createElement('section'), rows = doc.createElement('div')
       const boardGroup = group.key === 'private' || group.key === 'shared'
-      if (!recent) {
+      if (!recent && group.title) {
         const heading = doc.createElement('h3')
         const disclosure = button(group.title, 'group:' + group.key)
         rows.id = panel.id + '-rows-' + encodeURIComponent(group.key)

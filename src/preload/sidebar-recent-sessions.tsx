@@ -194,7 +194,7 @@ function RecentViewport({ rows, label, empty, render }: {
   </nav>
 }
 
-export function SidebarRecentSessions({ page, english }: { page: ResearchBoardsPage; english: boolean }) {
+export function SidebarRecentSessions({ page, english, directory }: { page: ResearchBoardsPage; english: boolean; directory?: boolean }) {
   const [, refresh] = React.useReducer(n => n + 1, 0)
   React.useLayoutEffect(() => {
     const off = page.subscribeSearch(refresh), offActivity = subscribeSidebarUsage(refresh)
@@ -212,6 +212,31 @@ export function SidebarRecentSessions({ page, english }: { page: ResearchBoardsP
   }, [page])
   const app = sidebarFilter(document)
   const rows = page.recentSessions(english, app), current = page.current()
+  // The native directory and this slot run in the same renderer. Keep the
+  // native workspace tree and its actions; only narrow its session membership.
+  const visibleIds = directory && app
+    ? JSON.stringify(rows.filter(row => row.sessionId && (row.area === 'workspaces' || app !== 'research')).map(row => row.sessionId))
+    : undefined
+  React.useLayoutEffect(() => {
+    if (!app || !visibleIds) return
+    const ids = new Set<string>(JSON.parse(visibleIds))
+    const view = {
+      app, ids,
+      open(id: string) {
+        if (!ids.has(id) || sidebarFilter(document) !== app || host.__eworkSidebarDirectory !== view) return
+        void openSidebarAppSession(document, app, id).catch(error => page.showError(error))
+      }
+    }
+    const host = window as Window & { __eworkSidebarDirectory?: typeof view }
+    host.__eworkSidebarDirectory = view
+    window.dispatchEvent(new Event('sherlock:sidebar-directory'))
+    return () => {
+      if (host.__eworkSidebarDirectory !== view) return
+      delete host.__eworkSidebarDirectory
+      window.dispatchEvent(new Event('sherlock:sidebar-directory'))
+    }
+  }, [app, visibleIds, page])
+  if (directory) return null
   const sessionMenu = (window as Window & { __sherlockWorkspaceSidebarSkin?: {
     recentSessionMenu?(title: string, english: boolean): SessionMenu
   } }).__sherlockWorkspaceSidebarSkin?.recentSessionMenu

@@ -201,7 +201,8 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       editableSlots = []
     } else {
       const active = currentShortcut()
-      const filter = isNavigationApp(active) ? active : ''
+      const filter = isNavigationApp(active) || active === 'messaging' ? active : ''
+      const onHome = active === 'home'
       if ((doc.documentElement.dataset.sidebarFilter ?? '') !== filter) {
         if (filter) doc.documentElement.dataset.sidebarFilter = filter
         else delete doc.documentElement.dataset.sidebarFilter
@@ -235,17 +236,15 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
         setAttribute(button, 'aria-label', name)
         const mask = app ? navigationAppIcon(app) : ''
         if (button.style.getPropertyValue('--navigation-glyph') !== mask) button.style.setProperty('--navigation-glyph', mask)
-        if (app && (editing || app !== 'new-chat')) setAttribute(button, 'aria-pressed', String(app === (editing ? picked : active)))
+        if (app && (editing || isNavigationApp(app))) setAttribute(button, 'aria-pressed', String(app === (editing ? picked : active)))
         else button.removeAttribute('aria-pressed')
         setAttribute(button, 'tabindex', app || editing ? '0' : '-1')
         if (!existing) rail.append(button)
       }
 
-      const before = sidebar?.querySelector('[data-sidebar-session-view],[data-sidebar-session-search]')
       if (collapsed) {
         if (creation.parentElement !== group || creation.nextElementSibling) group.append(creation)
-      } else if (before && creation.nextElementSibling !== before) before.before(creation)
-      else if (!before) creation.remove()
+      } else creation.remove()
       const layout = win.getComputedStyle(rail)
       const size = parseFloat(layout.getPropertyValue('--navigation-shortcut-size')) || 36
       let capacity: number = sidebarShortcutCount
@@ -265,7 +264,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
           capacity = Math.max(0, Math.min(capacity, Math.floor((available + gap) / (size + gap))))
         }
       }
-      editableSlots = value.side.flatMap((app, index) => !collapsed && app === 'new-chat' ? [] : [index]).slice(0, capacity)
+      editableSlots = value.side.flatMap((app, index) => app === 'new-chat' && (!collapsed || !onHome) ? [] : [index]).slice(0, capacity)
       const focusedSlot = doc.activeElement?.closest<HTMLElement>(slotSelector)
       Array.from(rail.children).forEach((button, index) => button.toggleAttribute('hidden', !editableSlots.includes(index)))
       if (focusedSlot?.hidden) more?.querySelector<HTMLButtonElement>('button.st-more')?.focus({ preventScroll:true })
@@ -274,10 +273,9 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       // Pinned actions can move into overflow as the window shrinks.
       for (const {action,button} of createButtons) {
         setAttribute(button, 'aria-label', label(action))
-        button.toggleAttribute('hidden', shown.includes(action))
+        button.toggleAttribute('hidden', shown.includes(action) || (action === 'new-chat' && !onHome))
       }
       const home = group.querySelector('[data-sidebar-home]')
-      const onHome = active === 'home' || (active === 'new-chat' && !value.side.includes('new-chat'))
       if (home) setAttribute(home, 'aria-pressed', String(onHome))
       const chat = group.querySelector('[data-sidebar-chat-entry]')
       if (chat) setAttribute(chat, 'aria-label', label('new-chat'))
@@ -569,6 +567,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
     if (isNavigationShortcut(app)) openSidebar(app)
   }
   function openSidebar(app: ShortcutDestination) {
+    if (app === 'new-chat' && currentShortcut() !== 'home') return
     if (pending?.app === app) return
     doc.documentElement.removeAttribute(workspaceModeNavigationAttribute)
     pending?.controller.abort()
@@ -660,7 +659,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   // Message tokens, grid cells and card children do not affect shortcut state.
   // Geometry changes are delivered by ResizeObserver. Still track replacement
   // of the native header, its active tab, and the sidebar/footer themselves.
-  const inputs = '.hHd-Xa_toggle, [data-sidebar-session-view], [data-sidebar-session-search], .srb-bell, [data-navigation-rail], button.st-more, .hHd-Xa_newSessionGroup, .hHd-Xa_footArea, [data-sidebar-home], [data-sidebar-chat-entry], .st-more-zone, [data-srb-session-header], [data-srb-tabs], [data-conversation-view-id], .wSkVaW_root[data-odyssey-page]'
+  const inputs = '.hHd-Xa_toggle, .srb-bell, [data-navigation-rail], button.st-more, .hHd-Xa_newSessionGroup, .hHd-Xa_footArea, [data-sidebar-home], [data-sidebar-chat-entry], .st-more-zone, [data-srb-session-header], [data-srb-tabs], [data-conversation-view-id], .wSkVaW_root[data-odyssey-page]'
   const hasInput = (node: Node) => node instanceof win.Element && (node.matches(inputs) || !!node.querySelector(inputs))
   const observer = new win.MutationObserver(records => {
     if (menuAnchor && !menuAnchor.isConnected || tooltipAnchor && !tooltipAnchor.isConnected) { sync(); return }
@@ -676,7 +675,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   })
   observer.observe(doc.documentElement, {
     subtree: true, childList: true, attributes: true,
-    attributeFilter: ['data-dsh-sidebar-wide', 'data-workspace-surface', 'data-app-factory-app-id', 'data-odyssey-locale', 'data-odyssey-page',
+    attributeFilter: ['data-dsh-sidebar-wide', 'data-workspace-surface', 'data-workspace-welcome-app', 'data-app-factory-app-id', 'data-odyssey-locale', 'data-odyssey-page',
       'data-srb-selected-session', 'data-ework-notes-session', 'data-messaging-unread', 'aria-selected', 'aria-hidden', 'hidden',
       workspaceModeNavigationAttribute]
   })
