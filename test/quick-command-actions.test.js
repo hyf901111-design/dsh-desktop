@@ -13,6 +13,18 @@ function shot(body=view,meta={},error=false) {
 }
 const answer = (plan,content)=>[{role:'user',source:{kind:'tool',callId:plan.id},content:[{type:'tool-result',toolCallId:plan.id,content}]}]
 const pageTarget = {...target,web:true}
+it('maps a spoken search box to exactly one empty web field and never auto-submits a fill',()=>{
+  const field='TextField elem_33 - "搜索百科" - value: "" - desc: "搜索百科" - help: "查找" - [value settable]'
+  const page='Snapshot ID: ps1_web\nApplication: Browser\n'+field+'\nButton elem_34 - "搜索"'
+  const words='在搜索框里输入西湖'
+  const fill=planCommand(words,shot(page),pageTarget)
+  expect(fill?.kind).toBe('fill')
+  expect(fill?.args).toEqual({snapshot:'ps1_web',on:'elem_33',value:'西湖'})
+  expect(planCommand(words,shot(page),target)).toBeUndefined()
+  for(const body of [page+'\n'+field.replace('elem_33','elem_4'),page.replace('value: ""','value: "旧内容"'),
+    page.replaceAll('搜索百科','搜索密码'),page.replaceAll('搜索百科','备注')])
+    expect(planCommand(words,shot(body),pageTarget)).toBeUndefined()
+})
 const resultsView = 'Snapshot ID: ps1_view\nApplication: Browser\nButton elem_8 - "山海游记"\nButton elem_4 - "山海摄影"\nButton elem_7 - "搜索"'
 it('uses host-ordered results only for single ordinal clicks and continues using literal field input',()=>{
   const list={commandResultIds:['elem_8','elem_4']}

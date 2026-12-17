@@ -70,6 +70,23 @@ it('filters browser chrome and offscreen elements from the page',()=>{
   expect(pageElements(text.split('AXWebArea')[0]!).controls.size).toBe(0)
 })
 
+it('uses Chromium control descriptions when AXTitle is empty without treating field values or help as labels',()=>{
+  const page = text.replace('"搜索框"', '""').replace('[value settable]',
+    'value: "" - desc: "搜索百科" - help: "查找 [ctrl-f]" - [value settable]')
+    .replace('AXWebArea', 'AXLink (1 found, 1 actionable):\n  elem_6 - "" - at (10, 160) size 60×22 - value: "" - desc: "地理"\nAXWebArea')
+  for (const role of ['AXTextField','AXTextArea','AXSearchField']) {
+    const parsed = pageElements(page.replace('AXTextField',role))
+    expect(parsed.search).toEqual({field:'elem_4',label:'搜索百科',value:'',button:'elem_2'})
+    expect(parsed.text).toContain('Link elem_6 - "地理"')
+    expect(pageElements(page.replace('value: ""','value: "北京"')).search?.value).toBe('北京')
+  }
+  for(const changed of [
+    page.replace(' - desc: "搜索百科"',''), page.replace('"" - at (10, 130)','"备注" - at (10, 130)'),
+    page.replace('value: "" - desc: "搜索百科"','value: "搜索百科"'), page.replace('(10, 130)','(10, 50)'),
+    page.replace(' - [value settable]', ' - [not actionable] - [value settable]')
+  ]) expect(pageElements(changed).search).toBeUndefined()
+})
+
 it('pins the read, converts a click to a single AXPress and consumes the snapshot even on error', async()=>{
   const {control} = fixture()
   const run=vi.fn().mockResolvedValueOnce(shot()).mockRejectedValueOnce(Error('uncertain'))

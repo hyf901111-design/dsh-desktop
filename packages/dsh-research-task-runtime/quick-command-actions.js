@@ -100,7 +100,10 @@ export function planCommand(text,blocks,target) {
   }
   const edit = /^(?:在(?:这个页面|当前页|此页面)?(?:的)?([^，,。]{1,32}?)(?:输入框|文本框|栏)?(?:中|里|内)?[，, ]*)?(?:填写|填入|输入|键入)[，,：: ]*([^，,。；;！？\n]{1,120})(.*)$/u.exec(body)
   if (!edit || sensitive.test(edit[1]??'') || /不要|禁止|能否|不许|如果|别|不准/.test(edit[1]??'')) return
-  const field = unique(fields.filter(r=>!edit[1] || r.label===edit[1]))
+  // A site's search field is often named "搜索…" or "Search …". Only use
+  // that alias on the pinned web page and only if it resolves to one field.
+  const searchBox = target?.web && /^(?:搜索|检索)(?:框|栏|输入框)$/u.test(edit[1]??'')
+  const field = unique(fields.filter(r=>searchBox ? /^(?:搜索|检索|search\b)/iu.test(r.label) : !edit[1] || r.label===edit[1]))
   if (field?.value!=='' || sensitive.test(field.label) || !field.label || !edit[1] && !field.label.match(/输入框|文本框|备注|搜索|内容|城市|姓名|标题|名称|地址|查找|search|name|title/iu)) return
   const value = edit[2].replace(/(?:但|先)?不要(?:保存|提交|发送)$/u,'').trim()
   if (!value || sensitive.test(value) || !/^[\p{L}\p{N} _-]+$/u.test(value) ||

@@ -288,22 +288,29 @@ export function pageElements(text: string, query?:string) {
     if (!bounds || !match) continue
     const [x=0,y=0,width=0,height=0] = match.slice(1).map(Number)
     if (!width || !height || x+width<=left || y+height<=top || x>=left+w || y>=top+h) continue
-    const label = /^  elem_\d+ - "([^"]*)" - at /.exec(line)?.[1]
+    // Chromium exposes the accessible name of many web controls as AXDescription.
+    // Never infer a name from editable text, a tooltip, or the browser toolbar.
+    const title = /^  elem_\d+ - "([^"]*)" - at /.exec(line)?.[1]
+    const description = title==='' && /^(AXTextField|AXSearchField|AXTextArea|AXButton|AXLink|AXTab)$/.test(role)
+      ? /^(?: - value: "[^"]*")? - desc: "([^"\r\n]{1,100})"(?: - |$)/.exec(line.slice(match.index!+match[0].length))?.[1]?.trim()
+      : undefined
+    const label = title || description
     if (query) positions.push({id,role,label:label??'',x,y,height,
       clipped:x<left || y<top || x+width>left+w || y+height>top+h})
     if (!line.includes('[not actionable]') && !/Secure|Password/i.test(role)) {
       controls.add(id)
       if (role==='AXButton' && label && /^(搜索|检索|搜一下|百度一下|Search)$/iu.test(label)) buttons.push(id)
-      if ((role==='AXTextField' || role==='AXSearchField') && line.includes('[value settable]')) {
-        const value = / - value: "([^"]*)" - \[value settable\]$/.exec(line)?.[1]
+      if (/^(AXTextField|AXSearchField|AXTextArea)$/.test(role) && line.endsWith(' - [value settable]')) {
+        const value = /^ - value: "([^"]*)"(?: - desc: "[^"]*")?(?: - help: "[^"]*")? - \[value settable\]$/.exec(line.slice(match.index!+match[0].length))?.[1]
         if (label && value !== undefined && /搜|检索|查|search/i.test(label)) fields.push({field:id,label,value})
       }
     }
-    rows.push(role.slice(2)+' '+line.trim().replace(rect,'').slice(0,320))
+    const row = line.trim().replace(rect,'')
+    rows.push(role.slice(2)+' '+(description ? row.replace(/^elem_\d+ - ""/,()=>id+' - "'+description+'"') : row).slice(0,320))
   }
   if (!bounds) rows.push('网页内容尚未就绪，请等待后重新 see。')
   const search = fields.length===1 && buttons.length===1 ? {...fields[0]!,button:buttons[0]!} : undefined
-  const visible = rows.filter(row=>/^(?:Button|Link|TextField|SearchField|StaticText) elem_/.test(row))
+  const visible = rows.filter(row=>/^(?:Button|Link|TextField|SearchField|TextArea|StaticText) elem_/.test(row))
     .map(row=>row.replace(/ elem_\d+ - /,' ')).join('\n')
   const signature = visible ? createHash('sha256').update(visible).digest('hex') : ''
   const resultIds = query && search?.value===query && lines[area]?.startsWith('AXWebArea (1 found,')
