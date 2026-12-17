@@ -21,8 +21,8 @@ async function fixture() {
   let descriptor
   const source = patchCanvasActionsClient(patchResearchNativeWeb(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')))
   runInNewContext(source.replace('\t\texports.apply = apply;', '\t\texports.__referenceEvidence = researchPromptArtifactsForSend;\n\t\texports.apply = apply;'), {
-    window: { dshDesktop: { researchContext: { capture }, researchCanvasActions: { bind } }, fetch, __ModuleLoader__: { load(value) { descriptor = value } } },
-    document: undefined, DOMParser: parserWindow.DOMParser, URL, AbortController, TextEncoder, TextDecoder, setTimeout, clearTimeout, queueMicrotask
+    window: { dispatchEvent: event => parserWindow.dispatchEvent(event), dshDesktop: { researchContext: { capture }, researchCanvasActions: { bind } }, fetch, __ModuleLoader__: { load(value) { descriptor = value } } },
+    document: parserWindow.document, Event: parserWindow.Event, CustomEvent: parserWindow.CustomEvent, DOMParser: parserWindow.DOMParser, URL, AbortController, TextEncoder, TextDecoder, setTimeout, clearTimeout, queueMicrotask
   })
   const store = (value) => ({ getSnapshot: () => value, set: (next) => { value = next }, subscribe: () => () => {} })
   const fallback = new Proxy(function () {}, { get: () => fallback, apply: () => fallback, construct: () => ({}) })

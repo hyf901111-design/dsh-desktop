@@ -23,6 +23,7 @@ const { createRoot } = requireModule('react-dom/client') as {
 async function mountStatefulSidebar(desktop = false, noSession = false) {
   const source = await readFile(new URL('../build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js', import.meta.url), 'utf8')
   const patched = patchBetterSidebarClient(source)
+  expect(patchBetterSidebarClient(patched)).toBe(patched)
   const browserWindow = new Window({ url: 'https://sherlock.local/' })
   Object.defineProperty(browserWindow, 'innerWidth', { configurable: true, writable: true, value: 1380 })
   Object.defineProperty(browserWindow, 'innerHeight', { configurable: true, value: 900 })

@@ -1518,7 +1518,9 @@ function patchRightPanelDrag(source) {
 }
 
 function patchRightPanel(source) {
-  return patchPendingConversationPanel(patchRightPanelDrag(stripPendingConversationPanel(source)))
+  // Apply management changes before the pending-panel journal captures Sidebar.
+  // Later edits inside that function would invalidate its exact restore record.
+  return patchPendingConversationPanel(patchManagementPane(patchRightPanelDrag(stripPendingConversationPanel(source))))
 }
 
 // Let the sidebar own deduplication, tab selection, splits and teardown. Only the
@@ -1548,7 +1550,7 @@ function patchCyclopsTab(source) {
 
 export function patchBetterSidebarClient(source) {
   source = patchCyclopsTab(source)
-  const patched = patchManagementPane(patchRightTabStrip(patchTabLayoutReads(patchResidentConversationMenu(patchBetterSidebarLayout(source)))))
+  const patched = patchRightTabStrip(patchTabLayoutReads(patchResidentConversationMenu(patchBetterSidebarLayout(source))))
   const guard = 'if (!event.dataTransfer.types.includes(TAB_DRAG_TYPE)) return;'
   const start = patched.indexOf('function TabBar(props)')
   const end = patched.indexOf('function NodeView(props)', start)
