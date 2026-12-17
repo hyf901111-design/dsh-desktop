@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { PageChanged, PageControl, pageElements, resolvePage } from '../src/main/quick-command/target'
-import { isContinuation, searchQuery, websiteSequence } from '../src/main/quick-command/web'
+import { isContinuation, searchQuery, websiteSearch, websiteSequence } from '../src/main/quick-command/web'
 
 const site = { url:'https://example.org/' }
 const target = { pid:42, windowId:7, document:site.url }
@@ -116,4 +116,41 @@ it('does not infer permission to submit from a field edit or a conditional instr
   expect(searchQuery('请帮我搜一下天气。')).toBe('天气')
   for (const text of ['在搜索框输入上海','搜索框输入上海','搜索上海但不要提交','搜索上海然后点第一项','搜索验证码','如何搜索上海？'])
     expect(searchQuery(text)).toBeUndefined()
+})
+
+it.each(['settled','unchanged','stopped','abort'])('checks a live frame against fresh controls and always stops the monitor (%s)',async mode=>{
+  const pinned={...target}, inspect=vi.fn(async()=>({...target}))
+  const close=vi.fn(), abort=new AbortController()
+  const last=Date.now()+1_000
+  const monitor=vi.fn(()=>({read:()=>({last,stopped:mode==='stopped'}),close}))
+  const control=new PageControl({site,target:pinned},pinned,inspect,monitor)
+  const next=shot()
+  next.data.content[0]!.text=text.replace('ps1_abc','ps1_next').replace('搜索"',mode==='unchanged'?'搜索"':'下一页"')
+  const run=vi.fn().mockResolvedValueOnce(shot()).mockImplementationOnce(async()=>{
+    if(mode==='abort') abort.abort()
+    return {...next,data:{...next.data,isError:true,metadata:{...next.data.metadata,mutation_dispatched:true}}}
+  })
+  await control.execute({name:'see'},abort.signal,run)
+  expect(monitor).not.toHaveBeenCalled()
+  inspect.mockClear()
+  const job=control.execute(click,abort.signal,run)
+  if(mode==='stopped') await expect(job).rejects.toBeInstanceOf(PageChanged)
+  else if(mode==='abort') await expect(job).rejects.toMatchObject({name:'AbortError'})
+  else {
+    const result=await job
+    expect(result.data?.metadata?.commandPageChanged).toBe(mode==='settled')
+    expect(inspect).toHaveBeenCalledTimes(mode==='settled'?3:5)
+  }
+  expect(monitor).toHaveBeenCalledOnce()
+  expect(close).toHaveBeenCalledOnce()
+  expect(run).toHaveBeenCalledTimes(2)
+})
+
+it('only combines a single exact site with a single explicit search',()=>{
+  expect(websiteSearch('打开 example.org，搜索星空',site)).toBe('星空')
+  expect(websiteSearch('打开百度搜索天气',{url:'https://www.baidu.com/'})).toBe('天气')
+  for (const text of ['打开 example.net，搜索星空','先不要打开 example.org 搜索星空',
+      '打开 example.org，搜索星空然后点击地图','打开 example.org，搜索星空再点第二个','打开 example.org，填写星空',
+      '打开 example.org/?q=搜索星空','打开 example.org，搜索星空但是别提交'])
+    expect(websiteSearch(text,site)).toBeUndefined()
 })

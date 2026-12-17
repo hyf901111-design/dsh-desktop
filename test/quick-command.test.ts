@@ -266,3 +266,24 @@ it('admits rapid speech during a running step and ignores the earlier turn endin
     expect(rpc.mock.calls.filter(([name])=>name==='session.create')).toHaveLength(1)
   } finally { release(); c.dispose(); await rm(path,{recursive:true,force:true}) }
 })
+
+it('ends repeated rejected computer calls promptly, without running a fourth input',async()=>{
+  const path=await mkdtemp(join(tmpdir(),'command-'))
+  const blocked=vi.fn().mockRejectedValue(Error('参数错误'))
+  const stop=new AbortController()
+  const rpc=async(method:string,args:any,rpcId?:string)=>{
+    if(method==='workspace.create')return {workspace:{workspaceId:'test'}}
+    if(method==='session.create')return args
+    if(method==='session.models')return {current:{provider:'p',model:'m'},groups:[]}
+    if(method==='session.prompt'){
+      const click=()=>exec.runTool(args.sessionId,stop.signal,{op:'call',name:'click',commandRpcId:rpcId},blocked)
+      for(let i=0;i<3;i++)await expect(click()).rejects.toThrow('参数错误')
+      await expect(click()).rejects.toThrow('连续被拒绝')
+    }
+  }
+  const exec=new CommandExecution(rpc as Rpc,path)
+  try{
+    await expect(exec.run('点击第二项',stop.signal,vi.fn())).rejects.toThrow('连续被拒绝')
+    expect(blocked).toHaveBeenCalledTimes(3)
+  }finally{exec.dispose();await rm(path,{recursive:true,force:true})}
+})

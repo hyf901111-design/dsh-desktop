@@ -74,6 +74,17 @@ export function isContinuation(text: string) {
 
 // Only an explicit, single search instruction may combine filling and submitting.
 export function searchQuery(text: string) {
-  if (!isContinuation(text) || /不要|不许|别|然后|之后|提交|发送|点击|打开|不准|禁止|暂时|输入|填写|只填|先填|等我|搜索框|搜索栏|搜索按钮|取消|停止|do not|only|[，,；;？?]/u.test(text)) return
+  if (!isContinuation(text) || /再点|再按|再搜|并且|并点|接着|不要|不许|别|然后|之后|提交|发送|点击|打开|不准|禁止|暂时|输入|填写|只填|先填|等我|搜索框|搜索栏|搜索按钮|取消|停止|do not|only|[，,；;？?]/u.test(text)) return
   return /^(?:请)?(?:帮我)?(?:搜索|搜一下|搜一搜|检索|search\s+)\s*([\p{L}\p{N}][\p{L}\p{N} ._-]{0,79})[。！]?$/iu.exec(text)?.[1]?.trim()
+}
+
+// Require exactly one approved site prefix and one complete search. The
+// browser is resolved independently before the query can leave the host.
+export function websiteSearch(text:string, expected:WebTarget) {
+  const match = /^(.*?)(搜索|搜一下|搜一搜|检索|search\s+)(.+)$/iu.exec(text.trim())
+  if (!match) return
+  const prefix = match[1]!.trimEnd().replace(/(?:然后|之后|并且|并|再|后|and)\s*$/iu,'').replace(/[，,。；;]\s*$/u,'').trim()
+  const site = commandWebsite(prefix)
+  if (!site || site.url!==expected.url || site.bundle!==expected.bundle || /[?#]/.test(site.url)) return
+  return searchQuery(match[2]!+match[3]!)
 }

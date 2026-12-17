@@ -56,7 +56,26 @@ export async function createBackend(id, { nativeDirectory, signal, hostPid } = {
         let input = args
         if (name === 'image') input = { ...args, format: 'data',
           ...(args.path ? { path: args.path.endsWith('.png') ? args.path : args.path + '.png' } : {}) }
-        const result = await client.callTool({ name, arguments: input }, undefined, { signal, timeout: 60000 })
+        // A fresh, window-scoped classic capture avoids cold stream startup
+        // on each short command. Never change the engine for other targets.
+        async function capture(args,timeout) {
+          const pinned = command && /^PID:[1-9]\d*$/.test(args.app_target) && Number.isSafeInteger(args.window_id) &&
+            args.window_id > 0 && args.fresh === true && !args.capture_engine && !args.path && !args.snapshot
+          const see = options => client.callTool({name:'see',arguments:options},undefined,{signal,timeout})
+          if (!pinned) return see(args)
+          const first = await see({...args,capture_engine:'classic'})
+          if (!first.isError && first.content.some(block=>block.type==='image')) {
+            const receipt = first._meta?.target_receipt
+            if (receipt && 'PID:'+receipt.pid===args.app_target && receipt.window_id===args.window_id && !first._meta.used_cache) return first
+            throw Error('窗口或观察已变化，请重新核对目标')
+          }
+          if (/permission|denied|refused|unauthorized|权限|拒绝/i.test(first._meta?.error_code) ||
+              first.content.some(block=>/permission|denied|refused|unauthorized|权限|拒绝/i.test(block.text))) return first
+          signal?.throwIfAborted()
+          return see(args)
+        }
+        const result = name==='see' ? await capture(input,60000) :
+          await client.callTool({ name, arguments: input }, undefined, { signal, timeout: 60000 })
         remember(result)
         if (name === 'image' && input.path && !result.isError) result.content.push({ type: 'text', text: `截图文件：${input.path}。图片已随本次结果返回，无需再次读取。` })
         const receipt = result._meta?.target_receipt||captures.get(args.coordinate_reference||args.snapshot)
@@ -79,7 +98,7 @@ export async function createBackend(id, { nativeDirectory, signal, hostPid } = {
         if (result._meta?.mutation_dispatched && receipt?.pid && receipt?.window_id && !result.content.some(item => item.type === 'image')) {
           signal?.throwIfAborted()
           try {
-            const observation = await client.callTool({ name: 'see', arguments: { app_target: `PID:${receipt.pid}`, window_id: receipt.window_id, ...(command ? {fresh:true,max_elements:240,max_depth:30} : {max_elements:100}) } }, undefined, { signal, timeout: 10000 })
+            const observation = await capture({ app_target: `PID:${receipt.pid}`, window_id: receipt.window_id, ...(command ? {fresh:true,max_elements:240,max_depth:30} : {max_elements:100}) }, 10000)
             remember(observation)
             result.content.push({ type: 'text', text: '以下为操作后的新观察（保留上方未确认回执，不表示业务成功）。如需下一步，请使用本次观察的新 snapshot。' },...observation.content)
             result._meta={...result._meta,post_observation:observation._meta}

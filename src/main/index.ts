@@ -2368,6 +2368,15 @@ async function bootstrap(): Promise<void> {
       signal.throwIfAborted()
       if (status.catalogStatus === 'ready' || status.catalogStatus === 'stale') await syncHostedModels(signal)
       return status.catalogStatus
+    }, {
+      warm() {
+        if (!integrationService || process.platform !== 'darwin') return
+        try {
+          integrationService.assertComputerUseAccess({ownerAccountId: integrationOwner(), runtimeEpoch: integrationService.runtimeEpoch})
+          desktopComputer?.warmCommand()
+        } catch { /* disabled or still starting */ }
+      },
+      cool() { desktopComputer?.coolCommand() }
     })
   localSearchRuntime = await startLocalSearchRuntime({
     createWindow: createLocalSearchWindow,

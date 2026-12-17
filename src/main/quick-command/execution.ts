@@ -1,8 +1,9 @@
+import { clientDestination, type CommandDestination } from '../../shared/command-navigation'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
-import { PageChanged, PageControl, resolvePage, type InspectBrowser, type Observation, type Page, type WindowTarget } from './target'
-import { commandWebsite, isContinuation, searchQuery, websiteSequence, type WebTarget } from './web'
+import { PageChanged, PageControl, resolvePage, type InspectBrowser, type MonitorWindow, type Observation, type Page, type WindowTarget } from './target'
+import { commandWebsite, isContinuation, searchQuery, websiteSearch, websiteSequence, type WebTarget } from './web'
 import { sendThenClose, SendThenClose } from './send-then-close'
 import type { Rpc } from '../scheduled/task-runner'
 
@@ -16,6 +17,7 @@ type ActiveCommand = {
   cancel: AbortController; signal: AbortSignal; progress: (label: string) => void
   page?: PageControl; window?: WindowTarget; sessionId: string
   delivery?: SendThenClose
+  rejected?: {name:string; count:number}
   inputs: CommandInput[]
   current: number; sending: Promise<void>
 }
@@ -28,19 +30,22 @@ function claim(active: ActiveCommand, index: number) {
   // Only the target survives a handoff, never an actionable old snapshot.
   if (active.page) active.page.invalidate()
   else if (active.inputs.slice(active.current+1,index+1).some(input=>!input.follow)) active.window = undefined
+  active.rejected = undefined
   active.current = index
 }
 
 export class CommandExecution {
   private workspace?: Promise<string>
   private session?: string
-  private recent?: { at: number; page?: Page; window?: WindowTarget }
+  private recent?: { at: number; page?: Page; window?: WindowTarget; clientBrowser?:boolean }
   private running?: ActiveCommand
   private readonly lifetime = new AbortController()
 
   constructor(private rpc: Rpc, private path: string, private refreshModels?: RefreshModels,
     private openWebsite?: (target: WebTarget, signal: AbortSignal) => Promise<void>,
-    private inspectBrowser?: InspectBrowser) {}
+    private inspectBrowser?: InspectBrowser,
+    private navigate?: (app:CommandDestination, signal:AbortSignal, address?:string) => Promise<void>,
+    private monitor?:MonitorWindow) {}
 
   // Warm the workspace while the user speaks. No microphone, model or desktop lease here.
   prepare() {
@@ -105,13 +110,24 @@ export class CommandExecution {
         if (error instanceof PageChanged) active.cancel.abort(error)
         throw error
       })
-      : await run(current,checked)
+      : await run(current,checked).catch(error=>{
+        // Invalid input from the planner must not trigger an unlimited series
+        // of retries. A fresh observation or a new utterance resets this.
+        current.throwIfAborted()
+        if (!active.delivery && op==='call' && name && commandRpcId===active.inputs[active.current]?.id) {
+          const count = active.rejected?.name===name ? active.rejected.count+1 : 1
+          active.rejected = {name,count}
+          if (count>=3) active.cancel.abort(Error('同一电脑操作连续被拒绝，已停止，请重新指定目标'))
+        }
+        throw error
+      })
+    if (op==='call') active.rejected = undefined
     current.throwIfAborted()
     const shot = result as Observation
     if (active.delivery && op==='call' && (name==='see' || checked.name==='action')) active.delivery.observe(shot)
     if (op==='tools' && active.window && shot?.data) {
       const {pid,windowId} = active.window
-      return {...shot,data:{...shot.data, commandTarget:{pid,windowId,web:!!active.page,search:!!query && !!active.page}}}
+      return {...shot,data:{...shot.data, commandTarget:{pid,windowId,web:!!active.page,search:!!query && !!active.page,query:active.page ? query : undefined}}}
     }
     const meta = shot?.data?.metadata
     const receipt = meta?.post_observation?.target_receipt ?? meta?.target_receipt
@@ -164,7 +180,7 @@ export class CommandExecution {
     const model = models.groups.find(g => g.id === route.provider)?.models.find(m => m.id === route.model)
     if (model?.supportsImageInput === false) throw Error('当前模型不支持图片，请切换到视觉模型')
     // Only this short-lived session uses a faster setting. Keep explicit reasoning preferences.
-    const effort = ['off', 'minimal', 'low'].find(id => model?.reasoning?.efforts.some(e => e.id === id))
+    const effort = ['off', 'none', 'minimal', 'low'].find(id => model?.reasoning?.efforts.some(e => e.id === id))
     if (effort && !route.reasoningEffort) await this.rpc('session.selectModel', {
       sessionId, ...route, reasoningEffort: effort, rememberDefault: false
     }, undefined, signal)
@@ -176,7 +192,8 @@ export class CommandExecution {
   private send(active: ActiveCommand, text: string) {
     const {signal, sessionId} = active
     const id = randomUUID()
-    const input: CommandInput = {id, query:searchQuery(text), follow:isContinuation(text)}
+    const query = searchQuery(text) ?? (!active.inputs.length && active.page ? websiteSearch(text,active.page.page.site) : undefined)
+    const input: CommandInput = {id, query, follow:isContinuation(text)}
     active.inputs.push(input)
     active.sending = active.sending.then(async () => {
       if (signal.aborted) return
@@ -195,7 +212,7 @@ export class CommandExecution {
 
   steer(text: string) {
     const active = this.running
-    if (!active || active.signal.aborted || commandWebsite(text) || websiteSequence(text)) return false
+    if (!active || active.signal.aborted || clientDestination(text) || commandWebsite(text) || websiteSequence(text)) return false
     // A send and close pair needs its own fresh observation and receipt.
     if (active.delivery || process.platform==='darwin' && sendThenClose(text)) return false
     if (active.page && !isContinuation(text)) return false
@@ -207,10 +224,29 @@ export class CommandExecution {
     const cancel = new AbortController()
     const signal = AbortSignal.any([stop, cancel.signal, this.lifetime.signal, AbortSignal.timeout(600_000)])
     signal.throwIfAborted()
+    const local = clientDestination(text)
+    if (local && this.navigate) {
+      this.recent = undefined
+      this.session = undefined
+      await this.navigate(local.app,signal)
+      signal.throwIfAborted()
+      if (local.app==='browser') this.recent = {at:Date.now(),clientBrowser:true}
+      return '已打开客户端' + local.label
+    }
     const direct = this.openWebsite && commandWebsite(text)
     const website = direct ?? (this.openWebsite && this.inspectBrowser && websiteSequence(text))
     const previous = this.recent
     this.recent = undefined
+    if (this.navigate && previous?.clientBrowser && Date.now()-previous.at<180_000) {
+      const query = searchQuery(text)
+      const address = direct && !direct.bundle && !/默认浏览器/.test(text) ? direct.url :
+        query && !/[.]|密码|验证码|口令|密钥|私钥|授权码|登录/.test(query) ? query : undefined
+      if (address) {
+        await this.navigate('browser',signal,address)
+        signal.throwIfAborted()
+        return query ? '已在客户端浏览器请求搜索「'+query+'」' : '已在客户端浏览器请求打开 '+new URL(address).hostname
+      }
+    }
     const follow = previous && Date.now()-previous.at<180_000 && isContinuation(text) ? previous : undefined
     let page: PageControl | undefined
     let window = follow?.window
@@ -235,7 +271,7 @@ export class CommandExecution {
       progress('正在核对网页')
       destination.target = await resolvePage(destination,this.inspectBrowser,signal)
       window = destination.target
-      page = new PageControl(destination,destination.target,this.inspectBrowser)
+      page = new PageControl(destination,destination.target,this.inspectBrowser,this.monitor)
     }
     const sessionId = this.session ?? await this.startSession(signal, progress)
     signal.throwIfAborted()

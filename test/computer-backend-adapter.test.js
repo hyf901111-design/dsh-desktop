@@ -145,3 +145,24 @@ it('launches only installed desktop entries discovered by the Linux driver', asy
     name: 'launch_app', arguments: { launch_path: 'fixture-app --standard-flag', session: expect.any(String) }
   })
 })
+
+it('requests fast fresh pixels only for the exact voice target and never retries an input',async()=>{
+  const backend=await createBackend('peekaboo',{nativeDirectory:'/native'})
+  const args={app_target:'PID:42',window_id:7,fresh:true}
+  const target_receipt={pid:42,window_id:7}
+  const image={content:[{type:'image',data:'AA=='}],_meta:{target_receipt}}
+  fixture.call.mockResolvedValue(image)
+  await backend.call('see',args)
+  await backend.call('see',{...args,app_target:'app'},undefined,{command:true})
+  await backend.call('see',args,undefined,{command:true})
+  expect(fixture.call.mock.calls.map(([input])=>input.arguments.capture_engine)).toEqual([undefined,undefined,'classic'])
+  fixture.call.mockClear().mockResolvedValueOnce({content:[],_meta:{target_receipt,mutation_dispatched:true}})
+    .mockResolvedValueOnce({isError:true,content:[{type:'text',text:'unsupported capture'}]})
+  await backend.call('press',{key:'tab'},undefined,{command:true})
+  expect(fixture.call.mock.calls.map(([input])=>input.name)).toEqual(['press','see','see'])
+  fixture.call.mockClear().mockResolvedValueOnce({isError:true,content:[{type:'text',text:'permission denied'}]})
+  await backend.call('see',args,undefined,{command:true})
+  expect(fixture.call).toHaveBeenCalledOnce()
+  fixture.call.mockResolvedValueOnce({...image,_meta:{target_receipt:{pid:42,window_id:8}}})
+  await expect(backend.call('see',args,undefined,{command:true})).rejects.toThrow('窗口')
+})

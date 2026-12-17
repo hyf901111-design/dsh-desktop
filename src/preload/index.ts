@@ -925,6 +925,44 @@ function initializeUi(): void {
     else if (app === 'plugin') window.dispatchEvent(new CustomEvent('sherlock:integrations-open'))
     else await scheduledView.open()
   }
+  const commandNavigation = new Map<string, AbortController>()
+  let commandBrowser: {view:ReturnType<typeof workspaceSurfaceHost.current>; tab:string} | undefined
+  ipcRenderer.on('quick-command:cancel-navigation', (_, id: string) => commandNavigation.get(id)?.abort())
+  ipcRenderer.on('quick-command:navigate', async (_, id: string, app: import('../shared/command-navigation').CommandDestination, address?:string) => {
+    const task = new AbortController()
+    commandNavigation.set(id, task)
+    const surface = app === 'plugin' ? 'integrations' : app
+    let ok = false
+    try {
+      const origin = workspaceSurfaceHost.current()
+      const previous = commandBrowser
+      commandBrowser = undefined
+      if (address && app==='browser') {
+        if (origin?.surface!=='browser' || !previous || previous.view!==origin) return
+        const state:import('../shared/browser-app').BrowserSnapshot = await requestBrowser('snapshot')
+        const tab = state.tabs.find(item=>item.id===state.activeId)
+        if (task.signal.aborted || workspaceSurfaceHost.current()!==origin || !tab || tab.id!==previous.tab ||
+            document.body.dataset.browserActiveTab!==tab.id) return
+        const opened = await requestBrowser('new',{url:address,private:tab.private})
+        ok = !!opened?.activeId && opened.activeId!==tab.id && workspaceSurfaceHost.current()===origin
+        return
+      }
+      if (origin?.surface !== surface) {
+        await flushBeforeCreate()
+        if (task.signal.aborted || workspaceSurfaceHost.current() !== origin) return
+        if (app === 'browser') await browserApp.open()
+        else await openNavigationApp(app, task.signal)
+      }
+      const view = workspaceSurfaceHost.current()
+      ok = view?.surface === surface
+      const tab = document.body.dataset.browserActiveTab
+      if (ok && app==='browser' && tab && !task.signal.aborted) commandBrowser = {view,tab}
+    } catch { /* Report a failed navigation without retrying in another app. */ }
+    finally {
+      commandNavigation.delete(id)
+      if (!task.signal.aborted) ipcRenderer.send('quick-command:navigated', id, ok)
+    }
+  })
   let athenaLocation: { token: string; surface: ReturnType<typeof workspaceSurfaceHost.current>; sessionId?: string } | undefined
   const visibleWorkspaceSession = () => findWorkspaceSession(document)?.dataset.eworkNotesSession
   const athenaLocationCurrent = () => athenaLocation && workspaceSurfaceHost.current() === athenaLocation.surface &&

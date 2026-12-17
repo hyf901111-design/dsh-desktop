@@ -1,9 +1,10 @@
 import { app, BrowserWindow, globalShortcut, ipcMain, powerMonitor, screen, shell } from 'electron'
 import { createRequire } from 'node:module'
+import { monitorWindow } from '../computer/capture-stream'
 import type { InspectBrowser } from './target'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { ResearchVoiceController } from '../state/research-voice'
 import { isTrustedMainWindowEvent, registerTrustedMainWindowHandler } from '../ipc-trust'
@@ -16,7 +17,7 @@ import mark from '../../shared/command-mark.svg?raw'
 import { commandBounds, overCommand, rowHeight, closeSize, overlap } from './placement'
 
 export function registerCommandPanel(main: () => BrowserWindow | undefined, voice: ResearchVoiceController,
-  rpc: Rpc, owner: () => string | undefined, refreshModels: RefreshModels) {
+  rpc: Rpc, owner: () => string | undefined, refreshModels: RefreshModels, driver: {warm():void; cool():void}) {
   let active: { window: BrowserWindow; controller: CommandController; execution: CommandExecution; dispose(): void } | undefined
   function close() { active?.dispose() }
 
@@ -31,6 +32,8 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     const parent = main()
     if (!parent || parent.isDestroyed() || parent.webContents.isDestroyed() || (!listen && !parent.isFocused())) return
     const contents = parent.webContents
+    const host = parent
+    driver.warm()
     const placement = () => {
       const host = parent.getBounds()
       const display = screen.getDisplayNearestPoint({
@@ -121,9 +124,38 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       signal.throwIfAborted()
       if (bundle) await promisify(execFile)('/usr/bin/open', ['-b', bundle, url], {signal, timeout:5000})
       else await shell.openExternal(url)
-    }, inspect)
-    let metering = false
+    }, inspect, async (app,signal,address) => {
+      const id = randomUUID()
+      const wait = AbortSignal.any([signal, AbortSignal.timeout(5000)])
+      wait.throwIfAborted()
+      const ack = 'quick-command:navigated'
+      await new Promise<void>((resolve,reject)=>{
+        const cleanup = () => {
+          ipcMain.off(ack, received)
+          wait.removeEventListener('abort', abort)
+        }
+        function received(event: Electron.IpcMainEvent, request: unknown, ok: unknown) {
+          if (request !== id || !isTrustedMainWindowEvent(event, host)) return
+          cleanup()
+          if (ok === true) resolve()
+          else reject(Error('客户端页面未打开，请检查当前工作区'))
+        }
+        function abort() {
+          cleanup()
+          if (!contents.isDestroyed()) contents.send('quick-command:cancel-navigation',id)
+          reject(Error('未确认页面已打开，请检查客户端'))
+        }
+        ipcMain.on(ack, received)
+        wait.addEventListener('abort', abort, {once:true})
+        try { contents.send('quick-command:navigate',id,app,address) }
+        catch { abort() }
+      })
+      if (!signal.aborted && !host.isDestroyed()) host.show()
+    }, monitorWindow)
+    let metering = false, speaking = false
     const controller = new CommandController(voice, execution, state => {
+      if (state.partial && !speaking && !state.running) driver.warm()
+      speaking = !!state.partial
       // The sidebar receives only the capture phase and normalized volume.
       if (active?.window === window && !contents.isDestroyed() && (state.speech || metering)) {
         contents.send('quick-command:meter', state.speech, state.level)
@@ -144,6 +176,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       unfollowHost()
       unfollowDisplays()
       controller.dispose()
+      driver.cool()
       if (fallback) globalShortcut.unregister(chord)
       contents.off('did-start-navigation', navigation)
       contents.off('render-process-gone', dispose)

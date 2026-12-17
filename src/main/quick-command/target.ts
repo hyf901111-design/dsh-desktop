@@ -2,6 +2,10 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { WebTarget } from './web'
 
 export type WindowTarget = { pid: number; windowId: number }
+export type MonitorWindow = (target:WindowTarget, signal:AbortSignal) => {
+  read(): {stopped:boolean; last:number} | undefined
+  close(): void
+} | undefined
 export type BrowserTarget = WindowTarget & { document: string }
 export type InspectBrowser = (request: {bundle?: string}) => Promise<BrowserTarget | undefined>
 export type Page = { site: WebTarget; target?: BrowserTarget }
@@ -11,6 +15,8 @@ export type Observation = {
     used_cache?:boolean
     post_observation?: {used_cache?:boolean; target_receipt?: {pid:number; window_id:number}}
     mutation_dispatched?:boolean
+    commandSearchDispatched?:boolean
+    commandPageChanged?:boolean
   }}
   screenshots?: unknown[]
 }
@@ -59,7 +65,9 @@ export class PageControl {
   private area?: string
   private controls = new Set<string>()
   private search?: {field:string; button:string; value:string; label:string}
-  constructor(readonly page: Page, readonly target: BrowserTarget, private inspect: InspectBrowser) {}
+  private lastPage?: string
+  constructor(readonly page: Page, readonly target: BrowserTarget, private inspect: InspectBrowser,
+    private monitor?: MonitorWindow) {}
 
   invalidate() {
     this.snapshot = undefined
@@ -82,7 +90,8 @@ export class PageControl {
     const pressed = await this.execute({...call,name:'action',arguments:{
       snapshot:this.snapshot,on:after.button,action:'AXPress'
     }},signal,run) as Observation
-    return {...pressed,data:{...pressed.data,content:[
+    return {...pressed,data:{...pressed.data,metadata:{...pressed.data?.metadata,
+      commandSearchDispatched:pressed.data?.metadata?.mutation_dispatched===true},content:[
       {type:'text',text:'已核对输入并尝试单击搜索一次，请核对最新页面，勿重复提交。'},...pressed.data?.content??[]
     ]}}
   }
@@ -90,6 +99,7 @@ export class PageControl {
   async execute(call: Call, signal: AbortSignal, run: (input: Call) => Promise<unknown>) {
     if (this.busy) throw Error('上一步还未完成，请等待最新观察')
     this.busy = true
+    let frames: ReturnType<MonitorWindow>
     try {
       await resolvePage(this.page,this.inspect,signal)
       const {pid,windowId} = this.target
@@ -120,6 +130,10 @@ export class PageControl {
       }
       this.invalidate()
       signal.throwIfAborted()
+      // Only a validated action in the pinned browser may start a stream.
+      // It runs alongside driver input, never during speech or model wait.
+      const started = Date.now()
+      if (next.name==='action' || next.name==='press') frames = this.monitor?.(this.target,signal)
       const result = await run(next) as Observation
       signal.throwIfAborted()
       const dispatched = result.data?.metadata?.mutation_dispatched
@@ -135,11 +149,24 @@ export class PageControl {
       if (navigation) {
         // A click can return before the browser commits navigation. Wait for
         // the document to settle; a fresh read is safe, a second click isn't.
-        for (let i=0;i<9;i++) {
-          await delay(150,undefined,{signal})
+        const body = result.data?.content?.map(c=>c.text).join('\n') ?? ''
+        const page = !pending && result.screenshots?.length && pageElements(body)
+        const changedControls = page && page.area && page.controls.size && this.lastPage &&
+          this.lastPage !== page.signature
+        for (let i=0;i<(pending ? 9 : 3);i++) {
+          const frame = frames?.read()
+          if (frame?.stopped) throw new PageChanged('系统已停止共享，已停止网页操作')
+          const changedFrame = !!changedControls && !!frame && frame.last > started
+          await delay(changedFrame ? 100 : 150,undefined,{signal})
           const previous = live
           live = await read()
-          if (live && previous?.document===live.document && (i>=(pending ? 8 : 2) || live.document!==this.target.document)) break
+          const update = frames?.read()
+          if (update?.stopped) throw new PageChanged('系统已停止共享，已停止网页操作')
+          // Animated sites can render continuously. Require a completed
+          // frame after dispatch, changed page controls and two consistent
+          // URL reads, without waiting for animations to stop.
+          const settled = changedFrame && !!update && update.last >= frame.last
+          if (live && previous?.document===live.document && (settled || live.document!==this.target.document)) break
         }
       }
       if (!live) throw new PageChanged(changed)
@@ -162,17 +189,21 @@ export class PageControl {
         const text = observed.data?.content?.map(v=>v.text).join('\n') ?? ''
         this.snapshot = /^Snapshot ID: (ps1_\w+)$/m.exec(text)?.[1]
         const page = pageElements(text)
+        const updated = !!navigation && !!page.area && !!page.signature && !!this.lastPage &&
+          (changedPage || this.lastPage !== page.signature) && !(meta?.post_observation ?? meta)?.used_cache
         this.area = page.area
+        this.lastPage = page.signature
         this.controls = page.controls
         this.search = (meta?.post_observation ?? meta)?.used_cache ? undefined : page.search
-        observed = {...observed,data:{...observed.data,content:[{type:'text',text:page.text}]}}
+        observed = {...observed,data:{...observed.data,metadata:{...meta,commandPageChanged:updated},
+          content:[{type:'text',text:page.text}]}}
       }
       this.failures = 0
       return observed
     } catch (error) {
       if (error instanceof PageChanged || ++this.failures < 3) throw error
       throw new PageChanged('连续操作未能定位目标，已停止，未重发操作')
-    } finally { this.busy=false }
+    } finally { frames?.close(); this.busy=false }
   }
 }
 
@@ -211,9 +242,11 @@ export function pageElements(text: string) {
         if (label && value !== undefined && /搜|检索|查|search/i.test(label)) fields.push({field:id,label,value})
       }
     }
-    rows.push(role.slice(2)+' '+line.trim().replace(rect,'').replace(' - [not actionable]','').replace(' - value: ""','').slice(0,320))
+    rows.push(role.slice(2)+' '+line.trim().replace(rect,'').slice(0,320))
   }
   if (!bounds) rows.push('网页内容尚未就绪，请等待后重新 see。')
   const search = fields.length===1 && buttons.length===1 ? {...fields[0]!,button:buttons[0]!} : undefined
-  return {controls,search,area:bounds ? /^  (elem_\d+) - /.exec(lines[area+1]!)?.[1] : undefined,text:rows.join('\n')}
+  const signature = rows.filter(row=>/^(?:Button|Link|TextField|SearchField|StaticText) elem_/.test(row))
+    .map(row=>row.replace(/ elem_\d+ - /,' ')).join('\n')
+  return {controls,search,signature,area:bounds ? /^  (elem_\d+) - /.exec(lines[area+1]!)?.[1] : undefined,text:rows.join('\n')}
 }

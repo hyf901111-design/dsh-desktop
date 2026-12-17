@@ -58,3 +58,37 @@ it('dispatches final speech and typing once, even with no model, and never retri
   expect(rpc).not.toHaveBeenCalled()
   c.dispose()
 })
+
+it('opens a requested client surface directly and never falls back to other apps on failed navigation',async()=>{
+  const rpc=vi.fn(), external=vi.fn()
+  const navigate=vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(Error('未打开'))
+  const execution=new CommandExecution(rpc,'unused',undefined,external,undefined,navigate)
+  const open=(s:string)=>execution.run(s,new AbortController().signal,vi.fn())
+  expect(await open('打开客户端的浏览器')).toBe('已打开客户端浏览器')
+  await expect(open('请帮我进入 EWork的知识库')).rejects.toThrow('未打开')
+  expect(navigate.mock.calls.map(([app])=>app)).toEqual(['browser','knowledge'])
+  expect(external).not.toHaveBeenCalled()
+  expect(rpc).not.toHaveBeenCalled()
+  execution.dispose()
+})
+
+it('only routes explicit, final client destinations',async()=>{
+  const {clientDestination}=await import('../src/shared/command-navigation')
+  for (const text of ['输入打开客户端的浏览器','打开客户端的浏览器并搜索杭州','如果可以打开客户端的浏览器','打开浏览器','不要打开客户端的浏览器','打开客户端的浏览器吗？'])
+    expect(clientDestination(text)).toBeUndefined()
+})
+
+it('keeps a direct search in the just-opened client browser and never falls through to external controls',async()=>{
+  const rpc=vi.fn(),external=vi.fn(),navigate=vi.fn()
+  const exec=new CommandExecution(rpc,'unused',undefined,external,undefined,navigate)
+  const run=(s:string)=>exec.run(s,new AbortController().signal,vi.fn())
+  await run('打开客户端浏览器')
+  await run('搜索星空')
+  expect(navigate.mock.calls[1]).toEqual(['browser',expect.any(AbortSignal),'星空'])
+  await run('打开客户端浏览器')
+  navigate.mockRejectedValueOnce(Error('已切换'))
+  await expect(run('打开 example.org')).rejects.toThrow('已切换')
+  expect(external).not.toHaveBeenCalled()
+  expect(rpc).not.toHaveBeenCalled()
+  exec.dispose()
+})
