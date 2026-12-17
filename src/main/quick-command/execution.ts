@@ -54,8 +54,7 @@ export class CommandExecution {
       const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(10_000)])
       this.workspace = (async () => {
         await mkdir(this.path, { recursive: true, mode: 0o700 })
-        const { workspace, created } = await this.rpc('workspace.create', {path: this.path}, undefined, signal)
-        if (created) await this.rpc('workspace.rename', {workspaceId: workspace.workspaceId, title: '随声指令'}, undefined, signal)
+        const { workspace } = await this.rpc('workspace.create', {path: this.path}, undefined, signal)
         return workspace.workspaceId as string
       })()
       this.workspace.catch(() => { this.workspace = undefined })
@@ -330,7 +329,7 @@ export class CommandExecution {
           if (type === 'turn/end') {
             // Speech can arrive between the last step and this history read.
             // It may already have opened a new turn in the same session.
-            if (data.reason?.kind !== 'completed') throw Error('操作中断，请检查目标窗口或查看「随声指令」记录')
+            if (data.reason?.kind !== 'completed') throw Error('操作中断，请检查目标窗口')
             if (claimed < active.inputs.length) continue
             if (active.delivery?.warning) throw Error(active.delivery.warning)
             finished = true

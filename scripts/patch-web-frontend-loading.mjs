@@ -1,6 +1,7 @@
 import {patchResidentConversationClient,stripResidentConversationClient} from './lib/resident-conversation-client.mjs'
 import {patchOfficeCatalogTable, patchOfficeCatalogJson, patchOfficeCatalogTransport} from './lib/office-catalog-checkpoints.mjs'
 import {patchAthenaSessionCatalog, patchOfficeSessionHost, patchOfficeSessionClient, patchOfficeProjectionCache} from './lib/office-session-scope.mjs'
+import {patchQuickCommandCatalog} from './lib/quick-command-catalog.mjs'
 import { patchKnowledgeSharedResearch, stripKnowledgeSharedResearch } from './lib/knowledge-shared-research.mjs'
 import {patchKnowledgeConversation, stripKnowledgeConversation} from './lib/knowledge-client.mjs'
 import {patchSpreadsheetClient,stripSpreadsheetClient,hideTrajectoryTab} from './lib/spreadsheet-client.mjs'
@@ -487,4 +488,4 @@ for (const [part, file] of Object.entries(sessionManagementTargets)) {
   writeFileSync(path, patchWorkspaceSessionManagement(readFileSync(path, 'utf8'), part))
 }
 // Athena catalog filtering anchors on workspace session management's deleted-session filter.
-writeFileSync(noteHostPath, patchAthenaSessionCatalog(readFileSync(noteHostPath, 'utf8')))
+writeFileSync(noteHostPath, patchQuickCommandCatalog(patchAthenaSessionCatalog(readFileSync(noteHostPath, 'utf8'))))

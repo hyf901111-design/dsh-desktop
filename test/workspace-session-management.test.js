@@ -8,6 +8,7 @@ import { JsonStorageBackend } from '@deepseek-ai/dsh-storage-json'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import WorkspaceRegistry, { workspaceDomainState } from '@deepseek-ai/dsh-workspace'
 import { SessionStore } from '@deepseek-ai/dsh-session'
+import SessionTitle from '@deepseek-ai/dsh-session-title'
 import Persistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import Agents from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
@@ -16,6 +17,7 @@ import Tools from '@deepseek-ai/dsh-tools'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Questions from '@deepseek-ai/dsh-user-questions'
 import { createApiProxy, InProcessApiClient, toFetchHandler } from '@deepseek-ai/dsh-host-apiproxy'
+import { isCommandWorkspace, patchQuickCommandCatalog } from '../scripts/lib/quick-command-catalog.mjs'
 
 async function start(root, compression = 'none') {
   const ctx = new Context()
@@ -100,6 +102,62 @@ async function appendMessage(ctx, session, text) {
   session.append('user/message', { id: text, role: 'user', source: {kind: 'user'}, content: [{type: 'text', text}] }, {surfaceOp: 'append'})
   await ctx.sessions.flush(session)
 }
+
+it('keeps quick commands private in live, cold and streamed catalogs while retaining their history', async () => {
+  const source = await readFile('node_modules/@deepseek-ai/dsh-host-apiproxy/lib/index.js', 'utf8')
+  expect(patchQuickCommandCatalog(source)).toBe(source)
+  const owner = 'e'.repeat(64)
+  expect(isCommandWorkspace({path:'C:\\Users\\test\\quick-commands\\' + owner})).toBe(true)
+  expect(isCommandWorkspace({path:'/projects/quick-commands/demo'})).toBe(false)
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'odyssey-command-list-')))
+  const path = join(root, 'quick-commands', owner)
+  const command = 'quick-command-' + crypto.randomUUID()
+  const abort = new AbortController()
+  let host = await start(root)
+  const value = async promise => {
+    const { result } = await promise
+    expect(result.ok, JSON.stringify(result)).toBe(true)
+    return result.value
+  }
+  try {
+    await mkdir(path, {recursive:true})
+    new SessionTitle(host.ctx, {fallbackMaxWords:12, fallbackMaxBytes:128, maxTitleBytes:256})
+    const stream = host.wire.events.host({}, abort.signal)
+    const first = stream.next()
+    const {workspace} = await value(host.wire.workspace.create({path}))
+    await value(host.wire.workspace.rename({workspaceId:workspace.workspaceId, title:'随声指令'}))
+    await value(host.wire.sessions.create({workspaceId:workspace.workspaceId, sessionId:command}))
+    await appendMessage(host.ctx, host.ctx.sessions.get(command), '打开网页')
+    const {workspace:normal} = await value(host.wire.workspace.create({path:root}))
+    await value(host.wire.workspace.rename({workspaceId:normal.workspaceId, title:'随声指令'}))
+    await value(host.wire.sessions.create({workspaceId:normal.workspaceId, sessionId:'ordinary'}))
+    await value(host.wire.sessions.rename({sessionId:'ordinary', title:'随声指令'}))
+    await appendMessage(host.ctx, host.ctx.sessions.get('ordinary'), '随声指令')
+    for (let event = await first; ; event = await stream.next()) {
+      const payload = event.value.payload
+      expect(payload.workspace?.workspaceId).not.toBe(workspace.workspaceId)
+      expect(payload.sessionId).not.toBe(command)
+      if (payload.type === 'host/session-added' && payload.sessionId === 'ordinary') break
+    }
+    abort.abort()
+    await stream.return()
+    const check = async () => {
+      const visible = await value(host.wire.sessions.list({}))
+      expect(visible.items.map(row => row.sessionId)).toEqual(['ordinary'])
+      expect((await value(host.wire.workspace.list({}))).items.map(row => row.workspaceId)).toEqual([normal.workspaceId])
+      expect((await value(host.wire.sessions.list({identitySessionId:command}))).items).toEqual([])
+      expect((await value(host.wire.sessions.history({sessionId:command}))).events.length).toBeGreaterThan(0)
+    }
+    await check()
+    await host.close()
+    host = await start(root)
+    await check()
+  } finally {
+    abort.abort()
+    await host.close()
+    await rm(root, {recursive:true, force:true})
+  }
+})
 
 it.each(['none', 'zstd'])('moves a whole session tree byte-for-byte and restores one log (%s)', async compression => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'odyssey-log-tree-')))
