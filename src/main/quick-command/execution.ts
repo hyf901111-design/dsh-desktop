@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import { PageChanged, PageControl, resolvePage, type InspectBrowser, type Observation, type Page, type WindowTarget } from './target'
 import { commandWebsite, isContinuation, searchQuery, websiteSequence, type WebTarget } from './web'
+import { sendThenClose, SendThenClose } from './send-then-close'
 import type { Rpc } from '../scheduled/task-runner'
 
 type Message = { source?: { rpcId?: string }; content?: Array<{type: string; text?: string}> }
@@ -14,6 +15,7 @@ type CommandInput = {id:string; query?:string; follow:boolean; sentAt?:number}
 type ActiveCommand = {
   cancel: AbortController; signal: AbortSignal; progress: (label: string) => void
   page?: PageControl; window?: WindowTarget; sessionId: string
+  delivery?: SendThenClose
   inputs: CommandInput[]
   current: number; sending: Promise<void>
 }
@@ -91,6 +93,11 @@ export class CommandExecution {
     const query = active.inputs[active.current]?.query
     const combine = name==='set_value' && call.arguments?.submit_search === true &&
       query && call.arguments.value === query && commandRpcId === active.inputs.at(-1)?.id
+    let checked = call
+    if (active.delivery && op==='call') {
+      try { checked = active.delivery.prepare(call) }
+      catch (error) { active.cancel.abort(error); throw error }
+    }
     const result = active.page && op==='call'
       ? await (combine
         ? active.page.searchOnce(call,current,next=>run(current,next),()=>active.inputs.at(-1)?.id===commandRpcId)
@@ -98,9 +105,10 @@ export class CommandExecution {
         if (error instanceof PageChanged) active.cancel.abort(error)
         throw error
       })
-      : await run(current,call)
+      : await run(current,checked)
     current.throwIfAborted()
     const shot = result as Observation
+    if (active.delivery && op==='call' && (name==='see' || checked.name==='action')) active.delivery.observe(shot)
     if (op==='tools' && active.window && shot?.data) {
       const {pid,windowId} = active.window
       return {...shot,data:{...shot.data, commandTarget:{pid,windowId,web:!!active.page,search:!!query && !!active.page}}}
@@ -188,6 +196,8 @@ export class CommandExecution {
   steer(text: string) {
     const active = this.running
     if (!active || active.signal.aborted || commandWebsite(text) || websiteSequence(text)) return false
+    // A send and close pair needs its own fresh observation and receipt.
+    if (active.delivery || process.platform==='darwin' && sendThenClose(text)) return false
     if (active.page && !isContinuation(text)) return false
     this.send(active, text)
     return true
@@ -231,6 +241,7 @@ export class CommandExecution {
     signal.throwIfAborted()
     this.session = sessionId
     const active: ActiveCommand = {sessionId, signal, progress, cancel, page, window,
+      delivery: !page && process.platform==='darwin' && sendThenClose(text) ? new SendThenClose() : undefined,
       inputs:[], current:0, sending:Promise.resolve()}
     this.running = active
     let finished = false
@@ -264,6 +275,7 @@ export class CommandExecution {
             // It may already have opened a new turn in the same session.
             if (data.reason?.kind !== 'completed') throw Error('操作中断，请检查目标窗口或查看「随声指令」记录')
             if (claimed < active.inputs.length) continue
+            if (active.delivery?.warning) throw Error(active.delivery.warning)
             finished = true
             if (active.window) this.recent = {at:Date.now(),window:active.window,page:page?.page}
             return answer || '本轮结束，请核对目标窗口'
@@ -273,6 +285,9 @@ export class CommandExecution {
         if (sent && Date.now() - sent > 30_000) throw Error('未确认指令是否已接收，请核对后再试')
         await delay(260, undefined, {signal})
       }
+    } catch (error) {
+      if (active.cancel.signal.aborted) throw active.cancel.signal.reason
+      throw error
     } finally {
       this.running = undefined
       if (!finished) {
