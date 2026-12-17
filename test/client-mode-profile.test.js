@@ -119,6 +119,31 @@ it('keeps the public source pair alongside the selected image operation without 
  const offline=imageFactoryPrompt('请勿联网，把选区改成深绿色。',{...factory,operation:'region',editBounds:{left:.1,top:.1,right:.9,bottom:.9}})
  expect(names(route('image',offline).wire)).toEqual(['image_generate'])
 })
+it.each(['重新整理下排版','帮我整理一下画布布局','把画布重新排版','重新排一下','请调整留白和标题间距','海报排版优化一下','Please improve the layout'])('confines %s to this image turn, even on tool replay',text=>{
+ const layers={...factory,operation:'layer',wholeCanvas:true,canvasPreview:true,
+  targetLayers:[{key:1,kind:'image',label:'底图',description:''},{key:2,kind:'text',label:'主标题',description:'山海长跑'}]}
+ const {wire,turn}=route('image',imageFactoryPrompt(text,layers))
+ expect(names(wire)).toEqual(['image_edit_layer'])
+ expect(disallowedModeTool(turn,'image_edit_layer',{target:2,x:.1})).toBeFalsy()
+ expect(modeProfilePrompt(turn)).toContain('保留原文')
+ const current=message('image',imageFactoryPrompt(text,layers))
+ const receipt={role:'tool',content:[{type:'text',text:'当前图层已调整'}]}
+ const messages=[{role:'tool',content:[{type:'image',attachment:'previous-document'}]},current,receipt]
+ expect(routeModeTools({messages,tools:schemas},turn).messages).toEqual([current,receipt])
+ for (const bad of [text,imageFactoryPrompt(text,{...layers,canvasPreview:undefined})]){
+  const missing=route('image',bad)
+  expect(names(missing.wire)).toEqual([])
+  for (const tool of ['bash','read','read_image','write','image_generate','image_edit_layer'])
+   expect(disallowedModeTool(missing.turn,tool,{})).toBeTruthy()
+ }
+})
+
+it('keeps layout discussion read-only without affecting explicit documents',()=>{
+ for(const text of ['排版怎么样？','只给排版建议','重新整理排版，先不要改图','如何调整图层间距'])
+  expect(names(route('image',text).wire)).toEqual(web)
+ expect(names(route('image','帮我整理下附件文档的排版').wire)).toContain('Bash')
+})
+
 it('routes an implicit edit of the current raster or layered canvas to its native tools',()=>{
  const raster=route('image',imageFactoryPrompt('把主题换一下',factory))
  expect(raster.turn.image).toBe(true)

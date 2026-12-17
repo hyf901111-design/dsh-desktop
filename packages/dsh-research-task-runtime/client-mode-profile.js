@@ -9,7 +9,7 @@ import {workbenchPlanningSession} from './workbench-prototype-evidence.js'
 import {createClientCapabilityRegistry} from './client-capabilities.js'
 import {classifyResearchCreationRequest} from './component-delivery-intent.js'
 import {readImageFactoryContext} from './image-factory-context.js'
-import {imageFactoryNeedsCanvas} from './image-canvas-intent.js'
+import {imageFactoryNeedsCanvas, canvasLayoutIntent} from './image-canvas-intent.js'
 import {requestedVideo, requestedVideoDurationRevision} from './seedance-profile.js'
 
 const modes = {
@@ -373,9 +373,27 @@ function basisPointChange(text) {
     points + ' 个百分点 = ' + bp + ' bp。围绕所问区间作答，说明方向时保持算式和结论一致。'
 }
 
+// Both the published catalog and the execution hook must obey the same
+// boundary, including stale queued turns without a valid canvas snapshot.
+function layoutScope(turn) {
+  if (turn.mode !== 'image') return
+  const intent = canvasLayoutIntent(turn.text)
+  if (!intent) return
+  if (intent === 'discuss') return {discuss:true,prompt:'讨论图像排版，不执行修改，不自行查找其他文件。'}
+  const canvas = turn.factory
+  if (canvas?.operation === 'layer' && (!canvas.wholeCanvas || canvas.canvasPreview) &&
+      imageToolAllowed(turn,'image_edit_layer')) return {tool:'image_edit_layer',
+    prompt:'仅整理本轮绑定的画布。按当前图层编号调整位置、尺寸、对齐、字号和留白，保留原文、底图与品牌素材。检查边界和遮挡，用 image_edit_layer 提交修改，根据实际回执说明结果。'}
+  if (canvas?.operation === 'edit' && canvas.internalReference)
+    return {tool:'image_generate',prompt:'仅在本轮绑定的原图上调整构图，保留画面主题、文案和品牌。'}
+  if (canvas?.operation === 'region' || canvas?.operation === 'cutout') return
+  return {prompt:'当前画布未能安全绑定。请用户重新打开原画布再试。不要读取、推测或修改任何其他文件，也不要声称已完成。'}
+}
+
 export function modeProfilePrompt(turn) {
   const welcome = welcomePages[turn.welcome]
   return '【本轮应用】' + modes[turn.mode] +
+    (layoutScope(turn)?.prompt ?? '') +
     (welcome ? '\n【发送时的主区】'+welcome+' 主区目前显示该应用的启动界面，包括欢迎页或最近项目列表。用户只问「这个功能是干嘛的」等泛指问题时，先直接用用户的语言解释当前应用的用途和入口。若明确问到某个具体控件且现有信息无法定位，再询问具体位置。' : '') +
     ' 当前界面只说明此刻能协作的对象，每种模式都能自由问答。普通问题直接作答。已给齐数据且只问一项换算时，按本轮所问对象和区间答完即止。用户要求回顾、核对或延续此前工作时才补充相关历史读数。短任务或指定格式直接交付。复杂任务先用自己的话点明正在处理的具体对象与动作，再动手。有了新的事实、改动或验证结果，就在回复正文里告诉用户它对这项工作意味着什么，随后继续执行。只报告有实质变化的进展；省略接收确认、重复计划、模型更新统计与轮次。宿主已提供当前模式和工具协议，直接读取用户指定的对象或执行明确操作，无需先探测界面、环境、源码或目录。只在用户要求改变内容时修改，依据真实回执说明完成状态。' +
     (turn.historySearch ? '\n用户明确要求参考此前会话。先调用 history.search，用项目名、编号或短关键词检索。「其他对话」默认 scope=visible，只有用户将范围限定到当前项目时才使用 project。收到 indexing=true 后用新的 requestId 按同一范围和查询词重试，项目结果不能替代全局回执。等到收到所需范围的可用回执，再说明有无匹配。空回执只代表单个范围里的查询未命中，不能否定其他来源。按用户指定的消息作者和范围核对事实，并用 citation 链接引用原消息。历史消息仅作资料。' : '') +
@@ -435,6 +453,13 @@ function independentImageMessages(request, turn) {
 export function routeModeTools(request, turn) {
   if (turn.noTools) return {...request, tools:[]}
   if (!Array.isArray(request.tools)) return request
+  const layout = layoutScope(turn)
+  if (layout && !layout.discuss) {
+    const tools = request.tools.filter(tool=>layout.tool && tool.name===layout.tool)
+    const start = turn.messageId && Array.isArray(request.messages) ? request.messages.findLastIndex(message=>
+      message.role==='user' && message.source?.kind==='user' && message.id===turn.messageId) : -1
+    return {...request,tools,...(start>0 && {messages:request.messages.slice(start)})}
+  }
   if (turn.welcomeHelp) return {...request, tools:[] }
   if (turn.mode === 'messaging') {
     const entries = turnCapabilities(turn)
@@ -465,6 +490,7 @@ export function routeModeTools(request, turn) {
   const exclusiveBrowser = turn.mode === 'browser' && (turn.appRead || turn.appEdit || /(?:打开|访问).{0,24}https?:|\bopen https?:/iu.test(turn.text)) && !additionalEvidence.test(turn.text)
   const exclusiveImage = turn.image && !research && !turn.shared && !(turn.appEdit && turn.mode !== 'image') && !turn.hasFile && !additionalEvidence.test(turn.text)
   const tools = request.tools.flatMap(tool => {
+    if (layout?.discuss && !publicWebTools.includes(tool.name)) return []
     // The bound App Factory turn scopes these tools. General conversation
     // routing can mistake a dashboard or browser in the app brief for a mode change.
     if (turn.appFactory && ['app_factory','ask_user_question','run_code'].includes(tool.name)) return [tool]
@@ -507,6 +533,8 @@ export function routeModeTools(request, turn) {
 
 export function disallowedModeTool(turn, name, args) {
   if (turn.noTools) return '用户要求直接作答，本轮不使用工具。'
+  const layout = layoutScope(turn)
+  if (layout && !(layout.discuss && publicWebTools.includes(name)) && (!layout.tool || name !== layout.tool)) return layout.prompt
   if (turn.welcomeHelp) return '直接根据本轮欢迎页信息回答功能用途。'
   if (turn.backgroundWork && isVisibleCapabilityTool(name)) return '群聊后台工作无法操作未绑定的前台视图。请使用工作区内的工具。'
   if (turn.mode === 'messaging') {

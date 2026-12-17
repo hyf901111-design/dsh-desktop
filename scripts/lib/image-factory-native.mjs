@@ -1,6 +1,6 @@
 import { readFactoryMarkTarget } from '../../packages/dsh-research-task-runtime/app-factory-marks.js'
 import { factoryMarkLocatorKey, factoryMarkLabel, factoryMarkReferenceCodec, factoryMarkMessageParts, renderFactoryMarkPin, installFactoryPreviewMarkReferences } from './app-factory-preview-marks.mjs'
-import { imageBriefText, imageFactoryNeedsCanvas } from '../../packages/dsh-research-task-runtime/image-canvas-intent.js'
+import { imageBriefText, imageFactoryNeedsCanvas, canvasLayoutIntent } from '../../packages/dsh-research-task-runtime/image-canvas-intent.js'
 export { imageFactoryNeedsCanvas }
 import { imageLayerReferenceCodec, imageLayerReferenceParts, bindImageLayerReferences, isImageLayerPreview, readImageLayerReference, readImageLayerReceipts } from './image-factory-layer-references.mjs'
 import { imageGenerationCalls } from './image-generation-client.mjs'
@@ -359,7 +359,11 @@ export function installImageFactoryContext({
     const scope = canvasScope()
     let editSceneId
     if (!action && !imageFactoryNeedsCanvas(text, targeted)) {
-      if (!canvasState.current || !canvasState.sceneId || !imageFactoryNeedsCanvas(text, false, true)) return { content }
+      if (!imageFactoryNeedsCanvas(text, false, true)) return { content }
+      if (!canvasState.current || !canvasState.sceneId) {
+        if (canvasLayoutIntent(text) === 'edit') throw Error('请先打开要整理的画布，输入已保留。')
+        return { content }
+      }
       if (canvasState.scope !== scope) throw Error('当前会话或画布已切换，草稿已保留。')
       editSceneId = canvasState.sceneId
     }
@@ -373,6 +377,8 @@ export function installImageFactoryContext({
           (canvasState.scope !== scope || canvasState.sceneId !== editSceneId || !canvasState.current || !['edit','layer'].includes(response.operation))))
         throw Error('当前画布已变化，请重试。')
       const { operation, size, width, height, title, reference, canvasPreview, editBounds, targetLayers, wholeCanvas } = response
+      if (editSceneId && canvasLayoutIntent(text) === 'edit' && operation === 'layer' &&
+          (!wholeCanvas || !canvasPreview)) throw Error('当前画布预览未就绪，输入已保留，请重试。')
       if (wholeCanvas && (targeted || operation !== 'layer' || !targetLayers?.length))
         throw Error('当前海报图层尚未就绪，请重试。')
       if (targeted && (operation !== 'layer' || targetLayers?.length !== layers.length ||
@@ -765,6 +771,7 @@ ${imageFactoryPrompt.toString()}
 ${createImageFactoryTasks.toString()}
 ${installImageHistoryNavigation.toString()}
 ${imageBriefText.toString()}
+${canvasLayoutIntent.toString()}
 ${imageFactoryNeedsCanvas.toString()}
 ${imageLayerReferenceCodec.toString()}
 ${imageLayerReferenceParts.toString()}

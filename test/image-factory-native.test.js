@@ -1503,10 +1503,9 @@ it('distinguishes edits of existing poster copy from advice or free-standing wri
   }
 })
 
-it('binds a contextual theme edit to the owner canvas from the resident composer and keeps internal images separate from uploads', async () => {
+it.each(['换成金科黑客松大赛的主题','重新整理下排版','帮我重新排一下画布','优化一下图层间距和对齐'])('binds %s to the owner canvas and keeps internal images separate from uploads', async (prompt) => {
   const f=fixture(), sceneId=f.win.crypto.randomUUID(), scope=f.session.sessionId
   const session={...f.session,sessionId:'resident-image-chat'}
-  const prompt='换成金科黑客松大赛的主题'
   const external={type:'image',name:'素材',mediaType:'image/png',data:'QQ=='}
   const canvasPreview={mediaType:'image/jpeg',data:'Qg=='},reference={mediaType:'image/png',data:'Qw=='}
   const targetLayers=[{key:1,kind:'image',label:'模板底图',description:'原始底图'},{key:2,kind:'text',label:'活动标题',description:'原始标题'}]
@@ -1538,6 +1537,7 @@ it('preserves ordinary conversation, blank canvases, other resident modes, and r
   try {
     doc.body.dataset.workspaceSurface='image-factory'
     f.events('state',{scope,current:false,busy:false})
+    await expect(binding.prompt(session,[{type:'text',text:'整理画布排版'}],'queue')).rejects.toThrow('输入已保留')
     await binding.prompt(session,prompt,'queue')
     expect(session.prompt).toHaveBeenLastCalledWith(prompt,'queue')
     f.events('state',{scope,sceneId,current:true,busy:false})
