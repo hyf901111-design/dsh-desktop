@@ -79,7 +79,15 @@ export class CommandExecution {
     if (op === 'tools') active.progress('正在读取电脑工具')
     if (op === 'call') active.progress(name === 'see' ? '正在观察目标窗口' :
       name === 'app' || name === 'window' ? '正在定位窗口' : '正在操作电脑')
-    const call = input as {name:string; arguments?:Record<string,unknown>}
+    const request = input as {name:string; arguments?:Record<string,unknown>}
+    const args = request.arguments
+    // The Mac driver uses "text" for type, but "value" for set_value.
+    // Normalize this one unambiguous spelling before the first dispatch.
+    const call: typeof request = process.platform==='darwin' && op==='call' && name==='set_value' &&
+      typeof args?.text==='string' && typeof args.on==='string' && typeof args.snapshot==='string' &&
+      Object.keys(args).length===3
+      ? {...request,arguments:{on:args.on,snapshot:args.snapshot,value:args.text}}
+      : request
     const query = active.inputs[active.current]?.query
     const combine = name==='set_value' && call.arguments?.submit_search === true &&
       query && call.arguments.value === query && commandRpcId === active.inputs.at(-1)?.id
@@ -90,7 +98,7 @@ export class CommandExecution {
         if (error instanceof PageChanged) active.cancel.abort(error)
         throw error
       })
-      : await run(current,input)
+      : await run(current,call)
     current.throwIfAborted()
     const shot = result as Observation
     if (op==='tools' && active.window && shot?.data) {

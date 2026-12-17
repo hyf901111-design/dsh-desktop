@@ -213,3 +213,12 @@ it.each(['不用DataYes','不要用插件','禁止用MCP','不再用通联'])('f
  expect(componentPluginSourceRequired(request)).toBe(false)
  expect(preferredComponentSourceTools([{name:'public_data_query'},...officialSchemas],'估值市盈率，'+request)).toEqual([])
 })
+
+it('skips data source instructions in the command panel even for financial words',()=>{
+  let guidance
+  registerComponentSourceGuidance({systemPrompt:{context:entry=>{guidance=entry}}})
+  const session={id:'quick-command-source',header:{},events:[{type:'user/message',data:{
+    source:{kind:'user'},content:[{type:'text',text:'搜索白酒行业行情和宏观指标'}]
+  }}]}
+  expect(guidance.text({agent:{session}})).toBe('')
+})

@@ -325,7 +325,7 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
     parameters:{type:'object',required:['op','name','arguments_json'],properties:{
      op:{type:'string',enum:['call']},name:{type:'string'},arguments_json:{type:'string'}
     }} })),
-    system:(request.system || '')+'\n本轮桌面工具清单已读取。直接使用 op=call，无需再次列出工具。可写输入框优先 set_value；按钮与链接优先 action AXPress。操作后的新观察优先于未确认回执，核对后继续，不重复派发。'+phase+'\n'+
+    system:(request.system || '')+'\n本轮桌面工具清单已读取。直接使用 op=call，无需再次列出工具。可写输入框优先 set_value {on,snapshot,value}，不要用 text 代替 value；按钮与链接优先 action {on,snapshot,action:"AXPress"}。操作后的新观察优先于未确认回执，核对后继续，不重复派发。'+phase+'\n'+
      (step === 1 && !observed ? catalog.first : catalog.full)}
   }
   const replay=homeGuideReplayTools(agent)

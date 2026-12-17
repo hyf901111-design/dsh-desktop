@@ -248,6 +248,18 @@ it('admits rapid speech during a running step and ignores the earlier turn endin
       {op:'call',name:'see',commandRpcId:prompts[i]!.id},async()=>({}))
     await observe(0)
     await observe(6)
+    if (process.platform==='darwin') {
+      const set = vi.fn(async (_signal:AbortSignal,_input:unknown)=>({}))
+      const args={on:'elem_1',snapshot:'ps1_test',text:'上海'}
+      const edit=(parameters:typeof args)=>exec.runTool(session,new AbortController().signal,
+        {op:'call',name:'set_value',arguments:parameters,commandRpcId:prompts[6]!.id},set)
+      await edit(args)
+      expect(set.mock.calls[0]![1]).toMatchObject({arguments:{on:'elem_1',snapshot:'ps1_test',value:'上海'}})
+      const ambiguous={...args,value:'杭州'}
+      await edit(ambiguous)
+      expect(set.mock.calls[1]![1]).toMatchObject({arguments:ambiguous})
+      expect(set).toHaveBeenCalledTimes(2)
+    }
     await expect(observe(0)).rejects.toThrow('指令已变化')
     release()
     await vi.waitFor(()=>expect(draw.mock.calls.at(-1)![0]).toMatchObject({message:'已填好',running:false,speech:'listening'}))

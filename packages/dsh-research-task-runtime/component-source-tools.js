@@ -1,4 +1,4 @@
-import {clientModeTurn} from './client-mode-profile.js'
+import {clientModeTurn, isQuickCommand} from './client-mode-profile.js'
 import { TUSHARE_SOURCE_GUIDANCE } from '../dsh-integration-runtime/financial-source-policy.js'
 import { freeDataInstruction } from './free-data-skill.js'
 import { canvasHumanRequest } from './canvas-task-routing.js'
@@ -37,7 +37,7 @@ export function registerComponentSourceGuidance(ctx) {
   return ctx.systemPrompt.context({
     name: 'sherlock:component-sources', order: 145,
     text: ({ agent }) => {
-      if (!agent || agent.session?.header?.parentSession) return ''
+      if (!agent || agent.session?.header?.parentSession || isQuickCommand(agent.session)) return ''
       const turn=clientModeTurn(agent.session)
       if(turn&&(turn.simple||turn.image&&!financialTopic.test(turn.text)))return ''
       const planning = workbenchCreationRequest(agent.session)
