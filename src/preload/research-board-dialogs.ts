@@ -398,7 +398,7 @@ body[data-ds-dark-theme]{--srb-surface:rgba(39,39,39,.97);--srb-input:#202020;--
 .srb-section,.srb-actions,.srb-presence,.srb-dialog,.srb-members-popover,.srb-discussion{font-family:'Noto Sans SC',var(--dsw-font-family,system-ui);color:var(--srb-label)}
 /* Both sections share one scrollport. Contents wrappers let sticky headers
    remain bounded by the whole navigation rather than their own short section. */
-[data-dsh-sidebar-root] [data-srb-navigation-scroll]{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;scroll-padding-top:72px;position:relative;isolation:isolate}
+[data-dsh-sidebar-root] [data-srb-navigation-scroll]{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;scroll-padding-top:calc(36px + var(--srb-board-header-height,36px));position:relative;isolation:isolate}
 [data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-srb-navigation-scroll] :is(.hHd-Xa_regionArea,[data-slot="sidebar.researchBoards"],[data-slot="sidebar.workspaces"],.srb-section,[data-srb-workspaces]){display:contents!important}
 [data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-srb-navigation-scroll] :is(.srb-board-list,[data-srb-workspace-list],.qDHVXG_list){flex:none!important;height:auto!important;max-height:none!important;overflow:visible!important}
 /* The old independent scrollers used negative scrollbar compensation. Inside
@@ -406,7 +406,7 @@ body[data-ds-dark-theme]{--srb-surface:rgba(39,39,39,.97);--srb-input:#202020;--
 [data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-srb-navigation-scroll] :is(.qDHVXG_listArea,.qDHVXG_list,.srb-board-list,[data-srb-workspace-list]){box-sizing:border-box;min-width:0;width:100%;margin-left:0!important;margin-right:0!important;padding-left:0!important;padding-right:0!important;scrollbar-gutter:auto}
 [data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-srb-navigation-scroll]{box-sizing:border-box;padding-right:4px}
 [data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-srb-navigation-scroll] [data-srb-section-header]{position:sticky;top:0;z-index:3;box-sizing:border-box;min-height:36px;height:36px;margin:0;background:transparent!important;border-radius:0}
-[data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-srb-navigation-scroll] [data-srb-workspaces] [data-srb-section-header]{top:36px;z-index:2}
+[data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-srb-navigation-scroll] [data-srb-workspaces] [data-srb-section-header]{top:var(--srb-board-header-height,36px);z-index:2}
 [data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-srb-navigation-scroll] .srb-board-list{padding-bottom:12px}
 .srb-section .srb-section-toggle,[data-srb-workspaces] .srb-section-toggle{font-size:14px;line-height:20px;height:32px;gap:2px;color:var(--srb-muted)}
 

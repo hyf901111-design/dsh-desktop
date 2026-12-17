@@ -60,6 +60,9 @@ body [data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-srb-navigation-sc
   :is([data-srb-board-region], [data-srb-section-header], [data-srb-workspace-list]) { display: none !important }
 /* Application directories share the native workspace tree. Board folders
    belong to Home and Research. A new work conversation starts on Home. */
+html[data-sidebar-filter]:not([data-sidebar-filter=research]) [data-dsh-sidebar-root] {
+  --srb-board-header-height: 0px;
+}
 html[data-sidebar-filter]:not([data-sidebar-filter=research]) [data-dsh-sidebar-root] [data-srb-board-region],
 [data-dsh-sidebar-root]:not(:has([data-sidebar-home][aria-pressed=true])) [data-sidebar-workspace-chat] {
   display: none !important;
