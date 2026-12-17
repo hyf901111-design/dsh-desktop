@@ -13,10 +13,13 @@ window.addEventListener('DOMContentLoaded', () => {
   const main = document.querySelector('main')
   const mark = createCommandMarkMotion($('mark'))
   const border = createCommandBorder($('border'))
-  ipcRenderer.once('quick-command:activate', border.appear)
   main.classList.toggle('solid', process.platform !== 'darwin')
   const dispatch = (action, value) => ipcRenderer.send('quick-command:action', action, value)
   let state = {}, shortcut = '', draft = ''
+
+  ipcRenderer.once('quick-command:activate', () => {
+    if (!state.speech) border.appear()
+  })
 
   function expand(yes) {
     if (main.classList.contains('expanded') === yes) return
@@ -79,6 +82,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const previous = state
     state = next
     if (state.speech && !previous.speech) {
+      border.stop()
       draft = input.value
       input.readOnly = true
     }
@@ -87,7 +91,6 @@ window.addEventListener('DOMContentLoaded', () => {
       input.value = draft
     }
     if (state.speech || previous.speech) mark.update(state.speech, state.level)
-    if (state.speech !== previous.speech) border.voice(state.speech === 'listening' || state.speech === 'transcribing')
     if (state.speech && input.value !== state.partial) {
       input.value = state.partial
       input.scrollLeft = input.scrollWidth
@@ -96,5 +99,5 @@ window.addEventListener('DOMContentLoaded', () => {
     expand(false)
     render()
   })
-  window.addEventListener('pagehide', () => {mark.dispose(); border.dispose()}, { once:true })
+  window.addEventListener('pagehide', () => {mark.dispose(); border.stop()}, { once:true })
 })

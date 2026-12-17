@@ -5,10 +5,10 @@ export function commandEdge(width: number, height: number) {
   const side = width-2*(inset+radius), upright = height-2*(inset+radius)
   const length = 2*(side+upright+Math.PI*radius)
   const points: Array<{x:number; y:number}> = []
-  const count = Math.ceil(2*length)
+  const count = 4*Math.ceil(length/2)
   const corner = Math.PI*radius/2
   for (let i=0;i<count;i++) {
-    const distance = i*length/count
+    const distance = (side/2 + i*length/count) % length
     const opposite = distance >= length/2
     const d = distance % (length/2)
     let x = inset+radius+d, y = inset
@@ -21,7 +21,7 @@ export function commandEdge(width: number, height: number) {
     points.push(opposite ? {x:width-x,y:height-y} : {x,y})
   }
   const at = (distance:number) => points[((Math.round(distance*count/length)%count)+count)%count]!
-  return {at,length,origin:-(corner+upright/2)}
+  return {at,length}
 }
 
 export function createCommandBorder(canvas: HTMLCanvasElement) {
@@ -29,13 +29,11 @@ export function createCommandBorder(canvas: HTMLCanvasElement) {
   const reduced = win.matchMedia('(prefers-reduced-motion:reduce)')
   const dark = win.matchMedia('(prefers-color-scheme:dark)')
   let edge: ReturnType<typeof commandEdge> | undefined
-  let frame = 0, phase = 0, last = 0, width = 0, height = 0, scale = 0
-  let start: number | undefined, end: number | undefined
-  let listening = false
+  let frame = 0, width = 0, height = 0, scale = 0
+  let start = 0
   function stop() {
     if (frame) win.cancelAnimationFrame(frame)
-    frame = last = 0
-    start = end = undefined
+    frame = 0
     canvas.hidden = true
   }
   function schedule() {
@@ -54,10 +52,9 @@ export function createCommandBorder(canvas: HTMLCanvasElement) {
       ctx.setTransform(scale,0,0,scale,0,0)
       edge = commandEdge(width,height)
     }
-    const {at,length,origin} = edge
-    const age = start===undefined ? 0 : Math.max(0,now-start)
-    const dt = last ? Math.min(60,now-last) : 0
-    last = now
+    const {at,length} = edge
+    const age = Math.max(0,now-start)
+    if (age>=1020) return stop()
     ctx.clearRect(0,0,width,height)
     const bright = dark.matches
     ctx.strokeStyle = ctx.fillStyle = bright ? '#eff7ff' : '#47597a'
@@ -100,42 +97,20 @@ export function createCommandBorder(canvas: HTMLCanvasElement) {
       ctx.quadraticCurveTo(tip.x,tip.y,tip.x-size,tip.y)
       ctx.fill()
     }
-    if (start!==undefined) {
-      // On activation a single pulse splits, meets on the opposite edge and fades.
-      const t = Math.min(1,age/800)
-      const travel = length/2 * (1-(1-t)**1.55)
-      const alpha = Math.min(1,age/75)*Math.max(0,1-Math.max(0,age-760)/260)**2
-      if (age>=1020) return stop()
-      ctx.globalAlpha = .23*alpha*Math.exp(-age/260)
-      ctx.lineWidth = 1
-      ctx.beginPath()
-      ctx.roundRect(1,1,width-2,height-2,17)
-      ctx.stroke()
-      for (const sign of [1,-1]) streak(origin+sign*travel,sign,Math.min(92,travel),alpha)
-    } else {
-      const fade = end===undefined ? 1 : Math.max(0,1-(now-end)/180)
-      if (!fade) return stop()
-      phase = (phase+dt/2750)%1
-      streak(origin+phase*length,1,110,.86*fade)
-    }
+    // Split at the top center and fade together at the bottom center.
+    const t = Math.min(1,age/800)
+    const travel = length/2 * (1-(1-t)**1.55)
+    const alpha = Math.min(1,age/75)*Math.max(0,1-Math.max(0,age-760)/260)**2
+    for (const sign of [1,-1]) streak(sign*travel,sign,Math.min(92,travel),alpha)
     canvas.hidden = false
     schedule()
   }
   return {
     appear() {
-      if (listening || reduced.matches) return
+      if (reduced.matches) return
       start = win.performance.now()
       schedule()
     },
-    voice(active:boolean) {
-      if (active===listening) return
-      listening = active
-      if (active) {
-        start = end = undefined
-        phase = 0
-      } else end = win.performance.now()
-      schedule()
-    },
-    dispose:stop
+    stop
   }
 }

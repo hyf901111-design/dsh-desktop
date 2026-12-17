@@ -10,7 +10,7 @@ it('keeps Chinese IME composition and a typed draft separate from speech and mod
   const ipc = Object.assign(new EventEmitter(),{send:vi.fn()})
   const mark = {update:vi.fn(), dispose:vi.fn()}
   const createCommandMarkMotion = vi.fn(() => mark)
-  const border = {appear:vi.fn(),voice:vi.fn(),dispose:vi.fn()}
+  const border = {appear:vi.fn(),stop:vi.fn()}
   const createCommandBorder = vi.fn(() => border)
   window.require = id => id === 'electron' ? {ipcRenderer:ipc} : {createCommandMarkMotion,createCommandBorder}
   window.process = {platform:'darwin'}
@@ -40,7 +40,9 @@ it('keeps Chinese IME composition and a typed draft separate from speech and mod
     expect(mark.update).toHaveBeenLastCalledWith('listening',.2)
     ipc.emit('quick-command:state',{}, {speech:'listening',partial:'打开窗口',level:.6})
     expect(mark.update).toHaveBeenLastCalledWith('listening',.6)
-    expect(border.voice.mock.calls).toEqual([[true]])
+    expect(border.stop).toHaveBeenCalledOnce()
+    ipc.emit('quick-command:state',{}, {speech:'transcribing',partial:'打开窗口',level:0})
+    expect(mark.update).toHaveBeenLastCalledWith('transcribing',0)
     expect(createCommandMarkMotion).toHaveBeenCalledTimes(1)
     expect(input.readOnly).toBe(true)
     key('Escape')
@@ -48,7 +50,8 @@ it('keeps Chinese IME composition and a typed draft separate from speech and mod
     const message = '<img src=x onerror=alert(1)>'
     ipc.emit('quick-command:state',{}, {message,level:0})
     expect(mark.update).toHaveBeenLastCalledWith(undefined,0)
-    expect(border.voice.mock.calls).toEqual([[true],[false]])
+    expect(border.appear).toHaveBeenCalledOnce()
+    expect(border.stop).toHaveBeenCalledOnce()
     expect(mic.classList.contains('active')).toBe(false)
     expect(window.document.querySelector('#stop').hidden).toBe(true)
     expect(window.document.querySelector('#status').textContent).toBe('')
