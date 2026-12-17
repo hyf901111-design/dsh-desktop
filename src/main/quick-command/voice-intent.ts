@@ -22,6 +22,11 @@ function commandTranscript(text:string, recent:boolean) {
   const words = text.slice(prefix.length)
   if (question.test(words) || narration.test(words) || /不要|别|不许|取消|禁止|如果|先不|暂时|等我/u.test(words)) return text
   let body = words.replace(/^(打开|进入|访问|点击|点开|点一下|搜索|搜一下|查找|输入|填写)[，,：:]\s*(?=[\p{L}\p{N}])/u,'$1')
+  // Correct a control noun only inside an unambiguous field instruction.
+  // Everything after the outer verb (including quoted text) stays literal.
+  body = body.replace(/^(在(?:[\p{L}\p{N} ]{1,24}的)?(?:搜索|输入|文本))[矿况](?=[里中内]?[，, ]*(?:输入|填写|填入|键入|搜索|查找|搜一下))/u,'$1框')
+    .replace(/^((?:点击|点一下|选中|单击)(?:搜索|输入|文本))[矿况谎](?=[。！]?$)/u,'$1框')
+    .replace(/^((?:点击|点开|打开)第[一二两三四五六七八九十\d]+)的(?=链接[。！]?$)/u,'$1个')
   if (recent) {
     body = body.replace(/^((?:点击|点开|点一下|单击|打开|选择|点)第[一二两三四五六七八九十\d]{1,2})[想像响](?=[。！]?$)/u,'$1项')
       .replace(/^(点击|点开|点一下|单击|选中)(?:收索|搜素|收拾)框(?=[。！]?$)/u,'$1搜索框')
@@ -38,6 +43,7 @@ export function directedSpeech(text: string, recent: boolean) {
   const body = phrase.replace(polite,'')
   if (!body || physical.test(body)) return false
   if (/^(?:输入|键入|填入|填写|搜索|搜一下)[，,:： ]*[“「《"].+[”」》"]$/u.test(body)) return true
+  if (/^(?:不要|不用|并非|不想|不要再|别|不许|没让|暂时不|先别|有人|听到|听见|要是|假设|比如说)|(?:告诉我|说过|说要|说让|说应该|的时候|就好了|就可以|就行[啦啊吧]?$|来着|对不对|了吧|了吗|要不要|能不能|行吗|好不好|是吗)/u.test(body)) return false
   if (question.test(body) || narration.test(body) ||
       /^(?:打不开|没打开|搜不到|搜索结果|输入框|点击率|下载速度|安装不了|发送失败)/u.test(body) && !scopedAction.test(body)) return false
   if (clientDestination(text)) return true
@@ -94,7 +100,7 @@ export class VoiceIntent {
     return cleanSpeech(raw)
   }
 
-  accept(raw: string, now = Date.now(), ignored?: (message:string)=>void) {
+  accept(raw: string, now = Date.now(), ignored?: (message:string)=>void, clearSpeech = false) {
     const recent = this.last > 0 && now-this.last < 30_000
     const text = commandTranscript(cleanSpeech(raw).replace(address,'').trim(), recent)
     const peak = this.peaks[0]!
@@ -109,7 +115,11 @@ export class VoiceIntent {
       if (text) ignored?.('未识别为指令')
       return
     }
-    if (measured && peak < Math.max(.08,recent ? this.reference * .38 : 0)) {
+    // Recognition confidence is not speaker identity. Keep the relative
+    // distance guard and never relax the level for consequential actions.
+    const soft = clearSpeech && /^(?:打开|访问|进入|搜索|搜一下|查询|查找|返回上一页|向[上下]|往[上下]|在.{0,32}搜索框)/u.test(text.replace(polite,''))
+      && !/发送|提交|支付|付款|删除|安装|密码|授权|确认|然后|接着|点击|并且/u.test(text)
+    if (measured && peak < Math.max(soft ? .05 : .08,recent ? this.reference * .38 : 0)) {
       ignored?.('声音较轻，未执行')
       return
     }

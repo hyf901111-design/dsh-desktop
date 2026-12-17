@@ -2,6 +2,31 @@ import { it, expect, vi } from 'vitest'
 import { VoiceIntent, directedSpeech } from '../src/main/quick-command/voice-intent'
 import { CommandController } from '../src/main/quick-command/controller'
 
+it('repairs dictated control labels only at the boundary of the instruction',()=>{
+  const gate = new VoiceIntent()
+  expect(gate.accept('在百度的搜索矿里搜索今天的天气。')).toBe('在百度的搜索框里搜索今天的天气。')
+  expect(gate.accept('在输入矿里输入搜索矿')).toBe('在输入框里输入搜索矿')
+  expect(gate.accept('点击第二的链接。')).toBe('点击第二个链接。')
+  expect(gate.accept('搜索矿山')).toBe('搜索矿山')
+  expect(gate.accept('输入“点一下搜索矿”')).toBe('输入“点一下搜索矿”')
+  for(const words of ['在开会的时候点击发送','打开浏览器就行','点击发送会不会重复','在电脑上他说要打开网页','打开百度了吧'])
+    expect(gate.accept(words)).toBeUndefined()
+})
+
+it('uses a clear local final for quiet navigation but keeps distance and consequence checks',()=>{
+  const gate = new VoiceIntent()
+  const hear=(text:string,gain:number,clear:boolean)=>{
+    for(let i=0;i<8;i++) gate.level(gain)
+    return gate.accept(text,1000,undefined,clear)
+  }
+  expect(hear('打开网页',.06,false)).toBeUndefined()
+  expect(hear('打开网页',.06,true)).toBe('打开网页')
+  expect(hear('点击发送',.06,true)).toBeUndefined()
+  expect(hear('搜索新闻然后点击确认',.06,true)).toBeUndefined()
+  expect(hear('打开网页',.60,true)).toBe('打开网页')
+  expect(hear('打开浏览器',.07,true)).toBeUndefined()
+})
+
 it.each(['关掉窗户','你点击发送了吗？','眼睛发送，然后关闭豆包','也发送关掉豆包','点击发送后','点发送的时候','嗯嗯','[噪音]','你刚说打开百度吗','你点击第二个了吗','老王说点击按钮就行',
   '我们中午去哪里吃饭','我昨天在这个页面输入了名字','如果打开网页你就能看到了','打开门吧',
   '在搜索框里输入','请在输入框填入：','在这个页面搜索',

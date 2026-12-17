@@ -19,6 +19,39 @@ const build = spawnSync(process.execPath, [
 ], { encoding: 'utf8' })
 assert.equal(build.status, 0, `Native voice build failed:\n${build.stdout}\n${build.stderr}`)
 const native = createRequire(import.meta.url)(binary)
+test('command audio retains soft tails, counts real silence and never decodes a truncated suffix',()=>{
+  const output = path.join(temporaryDirectory,'command-audio-test')
+  execFileSync('/usr/bin/xcrun',['clang++','-std=c++17','-x','c++','-I',path.join(root,'scripts/macos'),'-','-o',output],
+    {input:String.raw`
+      #include "command-audio.hpp"
+      #include <cassert>
+      int main() {
+        CommandAudio a;
+        a.prepare(16000);
+        auto feed = [&](float v,int blocks) {
+          float wave[320];
+          for(int i=0;i<320;i++) wave[i] = v*std::sin(i*.63);
+          while(blocks--) a.append(wave,320);
+        };
+        feed(.0001,800);
+        assert(!a.eligible());
+        feed(.002,14);
+        feed(.0001,10);
+        assert(a.eligible() && a.quiet()==.2);
+        auto clip=a.clip();
+        assert(clip.size()==39*320 && clip[15*320+1]>.001);
+        feed(.0015,6);
+        assert(a.quiet()==0);
+        feed(.0001,25);
+        assert(a.eligible() && a.quiet()==.5);
+        feed(.01,620);
+        assert(!a.eligible());
+        a.reset();
+        assert(!a.eligible() && a.quiet()==0);
+      }
+    `})
+  execFileSync(output)
+})
 let events = []
 const flush = () => new Promise((resolve) => setTimeout(resolve, 15))
 

@@ -100,7 +100,7 @@ export class CommandController {
       case 'cancelled': this.clearSpeech(); break
       case 'utterance': {
         let ignored: string | undefined
-        const text = this.intent.accept(event.text,Date.now(),message=>{ignored=message})
+        const text = this.intent.accept(event.text,Date.now(),message=>{ignored=message},event.clearSpeech)
         this.loudFrames = 0
         this.update({speech:'listening', level:0})
         if (!text) {

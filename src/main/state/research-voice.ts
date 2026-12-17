@@ -406,7 +406,8 @@ export class ResearchVoiceController {
       this.send(capture.active, { ...identity, type: 'level', level: Math.max(0, Math.min(1, event.level)) })
     } else if (event.type === 'utterance' && capture.active.command && capture.state === 'transcribing' && typeof event.text === 'string') {
       capture.state = 'listening'
-      this.send(capture.active, { ...identity, type: 'utterance', text: event.text.trim().slice(0, 12_000) })
+      this.send(capture.active, { ...identity, type: 'utterance', text: event.text.trim().slice(0, 12_000),
+        ...(event.clearSpeech === true && {clearSpeech:true}) })
     } else if (event.type === 'final' && typeof event.text === 'string') {
       this.capture = undefined
       this.closeCloud(capture)

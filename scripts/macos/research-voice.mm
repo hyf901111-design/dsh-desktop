@@ -13,6 +13,15 @@
 #include <cmath>
 #include <memory>
 #include <string>
+#include "command-audio.hpp"
+
+#if SV_ANALYZER
+@interface SVCommandAnalyzer : NSObject
++ (void)check:(void (^)(BOOL))complete;
+- (void)analyze:(NSData *)samples rate:(double)rate complete:(void (^)(NSString *, double))complete;
+- (void)cancel;
+@end
+#endif
 
 static double Now() {
   return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -21,6 +30,7 @@ static double Now() {
 struct VoiceEvent {
   std::string type, requestID, state, text, code, message;
   double level = 0;
+  bool clearSpeech = false;
 };
 
 static void SetString(napi_env env, napi_value object, const char *key, const std::string &value) {
@@ -38,6 +48,11 @@ static void DeliverEvent(napi_env env, napi_value callback, void *, void *data) 
   if (!event->requestID.empty()) SetString(env, object, "requestId", event->requestID);
   if (event->type == "state") SetString(env, object, "state", event->state);
   if (event->type == "partial" || event->type == "final" || event->type == "utterance") SetString(env, object, "text", event->text);
+  if (event->clearSpeech) {
+    napi_value clear;
+    napi_get_boolean(env,true,&clear);
+    napi_set_named_property(env,object,"clearSpeech",clear);
+  }
   if (event->type == "error") {
     SetString(env, object, "code", event->code);
     SetString(env, object, "message", event->message);
@@ -73,6 +88,7 @@ struct CommandBackground {
   }
 
   bool settled(double rms, double now) {
+    if (rms <= 0) return false;
     peak = std::max(peak, rms);
     if (rms < 0.004 || rms > 0.028 || low == 0 || rms > low * 1.25 || high > rms * 1.25) {
       since = now;
@@ -82,7 +98,7 @@ struct CommandBackground {
     }
     low = std::min(low, rms);
     high = std::max(high, rms);
-    return ++samples >= 12 && now - since >= 0.50;
+    return ++samples >= 6 && now - since >= 0.50;
   }
 };
 
@@ -123,6 +139,8 @@ struct CommandSpeech {
 @public
   CommandBackground background;
   CommandSpeech commandSpeech;
+  CommandAudio clip;
+  size_t analyzed;
   os_unfair_lock audioLock;
   BOOL acceptsAudio;
   std::atomic<double> peakRMS;
@@ -136,6 +154,13 @@ struct CommandSpeech {
 @property(nonatomic, copy) NSString *requestID;
 @property(nonatomic, copy) NSString *locale;
 @property(nonatomic, copy) NSString *transcript;
+#if SV_ANALYZER
+@property(nonatomic, strong) SVCommandAnalyzer *analyzer;
+#endif
+@property(nonatomic, copy) NSString *candidate;
+@property(nonatomic) double confidence;
+@property(nonatomic) BOOL clearSpeech;
+@property(nonatomic) BOOL caution;
 @property(nonatomic, copy) NSString *state;
 @property(nonatomic) BOOL finished;
 @property(nonatomic) BOOL tapInstalled;
@@ -286,6 +311,9 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   session.finished = YES;
   if (_session == session) _session = nil;
   [self stopAudio:session];
+#if SV_ANALYZER
+  [session.analyzer cancel];
+#endif
   if (session.timer) { dispatch_source_cancel(session.timer); session.timer = nil; }
   if (!session.audioEnded) { session.audioEnded = YES; [session.request endAudio]; }
   [session.task cancel];
@@ -410,10 +438,23 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 // the next on-device request already accepts audio, bounded by the final timeout.
 - (void)rotateCommand:(SVVoiceSession *)session submit:(BOOL)submit {
   session->background = {};
+#if SV_ANALYZER
+  [session.analyzer cancel];
+#endif
+  NSString *heard = session.transcript;
+  if (session.candidate.length && session.confidence >= .60)
+    heard = [heard stringByAppendingFormat:@"\n%@",session.candidate];
+  session.caution = submit && [heard rangeOfString:@"不要|不许|禁止|别点|别开|不需要|先别|没让|他说|她说|你说|我说|说过|是不是|要不要|会不会|如果|假如|的时候|[?？]"
+                                        options:NSRegularExpressionSearch].location != NSNotFound;
+  session.candidate = nil;
+  session.confidence = 0;
+  session.clearSpeech = NO;
+  session->analyzed = 0;
   SFSpeechAudioBufferRecognitionRequest *next = [self newAudioRequest:session];
   SFSpeechAudioBufferRecognitionRequest *previous = session.request;
   os_unfair_lock_lock(&session->audioLock);
   session.request = next;
+  session->clip.reset();
   session->heardAudio.store(false);
   session->soundRunSeconds = 0;
   os_unfair_lock_unlock(&session->audioLock);
@@ -468,6 +509,18 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     __weak SVVoiceSession *weakSession = session;
     [self recognize:session];
     const BOOL enhance = [session.requestID hasPrefix:@"command-"] && [session.locale hasPrefix:@"zh"];
+#if SV_ANALYZER
+    if (@available(macOS 26.0, *)) {
+      if (enhance && [session.locale isEqualToString:@"zh-CN"] && format.channelCount == 1 &&
+          format.sampleRate >= 16000 && format.sampleRate <= 96000) {
+        session->clip.prepare(format.sampleRate);
+        [SVCommandAnalyzer check:^(BOOL ready) {
+          SVVoiceSession *current = weakSession;
+          if (ready && current && !current.finished) current.analyzer = [SVCommandAnalyzer new];
+        }];
+      }
+    }
+#endif
     session->acceptsAudio = YES;
     [input installTapOnBus:0 bufferSize:1024 format:format block:^(AVAudioPCMBuffer *buffer, __unused AVAudioTime *time) {
       SVVoiceSession *current = weakSession;
@@ -489,6 +542,8 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
           }
         }
         const double rms = std::sqrt(squares / (static_cast<double>(frames) * channels));
+        if (channels == 1 && buffer.format.sampleRate == current->clip.rate)
+          current->clip.append(buffer.floatChannelData[0],frames);
         if (enhance) audio = current->commandSpeech.buffer(buffer,rms);
         double prior = current->peakRMS.load();
         while (rms > prior && !current->peakRMS.compare_exchange_weak(prior, rms)) {}
@@ -580,7 +635,13 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   }
   if (final && session.segmentPending) {
     VoiceEvent event;
-    event.type = "utterance"; event.requestID = session.requestID.UTF8String; event.text = text.UTF8String;
+    const BOOL conflict = session.caution && [text rangeOfString:@"^(?:请你?|帮我|再)?(?:打开|点击|点|搜索|提交|发送|关闭|关掉|删除|确认|支付|安装|按下|按住|切换|启动|进入)"
+                                                      options:NSRegularExpressionSearch].location != NSNotFound;
+    event.type = conflict ? "input-incomplete" : "utterance";
+    event.requestID = session.requestID.UTF8String;
+    event.text = text.UTF8String;
+    event.clearSpeech = session.clearSpeech;
+    session.clearSpeech = NO;
     session.retriedIdle = NO;
     session.segmentPending = NO;
     session.transcript = @"";
@@ -608,6 +669,58 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   if (!session.audioEnded) { session.audioEnded = YES; [session.request endAudio]; }
 }
 
+#if SV_ANALYZER
+// Start a second, final-only decode inside the existing pause. A new
+// syllable, rotation, stalled tap or cancellation invalidates the result.
+- (BOOL)commandPause:(SVVoiceSession *)session unfinished:(BOOL)unfinished {
+  if (!session.analyzer) return NO;
+  CommandAudio &clip = session->clip;
+  os_unfair_lock_lock(&session->audioLock);
+  const size_t tail = clip.last;
+  const double quiet = clip.quiet();
+  const BOOL eligible = clip.eligible();
+  const BOOL start = eligible && tail != session->analyzed && quiet >= .14;
+  auto samples = start ? clip.clip() : std::vector<float>();
+  os_unfair_lock_unlock(&session->audioLock);
+  if (!eligible) return NO;
+  if (start) {
+    session->analyzed = tail;
+    session.candidate = nil;
+    session.confidence = 0;
+    const NSUInteger generation = session.generation;
+    __weak SVVoiceSession *weakSession = session;
+    NSData *data = [NSData dataWithBytes:samples.data() length:samples.size()*sizeof(float)];
+    [session.analyzer analyze:data rate:clip.rate complete:^(NSString *words, double confidence) {
+      SVVoiceSession *current = weakSession;
+      if (!current || current.finished || current.generation != generation || current->analyzed != tail) return;
+      current.candidate = words;
+      current.confidence = confidence;
+    }];
+  }
+  // The streaming recognizer sometimes stops revising the text in the
+  // middle of a quiet sentence. Keep its request open through soft syllables.
+  NSString *words = session.candidate;
+  const BOOL shortMove = words.length && session.confidence >= .85 &&
+    [words rangeOfString:@"^(?:(?:向|往)[前后左右上下]{1,2}(?:走|跑|移动)?|前进|后退|跳跃|跳一下|停下|停)[。！]?$"
+                 options:NSRegularExpressionSearch].location != NSNotFound;
+  if (quiet < (shortMove ? .26 : .39)) return YES;
+  if (session->analyzed != tail || !words.length || session.confidence < .73) return NO;
+  // Never turn a caution, quoted command or question in either reading into
+  // an imperative. Sensitive operations still require the normal final.
+  NSString *both = [NSString stringWithFormat:@"%@\n%@",session.transcript,words];
+  if ([both rangeOfString:@"不要|不用|不能|别|不许|禁止|如果|假如|说|[?？]|吗|怎么|是否|发送|提交|删除|转账|支付|购买|退出|关闭|确认|清空|安装|卸载|密码|验证码|授权"
+                  options:NSRegularExpressionSearch].location != NSNotFound) return NO;
+  if (unfinished && quiet < .85 && words.length <= session.transcript.length) return YES;
+  const BOOL clear = session.confidence >= .86;
+  [self rotateCommand:session submit:YES];
+  session.clearSpeech = clear;
+  session.generation++;
+  [session.task cancel];
+  [self result:session text:words final:YES failed:NO];
+  return YES;
+}
+#endif
+
 - (void)tick:(SVVoiceSession *)session now:(double)now {
   if (![self current:session]) return;
   if ([session.state isEqualToString:@"transcribing"]) {
@@ -630,12 +743,18 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     const double gap = now - session->lastPCM.load();
     if (gap >= 2.0 && !session->stalled) {
       session->stalled = true;
+#if SV_ANALYZER
+      [session.analyzer cancel];
+#endif
+      session->analyzed = 0;
+      session.candidate = nil;
       session.generation++;
       [session.task cancel];
       session.transcript = @"";
       SFSpeechAudioBufferRecognitionRequest *next = [self newAudioRequest:session];
       os_unfair_lock_lock(&session->audioLock);
       session.request = next;
+      session->clip.reset();
       session->heardAudio.store(false);
       session->soundRunSeconds = 0;
       os_unfair_lock_unlock(&session->audioLock);
@@ -671,12 +790,15 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     const bool steady = session->background.settled(rms, now);
     const bool backgroundPause = steady && session->background.peak >= session->background.high * 2.5;
     const double lastVoice = backgroundPause ? session->background.since : session->lastSoundTime.load();
+    NSString *words = [session.transcript stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    BOOL unfinished = [words rangeOfString:@"(帮我|请|打开|进入|搜索|搜一下|查找|点击|点开|点一下|选择|第[一二两三四五六七八九十0-9]*|在.{0,16}(搜索框|输入框|搜索栏|文本框|备注栏?)[中里内]?|输入|填写|填入|键入|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的|[，,、：:])$"
+                                  options:NSRegularExpressionSearch].location != NSNotFound;
+#if SV_ANALYZER
+    if (!backgroundPause && [self commandPause:session unfinished:unfinished]) return;
+#endif
     if (session.transcript.length && (quiet || backgroundPause) &&
         (backgroundPause || now - session->background.lastTail >= 0.40) &&
         now - session.lastSpeechAt >= (backgroundPause ? 0.45 : 0.30) && now - lastVoice >= 0.48) {
-      NSString *words = [session.transcript stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-      BOOL unfinished = [words rangeOfString:@"(帮我|请|打开|进入|搜索|搜一下|查找|点击|点开|点一下|选择|第[一二两三四五六七八九十0-9]*|在.{0,16}(搜索框|输入框|搜索栏|文本框|备注栏?)[中里内]?|输入|填写|填入|键入|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的|[，,、：:])$"
-                                    options:NSRegularExpressionSearch].location != NSNotFound;
       if (!unfinished || now - std::max(session.lastSpeechAt, lastVoice) >= 0.85) {
         [self rotateCommand:session submit:YES];
         return;
