@@ -44,6 +44,8 @@ const workers = convertV4MiniflareOptions({ workers: [{
     assert.equal(wire.stream_options.include_usage, true)
     const firstAttempt = providerCalls.filter(call => call.messages.at(-1).content === content).length === 1
     if (firstAttempt && content === 'retry-timeout') return new Response(null, { status: 504 })
+    if (firstAttempt && content === 'default-retry') return new Response(null, { status: 524 })
+    if (content === 'uncertain-rejected') return new Response(null, { status: firstAttempt ? 524 : 400 })
     if (content === 'retry-busy') return new Response(null, { status: 429, headers: { 'Retry-After': '60' } })
     if (content === 'rejected') return Response.json({ error: secret }, { status: 400 })
     if (content === 'timeout') return Response.json({ error: secret }, { status: 524 })
@@ -53,13 +55,27 @@ const workers = convertV4MiniflareOptions({ workers: [{
     const streamHeaders = { 'content-type': 'text/event-stream' }
     if (content === 'settled-cut') return new Response(frame(usage), { headers: streamHeaders })
     if (firstAttempt && content === 'retry-cut') return new Response(frame(first), { headers: streamHeaders })
-    if (firstAttempt && ['idle', 'progress'].includes(content)) {
+    if (firstAttempt && ['idle', 'default-idle', 'progress', 'slow-drip'].includes(content)) {
       const encoder = new TextEncoder()
       let timer
       return new Response(new ReadableStream({
         start(controller) {
+          if (content === 'slow-drip') {
+            let remaining = 12
+            const drip = () => {
+              if (!remaining--) {
+                controller.enqueue(encoder.encode(frame(finish) + frame(usage) + 'data: [DONE]\n\n'))
+                controller.close()
+                return
+              }
+              controller.enqueue(encoder.encode(frame({ choices: [{ index: 0, delta: { content: '旧草稿' } }] })))
+              timer = setTimeout(drip, 4000).unref()
+            }
+            drip()
+            return
+          }
           controller.enqueue(encoder.encode(frame(first)))
-          if (content === 'idle') return
+          if (content === 'idle' || content === 'default-idle') return
           timer = setTimeout(() => {
             controller.enqueue(encoder.encode(frame({ choices: [{ index: 0, delta: { reasoning_content: '继续' } }] })))
             timer = setTimeout(() => {
@@ -163,9 +179,31 @@ try {
   await contact('retry-busy', 1, 'HOSTED_AI_BUSY', 0)
   await contact('rejected', 1, 'HOSTED_AI_UPSTREAM', 0)
   await contact('settled-cut', 1, 'HOSTED_AI_STREAM_INTERRUPTED', 1500)
+  await contact('uncertain-rejected', 2, 'HOSTED_AI_UPSTREAM', null, { model: undefined })
   await contact('timeout', 1, 'HOSTED_AI_UPSTREAM_TIMEOUT', null, { requestId: 'contact-short', deadlineAt: Date.now() + 10_000 })
+  // The contact default uses the dated snapshot and the existing Flash quota rate.
+  await contact('default-retry', 2, null, 7500, { model: undefined })
+  for (const wire of providerCalls.slice(-2)) {
+    assert.equal(wire.model, 'deepseek-v4-1-flash-261214')
+    assert.deepEqual(wire.thinking, { type: 'disabled' })
+  }
+  await contact('chosen', 1, null, 750, { model: 'doubao-seed-2.0-mini' })
+  assert.equal(providerCalls.at(-1).model, 'doubao-seed-2.0-mini')
+  assert.equal(providerCalls.at(-1).thinking, undefined)
+  await contact('chosen-flash', 1, null, 7500, { model: 'deepseek-v4.1-flash' })
+  assert.equal(providerCalls.at(-1).model, 'deepseek-v4.1-flash')
+  assert.equal(providerCalls.at(-1).thinking, undefined)
+  await contact('external-choice', 1, null, 1500, { model: undefined, hasModelOverride: true })
+  assert.equal(providerCalls.at(-1).model, model)
+  const beforeExpired = providerCalls.length
+  assert.deepEqual(await answer({ requestId: 'expired', contactChat: true, deadlineAt: Date.now() - 10 }),
+    { error: 'HOSTED_AI_UPSTREAM_TIMEOUT' })
+  assert.equal(providerCalls.length, beforeExpired)
+  assert.deepEqual(await ledgerRows('expired'), [])
   if (process.env.TEST_REAL_DEADLINES) {
-    await Promise.all([contact('idle', 2, null, 1500), contact('progress', 1, null, 1500)])
+    await Promise.all([contact('idle', 2, null, 1500), contact('progress', 1, null, 1500),
+      contact('default-idle', 2, null, 7500, { model: undefined }),
+      contact('slow-drip', 2, null, 7500, { model: undefined })])
   }
   const callsBeforeQuota = providerCalls.length
   await db.prepare('INSERT INTO ai_quota_user_settings(user_id,five_hour_limit_units,paused,version) VALUES(?,0,0,1)').bind('asker-a').run()

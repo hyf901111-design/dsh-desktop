@@ -5,6 +5,7 @@ import { Buffer } from 'node:buffer'
 import { AiQuotaError, AiQuotaLedger } from '../accounts/ai-quota.js'
 import { openVikingKey, vikingMemory } from './openviking.js'
 import { ARK_TEXT_MODELS, ARK_PLAN_BASE } from './ark-catalog.js'
+import { deepSeekFlash } from '../../packages/dsh-research-task-runtime/deepseek-flash.js'
 import { handleSeedance, seedanceEnabled } from './seedance.js'
 import { ChatReplay, replayRetentionMs, replayWindowBytes, replayStatus, streamOffset } from './chat-replay.js'
 import { createHostedChatIdleDeadline, hostedChatUpstreamTimeoutMs } from '../../packages/dsh-research-task-runtime/hosted-ai-timeouts.js'
@@ -97,7 +98,7 @@ async function downloadArkImage(send, response, signal) {
   throw Error('image download failed')
 }
 
-function chatInput(input, directAnswer = false) {
+function chatInput(input, { contactDefault = false, directAnswer = false } = {}) {
   if (!object(input) || !modelMap.has(input.model) || input.stream !== true ||
     !Array.isArray(input.messages) || !input.messages.length || input.messages.length > 512) throw Error('input')
   const model = modelMap.get(input.model)
@@ -106,7 +107,9 @@ function chatInput(input, directAnswer = false) {
   let imageCount = 0
   let encodedImageBytes = 0
   const out = {
-    model: model.id, stream: true, stream_options: { include_usage: true },
+    // Account against the catalog entry. Only the private contact RPC can
+    // pin the provider snapshot, never an HTTP caller or profile string.
+    model: contactDefault ? deepSeekFlash.snapshot : model.id, stream: true, stream_options: { include_usage: true },
     // Preserve multi-turn tool calls and inline images. The gateway never fetches caller URLs.
     messages: input.messages.map(msg => {
       if (!object(msg) || !['system', 'developer', 'user', 'assistant', 'tool'].includes(msg.role)) throw Error('role')
@@ -159,9 +162,8 @@ function chatInput(input, directAnswer = false) {
     })
     if (out.tools.length) out.tool_choice = 'auto'
   }
-  // Only the messaging RPC selects this mode. Keep the skill's response
-  // budget available for its visible output instead of hidden reasoning.
-  if (directAnswer === true && model.id === 'doubao-seed-2.1-lite') out.thinking = { type: 'disabled' }
+  // Keep the short contact reply budget available for visible output.
+  if (contactDefault || (directAnswer && model.id === 'doubao-seed-2.1-lite')) out.thinking = { type: 'disabled' }
   const requested = Math.min(max, model.maxOutputTokens)
   // Serialize images and history once. The final token count is available after quota admission.
   const wirePrefix = JSON.stringify(out).slice(0, -1) + ',"max_tokens":'
@@ -328,12 +330,14 @@ export async function answerGroupKnowledge(args, env) {
       !messages.some(message => message.role === 'user' && nonempty(message.content))) {
     throw new GroupKnowledgeInferenceError('INVALID_REQUEST')
   }
-  const groupModel = modelMap.has(model) ? model : 'doubao-seed-2.1-lite'
+  const contact = args.contactChat === true
+  const contactDefault = contact && model === undefined && args.hasModelOverride !== true
+  const groupModel = contactDefault ? deepSeekFlash.id : modelMap.has(model) ? model : 'doubao-seed-2.1-lite'
   let input
   try {
     input = chatInput({ model: groupModel, stream: true, max_completion_tokens: 2048,
       messages: messages.map(({ role, content }) => ({ role, content })) },
-      args.contactChat === true && args.instructionSkill === true)
+      { contactDefault, directAnswer: contact && args.instructionSkill === true })
   } catch {
     throw new GroupKnowledgeInferenceError('INVALID_REQUEST')
   }
@@ -344,7 +348,6 @@ export async function answerGroupKnowledge(args, env) {
   const key = { userId, requestId, step: 1 }
   // Only the private messaging binding can request contact-chat retries.
   // The original task lease also covers prompt construction and delivery.
-  const contact = args.contactChat === true
   const started = Date.now()
   const end = Math.min(started + (contact || groupModel === 'kimi-k3.1-pro' ? 75_000 : 40_000),
     Number.isSafeInteger(args.deadlineAt) ? args.deadlineAt : Infinity)
@@ -369,7 +372,7 @@ export async function answerGroupKnowledge(args, env) {
 
     // Both attempts are buffered text generation. Never replay a delivery,
     // a tool, or a call whose settlement might already be running.
-    let settling = false
+    let settling = false, uncertainAttempt = false
     const settle = actualUnits => {
       settling = true
       return ledger.settle({ ...key, actualUnits })
@@ -378,9 +381,14 @@ export async function answerGroupKnowledge(args, env) {
     for (let attempt = 1; ; attempt++) {
       const remaining = end - Date.now()
       if (remaining <= 0) throw new GroupKnowledgeInferenceError('HOSTED_AI_UPSTREAM_TIMEOUT')
-      const idleMs = contact && groupModel !== 'kimi-k3.1-pro' ? (attempt === 1 ? 30_000 : 40_000) : remaining
+      // Progress resets the idle timer, but must not exhaust the entire
+      // contact lease. Leave 15s for a retry and up to 5s for Retry-After.
+      const first = contact && attempt === 1
+      const attemptMs = first && remaining >= 40_000 ? Math.min(45_000, remaining - 20_000) : remaining
+      const idleMs = !contact || groupModel === 'kimi-k3.1-pro' ? attemptMs
+        : first ? (contactDefault ? 12_000 : 30_000) : 40_000
       const deadline = createHostedChatIdleDeadline(idleMs)
-      const signal = AbortSignal.any([AbortSignal.timeout(remaining), deadline.signal])
+      const signal = AbortSignal.any([AbortSignal.timeout(attemptMs), deadline.signal])
       let status, streamFailure, retryAfter, stage = 'connect'
       try {
         const response = await fetch(ARK_PLAN_BASE + '/chat/completions', {
@@ -413,14 +421,17 @@ export async function answerGroupKnowledge(args, env) {
           ['upstream-read', 'upstream-eof'].includes(streamFailure)
         const delay = Math.max(300 + Math.floor(Math.random() * 300), retryAfter == null ? 0 :
           /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now())
-        const retry = contact && attempt === 1 && transient && !settling && end - Date.now() - delay >= 15_000 && delay <= 5000
+        const retry = first && transient && !settling && end - Date.now() - delay >= 15_000 && delay <= 5000
         diagnostic(code, { attempt, stage, upstreamStatus: status, streamFailure, settling, retry })
         if (!retry) {
-          if (!settling && definitiveUpstreamRejection(status)) await settle(0)
+          // A rejection on the retry cannot disprove an earlier generation.
+          if (!settling && !uncertainAttempt && definitiveUpstreamRejection(status)) await settle(0)
           throw new GroupKnowledgeInferenceError(code)
         }
+        uncertainAttempt = !definitiveUpstreamRejection(status)
         deadline.dispose()
         await new Promise(resolve => setTimeout(resolve, delay))
+        if (end - Date.now() < 15_000) throw new GroupKnowledgeInferenceError(code)
         await allowAttempt()
       } finally {
         deadline.dispose()
