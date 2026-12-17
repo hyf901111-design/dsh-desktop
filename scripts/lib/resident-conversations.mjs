@@ -43,13 +43,20 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   }
   const syncMessagingBinding = () => { void bindMessaging().catch(()=>{}) }
   const visibleChatId = () => selected ? selected.id : view?.owner
-  const syncManagedTitle = () => {
+  const workspaceModes = new Set(['knowledge','messaging','integrations','scheduled','app-factory'])
+  const syncConversation = () => {
     // A pending management draft has no id. Only an explicit history handoff
     // uses the host session, which might otherwise belong to a different app.
-    const id = (view?.mode === 'integrations' || view?.mode === 'scheduled') && visibleChatId()
+    const mode = view?.mode
+    const managed = mode === 'integrations' || mode === 'scheduled'
+    const id = workspaceModes.has(mode) && visibleChatId()
     const row = id && sessions.list.getSnapshot().byId[id]
-    const title = row && !row.removed && !row.blank && (row.title?.trim() || row.displayTitle?.trim())
+    const active = row && !row.removed && !row.blank && (selected || managed || (!view.vacant && !view.pending))
+    const title = managed && active && (row.title?.trim() || row.displayTitle?.trim())
     const {dataset} = doc.body
+    if (active) {
+      if (dataset.eworkActiveConversationMode !== mode) dataset.eworkActiveConversationMode = mode
+    } else if (dataset.eworkActiveConversationMode !== undefined) delete dataset.eworkActiveConversationMode
     if (!title) {
       if (dataset.eworkManagedChatTitle !== undefined) delete dataset.eworkManagedChatTitle
     } else if (dataset.eworkManagedChatTitle !== title) dataset.eworkManagedChatTitle = title
@@ -62,7 +69,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     const previousFactory = dataset.appFactoryChatSession
     if (mode) dataset.eworkResidentChatMode = mode
     else delete dataset.eworkResidentChatMode
-    syncManagedTitle()
+    syncConversation()
     if (id && mode && (selected || mode === 'scheduled' || mode === 'integrations')) dataset.eworkResidentChatSession = id
     else delete dataset.eworkResidentChatSession
     if (mode === 'app-factory' && id && !selected?.loading) dataset.appFactoryChatSession = id
@@ -289,7 +296,11 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     const key = keyFor(context)
     if (projectChatHandoff && context.owner !== projectChatHandoff.owner) projectChatHandoff = undefined
     const handoff = projectChatHandoff?.mode === context.mode ? projectChatHandoff : undefined
-    if (!handoff && key === view?.key && context.owner === view.owner) { Object.assign(view,context);return }
+    if (!handoff && key === view?.key && context.owner === view.owner) {
+      Object.assign(view,context)
+      if (workspaceModes.has(view.mode)) syncConversation()
+      return
+    }
     const activateProject = key !== view?.key
     request++
     view = {...context,key}
@@ -448,6 +459,20 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     })
   }
   listen('resident-new-chat', event => {if(view){event.preventDefault();void start().catch(error)}})
+  listen('workspace-new-session', ({detail: mode}) => {
+    if (!workspaceModes.has(mode) || view?.mode !== mode || view.owner !== sessions.list.getSnapshot().current) return
+    if (mode === 'app-factory') {void start().catch(error);return}
+    // A list/detail workspace needs only a fresh composer. Allocate an id
+    // on first send, leaving the open history and its messages untouched.
+    if (doc.body.dataset.eworkActiveConversationMode !== mode) {focus();return}
+    request++
+    const saved = entries.get(view.key)
+    if (saved?.id) saved.pending?.dispose()
+    const entry = saved?.pending && !saved.id ? saved : addPending(makeEntry())
+    entries.set(view.key, selected = entry)
+    publish()
+    focus()
+  })
   listen('workspace-project-chat-handoff', ({detail}) => {
     const {sessionId,mode,conversationId} = detail ?? {}
     if (sessionId !== sessions.list.getSnapshot().current || !sessionId || !['chat','notes','research','spreadsheet','presentation','knowledge','browser','scheduled','integrations'].includes(mode)) return
@@ -476,7 +501,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   listen('knowledge-identity-changed',()=>{historyRequest++;reset()})
   listen('knowledge-account-changed',()=>{historyRequest++})
   const catalogChanged = () => {
-    if (view?.mode === 'integrations' || view?.mode === 'scheduled') syncManagedTitle()
+    if (workspaceModes.has(view?.mode)) syncConversation()
     if (selected?.loading && factory && view?.mode === 'app-factory' &&
         sessions.list.getSnapshot().phase !== 'pending' && workspaces.list.getSnapshot().phase !== 'pending' && selected.waitCatalog) {
       selected.waitCatalog = false

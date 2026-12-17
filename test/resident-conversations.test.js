@@ -434,7 +434,8 @@ it('replays the native resident menu and renderer patches against the installed 
  const previousMenu=sidebar.replace(menuIcon,'icon:getTabIcon(residentChat)')
  expect(patchResidentConversationMenu(previousMenu)===sidebar).toBe(true)
  expect(sidebar).toContain('onActivate(residentChat.id,true)')
- expect(sidebar.match(/'data-odyssey-new-app-session':true/g)).toHaveLength(1)
+ expect(sidebar).not.toContain('data-odyssey-new-app-session')
+ expect(sidebar).toContain('sherlock-new-resident-conversation')
 })
 
 it('keeps the exact knowledge conversation, its draft and its owner after native navigation to an editor',async()=>{
@@ -510,5 +511,35 @@ it.each(['scheduled','integrations'])('binds %s only to the submitted draft or t
     expect(dataset.eworkResidentChatSession).toBeUndefined()
     expect(dataset.eworkManagedChatTitle).toBeUndefined()
     expect(bind).toHaveBeenLastCalledWith({sessionId:docOwner,mode,active:false})
+  } finally {h.route.dispose();await h.win.close()}
+})
+
+it.each(['knowledge','integrations','scheduled'])('returns %s to a draft without creating an empty history row or clearing the original',async mode=>{
+  const h=fixture()
+  try {
+    h.present(mode)
+    if(mode!=='knowledge')h.emit('workspace-project-chat-handoff',{sessionId:docOwner,conversationId:docOwner,mode})
+    const {dataset}=h.doc.body
+    expect(dataset.eworkActiveConversationMode).toBe(mode)
+    h.emit('workspace-new-session','other')
+    expect(dataset.eworkActiveConversationMode).toBe(mode)
+    h.emit('workspace-new-session',mode)
+    expect(dataset.eworkActiveConversationMode).toBeUndefined()
+    expect(dataset.eworkManagedChatTitle).toBeUndefined()
+    expect(h.sessions.create).not.toHaveBeenCalled()
+    const draft=h.route.read(mode,docOwner).pending
+    draft.shell.setDraft('本次新问题')
+    await draft.shell.submit()
+    const id=h.route.active(mode)
+    expect(id).toBeTruthy()
+    expect(id).not.toBe(docOwner)
+    expect(h.sessions.create).toHaveBeenCalledExactlyOnceWith({workspaceId:'work',sessionId:id})
+    expect(h.records.get(docOwner).session.getSnapshot().chat.order).toEqual(['first'])
+    h.list.byId[id].blank=false
+    h.sessions.list.notify()
+    expect(dataset.eworkActiveConversationMode).toBe(mode)
+    h.emit('workspace-project-chat-handoff',{sessionId:docOwner,conversationId:docOwner,mode})
+    expect(h.route.active(mode)).toBeUndefined()
+    expect(h.list.current).toBe(docOwner)
   } finally {h.route.dispose();await h.win.close()}
 })

@@ -37,7 +37,7 @@ const entries = [summary('newest', '简报', 50), summary('product', '同名', 4
   summary('removed', '已删除', 400, { removed: true }), summary('hidden', '已归档', 100), summary('sub', '子代理', 200, { origin: 'subagent' }), summary('blank', '', 300, { blank: true }), summary('draft', '', 299, { blank: true })]
 if (new URLSearchParams(location.search).has('app-directory')) {
   for (const entry of entries) {
-    const sidebarApps = entry.id === 'product' ? ['browser', 'plugin'] : entry.id === 'image' ? ['image-factory'] : []
+    const sidebarApps = entry.id === 'product' ? ['browser', 'plugin', 'knowledge'] : entry.id === 'image' ? ['image-factory'] : []
     Object.assign(entry, { projectionValues: { sessionListMetadata: { sidebarApps } } })
   }
 }

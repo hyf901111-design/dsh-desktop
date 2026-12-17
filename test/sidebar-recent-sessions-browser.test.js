@@ -274,6 +274,24 @@ it('shares native folders while filtering rows and remembering the view separate
     await select('browser')
     await folders('工作区一')
     await matching.waitFor()
+    await select('knowledge')
+    await expect.poll(keys).toEqual(['session:product'])
+    const knowledgeRow = page.locator('[data-recent-key="session:product"]')
+    const knowledgeChat = active => page.evaluate(active => {
+      document.body.dataset.eworkResidentChatMode = 'knowledge'
+      if (active) {
+        document.body.dataset.eworkResidentChatSession = 'product'
+        document.body.dataset.eworkActiveConversationMode = 'knowledge'
+      } else {
+        delete document.body.dataset.eworkResidentChatSession
+        delete document.body.dataset.eworkActiveConversationMode
+      }
+      document.dispatchEvent(new Event('sherlock:resident-chat-change'))
+    }, active)
+    await knowledgeChat(true)
+    await expect.poll(() => knowledgeRow.getAttribute('aria-current')).toBe('true')
+    await knowledgeChat(false)
+    await expect.poll(() => knowledgeRow.getAttribute('aria-current')).toBeNull()
     await select('plugin')
     await expect.poll(keys).toEqual(['session:product'])
     // The management conversation can change without opening another central document.

@@ -319,6 +319,8 @@ it('expands a pending chat’s right pane without replacing the selected tab', a
     expect(service.setPanelState).toHaveBeenCalledExactlyOnceWith({ open: true }, { sessionId: undefined })
     expect(service.openTab).not.toHaveBeenCalled()
     expect(service.activateTab).not.toHaveBeenCalled()
+    document.dispatchEvent(new window.CustomEvent('sherlock:workspace-new-session', { detail: 'knowledge' }))
+    expect(service.activateTab).toHaveBeenCalledExactlyOnceWith('sherlock-research-conversation', { sessionId }, true)
   } finally { dispose(); await window.happyDOM.abort() }
 })
 

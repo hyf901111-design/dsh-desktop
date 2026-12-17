@@ -2232,3 +2232,39 @@ it('starts Chat when its current tab is clicked on a sessionless homepage',async
   expect(errors).toEqual([])
  }finally{await page.close()}
 })
+
+it('keeps the center New action beside the document tools in both wide and narrow workspaces', async()=>{
+ const {page,errors}=await fixture(980,780)
+ try {
+  await page.evaluate(()=>{
+   window.browserView.close()
+   delete document.body.dataset.workspaceSurface
+   document.querySelector('.pI_x6G_centerCol').innerHTML=`<article class="wSkVaW_root" data-odyssey-page="research">
+    <header class="wSkVaW_header" data-srb-session-header data-odyssey-header-layout="regular" data-ework-notes-session="existing">
+     <div class="wSkVaW_titleRow" data-srb-title-row><div class="wSkVaW_titleCluster" data-srb-title-cluster>
+      <div class="wSkVaW_crumbs"><span class="wSkVaW_crumb wSkVaW_crumbCurrent">固收模拟看板六卡生成</span></div>
+      <div class="wSkVaW_headerActions"></div></div>
+      <div data-srb-utilities style="display:flex;gap:4px"><button id="lock">锁定</button><button>更多</button></div>
+     </div><div data-srb-tabs><button data-conversation-view-id="research" aria-selected="true">研究</button></div>
+    </header></article>`
+   window.opens=[]
+   window.mountSessionWorkspaceViewShortcuts(document,()=>{},()=>{},app=>window.opens.push(app))
+  })
+  const add=page.getByRole('button',{name:'新建研究看板'})
+  await add.waitFor({timeout:2500})
+  for (const width of [980,475]) {
+   await page.setViewportSize({width,height:780})
+   const rect=await add.boundingBox(), lock=await page.locator('#lock').boundingBox()
+   expect(rect.width).toBeGreaterThanOrEqual(28)
+   expect(rect.x+rect.width).toBeLessThanOrEqual(lock.x)
+   expect(width-rect.x).toBeLessThan(200)
+   expect(await add.evaluate(el=>getComputedStyle(el,'::before').maskImage)).toContain('data:image/svg+xml')
+   expect(await add.evaluate(el=>getComputedStyle(el).webkitAppRegion)).toBe('no-drag')
+   await add.click({timeout:6000})
+  }
+  expect(await page.evaluate(()=>window.opens)).toEqual(['research','research'])
+  await page.evaluate(()=>document.body.dataset.workspaceSurface='image-factory')
+  await add.waitFor({state:'detached',timeout:1500})
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+})

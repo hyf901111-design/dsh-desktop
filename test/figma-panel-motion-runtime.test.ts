@@ -311,7 +311,7 @@ describe('Figma panel production lifecycle', () => {
     } finally { await mounted.restore() }
   })
 
-  it('starts one app conversation from Files, keeping Work and the new-tab menu distinct', async () => {
+  it('keeps the right panel new-tab menu without adding a second plus next to Work', async () => {
     const mounted = await mountStatefulSidebar(true)
     const { browserWindow, host, store, service } = mounted
     const doc = browserWindow.document
@@ -342,14 +342,10 @@ describe('Figma panel production lifecycle', () => {
         await act(async () => service.activateTab('files', { sessionId: 'motion-session' }, true))
         expect(host.querySelector(pane + '[aria-selected=true]')?.getAttribute('data-odyssey-panel-tab-id')).toBe('files')
         expect(store.getSnapshot().state.rightFilesSelectedByUser).toBe(true)
-        expect(create()?.getAttribute('aria-label')).toBe('新建当前应用会话')
-        expect(create()?.previousElementSibling?.getAttribute('data-odyssey-panel-tab-id')).toBe(chatId)
-        await act(async () => { create()!.dispatchEvent(new browserWindow.MouseEvent('click', { bubbles: true })) })
-        expect(host.querySelector(pane + '[aria-selected=true]')?.getAttribute('data-odyssey-panel-tab-id')).toBe(chatId)
-        expect(store.getSnapshot().state.rightFilesSelectedByUser).toBe(false)
-        expect(host.querySelector(pane + '.t8lSSG_tabBarPlus')).not.toBeNull()
+        expect(create()).toBeNull()
+        expect(host.querySelectorAll(pane + '.t8lSSG_tabBarPlus')).toHaveLength(1)
       }
-      expect(starts).toEqual(modes)
+      expect(starts).toEqual([])
       doc.body.dataset.workspaceSurface = 'app-welcome'
       await changeMode('research')
       expect(create()).toBeNull()

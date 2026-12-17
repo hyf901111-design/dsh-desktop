@@ -210,7 +210,7 @@ export function patchResidentConversationClient(input) {
          resident.placeholder?'新应用会话创建失败，请在加号菜单重试。':'项目对话读取失败，请在加号菜单重试。')
    : scopedResident ? renderSlot('conversation.resident',{mode:rightProjectMode,owner:sessionId,composerHost:composerPortalHost,seatResizeRef,renderSlot,renderSlotChain,researchFileReferences,researchArtifactReferences},{sessionId:scopedResident})
    : loadingRightWelcome ? react.createElement(ResidentWelcomeSkeleton,{mode:loadingWelcomeMode,sessionId,label:t('chat.loadingHistory')})
-   : resident?.pending&&['messaging','scheduled','integrations'].includes(rightProjectMode) ? react.createElement(EWorkModeWelcome,{mode:rightProjectMode,pending:true})
+   : resident?.pending&&['knowledge','messaging','scheduled','integrations'].includes(rightProjectMode) ? react.createElement(EWorkModeWelcome,{mode:rightProjectMode,pending:true})
    : resident?.pending&&rightProjectMode==='app-factory' ? react.createElement(EWorkFactoryWelcome,{pending:true})
    : `)
   change("children:{...odysseyConversationOptions.children,'conversation.subagent.panel':", "children:{...odysseyConversationOptions.children,'conversation.resident':{kind:'single',scope:'session'},'conversation.subagent.panel':")
@@ -264,12 +264,8 @@ export function patchResidentConversationMenu(source) {
   if(bar.includes(marker)) {
     if(!bar.includes(menuIcon)) bar=replaceOne(bar,'icon:getTabIcon(residentChat)',menuIcon)
     bar=bar.replace("label:systemEnglish?'New chat':'新对话'", "label:systemEnglish?'New work':'新建工作'")
-    // Upgrade a previously installed tab menu to use the same action as the button.
-    if(!bar.includes('data-odyssey-new-app-session')) {
-      bar=replaceOne(bar,`${menuAction}{
-    onActivate(residentChat.id);
-    document.dispatchEvent(new CustomEvent('sherlock:resident-new-chat',{cancelable:true}));
-   }else`,`${menuAction} startResidentChat(); else`)
+    if(bar.includes('onActivate(residentChat.id);')) {
+      bar=replaceOne(bar,'onActivate(residentChat.id);','onActivate(residentChat.id,true);')
     }
   } else {
     const anchor="const residentChat = tabs.find(tab => tab.id === 'sherlock-research-conversation');"
@@ -279,26 +275,26 @@ export function patchResidentConversationMenu(source) {
       document.addEventListener('sherlock:resident-chat-change',fn);
       return()=>document.removeEventListener('sherlock:resident-chat-change',fn);
     },()=>document.body.dataset.eworkResidentChatMode,()=>undefined);
-    ${eligible}`)
-    const opts='items: newTabOptions.map((option) => ({'
-    bar=replaceOne(bar,opts,`items:(canStartResident?[{id:'sherlock-new-resident-conversation',label:systemEnglish?'New work':'新建工作',${menuIcon}},...newTabOptions]:newTabOptions).map((option) => ({`)
-    bar=replaceOne(bar,'onNewTab(id);',`${menuAction} startResidentChat(); else onNewTab(id);`)
-  }
-  if(!bar.includes('data-odyssey-new-app-session')) {
-    bar=replaceOne(bar,eligible,eligible+`
-    const newChatLabel=systemEnglish?'New conversation in this app':'新建当前应用会话';
+    ${eligible}
     const startResidentChat=()=>{
       onActivate(residentChat.id,true);
       document.dispatchEvent(new CustomEvent('sherlock:resident-new-chat',{cancelable:true}));
     };`)
-    const workTab='residentChat && renderTab(residentChat, true),'
-    bar=replaceOne(bar,workTab,workTab+`
+    const opts='items: newTabOptions.map((option) => ({'
+    bar=replaceOne(bar,opts,`items:(canStartResident?[{id:'sherlock-new-resident-conversation',label:systemEnglish?'New work':'新建工作',${menuIcon}},...newTabOptions]:newTabOptions).map((option) => ({`)
+    bar=replaceOne(bar,'onNewTab(id);',`${menuAction} startResidentChat(); else onNewTab(id);`)
+  }
+  // Existing installs may still have the standalone button next to the Work tab.
+  if(bar.includes('data-odyssey-new-app-session')) {
+    bar=replaceOne(bar,`
+    const newChatLabel=systemEnglish?'New conversation in this app':'新建当前应用会话';`,'')
+    bar=replaceOne(bar,`
       canStartResident && residentMode!=='chat' && document.body.dataset.workspaceSurface!=='app-welcome' &&
         react_jsx_runtime.jsx('button',{
           type:'button','data-odyssey-new-app-session':true,'aria-label':newChatLabel,title:newChatLabel,
           onClick:startResidentChat,
           children:react_jsx_runtime.jsx(_deepseek_ai_dsh_client_ui_primitives.IconNewChatOutline16,{})
-        }),`)
+        }),`,'')
   }
   return source.slice(0,start)+bar+source.slice(end)
 }

@@ -383,6 +383,7 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   event.preventDefault()
  }
  const activate=()=>service.activateTab?.('sherlock-research-conversation',scope())
+ const activateNewSession=()=>service.activateTab?.('sherlock-research-conversation',scope(),true)
  const openSessionChat=({detail})=>{
   const pending=detail?.pending===true&&detail.sessionId===undefined&&scope().sessionId===undefined
   if(!pending&&(typeof detail?.sessionId!=='string'||!detail.sessionId))return
@@ -425,6 +426,7 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
  doc.addEventListener('odyssey:open-cyclops',openCyclops)
  doc.addEventListener('sherlock:knowledge-library-open-tab',openLibrary)
  doc.addEventListener('sherlock:knowledge-activate-chat',activate)
+ doc.addEventListener('sherlock:workspace-new-session',activateNewSession)
  doc.addEventListener('sherlock:messaging-show-chat',openAppChat)
  doc.addEventListener('sherlock:messaging-preview-file',messagingPreview)
  doc.addEventListener('sherlock:messaging-context-change',closeMessagingPreviews)
@@ -450,6 +452,7 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   doc.removeEventListener('odyssey:open-cyclops',openCyclops)
   doc.removeEventListener('sherlock:knowledge-library-open-tab',openLibrary)
   doc.removeEventListener('sherlock:knowledge-activate-chat',activate)
+  doc.removeEventListener('sherlock:workspace-new-session',activateNewSession)
   doc.removeEventListener('sherlock:messaging-show-chat',openAppChat)
   doc.removeEventListener('sherlock:messaging-preview-file',messagingPreview)
   doc.removeEventListener('sherlock:messaging-context-change',closeMessagingPreviews)
@@ -611,6 +614,8 @@ export function patchKnowledgeConversation(input) {
  ${marker}
  ctx.inject(['commandUi','inputTriggers'],scope=>{
   const references=(${installKnowledgeReferences.toString()})({sessions,chatFileReference,getInput:id=>eworkActiveInput(id,inputHub.shell(id)),getPending:()=>window[Symbol.for('sherlock:pending-conversation')],getRightDraft:id=>{
+   const resident=typeof eworkResidentChats!=='undefined'&&eworkResidentChats?.read('knowledge',id);
+   if(resident&&!resident.id)return resident.pending;
    const draft=eworkRightProjects?.getSnapshot();return draft?.sessionId===id?draft?.pending:undefined;
   }});
   scope.effect(()=>references.dispose,'Knowledge Base file references');

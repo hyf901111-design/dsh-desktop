@@ -577,7 +577,7 @@ export class ScheduledTaskView {
       tabBar.dataset.scheduledTabBound = 'true'
       tabBar.addEventListener('click', e => {
         if (!this.componentVisible || this.componentTab?.contains(e.target as Node)) return
-        if (!(e.target as Element).closest('[role=tab],[data-odyssey-tab-overflow-option],[data-odyssey-new-app-session]')) return
+        if (!(e.target as Element).closest('[role=tab],[data-odyssey-tab-overflow-option]')) return
         this.componentVisible = false; this.syncPanel()
       }, true)
     }

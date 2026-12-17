@@ -641,3 +641,77 @@ it('shows new chat on Home only and drops legacy workspace shortcuts in both sid
   } finally { manager.dispose(); await win.happyDOM.close() }
   expect(doc.querySelector('[data-sidebar-creation]')).toBeNull()
 })
+
+it('opens a fresh app home from the current document toolbar without inheriting or changing its session', async () => {
+  const win = new Window({ url: 'https://odyssey.test/' })
+  const doc = win.document as unknown as Document
+  doc.body.innerHTML = `<main class="pI_x6G_centerCol"><article class="wSkVaW_root" data-odyssey-page="conversation">
+    <header data-srb-session-header data-ework-notes-session="original"><button class="wSkVaW_crumbCurrent">保留原稿</button>
+      <div data-srb-utilities><button>锁定</button></div><div data-srb-tabs><button aria-selected="true" data-conversation-view-id="chat"></button></div>
+    </header></article></main><aside id="odyssey-right-workspace-panel"><button>新建标签页</button></aside>`
+  const host = new WorkspaceSurfaceHost(doc)
+  const create = vi.fn(async () => {})
+  const welcome = mountWorkspaceAppWelcome(doc, host, { create, flush: async () => {} })
+  const open = vi.fn((app: string) => welcome.open(app as WorkspaceWelcomeApp))
+  const shortcuts = mountNavigationShortcuts(doc, { read: () => ({}), save: () => true, open })
+  const dispose = mountSessionWorkspaceViewShortcuts(doc, () => host.revealConversation(), vi.fn(),
+    app => shortcuts.openSidebar(app as WorkspaceWelcomeApp))
+  const tab = doc.querySelector<HTMLElement>('[data-conversation-view-id]')!
+  const current = () => doc.querySelector<HTMLButtonElement>('[data-workspace-new-session]')
+  try {
+    expect(current()).toBeNull()
+    for (const app of ['research', 'note', 'spreadsheet', 'presentation'] as const) {
+      tab.dataset.conversationViewId = app === 'note' ? 'notes' : app
+      tab.setAttribute('aria-selected', 'true')
+      await vi.waitFor(() => expect(current()?.dataset.workspaceNewSession).toBe(app))
+      expect(current()?.parentElement?.hasAttribute('data-srb-utilities')).toBe(true)
+      expect(doc.querySelectorAll('[data-workspace-new-session]')).toHaveLength(1)
+      current()!.click()
+      await vi.waitFor(() => expect(current()).toBeNull())
+      expect(open).toHaveBeenLastCalledWith(app, expect.anything(), 'side')
+      expect(doc.body.dataset.workspaceWelcomeApp).toBe(app)
+      expect(doc.body.dataset.workspaceWelcomeSession).toBeUndefined()
+      expect(doc.querySelector('.wSkVaW_crumbCurrent')?.textContent).toBe('保留原稿')
+      tab.dataset.conversationViewId = 'chat'
+      welcome.reset()
+    }
+    expect(create).not.toHaveBeenCalled()
+    expect(doc.querySelectorAll('aside button')).toHaveLength(1)
+  } finally {
+    dispose()
+    shortcuts.dispose()
+    welcome.dispose()
+    await win.happyDOM.abort()
+  }
+})
+
+it('shows one center New button on a detail or a real app chat, never on an empty home', async () => {
+  const win = new Window()
+  const doc = win.document as unknown as Document
+  const start = vi.fn()
+  const dispose = mountSessionWorkspaceViewShortcuts(doc, vi.fn(), undefined, start)
+  const { dataset } = doc.body
+  const button = () => doc.querySelector<HTMLButtonElement>('header [data-workspace-new-session]')
+  try {
+    for (const surface of ['integrations', 'scheduled', 'knowledge', 'messaging']) {
+      dataset.workspaceSurface = surface
+      doc.body.innerHTML = `<section data-workspace-surface="${surface}"><header class="workspace-app-topbar"></header></section>`
+      expect(button()).toBeNull()
+      dataset.eworkActiveConversationMode = surface
+      await vi.waitFor(() => expect(button()?.dataset.workspaceNewSession).toBe(surface))
+      button()?.click()
+      expect(start).toHaveBeenLastCalledWith(surface)
+      delete dataset.eworkActiveConversationMode
+      await vi.waitFor(() => expect(button()).toBeNull())
+      if (surface === 'integrations' || surface === 'scheduled') {
+        doc.querySelector('header')!.innerHTML = '<button data-workspace-origin-back></button>'
+        await vi.waitFor(() => expect(button()).not.toBeNull())
+        doc.querySelector('[data-workspace-origin-back]')!.remove()
+        await vi.waitFor(() => expect(button()).toBeNull())
+      }
+    }
+  } finally {
+    dispose()
+    await win.happyDOM.abort()
+  }
+})

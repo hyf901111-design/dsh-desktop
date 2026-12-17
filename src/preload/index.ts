@@ -1113,7 +1113,23 @@ function initializeUi(): void {
     ipcRenderer.removeListener('athena:navigate', navigateFromAthena)
   }, { once: true })
   const disposeSessionWorkspaceViews = mountSessionWorkspaceViewShortcuts(document,
-    () => workspaceSurfaceHost.revealConversation(), (app, signal, sessionId) => openNavigationApp(app, signal, 'top', sessionId))
+    () => workspaceSurfaceHost.revealConversation(),
+    (app, signal, sessionId) => openNavigationApp(app, signal, 'top', sessionId),
+    app => {
+      if (app === 'research' || app === 'note' || app === 'spreadsheet' || app === 'presentation') {
+        // Use the sidebar's save-and-open path without the current session id.
+        navigationShortcuts?.openSidebar(app)
+        return
+      }
+      if (workspaceSurfaceHost.current()?.surface !== app) return
+      ++workspaceViewRequest
+      delete document.body.dataset.sessionWorkspaceSwitch
+      if (app === 'integrations') void integrationView.open('integrations/plugins')
+      if (app === 'scheduled') void scheduledView.open()
+      if (app === 'knowledge') document.dispatchEvent(new CustomEvent('sherlock:knowledge-show-section', { detail: 'home' }))
+      workspaceSurfaceHost.setRightPaneExpanded(true)
+      document.dispatchEvent(new CustomEvent('sherlock:workspace-new-session', { detail: app }))
+    })
   const disposeHomeAppShortcuts = mountHomeAppShortcuts(document, (app, signal) => openNavigationApp(app, signal, 'home'))
   let introDemo: AbortController | undefined
   const disposePostUpdateIntro = mountPostUpdateIntro(document,

@@ -217,8 +217,10 @@ export function SidebarRecentSessions({ page, english, directory }: { page: Rese
   // These apps have no document of their own. A blank right pane must not
   // select the background document in either version of the session list.
   const mode = app === 'plugin' ? 'integrations' : app === 'scheduled' ? 'scheduled' : undefined
-  const { eworkResidentChatMode, eworkResidentChatSession } = document.body.dataset
-  const activeConversation = mode ? (mode === eworkResidentChatMode ? eworkResidentChatSession ?? null : null) : undefined
+  const { eworkResidentChatMode, eworkResidentChatSession, eworkActiveConversationMode } = document.body.dataset
+  const activeConversation = app === 'knowledge' && eworkResidentChatMode === 'knowledge'
+    ? eworkActiveConversationMode === 'knowledge' ? eworkResidentChatSession ?? page.current() : null
+    : mode ? (mode === eworkResidentChatMode ? eworkResidentChatSession ?? null : null) : undefined
   const current = activeConversation === undefined ? page.current() : activeConversation
   // The native directory and this slot run in the same renderer. Keep the
   // native workspace tree and its actions; only narrow its session membership.

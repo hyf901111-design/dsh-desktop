@@ -423,7 +423,15 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
     const off = bridge.subscribe(() => { if (host.current()?.surface === 'knowledge') void load() })
     const showSection = (event: Event) => {
       const section = (event as CustomEvent).detail
-      if (section === 'memory' || section === 'files') {
+      if (section === 'home') {
+        previewRequest.current++
+        setPreview(undefined)
+        setDraftFilter(undefined)
+        setTab('files')
+        previousFilter.current = undefined
+        setUndoAvailable(false)
+        applyFilter(defaultFilter)
+      } else if (section === 'memory' || section === 'files') {
         setTab(section)
         if (section === 'files') setCloudActive(false)
       }
