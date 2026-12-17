@@ -4,6 +4,7 @@ import type { ResearchVoiceEvent, ResearchVoiceRequest, ResearchVoiceState } fro
 import type { CommandExecution } from './execution'
 import { cleanSpeech, stopCommand } from './utterance'
 import { endListening, sendRequestKey, VoiceIntent } from './voice-intent'
+import { GameControls, type GameTarget } from './game'
 
 export type CommandView = {
   speech?: ResearchVoiceState
@@ -28,10 +29,14 @@ export class CommandController {
   private latest = ''
   private draining?: Promise<void>
   private disposed = false
+  private readonly game:GameControls
   private view: CommandView = { partial:'', level:0, running:false, message:'', error:false }
 
   constructor(private voice: Pick<ResearchVoiceController, 'startCommand' | 'stop' | 'cancel'>,
-    private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer'>>, private draw: (state: CommandView) => void) {}
+    private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer'>>, private draw: (state: CommandView) => void,
+    bindGame:()=>GameTarget|undefined=()=>undefined) {
+    this.game=new GameControls(bindGame,message=>this.update({message}))
+  }
 
   private update(patch: Partial<CommandView>) {
     this.view = { ...this.view, ...patch }
@@ -60,6 +65,10 @@ export class CommandController {
   }
 
   private clearSpeech(error?: string) {
+    if (this.game.active) {
+      this.game.close()
+      this.update({message:''})
+    }
     this.capture = undefined
     this.intent.reset()
     this.loudFrames = 0
@@ -82,6 +91,7 @@ export class CommandController {
       case 'input-stalled':
       case 'input-restored':
       case 'input-incomplete':
+        this.game.release()
         this.intent.reset()
         this.loudFrames = 0
         this.update({level:0})
@@ -100,7 +110,8 @@ export class CommandController {
       case 'cancelled': this.clearSpeech(); break
       case 'utterance': {
         let ignored: string | undefined
-        const text = this.intent.accept(event.text,Date.now(),message=>{ignored=message},event.clearSpeech)
+        const text = this.intent.accept(event.text,Date.now(),message=>{ignored=message},event.clearSpeech,
+          speech=>this.game.recognizes(speech) ? true : this.game.active ? false : undefined)
         this.loudFrames = 0
         this.update({speech:'listening', level:0})
         if (!text) {
@@ -139,15 +150,29 @@ export class CommandController {
     if (!this.capture) this.dispatch(value.trim(),false)
   }
 
-  private cancelTasks() {
+  gameRejected() {
+    if (this.game.active) {
+      this.game.release()
+      this.update({message:'当前游戏状态不支持该动作'})
+    }
+  }
+
+  private cancelTasks(keepVoiceReference = false) {
     this.pending = []
     this.lastSend = ''
-    this.intent.reset()
+    if (!keepVoiceReference) this.intent.reset()
     this.task?.abort()
   }
 
   private dispatch(text: string, spoken: boolean) {
     if (this.disposed || !text) return
+    if (this.game.active || this.game.recognizes(text)) {
+      // Keep the speaker's level reference across a run of game commands.
+      this.cancelTasks(true)
+      const message=this.game.handle(text)
+      this.update({running:false,message:message ?? '',error:false})
+      return
+    }
     if (stopCommand(text)) {
       this.cancelTasks()
       this.update({running:false, message:'已停止', error:false})

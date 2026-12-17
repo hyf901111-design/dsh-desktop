@@ -448,8 +448,10 @@ static napi_value cancelLaunch(napi_env env,napi_callback_info info) {
   }
   napi_value result;napi_get_undefined(env,&result);return result;
 }
+#include "command-game.hpp"
 static napi_value init(napi_env env,napi_value exports) {
   napi_property_descriptor properties[]={
+    {"gameInput",nullptr,GameInput::command,nullptr,nullptr,nullptr,napi_default,nullptr},
     {"browserTarget",nullptr,browserTarget,nullptr,nullptr,nullptr,napi_default,nullptr},
     {"performBrowserControl",nullptr,performBrowserControl,nullptr,nullptr,nullptr,napi_default,nullptr},
     {"inspect",nullptr,inspect,nullptr,nullptr,nullptr,napi_default,nullptr},

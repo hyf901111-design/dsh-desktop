@@ -101,7 +101,8 @@ export class VoiceIntent {
     return cleanSpeech(raw)
   }
 
-  accept(raw: string, now = Date.now(), ignored?: (message:string)=>void, clearSpeech = false) {
+  accept(raw: string, now = Date.now(), ignored?: (message:string)=>void, clearSpeech = false,
+    game?: (text:string)=>boolean|undefined) {
     const recent = this.last > 0 && now-this.last < 30_000
     const text = commandTranscript(cleanSpeech(raw).replace(address,'').trim(), recent)
     const peak = this.peaks[0]!
@@ -112,13 +113,14 @@ export class VoiceIntent {
       this.reset()
       return text
     }
-    if (!directedSpeech(text,recent)) {
+    const gameInput = game?.(text)
+    if (gameInput===false || (!gameInput && !directedSpeech(text,recent))) {
       if (text) ignored?.('未识别为指令')
       return
     }
     // Recognition confidence is not speaker identity. Keep the relative
     // distance guard and never relax the level for consequential actions.
-    const soft = clearSpeech && /^(?:打开|访问|进入|搜索|搜一下|查询|查找|返回上一页|向[上下]|往[上下]|在.{0,32}搜索框)/u.test(text.replace(polite,''))
+    const soft = clearSpeech && (gameInput || /^(?:打开|访问|进入|搜索|搜一下|查询|查找|返回上一页|向[上下]|往[上下]|在.{0,32}搜索框)/u.test(text.replace(polite,'')))
       && !/发送|提交|支付|付款|删除|安装|密码|授权|确认|然后|接着|点击|并且/u.test(text)
     if (measured && peak < Math.max(soft ? .05 : .08,recent ? this.reference * .38 : 0)) {
       ignored?.('声音较轻，未执行')

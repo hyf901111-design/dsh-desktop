@@ -2,6 +2,60 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { expect, it } from 'vitest'
 
+it('moves the actual player from voice, leaves manual keys intact and releases on loss of focus', async()=>{
+  const pw=await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const bundle=await build({
+    stdin:{resolveDir:process.cwd(),contents:`
+      import {mountCyclopsTabs} from './src/preload/cyclops'
+      import {CaveGame} from './src/preload/cyclops/game'
+      import {gameCommand} from './src/shared/game-command'
+      const tick=CaveGame.prototype.tick
+      CaveGame.prototype.tick=function(...args) {
+        tick.apply(this,args)
+        window.player={x:this.hero.x,dx:args[1],shots:this.shots}
+      }
+      mountCyclopsTabs(document,undefined,undefined,{focus(play,active) {
+        window.play=active ? words=>play(gameCommand(words)[0]) : undefined
+      }})`},
+    bundle:true,write:false,loader:{'.png':'dataurl','.css':'text'}
+  })
+  const browser=await pw.chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH})
+  try {
+    const page=await browser.newPage({reducedMotion:'reduce'})
+    page.setDefaultTimeout(3500)
+    await page.setContent('<div data-cyclops-panel="active" style="width:480px;height:680px"></div><input/>')
+    await page.addScriptTag({content:bundle.outputFiles[0]!.text})
+    await page.locator('.field canvas').focus()
+    await page.waitForFunction(()=>!!(window as any).play)
+    const say=(text:string)=>page.evaluate((s:string)=>(window as any).play(s),text)
+    expect(await say('开始游戏')).toBe(true)
+    expect(await say('跳过开场')).toBe(true)
+    // Walking only starts after the first stone wakes the giant.
+    const box=(await page.locator('.field canvas').boundingBox())!
+    await page.mouse.move(box.x+box.width*.65,box.y+box.height*.28)
+    expect(await say('发射')).toBe(true)
+    await page.waitForFunction(()=>(window as any).player?.shots>0)
+    await page.locator('section[data-scene="fight"]').waitFor({timeout:6500})
+    const start=await page.evaluate(()=>(window as any).player.x)
+    expect(await say('往右走半秒')).toBe(true)
+    await page.waitForFunction((x:number)=>(window as any).player.x>x+1,start)
+    await page.waitForFunction(()=>(window as any).player.dx===0)
+    await page.keyboard.down('a')
+    await say('松开')
+    await page.waitForFunction(()=>(window as any).player.dx===-1)
+    await page.keyboard.up('a')
+    expect(await say('暂停游戏')).toBe(true)
+    expect(await say('向左走')).toBe(false)
+    expect(await say('继续游戏')).toBe(true)
+    await say('向右走两秒')
+    await page.locator('input').focus()
+    await page.waitForFunction(()=>!(window as any).play)
+    await page.locator('.field canvas').focus()
+    await say('继续游戏')
+    await page.waitForFunction(()=>(window as any).player.dx===0)
+  } finally {await browser.close()}
+},15000)
+
 it('keeps the palette, live crosshair and awakening framing correct across pause and resize', async () => {
   const pw = await import(
     process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright'

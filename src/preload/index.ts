@@ -814,9 +814,20 @@ function initializeUi(): void {
   })
   const openImageFactory = () => { void flushBeforeCreate().then(imageFactory.open).catch(() => {}) }
   window.addEventListener(imageFactoryOpenEvent, openImageFactory)
+  type PlayGame = (action:import('../shared/game-command').GameAction)=>boolean
+  let voiceGame:{id:string;play:PlayGame}|undefined
+  ipcRenderer.on('quick-command:game',(_,id:string,action:import('../shared/game-command').GameAction)=>{
+    if (voiceGame?.id===id && !voiceGame.play(action)) ipcRenderer.send('quick-command:game-rejected',id)
+  })
   const disposeCyclops = mountCyclopsTabs(document,
     (hard, result) => ipcRenderer.sendSync('cyclops:record', hard, result),
-    input => ipcRenderer.invoke('account:invoke', 'cyclops-chest', input))
+    input => ipcRenderer.invoke('account:invoke', 'cyclops-chest', input),{
+      focus(play,active) {
+        if (active===(voiceGame?.play===play)) return
+        voiceGame=active ? {id:crypto.randomUUID(),play} : undefined
+        ipcRenderer.send('quick-command:game-focus',voiceGame?.id)
+      }
+    })
   window.addEventListener('unload', disposeCyclops, { once: true })
   mountWorkspaceTopbarStyles(document)
   const disposeWorkspaceViewCustomization = mountWorkspaceViewCustomization(document)
@@ -937,6 +948,20 @@ function initializeUi(): void {
       const origin = workspaceSurfaceHost.current()
       const previous = commandBrowser
       commandBrowser = undefined
+      if (app==='odyssey-cyclops') {
+        await openNavigationApp(app,task.signal,'home')
+        // The game opens in the side panel, not the current main surface.
+        for (let frame=0;frame<45 && !task.signal.aborted;frame++) {
+          const game = document.querySelector('[data-cyclops-panel="active"] > section')?.shadowRoot?.querySelector('canvas')
+          if (game?.getClientRects().length) {
+            game.focus({preventScroll:true})
+            ok=true
+            break
+          }
+          await new Promise(resolve=>requestAnimationFrame(resolve))
+        }
+        return
+      }
       if (address && app==='browser') {
         if (origin?.surface!=='browser' || !previous || previous.view!==origin) return
         const state:import('../shared/browser-app').BrowserSnapshot = await requestBrowser('snapshot')

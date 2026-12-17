@@ -10,6 +10,7 @@ import type { ResearchVoiceController } from '../state/research-voice'
 import { isTrustedMainWindowEvent, registerTrustedMainWindowHandler } from '../ipc-trust'
 import type { Rpc } from '../scheduled/task-runner'
 import { CommandController } from './controller'
+import type { GameTarget } from './game'
 import { CommandExecution, type RefreshModels } from './execution'
 import html from './panel.html?raw'
 import closeHtml from './close.html?raw'
@@ -22,6 +23,17 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
   function close() { active?.dispose() }
 
   let locked = false
+  let focusedGame:string|undefined
+  ipcMain.on('quick-command:game-focus',(event,id:unknown)=>{
+    const host=main()
+    if (host && isTrustedMainWindowEvent(event,host))
+      focusedGame=typeof id==='string' && /^[a-f0-9-]{36}$/.test(id) ? id : undefined
+  })
+  ipcMain.on('quick-command:game-rejected',(event,id:unknown)=>{
+    const host=main()
+    if (host && focusedGame && id===focusedGame && isTrustedMainWindowEvent(event,host))
+      active?.controller.gameRejected()
+  })
   const bound = process.platform === 'darwin' && voice.bindCommandKey(down => {
     if (locked) return
     if (active) active.controller.key(down)
@@ -153,6 +165,30 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       if (!signal.aborted && !host.isDestroyed()) host.show()
     }, monitorWindow)
     let metering = false, speaking = false
+    function bindGame():GameTarget|undefined {
+      if (locked || contents.isDestroyed() || host.isDestroyed()) return
+      if (host.isFocused() && focusedGame) {
+        const id=focusedGame
+        const current=()=>!locked && focusedGame===id && !contents.isDestroyed() && !host.isDestroyed() && host.isFocused()
+        return {title:'独眼巨人',current,send(action){
+          if (!current()) return false
+          contents.send('quick-command:game',id,action)
+          return true
+        },close(){}}
+      }
+      if (process.platform!=='darwin') return
+      const native = join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(),'build'), 'native','computer-launch.node')
+      try {
+        const {gameInput}=createRequire(import.meta.url)(native)
+        if (!gameInput?.({op:'bind'})) return
+        return {title:'WASD',current:()=>!locked && gameInput({op:'current'}),
+          send(action){
+            if (action.kind==='release') return gameInput({op:'up'})
+            return action.kind==='keys' && gameInput({op:'keys',codes:action.keys.join(','),ms:action.ms})
+          },
+          close(){gameInput({op:'close'})}}
+      } catch { return }
+    }
     const controller = new CommandController(voice, execution, state => {
       if (state.partial && !speaking && !state.running) driver.warm()
       speaking = !!state.partial
@@ -162,11 +198,11 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
         metering = !!state.speech
       }
       if (!window.isDestroyed()) window.webContents.send('quick-command:state', state)
-    })
+    },bindGame)
     const chord = 'Control+Alt+Space'
     let fallback = false
     function navigation(_: unknown, _url: string, inPlace: boolean, top: boolean) {
-      if (top && !inPlace) dispose()
+      if (top && !inPlace) { focusedGame=undefined; dispose() }
     }
     function dispose() {
       if (active?.window !== window) return
