@@ -53,7 +53,7 @@ describe('Research generation preserves conversation during automatic subagent d
     expect(s.openTab).not.toHaveBeenCalled()
     expect(patchBetterSidebarClient(patched)).toBe(patched)
     // The restore journal stores both versions in a trailing source map comment.
-    expect(patched.split('/* pending-conversation-panel:start:')[0].match(/if \(sherlockResearchGenerationOwnsFocus\(store.getSnapshot\(\).state\)\) return;/g)).toHaveLength(1)
+    expect(patched.split('/* pending-conversation-panel:start:')[0]!.match(/if \(sherlockResearchGenerationOwnsFocus\(store.getSnapshot\(\).state\)\) return;/g)).toHaveLength(1)
     await s.win.happyDOM.close()
   })
 })
