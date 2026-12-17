@@ -208,6 +208,8 @@ try {
   assert.equal(calls,0)
   const catalog = await (await send('catalog',token)).json()
   assert.equal(catalog.models.length,13)
+  assert.equal(catalog.models.find(model=>model.id==='deepseek-v4.1-flash')?.name,'DeepSeek V4.1 Flash 1214')
+  assert.equal(catalog.models.find(model=>model.id==='deepseek-v4.1-flash-economy')?.name,'DeepSeek V4.1 Flash Economy')
   assert.deepEqual(otherCatalog.models.find(model=>model.id==='minimax-m4'),{
     id:'minimax-m4',name:'MiniMax M4',contextWindow:1049000,maxOutputTokens:256000,supportsImageInput:true
   })

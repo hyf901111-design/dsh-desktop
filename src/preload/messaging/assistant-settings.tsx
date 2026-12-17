@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { deepSeekFlash } from '../../../packages/dsh-research-task-runtime/deepseek-flash.js'
 import { defaultAthenaModel, type AthenaModel } from '../../../packages/dsh-research-task-runtime/athena-model.js'
 import { ATHENA_CHARACTERS, ATHENA_GROUP_MEMORY_LIMIT, ATHENA_NAME_LIMIT, ATHENA_PERSONA_LIMIT, DEFAULT_ATHENA_PROFILE, assistantGroupPermissions, athenaCharacter, type AthenaGroupPermissions, type AthenaProfile } from '../../shared/athena-profile'
 import type { MessagingDirectory, AssistantMemoryCommand, AssistantMemoryDocument, MessagingConversation, MessagingRequest, MessagingResult, MessagingSnapshot } from '../../shared/messaging'
@@ -89,7 +90,7 @@ function AssistantModelSelect({ accountId, request, model, onChange }: {
         const value = event.currentTarget.value
         onChange(value ? choices.find(choice => choice.value === value)?.route : undefined)
       }}>
-        <option value="">{choices.find(choice => !choice.value)?.name ?? 'DeepSeek V4.1 Flash'}（默认）</option>
+        <option value="">{choices.find(choice => !choice.value)?.name ?? deepSeekFlash.name}（默认）</option>
         {selected && !choices.some(choice => choice.value === selected) &&
           <option value={selected} disabled>{model?.model}{catalog ? '（暂不可用）' : ''}</option>}
         {groups.map(group => group.models.some(item => item.value) &&

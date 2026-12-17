@@ -1,3 +1,4 @@
+import { deepSeekFlash } from '../../packages/dsh-research-task-runtime/deepseek-flash.js'
 import { speechProfile } from '../../services/hosted-ai/speech-profile.js'
 import { safeStorage } from 'electron'
 import { readFile, writeFile, mkdir, rename, rm } from 'node:fs/promises'
@@ -478,7 +479,12 @@ export class AccountService {
       if (response.ok) {
         const result = await response.json()
         if (Array.isArray(result?.models) && typeof result.image === 'boolean') {
-          value = { models: result.models, image: result.image, ...(result.memory === true ? { memory: true, ...(result.memoryAuto === true ? { memoryAuto: true } : {}) } : {}),
+          // Older catalogs still return the unversioned name for the upgraded alias.
+          const models = result.models.map((model: unknown) =>
+            model && typeof model === 'object' && 'id' in model && model.id === deepSeekFlash.id &&
+              'name' in model && model.name === 'DeepSeek V4.1 Flash'
+              ? { ...model, name: deepSeekFlash.name } : model)
+          value = { models, image: result.image, ...(result.memory === true ? { memory: true, ...(result.memoryAuto === true ? { memoryAuto: true } : {}) } : {}),
             ...(result.video === true ? { video: true } : {}), ...(result.embeddings === true ? { embeddings: true } : {}) }
         }
       } else {
