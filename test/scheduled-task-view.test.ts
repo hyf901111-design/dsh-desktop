@@ -680,7 +680,7 @@ it.each(['menu-first','rail-first'])('settles More and creation controls across 
   const group = doc.querySelector<HTMLElement>('.hHd-Xa_newSessionGroup')!
   const sidebar = doc.querySelector('aside')!
   const view = new ScheduledTaskView(doc, {list:async()=>[],workspaces:async()=>[],save:vi.fn(),action:vi.fn()},
-    undefined, undefined, {newNote:vi.fn(),pinnedApps:()=>['browser']})
+    undefined, undefined, {newNote:vi.fn(),newPresentation:vi.fn(),pinnedApps:()=>['browser','presentation'],visibleApps:()=>['browser']})
   // Cap moves even on regression, so conflicting observers can't starve the test runner.
   const append = group.append.bind(group)
   let moves = 0
@@ -699,13 +699,23 @@ it.each(['menu-first','rail-first'])('settles More and creation controls across 
     sidebar.querySelector('[data-sidebar-add-workspace]')!.addEventListener('click', add)
     sidebar.addEventListener('sherlock:sidebar-new-chat', chat)
     const homeItems = menu()
+    expect(homeItems.some(item => item.hasAttribute('aria-current'))).toBe(false)
     expect(homeItems.some(item => item.textContent === '新建工作区')).toBe(false)
     homeItems.find(item => item.textContent === '新建对话')!.click()
     expect(chat).toHaveBeenCalledTimes(1)
+    // A pinned presentation can still be in More when the rail is too narrow.
+    doc.querySelector<HTMLElement>('.wSkVaW_root')!.dataset.odysseyPage = 'presentation'
+    await vi.waitFor(() => expect(doc.documentElement.dataset.sidebarFilter).toBe('presentation'))
+    const selected = menu().filter(item => item.getAttribute('aria-current') === 'page')
+    expect(selected.map(item => item.textContent)).toEqual(['演示'])
+    expect(doc.activeElement).toBe(selected[0])
+    group.querySelector<HTMLButtonElement>('.st-more')!.click()
     for (const surface of ['messaging','scheduled','integrations','image-factory','browser']) {
       doc.body.dataset.workspaceSurface = surface
       await vi.waitFor(() => expect(doc.documentElement.dataset.sidebarFilter).toBe(surface === 'integrations' ? 'plugin' : surface))
       const items = menu()
+      expect(items.filter(item => item.hasAttribute('aria-current')).map(item => item.textContent))
+        .toEqual(surface === 'scheduled' ? ['定时任务'] : [])
       expect(items.some(item => item.textContent === '新建对话')).toBe(false)
       expect(items.some(item => item.textContent === '新建工作区')).toBe(false)
       group.querySelector<HTMLButtonElement>('.st-more')!.click()

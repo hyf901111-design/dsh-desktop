@@ -124,6 +124,9 @@ export class ScheduledTaskView {
       attributes: true,
       attributeFilter: ['data-dsh-sidebar-wide', 'data-odyssey-locale', 'data-odyssey-page', 'hidden', 'data-theme', 'data-ds-dark-theme', 'class', 'data-odyssey-panel-right', 'data-workspace-surface'],
     })
+    this.document.addEventListener('sherlock:sidebar-filter', () => {
+      if (this.menu && this.menuAnchor === this.more) this.syncMoreSelection(this.menu)
+    })
     this.document.addEventListener('sherlock:workspace-surface-change', () => {
       this.mountMore()
       if (this.root || this.componentMode) this.syncPanel()
@@ -1068,6 +1071,18 @@ export class ScheduledTaskView {
       { label: '删除任务', danger: true, run: () => this.confirmDelete(t) },
     ])
   }
+  private syncMoreSelection(menu: HTMLElement) {
+    const current = this.document.documentElement.dataset.sidebarFilter
+    for (const action of menu.querySelectorAll<HTMLElement>('[data-st-menu-app]')) {
+      if (action.dataset.stMenuApp === current) {
+        action.setAttribute('aria-current', 'page')
+        action.dataset.active = 'true'
+      } else {
+        action.removeAttribute('aria-current')
+        delete action.dataset.active
+      }
+    }
+  }
   private showMenu(anchor: HTMLElement, items: MenuItem[], pins?: { add(app: NavigationShortcut): void; full: boolean; pinned?: readonly (NavigationShortcut|null)[] }, footer: MenuItem[] = []) {
     if (this.menu && this.menuAnchor === anchor) {
       this.closeMenu()
@@ -1108,12 +1123,17 @@ export class ScheduledTaskView {
         glyph.style.setProperty('--icon', 'url("' + item.customIcon.replaceAll('"','%22') + '")')
         action.append(glyph)
       }
-      action.append(item.label)
+      const app = item.app
+      if (app) {
+        action.dataset.stMenuApp = app
+        const label = this.document.createElement('span')
+        label.textContent = item.label
+        action.append(label)
+      } else action.append(item.label)
       action.onclick = event => {
         this.closeMenu()
         if (!event.defaultPrevented) item.run(event)
       }
-      const app = item.app
       if (item.footer) {
         action.setAttribute('data-st-' + item.footer, '')
         menu.append(action)
@@ -1141,6 +1161,7 @@ export class ScheduledTaskView {
       row.append(action, pin)
       list.append(row)
     }
+    if (anchor === this.more) this.syncMoreSelection(menu)
     this.document.body.append(menu)
     this.menu = menu
     const r = anchor.getBoundingClientRect()
@@ -1163,7 +1184,9 @@ export class ScheduledTaskView {
       menu.inert = false
       menu.removeAttribute('aria-hidden')
       menu.style.removeProperty('visibility')
-      menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
+      const initial = menu.querySelector<HTMLButtonElement>('button[aria-current=page]:not(:disabled)')
+        ?? menu.querySelector<HTMLButtonElement>('button:not(:disabled)')
+      initial?.focus()
     }
     const prepared = prepareBrowserOverlay(this.document, menu)
     if (prepared) void prepared.then(ready => {

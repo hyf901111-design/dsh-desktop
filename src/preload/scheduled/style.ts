@@ -13,6 +13,9 @@ export const scheduledStyles = `
 }
 .st-menu[data-sidebar-more] .st-icon{width:18px;height:18px}
 .st-menu[data-sidebar-more] button{gap:10px!important}
+.st-menu[data-sidebar-more] [data-st-menu-app] > span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-menu[data-sidebar-more] [data-st-menu-app][aria-current=page]{background:var(--odyssey-menu-row,var(--st-field))}
+.st-menu[data-sidebar-more] [data-st-menu-app][aria-current=page]::after{content:'';width:14px;height:14px;flex:none;margin-inline-start:auto;background:currentColor;mask:url(/figma-check.svg) center/contain no-repeat}
 .st-menu[data-sidebar-more]:has(> [data-st-create-app]){display:flex;flex-direction:column;max-height:calc(100vh - 16px)}
 .st-more-apps{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .st-more-apps:not(:empty){padding-bottom:4px;margin-bottom:4px;border-bottom:1px solid var(--odyssey-menu-border,var(--st-line))}
