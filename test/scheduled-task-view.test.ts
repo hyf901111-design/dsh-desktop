@@ -1,6 +1,7 @@
 import { Window } from 'happy-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ScheduledTaskView } from '../src/preload/scheduled/view'
+import { mountNavigationShortcuts } from '../src/preload/navigation-shortcuts'
 import { mountUiLocalization } from '../src/preload/ui-localization'
 const windows: Window[] = []
 it('shows and edits interval reminders without replacing the structured rule with a workspace task',async()=>{
@@ -662,4 +663,43 @@ it('offers pin actions in both sidebar modes and removes visible apps from More'
   expect(doc.querySelector('[data-st-menu-pin=new-chat]')).toBeNull()
   expect(doc.querySelector('.st-menu')?.textContent).not.toContain('主页')
   view.close()
+})
+
+it.each(['menu-first','rail-first'])('settles More and creation controls across sidebar changes (%s)', async order => {
+  const w = new Window()
+  windows.push(w)
+  vi.stubGlobal('MutationObserver', w.MutationObserver)
+  vi.stubGlobal('CustomEvent', w.CustomEvent)
+  const doc = w.document as unknown as Document
+  doc.body.innerHTML = `<aside data-dsh-sidebar-root data-dsh-sidebar-wide="true">
+    <header><button data-sidebar-session-search></button></header>
+    <div class="hHd-Xa_newSessionGroup"><button data-sidebar-home></button></div>
+  </aside>`
+  const group = doc.querySelector<HTMLElement>('.hHd-Xa_newSessionGroup')!
+  const sidebar = doc.querySelector('aside')!
+  const view = new ScheduledTaskView(doc, {list:async()=>[],workspaces:async()=>[],save:vi.fn(),action:vi.fn()},
+    undefined, undefined, {newNote:vi.fn(),pinnedApps:()=>['browser']})
+  // Cap moves even on regression, so conflicting observers can't starve the test runner.
+  const append = group.append.bind(group)
+  let moves = 0
+  vi.spyOn(group, 'append').mockImplementation((...children) => {
+    if (++moves <= 12) append(...children)
+  })
+  if (order === 'menu-first') view.mount()
+  const nav = mountNavigationShortcuts(doc, {read:()=>({side:['browser']}),save:()=>true,open:vi.fn()})
+  try {
+    if (order === 'rail-first') view.mount()
+    for (const wide of [false, true, false]) {
+      sidebar.dataset.dshSidebarWide = String(wide)
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(moves).toBeLessThan(12)
+      const more = group.querySelector('.st-more-zone')!
+      expect(more.previousElementSibling?.hasAttribute('data-navigation-rail')).toBe(true)
+      const actions = doc.querySelector('[data-sidebar-creation]')!
+      if (wide) expect(actions.parentElement?.tagName).toBe('HEADER')
+      else expect(more.nextElementSibling === actions).toBe(true)
+    }
+    expect(doc.querySelectorAll('.st-more-zone')).toHaveLength(1)
+    expect(doc.querySelectorAll('[data-sidebar-creation]')).toHaveLength(1)
+  } finally { nav.dispose(); await w.happyDOM.close() }
 })

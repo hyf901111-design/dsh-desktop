@@ -402,7 +402,12 @@ export class ScheduledTaskView {
     }
   }
   private placeMore(group: Element, zone: HTMLElement) {
-    if(zone.parentElement!==group||group.lastElementChild!==zone)group.append(zone)
+    // The collapsed rail keeps creation actions last. Both observers must
+    // converge on the same order or they keep moving each other's nodes.
+    const creation = group.querySelector(':scope > [data-sidebar-creation]')
+    if (zone.parentElement !== group || zone.nextElementSibling !== creation) {
+      group.insertBefore(zone, creation)
+    }
   }
   private newDocumentBusy=false
   private newNoteNotice?:HTMLElement
