@@ -209,7 +209,7 @@ export class WorkspaceSurfaceHost {
                     const reserved = name !== 'knowledge' ? 0 : Math.max(0, parseFloat(view?.getComputedStyle(html).getPropertyValue('--dsh-sidebar-height') || '') || 0);
                     const paneHeight = Math.max(0, Math.min(box.bottom, view?.innerHeight ?? box.bottom) - box.top);
                     // The native splitter updates this CSS variable throughout dragging.
-                    const height = name === 'image-factory' || name === 'app-factory'
+                    const height = name === 'image-factory' || name === 'app-factory' || name === 'integrations' || name === 'scheduled'
                         ? `max(0px, calc(${paneHeight}px - var(--dsh-sidebar-height, 0px)))`
                         : `${Math.max(0, paneHeight - reserved)}px`;
                     const bounds = { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height };

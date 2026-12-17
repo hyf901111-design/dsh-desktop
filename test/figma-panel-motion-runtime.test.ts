@@ -489,6 +489,24 @@ describe('Figma panel production lifecycle', () => {
       const before=structuredClone(store.getSnapshot().state)
       await act(async()=>{browserWindow.dispatchEvent(new browserWindow.CustomEvent('sherlock:workspace-surface-change',{detail:{surface,active:true}}))})
       expect(host.querySelector('[data-workspace-panel]')?.getAttribute('data-workspace-panel')).toBe(surface)
+      if (surface === 'scheduled') {
+        browserWindow.document.body.dataset.scheduledComponent = 'true'
+        await act(async () => {
+          browserWindow.dispatchEvent(new browserWindow.CustomEvent('sherlock:scheduled-panel', {detail:{active:true,open:true,component:true}}))
+        })
+      }
+      const bottom = host.querySelector('[data-odyssey-panel-entry=bottom]') as unknown as HTMLButtonElement
+      expect(bottom?.getAttribute('aria-expanded')).toBe('true')
+      await act(async () => { bottom.click() })
+      expect(host.querySelector('#odyssey-bottom-workspace-panel')?.getAttribute('aria-hidden')).toBe('true')
+      expect(browserWindow.document.documentElement.style.getPropertyValue('--dsh-sidebar-height')).toBe('0px')
+      await act(async () => { bottom.click() })
+      expect(host.querySelector('#odyssey-bottom-workspace-panel')?.getAttribute('aria-hidden')).toBe('false')
+      if (surface === 'scheduled') {
+        await act(async () => {
+          browserWindow.dispatchEvent(new browserWindow.CustomEvent('sherlock:scheduled-panel', {detail:{active:false,open:false}}))
+        })
+      }
       await act(async()=>{browserWindow.dispatchEvent(new browserWindow.CustomEvent('sherlock:workspace-panel',{detail:{surface,open:true}}))})
       expect(host.querySelector('[data-dsh-panel-host]')!.getAttribute('data-odyssey-panel-right')).toBe('open')
       expect(store.getSnapshot().sessionId).toBeUndefined()

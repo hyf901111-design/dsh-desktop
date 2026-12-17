@@ -1520,7 +1520,19 @@ function patchRightPanelDrag(source) {
 function patchRightPanel(source) {
   // Apply management changes before the pending-panel journal captures Sidebar.
   // Later edits inside that function would invalidate its exact restore record.
-  return patchPendingConversationPanel(patchManagementPane(patchRightPanelDrag(source)))
+  let panel = patchManagementPane(patchRightPanelDrag(source))
+  // The apps own the right drawer only. Keep the native bottom pane and
+  // its tabs, including while the Scheduled app displays a task detail.
+  // A standalone task inspector still has no app workspace underneath.
+  if (panel.includes('panelOpen:workspacePanel.open,bottomOpen:false,')) {
+    panel = replaceExact(panel, 'panelOpen:workspacePanel.open,bottomOpen:false,',
+      'panelOpen:workspacePanel.open,', 'management bottom pane state')
+    panel = replaceExact(panel, 'panelOpen:scheduledPanel.open, bottomOpen:false,',
+      'panelOpen:scheduledPanel.open, bottomOpen:workspacePanel.active && nativeSnapshot.state?.bottomOpen === true,', 'scheduled detail bottom pane')
+    panel = replaceExact(panel, 'const showBottomToggle = !scheduledPanel.active && !workspacePanel.active && !narrow',
+      'const showBottomToggle = (!scheduledPanel.active || workspacePanel.active) && !narrow', 'management bottom pane toggle')
+  }
+  return patchPendingConversationPanel(panel)
 }
 
 // Let the sidebar own deduplication, tab selection, splits and teardown. Only the
