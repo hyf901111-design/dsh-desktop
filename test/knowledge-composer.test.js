@@ -283,21 +283,25 @@ it('opens the single Cyclops tab in the current right panel from a draft or an e
   let sessionId
   const service = {
     registerTab: () => () => {}, getSnapshot: () => ({ sessionId }),
-    getTab: type => type === 'odyssey-cyclops' && { single: true },
+    getTab: type => ['odyssey-cyclops', 'odyssey-sirens'].includes(type) && { single: true },
     openTab: vi.fn(), setPanelState: vi.fn()
   }
-  const open = () => document.dispatchEvent(new window.Event('odyssey:open-cyclops', { cancelable: true }))
+  const open = (game = 'cyclops') => document.dispatchEvent(new window.Event('odyssey:open-' + game, { cancelable: true }))
   const dispose = installKnowledgeSidebar({ service, document })
   try {
     for (sessionId of [undefined, 'work']) {
       expect(open()).toBe(false)
       expect(service.openTab).toHaveBeenLastCalledWith(
         { type: 'odyssey-cyclops', meta: { sherlockPanel: 'right' } }, { sessionId })
+      expect(open('sirens')).toBe(false)
+      expect(service.openTab).toHaveBeenLastCalledWith(
+        { type: 'odyssey-sirens', meta: { sherlockPanel: 'right' } }, { sessionId })
       expect(service.setPanelState).toHaveBeenLastCalledWith({ open: true }, { sessionId })
     }
     dispose()
     expect(open()).toBe(true)
-    expect(service.openTab).toHaveBeenCalledTimes(2)
+    expect(open('sirens')).toBe(true)
+    expect(service.openTab).toHaveBeenCalledTimes(4)
   } finally { await window.happyDOM.abort() }
 })
 

@@ -36,7 +36,7 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
       await route.fulfill({contentType:'image/svg+xml',body:await readFile(join('build','brand',file))})
     })
     await page.route('https://tray.test/',(route:any)=>route.fulfill({contentType:'text/html; charset=utf-8',body:`
-      <!doctype html><title>首页</title><link rel="icon" href="data:,"><style>body{margin:0;background:#202020;color:#eee}.wSkVaW_composerHero{margin:155px 0 0 95px;width:780px}
+      <!doctype html><title>首页</title><link rel="icon" href="data:,"><style>body{margin:0;background:#202020;color:#eee}.wSkVaW_composerHero{margin:155px 0 0 95px;width:840px}
       .uV2eYG_card{height:100px;width:100%;border-radius:14px;background:#303030}aside{position:absolute;left:7px;top:50px}</style>
       <body data-ds-dark-theme><main class="pI_x6G_centerCol"><article class="wSkVaW_root" data-odyssey-page="home">
       <div class="wSkVaW_composerHero"><div class="uV2eYG_card"></div></div></article></main>
@@ -61,12 +61,16 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     const leftOfPlus=await plus.evaluate(left)
     expect(await previous.isVisible()).toBe(false)
     expect(await next.isVisible()).toBe(false)
-    expect(await visible.count()).toBe(11)
-    expect(await visible.last().getAttribute('data-home-app')).toBe('odyssey-cyclops')
+    expect(await visible.count()).toBe(12)
+    expect(await visible.last().getAttribute('data-home-app')).toBe('odyssey-sirens')
     const game = nav.getByRole('button', { name: '独眼巨人之窟', exact: true })
     await game.click()
     expect(await page.evaluate(() => (window as any).opened.splice(0))).toEqual(['odyssey-cyclops'])
     await game.blur()
+    const sirens = nav.getByRole('button', { name: '塞壬之歌', exact: true })
+    await sirens.click()
+    expect(await page.evaluate(() => (window as any).opened.splice(0))).toEqual(['odyssey-sirens'])
+    await sirens.blur()
     // With a paged tray the next arrow takes the last preset's old position.
     await page.mouse.move(0,0)
     const messaging = nav.getByRole('button', { name: '聊天', exact: true })
@@ -85,7 +89,7 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     const firstLeft=await visible.first().evaluate(left)
     await page.evaluate(()=>(window as any).populate())
     const apps: string[]=await viewport.locator('[data-home-app]').evaluateAll((items:HTMLElement[])=>items.map(n=>n.dataset.homeApp!))
-    expect(apps[apps.findIndex(id=>id?.startsWith('factory-app-'))-1]).toBe('odyssey-cyclops')
+    expect(apps[apps.findIndex(id=>id?.startsWith('factory-app-'))-1]).toBe('odyssey-sirens')
     expect(await previous.isVisible()).toBe(false)
     expect(await next.isEnabled()).toBe(true)
     expect(await visible.first().evaluate(left)).toBe(firstLeft)
@@ -225,7 +229,7 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     for(let i=1;i<buttonBoxes.length;i++)expect(buttonBoxes[i-1].x+buttonBoxes[i-1].width).toBeLessThanOrEqual(buttonBoxes[i].x+0.1)
     await page.mouse.move(0,0)
     if(evidence)await nav.screenshot({path:join(evidence,'home-app-compact-light.png')})
-    await page.locator('.uV2eYG_card').evaluate((n:HTMLElement)=>{n.style.width='780px'})
+    await page.locator('.uV2eYG_card').evaluate((n:HTMLElement)=>{n.style.width='840px'})
     await expect.poll(()=>next.isVisible()).toBe(false)
     await plus.hover()
     expect(await tip.textContent()).toBe('创建新应用')

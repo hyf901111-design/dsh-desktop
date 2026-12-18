@@ -6,7 +6,7 @@ import { RunLog, caveRandom } from './replay'
 type Reply =
   | { state: 'available' }
   | { state: 'playing'; id: string; seed: number }
-  | { state: 'cooldown'; nextAt: number }
+  | { state: 'cooldown'; nextAt: number; pendingGame?: string }
   | { state: 'chest'; id: string; taps: number; nextAt: number }
   | { state: 'opened'; percent: number; restored: number; restoredPercent?: number; nextAt: number }
   | { error: { code: string } }
@@ -77,6 +77,10 @@ export function mountChest(
     drawCoffer(paint, taps, age, shake)
     if (dark) invertInk(paint)
   }
+  // A resting chest has no frame loop to repaint a recovered canvas.
+  icon.addEventListener('contextrestored', () => {
+    if (button.contains(icon)) draw(node.classList.contains('opened') ? 2 : -1)
+  })
   let epoch = 0
   let raf = 0
   let finish: (() => void) | undefined
@@ -161,7 +165,7 @@ export function mountChest(
       play('treasure')
     } else if (reply.state === 'cooldown') {
       button.hidden = true
-      message.textContent = chestHint(reply.nextAt)
+      message.textContent = reply.pendingGame === 'sirens' ? 'Your chest awaits in Song of the Sirens.' : chestHint(reply.nextAt)
     } else node.hidden = true
   }
   async function send(action: () => Promise<Reply>, version: number, expected = 0) {

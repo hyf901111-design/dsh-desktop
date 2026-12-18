@@ -1,0 +1,75 @@
+<style>
+:host{display:block;position:absolute;inset:0;container:sirens / size;overflow:hidden}
+*{box-sizing:border-box}
+#game{--bg:#080808;--fg:#f5f4ef;--edge:#191919;--rule:#494946;margin:0;display:grid;place-items:center;height:100%;color:var(--fg);background:var(--bg);font:16px/1.2 "Cave Pixel",monospace;user-select:none;-webkit-user-select:none;overflow:hidden}
+#game[mode=home] header,#game[mode=story] header{align-self:start}
+#game.light{--bg:#fff;--fg:#111;--edge:#eee;--rule:#aaa}
+button{border:none;cursor:pointer;color:inherit;background:none;display:inline-grid;place-items:center;font:inherit;touch-action:none;-webkit-tap-highlight-color:transparent;padding:0}
+button:focus-visible{outline:2px dashed;outline-offset:2px}button:active{transform:translateY(1px)}
+[hidden]{display:none!important}
+main{width:min(100%,max(310px,58cqh));height:100%;max-height:1150px;display:grid;grid-template-rows:39px minmax(0,1fr) auto;gap:10px;padding: max(4px,env(safe-area-inset-top)) clamp(10px,2cqw,17px) max(12px,env(safe-area-inset-bottom));container:play / inline-size}
+header{display:flex;align-items:center;gap:7px;line-height:1}
+header button{width:30px;height:30px;flex:none}header button:hover,#alt:hover{background:var(--edge)}
+svg{fill:currentColor;width:17px;height:17px}
+#label{font-size:clamp(12px,3.8cqw,16px);letter-spacing:.16em;flex:1;white-space:nowrap;align-self:start;margin-top:8px}
+#hearts{font:clamp(14px,4.8cqw,21px)/1 monospace;letter-spacing:1px;white-space:nowrap}
+#route{height:3px;position:relative;flex:1;margin:0 6px;background:var(--rule)}
+#route i{position:absolute;background:var(--fg);height:100%;width:var(--sailed,0%)}
+#route i:after{content:'';position:absolute;width:7px;height:7px;right:-3px;top:-2px;background:var(--fg);transform:rotate(45deg)}
+#route:before,#route:after{position:absolute;content:'';width:1px;background:var(--fg);height:7px;top:-2px;left:var(--first)}
+#route:after{left:var(--second)}
+#destination{font-size:clamp(14px,4.4cqw,19px);margin-right:2px}
+article{position:relative;display:grid;min-height:0;border:2px solid;padding:4px;isolation:isolate}
+article:after{position:absolute;content:'';inset:-4px;pointer-events:none;--corner:linear-gradient(var(--fg),var(--fg));background:var(--corner) 0 0,var(--corner) 0 100%,var(--corner) 100% 0,var(--corner) 100% 100%;background-repeat:no-repeat;background-size:8px 8px}
+#art{position:relative;overflow:hidden;touch-action:none;background:#000}
+canvas{position:absolute;display:block;width:100%;height:100%;inset:0}
+canvas{image-rendering:pixelated}
+.light #art{filter:invert(1)}
+#art{container-type:size}
+#chest{position:absolute;left:50%;translate:-50% 0;bottom:34%;width:min(98%,78cqh);aspect-ratio:168/138;z-index:1;outline-offset:-3px}
+#chest:disabled{cursor:default}
+#chest:enabled:hover canvas{filter:drop-shadow(0 0 3px #fff7)}
+#chest:active{transform:none}
+h1{position:absolute;z-index:2;top:3px;left:50%;transform:translate(-50%,-50%);width:max-content;margin:0;pointer-events:none;font:normal clamp(24px,9.2cqw,43px)/1 "Cave Blackletter",serif;padding:1px 10px 4px;border:3px double;box-shadow:0 0 0 3px var(--bg),0 0 0 4px var(--fg);background:var(--bg)}
+h1:after{position:absolute;content:'';bottom:-7px;left:50%;width:9px;height:9px;background:var(--bg);border-right:2px solid;border-bottom:2px solid;transform:translateX(-50%) rotate(45deg)}
+footer{text-align:center;display:grid;gap:10px;align-content:center;min-height:104px}
+p{margin:0;white-space:pre-line;font-size:clamp(13px,4.18cqw,18px);line-height:1.25;text-wrap:balance}
+#caption{min-height:2.5em;display:grid;align-content:center}
+nav{display:flex;gap:10px;justify-content:center}
+nav button{font-size:clamp(15px,4.7cqw,19px);height:44px;padding-inline:14px}
+#go{min-width:43%;background:var(--fg);color:var(--bg)}
+#go:hover{outline:1px solid var(--fg);outline-offset:2px}
+.pad{flex:1;border:1px solid var(--rule);display:flex;justify-content:center;gap:.6em;align-items:center}
+.pad svg{width:20px;height:14px;flex:none}
+#controls.fork .pad{font-size:clamp(12px,4.1cqw,16px);padding-inline:3px}
+.pad:hover{background:var(--edge)}
+.pad.down{color:var(--bg);background:var(--fg);border-color:var(--fg)}
+#panel{position:absolute;z-index:2;top:48%;left:50%;transform:translate(-50%,-50%);background:var(--bg);border:3px double;width:84%;display:grid;gap:12px;text-align:center;padding:18px 9px;box-shadow:0 0 0 4px var(--bg)}
+h2{font:400 clamp(27px,9cqw,42px)/1 "Cave Blackletter",serif;margin:0}
+#game[mode=won] #heading{font-size:clamp(25px,8cqw,38px)}
+#game[mode=won] #caption{min-height:0}
+#game[mode=won] footer,#game[mode=story] footer{gap:6px}
+#game[mode=story] #heading{font-size:clamp(25px,8cqw,37px)}
+#game[mode=story] #caption{min-height:3.75em;padding:0 6px}
+#game[mode=story] #alt{border:1px solid var(--rule);min-width:29%}
+@container sirens (max-width:335px){header{gap:4px}header button{width:24px}#caption{font-size:12px}h1{font-size:8.7cqw}}
+@container sirens (max-height:670px){footer{min-height:87px;gap:7px}main{padding-block:2px 7px;gap:6px;grid-template-rows:34px minmax(0,1fr) auto}#caption{font-size:13px}nav button{height:37px}h1{font-size:24px}header button{height:26px}#label{font-size:11px}}
+@container sirens (max-height:460px){main{width:min(100%,710px);grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto 1fr;gap:12px;padding:9px}article{grid-area:1/1/3/2}header{grid-area:1/2;gap:3px}footer{grid-area:2/2;gap:14px;align-self:center}h1{font-size:min(4vw,22px);top:15px}nav{gap:5px}nav button{font-size:14px;padding-inline:6px}#hearts{font-size:12px}#label{letter-spacing:0;font-size:11px}#panel{width:94%}#panel p{font-size:12px}#panel h2{font-size:23px}header button{width:22px}#destination{font-size:13px}#caption{font-size:clamp(12px,2.5vw,14px)}}
+</style>
+<div lang="en" id="game" mode="home"><main>
+<header><span id="label">ODYSSEY &nbsp;·&nbsp; II</span><span id="hearts" hidden></span><span id="route" role="progressbar" aria-label="Voyage to the island" hidden><i></i></span><span id="destination" hidden>Island</span>
+<button id="theme" title="Switch palette" aria-label="Switch palette"><svg viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14A7 7 0 1 1 8 1M8 3v10A5 5 0 0 0 8 3"/></svg></button>
+<button id="sound" title="Mute music" aria-label="Mute music"><svg viewBox="0 0 16 16"><path d="M1 6h3l4-4v12l-4-4H1z"/><path id="speaker" fill="none" stroke="currentColor" stroke-width="1.6" d="M10 5q3 3 0 6m2-8q5 5 0 10"/></svg></button>
+<button id="pause" hidden title="Pause (Esc)" aria-label="Pause"><svg viewBox="0 0 16 16"><path id="pausePath" d="M3 2h3v12H3zM10 2h3v12h-3z"/></svg></button></header>
+<article><h1>Song of the Sirens</h1><div id="art"><canvas width="240" height="360" aria-label="Odysseus steering his ship through the Sirens' strait"></canvas>
+<button type="button" id="chest" hidden aria-label="Open the island chest"><canvas width="168" height="138" aria-hidden="true"></canvas></button></div>
+<div id="panel" hidden><h2 id="pt"></h2><p id="pd"></p></div></article>
+<footer><h2 id="heading" hidden></h2>
+<p id="caption" aria-live="polite">The Sirens lure ships onto the rocks.
+Reach the island beyond the storm.</p>
+<nav id="menu"><button id="go">Set Sail</button><button id="alt" hidden>Quit</button></nav>
+<nav id="controls" aria-label="Steer" hidden>
+<button class="pad" data-key="L" aria-label="Steer left" aria-keyshortcuts="ArrowLeft A"><svg aria-hidden="true" viewBox="0 0 20 14"><path d="M0 7 7 0v5h13v4H7v5Z"/></svg><span>Left</span></button>
+<button class="pad" data-key="R" aria-label="Steer right" aria-keyshortcuts="ArrowRight D"><span>Right</span><svg aria-hidden="true" viewBox="0 0 20 14"><path d="M20 7 13 0v5H0v4h13v5Z"/></svg></button>
+</nav></footer>
+</main></div>

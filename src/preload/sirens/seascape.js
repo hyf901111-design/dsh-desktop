@@ -1,0 +1,245 @@
+import * as T from 'three'
+import {wind,taperStart,taperEnd,shelter,waveStrength} from './course.js'
+// The rendered crest and the buoyancy samples use the same cross section.
+// A broad back rounds into a steeper face and a trough on its leading edge.
+export function rollerHeight(x,z,roll){
+ const a=z-roll.x-roll.y*x
+ return waveStrength(x*Math.sign(roll.y))*roll.z*(Math.exp(-.22*a*a)-.24*Math.exp(-.16*(a-3.6)**2))
+}
+const surface=`
+ uniform float s,clock,windScale;
+ uniform vec3 pit,rolls[2];
+ vec3 lift(vec2 p){
+   float r=length(p-pit.xy);
+   float z=p.y;
+   p.y-=s;
+   vec3 n=vec3(0.);
+   WAVES
+   n*=windScale;
+   for(int i=0;i<2;i++){
+     vec3 roll=rolls[i];
+     if(roll.z<=0.)continue;
+     float front=z-roll.x-roll.y*p.x;
+     float back=front-3.6;
+     float cap=roll.z*exp(-.22*front*front),trough=.24*roll.z*exp(-.16*back*back);
+     float edge=clamp((sign(roll.y)*p.x-${taperStart})/${(taperEnd-taperStart).toFixed(3)},0.,1.);
+     float gain=1.-edge*edge*(3.-2.*edge);
+     n.x+=gain*(cap-trough);
+     n.yz+=gain*vec2(-roll.y,1.)*(-.44*front*cap+.32*back*trough);
+     n.y-=sign(roll.y)*6.*edge*(1.-edge)*(cap-trough)/${(taperEnd-taperStart).toFixed(3)};
+   }
+   if(pit.z>.0){
+     n.x-=pit.z*2.32*exp(-r*r*.174);
+     n.x+=pit.z*.34*exp(-2.46*(r-3.65)*(r-3.65));
+   }
+   return n;
+ }
+`.replace('WAVES',wind.map(([u,v,w,r])=>`
+   {
+    vec2 k=vec2(${u},${v});
+    float a=dot(k,p)+clock*(${w}),h=sin(a);
+    n+=${r}*vec3(h+.24*(h*h-.5),k*cos(a)*(1.+.48*h));
+   }
+`).join(''))
+export function ocean(){
+ const frame={rolls:{value:[new T.Vector3(),new T.Vector3()]},pit:{value:new T.Vector3()},s:{value:0},clock:{value:0},windScale:{value:1}}
+ const mat=new T.ShaderMaterial({
+   uniforms:{...frame,ship:{value:0},drift:{value:0},width:{value:1},moon:{value:.56},tide:{value:0},flow:{value:0},idle:{value:0}},
+   vertexShader:surface+`
+   varying vec3 wp;
+   varying vec2 slope;
+   varying vec2 crest;
+   void main(){
+     vec4 p=modelMatrix*vec4(position,1.);
+     vec3 d=lift(p.xz);p.y=d.x;slope=d.yz;
+     crest=vec2(${wind.slice(-2).map(([u,v,w])=>'sin(dot(vec2('+u+','+v+'),p.xz-vec2(0.,s))+clock*('+w+'))').join(',')});
+     wp=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;
+   }`,
+   fragmentShader:`
+   varying vec3 wp;
+   varying vec2 slope;
+   varying vec2 crest;
+   uniform vec3 rolls[2];
+   uniform float s,clock,ship,drift,width,moon,idle,flow,tide,windScale;
+   float h(vec2 p){vec3 q=fract(p.xyx*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+   void main(){
+     float z=wp.z,u=wp.x,v=z-s,t=clock;
+     float depth=max(0.,-z);
+     float nearWater=1.-smoothstep(7.,48.,depth);
+     float chop=sin(.94*u+.73*v-2.31*t)+.68*sin(1.85*u-1.33*v+t*2.6);
+     vec2 grain=vec2(u+.19*chop,v+.13*chop+.48*wp.y);
+     float fine=h(floor(grain*vec2(3.,11.)));
+     float fleck=h(floor(grain*vec2(17.,24.)));
+     float rib=sin(grain.y*4.15+1.4*sin(grain.x*.93+v*.72)+.43*u-t*4.5);
+     float shortSlope=sin(2.7*u-3.34*v+5.32*t+.68*chop);
+     float tilt=slope.y+.063*rib+.043*shortSlope;
+     float lane=gl_FragCoord.x/width-moon;
+     float spread=.022+.059*nearWater+.028*windScale;
+     float scatter=clamp(1.-abs(lane+slope.x*.25+.024*chop)/spread,0.,1.);
+     float light=scatter*(.32+.68*smoothstep(2.,17.,depth));
+     float ink=0.;
+     // Thin broken rims on the capillary waves, longer lines at grazing angles.
+     float facet=tilt+.065*fine;
+     float lit=clamp(1.-abs(facet+.024)/(.095+.10*light),0.,1.);
+     if(lit*light*1.7+fine*.42>.72 && fleck>.12)ink=1.;
+     float back=smoothstep(.044,.36,-tilt);
+     float line=abs(rib-.62+.21*shortSlope);
+     if(line<.063+.11*back && fine>.84-.39*back && fleck>.25 && nearWater>.07)ink=1.;
+     if(wp.y>.29*windScale&&tilt<.025&&tilt>-.015-.03*fine&&fleck>.39&&chop>-.1 && z<1.)ink=1.;
+     // The same long swells push the hull. Streaks of white water slide
+     // across the course before the crest reaches the oars.
+     if(z<3.&&z> -31.){
+       float cresting=max(crest.x,crest.y-.016)+.023*chop;
+       float cap=smoothstep(.946,1.015,cresting)*smoothstep(.05,.41,wp.y);
+       if(cap*(.61+.36*rib+.24*fine)*(.68+.42*windScale)>.59&&fleck>.38)ink=1.;
+     }
+     // The comb breaks unevenly. Threads of foam slip over its face
+     // while shredded patches and bubbles remain in its wake.
+     for(int i=0;i<2;i++){
+       vec3 roll=rolls[i];
+       if(roll.z<=.02)continue;
+       float front=z-roll.x-roll.y*u;
+       float f=front-.15*chop-.08*rib-.07*sin(7.*u-5.*t);
+       float band=.36+.095*roll.z;
+       float fade=smoothstep(.06,1.1,roll.z)*(1.-smoothstep(${shelter}-1.28,${shelter},sign(roll.y)*u));
+       float ribbon=sin(u*3.81+2.01*chop+.7*f)+.23*sin(18.*u-2.*t);
+       float curl=smoothstep(-.22,1.05,ribbon);
+       float fall=smoothstep(-.6,.2,f)*(1.-smoothstep(band,band+1.6*curl+.15,f));
+       float mist=.48*(1.-smoothstep(.1,3.,-f))*step(f,.1);
+       float foam=max(fall,mist);
+       if(abs(f-.07)<.096*fade||foam*(.48+.38*fine+.27*rib)*fade>fleck+.06)ink=1.;
+       if(f>.65&&f<2.43&&abs(ribbon-.72)<.17&&fleck>.6&&fine*fade>.34)ink=1.;
+     }
+     if(abs(flow)>.3&&z< -2.&&z> -28.){
+       vec2 streak=vec2((u-tide*3.1)*.43,grain.y*.98);
+       if(h(floor(streak))>.8 && fract(streak.y)<.067 && fract(streak.x)<.62*abs(flow))ink=1.;
+     }
+     float b=abs(u-ship+drift*.103*max(-.42,z)),aft=z+1.4;
+     float r=b-(.43+aft*.281+.055*chop);
+     if(aft>0.&&aft<8.&&idle<.1){
+       float w=.076+.014*aft;
+       if(abs(r)<w*(.75+.62*fine)&&fleck>.055+.086*aft+.33*idle)ink=1.;
+       if(abs(r+.31)<.075&&aft>2.2&&fleck>.4+.045*aft+.41*idle)ink=1.;
+       if(r>0.&&r<1.25&&abs(sin(9.*r+1.52*aft+1.18*chop))<.22&&fleck>.56+.039*aft)ink=1.;
+     }
+     if(z>1.82&&b<.13+.062*z&&fleck>.52+.074*z+.35*idle)ink=1.;
+     if(idle>.5&&z>1.){
+       float l=sin(.53*u+v*4.6+1.2*chop-t*3.2);
+       ink=(abs(l)<.043 && rib>.39 && fine>.37 && fleck>.28)?1.:0.;
+     }
+     if(b<.8&&abs(z)<1.77)ink=0.;
+     gl_FragColor=vec4(vec3(ink),1.);
+   }`
+ })
+ // Spend the vertex budget near the ship, with a sparser mesh at the horizon.
+ const grid=new T.PlaneGeometry(2,2,152,182)
+ const p=grid.attributes.position
+ for(let i=0;i<p.count;i++){
+   const v=(p.getY(i)+1)*.5,depth=46*v+137*v**6
+   p.setXYZ(i,p.getX(i)*(14+depth*.56),0,10-depth)
+ }
+ const sea=new T.Mesh(grid,mat)
+ sea.frustumCulled=false
+ return {sea,frame}
+}
+
+// Waterline marks belong to the object and are depth tested against the
+// whole scene. Each silhouette breaks the moon path in its own way.
+export function disturbance(kind,frame){
+ const name={beach:'BEACH',breakup:'WRECKAGE',island:'SHOAL',maelstrom:'MAEL',song:'CALL',ship:'DRIFT',shark:'FIN',pursuit:'FIN',wreck:'DRIFT',reef:'SHOAL'}[kind]
+ const m=new T.ShaderMaterial({
+   defines:{[name]:1},
+   uniforms:{...frame,age:{value:0},strength:{value:0},side:{value:0},gap:{value:0}},
+   vertexShader:surface+'varying vec2 loc;void main(){loc=position.xy;vec4 p=modelMatrix*vec4(position,1.);p.y+=lift(p.xz).x+.045;gl_Position=projectionMatrix*viewMatrix*p;}',
+   fragmentShader:`
+   varying vec2 loc;
+   uniform float age,strength,side,gap;
+   float h(vec2 p){vec3 q=fract(p.xyx*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+   void main(){
+    vec2 p=loc;
+    float t=age;
+    float fleck=h(floor(vec2(p.x*12.,p.y*20.-t*2.)));
+    float glint=h(floor(vec2(p.x*2.+sin(p.y*9.+t),p.y*15.-t)));
+    float f=0.,shade=0.;
+    #ifdef WRECKAGE
+       fleck=h(floor(p*vec2(29.,44.)));
+       float r=length(p*vec2(1.,.83))+.12*sin(7.*p.x+t)+.14*glint;
+       float froth=0.;
+       for(int i=0;i<3;i++){
+         float dt=t-.48*float(i);
+         if(dt<0.)continue;
+         float crest=.54+dt*(3.-.48*dt);
+         float band=abs(r-crest+.14*cos(3.*p.y+2.*p.x+dt));
+         froth=max(froth,(1.-smoothstep(.04,.27+.16*dt,band))*(1.-smoothstep(.36,1.83,dt)));
+       }
+       shade=(1.-smoothstep(1.1,3.6,r))*(1.-smoothstep(1.62,2.8,t));
+       if(fleck<.57*froth||glint<.26*shade&&fleck<.37)f=1.;
+    #endif
+    #ifdef CALL
+       float r=length(p);
+       if(r>13.)discard;
+       float u=mod(r+.091*sin(3.*p.y+t)-t*3.85,2.7);
+       if(r>2.0&&r<min(13.,2.+t*5.7)&&u<.123&&fleck>.24+r*.046+(1.-strength))f=1.;
+       if(r<2.5&&fleck>.73&&r>1.57)f=1.;
+    #endif
+    #ifdef MAEL
+       float r=length(p)/max(1.,gap),a=atan(p.y,p.x+.0001);
+       if(r>4.74)discard;
+       float curl=5.71*r+3.*a*side+t*6.75+.19*sin(6.*a+1.5*t);
+       float streak=sin(curl)+.18*sin(18.*a+7.*r+t*12.)+.31*(glint-.5);
+       shade=1.-smoothstep(1.4,4.33,r);
+       float lip=abs(r-1.8+.12*cos(3.*a*side+5.2*t));
+       if(lip<.19&&fleck>.12)f=1.;
+       if(r>.72&&streak>.26+.45*smoothstep(1.,4.,r)&&fleck>.13+.64*smoothstep(1.,4.7,r))f=1.;
+       if(r<.9&&r>.73&&glint>.53)f=1.;
+    #endif
+    #if defined(FIN) || defined(DRIFT)
+       float u=p.x*side;
+       float z=abs(p.y+.09*sin(4.*u+5.32*t));
+       float v=length(vec2(u*.53,p.y*1.4));
+       shade=1.-smoothstep(.68,1.8,v);
+       #ifdef FIN
+         float distanceAft=1.61-u;
+         float y=sqrt(max(0.,distanceAft))*(.61+.19*gap);
+         if(distanceAft>0.&&distanceAft<min(6.5,.67+t*4.)&&
+            abs(y-z)<.17+.21*glint+.08*gap&&fleck>.27+.085*distanceAft-.16*gap)f=1.;
+         if(u<-.2&&u>-3.3&&z<.35&&fleck>.68&&glint>.37)f=1.;
+       #else
+         if(v>.68&&v<1.13&&fleck>.42&&glint>.33)f=1.;
+         // A moving hull leaves a divergent foam trail on its aft side.
+         float aft=-u-1.1;
+         if(aft>0.&&aft<4.8){
+           float v=abs(z-.39-.27*aft-.08*sin(3.5*aft-5.*t));
+           if(v<.12+.16*glint&&fleck>.16+.155*aft)f=1.;
+           if(z<.28&&sin(7.*aft-5.*t)>0.&&fleck>.44+.09*aft)f=1.;
+         }
+       #endif
+       if(z<1.44&&z>.57&&abs(u)<1.61&&glint>.85&&fleck>.64)f=1.;
+    #endif
+    #ifdef BEACH
+       float a=-p.y-min(.037*p.x*p.x,2.78);
+       if(a<-.16||a>4.9)discard;
+       float curl=sin(p.x*1.3+t*.86)+.44*sin(p.x*3.77-t*1.63);
+       float trough=a+.14*curl+.12*glint;
+       float edge=abs(trough-.87-.51*sin(t*1.41+.31*curl));
+       float line=fract((trough+t*.91)*.51);
+       if(edge<.21&&fleck>.12+.9*edge)f=1.;
+       if(edge<.44&&glint>.44&&fleck>.63)f=1.;
+       if(line<.11&&fleck>.24+.148*a&&glint>.19)f=1.;
+    #endif
+    #ifdef SHOAL
+       float r=length(vec2(p.x*.82,p.y*1.06));
+       r+=.14*sin(3.*p.x+2.*p.y+t*3.2)+.09*glint;
+       shade=1.-smoothstep(1.15,2.28,r);
+       float tide=1.34+.23*sin(t*4.+p.x*1.5);
+       if(abs(r-tide)<.38&&fleck>.27&&glint>.26)f=1.;
+       if(r>tide&&r<tide+.69&&glint>.76&&fleck>.56)f=1.;
+    #endif
+    if(fleck>strength||max(f,shade)<.03)discard;
+    if(f<.5&&glint>shade)discard;
+    gl_FragColor=vec4(vec3(f),1.);
+   }`
+ })
+ const span=kind==='song'?26:kind==='maelstrom'?19:14
+ const mesh=new T.Mesh(new T.PlaneGeometry(span,kind==='song'?26:kind==='maelstrom'?19:11,Math.round(span*3),kind==='song'||kind==='maelstrom'?64:30),m);mesh.rotation.x=-Math.PI/2;return mesh
+}

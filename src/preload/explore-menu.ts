@@ -2,6 +2,7 @@ import styles from './explore-menu.css?raw'
 import {createExploreApps} from './explore-apps'
 import {homeAppLabel} from './home-apps'
 import cyclopsScenes from './cyclops/scenes.png?inline'
+import sirensCover from './sirens/cover.png?inline'
 import {factoryCatalogChanged} from './app-factory/catalog'
 import type {HomeApp} from '../shared/navigation-shortcuts'
 import {createExploreOrb} from './explore-orb'
@@ -121,11 +122,19 @@ export function mountExploreMenu(doc:Document,options:Options){
   // Keep the game button mounted so a quota refresh never steals keyboard focus.
   const details = doc.createElement('div')
   details.className = 'odyssey-explore-quota-details'
+  const games = [
+    { app: 'odyssey-cyclops', cover: cyclopsScenes },
+    { app: 'odyssey-sirens', cover: sirensCover }
+  ] as const
+  let selectedGame = 0
+  const picker = doc.createElement('div')
+  picker.className = 'odyssey-quota-picker'
+  picker.role = 'group'
   const game = doc.createElement('button')
   game.type = 'button'
   game.className = 'odyssey-quota-game'
   game.dataset.uiPreserve = ''
-  game.onclick = () => void launchApp('odyssey-cyclops')
+  game.onclick = () => void launchApp(games[selectedGame]!.app)
   const cover = doc.createElement('span'), title = doc.createElement('strong')
   const reward = doc.createElement('span'), play = doc.createElement('span')
   cover.className = 'odyssey-quota-cover'
@@ -133,17 +142,63 @@ export function mountExploreMenu(doc:Document,options:Options){
   reward.className = 'odyssey-quota-reward'
   play.className = 'odyssey-quota-play'
   game.append(cover, title, reward, play)
-  usage.append(game, details)
+  title.setAttribute('aria-live', 'polite')
+  function switchGame(direction: number) {
+    selectedGame = (selectedGame + direction + games.length) % games.length
+    renderGame()
+    if (!reduced.matches) cover.animate([
+      { opacity: 0.3, transform: 'translateX(' + direction * 14 + 'px)' },
+      { opacity: 1, transform: 'translateX(0)' }
+    ], { duration: 180, easing: 'ease-out' })
+  }
+  function changeButton(direction: number) {
+    const arrow = doc.createElement('button')
+    arrow.type = 'button'
+    arrow.className = 'odyssey-quota-arrow ' + (direction < 0 ? 'previous' : 'next')
+    arrow.dataset.uiPreserve = ''
+    arrow.onclick = () => switchGame(direction)
+    return arrow
+  }
+  const previousGame = changeButton(-1), nextGame = changeButton(1)
+  picker.onkeydown = event => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    event.stopPropagation()
+    switchGame(event.key === 'ArrowLeft' ? -1 : 1)
+  }
+  // Trackpad inertia can send many wheel events for one swipe.
+  let wheelAt = -Infinity, travel = 0, switched = false
+  picker.onwheel = event => {
+    if (event.ctrlKey || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return
+    event.preventDefault()
+    if (event.timeStamp - wheelAt > 180) { travel = 0; switched = false }
+    wheelAt = event.timeStamp
+    travel += event.deltaX * (event.deltaMode === 0 ? 1 : 40)
+    if (!switched && Math.abs(travel) >= 32) {
+      switched = true
+      switchGame(Math.sign(travel))
+    }
+  }
+  picker.append(previousGame, game, nextGame)
+  usage.append(picker, details)
+  function renderGame() {
+    const selected = games[selectedGame]!
+    if (cover.dataset.game !== selected.app) {
+      cover.dataset.game = selected.app
+      cover.style.backgroundImage = 'url("' + selected.cover + '")'
+    }
+    title.textContent = homeAppLabel(selected.app, english())
+    reward.textContent = text('通关开宝箱，补充 5 小时额度', 'Win a chest to refill your 5-hour quota')
+    play.textContent = text('开始挑战', 'Play now')
+    game.title = text('两款游戏共用宝箱，每 5 小时可开一次', 'Both games share one chest every 5 hours')
+    picker.setAttribute('aria-label', game.title)
+    previousGame.setAttribute('aria-label', text('上一个游戏', 'Previous game'))
+    nextGame.setAttribute('aria-label', text('下一个游戏', 'Next game'))
+  }
   function renderUsage() {
     const en = english()
-    game.hidden = !quota || quota.paused
-    if (!game.hidden) {
-      if (!cover.style.backgroundImage) cover.style.backgroundImage = `url("${cyclopsScenes}")`
-      title.textContent = homeAppLabel('odyssey-cyclops', en)
-      reward.textContent = text('通关开宝箱，补充 5 小时额度', 'Win a chest to refill your 5-hour quota')
-      play.textContent = text('开始挑战', 'Play now')
-      game.title = text('每 5 小时可开一次宝箱', 'One chest every 5 hours')
-    }
+    picker.hidden = !quota || quota.paused
+    if (!picker.hidden) renderGame()
     renderExploreQuota(details, quota, quotaLoading ? 'loading' : 'unavailable', en)
   }
   const panels={quick,apps,wallpapers,usage}

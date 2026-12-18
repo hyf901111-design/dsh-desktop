@@ -1,3 +1,4 @@
+import { mountSirensTabs } from './sirens'
 import { mountCyclopsTabs } from './cyclops'
 import { ATHENA_APPS, MESSAGING_CHANGED, MESSAGING_OPEN_CONVERSATION, MESSAGING_REQUEST, type MessagingResult } from '../shared/messaging'
 import { MENU_BAR_OPEN, MENU_BAR_RECENCY, type MenuBarTarget } from '../shared/menu-bar-tasks'
@@ -844,6 +845,9 @@ function initializeUi(): void {
       }
     })
   window.addEventListener('unload', disposeCyclops, { once: true })
+  const disposeSirens = mountSirensTabs(document,
+    input => ipcRenderer.invoke('account:invoke', 'cyclops-chest', input))
+  window.addEventListener('unload', disposeSirens, { once: true })
   mountWorkspaceTopbarStyles(document)
   const disposeWorkspaceViewCustomization = mountWorkspaceViewCustomization(document)
   let workspaceViewRequest = 0
@@ -869,8 +873,9 @@ function initializeUi(): void {
   }
   document.addEventListener(sessionWorkspaceViewEvent, onSessionWorkspaceView)
   const openNavigationApp = async (app: NavigationShortcut | HomeApp, signal: AbortSignal, region?: NavigationRegion | 'home', sessionId?: string) => {
-    if (app === 'odyssey-cyclops') {
-      if (!signal.aborted && document.dispatchEvent(new Event('odyssey:open-cyclops', { cancelable: true }))) {
+    if (app === 'odyssey-cyclops' || app === 'odyssey-sirens') {
+      const openPanel = app === 'odyssey-sirens' ? 'odyssey:open-sirens' : 'odyssey:open-cyclops'
+      if (!signal.aborted && document.dispatchEvent(new Event(openPanel, { cancelable: true }))) {
         throw new Error(document.documentElement.dataset.odysseyLocale === 'en' ? 'Game panel unavailable' : '游戏页签暂时不可用')
       }
       return
@@ -1013,11 +1018,12 @@ function initializeUi(): void {
         return
       }
       const surface = app === 'plugin' ? 'integrations' : app
-      if (app==='odyssey-cyclops') {
+      if (app==='odyssey-cyclops' || app==='odyssey-sirens') {
+        const panel = app==='odyssey-sirens' ? '[data-sirens-panel="active"]' : '[data-cyclops-panel="active"]'
         await openNavigationApp(app,task.signal,'home')
         // The game opens in the side panel, not the current main surface.
         for (let frame=0;frame<45 && !task.signal.aborted;frame++) {
-          const game = document.querySelector('[data-cyclops-panel="active"] > section')?.shadowRoot?.querySelector('canvas')
+          const game = document.querySelector(panel + ' > section')?.shadowRoot?.querySelector('canvas')
           if (game?.getClientRects().length) {
             game.focus({preventScroll:true})
             ok=true

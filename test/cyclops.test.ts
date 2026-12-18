@@ -45,7 +45,7 @@ function fight() {
   expect(g.scene).toBe('fight')
   return g
 }
-it('registers one reusable sidebar game and is stable on a second profile build', async () => {
+it('registers one reusable tab per game and is stable on a second profile build', async () => {
   const source = await readFile(
     new URL('../build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js', import.meta.url),
     'utf8'
@@ -55,6 +55,9 @@ it('registers one reusable sidebar game and is stable on a second profile build'
   expect(patched.match(/id: "odyssey-cyclops"/g)).toHaveLength(1)
   expect(patched).toContain("type==='odyssey-cyclops'")
   expect(patched).toContain('single: true,\n          component: function CyclopsTab')
+  expect(patched.match(/id: "odyssey-sirens"/g)).toHaveLength(1)
+  expect(patched).toContain("type==='odyssey-sirens'")
+  expect(patched).toContain('single: true,\n          component: function SirensTab')
 })
 it('carries idle motion through six steps and eases into the sleeping scene', () => {
   const steps: string[] = []

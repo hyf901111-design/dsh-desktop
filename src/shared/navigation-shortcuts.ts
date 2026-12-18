@@ -15,7 +15,7 @@ export const sidebarShortcutCount = 6
 
 export type NavigationApp = typeof navigationApps[number] | FactoryAppId
 export type FactoryAppDestination = FactoryAppId | 'app-factory' | 'manage-apps'
-export type HomeApp = NavigationApp | FactoryAppDestination | 'messaging' | 'odyssey-cyclops'
+export type HomeApp = NavigationApp | FactoryAppDestination | 'messaging' | 'odyssey-cyclops' | 'odyssey-sirens'
 export type NavigationShortcut = NavigationApp | 'new-chat'
 export type NavigationRegion = 'top' | 'side'
 type TopShortcut = NavigationApp | 'messaging'

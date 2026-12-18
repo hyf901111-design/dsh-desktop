@@ -375,6 +375,22 @@ try {
   assert.equal(race[0].nextAt,race[1].nextAt)
   assert.equal((await sql('SELECT COUNT(*) n FROM cyclops_runs WHERE user_id=? AND won_at=?','alice',at).first()).n,1)
   console.log('Shared chest OK: both directions, concurrent victories and taps, 5h boundary')
+  if (process.argv.includes('--sirens-browser')) {
+    const { playSirens } = await import('./lib/test-sirens-browser.mjs')
+    at += 18000
+    await use('alice', 25000)
+    const before = await ledger.user('alice')
+    await playSirens(async input => {
+      assert.equal(input.game, 'sirens')
+      if (input.op === 'win') at += 105
+      return claim(input)
+    }, crossing)
+    const after = await ledger.user('alice')
+    assert.equal(after.fiveHour.remaining - before.fiveHour.remaining, before.fiveHour.limit * 0.2)
+    assert.deepEqual(after.week, before.week)
+    assert.equal((await claim({ op: 'status' })).state, 'cooldown')
+    console.log('Sirens browser OK: prologue, steering, replay, interrupted tap, receipt, shared cooldown and tab disposal')
+  }
   console.log('50 / 30 / 15 / 5, full refill:', depleted.fiveHour.used, '->', full.fiveHour.used)
   console.log(
     'Cyclops OK: real replay, authenticated Worker, prize odds, double taps, concurrent wins and opens, five-hour reset and credit caps'

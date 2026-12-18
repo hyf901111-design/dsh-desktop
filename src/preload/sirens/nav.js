@@ -1,0 +1,500 @@
+import {voyage,step,clamp,random,range,eta,distance,center,leadIn,duration,acts,onset} from './course.js'
+import {orchestra} from './chant.js'
+import {world} from './view.js'
+import {crests} from './crests.js'
+import {island,sharedClock} from './island.js'
+import {beginVoyage,VoyageLog,tickSeconds} from './replay.js'
+
+export function mountVoyage(root,{score,request,inspect,gainLabel,light}){
+const controller=new AbortController()
+const {signal}=controller
+const on=(target,name,handler)=>target.addEventListener(name,handler,{signal})
+const $=s=>root.querySelector(s)
+const canvas=$('canvas'),overlay=document.createElement('canvas')
+canvas.after(overlay);overlay.setAttribute('aria-hidden','true')
+canvas.tabIndex=0
+const embedded=!!request
+const send=input=>request(input).catch(()=>({error:{code:'OFFLINE'}}))
+let record,run,preparing,debt=0,starting=false,raf,observer
+let visible=true
+const art=$('#art'),label=$('#label'),hearts=$('#hearts'),route=$('#route'),destination=$('#destination'),sound=$('#sound'),pause=$('#pause'),menu=$('#menu'),controls=$('#controls'),panel=$('#panel'),heading=$('#heading'),caption=$('#caption'),go=$('#go'),alt=$('#alt')
+const load=k=>{try{return localStorage.getItem('odyssey.song.'+k)}catch{}}
+const save=(k,v)=>{try{localStorage.setItem('odyssey.song.'+k,v)}catch{}}
+let scene='home',g,view,last=0,frozen=false
+let ac,bus,ensemble,muted=false
+const pads=[...controls.querySelectorAll('[data-key]')]
+const padLabels=pads.map(p=>p.querySelector('span'))
+const openingLine=caption.textContent
+const chest=$('#chest')
+let sail=request?-1:crests.findIndex(([name])=>name===load('sail'))
+const reduce=matchMedia('(prefers-reduced-motion: reduce)')
+function unlock(){
+ if(muted)return
+ try{
+  if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();bus=ac.createGain();bus.gain.value=.55;bus.connect(ac.destination);ensemble=orchestra(ac,bus,score)}
+  if(ac.state==='suspended')ac.resume();bus.gain.setTargetAtTime(.55,ac.currentTime,.04)
+ }catch{}
+}
+function silence(){if(ac&&bus)bus.gain.setTargetAtTime(0,ac.currentTime,.02)}
+function note(m,len=.3,vol=.055,delay=0,type='triangle',slide=0,pan=0){
+ if(muted||!bus)return
+ const o=ac.createOscillator(),a=ac.createGain(),start=ac.currentTime+delay
+ o.type=type;o.frequency.value=440*2**((m-69)/12)
+ if(slide)o.frequency.exponentialRampToValueAtTime(o.frequency.value*2**(slide/12),start+len)
+ a.gain.setValueAtTime(0,start);a.gain.linearRampToValueAtTime(vol,start+.012);a.gain.exponentialRampToValueAtTime(.00001,start+len)
+ o.connect(a)
+ if(ac.createStereoPanner&&pan){
+  const p=ac.createStereoPanner();p.pan.value=clamp(pan,-1,1);a.connect(p);p.connect(bus)
+ }else a.connect(bus)
+ o.start(start);o.stop(start+len+.01)
+}
+let sprayNoise
+function surf(len,vol,hz,pan=0,delay=0){
+ if(muted||!bus||!ac.createBiquadFilter)return
+ if(!sprayNoise){
+   const rng=random(278)
+   sprayNoise=ac.createBuffer(1,Math.ceil(ac.sampleRate*1.28),ac.sampleRate)
+   const samples=sprayNoise.getChannelData(0)
+   for(let j=0;j<samples.length;j++)samples[j]=rng()*2-1
+ }
+ const src=ac.createBufferSource(),filter=ac.createBiquadFilter(),a=ac.createGain()
+ const start=ac.currentTime+delay
+ src.buffer=sprayNoise
+ filter.type='lowpass';filter.Q.value=.34
+ filter.frequency.setValueAtTime(hz*.28,start)
+ filter.frequency.exponentialRampToValueAtTime(hz,start+.29*len)
+ filter.frequency.exponentialRampToValueAtTime(hz*.15,start+len)
+ a.gain.setValueAtTime(0,start)
+ a.gain.linearRampToValueAtTime(vol,start+len*.26)
+ a.gain.exponentialRampToValueAtTime(.0001,start+len)
+ src.connect(filter);filter.connect(a)
+ if(ac.createStereoPanner){
+   const p=ac.createStereoPanner()
+   p.pan.setValueAtTime(pan,start)
+   p.pan.linearRampToValueAtTime(pan*.42,start+len)
+   a.connect(p);p.connect(bus)
+ }else a.connect(bus)
+ src.start(start,pan>0?.07:0);src.stop(start+len)
+}
+function chord(ns,len=.39){ns.forEach((m,i)=>note(m,len,.05,i*.1,'square'))}
+function music(){
+ if(!muted&&scene==='play')ensemble?.update(g)
+}
+function event(key,e){
+ if(key==='stage')chord(g.act===2?[48,55,63]:[41,48,53,60])
+ if(key==='fork')chord([53,60,68],.44)
+ if(key==='surf'){
+    surf(.79,.17,3800,-.74);surf(.86,.18,2600,.74,.06)
+    // Spray rolls past the oars as the keel clears the breaking wave.
+    for(const side of [-1,1]){
+       view.splash(g.x+side*.98,.02,.32,13)
+       note(60,.31,.045,side>0?.04:0,'triangle',-15,side*.75)
+    }
+ }
+ if(key==='skim'){
+   const dir=Math.sign(e.x-g.x)
+   view.splash(g.x+dir,0,.98,18)
+   note(82,.35,.05,0,'triangle',-9,dir*.64)
+ }
+ if(key==='warning'){
+   const pan=e.side*.78
+   if(e.kind==='maelstrom'){
+     for(let j=0;j<3;j++)surf(1.04,.19,740+310*j,j%2?.79:-.79,j*.49)
+     note(36,1.8,.13,0,'triangle',-12,pan)
+   }else if(e.kind==='wave'){
+     surf(1.17,.21,2130,-pan)
+     surf(1.19,.29,3490,0,.77)
+   }else if(e.kind==='pursuit'){
+     for(const t of [0,.68,1.18])note(33,.41,.137,t,'triangle',4,pan*.5)
+   }else if(e.kind==='ship'){
+     note(45,.79,.11,0,'triangle',.19,-pan)
+     note(52,.91,.075,.07,'triangle',-.22,-pan)
+   }else if(e.kind==='cove'){
+     for(const t of [0,.63])note(77,1.48,.114,t,'triangle',0,pan)
+   }else if(e.kind==='shark')surf(1.02,.15,1700,-pan)
+ }
+ if(key==='rush'){
+   surf(.63,.23,3400,0)
+ }
+ if(key==='escape'){
+   view.splash(e.x,.11,2.68,18)
+   surf(.78,.25,2430,Math.sign(e.x-g.x)*.77)
+ }
+ if(key==='land')chord([53,60,65])
+ if(key==='splash'){
+   surf(.51,.15,2620,e.side*.56)
+   if(e.kind==='shark')view.splash(center(e,eta(g,e)),.06,-range(g,e),13)
+   note(52,.24,.046,0,'triangle',-14,e.side*.51)
+ }
+ if(key==='hit'){
+   g.impactSide=Math.sign(g.vx)||-e.side
+   surf(.63,.28,1620,0);g.hurtAt=g.run
+   note(45,.47,.125,0,'square',-19)
+   view.splash(g.x,.5,.3,55)
+ }
+}
+// Map insertion order gives the most recent turn priority. Pointer
+// numbers and keyboard codes cannot alias one another.
+const held=new Map()
+const commands={ArrowLeft:-1,ArrowRight:1,KeyA:-1,KeyD:1}
+function reset(){tap=0;strokeEnd=0;held.clear();refresh()}
+let command=0
+function refresh(){
+ command=Array.from(held.values()).at(-1)||0
+ for(const el of pads)el.classList.toggle('down',command===(el.dataset.key==='L'?-1:1))
+}
+function press(id,dir){
+ if(held.get(id)===dir)return
+ held.delete(id);held.set(id,dir);refresh();stroke(dir)
+}
+function release(id){
+ if(!held.delete(id))return
+ refresh()
+ if(held.size)strokeEnd=0
+}
+function set(el,text){if(el.textContent!==text)el.textContent=text}
+function show(el,yes){if(el.hidden===!!yes)el.hidden=!yes}
+const cause={
+ song:'The song drew your ship onto the rocks.',
+ reef:'A reef tore through the hull.',wreck:'You struck a drifting wreck.',
+ island:'The ship ran aground beneath the shrine.',
+ maelstrom:'The whirlpool dragged your ship under.',
+ pursuit:'A shark smashed through the stern.',shark:'A shark rammed the hull.',
+ ship:'A merchant ship struck you broadside.',
+ wave:'A wave broke over the deck.',cove:'The reef at the mouth of the cove tore the hull open.'
+}
+const sinkTime=2.74
+function breakKeel(){
+ g.sinking=0
+ showScene('sinking')
+ note(37,.41,.13,.04,'sawtooth',-21)
+ for(const [j,at] of [.08,.13,.22,.34,.58].entries()){
+   const pan=j%2?.47:-.48
+   surf(.14,.31-j*.03,3630,pan,at)
+   note(48+j*5,.18,.08,at,'square',-27,pan)
+ }
+ surf(1.19,.29,1700,-g.impactSide*.61,.49)
+ surf(1.14,.22,930,g.impactSide*.52,1.24)
+ for(const [j,n] of [53,50,45,38].entries())note(n,1.4,.11,.36+j*.34,'triangle',-2)
+}
+function founder(dt){
+ const prev=g.sinking
+ g.sinking=Math.min(sinkTime,g.sinking+dt)
+ for(const [at,z,n] of [[.16,0,37],[.76,-1.4,31],[1.34,1.26,24],[1.73,1.7,16]]){
+   if(prev<at&&g.sinking>=at)view.splash(g.x+.36*g.impactSide,z<0?.3:.05,z,n)
+ }
+ if(g.sinking>=sinkTime)showScene('lost')
+}
+const total=distance(duration)
+const percentage=d=>d/total*100
+route.style.setProperty('--first',percentage(distance(acts[1]))+'%')
+route.style.setProperty('--second',percentage(distance(acts[2]))+'%')
+const loot=island({
+ button:chest,go,caption,request:request&&send,reduce,gainLabel,
+ currentSail:()=>sail,
+ markSail:index=>{sail=index;save('sail',crests[index][0])},
+ sound(n){
+   unlock()
+   if(n===4){
+     note(47,.58,.07,0,'triangle',12)
+     chord([60,67,72,76,79,84],.78)
+     return
+   }
+   surf(.13,.17,950+n*450,0)
+   note(46+4*n,.26,.117,0,'triangle',-16)
+   note(65+5*n,.32,.063,.034,'square',-3)
+ }
+})
+function checkVictory(){
+ const input=run?.state==='playing'?{
+   op:'win',id:run.id,retry:!!g.retry,ticks:record.ticks,events:record.events
+ }:null
+ const result=run
+ loot.begin(()=>input?send(input):Promise.resolve(result))
+ g.loot=loot.state
+}
+function showScene(state){
+ scene=state;root.setAttribute('mode',state)
+ const playing=state==='play',paused=state==='pause',home=state==='home'
+ const won=state==='won',lost=state==='lost',story=state==='story'
+ loot.reset()
+ show($('h1'),home);show(label,home||story);show($('#theme'),home)
+ for(const el of [hearts,route,destination])show(el,!home&&!story)
+ show(pause,playing||paused)
+ pause.title=paused?'Continue (Esc)':'Pause (Esc)'
+ pause.setAttribute('aria-label',pause.title)
+ $('#pausePath').setAttribute('d',paused?'M4 2l10 6-10 6z':'M3 2h3v12H3zM10 2h3v12h-3z')
+ show(menu,!playing&&state!=='sinking');show(controls,playing);show(panel,paused||lost)
+ show(alt,paused||story);show(heading,won||story)
+ set(alt,story?'Skip':'Quit')
+ if(!story){set(label,'ODYSSEY · II');art.style.opacity=''}
+ if(!playing){
+   reset();ensemble?.stop()
+
+ }
+ if(home){
+   set(caption,openingLine);set(go,'Set Sail')
+ }else if(paused){
+   silence();set($('#pt'),'Paused');set($('#pd'),'Hold either side of the sea or use the arrow keys to steer.')
+   set(caption,'Reach the island beyond the storm.');set(go,'Continue');set(alt,'Quit')
+ }else if(won){
+   checkVictory()
+   set(heading,'The Island');set(caption,'Safe in the cove, your crew unties you.')
+   set(go,'Sail Again')
+ }else if(state==='sinking'){
+   set(caption,'The hull is breaking apart!')
+ }else if(lost){
+   set($('#pt'),'Shipwreck');set($('#pd'),cause[g.lastHit])
+   set(caption,'A new route awaits.');set(go,'Try Again')
+ }
+ if(!home&&!story)hud()
+}
+// Lookouts name what they see. Only the two route choices get labels,
+// both equally prominent, on the helm controls rather than on the sea.
+function routes(e){
+ const fork=e?.kind==='island'&&eta(g,e)<3.51
+ const split=e?.fork&&eta(g,e)<3.41
+ const labels=fork?['Shark Reef','The Fleet']:split?['Whitecaps','Undertow']:['Left','Right']
+ if(fork?g.sharkSide>0:split&&g.swellSide>0)labels.reverse()
+ controls.classList.toggle('fork',!!(fork||split))
+ for(let i=0;i<2;i++){
+   if(padLabels[i].textContent===labels[i])continue
+   set(padLabels[i],labels[i])
+   pads[i].setAttribute('aria-label',(i?'Steer right':'Steer left')+(fork||split?' · '+labels[i]:''))
+ }
+}
+function cue(e){
+ const age=g.run+leadIn
+ if(age<3.34&&run?.error)return 'Practice voyage · No quota reward.'
+ if(age<3.34&&run?.state==='cooldown')return sharedClock(run)
+ if(age<3.34)return 'Row for the island beyond the storm.'
+ if(age<6.35)return 'The Sirens are singing.'
+ if(!e)return 'Furl the sail. The beach is close.'
+ const left=eta(g,e)
+ if(e.kind==='cove')return e.struck?'The keel is caught on the reef.':'An island beyond the reefs!'
+ if(e.kind==='wave'&&left<onset(e))return 'The sea is breaking.'
+ if(e.kind==='pursuit'&&e.warning)return 'A fin in our wake.'
+ if(e.kind==='song'&&left<4.24)return 'The song pulls at the helm.'
+ if(e.kind==='island'&&left<3.51)return 'Two passages around the shrine.'
+ if(e.fork&&left<3.41)return 'The currents divide.'
+ if(e.kind==='ship'&&left<3.39)return 'Merchant sails on the horizon.'
+ if(e.kind==='shark'&&left<2.96)return e.pack?'Two fins are closing in.':'A fin cuts across the bow.'
+ if(e.kind==='maelstrom'&&left<3.15)return 'The water is spinning.'
+ if(e.kind==='reef'&&left<3.14)return 'Gulls circle a reef.'
+ if(e.kind==='wreck'&&left<3.14)return 'A mast drifts in the swell.'
+ if(g.run-g.hurtAt<.7)return g.hp===1?'One more hit will sink us!':'The hull took a hit!'
+ if(g.boost>1.04)return 'We caught the wave!'
+ if(g.t>64)return 'The song is behind us.'
+ return g.strait||g.path||'The strait lies ahead.'
+}
+function hud(){
+ set(hearts,'♥'.repeat(g.hp)+'♡'.repeat(3-g.hp))
+ const value=percentage(g.d)
+ route.style.setProperty('--sailed',value.toFixed(2)+'%')
+ const whole=Math.floor(value)
+ if(g.pct!==whole){
+    g.pct=whole;route.setAttribute('aria-valuenow',String(whole))
+ }
+ if(scene==='play'){
+   const e=g.events.find(o=>!o.done)
+   routes(e)
+   set(caption,cue(e))
+ }
+}
+function home(){
+ g=voyage(1087)
+ g.sail=sail;g.title=true;g.time=0;view.clear();showScene('home');view.draw(g,0)
+ preparing=undefined
+ if(request){
+   const title=g
+   send({op:'status'}).then(reply=>{
+     if(signal.aborted||scene!=='home'||g!==title)return
+     if(reply.state==='chest'){
+       loot.begin(()=>Promise.resolve(reply));g.loot=loot.state
+       loot.advance(1.15)
+     }else if(reply.state==='cooldown')set(caption,sharedClock(reply))
+     else if(reply.error)set(caption,reply.error.code==='LOGIN_REQUIRED'?'Sign in before sailing to earn a chest.':'Practice voyage · Account rewards unavailable.')
+   })
+ }
+}
+const chapters=[
+ ['The Song','Beyond the reef lies an island. The Sirens sing from the rocks, luring ships to ruin.'],
+ ['The Wax','The crew plug their ears with wax. Only Odysseus will hear the song.'],
+ ['The Oath','“Bind me to the mast. Even if I beg you to turn back, keep rowing.”']
+]
+function chapter(page){
+ unlock()
+ if(page===1&&request)preparing=send({op:'start'})
+ showScene('story')
+ g.page=page;g.pageTime=0
+ set(label,'PROLOGUE  ·  '+['I','II','III'][page-1]+' / III')
+ set(heading,chapters[page-1][0]);set(caption,chapters[page-1][1])
+ set(go,page===3?'Take the helm':'Next')
+ show(alt,page!==3)
+ surf(1.21,.085,1130)
+ chord([[57,64,71,72],[53,60,65],[45,52,57,60]][page-1],1.15)
+ art.style.opacity=reduce.matches?'1':'0'
+ view.draw(g,0)
+}
+async function start(){
+ if(starting||go.disabled)return
+ starting=true
+ const retry=scene==='lost'
+ unlock();ensemble?.stop()
+ if(request){
+   go.disabled=alt.disabled=true
+   art.style.opacity=''
+   set(caption,'Preparing voyage…')
+   run=await (preparing||send({op:'start'}))
+   preparing=undefined
+   if(signal.aborted)return
+   go.disabled=alt.disabled=false
+ }
+ g=beginVoyage(run?.state==='playing'?run.seed:crypto.getRandomValues(new Uint32Array(1))[0],retry)
+ record=run?.state==='playing'?new VoyageLog():undefined
+ g.sail=sail
+ starting=false;debt=0
+ last=performance.now()
+ view.clear();showScene('play');music();view.draw(g,0)
+ if(embedded){
+   if(!visible||document.hidden)toggle()
+   else canvas.focus({preventScroll:true})
+ }
+}
+function toggle(){
+ if(scene==='pause'){
+   last=performance.now();unlock();showScene('play');music()
+ }else if(scene==='play')showScene('pause')
+}
+go.onclick=()=>{
+ if(scene==='pause')toggle()
+ else if(scene==='home')chapter(1)
+ else if(scene==='story'&&g.page<3)chapter(g.page+1)
+ else if(['story','won','lost'].includes(scene))start()
+}
+alt.onclick=()=>scene==='story'?start():home()
+pause.onclick=toggle
+function soundIcon(){
+ $('#speaker').setAttribute('d',muted?'M10 6l5 5m0-5-5 5':'M10 5q3 3 0 6m2-8q5 5 0 10')
+ sound.title=muted?'Enable sound':'Mute music';sound.setAttribute('aria-label',sound.title)
+}
+muted=load('mute')==='true';soundIcon()
+sound.onclick=()=>{muted=!muted;save('mute',muted);if(muted){ensemble?.stop();silence()}else{unlock();note(74)}soundIcon()}
+root.classList.toggle('light',light??(load('palette')==='light'))
+$('#theme').onclick=()=>save('palette',root.classList.toggle('light')?'light':'dark')
+// A quick tap still moves the oars for one short stroke on slower devices.
+let tap=0,strokeEnd=0
+function stroke(dir){
+ tap=dir;strokeEnd=g.run+.105
+}
+const keys=embedded?root:window
+on(keys,'keydown',e=>{
+ if(starting||!visible)return
+ if(e.altKey||e.ctrlKey||e.metaKey)return
+ if(commands[e.code]&&scene==='play'){
+    e.preventDefault()
+    if(!e.repeat)press(e.code,commands[e.code])
+ }else if(e.code==='Escape'&&!e.repeat){
+    if(scene==='story')start()
+    else if(scene==='lost'||(scene==='won'&&!go.disabled))home()
+    else toggle()
+ }else if((e.code==='Enter'||e.code==='Space')&&!e.repeat&&e.target.tagName!=='BUTTON'&&scene!=='play'){
+    e.preventDefault()
+    if(!chest.hidden&&!chest.disabled)chest.click()
+    else go.click()
+ }
+})
+on(keys,'keyup',e=>release(e.code))
+for(const el of [art,...pads]){
+ const point=e=>{
+    // Pointer capture keeps reporting the original button on a drag.
+    const box=(el===art?art:controls).getBoundingClientRect()
+    if(embedded)canvas.focus({preventScroll:true})
+    press(e.pointerId,e.clientX<box.left+box.width/2?-1:1)
+ }
+ el.onpointerdown=e=>{
+   if(scene!=='play'||e.button!==0)return
+   e.preventDefault();el.setPointerCapture(e.pointerId);point(e)
+ }
+ el.onpointermove=e=>{if(held.has(e.pointerId))point(e)}
+ el.onpointercancel=el.onlostpointercapture=el.onpointerup=e=>release(e.pointerId)
+ if(el!==art)el.onclick=e=>{if(scene==='play'&&e.detail===0)stroke(el.dataset.key==='L'?-1:1)}
+}
+function blur(){if(scene==='play')toggle()}
+on(window,'blur',blur)
+on(document,'visibilitychange',()=>{if(document.hidden)blur();last=performance.now()})
+function tick(dt,axis){
+ if(scene==='play'){debt+=dt;dt=0}
+ while(debt+1e-10>=tickSeconds&&scene==='play'){
+  debt-=tickSeconds
+  const helm=axis??(command||(!held.size&&g.run<strokeEnd?tap:0))
+  record?.tick(helm)
+  const end=step(g,tickSeconds,helm,event)
+  if(end){
+    dt=Math.max(0,debt);debt=0
+    if(end==='lost')breakKeel()
+    else{
+       showScene('won')
+       g.landed=0
+       if(!muted)ensemble?.ending()
+    }
+  }
+ }
+ if(scene==='sinking'&&dt>0)founder(dt)
+ if(scene==='won'&&dt>0){g.landed+=dt;loot.advance(dt)}
+}
+function frame(now){
+ raf=requestAnimationFrame(frame)
+ if(document.hidden||!visible||frozen||starting)return
+ const dt=clamp((now-last)/1000,0,.08);last=now
+ if(scene==='story'){
+    g.pageTime+=dt
+    if(!reduce.matches){
+      g.time+=dt
+      art.style.opacity=String(clamp(Math.min(g.pageTime/.31,(6.4-g.pageTime)/.28),0,1))
+      view.draw(g,dt)
+    }
+    if(!reduce.matches&&g.pageTime>=6.4)go.click()
+ }else if(scene==='home'){
+    loot.advance(dt)
+    if(!reduce.matches){g.time+=dt;view.draw(g,dt)}
+ }else if(scene==='play'||scene==='won'||scene==='sinking'){
+    tick(dt);hud();music();view.draw(g,dt)
+ }
+}
+function paint(){
+ view.draw(g,0);if(scene!=='home')hud()
+}
+function init(){
+ try{
+  view=world(canvas,overlay)
+  home()
+ }catch(err){
+  console.error(err);show(menu,false)
+  set(caption,'Please enable WebGL 2 and reload the game.')
+  go.onclick=null;return
+ }
+ observer=new ResizeObserver(paint);observer.observe(art)
+ on(canvas,'webglcontextlost',blur)
+ on(canvas,'webglcontextrestored',paint)
+ raf=requestAnimationFrame(frame)
+}
+init()
+inspect?.({state:()=>g,scene:()=>scene,freeze:()=>frozen=true,start,tick,paint,hud})
+return {
+ visible(value){
+    if(visible===value)return
+    visible=value;last=performance.now()
+    if(!value){blur();silence()}
+    else if(view)paint()
+ },
+ dispose(){
+    controller.abort();loot.reset()
+    cancelAnimationFrame(raf)
+    observer?.disconnect()
+    ensemble?.dispose()
+    ac?.close().catch(()=>{})
+    view?.dispose()
+ }
+}
+}
