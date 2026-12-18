@@ -11,7 +11,7 @@ import { KNOWLEDGE_FILE_DRAG_TYPE, readKnowledgeDrag } from '../../shared/knowle
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import { handleSegmentedTabKey, mountSegmentedTabStyles } from '../segmented-tabs'
 import { reserveWorkspaceRightControl } from '../workspace-topbar'
-import { mountSidebarSessionSwitcher, switcherOrder, type SwitcherRowSlot } from '../sidebar-session-switcher'
+import { mountSidebarSessionSwitcher, type SwitcherRowSlot } from '../sidebar-session-switcher'
 import { Avatar, ContactAssistantButton, IconButton, messageText, Modal, PersonRow, summary, timeLabel, type ThumbnailSizes } from './components'
 import { AssistantSettings } from './assistant-settings'
 import { ContactAvatars } from './contact-avatar'
@@ -59,7 +59,6 @@ function groupRecents(snapshot: MessagingSnapshot) {
     ? [[messagingConversationId('group', room.id), room.contactAssistant] as const] : []))
   const reception: MessagingConversation[] = [], ordinary: MessagingConversation[] = []
   const rows: (MessagingConversation | typeof receptionKey)[] = []
-  const direct: MessagingConversation[] = [], groups: MessagingConversation[] = []
   let unread = 0
   for (const item of snapshot.conversations) {
     if (!showInRecents(item)) continue
@@ -71,19 +70,9 @@ function groupRecents(snapshot: MessagingSnapshot) {
     } else {
       ordinary.push(item)
       rows.push(item)
-      if (item.kind === 'group' && !chat) groups.push(item)
-      else direct.push(item)
     }
   }
-  // IM conversations have no local workspace ID. Keep the shared folder
-  // tree separate from these chats, including direct chats hosted in rooms.
-  const receptionRows: typeof rows = reception.length ? [receptionKey] : []
-  const directory = [
-    { key: receptionKey, title: '', rows: receptionRows },
-    { key: 'direct', title: '私聊', rows: direct },
-    { key: 'group', title: '群聊', rows: groups }
-  ].filter(group => group.rows.length)
-  return { reception, ordinary, rows, unread, contactChats, directory }
+  return { reception, ordinary, rows, unread, contactChats }
 }
 
 type QuickSessions = {
@@ -174,9 +163,8 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
             { key: receptionBackKey, sessionId: receptionBackKey, title: '返回最近会话', unread: 0 },
             ...reception.map(quickRow)
           ]
-          return switcherOrder(next) === 'directory' ? undefined : rows.map(quickRow)
+          return rows.map(quickRow)
         },
-        groups: () => recent?.sections.directory.map(group => ({ ...group, rows: group.rows.map(quickRow) })) ?? [],
         navigate(item) {
           if (item.key !== receptionKey && item.key !== receptionBackKey) return false
           quickReception = item.key === receptionKey
@@ -241,15 +229,6 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
 }) {
   const win = doc.defaultView!
   const [active, setActive] = useState(doc.body.dataset.workspaceSurface === 'messaging')
-  const [grouped, setGrouped] = useState(false)
-  useLayoutEffect(() => {
-    if (!active) return
-    const sync = () => setGrouped(sidebar.closest('[data-dsh-sidebar-root]')?.getAttribute('data-sidebar-session-order') === 'directory')
-    const observer = new win.MutationObserver(sync)
-    observer.observe(doc.body, { attributes: true, subtree: true, attributeFilter: ['data-sidebar-session-order'] })
-    sync()
-    return () => observer.disconnect()
-  }, [active, sidebar, win, doc])
   const [snapshot, setSnapshot] = useState(initialSnapshot)
   const [quickRows, setQuickRows] = useState<SwitcherRowSlot[]>([])
   useLayoutEffect(() => {
@@ -1209,17 +1188,13 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions }: {
         </div>
       </div>
       {view === 'recent' ? <div className="im-recent" aria-label="最近会话">
-        {(grouped ? sections.directory : [{key: 'recent', title: '', rows: sections.rows}]).map(section =>
-          <React.Fragment key={section.key}>
-          {section.title && <div className="im-sidebar-section">{section.title}</div>}
-          {section.rows.map(item => item === receptionKey
+        {sections.rows.map(item => item === receptionKey
           ? <button key={receptionKey} type="button" className="im-session" ref={receptionEntry}
               aria-label={`智能体接待，${sections.reception.length} 个会话，${sections.unread} 条未读`}
               aria-current={participatingOwner ? 'true' : undefined} onClick={() => navigateReception(true)}>
               {receptionContent}
             </button>
           : sessionRow(item))}
-          </React.Fragment>)}
         {!recent.length && !sections.reception.length && <p className="im-sidebar-empty">{snapshot.status === 'connecting' ? '正在加载…' : '暂无会话'}</p>}
       </div> : <>
         <div id={contactSearchId} className="im-contact-search" data-open={searchOpen} aria-hidden={!searchOpen}>
