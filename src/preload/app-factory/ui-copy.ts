@@ -5,7 +5,6 @@ export const factoryUiCopy: Record<string, string> = {
   '生成随机灵感': 'Get a random idea',
   '绘制参考原型': 'Sketch a prototype',
   '管理我的应用': 'Manage my apps',
-  '返回上一页': 'Back to previous page',
   '返回「创建新应用」': 'Back to Create new app',
   '返回编辑器': 'Back to editor',
   '最近项目': 'Recent projects',

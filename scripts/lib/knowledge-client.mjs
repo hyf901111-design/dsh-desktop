@@ -420,12 +420,7 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   }
   if(surface==='messaging')revealNativeToggle()
  }
- const restoreFactoryHomePanel=({detail})=>{
-  if(!doc.body.dataset.workspaceSurface && typeof detail?.open==='boolean')
-   service.setPanelState?.({open:detail.open},scope())
- }
  doc.addEventListener('sherlock:app-factory-show-chat',openAppChat)
- doc.addEventListener('sherlock:app-factory-restore-home-panel',restoreFactoryHomePanel)
  doc.addEventListener('sherlock:image-factory-show-chat',openAppChat)
  doc.addEventListener('sherlock:knowledge-session-chat',openSessionChat)
  doc.addEventListener('sherlock:knowledge-preview-file',preview)
@@ -452,7 +447,6 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   off()
   offFile()
   doc.removeEventListener('sherlock:app-factory-show-chat',openAppChat)
-  doc.removeEventListener('sherlock:app-factory-restore-home-panel',restoreFactoryHomePanel)
   doc.removeEventListener('sherlock:image-factory-show-chat',openAppChat)
   doc.removeEventListener('sherlock:knowledge-session-chat',openSessionChat)
   doc.removeEventListener('sherlock:knowledge-preview-file',preview)

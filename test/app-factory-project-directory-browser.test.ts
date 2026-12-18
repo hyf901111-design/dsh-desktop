@@ -25,6 +25,7 @@ it('opens the central project directory and edits, manages and confirms deletion
       window.installListing=writeFactoryApp
       window.listing=getFactoryAppListing
       const host=new WorkspaceSurfaceHost(document)
+      window.navigateBack=()=>host.back()
       window.factory=mountAppFactory(document,host,()=> '')
       window.officeWelcome=mountWorkspaceAppWelcome(document,host,{create:async()=>{},flush:async()=>{}})
       window.addEventListener('sherlock:workspace-app-projects-request',({detail})=>{
@@ -53,7 +54,7 @@ it('opens the central project directory and edits, manages and confirms deletion
       },document})
       mountHomeAppShortcuts(document, action=>{
         window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{
-          detail:{manage:action==='manage-apps',create:action==='app-factory',fromHome:true},
+          detail:{manage:action==='manage-apps',create:action==='app-factory'},
         }))
       })
     `},bundle:true,write:false,format:'iife',loader:{'.css':'text','.svg':'dataurl'},
@@ -104,7 +105,7 @@ it('opens the central project directory and edits, manages and confirms deletion
     const sidebarProjects = () => page.evaluate(() => (window as any).factory.sidebarProjects())
     const sidebarFilter = () => page.evaluate(() => document.documentElement.dataset.sidebarFilter)
     for (const originallyOpen of [false, true]) {
-      if (originallyOpen) await rightPane.click()
+      if (await rightPane.getAttribute('aria-expanded') !== String(originallyOpen)) await rightPane.click()
       await homeTray.getByRole('button',{name:'管理我的应用',exact:true}).click()
       await manager.getByRole('heading',{name:'最近项目',exact:true}).waitFor()
       await expect.poll(sidebarFilter).toBe('manage-apps')
@@ -113,10 +114,9 @@ it('opens the central project directory and edits, manages and confirms deletion
       expect((await sidebarProjects()).map((p:ProjectDraft)=>p.id)).toEqual(ids)
       expect(ids).toHaveLength(3)
       expect(await rightPane.getAttribute('aria-expanded')).toBe('true')
-      if (originallyOpen) await rightPane.click()
-      await manager.getByRole('button',{name:'返回上一页'}).click()
+      expect(await manager.locator('.af-directory-topbar button').count()).toBe(0)
+      await page.evaluate(()=>(window as any).navigateBack())
       await homeTray.waitFor()
-      await expect.poll(()=>rightPane.getAttribute('aria-expanded')).toBe(String(originallyOpen))
     }
     await page.evaluate(()=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory')))
     const creator = page.getByRole('region',{name:'创建新应用',exact:true})
@@ -237,15 +237,15 @@ it('opens the central project directory and edits, manages and confirms deletion
     expect(await manager.locator('.af-directory-brand i').evaluate((el:HTMLElement)=>el.style.maskImage)).toContain(factoryManagementIcon)
     const headerLayout = (el: HTMLElement) => {
       const style = getComputedStyle(el)
-      const back = el.querySelector('button')!.getBoundingClientRect()
-      return [style.height, style.backgroundColor, style.borderBottomColor, style.gap, back.width, back.height]
+      return [style.height, style.backgroundColor, style.borderBottomColor, style.gap]
     }
     const managerHeader = await manager.locator('.af-directory-topbar').evaluate(headerLayout)
     await row(draft.id).getByText('个人进度',{exact:true}).waitFor()
     expect(await manager.getByRole('button',{name:'编辑',exact:true}).count()).toBe(2)
     expect(await sidebarMenu.count()).toBe(0)
     if(evidence)await manager.screenshot({path:join(evidence,'factory-manage-apps-dark.png')})
-    await manager.getByRole('button',{name:'返回上一页'}).click()
+    expect(await manager.locator('.af-directory-topbar button').count()).toBe(0)
+    await page.evaluate(()=>(window as any).navigateBack())
     await switcher.waitFor()
     const runSession='session-'+randomUUID(), editSession='session-'+randomUUID()
     store.request('bindConversation',owner,legacy.id,{sessionId:runSession,scope:'published'})
@@ -290,7 +290,9 @@ it('opens the central project directory and edits, manages and confirms deletion
       expect(await header.locator('.af-directory-brand').textContent()).toBe(label)
       expect(await header.evaluate(headerLayout)).toEqual(managerHeader)
       await welcome.getByRole('button',{name:/已有项目/}).waitFor()
-      await header.getByRole('button',{name:'返回欢迎页'}).click()
+      const back = header.getByRole('button',{name:'返回欢迎页'})
+      expect(await back.boundingBox()).toMatchObject({width:28,height:28})
+      await back.click()
       expect(await welcome.getByRole('button',{name:'最近项目'}).evaluate((el:HTMLElement)=>document.activeElement===el)).toBe(true)
     }
     await main.evaluate((el:HTMLElement)=>{el.style.width='264px'})

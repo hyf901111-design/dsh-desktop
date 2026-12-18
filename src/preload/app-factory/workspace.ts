@@ -85,10 +85,10 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   let chatScope: {projectId:string|null;scope:FactoryConversationScope}|undefined
   let profile = getFactoryProfile()
   let view: EditorView = 'home'
-  const returnPages = new WeakMap<NonNullable<ReturnType<WorkspaceSurfaceHost['current']>>,EditorPage & {directoryOrigin?:EditorPage;managedDirectory?:boolean;homeRightOpen?:boolean}>()
-  function rememberPage(directoryOrigin?:EditorPage,managedDirectory?:boolean,homeRightOpen?:boolean) {
+  const returnPages = new WeakMap<NonNullable<ReturnType<WorkspaceSurfaceHost['current']>>,EditorPage & {directoryOrigin?:EditorPage;managedDirectory?:boolean}>()
+  function rememberPage(directoryOrigin?:EditorPage,managedDirectory?:boolean) {
     const location=host.current()
-    if(location?.surface==='app-factory')returnPages.set(location,{view,project,directoryOrigin,managedDirectory,homeRightOpen})
+    if(location?.surface==='app-factory')returnPages.set(location,{view,project,directoryOrigin,managedDirectory})
   }
   function mountRunBack() {
     header.insertAdjacentHTML('afterbegin',workspaceBackButton('','previous-page'))
@@ -540,26 +540,20 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     return menu
   }
 
-  function openDirectory(origin:EditorPage={project,view},managedDirectory=false,homeRightOpen?:boolean) {
+  function openDirectory(origin:EditorPage={project,view},managedDirectory=false) {
     if (!profile) throw Error('当前账户尚未就绪。')
     const owner = profile, previous = origin.project, previousView = origin.view
     change('directory')
-    rememberPage(origin,managedDirectory,homeRightOpen)
+    rememberPage(origin,managedDirectory)
     const mark = epoch
     const isOpen = () => mark === epoch && active() && profile === owner
-    const back = button('', async () => {
+    const back = managedDirectory ? undefined : button('', async () => {
       await queue
       if (!isOpen()) return
-      if (managedDirectory) {
-        if (homeRightOpen !== undefined && host.returnToResidentHome()) {
-          doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-restore-home-panel', {detail:{open:homeRightOpen}}))
-        } else host.back()
-        return
-      }
       const draft = previous?.revision ? await projects.load(owner, previous.id) : previous
       if (isOpen()) change(draft ? previousView : 'home', draft)
     })
-    const backLabel = managedDirectory ? '返回上一页' :
+    const backLabel = managedDirectory ? undefined :
       previousView === 'board' || previousView === 'preview' ? '返回编辑器' : `返回「${createAppLabel}」`
     const title=managedDirectory ? '管理我的应用' : createAppLabel
     if(managedDirectory)root.setAttribute('aria-label',title)
@@ -864,12 +858,11 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     name.setAttribute('data-ui-preserve','')
     confirmation.append(name, el('p', '', summary), error, actions)
   }
-  function openManagedProjects(fromHome: boolean) {
+  function openManagedProjects() {
     profile=getFactoryProfile()
-    const homePanel = fromHome ? doc.querySelector<HTMLElement>('[data-dsh-panel-host]')?.dataset.odysseyPanelRight : undefined
     host.open('app-factory',manageAppsRoute,'visit')
     if(host.current()?.route!==manageAppsRoute)return
-    openDirectory({view:'home'},true,homePanel === undefined ? undefined : homePanel === 'open')
+    openDirectory({view:'home'},true)
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
   }
 
@@ -1215,8 +1208,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     }
   })
   const activate=(event:Event)=>{
-    const request=(event as CustomEvent<{appId?: string; create?: boolean; manage?: boolean; fromHome?: boolean}>).detail
-    if(request?.manage){try{openManagedProjects(request.fromHome === true)}catch(error){report(error)};return}
+    const request=(event as CustomEvent<{appId?: string; create?: boolean; manage?: boolean}>).detail
+    if(request?.manage){try{openManagedProjects()}catch(error){report(error)};return}
     void open(request?.appId,request?.create).catch(report)
   }
   const deactivate=(event:Event)=>{
@@ -1224,7 +1217,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     if(location?.surface==='app-factory'){
       if((event as CustomEvent<{back?:boolean}>).detail?.back){
         const saved=returnPages.get(location)
-        if(saved?.view==='directory')openDirectory(saved.directoryOrigin,saved.managedDirectory,saved.homeRightOpen)
+        if(saved?.view==='directory')openDirectory(saved.directoryOrigin,saved.managedDirectory)
         else if(saved && saved.view!=='run' && (!saved.project || saved.project.owner===getFactoryProfile()))change(saved.view,saved.project)
         else void open(location.route).catch(report)
       }

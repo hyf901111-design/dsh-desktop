@@ -106,13 +106,6 @@ export class WorkspaceSurfaceHost {
         }
         this.popSurface();
     }
-    returnToResidentHome() {
-        // The caller captured Home before opening the surface. The native
-        // conversation adopts the app presentation while the surface is active.
-        if (this.history.length !== 1) return false;
-        this.popSurface();
-        return true;
-    }
     private popSurface() {
         this.clearDeparture();
         const previous = this.history.pop(); this.sync(!!previous);
