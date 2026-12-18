@@ -52,10 +52,9 @@ body [data-dsh-sidebar-root] [aria-label="新建研究看板"]>svg>*{visibility:
 
 body [data-sidebar-session-view]::before {
   content: ''; width: 18px; height: 18px; background: var(--odyssey-sidebar-glyph, currentColor);
-  mask: url(/odyssey-b-scheduled-18.svg) center/contain no-repeat;
+  mask: url(/odyssey-board-folder-closed-18.svg) center/contain no-repeat;
 }
-body [data-sidebar-session-view][aria-pressed=true]::before { mask-image: url(/odyssey-board-folder-closed-18.svg) }
-body [data-sidebar-session-view][aria-pressed=true] { background: var(--dsw-alias-interactive-bg-hover) }
+body [data-sidebar-session-view][aria-pressed=true]::before { mask-image: url(/odyssey-b-scheduled-18.svg) }
 body [data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-srb-navigation-scroll]:has([data-sidebar-recent-list])
   :is([data-srb-board-region], [data-srb-section-header], [data-srb-workspace-list]) { display: none !important }
 /* Application directories share the native workspace tree. Board folders
