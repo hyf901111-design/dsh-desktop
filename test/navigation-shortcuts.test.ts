@@ -156,11 +156,13 @@ it('renders six editable sidebar positions and retains hidden top preferences', 
     const selected = () => [...side.querySelectorAll('[aria-pressed=true]')].map(slot => slot.getAttribute('data-navigation-app'))
     expect(pick('[data-sidebar-home]').getAttribute('aria-pressed')).toBe('true')
     resident.dataset.odysseyPage = 'conversation'
-    await vi.waitFor(() => expect(pick('[data-sidebar-home]').getAttribute('aria-pressed')).toBe('false'))
+    await vi.waitFor(() => expect(pick('[data-sidebar-home]').getAttribute('aria-pressed')).toBe('true'))
     expect(selected()).toEqual([])
     expect(pick('[data-navigation-app=new-chat]').hasAttribute('aria-pressed')).toBe(false)
+    doc.documentElement.setAttribute('data-workspace-mode-navigation','')
     resident.dataset.odysseyPage = 'research'
     await vi.waitFor(() => expect(selected()).toEqual(['research']))
+    expect(doc.documentElement.dataset.sidebarFilter).toBe('research')
     doc.body.dataset.workspaceSurface = 'integrations'
     await vi.waitFor(() => expect(pick('.st-more').hasAttribute('data-navigation-overflow-active')).toBe(true))
     expect(selected()).toEqual([])
@@ -524,6 +526,7 @@ it('opens each project welcome from the top bar and keeps switching without crea
       expect(mode(view).closest('[data-workspace-welcome-view]')?.getAttribute('data-workspace-welcome-view')).toBe(view)
       const heading = doc.querySelector('[data-workspace-welcome-view] [data-workspace-session-title]')
       expect(heading?.textContent).toBe('原有会话 · 行业研究')
+      expect(doc.querySelector('#ew-app-welcome-title')?.textContent).toContain('在「原有会话 · 行业研究」中添加')
       expect(heading?.querySelector('i[aria-hidden=true]')).not.toBeNull()
       expect(heading?.closest<HTMLElement>('.ew-app-welcome')?.style.getPropertyValue('--ew-app-welcome-glyph')).toBe(navigationAppIcon(app))
       expect(button('.eb-workspace-toggle').getAttribute('aria-expanded')).toBe('true')
@@ -546,7 +549,8 @@ it('opens each project welcome from the top bar and keeps switching without crea
 
     welcome.open('note')
     await vi.waitFor(() => expect(mode('notes').getAttribute('aria-current')).toBe('true'))
-    expect(doc.querySelector('[data-workspace-session-title]')?.textContent).toBe('重命名后的会话')
+    expect(doc.querySelector('[data-workspace-session-title]')).toBeNull()
+    expect(doc.querySelector('#ew-app-welcome-title')?.textContent).toBe('开始撰写笔记')
     mode('spreadsheet').click()
     await vi.waitFor(() => expect(mode('spreadsheet').getAttribute('aria-current')).toBe('true'))
     expect(open).toHaveBeenLastCalledWith('spreadsheet', expect.anything(), undefined)
@@ -629,7 +633,7 @@ it('shows new chat on Home only and drops legacy workspace shortcuts in both sid
     expect(open).toHaveBeenCalledWith('new-chat', expect.anything(), 'side')
     doc.querySelector<HTMLElement>('[data-odyssey-page]')!.dataset.odysseyPage = 'conversation'
     await vi.waitFor(()=>expect(chat.hidden).toBe(true))
-    expect(home.getAttribute('aria-pressed')).toBe('false')
+    expect(home.getAttribute('aria-pressed')).toBe('true')
     doc.body.dataset.workspaceSurface = 'browser'
     await vi.waitFor(()=>expect(doc.documentElement.dataset.sidebarFilter).toBe('browser'))
     expect(chat.hidden).toBe(true)

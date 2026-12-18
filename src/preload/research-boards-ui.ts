@@ -2038,7 +2038,13 @@ export function createResearchBoardsPage(deps: PageDependencies) {
           const time = promptOnly ? session?.projectionValues?.sessionListMetadata?.lastPromptAt : session?.updatedAt ?? session?.createdAt
           return Math.max(typeof time === 'number' ? time : 0, sidebarEdits.time(id))
         }, english)
-      return app ? appSessions.rows(rows, app, id => sessions.byId[id]?.projectionValues?.sessionListMetadata) : rows
+      if (!app) return rows
+      const { workspaceSurface, workspaceWelcomeSession } = doc.body.dataset
+      const activeId = doc.documentElement.dataset.sidebarFilter === app &&
+        (app === 'research' || app === 'note' || app === 'spreadsheet' || app === 'presentation')
+        ? workspaceSurface === 'app-welcome' ? workspaceWelcomeSession : current() ?? undefined
+        : undefined
+      return appSessions.rows(rows, app, id => sessions.byId[id]?.projectionValues?.sessionListMetadata, activeId)
     },
     searchSessions(query: string) { return sidebarSearchResults(visibleBoardState(), deps.sessions.list.getSnapshot().byId, deps.workspaces.list.getSnapshot().archivedSessionIds ?? [], query) },
     async searchHistory(query: string) {

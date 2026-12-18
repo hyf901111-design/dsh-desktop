@@ -136,8 +136,8 @@ function RecentSessionActions({ row, menu }: { row: RecentSession; menu: Session
 
 // A recent row is 32 CSS pixels high with a 2-pixel grid gap (figma-b-icons.css).
 const rowHeight = 32, rowGap = 2, stride = rowHeight + rowGap, overscan = 6
-function RecentViewport<Row extends {key:string}>({ rows, label, empty, render }: {
-  rows: Row[]; label: string; empty: React.ReactNode; render: (row: Row) => React.ReactElement
+function RecentViewport<Row extends {key:string}>({ rows, label, empty, render, selected }: {
+  rows: Row[]; label: string; selected?: string; empty: React.ReactNode; render: (row: Row) => React.ReactElement
 }) {
   const nav = React.useRef<HTMLElement>(null)
   const [range, setRange] = React.useState({ start: 0, end: 32 })
@@ -161,6 +161,19 @@ function RecentViewport<Row extends {key:string}>({ rows, label, empty, render }
     measure()
     return () => { cancelAnimationFrame(frame); observer.disconnect(); scroll.removeEventListener('scroll', schedule) }
   }, [windowed])
+  // Reveal a newly selected session even if its row is outside the virtual
+  // window. Do not move the list again when activity timestamps change.
+  const index = selected ? rows.findIndex(row => row.key === selected) : -1
+  const visibleKey = index < 0 ? undefined : selected
+  React.useLayoutEffect(() => {
+    const list = nav.current, scroll = list?.closest<HTMLElement>('[data-srb-navigation-scroll]')
+    if (!visibleKey || !list || !scroll) return
+    const top = list.getBoundingClientRect().top + index * stride - scroll.getBoundingClientRect().top
+    const bottom = top + stride
+    if (top < 0 || bottom > scroll.clientHeight) {
+      scroll.scrollTop += top - (scroll.clientHeight - rowHeight) / 2
+    }
+  }, [visibleKey])
   let content: React.ReactNode = null
   if (windowed) {
     const start = Math.min(range.start, Math.max(rows.length - 1, 0)), end = Math.min(range.end, rows.length)
@@ -308,7 +321,7 @@ export function SidebarRecentSessions({ page, english, directory }: { page: Rese
   const { eworkResidentChatMode, eworkResidentChatSession, eworkActiveConversationMode,
     workspaceSurface, workspaceWelcomeSession } = document.body.dataset
   let activeConversation: string | null | undefined
-  if (workspaceSurface === 'app-welcome' && app && !workspaceWelcomeSession) activeConversation = null
+  if (workspaceSurface === 'app-welcome' && app) activeConversation = workspaceWelcomeSession ?? null
   else if (app === 'knowledge' && eworkResidentChatMode === 'knowledge')
     activeConversation = eworkActiveConversationMode === 'knowledge' ? eworkResidentChatSession ?? page.current() : null
   else if (mode) activeConversation = mode === eworkResidentChatMode ? eworkResidentChatSession ?? null : null
@@ -337,6 +350,24 @@ export function SidebarRecentSessions({ page, english, directory }: { page: Rese
       window.dispatchEvent(new Event('sherlock:sidebar-directory'))
     }
   }, [app, visibleIds, page, activeConversation])
+  React.useLayoutEffect(() => {
+    if (!directory || !current || factory || filter === 'messaging') return
+    const rail = document.querySelector('[data-dsh-sidebar-root]')
+    if (!rail) return
+    // Expansion and app membership can arrive in different frames.
+    const reveal = () => {
+      const row = rail.querySelector<HTMLElement>('[data-srb-workspace-list] [role=treeitem][aria-selected=true]')
+      if (!row?.getClientRects().length) return false
+      row.scrollIntoView({block:'nearest'})
+      return true
+    }
+    const observer = new MutationObserver(() => { if (reveal()) observer.disconnect() })
+    const frame = requestAnimationFrame(() => {
+      if (!reveal()) observer.observe(rail, {childList:true, subtree:true, attributes:true, attributeFilter:['aria-selected','hidden']})
+    })
+    const timeout = setTimeout(() => observer.disconnect(), 2000)
+    return () => { cancelAnimationFrame(frame); clearTimeout(timeout); observer.disconnect() }
+  }, [current, filter, directory, factory])
   if (factory) return <FactoryProjects page={page} english={english} directory={directory} />
   if (directory) return null
   const sessionMenu = (window as Window & { __sherlockWorkspaceSidebarSkin?: {
@@ -359,7 +390,8 @@ export function SidebarRecentSessions({ page, english, directory }: { page: Rese
       }))
     } catch (error) { page.showError(error) }
   }
-  return <RecentViewport rows={rows} label={english ? 'Recent conversations' : '最近使用的会话'}
+  return <RecentViewport rows={rows} selected={current ? rows.find(row => row.sessionId === current)?.key : undefined}
+    label={english ? 'Recent conversations' : '最近使用的会话'}
     empty={page.sessionListLoading() || (app && page.appSessionsLoading(app)) ? <div data-recent-loading="" role="status" aria-busy="true" aria-label={english ? 'Loading conversations' : '正在加载会话'}>
       <i /><i /><i /><i />
     </div> : <p>{english ? 'No conversations yet' : '暂无会话'}</p>} render={row => {

@@ -6,7 +6,7 @@ export function sidebarFilter(doc: Document) {
   return isNavigationApp(app) ? app : undefined
 }
 
-type Metadata = { sidebarApps?: string[] }
+type Metadata = { sidebarApps?: string[]; office?: Record<string, unknown> }
 type Lookup = (app: NavigationApp, ids: string[]) => Promise<string[]>
 
 // Share the catalog across the expanded list and collapsed switchers. Only
@@ -41,7 +41,7 @@ export function sidebarAppSessions(lookup: Lookup, changed: () => void) {
   return {
     reset() { generation++; cache.clear(); pending.clear() },
     loading: (app: NavigationApp) => pending.has(app) && [...(cache.get(app)?.values() ?? [])].some(hit => hit.populated === undefined),
-    rows(rows: RecentSession[], app: NavigationApp, metadata: (id: string) => Metadata | undefined) {
+    rows(rows: RecentSession[], app: NavigationApp, metadata: (id: string) => Metadata | undefined, activeId?: string) {
       let hits = cache.get(app)
       if (!hits) cache.set(app, hits = new Map())
       const checkDocument = !['browser','knowledge','scheduled','plugin'].includes(app)
@@ -49,7 +49,10 @@ export function sidebarAppSessions(lookup: Lookup, changed: () => void) {
         const id = row.sessionId
         if (!id) return app === 'research' && !!row.boardId
         if (row.boardId) return app === 'research'
-        if (metadata(id)?.sidebarApps?.includes(app)) return true
+        const entry = metadata(id)
+        // A tab can preview adding another document to the current session.
+        // Only a created document or a user turn permanently joins this list.
+        if (id === activeId || entry?.sidebarApps?.includes(app) || entry?.office?.[app]) return true
         if (!checkDocument) return false
         const hit = hits.get(id)
         if (!hit || hit.time !== row.time) {

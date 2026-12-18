@@ -11,8 +11,9 @@ export function patchWorkspaceChatContent(source) {
   const blank = 'const blank = useSession((s) => s.blank);'
   const marker = '"data-ework-notes-session":sessionId,'
   if (!header.includes(blank) || !header.includes(marker)) throw Error('无法定位对话内容状态绑定。')
+  const title = header.includes('const explicitSessionTitle =') ? ' "data-workspace-owner-title":explicitSessionTitle,' : ''
   const patched = header.replace(blank, blank + '\nconst workspaceChatHasContent = useSession((s) => !!s.chat?.order?.some(key => isHomeConversationContentNode(s.chat.nodes.get(key))));')
-    .replace(marker, marker + ' "data-workspace-chat-content":workspaceChatHasContent ? "" : void 0,')
+    .replace(marker, marker + title + ' "data-workspace-chat-content":workspaceChatHasContent ? "" : void 0,')
   return source.slice(0, start) + patched + source.slice(end)
 }
 

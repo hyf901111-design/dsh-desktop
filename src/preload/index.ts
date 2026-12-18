@@ -903,8 +903,21 @@ function initializeUi(): void {
     }
     if (app === 'note' || app === 'spreadsheet' || app === 'presentation' || app === 'research') {
       await flushBeforeCreate()
-      if (!signal.aborted && request === workspaceViewRequest && workspaceSurfaceHost.current() === origin &&
-          (!sessionId || findWorkspaceSession(document)?.dataset.eworkNotesSession === sessionId)) {
+      const current = () => !signal.aborted && request === workspaceViewRequest && workspaceSurfaceHost.current() === origin &&
+        (!sessionId || findWorkspaceSession(document)?.dataset.eworkNotesSession === sessionId)
+      if (!current()) return
+      if (sessionId) {
+        const existing: string[] = await ipcRenderer.invoke('workspace-views:sidebar', app, [sessionId])
+        if (!current()) return
+        if (existing.includes(sessionId)) {
+          const target = app === 'note' ? 'notes' : app
+          handoffWorkspaceChat(sessionId, target)
+          if (!await openKnowledgeSession(document, sessionId, target, false, true)) throw Error('无法打开此会话的项目。')
+          if (origin && current()) workspaceSurfaceHost.revealConversation()
+          return
+        }
+      }
+      if (current()) {
         if (sessionId) handoffWorkspaceChat(sessionId, 'chat')
         else if (region === 'top' && surface === 'image-factory') imageFactory.restoreNewChat()
         appWelcome.open(app, sessionId)

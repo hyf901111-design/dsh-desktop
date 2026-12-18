@@ -76,3 +76,15 @@ it('routes concurrent opens across isolated worlds using only serializable paylo
     await expect(openSidebarAppSession(doc,'plugin','two')).rejects.toThrow('当前工作区暂不可用')
   } finally { await win.happyDOM.close() }
 })
+
+it('keeps a session in its created apps and temporarily shows a tab preview without saving membership', async () => {
+  const items = [row('a'),row('b'),row('c')]
+  const list = sidebarAppSessions(async () => [], vi.fn())
+  const meta = (id:string) => id === 'a' ? {office:{note:{},spreadsheet:{}}} : undefined
+  expect(list.rows(items,'note',meta)).toEqual([items[0]])
+  expect(list.rows(items,'spreadsheet',meta,'b')).toEqual(items.slice(0,2))
+  expect(list.rows(items,'spreadsheet',meta)).toEqual([items[0]])
+  expect(list.rows(items,'presentation',meta,'a')).toEqual([items[0]])
+  await vi.waitFor(()=>expect(list.loading('presentation')).toBe(false))
+  expect(list.rows(items,'presentation',meta)).toEqual([])
+})

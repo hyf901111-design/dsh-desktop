@@ -2468,8 +2468,8 @@ async function bootstrap(): Promise<void> {
     } catch { /* Unavailable or corrupt sessions stay out of the directory. */ }
     return { id, hasContent }
   }
-  // Only return content membership for the supplied catalog slice. Keep the
-  // same local-account boundary and document evidence as the workspace tabs.
+  // Project membership includes explicitly created blank documents. Keep
+  // the content-only check below separate for export and content indicators.
   registerTrustedMainWindowHandler(ipcMain, 'workspace-views:sidebar', () => mainWindow, async (_event, app, ids) => {
     const view = app === 'note' ? 'notes' : app
     if ((!workspaceContentViews.includes(view) && !isFactoryAppId(app)) ||
@@ -2480,7 +2480,10 @@ async function bootstrap(): Promise<void> {
       try {
         if (isFactoryAppId(app)) return profile && athenaFactory?.conversationLocation(profile, id)?.projectId === app
         if (view === 'image-factory') return factoryCanvases.hasSavedCanvas(id)
-        if (view === 'presentation') return presentationStore.recent({owner:integrationOwner()||'local',sessionId:id}).length > 0
+        if (view === 'presentation') return presentationStore.hasRecord({owner:identity.owner,sessionId:id})
+        if (view === 'spreadsheet') return knowledgeWorkbooks.hasRecord({owner:identity.owner,sessionId:id})
+        if (view === 'notes') return calendarNotes.hasRecord(identity.owner, id)
+        if (view === 'research' && researchCanvasStorage.peekItem('sherlock.research.session-engaged.v1:' + id) === '1') return true
         return knowledgeSessionEvidence(identity.owner, id, view).hasContent
       } catch { return false }
     })

@@ -153,7 +153,6 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   }
 
   function currentShortcut(): NavigationShortcut | 'home' | 'messaging' | undefined {
-    if (doc.documentElement.hasAttribute(workspaceModeNavigationAttribute)) return
     const surface = doc.body.dataset.workspaceSurface
     if (surface === 'app-welcome') {
       const app = doc.body.dataset.workspaceWelcomeApp
@@ -271,7 +270,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       setAttribute(newChat, 'aria-label', label('new-chat'))
       newChat.toggleAttribute('hidden', !onHome || shown.includes('new-chat'))
       const home = group.querySelector('[data-sidebar-home]')
-      if (home) setAttribute(home, 'aria-pressed', String(onHome))
+      if (home) setAttribute(home, 'aria-pressed', String(onHome || active === 'new-chat'))
       const chat = group.querySelector('[data-sidebar-chat-entry]')
       if (chat) setAttribute(chat, 'aria-label', label('new-chat'))
       const overflowActive = Boolean(authoring || active && active !== 'home' && active !== 'new-chat' && active !== 'messaging' && !shown.includes(active))

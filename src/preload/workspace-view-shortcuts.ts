@@ -32,6 +32,12 @@ export function findWorkspaceSession(document: Document, sessionId?: string) {
     header.dataset.eworkNotesSession === sessionId : !header.closest('.wSkVaW_root')?.closest('[hidden],[aria-hidden=true]'))
 }
 
+export function workspaceSessionTitle(document: Document, sessionId: string) {
+  const header = findWorkspaceSession(document, sessionId)
+  if (!header) return
+  return header.dataset.workspaceOwnerTitle?.trim() || header.querySelector('.wSkVaW_crumbCurrent')?.textContent?.trim()
+}
+
 export function workspaceViewButton(document: Document, sessionId: string, view: string) {
   if (!nativeViews.some(([id]) => id === view)) return undefined
   return findWorkspaceSession(document, sessionId)
@@ -234,9 +240,8 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
       (sessionId ? !!resident?.closest('[data-odyssey-page=home]')
         : document.documentElement.hasAttribute(workspaceModeNavigationAttribute) && !!document.querySelector(homeRoot))
     const current = managed ? (dataset.eworkResidentChatMode === surface ? dataset.eworkManagedChatTitle : undefined)
-      : fromHome ? homeTitleText()
-      : resident && !resident.closest('[data-odyssey-page=home]')
-        ? resident.querySelector('.wSkVaW_crumbCurrent')?.textContent?.trim() : undefined
+      : sessionId ? workspaceSessionTitle(document, sessionId)
+      : fromHome ? homeTitleText() : undefined
     const root = document.querySelector(`[data-workspace-surface="${surface}"]:not(body, [hidden])`)
     const destination = surface === 'app-welcome'
       ? root?.querySelector('#ew-app-welcome-recent:not([hidden]) > header') ?? header
@@ -435,10 +440,11 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
         (native && (sessionWorkspaceAppViews.some(([appView]) => appView === view) ||
           native.querySelector(`button[data-conversation-view-id="${view}"]:not(:disabled)`))))
     })
-    const signature = JSON.stringify([id, selected, language, availability, views])
+    const title = onHome && id ? workspaceSessionTitle(document, id) : undefined
+    const signature = JSON.stringify([id, selected, language, availability, views, title])
     if (updated === signature) return
     updated = signature
-    if (onHome) homeLabel.textContent = homeTitleText()
+    if (onHome) homeLabel.textContent = title || (id ? (english() ? 'Work' : '工作') : homeTitleText())
     expand(expanded)
     labelWorkspaceCustomization(edit, english())
     nav.setAttribute('aria-label', language === 'en' ? 'Workspace views' : '工作区视图')
@@ -456,7 +462,7 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
   const schedule = () => { if (!frame) frame = win.requestAnimationFrame(sync) }
   const observer = new win.MutationObserver(schedule)
   observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: [
-    'data-ework-notes-session', 'data-odyssey-home-header', 'data-odyssey-page', 'data-home-guide-board-only', 'data-home-guide-active',
+    'data-ework-notes-session', 'data-workspace-owner-title', 'data-odyssey-home-header', 'data-odyssey-page', 'data-home-guide-board-only', 'data-home-guide-active',
     'data-workspace-app-view', 'data-workspace-welcome-view', 'data-workspace-welcome-session', 'data-session-workspace-switch',
     'data-ework-resident-chat-mode', 'data-ework-managed-chat-title', 'data-ework-active-conversation-mode', 'data-workspace-surface',
     'data-app-factory-app-id', 'aria-selected', 'disabled', 'aria-hidden', 'hidden'

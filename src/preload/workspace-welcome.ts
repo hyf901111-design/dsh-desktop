@@ -5,7 +5,7 @@ import { navigationAppIcon } from './home-app-shortcuts'
 import { openKnowledgeSession } from './knowledge/session-directory'
 import { mountProjectDirectoryTopbar } from './project-directory-topbar'
 import { mountWorkspaceKnowledgeDrop } from './knowledge/office-drop'
-import { workspaceModeNavigationAttribute } from './workspace-view-shortcuts'
+import { workspaceModeNavigationAttribute, workspaceSessionTitle } from './workspace-view-shortcuts'
 import { fileEditorMode } from '../shared/file-editor.mjs'
 import type { KnowledgeDragFile } from '../shared/knowledge-drag'
 import type { WorkspaceSurfaceHost } from './workspace-surface-host'
@@ -227,7 +227,11 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
     if (!app) return
     const [heading, description, newLabel, importLabel] = appLabels[app][english() ? 'en' : 'zh']
     welcomeTopbar.dataset.workspaceWelcomeView = appLabels[app].mode
-    title.textContent = heading
+    const sessionId = doc.body.dataset.workspaceWelcomeSession
+    const session = sessionId && workspaceSessionTitle(doc, sessionId)
+    title.textContent = !sessionId ? heading : label(
+      '在' + (session ? '「' + session + '」' : '当前会话') + '中添加' + appNames[app][0],
+      'Add ' + appNames[app][1] + ' to ' + (session || 'this conversation'))
     copy.textContent = description
     create.querySelector('span')!.textContent = newLabel
     importButton.hidden = !importLabel || (app === 'note' && !actions.pickNoteFile)
@@ -331,6 +335,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
     if (!sessionId || !app || host.current()?.surface !== 'app-welcome' || doc.body.dataset.workspaceWelcomeSession ||
         !doc.documentElement.hasAttribute(workspaceModeNavigationAttribute)) return
     doc.body.dataset.workspaceWelcomeSession = sessionId
+    translate()
     host.open('app-welcome', app)
   }
   win.addEventListener('sherlock:pending-conversation-created', adoptPendingChat)

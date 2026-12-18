@@ -699,7 +699,14 @@ it('windows long lists, pages search and opens a distant session without changin
     await search.getByRole('searchbox').fill('历史会话 628')
     await hits.first().click()
     expect(await page.locator('main').textContent()).toBe('history-628')
-    expect(await rows.first().getAttribute('data-recent-key')).toBe(first)
+    const selected = page.locator('[data-recent-key="session:history-628"][aria-current=true]')
+    await expect.poll(() => selected.evaluate(el => {
+      const area = el.closest('[data-srb-navigation-scroll]').getBoundingClientRect()
+      const row = el.getBoundingClientRect()
+      return row.top >= area.top - 1 && row.bottom <= area.bottom + 1
+    })).toBe(true)
+    await scroll.evaluate(el => { el.scrollTop = 0 })
+    await expect.poll(() => rows.first().getAttribute('data-recent-key')).toBe(first)
 
     await page.goto('https://many-sessions.test/?loading')
     await page.addScriptTag({ content: bundle }); await page.addStyleTag({ content: style })
