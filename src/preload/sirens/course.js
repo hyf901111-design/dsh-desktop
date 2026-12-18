@@ -17,7 +17,7 @@ export function measure(t){
  const bar=Math.floor((t-start)/(4*q)+1e-8)
  return {section,bar,q,at:start+bar*4*q}
 }
-export const onset=e=>e.warningTime??(e.kind==='wave'?2.76:e.kind==='maelstrom'?3.1:2.75)
+export const onset=e=>e.warningTime??(e.kind==='arm'?2.76:e.kind==='maelstrom'?3.1:2.75)
 export const vortex=(g,e)=>{
  const left=eta(g,e)
  if(e.fork){
@@ -71,14 +71,16 @@ export const center=(e,left)=>e.x-(e.speed||0)*clamp(left,-1.12,6.7)
 // Usable room between the visible tips of the breakwaters, less the beam.
 export const entrance=3.34
 export const slope=.54
-export const crestAt=(g,e,x)=>-range(g,e)+slope*e.side*x
+export const sweepAt=(g,e,x)=>-range(g,e)+slope*e.side*x
 export const lockTime=e=>e.at<43?1.89:1.73
-// The breaker spills from the high face into a sloping shoulder.
-// The foam, buoyancy and danger zone end at the same part of the crest.
+// The tentacle lashes across the wake on this diagonal. It can reach
+// the hull until the last rowing bench passes the tip. Keep the helm
+// and distance coordinates identical to previously issued chest replays.
+export const aftBench=1.63
 export const taperStart=1.05,taperEnd=4.65,shelter=3.45
 export const waveStrength=x=>1-smooth((x-taperStart)/(taperEnd-taperStart))
 
-// Different problems use the same helm. Swells need a heading, pursuit
+// Different problems use the same helm. A sweeping arm needs a turn, pursuit
 // rewards a late change of course and other ships move across the bow.
 export const currentCourse=3
 function stretch(seed,leg,choice,course){
@@ -87,7 +89,7 @@ function stretch(seed,leg,choice,course){
  const side=()=>rng()<.5?-1:1,pick=(a,b)=>a+(b-a)*rng()
  const events=[]
  const add=(kind,at,x,options={})=>events.push({id:leg*20+events.length,kind,at,x,side:Math.sign(x)||1,...options})
- const roll=(at,s=side())=>add('wave',at,0,{side:s,amplitude:leg===1?1.38:pick(1.77,2.46),warningTime:leg===1?3.09:2.38})
+ const lash=(at,s=side())=>add('arm',at,0,{side:s,amplitude:leg===1?1.38:pick(1.77,2.46),warningTime:leg===1?3.09:2.38})
  const rock=(at,s)=>add('reef',at,s*pick(.38,2.31))
  const wreck=(at,s)=>add('wreck',at,s*pick(.5,1.92),{speed:side()*pick(.58,.96)})
  const shoal=(at,s)=>add('maelstrom',at,s*pick(.78,2.47))
@@ -101,19 +103,19 @@ function stretch(seed,leg,choice,course){
  const between=(lo,hi)=>lo+banksRng()*(hi-lo)
  const a=side(),b=side()
  if(leg===1){
-   // A low, readable swell lets the player steer immediately after boarding.
-   if(brisk)roll(pick(1.92,2.12),-a)
+   // The first arm rises alone, before the Sirens join in.
+   if(brisk)lash(pick(1.92,2.12),-a)
    singer(pick(4.89,5.41),a)
    const first=side()>0
    if(banks){
      ;(first?rock:wreck)(pick(8.18,8.52),a)
      singer(pick(11.05,11.29),-a)
      rock(pick(13.23,13.45),a)
-     roll(pick(15.41,15.68),b)
+     lash(pick(15.41,15.68),b)
    }else{
      ;(first?rock:wreck)(pick(8.27,8.75),-a)
      ;(first?wreck:rock)(pick(11.63,11.92),a)
-     roll(pick(14.5,14.9),b)
+     lash(pick(14.5,14.9),b)
    }
    add('island',pick(18.38,18.82),pick(-.44,.44))
  }else if(leg===2){
@@ -127,14 +129,14 @@ function stretch(seed,leg,choice,course){
      // Clear the rear fin before bracing, then allow a full change of bank.
      if(banks)singer(between(34.54,34.68),-a)
      chase(brisk?pick(36.26,36.56):pick(36.56,37.11))
-     if(brisk)roll(pick(38.36,38.53),b)
+     if(brisk)lash(pick(38.36,38.53),b)
    }else{
      // An outbound convoy. Watch the direction of the sails and cut
-     // astern of each merchant as it passes, with a swell between groups.
+     // astern of each merchant as it passes, with a tentacle between groups.
      trader(pick(22.6,23.18),a)
      if(banks)singer(between(24.83,24.94),a)
      trader(banks?pick(26.63,26.87):pick(25.82,26.2),-a)
-     roll(pick(28.67,29.13),b)
+     lash(pick(28.67,29.13),b)
      // The last trader and the reef require opposite turns. Budget
      // from the passing stern, not the centre of the ship.
      wreck(pick(31.26,31.59),a)
@@ -145,13 +147,13 @@ function stretch(seed,leg,choice,course){
    add('maelstrom',pick(40.61,41.02),side()*pick(.12,.43),{fork:true,warningTime:3.18})
  }else if(leg===3){
    if(choice){
-     roll(pick(44.62,45),a)
-     roll(banks?pick(46.83,47.04):pick(47.11,47.52),-a)
+     lash(pick(44.62,45),a)
+     lash(banks?pick(46.83,47.04):pick(47.11,47.52),-a)
      if(banks)singer(between(48.52,48.62),b)
      ;(rng()<.5?trader:wreck)(banks?pick(50.81,50.94):pick(50.25,50.54),b)
-     roll(pick(52.52,52.85),b)
+     lash(pick(52.52,52.85),b)
      shark(pick(55.05,55.38),-b)
-     roll(pick(57.42,57.84),a)
+     lash(pick(57.42,57.84),a)
      rock(pick(59.8,60.24),-a)
    }else{
      // Leave room to change banks after fighting an eddy. Even the
@@ -166,12 +168,12 @@ function stretch(seed,leg,choice,course){
    }
    // The last singer occupies a single point in the world. Once past
    // the rock her call falls away and there is only open sea ahead.
-   if(brisk)roll(pick(62.29,62.48),b)
+   if(brisk)lash(pick(62.29,62.48),b)
    singer(pick(64.54,65.06),banks&&choice?-b:b)
    if(banks)add('reef',between(66.99,67.19),(choice?b:-b)*between(1.68,2.51))
    chase(pick(69.12,69.6))
    const shore=side()
-   roll(pick(72.52,72.9),-shore)
+   lash(pick(72.52,72.9),-shore)
    wreck(pick(75.64,75.98),shore)
    if(brisk)rock(pick(78.37,78.64),-shore)
    add('cove',81.98,shore*pick(2.19,3.33),{warningTime:5.96})
@@ -234,11 +236,13 @@ export function step(g,dt,command,signal){
      if(left<4&&!e.heard){e.heard=true;signal('song',e)}
      continue
    }
-   if(e.kind==='wave'){
-     // The steep forward face pushes the bow down-wave, then the
-     // back of the swell eases it the other way as the crest passes.
-     const a=crestAt(g,e,g.x)
+   if(e.kind==='arm'){
+     // The displaced water shoves the bow. Only the arm can cause damage.
+     const a=sweepAt(g,e,g.x)
      surge+=e.side*e.amplitude*waveStrength(g.x*e.side)*.73*a*Math.exp(-.22*a*a)
+   }
+   if(e.kind==='arm'&&!e.falling&&left<.79){
+     e.falling=true;signal('lash',e)
    }
    if(e.kind==='maelstrom')spin+=vortex(g,e)
    if(left<=onset(e)&&!e.warning){
@@ -289,22 +293,24 @@ export function step(g,dt,command,signal){
    const left=e.at-g.t
    if(left>.66)break
    const z=range(g,e)
-   if(e.kind==='wave'){
-     const crest=crestAt(g,e,g.x)
-     // Remember a stroke from first contact at the bow. A late stroke
-     // still works until the breaker has washed past the aft benches.
-     if(crest>=-3.12&&g.steer*e.side>.36)e.braced=true
-     if(crest<0)continue
+   if(e.kind==='arm'){
+     const sweep=sweepAt(g,e,g.x)
+     // A turn away from the base, anywhere between bow and stern,
+     // lets the ship slip over the arm before it curls around the hull.
+     if(!e.braced&&sweep>=-3.12&&g.steer*e.side>.36){
+       e.braced=true;e.slipAt=g.d
+     }
+     if(sweep<0)continue
      const clear=g.x*e.side>=shelter
-     if(!e.braced&&!clear&&crest<1.63)continue
+     if(!e.braced&&!clear&&sweep<aftBench)continue
      e.done=true
      if(e.braced){
-       // On the low shoulder the same turn only picks up a small push.
+       // Beyond the tip the wake gives only a small push.
        // A full surge there would erase the next crossing's steering time.
        g.surfGain=.18+.82*waveStrength(g.x*e.side)
        g.boost=1.54;signal('surf',e)
      }else if(!clear){
-       g.vx=-e.side*4.6;e.hit=true
+       g.vx=-e.side*4.6;e.hit=true;e.hitAt=g.t
        if(damage(g,e,signal))return 'lost'
      }
      continue

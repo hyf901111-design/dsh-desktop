@@ -129,8 +129,26 @@ export async function playSirens(claim, crossing) {
       await wait(hint)
       await page.evaluate(() => { window.voyage.tick(0.4) })
     }
+    // Exercise the normal animation path on retry. The credit and unit must be
+    // readable immediately, even before the lid finishes moving.
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
     await chest.click()
     await page.waitForFunction(() => !!window.panel.firstElementChild.shadowRoot.querySelector('.loot.opened'))
+    const receiptFits = async () => {
+      assert.equal(await page.locator('aside h2').innerText(), 'Chest Reward')
+      const result = await page.locator('.loot.opened div').evaluate(receipt => {
+        const panel = receipt.closest('aside').getBoundingClientRect()
+        return Array.from(receipt.children, line => {
+          const rect = line.getBoundingClientRect()
+          const style = getComputedStyle(line)
+          return rect.height > 0 && rect.top >= panel.top && rect.bottom <= panel.bottom &&
+            rect.left >= panel.left && rect.right <= panel.right && Number(style.opacity) >= 0.8 &&
+            style.animationName === 'none'
+        })
+      })
+      assert.deepEqual(result, [true, true, true], JSON.stringify(page.viewportSize()))
+    }
+    await receiptFits()
     await page.evaluate(() => { window.voyage.tick(1.5); window.voyage.paint() })
     await wait('5-hour quota restored')
     assert.equal(await page.locator('.loot.opened strong').innerText(), '+20%')
@@ -142,6 +160,16 @@ export async function playSirens(claim, crossing) {
     assert.equal(await pixel(), 255 - dark)
     assert.equal(await page.locator('.loot.opened strong').innerText(), '+20%')
     await shot('sirens-receipt-light')
+    const viewport = page.viewportSize()
+    for (const [width, height] of [[300, 400], [844, 390], [320, 568]]) {
+      await page.setViewportSize({ width, height })
+      await receiptFits()
+      const bounds = await back.boundingBox()
+      assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width && bounds.y + bounds.height <= height)
+      await shot('sirens-receipt-' + width)
+    }
+    await page.setViewportSize(viewport)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     await theme('dark')
     await back.click()
     await page.locator('#game[mode=home]').waitFor()

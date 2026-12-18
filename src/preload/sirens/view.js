@@ -1,5 +1,6 @@
 import * as T from 'three'
 import * as M from './forms.js'
+import {tentacle} from './tentacle.js'
 import {voiceAt} from './siren-voice.js'
 import {sky} from './sky.js'
 import {ocean,disturbance,rollerHeight} from './seascape.js'
@@ -17,7 +18,7 @@ export function world(canvas,overlay){
  const p=overlay.getContext('2d')
  let W,H,aspect,tilt,refW,refH,heavens
  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
- const models={song:M.siren,reef:M.shoal,island:M.island,maelstrom:()=>new T.Group(),
+ const models={arm:()=>tentacle(M.ink),song:M.siren,reef:M.shoal,island:M.island,maelstrom:()=>new T.Group(),
    shark:M.shark,pursuit:M.shark,wreck:M.wreck,ship:M.merchant}
  const pool=Object.fromEntries(Object.keys(models).map(k=>[k,[]]))
  const rain=random(7912)
@@ -90,10 +91,10 @@ export function world(canvas,overlay){
    const rolls=frame.rolls.value
    let visible=0
    for(const e of g.events){
-     if(e.kind!=='wave')continue
+     if(e.kind!=='arm')continue
      const left=eta(g,e)
-     if(left>=3.36||left<=-1.18)continue
-     const height=e.amplitude*smooth((3.36-left)/1.1)*smooth((left+1.18)/.72)*(1-smooth(sink/.5))
+     if(left>=1.12||left<=-1.18)continue
+     const height=.17*e.amplitude*smooth((1.12-left)/.98)*smooth((left+1.18)/.72)*(1-smooth(sink/.5))
      rolls[visible++].set(-range(g,e),slope*e.side,height)
    }
    for(let j=visible;j<rolls.length;j++)rolls[j].set(0,0,0)
@@ -143,12 +144,13 @@ export function world(canvas,overlay){
    const encounters=g.events.slice()
    if(g.title)encounters.push({kind:'song',cover:true,side:1,x:4.16,at:t+2})
    for(const e of encounters){
-     if(e.kind==='wave'||e.kind==='cove')continue
+     if(e.kind==='cove')continue
      const left=eta(g,e),song=e.kind==='song',pursuit=e.kind==='pursuit'
      // Neither singer tracks the ship. Each rock has the same fixed
      // world coordinate before and after the ship draws level with it.
      const dz=e.cover?-11.4+s:-range(g,e)-(s-g.d)
      if(pursuit?e!==hunt:dz< -80||dz>9)continue
+     if(e.kind==='arm'&&(left>onset(e)+.55||left< -1.24))continue
      const {mesh:o,foam}=place(e)
      const F=foam.material.uniforms
      const since=onset(e)-left
@@ -156,6 +158,21 @@ export function world(canvas,overlay){
      F.age.value=Math.max(0,song?4.1-left:since)
      F.side.value=e.side
      F.strength.value=song?call(left):smooth((since+.45)*1.6)
+     if(e.kind==='arm'){
+       o.userData.pose(g,e,dz,clock,sink,waveY)
+       foam.position.set(0,.04,dz)
+       F.age.value=since+.55
+       F.strength.value=smooth((since+.55)/.43)*smooth((left+1.23)/.56)*(1-smooth(sink/.88))
+       F.gap.value=smooth((.91-left)/.77)
+       if(dt&&!broken&&!reduced.matches){
+         if(since>.16&&since<.85)splash(-6.3*e.side,waveY(-6.3*e.side,dz)+.25,dz,3)
+         if(left<.48&&left>.09){
+           const u=-6.3+9*smooth((.48-left)/.39),v=dz+slope*u
+           splash(u*e.side,waveY(u*e.side,v)+.22,v,3)
+         }
+       }
+       continue
+     }
      if(e.kind==='maelstrom'){
        F.age.value*=1.68;F.gap.value=e.fork?1.82:1
        continue
@@ -265,7 +282,7 @@ export function world(canvas,overlay){
    mast.rotation.z=-.018*g.pull
    let fold=0
    for(const e of encounters){
-     if(e.kind==='wave'||e.cover||e.kind==='pursuit')continue
+     if(e.cover||e.kind==='pursuit')continue
      fold=Math.max(fold,smooth((5.73-Math.abs(range(g,e)))/2.41))
    }
    fold=Math.max(fold,furl)

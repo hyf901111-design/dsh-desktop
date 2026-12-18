@@ -2,7 +2,7 @@ import * as T from 'three'
 import {random} from './course.js'
 import {crests,wordmark} from './crests.js'
 const pi=Math.PI, V=(...p)=>new T.Vector3(...p)
-const ink=new T.ShaderMaterial({
+export const ink=new T.ShaderMaterial({
 side:T.DoubleSide,
 vertexShader:'attribute float ink; varying float tone; varying vec3 local; varying float depth; void main(){vec4 p=modelViewMatrix*vec4(position,1.); tone=ink; local=position;depth=-p.z;gl_Position=projectionMatrix*p;}',
 fragmentShader: 'varying float depth; varying float tone; varying vec3 local; float hash(vec2 p){vec3 q=fract(p.xyx*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}void main(){vec2 p=floor(gl_FragCoord.xy);float grain=hash(floor(local.xy*32.+local.z*13.));float pat=mod(p.x+p.y,2.)*.37+grain*.42+hash(p)*.21;float x=clamp(tone,0.,1.);float b=step(pat,(x-.5)*.82+.50);if(x<.01)b=0.;if(x>.99)b=1.;if(depth>46.&&hash(p) <smoothstep(46.,74.,depth))discard;gl_FragColor=vec4(vec3(b),1.);}'

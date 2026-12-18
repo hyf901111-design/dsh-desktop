@@ -110,9 +110,12 @@ function event(key,e){
    if(e.kind==='maelstrom'){
      for(let j=0;j<3;j++)surf(1.04,.19,740+310*j,j%2?.79:-.79,j*.49)
      note(36,1.8,.13,0,'triangle',-12,pan)
-   }else if(e.kind==='wave'){
-     surf(1.17,.21,2130,-pan)
-     surf(1.19,.29,3490,0,.77)
+   }else if(e.kind==='arm'){
+     // Bubbles and a low, rising call from the root of the arm.
+     surf(.92,.28,890,-pan)
+     surf(.73,.21,2590,-pan,.32)
+     note(31,1.04,.115,0,'triangle',7,-pan)
+     note(38,.76,.065,.13,'triangle',-5,-pan)
    }else if(e.kind==='pursuit'){
      for(const t of [0,.68,1.18])note(33,.41,.137,t,'triangle',4,pan*.5)
    }else if(e.kind==='ship'){
@@ -121,6 +124,11 @@ function event(key,e){
    }else if(e.kind==='cove'){
      for(const t of [0,.63])note(77,1.48,.114,t,'triangle',0,pan)
    }else if(e.kind==='shark')surf(1.02,.15,1700,-pan)
+ }
+ if(key==='lash'){
+   surf(.57,.28,1920,-e.side*.63)
+   surf(.49,.24,3230,e.side*.24,.28)
+   note(43,.53,.105,0,'triangle',-18,-e.side*.45)
  }
  if(key==='rush'){
    surf(.63,.23,3400,0)
@@ -169,7 +177,7 @@ const cause={
  maelstrom:'The whirlpool dragged your ship under.',
  pursuit:'A shark smashed through the stern.',shark:'A shark rammed the hull.',
  ship:'A merchant ship struck you broadside.',
- wave:'A wave broke over the deck.',cove:'The reef at the mouth of the cove tore the hull open.'
+ arm:'A tentacle crushed the hull.',cove:'The reef at the mouth of the cove tore the hull open.'
 }
 const sinkTime=2.74
 function breakKeel(){
@@ -283,7 +291,7 @@ function cue(e){
  if(!e)return 'Furl the sail. The beach is close.'
  const left=eta(g,e)
  if(e.kind==='cove')return e.struck?'The keel is caught on the reef.':'An island beyond the reefs!'
- if(e.kind==='wave'&&left<onset(e))return 'The sea is breaking.'
+ if(e.kind==='arm'&&left<onset(e))return e.falling?'The tentacle strikes!':'A tentacle rises from the deep.'
  if(e.kind==='pursuit'&&e.warning)return 'A fin in our wake.'
  if(Math.abs(g.pull)>.05)return 'The song pulls at the helm.'
  if(e.kind==='island'&&left<3.51)return 'Two passages around the shrine.'
@@ -294,7 +302,7 @@ function cue(e){
  if(e.kind==='reef'&&left<3.14)return 'Gulls circle a reef.'
  if(e.kind==='wreck'&&left<3.14)return 'A mast drifts in the swell.'
  if(g.run-g.hurtAt<.7)return g.hp===1?'One more hit will sink us!':'The hull took a hit!'
- if(g.boost>1.04)return 'We caught the wave!'
+ if(g.boost>1.04)return 'Clear of its grasp!'
  if(g.t>65)return 'The song is behind us.'
  return g.strait||g.path||'The strait lies ahead.'
 }

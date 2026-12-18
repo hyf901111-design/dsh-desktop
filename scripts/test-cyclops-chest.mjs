@@ -26,9 +26,9 @@ function crossing(seed, retry = false, course = 1) {
       else if (e?.kind === 'cove') aim = e.x
       else if (e?.kind === 'island' || e?.fork) aim = 4.95
       else if (e?.pack) aim = g.events.filter(o => o.pack).reduce((x,o) => x + o.x / 2, 0)
-      else if (e && e.kind !== 'pursuit' && e.kind !== 'wave') aim = -Math.sign(e.x) * 4.8
+      else if (e && e.kind !== 'pursuit' && e.kind !== 'arm') aim = -Math.sign(e.x) * 4.8
       const off = aim - g.x - .18 * g.vx
-      if (e?.kind === 'wave' && e.at - g.t < .83) axis = e.side
+      if (e?.kind === 'arm' && e.at - g.t < .83) axis = e.side
       else if (e?.kind === 'pursuit' && e.locked) axis = e.x > 0 ? -1 : 1
       else axis = Math.abs(off) > .45 ? Math.sign(off) : 0
     }

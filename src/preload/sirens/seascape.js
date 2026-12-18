@@ -159,7 +159,7 @@ export function ocean(){
 // Waterline marks belong to the object and are depth tested against the
 // whole scene. Each silhouette breaks the moon path in its own way.
 export function disturbance(kind,frame){
- const name={beach:'BEACH',breakup:'WRECKAGE',island:'SHOAL',maelstrom:'MAEL',song:'CALL',ship:'DRIFT',shark:'FIN',pursuit:'FIN',wreck:'DRIFT',reef:'SHOAL'}[kind]
+ const name={arm:'LASH',beach:'BEACH',breakup:'WRECKAGE',island:'SHOAL',maelstrom:'MAEL',song:'CALL',ship:'DRIFT',shark:'FIN',pursuit:'FIN',wreck:'DRIFT',reef:'SHOAL'}[kind]
  const m=new T.ShaderMaterial({
    defines:{[name]:1},
    uniforms:{...frame,age:{value:0},strength:{value:0},side:{value:0},gap:{value:0}},
@@ -174,6 +174,19 @@ export function disturbance(kind,frame){
     float fleck=h(floor(vec2(p.x*12.,p.y*20.-t*2.)));
     float glint=h(floor(vec2(p.x*2.+sin(p.y*9.+t),p.y*15.-t)));
     float f=0.,shade=0.;
+    #ifdef LASH
+       float x=p.x*side, y=-p.y;
+       float r=length(vec2((x+6.3)*.84,y))+.15*sin(x*4.+y*5.-t*2.)+.12*glint;
+       float edge=abs(y-.54*x+.13*glint);
+       float crest=abs(fract(r*.46-t*.84)-.5);
+       shade=1.-smoothstep(.95,2.85,r);
+       if(r<min(4.6,1.1+t*4.7)&&crest<.104&&fleck>.16+.118*r)f=1.;
+       if(abs(r-1.34)<.21+.41*glint&&fleck>.25)f=1.;
+       if(x>-8.6&&x<mix(-6.6,2.85,gap)){
+          float ridge=abs(edge-1.22-.24*sin(4.*x+t*8.));
+          if(ridge<.21+.31*glint&&fleck>.26+.64*ridge)f=1.;
+       }
+    #endif
     #ifdef WRECKAGE
        fleck=h(floor(p*vec2(29.,44.)));
        float r=length(p*vec2(1.,.83))+.12*sin(7.*p.x+t)+.14*glint;
@@ -253,6 +266,6 @@ export function disturbance(kind,frame){
     gl_FragColor=vec4(vec3(f),1.);
    }`
  })
- const span=kind==='song'?26:kind==='maelstrom'?19:14
+ const span=kind==='song'?26:kind==='arm'?20:kind==='maelstrom'?19:14
  const mesh=new T.Mesh(new T.PlaneGeometry(span,kind==='song'?26:kind==='maelstrom'?19:11,Math.round(span*3),kind==='song'||kind==='maelstrom'?64:30),m);mesh.rotation.x=-Math.PI/2;return mesh
 }
