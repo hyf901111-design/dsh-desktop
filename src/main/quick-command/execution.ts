@@ -1,4 +1,4 @@
-import { clientDestination, type CommandDestination } from '../../shared/command-navigation'
+import { clientCommands, type ClientTarget } from '../../shared/command-navigation'
 import { applicationRequest, selectWindow } from '../../../packages/dsh-research-task-runtime/quick-command-observation.js'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
@@ -45,8 +45,8 @@ export class CommandExecution {
   constructor(private rpc: Rpc, private path: string, private refreshModels?: RefreshModels,
     private openWebsite?: (target: WebTarget, signal: AbortSignal) => Promise<void>,
     private inspectBrowser?: InspectBrowser,
-    private navigate?: (app:CommandDestination, signal:AbortSignal, address?:string) => Promise<void>,
-    private monitor?:MonitorWindow) {}
+    private navigate?: (app:ClientTarget, signal:AbortSignal, address?:string) => Promise<void>,
+    private monitor?:MonitorWindow, readonly clientFocused:()=>boolean=()=>false) {}
 
   // Warm the workspace while the user speaks. No microphone, model or desktop lease here.
   prepare() {
@@ -241,7 +241,7 @@ export class CommandExecution {
 
   steer(text: string) {
     const active = this.running
-    if (!active || active.signal.aborted || clientDestination(text) || clientBrowserRequest(text) ||
+    if (!active || active.signal.aborted || clientCommands(text,this.clientFocused()) || clientBrowserRequest(text) ||
       commandWebsite(text) || websiteSequence(text)) return false
     // A send and close pair needs its own fresh observation and receipt.
     if (active.delivery || process.platform==='darwin' && sendThenClose(text)) return false
@@ -250,29 +250,32 @@ export class CommandExecution {
     return true
   }
 
-  async run(text: string, stop: AbortSignal, progress: (label: string) => void, ready?: () => void) {
+  async run(text: string, stop: AbortSignal, progress: (label: string) => void, ready?: () => void, preferClient = this.clientFocused()) {
     const cancel = new AbortController()
     const signal = AbortSignal.any([stop, cancel.signal, this.lifetime.signal, AbortSignal.timeout(600_000)])
     signal.throwIfAborted()
     const previous = this.recent
     this.recent = undefined
-    const local = clientDestination(text)
+    const local = this.navigate && clientCommands(text, preferClient)
     const browser = !local && this.navigate ? clientBrowserRequest(text) : undefined
     const followBrowser = previous?.clientBrowser && Date.now()-previous.at<180_000
     const input = browser ?? (!local && followBrowser ? clientBrowserInput(text) : undefined)
     if (this.navigate && (local || input)) {
       this.session = undefined
-      if (local || browser) {
-        await this.navigate(local?.app ?? 'browser',signal)
-        signal.throwIfAborted()
-      }
+      if (local) {
+        for (const step of local) {
+          signal.throwIfAborted()
+          await this.navigate(step.target,signal)
+        }
+      } else if (browser) await this.navigate('browser',signal)
+      signal.throwIfAborted()
       if (input) {
         await this.navigate('browser',signal,input.address)
         signal.throwIfAborted()
       }
-      if (local?.app==='browser' || input) this.recent = {at:Date.now(),clientBrowser:true}
+      if (local?.at(-1)?.target==='browser' || input) this.recent = {at:Date.now(),clientBrowser:true}
       if (input) return input.query ? '已在客户端浏览器请求搜索「'+input.query+'」' : '已在客户端浏览器请求打开 '+new URL(input.address).hostname
-      return '已打开客户端' + local!.label
+      return local!.map(step=>step.message).join('，')
     }
     const direct = this.openWebsite && commandWebsite(text)
     const website = direct ?? (this.openWebsite && this.inspectBrowser && websiteSequence(text))

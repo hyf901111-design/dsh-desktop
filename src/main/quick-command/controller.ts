@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { ResearchVoiceController } from '../state/research-voice'
 import type { ResearchVoiceEvent, ResearchVoiceRequest, ResearchVoiceState } from '../../shared/research-voice'
 import type { CommandExecution } from './execution'
+import { clientCommands } from '../../shared/command-navigation'
 import { cleanSpeech, stopCommand } from './utterance'
 import { endListening, sendRequestKey, VoiceIntent } from './voice-intent'
 import { GameControls, type GameTarget } from './game'
@@ -25,7 +26,7 @@ export class CommandController {
   private loudFrames = 0
   private lastSend = ''
   private task?: AbortController
-  private pending: string[] = []
+  private pending: { text: string; preferClient?: boolean }[] = []
   private latest = ''
   private draining?: Promise<void>
   private disposed = false
@@ -33,7 +34,7 @@ export class CommandController {
   private view: CommandView = { partial:'', level:0, running:false, message:'', error:false }
 
   constructor(private voice: Pick<ResearchVoiceController, 'startCommand' | 'stop' | 'cancel'>,
-    private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer'>>, private draw: (state: CommandView) => void,
+    private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer' | 'clientFocused'>>, private draw: (state: CommandView) => void,
     bindGame:()=>GameTarget|undefined=()=>undefined) {
     this.game=new GameControls(bindGame,message=>this.update({message}))
   }
@@ -111,7 +112,7 @@ export class CommandController {
       case 'utterance': {
         let ignored: string | undefined
         const text = this.intent.accept(event.text,Date.now(),message=>{ignored=message},event.clearSpeech,
-          speech=>this.game.recognizes(speech) ? true : this.game.active ? false : undefined)
+          speech=>this.game.recognizes(speech) ? true : this.game.active ? false : undefined, this.execution.clientFocused?.())
         this.loudFrames = 0
         this.update({speech:'listening', level:0})
         if (!text) {
@@ -182,7 +183,9 @@ export class CommandController {
     if (!spoken) this.cancelTasks()
     this.latest = text
     this.update({running:true, message:text, error:false})
-    this.pending.push(text)
+    // Keep the window context at the end of dictation. An earlier task may
+    // move focus before a queued Odyssey command gets its turn.
+    this.pending.push({ text, preferClient: this.execution.clientFocused?.() })
     this.forwardSpeech()
     this.startDrain()
   }
@@ -191,19 +194,23 @@ export class CommandController {
   // Only setup, a target switch or cancellation needs a separate run.
   private forwardSpeech() {
     if (!this.task || this.task.signal.aborted) return
-    while (this.pending.length && this.execution.steer?.(this.pending[0]!)) this.pending.shift()
+    while (this.pending.length) {
+      const { text, preferClient } = this.pending[0]!
+      if (clientCommands(text, preferClient) || !this.execution.steer?.(text)) break
+      this.pending.shift()
+    }
   }
 
   private startDrain() {
     if (this.draining || !this.pending.length) return
     this.draining = Promise.resolve().then(async () => {
       while (this.pending.length) {
-        const text = this.pending.shift()!
+        const { text, preferClient } = this.pending.shift()!
         const task = this.task = new AbortController()
         try {
           const result = await this.execution.run(text, task.signal, label => {
             if (!task.signal.aborted && !this.pending.length) this.update({message:label + ' · ' + this.latest})
-          }, () => this.forwardSpeech())
+          }, () => this.forwardSpeech(), preferClient)
           if (!task.signal.aborted && !this.pending.length) this.update({running:false, message:result, error:false})
         } catch (error) {
           if (!task.signal.aborted) {

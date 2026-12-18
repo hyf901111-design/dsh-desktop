@@ -45,6 +45,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     if (!parent || parent.isDestroyed() || parent.webContents.isDestroyed() || (!listen && !parent.isFocused())) return
     const contents = parent.webContents
     const host = parent
+    const openedFromClient = parent.isFocused()
     driver.warm()
     const placement = () => {
       const host = parent.getBounds()
@@ -150,7 +151,8 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
           if (request !== id || !isTrustedMainWindowEvent(event, host)) return
           cleanup()
           if (ok === true) resolve()
-          else reject(Error('客户端页面未打开，请检查当前工作区'))
+          else if (typeof app === 'object' && app.kind === 'project') reject(Error('未能打开唯一匹配的项目，请在最近项目中核对名称'))
+          else reject(Error(typeof app === 'string' ? '客户端页面未打开，请检查当前工作区' : '当前页面无法完成此操作，请检查工作区'))
         }
         function abort() {
           cleanup()
@@ -163,7 +165,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
         catch { abort() }
       })
       if (!signal.aborted && !host.isDestroyed()) host.show()
-    }, monitorWindow)
+    }, monitorWindow, () => !host.isDestroyed() && (host.isFocused() || openedFromClient && !window.isDestroyed() && window.isFocused()))
     let metering = false, speaking = false
     function bindGame():GameTarget|undefined {
       if (locked || contents.isDestroyed() || host.isDestroyed()) return

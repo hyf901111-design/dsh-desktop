@@ -972,12 +972,12 @@ function KnowledgeWorkspace({ bridge, host, document }: { bridge: Bridge; host: 
         </nav>
       </div>
       <div className="knowledge-header-tabs">
-        <button type="button" aria-current={tab === 'files' ? 'page' : undefined} onClick={() => {
+        <button type="button" data-knowledge-section="files" aria-current={tab === 'files' ? 'page' : undefined} onClick={() => {
           setTab('files')
           setSessionMode(undefined)
           setCloudActive(false)
         }}>文件资料</button>
-        <button type="button" aria-current={tab === 'memory' ? 'page' : undefined} onClick={() => {
+        <button type="button" data-knowledge-section="memory" aria-current={tab === 'memory' ? 'page' : undefined} onClick={() => {
           setMenu(undefined)
           setDraftFilter(undefined)
           setTab('memory')

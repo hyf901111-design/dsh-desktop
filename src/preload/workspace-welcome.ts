@@ -42,6 +42,23 @@ export type OfficeWelcomeLaunch = { file?: WelcomeFile }
 type Project = { id: string; title?: string; workspace?: string; updatedAt: number }
 type ProjectReply = { projects: Project[]; loading: boolean }
 
+export function requestWorkspaceProjects(doc: Document, app: WorkspaceWelcomeApp): ProjectReply | undefined {
+  const win = doc.defaultView!
+  const requestId = win.crypto.randomUUID()
+  let result: ProjectReply | undefined
+  const receive = (event: Event) => {
+    const detail = (event as CustomEvent).detail
+    if (detail?.requestId === requestId) result = detail
+  }
+  win.addEventListener('sherlock:workspace-app-projects-reply', receive)
+  try {
+    win.dispatchEvent(new win.CustomEvent('sherlock:workspace-app-projects-request', {
+      detail: { requestId, mode: appLabels[app].mode }
+    }))
+    return result
+  } finally { win.removeEventListener('sherlock:workspace-app-projects-reply', receive) }
+}
+
 export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHost, actions: {
   create(app: WorkspaceWelcomeApp, signal: AbortSignal, file?: WelcomeFile, sessionId?: string): Promise<unknown>
   flush(): Promise<void>
@@ -116,23 +133,6 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
   let projectSnapshot: ProjectReply | undefined
   host.register('app-welcome', root)
 
-  function request(): ProjectReply | undefined {
-    if (!app) return
-    const requestId = win.crypto.randomUUID()
-    let result: ProjectReply | undefined
-    const receive = (event: Event) => {
-      const detail = (event as CustomEvent).detail
-      if (detail?.requestId === requestId) result = detail
-    }
-    win.addEventListener('sherlock:workspace-app-projects-reply', receive)
-    try {
-      win.dispatchEvent(new win.CustomEvent('sherlock:workspace-app-projects-request', {
-        detail: { requestId, mode: appLabels[app].mode }
-      }))
-      return result
-    } finally { win.removeEventListener('sherlock:workspace-app-projects-reply', receive) }
-  }
-
   async function run(operation: (app: WorkspaceWelcomeApp, signal: AbortSignal) => Promise<unknown>) {
     if (!app || pending) return
     const controller = new AbortController()
@@ -157,7 +157,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
 
   function showProjects(retry = true) {
     win.clearTimeout(retryTimer)
-    projectSnapshot = request()
+    projectSnapshot = app && requestWorkspaceProjects(doc, app)
     if (!projectSnapshot || projectSnapshot.loading && !projectSnapshot.projects.length) {
       if (retry) retryTimer = win.setTimeout(() => showProjects(false), 800)
     }

@@ -1,35 +1,168 @@
-// Only explicit, standalone client destinations. Never interpret a page, a
-// model answer, quoted text or a partially recognized sentence as navigation.
+// Only whole, final imperatives are eligible. Document titles and search
+// terms are data. They never become a selector, command or URL.
+const projects = {
+  '研究':'research', '看板':'research', '研究看板':'research', '研究工作台':'research',
+  '笔记':'note', '表格':'spreadsheet', '电子表格':'spreadsheet',
+  '演示':'presentation', '演示文稿':'presentation', '幻灯片':'presentation', 'PPT':'presentation'
+} as const
 const destinations = {
-  '浏览器':'browser', '知识库':'knowledge', '插件':'plugin', '插件中心':'plugin',
-  '定时任务':'scheduled', '消息':'messaging', '聊天':'messaging', '图片工厂':'image-factory',
+  ...projects, '浏览器':'browser', '知识库':'knowledge', '插件':'plugin', '插件中心':'plugin',
+  '定时任务':'scheduled', '计划任务':'scheduled', '消息':'messaging', '聊天':'messaging',
+  '图片工厂':'image-factory', '图像工厂':'image-factory', '图像':'image-factory', '图片':'image-factory',
+  '主页':'home', '首页':'home', '工作首页':'home', '工作主页':'home',
   '独眼巨人':'odyssey-cyclops', '独眼巨人游戏':'odyssey-cyclops'
 } as const
+export type ProjectApp = typeof projects[keyof typeof projects]
 export type CommandDestination = typeof destinations[keyof typeof destinations]
+export type ClientControl =
+  | { kind: 'panel'; panel: 'left' | 'bottom' | 'right'; open: boolean }
+  | { kind: 'order'; recent: boolean }
+  | { kind: 'new-session' | 'recent-projects' | 'back-to-welcome' | 'close-search' }
+  | { kind: 'project'; app: ProjectApp; title: string }
+  | { kind: 'search'; query: string }
+  | { kind: 'knowledge'; section: 'memory' | 'files' }
+  | { kind: 'plugin'; page: 'market/plugin' | 'skills' | 'mcp' | 'plugins' | 'apps' }
+  | { kind: 'tab'; tab: 'work' | 'files' | 'knowledge' }
+export type ClientTarget = CommandDestination | ClientControl
+type Step = { target: ClientTarget; message: string }
 
-const client = /^(?:E\s*Work(?:\s*Odyssey)?(?:\s*客户端)?|奥德赛(?:客户端)?|当前客户端|客户端|应用内|内置)\s*(?:里面|里边|里|当中|中|内)?的?\s*/iu
-const verb = /^(?:打开|进入|切换到|切到|启动)(?:一下)?\s*/u
+const client = /^(?:(?:E\s*Work\s*)?(?:Odyssey|奥德赛|奥德塞|奥迪赛)(?:\s*客户端)?|E\s*Work(?:\s*客户端)?|当前客户端|客户端|应用内|内置)\s*(?:里面|里边|里|当中|中|内)?的?[，,:：\s]*/iu
+const polite = /^(?:(?:请你?|麻烦你?|你帮我|帮我|给我|帮忙|替我|先|再|接着|然后|现在)[，,\s]*)+/u
+const verb = /^(?:打开|进入|切换到|切到|启动|回到|返回到?|转到|显示|查看|前往|去)(?:一下)?\s*/u
+const forbidden = /[\r\n?？]|^(?:不|别|如果|假如|比如|他说|她说|刚才|听说|我说|能否|你能)|(?:吗|呢|了没|好不好|行不行|是不是|怎么样|怎么办)[呀啊吧]?[。！!]?$/u
+
+// Accept the client name before or after the verb. A bare destination is
+// eligible only when the calling window owns the command.
+function scope(text: string) {
+  let words = text.trim().replace(polite,'').replace(/吧?[。！!]?$/u,'').trim()
+  const local = words.replace(/^在\s*/u,'')
+  const location = local.match(client)?.[0]
+  if (location) words = local.slice(location.length).replace(polite,'')
+  const action = words.match(verb)?.[0] ?? words.match(/^(?:把|将|新建|创建|展开|收起|折叠|隐藏|关闭|关掉|搜索|查找)(?:一下)?\s*/u)?.[0]
+  const after = action && words.slice(action.length).match(client)?.[0]
+  if (action && after) words = action + words.slice(action.length+after.length)
+  return { words: words.replace(/\s+/gu,' ').trim(), explicit: !!(location || after) }
+}
+function destination(words: string) {
+  if (/^[把将].+打开(?:一下)?$/u.test(words)) words='打开'+words.slice(1).replace(/打开(?:一下)?$/u,'')
+  if (!verb.test(words)) return
+  const raw = words.replace(verb,'').replace(/\s+/gu,'').toUpperCase()
+  const name = Object.hasOwn(destinations,raw) ? raw : raw.replace(/(?:应用|模式|页面|应用首页|首页)$/u,'')
+  if (!Object.hasOwn(destinations,name)) return
+  const label=name as keyof typeof destinations
+  const app=destinations[label]
+  return {app,label:app==='odyssey-cyclops'?'独眼巨人':label}
+}
 
 export function clientDestination(text: string) {
-  if (/[\r\n]/u.test(text)) return
-  const words = text.trim().replace(/^(?:请你?|麻烦你?)?\s*(?:帮我|给我|帮忙)?\s*/u,'').replace(/吧?[。！!]?$/u,'').trim()
-  const action = words.match(verb)?.[0] ?? words.match(/^[在把将]\s*/u)?.[0]
-  if (!action) return
-  const target = words.slice(action.length)
-  if (verb.test(action) && /^独眼巨人(?:游戏)?$/u.test(target))
-    return {label:'独眼巨人',app:destinations['独眼巨人']}
-  const location = target.match(client)?.[0]
-  if (!location) return
-  let name = target.slice(location.length)
-  if (action.startsWith('在')) {
-    name = name.replace(/^[，,]?\s*(?:帮我|给我)?\s*/u,'')
-    if (!verb.test(name)) return
-    name = name.replace(verb,'')
-  } else if (/^[把将]/u.test(action)) {
-    if (!/打开(?:一下)?$/u.test(name)) return
-    name = name.replace(/\s*打开(?:一下)?$/u,'')
+  if (forbidden.test(text)) return
+  const {words,explicit} = scope(text)
+  const target = destination(words)
+  if (explicit || target?.app==='odyssey-cyclops') return target
+}
+
+const panels = {
+  '左侧栏':'left','左侧边栏':'left','侧栏':'left','侧边栏':'left','左边栏':'left',
+  '右侧栏':'right','右侧边栏':'right','右侧屏':'right','右侧面板':'right','右边栏':'right','右侧对话框':'right',
+  '底部面板':'bottom','底部栏':'bottom','底栏':'bottom','下方面板':'bottom','底部工具栏':'bottom'
+} as const
+const pluginPages = {'插件市场':'market/plugin','技能':'skills','技能列表':'skills','MCP':'mcp','已安装插件':'plugins','插件列表':'plugins','应用列表':'apps'} as const
+const tabs = {'工作':'work','对话':'work','文件':'files','知识库':'knowledge'} as const
+
+function control(words:string): Step | undefined {
+  const compact = words.replace(/\s+/gu,'')
+  const direct = /^(展开|打开|显示|收起|折叠|隐藏|关闭|关掉)(?:一下)?(.+)$/u.exec(compact)
+  const reverse = /^(?:把|将)(.+?)(展开|打开|收起来?|折叠|隐藏|关闭|关掉)$/u.exec(compact)
+  const panel = direct?.[2] ?? reverse?.[1]
+  if (panel && Object.hasOwn(panels,panel)) {
+    const open = /^(?:展开|打开|显示)$/u.test(direct?.[1] ?? reverse![2]!)
+    return {target:{kind:'panel',panel:panels[panel as keyof typeof panels],open},message:'已'+(open?'展开':'收起')+panel}
   }
-  if (!Object.hasOwn(destinations, name)) return
-  const label = name as keyof typeof destinations
-  return {label,app:destinations[label]}
+  if (/^(?:把)?(?:左侧栏|侧边栏|会话列表|会话)?(?:切换到|切到|改成|切换成|使用|显示)?按(?:时间(?:顺序)?|最近使用(?:的会话)?|最近会话)(?:排序|排列|显示|视图|展示)(?:会话)?$/u.test(compact) || /^(?:切换到|显示|查看|打开)最近(?:使用的)?会话$/u.test(compact))
+    return {target:{kind:'order',recent:true},message:'已按最近使用时间显示会话'}
+  if (/^(?:把)?(?:左侧栏|侧边栏|会话列表|会话)?(?:(?:切换到|切到|改成|切换成|使用|显示|打开)按?|按)(?:工作区|项目|目录)(?:分组|排列|显示|视图|展示|目录|排序)(?:会话)?$/u.test(compact))
+    return {target:{kind:'order',recent:false},message:'已按工作区显示会话'}
+  if (/^(?:新建|创建|开)(?:一个|个)?(?:当前应用(?:模式下)?的?|本应用的?)?(?:新)?会话$/u.test(compact))
+    return {target:{kind:'new-session'},message:'已打开当前应用的新会话'}
+  if (/^(?:新建|创建|开)(?:一个|个)?新?(?:对话|工作)$/u.test(compact))
+    return {target:'home',message:'已打开工作首页'}
+  const create = /^(?:新建|创建)(?:一[个份张篇本]|个)?(?:空白)?(.+)$/u.exec(compact)?.[1]?.toUpperCase()
+  if (create && Object.hasOwn(projects,create))
+    return {target:projects[create as keyof typeof projects],message:'已打开'+create+'首页'}
+  if (/^(?:关闭|退出|收起)(?:会话搜索|搜索会话|对话搜索)$/u.test(compact))
+    return {target:{kind:'close-search'},message:'已收起会话搜索'}
+  const search = /^(?:(?:搜索|查找)(?:一下)?\s*(?:历史)?(?:会话|对话)|在(?:历史)?(?:会话|对话)(?:里|中)(?:搜索|查找))(?:标题为|[，,:： ]*)(.*)$/u.exec(words)
+  if (search && safeValue(search[1]!,true)) {
+    const query = search[1]!.trim().replace(/^[「“《"](.+)[」”》"]$/u,'$1')
+    return {target:{kind:'search',query},message:query?'已在客户端搜索会话':'已打开会话搜索'}
+  }
+  if (!verb.test(compact)) return
+  const name = compact.replace(verb,'')
+  if (/^(?:最近项目|最近的项目|项目列表)$/u.test(name)) return {target:{kind:'recent-projects'},message:'已打开最近项目'}
+  if (/^(?:应用首页|当前应用首页|欢迎页)$/u.test(name)) return {target:{kind:'back-to-welcome'},message:'已返回应用首页'}
+  if (/^(?:会话搜索|搜索会话|对话搜索)$/u.test(name)) return {target:{kind:'search',query:''},message:'已打开会话搜索'}
+  const tab = /^(?:右侧屏?|右边)(?:的)?(工作|对话|文件|知识库)(?:页签|标签页|面板)?$/u.exec(name)
+  if (tab) return {target:{kind:'tab',tab:tabs[tab[1] as keyof typeof tabs]},message:'已切换到右侧'+tab[1]}
+  if (/^(?:知识库的?)?(?:经验记忆|文件资料)$/u.test(name))
+    return {target:{kind:'knowledge',section:name.endsWith('经验记忆')?'memory':'files'},message:'已打开'+name}
+  const page = name.replace(/^插件(?:中心)?(?:里的|的)/u,'').toUpperCase()
+  if (Object.hasOwn(pluginPages,page)) return {target:{kind:'plugin',page:pluginPages[page as keyof typeof pluginPages]},message:'已打开'+page}
+  const subject = words.replace(verb,'')
+  const named = /^(?:名为|叫做?|标题为)(.+)的(研究看板|看板|笔记|表格|演示|演示文稿)$/u.exec(subject)
+    ?? /^(.+)这(?:个|份|篇|张)(研究看板|看板|笔记|表格|演示|演示文稿)$/u.exec(subject)
+  if (named && safeValue(named[1]!)) {
+    const title=named[1]!.trim().replace(/^[「“《"](.+)[」”》"]$/u,'$1')
+    return {target:{kind:'project',app:projects[named[2] as keyof typeof projects],title},message:'已打开'+title}
+  }
+}
+function safeValue(value:string,empty=false) {
+  return (empty || !!value.trim()) && value.length<=96 && !/[，,。；;！!]|然后|接着|并且|再打开|并打开|再点|再发|不要|提交|删除|发送|付款|密码|验证码/u.test(value)
+}
+
+// The Mandarin recognizer can substitute homophones even at high confidence.
+// Repair complete control names only, never the contents of an input or a title.
+export function clientTranscript(text: string, preferClient: boolean) {
+  if (!/绘画|工作曲|侧蓝/u.test(text) || /[「“《"]|名为|叫做?|标题为|输入|填入|粘贴|这(?:个|份|篇|张)(?:研究看板|看板|笔记|表格|演示)/u.test(text)) return text
+  if (clientCommands(text, preferClient)) return text
+  const field = /^(在(?:历史)?)绘画((?:里|中)(?:搜索|查找).+)$/u.exec(text)
+  if (field) {
+    const candidate = field[1] + '会话' + field[2]
+    return clientCommands(candidate, preferClient) ? candidate : text
+  }
+  if (/(?:搜索|查找)(?:一下)?\s*(?:历史)?(?:会话|对话)|(?:会话|对话)(?:里|中)(?:搜索|查找)/u.test(text)) return text
+  const repaired = text
+    .replace(/((?:新建|创建)(?:一个|个)?(?:当前应用(?:模式下)?|本应用)的?)绘画(?=[，,。！!]|$)/u,'$1会话')
+    .replace(/((?:打开|进入|关闭)(?:奥德赛的?)?)绘画搜索(?=[，,。！!]|$)/u,'$1会话搜索')
+    .replace(/按工作曲(?=显示|分组|排序|排列)/u,'按工作区')
+    .replace(/(左|右)侧蓝(?=收起|展开|打开|关闭|[，,。！!]|$)/u,'$1侧栏')
+  return repaired !== text && clientCommands(repaired,preferClient) ? repaired : text
+}
+
+// Compile every step before moving the UI. A failed or interrupted step
+// cannot fall through into a desktop click in a different application.
+export function clientCommands(text:string, preferClient=false): Step[] | undefined {
+  if (text.length>360 || forbidden.test(text.trim())) return
+  // Quoted project names and search text must never emit additional steps.
+  if (/[「“《"].*(?:然后|接着|并且|[，,。；;]|再|并).*[」”》"]/u.test(text)) return
+  const scoped = scope(text)
+  // The on-device recognizer often omits a pause between expanding the
+  // sidebar and choosing its order. Keep this boundary out of queries.
+  const sequence = scoped.words.replace(/^((?:展开|打开)(?:左侧栏|左侧边栏|侧边栏))\s*(?=按(?:工作区|时间))/u, '$1，')
+  const parts = sequence.split(/(?:[，,。；;]\s*)?(?:然后|接着|并且|(?:并|再)(?=打开|切|展|收|显|关|看|进|新建|回到|返回|搜索|按|把|将))\s*[，,]?\s*|[，,；;。]\s*(?=打开|切换到|展开|收起|关闭|进入|回到|新建|按时间|按工作区)/u)
+  if (parts.length>5) return
+  const steps:Step[]=[]
+  let allowed=preferClient || scoped.explicit
+  for (const part of parts) {
+    const {words,explicit}=scope(part)
+    if (explicit) allowed=true
+    const target=destination(words)
+    if (!allowed && target?.app!=='odyssey-cyclops') return
+    if (target) steps.push({target:target.app,message:'已打开客户端'+target.label})
+    else {
+      const step=control(words)
+      if (!step) return
+      steps.push(step)
+    }
+  }
+  return steps
 }

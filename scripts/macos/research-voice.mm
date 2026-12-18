@@ -409,7 +409,10 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     request.contextualStrings = @[@"点击", @"打开", @"点开", @"点一下", @"搜索框", @"搜索结果",
                                   @"输入框", @"链接", @"按钮", @"输入", @"搜索", @"查询", @"查看",
                                   @"点击链接", @"点击搜索框", @"在搜索框里输入", @"在输入框中输入",
-                                  @"第一项", @"第二项", @"第三项"];
+                                  @"第一项", @"第二项", @"第三项", @"奥德赛", @"研究看板", @"知识库",
+                                  @"经验记忆", @"工作首页", @"图像", @"演示文稿", @"插件市场",
+                                  @"定时任务", @"工作区", @"最近项目", @"新建会话", @"搜索会话",
+                                  @"侧边栏", @"左侧栏", @"右侧屏", @"底部面板", @"页签"];
   } else {
     request.taskHint = SFSpeechRecognitionTaskHintDictation;
   }
@@ -444,7 +447,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   NSString *heard = session.transcript;
   if (session.candidate.length && session.confidence >= .60)
     heard = [heard stringByAppendingFormat:@"\n%@",session.candidate];
-  session.caution = submit && [heard rangeOfString:@"不要|不许|禁止|别点|别开|不需要|先别|没让|他说|她说|你说|我说|说过|是不是|要不要|会不会|如果|假如|的时候|[?？]"
+  session.caution = submit && [heard rangeOfString:@"不要|不许|禁止|别点|别开|别展开|别收起|别切换|别新建|不需要|先别|没让|他说|她说|你说|我说|说过|是不是|要不要|会不会|如果|假如|的时候|[?？]"
                                         options:NSRegularExpressionSearch].location != NSNotFound;
   session.candidate = nil;
   session.confidence = 0;
@@ -635,7 +638,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   }
   if (final && session.segmentPending) {
     VoiceEvent event;
-    const BOOL conflict = session.caution && [text rangeOfString:@"^(?:请你?|帮我|再)?(?:打开|点击|点|搜索|提交|发送|关闭|关掉|删除|确认|支付|安装|按下|按住|切换|启动|进入)"
+    const BOOL conflict = session.caution && [text rangeOfString:@"^(?:请你?|帮我|再)?(?:打开|点击|点|搜索|提交|发送|关闭|关掉|删除|确认|支付|安装|按下|按住|切换|启动|进入|展开|收起|折叠|新建|返回|回到|按时间|按工作区|在?奥德赛)"
                                                       options:NSRegularExpressionSearch].location != NSNotFound;
     event.type = conflict ? "input-incomplete" : "utterance";
     event.requestID = session.requestID.UTF8String;
@@ -712,6 +715,10 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   NSString *both = [NSString stringWithFormat:@"%@\n%@",session.transcript,words];
   if ([both rangeOfString:@"不要|不用|不能|别|不许|禁止|如果|假如|说|[?？]|吗|怎么|是否|发送|提交|删除|转账|支付|购买|退出|关闭|确认|清空|安装|卸载|密码|验证码|授权"
                   options:NSRegularExpressionSearch].location != NSNotFound) return NO;
+  // Preserve the vocabulary-biased stream's final read when the fast path
+  // heard a common homophone. A drawing can also be a literal user query.
+  if (([words containsString:@"绘画"] && [session.transcript containsString:@"会话"]) ||
+      ([words containsString:@"工作曲"] && [session.transcript containsString:@"工作区"])) return NO;
   if (unfinished && quiet < .85 && words.length <= session.transcript.length) return YES;
   const BOOL clear = session.confidence >= .86;
   [self rotateCommand:session submit:YES];
@@ -793,7 +800,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     const bool backgroundPause = steady && session->background.peak >= session->background.high * 2.5;
     const double lastVoice = backgroundPause ? session->background.since : session->lastSoundTime.load();
     NSString *words = [session.transcript stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    BOOL unfinished = [words rangeOfString:@"(帮我|请|打开|进入|搜索|搜一下|查找|点击|点开|点一下|选择|第[一二两三四五六七八九十0-9]*|在.{0,16}(搜索框|输入框|搜索栏|文本框|备注栏?)[中里内]?|输入|填写|填入|键入|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的|[，,、：:])$"
+    BOOL unfinished = [words rangeOfString:@"(帮我|请|打开|进入|切换到|回到|新建|展开|收起|折叠|打开名为|按时间顺序|按工作区|奥德赛里?|搜索|搜一下|查找|点击|点开|点一下|选择|第[一二两三四五六七八九十0-9]*|在.{0,16}(搜索框|输入框|搜索栏|文本框|备注栏?)[中里内]?|输入|填写|填入|键入|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的|[，,、：:])$"
                                   options:NSRegularExpressionSearch].location != NSNotFound;
 #if SV_ANALYZER
     if (!backgroundPause && [self commandPause:session unfinished:unfinished]) return;

@@ -88,6 +88,7 @@ import { mountFigmaMotionController } from './figma-motion-controller'
 import { getFactoryProfile, getFactoryApp, setFactoryCatalogStorage, setFactoryProfile } from './app-factory/catalog'
 import { mountHomeAppShortcuts } from './home-app-shortcuts'
 import { mountNavigationShortcuts } from './navigation-shortcuts'
+import { runClientControl } from './command-navigation'
 import { onSidebarAppSession } from './sidebar-app-sessions'
 import { defaultNavigationShortcuts, isFactoryAppId, type HomeApp, type NavigationRegion, type NavigationShortcut } from '../shared/navigation-shortcuts'
 import { mountImageGenerationFlow } from './image-generation-flow'
@@ -972,15 +973,26 @@ function initializeUi(): void {
   const commandNavigation = new Map<string, AbortController>()
   let commandBrowser: {view:ReturnType<typeof workspaceSurfaceHost.current>; tab:string} | undefined
   ipcRenderer.on('quick-command:cancel-navigation', (_, id: string) => commandNavigation.get(id)?.abort())
-  ipcRenderer.on('quick-command:navigate', async (_, id: string, app: import('../shared/command-navigation').CommandDestination, address?:string) => {
+  ipcRenderer.on('quick-command:navigate', async (_, id: string, app: import('../shared/command-navigation').ClientTarget, address?:string) => {
     const task = new AbortController()
     commandNavigation.set(id, task)
-    const surface = app === 'plugin' ? 'integrations' : app
     let ok = false
     try {
       const origin = workspaceSurfaceHost.current()
       const previous = commandBrowser
       commandBrowser = undefined
+      if (typeof app !== 'string' || app === 'home' || app === 'research' || app === 'note' || app === 'spreadsheet' || app === 'presentation') {
+        ok = await runClientControl(document, app, task.signal, async (target, page) => {
+          if (target !== 'home' && target !== 'plugin') return openNavigationApp(target, task.signal, 'side')
+          await flushBeforeCreate()
+          if (task.signal.aborted || workspaceSurfaceHost.current() !== origin) return
+          if (target === 'plugin') void integrationView.open('integrations/' + page).catch(() => {})
+          else document.querySelector('[data-dsh-sidebar-root]')?.dispatchEvent(
+            new CustomEvent('sherlock:sidebar-show-home', { bubbles: true, cancelable: true }))
+        })
+        return
+      }
+      const surface = app === 'plugin' ? 'integrations' : app
       if (app==='odyssey-cyclops') {
         await openNavigationApp(app,task.signal,'home')
         // The game opens in the side panel, not the current main surface.

@@ -349,6 +349,7 @@ export class IntegrationView {
         const previousDocument=this.root.querySelector<HTMLElement>('[data-skill-detail]');
         const previewScroll=skillPage && previousDocument?.dataset.skillId===currentRow.id && previousDocument.dataset.skillRevision===String(currentRow.revision) ? previousDocument.scrollTop : 0;
         const pageScroll=restoreScroll ?? this.root.querySelector<HTMLElement>('.ig-scroll')?.scrollTop ?? 0;
+        this.root.dataset.integrationPage = route.page === 'list' ? route.tab : route.page === 'market' ? 'market/' + route.kind : route.page;
         this.root.classList.toggle('ig-skill-detail-page',skillPage);
         this.ensureSkillDetail(currentRow);
         const subtitle = route.page === 'list' ? subtitles[route.tab] : route.page === 'market' ? '为研究、写作与日常协作添加能力' : route.page === 'detail' ? (currentRow?.kind === 'connection' ? '管理这条连接的使用范围、凭据和工具' : currentRow?.description || '') : route.page === 'market-detail' ? '了解能力与权限，选择适合你的工作方式' : route.page === 'connection' ? this.connectionEditor.subtitle(this.draft) : route.page === 'skill-import' ? '把已有的工作方法添加到 EWork' : route.page === 'create-plugin' ? '将技能与连接组合成一套可复用的能力' : route.page === 'add-source' ? '从团队或组织维护的目录中发现插件' : '';

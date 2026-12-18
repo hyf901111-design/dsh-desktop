@@ -449,6 +449,30 @@ test('an ordinal or unfinished verb can continue across a short pause', async ()
   native.cancel(id)
 })
 
+test('an Odyssey command can pause before the pane name, and a dropped negation blocks it', async () => {
+  const id = 'command-odyssey'
+  native.start(id, 'zh-CN')
+  native.__testAuthorize(id)
+  for (const [i,words] of ['在奥德赛里','在奥德赛里打开研究看板然后','在奥德赛里打开研究看板然后展开'].entries()) {
+    native.__testResult(id, words, false, false)
+    native.__testTick(id, 2+i, .62, true, 0)
+  }
+  await flush()
+  assert.equal(events.some(e=>e.state==='transcribing'),false)
+  const phrase = '在奥德赛里打开研究看板然后展开底部面板'
+  native.__testResult(id, phrase, false, false)
+  native.__testTick(id, 6, .55, true, 0)
+  native.__testResult(id, phrase, true, false)
+  await flush()
+  native.__testResult(id, '别收起底部面板', false, false)
+  native.__testTick(id, 8, .55, true, 0)
+  native.__testResult(id, '收起底部面板', true, false)
+  await flush()
+  assert.deepEqual(events.filter(e=>e.type==='utterance').map(e=>e.text), [phrase])
+  assert.ok(events.some(e=>e.type==='input-incomplete'))
+  native.cancel(id)
+})
+
 test('a silent terminal request can recover without submitting or looping on errors', async () => {
   const id = 'command-idle'
   native.start(id, 'zh-CN')

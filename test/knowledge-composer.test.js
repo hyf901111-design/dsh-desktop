@@ -301,6 +301,19 @@ it('opens the single Cyclops tab in the current right panel from a draft or an e
   } finally { await window.happyDOM.abort() }
 })
 
+it('treats a voice-selected resident right tab as an explicit user choice',async () => {
+  const window = new Window(), { document } = window
+  const service = {registerTab:()=>()=>{}, getSnapshot:()=>({sessionId:'current'}),activateTab:vi.fn()}
+  const dispose = installKnowledgeSidebar({service,document})
+  try {
+    document.body.innerHTML = '<div class="t8lSSG_panel"><div data-odyssey-panel-tab-id="files" data-odyssey-resident-files-tab></div>' +
+      '<div data-odyssey-panel-tab-id="unrelated"></div></div>'
+    for (const tab of document.querySelectorAll('[data-odyssey-panel-tab-id]'))
+      tab.dispatchEvent(new window.Event('sherlock:command-panel-tab',{bubbles:true}))
+    expect(service.activateTab).toHaveBeenCalledExactlyOnceWith('files',{sessionId:'current'},true)
+  } finally { dispose(); await window.happyDOM.abort() }
+})
+
 it('expands a pending chat’s right pane without replacing the selected tab', async () => {
   const window = new Window(), { document } = window
   let sessionId

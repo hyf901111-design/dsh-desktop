@@ -384,6 +384,14 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
  }
  const activate=()=>service.activateTab?.('sherlock-research-conversation',scope())
  const activateNewSession=()=>service.activateTab?.('sherlock-research-conversation',scope(),true)
+ // A command is an explicit choice too. Synthetic clicks would lose the
+ // Files selection the next time the right pane restores its state.
+ const commandTab=event=>{
+  const tab=event.target
+  if(!tab?.matches?.('[data-odyssey-resident-files-tab],[data-odyssey-resident-conversation-tab],[data-odyssey-panel-tab-id="sherlock-knowledge-library"]')||
+     !tab.closest('.t8lSSG_panel:not(.t8lSSG_panelHidden)')||!tab.dataset.odysseyPanelTabId)return
+  service.activateTab(tab.dataset.odysseyPanelTabId,scope(),true)
+ }
  const openSessionChat=({detail})=>{
   const pending=detail?.pending===true&&detail.sessionId===undefined&&scope().sessionId===undefined
   if(!pending&&(typeof detail?.sessionId!=='string'||!detail.sessionId))return
@@ -427,6 +435,7 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
  doc.addEventListener('sherlock:knowledge-library-open-tab',openLibrary)
  doc.addEventListener('sherlock:knowledge-activate-chat',activate)
  doc.addEventListener('sherlock:workspace-new-session',activateNewSession)
+ doc.addEventListener('sherlock:command-panel-tab',commandTab)
  doc.addEventListener('sherlock:messaging-show-chat',openAppChat)
  doc.addEventListener('sherlock:messaging-preview-file',messagingPreview)
  doc.addEventListener('sherlock:messaging-context-change',closeMessagingPreviews)
@@ -453,6 +462,7 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   doc.removeEventListener('sherlock:knowledge-library-open-tab',openLibrary)
   doc.removeEventListener('sherlock:knowledge-activate-chat',activate)
   doc.removeEventListener('sherlock:workspace-new-session',activateNewSession)
+  doc.removeEventListener('sherlock:command-panel-tab',commandTab)
   doc.removeEventListener('sherlock:messaging-show-chat',openAppChat)
   doc.removeEventListener('sherlock:messaging-preview-file',messagingPreview)
   doc.removeEventListener('sherlock:messaging-context-change',closeMessagingPreviews)
