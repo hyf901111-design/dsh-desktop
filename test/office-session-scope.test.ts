@@ -33,6 +33,21 @@ const clientMethods = definitions(client,['projectList','open','officeAccessNoti
 const dirs: string[] = []
 afterEach(()=>{for(const dir of dirs.splice(0))rmSync(dir,{recursive:true,force:true})})
 
+it('restores a blank document by its own tab and owner before the first disk write', () => {
+  let owner: string | undefined = 'alice'
+  const access = new OfficeSessionAccess(() => owner, (user, id, mode) =>
+    user === 'alice' && id === 'one' && mode === 'spreadsheet')
+  access.check([['one', {note:access.identity()}], ['other', {note:'legacy'}]])
+  expect(access.hasDocument('one', 'note')).toBe(true)
+  expect(access.hasDocument('one', 'spreadsheet')).toBe(true)
+  expect(access.hasDocument('one', 'presentation')).toBe(false)
+  expect(access.hasDocument('other', 'note')).toBe(false)
+  for (owner of [undefined, 'local', 'bob']) {
+    expect(access.hasDocument('one', 'note')).toBe(false)
+    expect(access.hasDocument('one', 'spreadsheet')).toBe(false)
+  }
+})
+
 it('uses native replay and the real sidebar projection for legacy guest notes, workbooks and decks across account changes', () => {
   const dir = mkdtempSync(join(tmpdir(),'office-scope-')); dirs.push(dir)
   let owner: string | undefined = 'local'

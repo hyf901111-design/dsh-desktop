@@ -2480,9 +2480,8 @@ async function bootstrap(): Promise<void> {
       try {
         if (isFactoryAppId(app)) return profile && athenaFactory?.conversationLocation(profile, id)?.projectId === app
         if (view === 'image-factory') return factoryCanvases.hasSavedCanvas(id)
-        if (view === 'presentation') return presentationStore.hasRecord({owner:identity.owner,sessionId:id})
-        if (view === 'spreadsheet') return knowledgeWorkbooks.hasRecord({owner:identity.owner,sessionId:id})
-        if (view === 'notes') return calendarNotes.hasRecord(identity.owner, id)
+        if (view === 'presentation' || view === 'spreadsheet' || view === 'notes')
+          return officeSessions.hasDocument(id, view === 'notes' ? 'note' : view)
         if (view === 'research' && researchCanvasStorage.peekItem('sherlock.research.session-engaged.v1:' + id) === '1') return true
         return knowledgeSessionEvidence(identity.owner, id, view).hasContent
       } catch { return false }
