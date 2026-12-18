@@ -92,6 +92,12 @@ function music(){
  if(!muted&&scene==='play')ensemble?.update(g)
 }
 function event(key,e){
+ if(key==='swell'){
+   const bank=Math.sign(e.swell.slant)
+   surf(1.27,.31,690,-bank*.54)
+   surf(.93,.29,1840,bank*.39,.22)
+   surf(.54,.18,3610,-bank*.17,.43)
+ }
  if(key==='surf'){
     surf(.79,.17,3800,-.74);surf(.86,.18,2600,.74,.06)
     // Spray rolls past the oars as the keel clears the breaking wave.
@@ -290,6 +296,11 @@ function cue(e){
  if(!g.brisk&&age<6.35)return 'The Sirens are singing.'
  if(!e)return 'Furl the sail. The beach is close.'
  const left=eta(g,e)
+ if(e.swell&&left<onset(e)&&left>e.swell.peak-.42){
+   if(e.kind==='reef')return 'Reef beyond the swell!'
+   if(e.kind==='ship')return 'A sail crosses beyond the swell.'
+   return 'A broken mast beyond the swell.'
+ }
  if(e.kind==='cove')return e.struck?'The keel is caught on the reef.':'An island beyond the reefs!'
  if(e.kind==='arm'&&left<onset(e))return e.falling?'The tentacle strikes!':'A tentacle rises from the deep.'
  if(e.kind==='pursuit'&&e.warning)return 'A fin in our wake.'
@@ -317,7 +328,10 @@ function hud(){
  if(scene==='play'||scene==='departure'){
    const e=g.events.find(o=>!o.done)
    routes(e)
-   set(caption,cue(e))
+   // Warn while the previous singer trails off, before the next swell
+   // hides the hazard. Never obscure a fork or an incoming attack.
+   const lookout=e?.bank&&eta(g,e)<.42&&g.events.find(o=>o.swell&&!o.done&&eta(g,o)<3.32)
+   set(caption,cue(lookout||e))
  }
 }
 function home(){

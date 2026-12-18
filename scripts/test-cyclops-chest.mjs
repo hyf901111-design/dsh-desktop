@@ -37,6 +37,14 @@ function crossing(seed, retry = false, course = 1) {
     if (end) {
       assert.equal(end, 'won')
       if (course === 3) {
+        // The waves obscure existing obstacles. No new contact, fork, or
+        // finish marker may be introduced into a signed voyage.
+        const swells = g.events.filter(event => event.swell)
+        assert.ok([3, 4].includes(swells.length))
+        for (const event of swells) {
+          assert.ok(['reef', 'wreck', 'ship'].includes(event.kind))
+          assert.ok(event.warning && event.roaring && event.warningTime > event.swell.peak + 1.9)
+        }
         const banks = g.events.filter(event => event.bank)
         assert.equal(banks.length, 6)
         for (let i = 0; i < banks.length; i += 2) {

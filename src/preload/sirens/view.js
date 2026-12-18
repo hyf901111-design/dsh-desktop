@@ -3,7 +3,7 @@ import * as M from './forms.js'
 import {tentacle} from './tentacle.js'
 import {voiceAt} from './siren-voice.js'
 import {sky} from './sky.js'
-import {ocean,disturbance,rollerHeight} from './seascape.js'
+import {ocean,disturbance,rollerHeight,swellHeight,crestZ} from './seascape.js'
 import {clamp,smooth,heightAt,seaState,leadIn,duration,distance,slope,lockTime,onset,eta,range,call,random,center} from './course.js'
 export const castSeconds=1.55
 export function world(canvas,overlay){
@@ -98,11 +98,34 @@ export function world(canvas,overlay){
      rolls[visible++].set(-range(g,e),slope*e.side,height)
    }
    for(let j=visible;j<rolls.length;j++)rolls[j].set(0,0,0)
+   // Let the silhouette travel first. A long shoulder builds in front
+   // of it, breaks, then runs under the keel as a much lower swell.
+   const swell=frame.swell.value
+   swell.set(0,0,0,0)
+   for(const e of g.events){
+     if(!e.swell)continue
+     const {peak,slant,height,phase}=e.swell
+     const age=peak-eta(g,e)
+     if(age< -1.62||age>1.28)continue
+     const z=-7.1+11.3*age
+     const heave=smooth((age+1.62)/1.61)*smooth((1.28-age)/.61)
+     const lift=2.15+4.1*Math.tan(cam.fov*Math.PI/360)
+     const face=smooth((age+.92)/.82)*smooth((-z-2.18)/4.42)
+     const crest=(.89*heave+lift*face)*height*(1-smooth(sink/.68))
+     swell.set(z,crest,slant,phase+age*1.64)
+     break
+   }
    const waveY=(x,z)=>{
      const r=Math.hypot(pit.x-x,pit.y-z)
-     let h=heightAt(x,z,s,clock,windScale)
+     let h=heightAt(x,z,s,clock,windScale)+swellHeight(x,z,swell)
      for(let i=0;i<visible;i++)h+=rollerHeight(x,z,rolls[i])
      return h+pit.z*(.34*Math.exp(-2.46*(r-3.65)**2)-2.32*Math.exp(-r*r*.174))
+   }
+   if(dt&&swell.y>1.9&&!reduced.matches){
+     for(let j=0;j<3;j++){
+       const u=g.x+18*(Math.random()-.5),v=crestZ(u,swell)
+       splash(u,waveY(u,v)+.04,v,2)
+     }
    }
    const x=g.x+((g.cove?.x??g.x)-g.x)*arrive,lean=g.lean*(1-arrive)
    const fore=waveY(x,-1.75),aft=waveY(x,1.75),mid=waveY(x,0)
@@ -158,6 +181,10 @@ export function world(canvas,overlay){
      F.age.value=Math.max(0,song?4.1-left:since)
      F.side.value=e.side
      F.strength.value=song?call(left):smooth((since+.45)*1.6)
+     if(e.swell&&left>e.swell.peak){
+       // Lift breaking spray at the obstacle before the intervening crest.
+       F.strength.value=Math.max(F.strength.value,smooth((4.18-left)/.65))
+     }
      if(e.kind==='arm'){
        o.userData.pose(g,e,dz,clock,sink,waveY)
        foam.position.set(0,.04,dz)
@@ -216,6 +243,7 @@ export function world(canvas,overlay){
          o.rotation.set(.062*Math.sin(.65*tide),-.09*dir,.064*Math.sin(tide*.62))
          foam.scale.x=1.59
        }else{
+         o.scale.y=e.swell?1.24:1
          o.position.y-=.12
          o.rotation.z=.19*dir+.085*Math.sin(tide*.78)
          o.rotation.y=-.38*dir+.14*Math.cos(1.65*clock+g.wind)
@@ -248,16 +276,21 @@ export function world(canvas,overlay){
         o.rotation.y=.27
      }else{
         const rock=o.children[0]
-        rock.scale.set(1.15,.86,1.09)
+        rock.scale.set(1.15,e.swell?1.34:.86,1.09)
         rock.rotation.y=.78*Math.sin(e.id*2.53+g.wind)
         const flock=o.userData.flock
         if(flock){
           // Startled birds fly out from the reef, not from the navigable gap.
-          const leave=clamp(3.48-left,0,3.44),side=e.side
+          const leave=clamp((e.swell?3.92:3.48)-left,0,3.44),side=e.side
           for(const [j,bird] of flock.children.entries()){
             const u=Math.max(0,leave-j*.155),up=1-Math.exp(-u*1.35)
             bird.visible=u>.04&&u<3.4
-            bird.position.set(side*((j-1)*.61+u*(2.22+j*.36)),1.16+(4.2+j)*up+.25*Math.cos(u*4+j),-u*(2.34+j*.58))
+            // On a rising sea the birds wheel over the submerged rocks
+            // before scattering. Their starting point marks the shoal.
+            const launch=e.swell?Math.max(.1*u,u-1.26):u
+            const arc=e.swell?1.11*Math.sin(u*2.7+j*1.95):0
+            bird.scale.setScalar(e.swell?1.64:1)
+            bird.position.set(side*((j-1)*.61+arc+launch*(2.22+j*.36)),(e.swell?2.35:1.16)+(4.2+j)*up+.25*Math.cos(u*4+j),-launch*(2.34+j*.58))
             const beat=(u+j*.72)*13.42
             bird.children[0].rotation.z=-.21-Math.sin(beat)*.68
             bird.children[1].rotation.z=.21+Math.sin(beat)*.68

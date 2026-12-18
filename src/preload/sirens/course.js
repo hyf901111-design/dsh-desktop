@@ -178,6 +178,24 @@ function stretch(seed,leg,choice,course){
    if(brisk)rock(pick(78.37,78.64),-shore)
    add('cove',81.98,shore*pick(2.19,3.33),{warningTime:5.96})
  }
+ // A separate sea-state seed keeps the order and the motion of every
+ // obstacle intact. Swells are water, never entries in collision detection.
+ if(banks){
+   const dice=random(seed^Math.imul(leg,0x64ceec37))
+   const setSea=(from,to)=>{
+     const candidates=events.filter(e=>e.at>=from&&e.at<to&&
+       (e.kind==='reef'||e.kind==='wreck'||e.kind==='ship'))
+     if(!candidates.length)return
+     const e=candidates[Math.floor(dice()*candidates.length)]
+     e.swell={peak:1.54-.095*(leg-1)+dice()*.09,slant:(dice()<.5?-1:1)*(.052+dice()*.079),
+       height:.97+dice()*.12,phase:dice()*Math.PI*2}
+     // The lookout calls the actual object while its heading is still visible.
+     e.warningTime=3.74
+   }
+   if(leg===1&&dice()<.55)setSea(8,14)
+   if(leg===2)setSea(21,37)
+   if(leg===3){setSea(45,56);setSea(59,68)}
+ }
  return events
 }
 
@@ -240,6 +258,10 @@ export function step(g,dt,command,signal){
      // The displaced water shoves the bow. Only the arm can cause damage.
      const a=sweepAt(g,e,g.x)
      surge+=e.side*e.amplitude*waveStrength(g.x*e.side)*.73*a*Math.exp(-.22*a*a)
+   }
+   if(e.swell&&!e.roaring&&left<=e.swell.peak+.72){
+     e.roaring=true
+     signal('swell',e)
    }
    if(e.kind==='arm'&&!e.falling&&left<.79){
      e.falling=true;signal('lash',e)

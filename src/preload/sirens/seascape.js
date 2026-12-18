@@ -6,7 +6,24 @@ export function rollerHeight(x,z,roll){
  const a=z-roll.x-roll.y*x
  return waveStrength(x*Math.sign(roll.y))*roll.z*(Math.exp(-.22*a*a)-.24*Math.exp(-.16*(a-3.6)**2))
 }
-const surface=`
+// The bow, floating debris and depth-tested water all sample this same
+// moving ridge. The leading face is steeper than the back of the swell.
+export function crestZ(x,w){
+ return w.x+w.z*x+.30*Math.sin(.67*x+w.w)+.13*Math.sin(1.53*x-.69*w.w)
+}
+export function swellHeight(x,z,w){
+ if(!w.y)return 0
+ const a=z-crestZ(x,w)
+ const scale=1+.119*Math.sin(.43*x+w.w)+.043*Math.sin(1.16*x-.9*w.w)
+ return w.y*scale*(Math.exp(-(a>0?.147:.206)*a*a)-.085*Math.exp(-.19*(a-5.8)**2))
+}
+const ridge=`
+ uniform vec4 swell;
+ float ridgeZ(float x){
+   return swell.x+swell.z*x+.30*sin(.67*x+swell.w)+.13*sin(1.53*x-.69*swell.w);
+ }
+`
+const surface=ridge+`
  uniform float s,clock,windScale;
  uniform vec3 pit,rolls[2];
  vec3 lift(vec2 p){
@@ -28,6 +45,18 @@ const surface=`
      n.yz+=gain*vec2(-roll.y,1.)*(-.44*front*cap+.32*back*trough);
      n.y-=sign(roll.y)*6.*edge*(1.-edge)*(cap-trough)/${(taperEnd-taperStart).toFixed(3)};
    }
+   if(swell.y>0.){
+     float a=z-ridgeZ(p.x);
+     float k=a>0.?.147:.206;
+     float longArc=.43*p.x+swell.w,shortArc=1.16*p.x-.9*swell.w;
+     float scale=1.+.119*sin(longArc)+.043*sin(shortArc);
+     float peak=swell.y*exp(-k*a*a),b=a-5.8;
+     float trough=.085*swell.y*exp(-.19*b*b);
+     float twist=swell.z+.201*cos(.67*p.x+swell.w)+.1989*cos(1.53*p.x-.69*swell.w);
+     n.x+=scale*(peak-trough);
+     n.yz+=scale*vec2(-twist,1.)*(-2.*k*a*peak+.38*b*trough);
+     n.y+=(.05117*cos(longArc)+.04988*cos(shortArc))*(peak-trough);
+   }
    if(pit.z>.0){
      n.x-=pit.z*2.32*exp(-r*r*.174);
      n.x+=pit.z*.34*exp(-2.46*(r-3.65)*(r-3.65));
@@ -42,7 +71,7 @@ const surface=`
    }
 `).join(''))
 export function ocean(){
- const frame={rolls:{value:[new T.Vector3(),new T.Vector3()]},pit:{value:new T.Vector3()},s:{value:0},clock:{value:0},windScale:{value:1}}
+ const frame={swell:{value:new T.Vector4(0,0,0,0)},rolls:{value:[new T.Vector3(),new T.Vector3()]},pit:{value:new T.Vector3()},s:{value:0},clock:{value:0},windScale:{value:1}}
  const mat=new T.ShaderMaterial({
    uniforms:{...frame,ship:{value:0},drift:{value:0},width:{value:1},moon:{value:.56},tide:{value:0},flow:{value:0},idle:{value:0}},
    vertexShader:surface+`
@@ -55,7 +84,7 @@ export function ocean(){
      crest=vec2(${wind.slice(-2).map(([u,v,w])=>'sin(dot(vec2('+u+','+v+'),p.xz-vec2(0.,s))+clock*('+w+'))').join(',')});
      wp=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;
    }`,
-   fragmentShader:`
+   fragmentShader:ridge+`
    varying vec3 wp;
    varying vec2 slope;
    varying vec2 crest;
@@ -109,6 +138,26 @@ export function ocean(){
        float foam=max(fall,mist);
        if(abs(f-.07)<.096*fade||foam*(.48+.38*fine+.27*rib)*fade>fleck+.06)ink=1.;
        if(f>.65&&f<2.43&&abs(ribbon-.72)<.17&&fleck>.6&&fine*fade>.34)ink=1.;
+     }
+     if(swell.y>.02){
+       float a=z-ridgeZ(u);
+       float rise=smoothstep(.08,2.5,swell.y);
+       float lip=a+.096*rib+.11*chop+.09*shortSlope;
+       // The wind combs the lip into white spindrift. Broken curls trail
+       // obliquely down the face instead of stretching into vertical lines.
+       float curl=sin(.98*u+1.76*swell.w+.32*a);
+       float strand=sin(2.75*u+2.2*curl+2.34*a+.27*chop);
+       float bead=h(floor(gl_FragCoord.xy));
+       float plume=abs(sin(u*4.7+3.5*strand+1.97*wp.y+.86*a+.14*chop));
+       float lace=.22+.16*strand+.19*curl+.07*rib;
+       float head=1.-smoothstep(.032,.33+lace,abs(lip-.09));
+       float veil=smoothstep(.0,.14,lip)*(1.-smoothstep(.48,1.84+1.51*lace,lip));
+       float tuft=smoothstep(-2.,-.15,lip)*(1.-smoothstep(-.9,-.05,lip));
+       float foam=head*1.24+veil*(.17+.13*strand+.29*plume+.19*fine)+tuft*.4;
+       if(.67*bead+.33*fleck<foam*rise)ink=1.;
+       if(abs(lip)<.085*rise)ink=1.;
+       float fan=sin(6.7*wp.y+2.1*u+strand+.17*rib+.78*chop);
+       if(lip>.29&&lip<3.97&&fan>.86&&plume>.56&&bead<.58*rise)ink=1.;
      }
      if(abs(flow)>.3&&z< -2.&&z> -28.){
        vec2 streak=vec2((u-tide*3.1)*.43,grain.y*.98);
