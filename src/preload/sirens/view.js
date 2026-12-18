@@ -3,6 +3,7 @@ import * as M from './forms.js'
 import {sky} from './sky.js'
 import {ocean,disturbance,rollerHeight} from './seascape.js'
 import {clamp,smooth,heightAt,seaState,leadIn,duration,distance,slope,lockTime,onset,eta,range,call,random,center} from './course.js'
+export const castSeconds=1.55
 export function world(canvas,overlay){
  const renderer=new T.WebGLRenderer({canvas,alpha:false,antialias:false,powerPreference:'low-power'})
  const scene=new T.Scene(),cam=new T.PerspectiveCamera(65,1,.2,1800)
@@ -61,17 +62,20 @@ export function world(canvas,overlay){
  function splash(x,y=0,z=0,n=12){
     for(let i=0;i<n;i++)particles.push({x,y,z,vx:(Math.random()-.5)*6,vy:1+Math.random()*3,life:.24+.26*Math.random()})
  }
- function draw(g,dt){
+ function draw(g,dt,lead=0){
    if(canvas.clientWidth!==refW||canvas.clientHeight!==refH)resize()
    if(!W||!H)return
    const sink=g.sinking??0,broken=g.sinking!=null
-   const t=g.t,elapsed=g.run+leadIn,coast=g.landed||0,clock=elapsed+coast+sink+(g.time||0)
+   // Negative lead is visual time only. Finish on the exact ocean phase,
+   // oar stroke and camera transform of the first playable frame.
+   const pullback=smooth(-lead/castSeconds)
+   const t=g.t,elapsed=g.run+leadIn,coast=g.landed||0,clock=elapsed+coast+sink+(g.time||0)+lead*1.61
    const close=reduced.matches?0:smooth(sink/.61)
    const recoil=broken?Math.max(0,.32-sink):g.damage
    const arrive=1-Math.exp(-coast*1.09)
-   const s=g.d+2.12*arrive
+   const s=g.d+2.12*arrive+lead*(12.6+lead*2.5)
    const rock=reduced.matches?0:recoil*Math.sin((t+sink)*78)*(broken?.63:.38)
-   const intro=g.title?1:reduced.matches||g.retry?0:.29*(1-smooth(elapsed/2.6))
+   const intro=g.title?1:reduced.matches||g.retry?0:.29*(1-smooth(elapsed/2.6))+.66*pullback
    const calm=smooth((t-73)/8)
    const storm=smooth((t-41)/4)*(1-calm)
    const windScale=(seaState(t)+.09*intro)*(1-.52*calm)
@@ -115,8 +119,11 @@ export function world(canvas,overlay){
    const aim=.52-.084*intro-.38*race-.104*close+.06*dock
    const y=camZ*Math.tan(tilt+Math.atan(Math.tan(cam.fov*Math.PI/360)*aim))
    const follow=.78-.21*whirl+(.22+.21*whirl)*close
-   cam.position.set(x*follow+rock+intro*.92,y+rock*.33+heave*(g.title?.31:.13),camZ)
-   cam.rotation.set(-tilt,x*.0018-lean*.008-g.pull*.014,0,'YXZ')
+   // Start over the starboard quarter, then arc behind the mast. The
+   // horizon stays level and the moon and reflection pan together.
+   const orbit=.255*pullback
+   cam.position.set(x*follow+rock+intro*.92+camZ*Math.sin(orbit),y+rock*.33+heave*(g.title?.31:.13),camZ*Math.cos(orbit))
+   cam.rotation.set(-tilt,orbit+x*.0018-lean*.008-g.pull*.014,0,'YXZ')
    cam.updateMatrixWorld()
    const U=sea.material.uniforms
    U.s.value=s;U.clock.value=clock;U.windScale.value=windScale;U.ship.value=x
@@ -288,7 +295,7 @@ export function world(canvas,overlay){
        part.rotation.set(a*spin+.13*Math.sin(clock*4+phase),phase+age*.46,a*spin*.57+.13*wet*Math.cos(age*4+phase))
      }
    }
-   const phase=(g.brisk?g.played*3.27+elapsed*2.93:elapsed*5.23)+arrive*2.3+(g.time||0)*2.6
+   const phase=lead*(8.12+lead*1.4)+(g.brisk?g.played*3.27+elapsed*2.93:elapsed*5.23)+arrive*2.3+(g.time||0)*2.6
    for(const {crew,blade,k} of oars){
      const effort=(1-.4*fold)*(1-arrive)*(.94+k*g.steer*.29)
      const reach=Math.cos(phase)*effort

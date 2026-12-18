@@ -112,7 +112,17 @@ export async function playSirens(claim, crossing) {
     const wait = snippet => page.waitForFunction(text => window.panel.firstElementChild.shadowRoot.querySelector('#game').textContent.includes(text), snippet)
     await wait('0 / 3')
     await shot('sirens-chest')
-    for (const hint of ['1 / 3', '2 / 3', 'Tap to retry']) {
+    const back = page.getByRole('button', { name: 'Back to Title' })
+    await chest.click()
+    await wait('1 / 3')
+    for (let visit = 0; visit < 2; visit++) {
+      await back.click()
+      await page.locator('#game[mode=home]').waitFor()
+      await page.getByRole('button', { name: 'Open Chest' }).click()
+      await wait('1 / 3')
+      assert.equal(taps.length, 1)
+    }
+    for (const hint of ['2 / 3', 'Tap to retry']) {
       await chest.click()
       await wait(hint)
       await page.evaluate(() => { window.voyage.tick(0.4) })
@@ -131,6 +141,11 @@ export async function playSirens(claim, crossing) {
     assert.equal(await page.locator('.loot.opened strong').innerText(), '+20%')
     await shot('sirens-receipt-light')
     await theme('dark')
+    await back.click()
+    await page.locator('#game[mode=home]').waitFor()
+    await wait('Shared chest')
+    assert(!await page.locator('aside').isVisible())
+    assert.equal(await page.locator('#go').innerText(), 'Set Sail')
     assert.deepEqual(taps, [1, 2, 3, 3])
     assert(workers > 0)
     await page.evaluate(() => {

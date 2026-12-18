@@ -52,7 +52,6 @@ export function prologue(art,source){
     const tick=still?-2:Math.floor(seconds*16)
     if(page===number&&last===tick)return
     if(page!==number){
-      frame.getAnimations().forEach(a=>a.cancel())
       page=number
       animate=undefined
       frame.setAttribute('aria-label',descriptions[page-1])
@@ -86,11 +85,8 @@ export function prologue(art,source){
   }
   return {
     draw,
-    hide(dissolve){
-      if(page&&dissolve){
-        const fade=frame.animate([{opacity:1},{opacity:0}],{duration:260,easing:'ease-out'})
-        fade.onfinish=()=>{if(!page)frame.hidden=true}
-      }else frame.hidden=true
+    hide(){
+      frame.hidden=true
       page=0;last=-1;animate=undefined
     },
     dispose(){atlas.onload=null;frame.remove()}

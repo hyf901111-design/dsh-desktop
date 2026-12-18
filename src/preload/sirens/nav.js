@@ -1,6 +1,6 @@
-import {voyage,step,clamp,random,range,eta,distance,center,leadIn,duration,acts,onset} from './course.js'
+import {voyage,step,clamp,smooth,random,range,eta,distance,center,leadIn,duration,acts,onset} from './course.js'
 import {orchestra} from './chant.js'
-import {world} from './view.js'
+import {world,castSeconds} from './view.js'
 import {crests} from './crests.js'
 import {prologue} from './prologue.js'
 import {beginVoyage,VoyageLog,tickSeconds} from './replay.js'
@@ -31,6 +31,9 @@ let ac,bus,ensemble,muted=false
 const pads=[...controls.querySelectorAll('[data-key]')]
 const padLabels=pads.map(p=>p.querySelector('span'))
 const openingLine=caption.textContent
+const article=$('article'),header=$('header'),footer=$('footer')
+const pageSeconds=3,fadeSeconds=.36
+let castTime=0
 const chest=$('#chest')
 const drawings=prologue(art,plates)
 let sail=request?-1:crests.findIndex(([name])=>name===load('sail'))
@@ -221,24 +224,23 @@ function checkVictory(){
  g.loot=loot.state
 }
 function showScene(state){
- const leavingStory=scene==='story'&&state==='play'&&Number(art.style.opacity||1)>.9
  scene=state;root.setAttribute('mode',state)
- const playing=state==='play',paused=state==='pause',home=state==='home'
+ const playing=state==='play'||state==='departure',paused=state==='pause',home=state==='home'
  const won=state==='won',lost=state==='lost',story=state==='story'
  loot.reset()
  show($('h1'),home);show(label,home||story)
  if(story)canvas.setAttribute('aria-hidden','true')
  else canvas.removeAttribute('aria-hidden')
  canvas.tabIndex=story?-1:0
- if(!story)drawings.hide(leavingStory&&!reduce.matches)
+ if(!story)drawings.hide()
  for(const el of [hearts,route,destination])show(el,!home&&!story)
  show(pause,playing||paused)
  pause.title=paused?'Continue (Esc)':'Pause (Esc)'
  pause.setAttribute('aria-label',pause.title)
  $('#pausePath').setAttribute('d',paused?'M4 2l10 6-10 6z':'M3 2h3v12H3zM10 2h3v12h-3z')
  show(menu,!playing&&state!=='sinking');show(controls,playing);show(panel,paused||lost)
- show(alt,paused||story);show(heading,won||story)
- set(alt,story?'Skip':'Quit')
+ show(alt,paused||story||won||lost);show(heading,won||story)
+ set(alt,story?'Skip':paused?'Quit':'Back to Title')
  if(!story){set(label,'ODYSSEY · II');art.style.opacity=''}
  if(!playing){
    reset();ensemble?.stop()
@@ -247,7 +249,7 @@ function showScene(state){
    set(caption,openingLine);set(go,'Set Sail')
  }else if(paused){
    silence();set($('#pt'),'Paused');set($('#pd'),'Hold either side of the sea or use the arrow keys to steer.')
-   set(caption,'Reach the island beyond the storm.');set(go,'Continue');set(alt,'Quit')
+   set(caption,'Reach the island beyond the storm.');set(go,'Continue')
  }else if(won){
    checkVictory()
    set(heading,'The Island');set(caption,'Safe in the cove, your crew unties you.')
@@ -306,32 +308,45 @@ function hud(){
  if(g.pct!==whole){
     g.pct=whole;route.setAttribute('aria-valuenow',String(whole))
  }
- if(scene==='play'){
+ if(scene==='play'||scene==='departure'){
    const e=g.events.find(o=>!o.done)
    routes(e)
    set(caption,cue(e))
  }
 }
 function home(){
+ const returning=!!g
+ record=run=undefined
  g=voyage(1087)
  g.sail=sail;g.title=true;g.time=0;view.clear();showScene('home');view.draw(g,0)
  preparing=undefined
+ if(returning)go.focus({preventScroll:true})
  if(request){
    const title=g
    send({op:'status'}).then(reply=>{
      if(signal.aborted||scene!=='home'||g!==title)return
      if(reply.state==='chest'){
-       loot.begin(()=>Promise.resolve(reply));g.loot=loot.state
-       loot.advance(1.15)
+       // A player who left the island can resume a partially opened chest
+       // without having the receipt cover the title again.
+       if(returning){
+         title.pendingChest=reply
+         set(alt,'Open Chest');show(alt,true)
+       }else restoreChest(reply)
      }else if(reply.state==='cooldown')set(caption,sharedClock(reply))
      else if(reply.error)set(caption,reply.error.code==='LOGIN_REQUIRED'?'Sign in before sailing to earn a chest.':'Practice voyage · Account rewards unavailable.')
    })
  }
 }
+function restoreChest(reply){
+ g.pendingChest=undefined;g.restoredChest=true
+ loot.begin(()=>Promise.resolve(reply))
+ loot.advance(1.15)
+ set(alt,'Back to Title');show(alt,true)
+}
 const chapters=[
- ['The Ship','Odysseus boards his ship. To reach the island, he must sail past the Sirens.'],
- ['The Wax','The song lures sailors onto the rocks. The crew seal their ears with beeswax.'],
- ['The Oath','“Bind me to the mast. Even if I beg you to turn back, keep rowing.”']
+ ['The Ship','Odysseus sets sail for the island beyond the Sirens.'],
+ ['The Wax','The crew seal their ears with wax against the deadly song.'],
+ ['The Oath','“Tie me to the mast. Whatever I say, keep rowing.”']
 ]
 function chapter(page){
  unlock()
@@ -347,14 +362,14 @@ function chapter(page){
  art.style.opacity=reduce.matches?'1':'0'
  drawings.draw(page,0,reduce.matches)
 }
-async function start(){
+async function start(skip=false){
  if(starting||go.disabled)return
  starting=true
- const retry=scene==='lost'
+ const retry=scene==='lost',fromOath=scene==='story'&&g.page===3&&!skip
  unlock();ensemble?.stop()
  if(request){
    go.disabled=alt.disabled=true
-   set(caption,'Preparing voyage…')
+   if(!preparing)set(caption,'Preparing voyage…')
    run=await (preparing||send({op:'start',course:2}))
    preparing=undefined
    if(signal.aborted)return
@@ -366,11 +381,46 @@ async function start(){
  g.sail=sail
  starting=false;debt=0
  last=performance.now()
- view.clear();showScene('play');music();view.draw(g,0)
+ view.clear()
+ if(fromOath&&!reduce.matches){
+   // Carry the last chord into the first two strokes. The route
+   // clock and account replay both start only once the boat is in view.
+   scene='departure';castTime=-fadeSeconds
+   go.disabled=true
+   surf(.82,.16,1470,-.44)
+   note(45,.97,.08,0,'triangle',-2)
+   note(52,.91,.07,.14,'triangle')
+   return
+ }
+ takeHelm()
+}
+function takeHelm(){
+ go.disabled=false
+ article.style.opacity=header.style.opacity=footer.style.opacity=''
+ showScene('play');music();view.draw(g,0)
  if(embedded){
    if(!visible||document.hidden)toggle()
    else canvas.focus({preventScroll:true})
  }
+}
+function departure(dt){
+ const outgoing=castTime<0
+ castTime+=dt
+ if(castTime+1e-8>=castSeconds||reduce.matches)return takeHelm()
+ if(castTime<0){
+   const alpha=String(smooth(-castTime/fadeSeconds))
+   article.style.opacity=header.style.opacity=footer.style.opacity=alpha
+   return
+ }
+ if(outgoing){
+   showScene('departure')
+   if(embedded)canvas.focus({preventScroll:true})
+   surf(.94,.2,3200,-.76);surf(.88,.18,2750,.76,.08)
+   note(57,.82,.07,0,'triangle')
+ }
+ article.style.opacity=String(smooth(castTime/.46))
+ header.style.opacity=footer.style.opacity=String(smooth((castTime-castSeconds+.39)/.39))
+ view.draw(g,dt,castTime-castSeconds)
 }
 function toggle(){
  if(scene==='pause'){
@@ -383,8 +433,12 @@ go.onclick=()=>{
  else if(scene==='story'&&g.page<3)chapter(g.page+1)
  else if(['story','won','lost'].includes(scene))start()
 }
-alt.onclick=()=>scene==='story'?start():home()
-pause.onclick=toggle
+alt.onclick=()=>{
+ if(scene==='story')start(true)
+ else if(scene==='home'&&g.pendingChest)restoreChest(g.pendingChest)
+ else home()
+}
+pause.onclick=()=>{if(scene==='departure')takeHelm();toggle()}
 function soundIcon(){
  $('#speaker').setAttribute('d',muted?'M10 6l5 5m0-5-5 5':'M10 5q3 3 0 6m2-8q5 5 0 10')
  sound.title=muted?'Enable sound':'Mute music';sound.setAttribute('aria-label',sound.title)
@@ -412,12 +466,17 @@ const keys=embedded?root:window
 on(keys,'keydown',e=>{
  if(starting||!visible)return
  if(e.altKey||e.ctrlKey||e.metaKey)return
+ if(scene==='departure'){
+   if(e.repeat||!(commands[e.code]||['Escape','Space','Enter'].includes(e.code)))return
+   e.preventDefault();takeHelm()
+   if(!commands[e.code])return
+ }
  if(commands[e.code]&&scene==='play'){
     e.preventDefault()
     if(!e.repeat)press(e.code,commands[e.code])
  }else if(e.code==='Escape'&&!e.repeat){
-    if(scene==='story')start()
-    else if(scene==='lost'||(scene==='won'&&!go.disabled))home()
+    if(scene==='story')start(true)
+    else if(scene==='lost'||(scene==='won'&&!go.disabled)||(scene==='home'&&g.restoredChest))home()
     else toggle()
  }else if((e.code==='Enter'||e.code==='Space')&&!e.repeat&&e.target.tagName!=='BUTTON'&&scene!=='play'){
     e.preventDefault()
@@ -434,6 +493,7 @@ for(const el of [art,...pads]){
     press(e.pointerId,e.clientX<box.left+box.width/2?-1:1)
  }
  el.onpointerdown=e=>{
+   if(scene==='departure'&&castTime>=0&&e.button===0)takeHelm()
    if(scene!=='play'||e.button!==0)return
    e.preventDefault();el.setPointerCapture(e.pointerId);point(e)
  }
@@ -468,16 +528,16 @@ function frame(now){
  raf=requestAnimationFrame(frame)
  if(document.hidden||!visible||frozen||starting)return
  const dt=clamp((now-last)/1000,0,.08);last=now
- if(scene==='story'){
+ if(scene==='departure')departure(dt)
+ else if(scene==='story'){
     g.pageTime+=dt
     if(!reduce.matches){
       g.time+=dt
-      // Hold the final tableau for the dissolve to the moving boat.
-      const fadeOut=g.page===3?1:(6.4-g.pageTime)/.28
+      const fadeOut=g.page===3?1:(pageSeconds-g.pageTime)/.24
       art.style.opacity=String(clamp(Math.min(g.pageTime/.31,fadeOut),0,1))
       drawings.draw(g.page,g.pageTime,false)
     }
-    if(!reduce.matches&&g.pageTime>=6.4)go.click()
+    if(g.pageTime+1e-8>=pageSeconds)go.click()
  }else if(scene==='home'){
     loot.advance(dt)
     if(!reduce.matches){g.time+=dt;view.draw(g,dt)}
@@ -486,6 +546,7 @@ function frame(now){
  }
 }
 function paint(){
+ if(scene==='departure')return departure(0)
  if(scene==='story')return drawings.draw(g.page,g.pageTime,reduce.matches)
  view.draw(g,0);if(scene!=='home')hud()
 }
