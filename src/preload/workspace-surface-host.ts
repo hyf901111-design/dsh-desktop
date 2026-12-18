@@ -78,6 +78,9 @@ export class WorkspaceSurfaceHost {
     open(surface: WorkspaceSurface, route?: string, navigation: 'switch' | 'visit' = 'switch') {
         if (this.settingsOpen() && !['notes','browser','knowledge','shared-session'].includes(surface)) { this.closeAll(); return; }
         this.clearDeparture();
+        // A note can mount before its open request resolves. The launcher is
+        // spent once the editor takes over, including on a history selection.
+        if (surface === 'notes' && this.current()?.surface === 'app-welcome') this.history.pop();
         const current = this.history.at(-1);
         if (!current) this.openedFromHome = this.conversationReady(null);
         if (current?.surface !== surface || current.route !== route) {
