@@ -1,10 +1,10 @@
-# EWork Odyssey Linux x86_64
+# EWork Odyssey Linux x86_64 与 ARM64
 
 Linux 与 macOS、Windows 从同一个正式 Git 提交和应用版本构建，共用 Electron、应用界面、Harness 和插件策略。AppImage 与 Debian 安装包共同使用 `${XDG_CONFIG_HOME:-$HOME/.config}/sherlock-desktop`，包括工作区记录、会话和应用设置。
 
 ## 安装
 
-x86_64 对应 Debian 的 `amd64`。在 Debian 或 Ubuntu 桌面上安装 `.deb`。在采用 glibc 的其他 x86_64 发行版上，可使用 AppImage 并按发行版提示安装 FUSE 2 和 Electron 所需的桌面库。
+从[统一下载页](https://updates.evanarts.com/download/ework-odyssey)选择处理器架构。运行 `uname -m` 查看系统架构。x86_64 对应 Debian 的 `amd64`，aarch64 对应 `arm64`。下面的示例使用 x64，ARM64 请把文件名中的 `x64` 替换为 `arm64`。在 Debian 或 Ubuntu 桌面上安装 `.deb`。在采用 glibc 的其他发行版上，可使用 AppImage 并按发行版提示安装 FUSE 2 和 Electron 所需的桌面库。
 
 ```sh
 sudo apt install ./sherlock-linux-x64.deb
@@ -47,7 +47,7 @@ npm run package:linux:x64
 
 ## ARM64 构建
 
-ARM64 使用同一个 `scripts/package-linux.mjs` 和 Electron 配置。在 Linux ARM64 上使用 `npm run package:linux:arm64`。Python 和原生 wheels 采用独立的 `build/task-runtime/linux-arm64.json` 锁文件，AppImage 清单使用 `latest-linux-arm64.yml`。安装包名称采用 `sherlock-linux-arm64`。在实际 ARM64 桌面完成安装、启动、原生依赖和更新验证后，可设置仓库变量 `SHERLOCK_LINUX_ARM64=true` 让同一 Release 工作流构建两种 Linux 架构。
+ARM64 使用同一个 `scripts/package-linux.mjs` 和 Electron 配置。在 Linux ARM64 的构建机安装 libcap-dev 和 libselinux1-dev 后使用 `npm run package:linux:arm64`。Python 和原生 wheels 采用独立的 `build/task-runtime/linux-arm64.json` 锁文件，AppImage 清单使用 `latest-linux-arm64.yml`。安装包名称采用 `sherlock-linux-arm64`。构建过程会在 ARM64 上编译并试用插件终端，随包提供原生 Bubblewrap。ARM64 与 x64 使用相同的更新服务和不同的架构清单，升级时不能跨架构复用安装包。可以设置仓库变量 `SHERLOCK_LINUX_ARM64=true` 让同一 Release 工作流构建两种 Linux 架构。
 
 ## 系统能力
 

@@ -13,11 +13,11 @@ const mocks = vi.hoisted(() => {
     checkForUpdates = vi.fn(async () => this.updateAvailable?.({
       version: '1.8.5',
       releaseNotes: 'Release highlights',
-      files: [{
-        url: '../releases/v1.8.5/sherlock-linux-x64.deb',
+      files: ['x64', 'arm64'].map(arch => ({
+        url: '../releases/v1.8.5/sherlock-linux-' + arch + '.deb',
         size: 100,
         sha512: Buffer.alloc(64).toString('base64')
-      }]
+      }))
     }))
 
     downloadUpdate = vi.fn()
@@ -41,8 +41,10 @@ vi.mock('../src/main/update/mac-update-recovery', () => ({ repairRenamedMacDock:
 
 afterEach(() => vi.unstubAllGlobals())
 
-it('announces a Debian update in the existing UI and only opens the installer URL on explicit download', async () => {
-  vi.stubGlobal('process', { ...process, platform: 'linux', arch: 'x64' })
+it.each(['x64', 'arm64'])('opens only the matching %s Debian package on explicit download', async arch => {
+  vi.resetModules()
+  vi.clearAllMocks()
+  vi.stubGlobal('process', { ...process, platform: 'linux', arch })
   const manager = await import('../src/main/update/update-manager')
   try {
     manager.startUpdateManager()
@@ -53,7 +55,7 @@ it('announces a Debian update in the existing UI and only opens the installer UR
     expect(updateMessage(result, 'zh')).toContain('系统软件包管理器')
     expect(mocks.openExternal).not.toHaveBeenCalled()
     await manager.downloadAvailableUpdate()
-    expect(mocks.openExternal).toHaveBeenCalledExactlyOnceWith('https://updates.evanarts.com/releases/v1.8.5/sherlock-linux-x64.deb')
+    expect(mocks.openExternal).toHaveBeenCalledExactlyOnceWith('https://updates.evanarts.com/releases/v1.8.5/sherlock-linux-' + arch + '.deb')
     await manager.installDownloadedUpdate()
     expect(mocks.updater.downloadUpdate).not.toHaveBeenCalled()
     expect(mocks.updater.quitAndInstall).not.toHaveBeenCalled()

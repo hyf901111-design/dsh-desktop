@@ -8,16 +8,20 @@ const page = '/download/ework-odyssey'
 const windows = page + '-windows-x64-setup.exe'
 const linux = page + '-linux-x64.AppImage'
 const debian = page + '-linux-x64.deb'
+const linuxArm = page + '-linux-arm64.AppImage'
+const debianArm = page + '-linux-arm64.deb'
 const previewKey = version => 'preview/windows/releases/v' + version + '/sherlock-dev-windows-x64-setup.exe'
 const sha = content => createHash('sha512').update(content).digest('base64')
 
 function fixture() {
-  const state = { desktop: '1.9.1', preview: '1.9.1', stableWindows: false, previewError: false }
+  const state = { desktop: '1.9.1', preview: '1.9.1', stableWindows: false, arm64: false, previewError: false }
   const data = new Map()
   function addDesktop(version) {
     for (const [filename, label] of [
       ['sherlock-linux-x64.AppImage', 'linux'],
       ['sherlock-linux-x64.deb', 'debian'],
+      ['sherlock-linux-arm64.AppImage', 'arm image'],
+      ['sherlock-linux-arm64.deb', 'arm debian'],
       ['sherlock-windows-x64-setup.exe', 'windows stable']
     ]) data.set('releases/v' + version + '/' + filename, label + ' ' + version)
     data.set(previewKey(version), 'windows preview ' + version)
@@ -34,6 +38,7 @@ function fixture() {
     async get(key, options) {
       if (key === 'channels/desktop-stable.json') {
         const feeds = ['latest/latest-linux.yml', 'latest/latest-mac.yml', 'notarized/latest/latest-mac.yml']
+        if (state.arm64) feeds.push('latest/latest-linux-arm64.yml')
         if (state.stableWindows) feeds.push('latest/latest.yml')
         return { json: async () => ({ schemaVersion: 1, version: state.desktop,
           ...(state.stableWindows ? {} : { windowsPreview: 'sherlock-dev-windows-x64-setup.exe' }),
@@ -101,4 +106,24 @@ it('serves existing 1.9.1 bytes with branded download names, then follows the ac
   expect((await get(windows)).status).toBe(503)
   state.stableWindows = true
   expect(await (await get(windows)).text()).toBe('windows stable 1.9.2')
+})
+
+it('exposes ARM64 only when its update feed is active and keeps x64 independent', async () => {
+  const { get, state } = fixture()
+  for (const active of [false, true, false]) {
+    state.arm64 = active
+    const html = await (await get(page)).text()
+    expect((await get(page, { method: 'HEAD' })).headers.get('content-length')).toBe(String(Buffer.byteLength(html)))
+    for (const [url, label] of [[linuxArm, 'arm image'], [debianArm, 'arm debian']]) {
+      expect(html.includes(url)).toBe(active)
+      const response = await get(url + '?source=test', { headers: { Range: 'bytes=0-2' } })
+      expect(response.status).toBe(active ? 206 : 404)
+      expect(response.headers.get('cache-control')).toContain('no-store')
+      if (!active) continue
+      expect(await response.text()).toBe('arm')
+      expect(response.headers.get('content-disposition')).toContain(url.split('/').pop())
+      expect(await (await get(url)).text()).toBe(label + ' ' + state.desktop)
+    }
+    expect(await (await get(linux)).text()).toBe('linux ' + state.desktop)
+  }
 })

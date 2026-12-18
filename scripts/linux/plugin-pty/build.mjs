@@ -12,16 +12,16 @@ import { uosBuildOptions, verifyUosAbi } from '../research-voice/build.mjs'
 const cmakeSource = fileURLToPath(new URL('.', import.meta.url))
 
 export async function prepareLinuxPluginPty(profile, platform = process.platform, arch = process.arch) {
-  if (platform !== 'linux' || arch !== 'x64') return ''
+  if (platform !== 'linux' || !['x64', 'arm64'].includes(arch)) return ''
   const sidebar = createRequire(path.join(profile, 'node_modules', 'dsh-better-sidebar', 'package.json'))
   const manifest = sidebar.resolve('node-pty/package.json')
   const pkg = JSON.parse(await readFile(manifest, 'utf8'))
   const root = path.dirname(manifest)
-  const binary = path.join(root, 'prebuilds', 'linux-x64', 'pty.node')
+  const binary = path.join(root, 'prebuilds', 'linux-' + arch, 'pty.node')
   const sysroot = process.env.EWORK_LINUX_VOICE_UOS_SYSROOT
   if (!existsSync(binary)) {
     if (pkg.name !== 'node-pty' || pkg.version !== '1.1.0') {
-      throw new Error(`Missing Linux x64 PTY binding for ${pkg.name}@${pkg.version}. Review the pinned package's native build.`)
+      throw new Error(`Missing Linux ${arch} PTY binding for ${pkg.name}@${pkg.version}. Review the pinned package's native build.`)
     }
     const addon = path.dirname(createRequire(manifest).resolve('node-addon-api/package.json'))
     const build = await mkdtemp(path.join(tmpdir(), 'sherlock-plugin-pty-'))
