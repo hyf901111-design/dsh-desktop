@@ -845,7 +845,10 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     const bool backgroundPause = steady && session->background.peak >= session->background.high * 2.5;
     const double lastVoice = backgroundPause ? session->background.since : session->lastSoundTime.load();
     NSString *words = [session.transcript stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    BOOL unfinished = [words rangeOfString:@"(帮我|请|打开|进入|切换到|回到|新建|展开|收起|折叠|打开名为|按时间顺序|按工作区|奥德赛里?|搜索|搜一下|查找|点击|点开|点一下|选择|第[一二两三四五六七八九十0-9]*|在.{0,16}(搜索框|输入框|搜索栏|文本框|备注栏?)[中里内]?|输入|填写|填入|键入|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的|[，,、：:])$"
+    // “搜索” normally needs a query, except for the name of the search panel.
+    const BOOL searchPanel = [words rangeOfString:@"^(?:请|帮我)?(?:打开|关闭|收起)(?:会话|对话|绘画)搜索[。！]?$"
+                                        options:NSRegularExpressionSearch].location != NSNotFound;
+    BOOL unfinished = !searchPanel && [words rangeOfString:@"(帮我|请|打开|进入|切换到|回到|新建|展开|收起|折叠|打开名为|按时间顺序|按工作区|奥德赛里?|搜索|搜一下|查找|点击|点开|点一下|选择|第[一二两三四五六七八九十0-9]*|在.{0,16}(搜索框|输入框|搜索栏|文本框|备注栏?)[中里内]?|输入|填写|填入|键入|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的|[，,、：:])$"
                                   options:NSRegularExpressionSearch].location != NSNotFound;
 #if SV_ANALYZER
     if (!backgroundPause && [self commandPause:session unfinished:unfinished]) return;
@@ -854,8 +857,10 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     // into this one. Only shorten the wait for complete navigation phrases.
     const BOOL navigationPause = quiet && !backgroundPause && !unfinished && !session.caution &&
       now - lastVoice >= 0.42 && now - session->background.lastTail >= 0.38 &&
-      [words rangeOfString:@"^(?:请|帮我)?(?:奥德赛[，, ]*)?(?:打开|回到|返回|切换到|展开|折叠|收起)(?:工作首页|研究看板|笔记|表格|演示文稿|插件|定时任务|知识库|聊天|侧边栏|左侧栏|底部面板|右侧屏|右侧的?(?:工作|文件|知识库)(?:页签)?)[。！]?$"
-                   options:NSRegularExpressionSearch].location != NSNotFound;
+      (searchPanel || [words rangeOfString:@"^(?:请|帮我)?(?:奥德赛[，, ]*)?(?:打开|回到|返回|切换到|展开|折叠|收起)"
+                           @"(?:工作首页|研究看板|笔记|表格|演示文稿|插件(?:市场)?|定时任务|知识库|聊天|侧边栏|左侧栏|底部面板|右侧屏|右侧的?(?:工作|文件|知识库)(?:页签)?)"
+                           @"(?:[，, ]*(?:然后|再|接着)?(?:打开最近项目|展开底部面板|切换到经验记忆))?[。！]?$"
+                   options:NSRegularExpressionSearch].location != NSNotFound);
     if (navigationPause) {
       [self rotateCommand:session submit:YES];
       return;

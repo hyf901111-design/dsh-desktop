@@ -28,6 +28,10 @@ it('repairs observed Mandarin homophones only for complete spoken client actions
   expect(recognized('收集底部面板')).toBe('收起底部面板')
   expect(recognized('按工作曲显示')).toBe('按工作区显示')
   expect(recognized('把左侧蓝收起来')).toBe('把左侧栏收起来')
+  expect(targets(recognized('打开知识库然后切换到经验记忆打开绘画搜索')!)).toEqual([
+    'knowledge',{kind:'knowledge',section:'memory'},{kind:'search',query:''}
+  ])
+  expect(targets('搜索会话打开会话搜索')).toEqual([{kind:'search',query:'打开会话搜索'}])
   expect(recognized('打开奥德赛的绘画搜索。')).toBe('打开奥德赛的会话搜索。')
   expect(recognized('在绘画里搜索按工作曲显示')).toBe('在会话里搜索按工作曲显示')
   expect(recognized('搜索会话新建当前应用绘画')).toBe('搜索会话新建当前应用绘画')

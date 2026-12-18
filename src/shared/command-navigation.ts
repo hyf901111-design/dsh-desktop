@@ -122,6 +122,14 @@ function safeValue(value:string,empty=false) {
 // The Mandarin recognizer can substitute homophones even at high confidence.
 // Repair complete control names only, never the contents of an input or a title.
 export function clientTranscript(text: string, preferClient: boolean) {
+  // Use only complete, fixed UI labels to repair a pause inside a word.
+  // Punctuation within dictation, project names and search terms is literal.
+  if (/[，,、。]/u.test(text) && !/[「“《"]|名为|叫|标题|输入|搜索|查找|填入|粘贴|这(?:个|份|篇|张)/u.test(text)
+      && !clientCommands(text,preferClient)) {
+    const joined = text.replace(/[，,、。]+\s*(?=[\p{Script=Han}])/gu,'')
+    if (joined !== text && clientCommands(joined,preferClient)?.every(({target}) =>
+      typeof target === 'string' || !['project','search','new-session'].includes(target.kind))) return joined
+  }
   // Streaming speech can repeat a trailing syllable as the next phrase starts.
   const fixed = text.replace(/^((?:打开|回到|返回|切换到)工作首页)[首页](?=[。！!]?\s*$)/u,'$1')
     .replace(/^收集(?=底部面板[。！!]?\s*$)/u, '收起')
@@ -136,7 +144,7 @@ export function clientTranscript(text: string, preferClient: boolean) {
   if (/(?:搜索|查找)(?:一下)?\s*(?:历史)?(?:会话|对话)|(?:会话|对话)(?:里|中)(?:搜索|查找)/u.test(text)) return text
   const repaired = text
     .replace(/((?:新建|创建)(?:一个|个)?(?:当前应用(?:模式下)?|本应用)的?)绘画(?=[，,。！!]|$)/u,'$1会话')
-    .replace(/((?:打开|进入|关闭)(?:奥德赛的?)?)绘画搜索(?=[，,。！!]|$)/u,'$1会话搜索')
+    .replace(/((?:打开|进入|关闭)(?:奥德赛的?)?)绘画搜索(?=[，,。！!]|$)/gu,'$1会话搜索')
     .replace(/按工作曲(?=显示|分组|排序|排列)/u,'按工作区')
     .replace(/(左|右)侧蓝(?=收起|展开|打开|关闭|[，,。！!]|$)/u,'$1侧栏')
   return repaired !== text && clientCommands(repaired,preferClient) ? repaired : text
@@ -155,9 +163,12 @@ export function clientCommands(text:string, preferClient=false): Step[] | undefi
   const parts = sequence.split(/(?:[，,。；;]\s*)?(?:然后|接着|并且|(?:并|再)(?=打开|切|展|收|显|关|看|进|新建|回到|返回|搜索|按|把|将))\s*[，,]?\s*|[，,；;。]\s*(?=打开|切换到|展开|收起|关闭|进入|回到|新建|按时间|按工作区)/u)
   // A fast speaker may omit the separator. Only split fixed navigation
   // nouns. Literal titles, search terms and dictation must stay intact.
-  const commands = parts.flatMap(part =>
-    /[「“《"]|名为|叫做?|标题为|输入|搜索|查找|填入|粘贴|这(?:个|份|篇|张)|^[把将]/u.test(part) ? [part] :
-      part.split(/(?<=\S)\s*(?=打开|进入|切换到|展开|收起|折叠|回到|返回)/u))
+  const commands = parts.flatMap(part => {
+    // Opening or dismissing the search panel takes no literal query.
+    const label = part.replace(/(?:打开|关闭)(?:会话|对话)搜索$/u,'')
+    if (/[「“《"]|名为|叫做?|标题为|输入|搜索|查找|填入|粘贴|这(?:个|份|篇|张)|^[把将]/u.test(label)) return [part]
+    return part.split(/(?<=\S)\s*(?=打开|进入|切换到|展开|收起|折叠|回到|返回|关闭(?:会话|对话)搜索$)/u)
+  })
   if (commands.length>5) return
   const steps:Step[]=[]
   let allowed=preferClient || scoped.explicit

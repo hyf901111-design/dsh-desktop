@@ -627,6 +627,25 @@ it('vetoes ambient, negative or escalated hosted transcripts and repairs known c
   expect(confirmedTranscript('新建当前应用会话','新建当前应用绘画',true)).toBe('新建当前应用会话')
 })
 
+it('allows a speech pause inside a known control but never rewrites dictated data or a question', () => {
+  expect(confirmedTranscript('打开右侧工作页签','打开右侧工作页，签。',true)).toBe('打开右侧工作页签。')
+  expect(confirmedTranscript('打开定时任务然后展开底部面板','打开定时任务，然后展开底部面，板。',true))
+    .toBe('打开定时任务然后展开底部面板。')
+  expect(confirmedTranscript('打开右侧工作页签','打开右侧工作页，签？',true)).toBeUndefined()
+  expect(confirmedTranscript('打开笔记','不要打开笔，记。',true)).toBeUndefined()
+  expect(confirmedTranscript('输入“工作页，签”','输入“工作页，签”',true)).toBe('输入“工作页，签”')
+})
+
+it('briefly shows a rejected reading without starting a task',async()=>{
+  const f=commandCapture()
+  f.speak('打开笔记')
+  await vi.waitFor(()=>expect(f.turns).toHaveLength(1))
+  f.turns[0]!.receive({type:'final',text:'不要打开笔记'})
+  await vi.waitFor(()=>expect(f.draw.mock.lastCall?.[0]).toMatchObject({partial:'',speechHint:'未执行 · 不要打开笔记'}))
+  expect(f.run).not.toHaveBeenCalled()
+  f.panel.dispose()
+})
+
 it('overlaps two cloud clips and only reports a returned final while draining in order', async () => {
   const f=commandCapture()
   for (const text of ['打开笔记','打开表格','打开演示']) f.speak(text)

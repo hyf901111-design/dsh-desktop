@@ -185,7 +185,9 @@ export class CommandController {
       const text = cloud === undefined ? local : confirmedTranscript(local,cloud,preferClient)
       const current = revision === this.previewRevision
       if (!text) {
-        if (current) this.displaySpeech('', '未确认指令，未执行', 1400)
+        // Briefly show the disputed reading in the panel so the user can
+        // rephrase it. Never overwrite newer live speech or save it as a task.
+        if (current) this.displaySpeech('', cloud ? '未执行 · ' + cleanSpeech(cloud).slice(0,64) : '未确认指令，未执行', 2200)
         return
       }
       if (stopCommand(text) || endListening(text)) this.abortRecognition()
