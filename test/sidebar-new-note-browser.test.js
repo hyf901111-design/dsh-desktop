@@ -74,7 +74,7 @@ it('keeps one Home action, follows the visible main view and offers workspace cr
   await page.evaluate(()=>{document.querySelector('.wSkVaW_root').dataset.odysseyPage='home'})
   await expect.poll(()=>home.getAttribute('aria-pressed')).toBe('true')
   await rail.locator('.st-more').click()
-  expect(await page.getByRole('menuitem').allTextContents()).toEqual(['新建对话','研究','笔记','表格','插件','定时任务'])
+  expect(await page.getByRole('menuitem').allTextContents()).toEqual(['研究','笔记','表格','插件','定时任务'])
   await page.keyboard.press('Escape')
   await page.evaluate(()=>window.newNoteFixture.setCollapsed(false))
   await expect.poll(()=>home.count()).toBe(0)

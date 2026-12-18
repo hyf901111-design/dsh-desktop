@@ -685,7 +685,7 @@ it('offers pin actions in both sidebar modes and removes visible apps from More'
   view.close()
 })
 
-it.each(['menu-first','rail-first'])('settles More and creation controls across sidebar changes (%s)', async order => {
+it.each(['menu-first','rail-first'])('keeps More last and uses Home for new conversations across sidebar changes (%s)', async order => {
   const w = new Window()
   windows.push(w)
   vi.stubGlobal('MutationObserver', w.MutationObserver)
@@ -720,8 +720,8 @@ it.each(['menu-first','rail-first'])('settles More and creation controls across 
     const homeItems = menu()
     expect(homeItems.some(item => item.hasAttribute('aria-current'))).toBe(false)
     expect(homeItems.some(item => item.textContent === '新建工作区')).toBe(false)
-    homeItems.find(item => item.textContent === '新建对话')!.click()
-    expect(chat).toHaveBeenCalledTimes(1)
+    expect(homeItems.some(item => item.textContent === '新建对话')).toBe(false)
+    group.querySelector<HTMLButtonElement>('.st-more')!.click()
     // A pinned presentation can still be in More when the rail is too narrow.
     doc.querySelector<HTMLElement>('.wSkVaW_root')!.dataset.odysseyPage = 'presentation'
     await vi.waitFor(() => expect(doc.documentElement.dataset.sidebarFilter).toBe('presentation'))
@@ -742,18 +742,16 @@ it.each(['menu-first','rail-first'])('settles More and creation controls across 
       expect(doc.body.dataset.workspaceSurface).toBe(surface)
     }
     expect(add).toHaveBeenCalledTimes(5)
-    expect(chat).toHaveBeenCalledTimes(1)
+    expect(chat).not.toHaveBeenCalled()
     for (const wide of [false, true, false]) {
       sidebar.dataset.dshSidebarWide = String(wide)
       await new Promise(resolve => setTimeout(resolve, 20))
       expect(moves).toBeLessThan(12)
       const more = group.querySelector('.st-more-zone')!
       expect(more.previousElementSibling?.hasAttribute('data-navigation-rail')).toBe(true)
-      const actions = doc.querySelector('[data-sidebar-creation]')!
-      if (wide) expect(actions).toBeNull()
-      else expect(more.nextElementSibling === actions).toBe(true)
+      expect(more.nextElementSibling).toBeNull()
     }
     expect(doc.querySelectorAll('.st-more-zone')).toHaveLength(1)
-    expect(doc.querySelectorAll('[data-sidebar-creation]')).toHaveLength(1)
+    expect(doc.querySelector('[data-sidebar-creation]')).toBeNull()
   } finally { nav.dispose(); await w.happyDOM.close() }
 })

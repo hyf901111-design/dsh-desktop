@@ -251,3 +251,26 @@ it('keeps a native notes view visible when reopening its current session or ordi
  doc.querySelector<HTMLElement>('[role=row]')!.click();doc.dispatchEvent(new w.CustomEvent('sherlock:search-session-opened') as unknown as Event);expect(host.current()?.surface).toBe('notes');expect(notes.hidden).toBe(false);
  doc.querySelector<HTMLButtonElement>('.VOzbGW_trigger')!.click();doc.body.insertAdjacentHTML('beforeend','<div class="VOzbGW_overlay"></div>');await w.happyDOM.whenAsyncComplete();expect(host.current()?.surface).toBe('notes');doc.querySelector('.VOzbGW_overlay')!.remove();await w.happyDOM.whenAsyncComplete();expect(notes.hidden).toBe(false);host.close('notes');expect(notes.hidden).toBe(true);host.dispose();
 });
+
+it('keeps the image canvas mounted until a directory or board selection is ready to open', () => {
+    const w = new Window();
+    windows.push(w);
+    const doc = w.document as unknown as Document;
+    doc.body.innerHTML = `<main class="pI_x6G_centerCol"></main><aside data-dsh-sidebar-root>
+        <div data-srb-workspace-list><div class="YDXeBa_sessionRow" role="treeitem" aria-selected="false"><span>Note</span></div></div>
+        <div class="YDXeBa_sessionRow"><button class="srb-board-title">Research</button></div>
+    </aside>`;
+    const host = new WorkspaceSurfaceHost(doc);
+    host.register('image-factory', doc.createElement('section'));
+    try {
+        for (const row of doc.querySelectorAll<HTMLElement>('aside span, aside button')) {
+            host.open('image-factory');
+            row.click();
+            expect(host.current()?.surface).toBe('image-factory');
+            doc.dispatchEvent(new w.CustomEvent('sherlock:sidebar-document-will-open', {
+                detail: { history: true, sessionId: 'next' }
+            }) as unknown as Event);
+            expect(host.current()).toBeUndefined();
+        }
+    } finally { host.dispose(); }
+});

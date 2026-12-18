@@ -179,7 +179,7 @@ export class ScheduledTaskView {
     // sidebar handler is responsible for switching the conversation.
     if (this.surfaceHost && !this.componentMode && this.document.documentElement.dataset.sidebarFilter &&
         target.closest('[data-sidebar-recent-row]')) return
-    if (target.closest('[data-sidebar-creation],[data-sidebar-add-workspace],[data-srb-section-header]')) return
+    if (target.closest('[data-sidebar-add-workspace],[data-srb-section-header]')) return
     if (this.document.documentElement.dataset.sidebarFilter && target.closest('[data-srb-workspace-list]')) return
     const app=target.closest<HTMLElement>('[data-navigation-app]')?.dataset.navigationApp
     if(this.surfaceHost && !this.componentMode && (app==='plugin' || app==='scheduled' || isFactoryAppId(app)))return
@@ -248,7 +248,6 @@ export class ScheduledTaskView {
       if (this.menuAnchor === this.more) {
         const wide = group.closest('[data-dsh-sidebar-root]')?.getAttribute('data-dsh-sidebar-wide') !== 'false'
         if (this.menu?.dataset.sidebarWide !== String(wide) ||
-            this.menu?.dataset.sidebarHome !== String(!!group.querySelector('[data-sidebar-home][aria-pressed=true]')) ||
             this.menu?.dataset.sidebarVisibleApps !== this.sidebarActions?.visibleApps?.().join(',') ||
             this.menu?.dataset.sidebarFull !== String(this.sidebarFull())) this.closeMenu()
       }
@@ -278,16 +277,6 @@ export class ScheduledTaskView {
         else openApp(kind)
       }
       const entries: MenuItem[] = []
-      const hasNewChat = sidebar?.querySelector(
-        '[data-sidebar-create="new-chat"]:not([hidden]), [data-navigation-rail] > [data-navigation-app="new-chat"]:not([hidden])'
-      )
-      const home = group.querySelector('[data-sidebar-home]')
-      const onHome = home?.getAttribute('aria-pressed') === 'true'
-      if (onHome && !hasNewChat) entries.push({
-        label: english ? 'New conversation' : '新建对话', icon: 'chat', run: () => {
-          if (home.getAttribute('aria-pressed') === 'true') group.dispatchEvent(new CustomEvent('sherlock:sidebar-new-chat', { bubbles: true }))
-        }
-      })
       if (!wide || pinned) entries.push(
         { app: 'research', label: english ? 'Research' : '研究', icon: 'research', run: () => {
           if (openApp) openApp('research')
@@ -335,7 +324,6 @@ export class ScheduledTaskView {
       if (opened) {
         opened.dataset.sidebarMore = 'true'
         opened.dataset.sidebarWide = String(wide)
-        opened.dataset.sidebarHome = String(onHome)
         opened.dataset.sidebarFull = String(full)
         if (shown) opened.dataset.sidebarVisibleApps = shown.join(',')
       }
@@ -413,12 +401,7 @@ export class ScheduledTaskView {
     }
   }
   private placeMore(group: Element, zone: HTMLElement) {
-    // The collapsed rail keeps creation actions last. Both observers must
-    // converge on the same order or they keep moving each other's nodes.
-    const creation = group.querySelector(':scope > [data-sidebar-creation]')
-    if (zone.parentElement !== group || zone.nextElementSibling !== creation) {
-      group.insertBefore(zone, creation)
-    }
+    if (zone.parentElement !== group || zone.nextElementSibling) group.append(zone)
   }
   private newDocumentBusy=false
   private newNoteNotice?:HTMLElement

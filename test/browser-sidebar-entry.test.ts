@@ -1,7 +1,6 @@
 import {Window,HTMLButtonElement as TestButton} from 'happy-dom'
 import {it,expect,vi} from 'vitest'
 import filledResearchIcon from '../build/brand/odyssey-app-research.svg?inline'
-import filledChatIcon from '../build/brand/odyssey-b-new-chat-20.svg?inline'
 import noteIcon from '../build/brand/odyssey-app-note.svg?inline'
 import spreadsheetIcon from '../build/brand/odyssey-app-spreadsheet.svg?inline'
 import {factoryManagementIcon,factoryPlusIcon} from '../src/preload/app-factory/catalog'
@@ -99,12 +98,13 @@ it('routes the collapsed creation entries with the filled sidebar icons', async 
  const more=w.document.querySelector<TestButton>('.st-more')!
  try {
   for (const [label,callback,expectedIcon] of [
-   ['新建对话',chat,filledChatIcon],['研究',research,filledResearchIcon],
+   ['研究',research,filledResearchIcon],
    ['笔记',actions.newNote,noteIcon],['表格',actions.newSpreadsheet,spreadsheetIcon]
   ] as const) {
    more.click()
    const item=[...w.document.querySelectorAll<TestButton>('[role=menuitem]')].find(entry=>entry.textContent===label)
    expect(item).toBeTruthy()
+   expect(w.document.querySelector('.st-menu')?.textContent).not.toContain('新建对话')
    if(expectedIcon)expect(item!.querySelector('.st-icon')?.getAttribute('style'))
     .toBe("--icon:url('" + expectedIcon.replaceAll("'",'%27') + "')")
    item!.click()
@@ -160,7 +160,7 @@ it('closes More as soon as the spreadsheet demo clicks New Spreadsheet',async()=
  }
 })
 
-it.each([['board','研究','new-research'],['workbench','研究','new-research'],['ppt','新建对话','new-chat'],['report','新建对话','new-chat']] as const)('closes More and opens only the prepared %s through its matching action',async(kind,label,action)=>{
+it.each([['board','研究','new-research'],['workbench','研究','new-research'],['ppt','主页','sidebar-home'],['report','主页','sidebar-home']] as const)('opens the prepared %s through its matching Home or More action',async(kind,label,action)=>{
  const {w}=fixture(false),document=w.document as unknown as Document
  const more=document.querySelector<HTMLButtonElement>('.st-more')!
  const home=document.querySelector<HTMLButtonElement>('[data-sidebar-home]')!
@@ -181,9 +181,12 @@ it.each([['board','研究','new-research'],['workbench','研究','new-research']
  try{
   const client=await createHomeGuideEntryClient(document,{runId:kind+'-more-test',kind,signal:controller.signal,sourceSessionId:selected})
   home.getBoundingClientRect=()=>new w.DOMRect(10,10,100,35) as unknown as DOMRect
-  await expect(client.prepare(home,action)).rejects.toMatchObject({name:'AbortError'})
-  more.click()
-  const target=[...document.querySelectorAll<HTMLButtonElement>('[data-sidebar-more] [role="menuitem"]')].find(button=>button.textContent===label)!
+  let target=home
+  if(action!=='sidebar-home'){
+   await expect(client.prepare(home,action)).rejects.toMatchObject({name:'AbortError'})
+   more.click()
+   target=[...document.querySelectorAll<HTMLButtonElement>('[data-sidebar-more] [role="menuitem"]')].find(button=>button.textContent===label)!
+  }
   target.getBoundingClientRect=()=>new w.DOMRect(10,10,100,35) as unknown as DOMRect
   await client.prepare(target,action)
   const pending=client.commit(target)

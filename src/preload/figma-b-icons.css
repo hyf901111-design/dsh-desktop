@@ -63,7 +63,7 @@ html[data-sidebar-filter]:not([data-sidebar-filter=research]) [data-dsh-sidebar-
   --srb-board-header-height: 0px;
 }
 html[data-sidebar-filter]:not([data-sidebar-filter=research]) [data-dsh-sidebar-root] [data-srb-board-region],
-[data-dsh-sidebar-root]:not(:has([data-sidebar-home][aria-pressed=true])) [data-sidebar-workspace-chat] {
+[data-dsh-sidebar-root] [data-sidebar-workspace-chat] {
   display: none !important;
 }
 [data-sidebar-recent-list] {

@@ -59,7 +59,7 @@ it('normalizes six sidebar positions and retains legacy top preferences', () => 
   expect(normalizeNavigationShortcuts({ side: ['browser', null, 'knowledge', 'image-factory'] }).side)
     .toEqual(['browser', 'knowledge', 'image-factory', null, null, null])
   expect(normalizeNavigationShortcuts({ top: ['new-chat'], side: ['new-chat', 'new-workspace', 'research'] })).toEqual({
-    top: [null, null, null, null], side: ['new-chat', 'research', null, null, null, null]
+    top: [null, null, null, null], side: ['research', null, null, null, null, null]
   })
 })
 
@@ -145,20 +145,19 @@ it('renders six editable sidebar positions and retains hidden top preferences', 
     manager.pinSidebar('note')
     expect(side.querySelector<HTMLButtonElement>('[data-navigation-app=note]')?.style.getPropertyValue('--navigation-glyph')).toBe(navigationAppIcon('note'))
     manager.pinSidebar('new-chat')
-    expect(pick('[data-navigation-app=new-chat]').getAttribute('aria-label')).toBe('新建对话')
-    expect(pick('[data-navigation-app=new-chat]').hasAttribute('aria-pressed')).toBe(false)
+    expect(side.querySelector('[data-navigation-app=new-chat]')).toBeNull()
     manager.pinSidebar('scheduled')
     manager.pinSidebar('research')
     manager.pinSidebar('spreadsheet')
     expect(doc.body.hasAttribute('data-navigation-editing')).toBe(false)
-    expect(manager.sidebar()).toEqual(['browser', 'knowledge', 'note', 'new-chat', 'scheduled', 'research'])
+    expect(manager.sidebar()).toEqual(['browser', 'knowledge', 'note', 'scheduled', 'research', 'spreadsheet'])
     const resident = pick('[data-odyssey-page]')
     const selected = () => [...side.querySelectorAll('[aria-pressed=true]')].map(slot => slot.getAttribute('data-navigation-app'))
     expect(pick('[data-sidebar-home]').getAttribute('aria-pressed')).toBe('true')
     resident.dataset.odysseyPage = 'conversation'
     await vi.waitFor(() => expect(pick('[data-sidebar-home]').getAttribute('aria-pressed')).toBe('true'))
     expect(selected()).toEqual([])
-    expect(pick('[data-navigation-app=new-chat]').hasAttribute('aria-pressed')).toBe(false)
+    expect(side.querySelector('[data-navigation-app=new-chat]')).toBeNull()
     doc.documentElement.setAttribute('data-workspace-mode-navigation','')
     resident.dataset.odysseyPage = 'research'
     await vi.waitFor(() => expect(selected()).toEqual(['research']))
@@ -615,7 +614,7 @@ it('keeps the Cyclops launcher out of both customizable navigation regions', () 
   expect(config.top).not.toContain('odyssey-cyclops')
 })
 
-it('shows new chat on Home only and drops legacy workspace shortcuts in both sidebar layouts', async () => {
+it('uses Home in both layouts even if a legacy chat or workspace shortcut was pinned', async () => {
   const win = new Window()
   const doc = win.document as unknown as Document
   const open = vi.fn()
@@ -624,33 +623,24 @@ it('shows new chat on Home only and drops legacy workspace shortcuts in both sid
     <div class="hHd-Xa_newSessionGroup"><button data-sidebar-home></button><span class="st-more-zone"><button class="st-more"></button></span></div>
     </aside><main class="pI_x6G_centerCol"><div class="wSkVaW_root" data-odyssey-page="home"></div></main>`
   const manager = mountNavigationShortcuts(doc, {
-    read:()=>({side:['browser','new-workspace','research']}),save:()=>true,open
+    read:()=>({side:['browser','new-workspace','new-chat','research']}),save:()=>true,open
   })
   try {
     const home = doc.querySelector('[data-sidebar-home]')!
     expect(home.getAttribute('aria-pressed')).toBe('true')
-    const workspaceShortcut = '[data-sidebar-create=new-workspace],[data-navigation-app=new-workspace]'
-    expect(doc.querySelector(workspaceShortcut)).toBeNull()
-    expect(doc.querySelector('[data-sidebar-creation]')).toBeNull()
+    const removed = '[data-sidebar-creation],[data-sidebar-create],[data-navigation-app=new-workspace],[data-navigation-app=new-chat]'
+    expect(doc.querySelector(removed)).toBeNull()
     doc.querySelector('aside')!.setAttribute('data-dsh-sidebar-wide','false')
-    await vi.waitFor(()=>expect(doc.querySelector('.st-more-zone + [data-sidebar-creation]')).not.toBeNull())
-    expect(doc.querySelector(workspaceShortcut)).toBeNull()
-    expect(manager.visibleSidebar()).toEqual(['browser','research'])
-    const chat = doc.querySelector<HTMLButtonElement>('[data-sidebar-create=new-chat]')!
-    expect(chat.hidden).toBe(false)
-    chat.click()
-    expect(open).toHaveBeenCalledWith('new-chat', expect.anything(), 'side')
-    doc.querySelector<HTMLElement>('[data-odyssey-page]')!.dataset.odysseyPage = 'conversation'
-    await vi.waitFor(()=>expect(chat.hidden).toBe(true))
-    expect(home.getAttribute('aria-pressed')).toBe('true')
+    await vi.waitFor(() => expect(manager.visibleSidebar()).toEqual(['browser','research']))
+    manager.pinSidebar('new-chat')
+    expect(doc.querySelector(removed)).toBeNull()
     doc.body.dataset.workspaceSurface = 'browser'
-    await vi.waitFor(()=>expect(doc.documentElement.dataset.sidebarFilter).toBe('browser'))
-    expect(chat.hidden).toBe(true)
-    chat.click()
-    expect(open).toHaveBeenCalledTimes(1)
-    expect(doc.querySelector(workspaceShortcut)).toBeNull()
+    await vi.waitFor(() => expect(doc.documentElement.dataset.sidebarFilter).toBe('browser'))
+    expect(doc.querySelector(removed)).toBeNull()
     doc.querySelector('aside')!.setAttribute('data-dsh-sidebar-wide','true')
-    await vi.waitFor(()=>expect(doc.querySelector('[data-sidebar-creation]')).toBeNull())
+    await vi.waitFor(() => expect(manager.visibleSidebar()).toEqual([]))
+    expect(doc.querySelector(removed)).toBeNull()
+    expect(open).not.toHaveBeenCalled()
   } finally { manager.dispose(); await win.happyDOM.close() }
   expect(doc.querySelector('[data-sidebar-creation]')).toBeNull()
 })
@@ -728,4 +718,53 @@ it('shows one center New button on a detail or a real app chat, never on an empt
     dispose()
     await win.happyDOM.abort()
   }
+})
+
+it.each(['recent', 'directory', 'board'])('keeps Home selected through successive %s opens until deliberate app navigation', async origin => {
+  const win = new Window()
+  const doc = win.document as unknown as Document
+  doc.body.innerHTML = `<aside data-dsh-sidebar-root data-dsh-sidebar-wide="false">
+    <div class="hHd-Xa_newSessionGroup"><button data-sidebar-home></button><span class="st-more-zone"><button class="st-more"></button></span></div>
+    <button data-recent-key="session:one"><span>Note</span></button><button class="srb-board-title">Board</button>
+  </aside><main class="pI_x6G_centerCol"><div class="wSkVaW_root" data-odyssey-page="home"></div></main>`
+  const manager = mountNavigationShortcuts(doc, {read: () => ({side:['research', 'spreadsheet']}), save: () => true, open: vi.fn()})
+  const resident = doc.querySelector<HTMLElement>('[data-odyssey-page]')!
+  const select = () => {
+    if (origin === 'directory') doc.dispatchEvent(new win.Event('sherlock:history-session-selected') as unknown as Event)
+    else doc.querySelector<HTMLElement>(origin === 'recent' ? '[data-recent-key] span' : '.srb-board-title')!.click()
+  }
+  const home = doc.querySelector('[data-sidebar-home]')!
+  const changes: string[] = []
+  doc.addEventListener('sherlock:sidebar-filter', () => changes.push(doc.documentElement.dataset.sidebarFilter ?? ''))
+  try {
+    doc.documentElement.setAttribute('data-workspace-mode-navigation', '')
+    select()
+    resident.dataset.odysseyPage = 'research'
+    await win.happyDOM.waitUntilComplete()
+    select()
+    doc.body.dataset.workspaceSurface = 'image-factory'
+    await win.happyDOM.waitUntilComplete()
+    select()
+    delete doc.body.dataset.workspaceSurface
+    resident.dataset.odysseyPage = 'spreadsheet'
+    await win.happyDOM.waitUntilComplete()
+    expect(changes).toEqual([])
+    expect(home.getAttribute('aria-pressed')).toBe('true')
+    expect(doc.querySelector('[data-navigation-overflow-active],[data-navigation-rail] [aria-pressed=true]')).toBeNull()
+    doc.querySelector<HTMLButtonElement>('[data-navigation-app=research]')!.click()
+    resident.dataset.odysseyPage = 'research'
+    await vi.waitFor(() => expect(doc.documentElement.dataset.sidebarFilter).toBe('research'))
+    select()
+    await win.happyDOM.waitUntilComplete()
+    expect(home.getAttribute('aria-pressed')).toBe('false')
+    expect(doc.documentElement.dataset.sidebarFilter).toBe('research')
+    resident.dataset.odysseyPage = 'home'
+    await vi.waitFor(() => expect(doc.documentElement.dataset.sidebarFilter).toBeUndefined())
+    select()
+    resident.dataset.odysseyPage = 'spreadsheet'
+    await win.happyDOM.waitUntilComplete()
+    expect(doc.documentElement.dataset.sidebarFilter).toBeUndefined()
+    doc.documentElement.setAttribute('data-workspace-mode-navigation', '')
+    await vi.waitFor(() => expect(doc.documentElement.dataset.sidebarFilter).toBe('spreadsheet'))
+  } finally { manager.dispose(); await win.happyDOM.close() }
 })

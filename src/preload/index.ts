@@ -896,6 +896,7 @@ function initializeUi(): void {
       }
       return
     }
+    navigationShortcuts?.leaveHomeHistory()
     const request = ++workspaceViewRequest
     if (region !== 'top') {
       document.documentElement.removeAttribute(workspaceModeNavigationAttribute)
