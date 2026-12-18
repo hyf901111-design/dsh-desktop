@@ -12,20 +12,23 @@ import { caveRandom, RunLog, verifyVictory } from '../src/preload/cyclops/replay
 import { step as sail } from '../src/preload/sirens/course.js'
 import { VoyageLog, beginVoyage, tickSeconds, verifyVoyage } from '../src/preload/sirens/replay.js'
 
-function crossing(seed, retry = false, brisk = false) {
-  const g = beginVoyage(seed, retry, brisk)
+function crossing(seed, retry = false, course = 1) {
+  const g = beginVoyage(seed, retry, course)
   const log = new VoyageLog()
   let axis = 0
   while (log.ticks < 120 * 100) {
     if (log.ticks % 12 === 0) {
       const e = g.events.find(o => !o.done)
       let aim = 0
-      if (e?.kind === 'cove') aim = e.x
+      // A singer stays on the bank. Hold the middle against her pull,
+      // leaving room to turn for the next hazard on either side.
+      if (e?.bank) aim = -.1 * (g.force || 0)
+      else if (e?.kind === 'cove') aim = e.x
       else if (e?.kind === 'island' || e?.fork) aim = 4.95
       else if (e?.pack) aim = g.events.filter(o => o.pack).reduce((x,o) => x + o.x / 2, 0)
-      else if (e && e.kind !== 'pursuit') aim = -Math.sign(e.x) * 4.8
+      else if (e && e.kind !== 'pursuit' && e.kind !== 'wave') aim = -Math.sign(e.x) * 4.8
       const off = aim - g.x - .18 * g.vx
-      if (e?.kind === 'wave') axis = e.side
+      if (e?.kind === 'wave' && e.at - g.t < .83) axis = e.side
       else if (e?.kind === 'pursuit' && e.locked) axis = e.x > 0 ? -1 : 1
       else axis = Math.abs(off) > .45 ? Math.sign(off) : 0
     }
@@ -33,6 +36,14 @@ function crossing(seed, retry = false, brisk = false) {
     const end = sail(g, tickSeconds, axis, () => {})
     if (end) {
       assert.equal(end, 'won')
+      if (course === 3) {
+        const banks = g.events.filter(event => event.bank)
+        assert.equal(banks.length, 6)
+        for (let i = 0; i < banks.length; i += 2) {
+          assert.equal(banks[i].side, -banks[i+1].side)
+          assert(banks[i].heard && banks[i+1].heard)
+        }
+      }
       return { retry, ticks: log.ticks, events: log.events }
     }
   }
@@ -260,13 +271,21 @@ try {
     return reply
   }
   await sea({ op: 'start', course: 88 }, 400)
+  const reef = await sea({ op: 'start', course: 3 })
+  assert.equal(reef.course, 3)
+  const reefSeed = 84462687
+  await sql('UPDATE cyclops_runs SET started_at=?, seed=? WHERE id=?', at - 100, reefSeed, reef.id).run()
+  const oldLog = crossing(reefSeed, false, 2)
+  assert(verifyVoyage(reefSeed, 100, oldLog, 2))
+  assert(!verifyVoyage(reefSeed, 100, oldLog, 3))
+  await sea({ op: 'win', id: reef.id, course: 2, ...oldLog }, 400)
   const sprint = await sea({ op: 'start', course: 2 })
   assert.equal(sprint.course, 2)
-  const quick = crossing(sprint.seed, false, true)
+  const quick = crossing(sprint.seed, false, 2)
   assert(quick.ticks < 65 * 120)
-  assert(verifyVoyage(sprint.seed, 65, quick, true))
-  assert(!verifyVoyage(sprint.seed, 65, quick, false))
-  assert(!verifyVoyage(sprint.seed, 45, quick, true))
+  assert(verifyVoyage(sprint.seed, 65, quick, 2))
+  assert(!verifyVoyage(sprint.seed, 65, quick, 1))
+  assert(!verifyVoyage(sprint.seed, 45, quick, 2))
   await sea({ op: 'win', id: sprint.id, ...quick }, 400)
   await sql('UPDATE cyclops_runs SET started_at=? WHERE id=?', at - 100, sprint.id).run()
   await sea({ op: 'win', id: sprint.id, ...crossing(sprint.seed) }, 400)
@@ -398,7 +417,7 @@ try {
     const before = await ledger.user('alice')
     await playSirens(async input => {
       assert.equal(input.game, 'sirens')
-      if (input.op === 'start') assert.equal(input.course, 2)
+      if (input.op === 'start') assert.equal(input.course, 3)
       if (input.op === 'win') at += Math.ceil(input.ticks / 120)
       return claim(input)
     }, crossing)

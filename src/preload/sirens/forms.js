@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {random} from './course.js'
-import {crests} from './crests.js'
+import {crests,wordmark} from './crests.js'
 const pi=Math.PI, V=(...p)=>new T.Vector3(...p)
 const ink=new T.ShaderMaterial({
 side:T.DoubleSide,
@@ -246,14 +246,16 @@ export function galley(){
      end.add(crew,blade);oars.push({crew,blade,k})
    }
  }
- // Mast, bowed linen and a black apotropaic eye, with separate rigging.
+ // The sail covers the centre of the mast. Only the foot and cap are exposed.
  const mast=new T.Group(),yard=new T.Group(),spar=new Form(),rig=new Form()
- spar.pole([0,0,0],[0,3.14,0],.081,.03,.052,10,0)
- spar.pole([-.045,0,.066],[-.028,3.14,.045],.026,1,.016,6,0)
- spar.pole([.065,0,.042],[.04,3.14,.032],.015,.85,.008,5,0)
- for(const y of [.182,.256,1.46,1.536])spar.pole([0,y,0],[0,y+.049,0],.097,1,.096,9,0)
+ spar.pole([0,0,0],[0,1.45,0],.081,.03,.065,10,0)
+ spar.pole([0,2.56,0],[0,3.14,0],.065,.03,.052,10,0)
+ spar.pole([-.045,0,.066],[-.028,1.45,.045],.026,1,.016,6,0)
+ spar.pole([.065,0,.042],[.04,1.45,.032],.015,.85,.008,5,0)
+ for(const y of [.182,.256,1.35,1.42])spar.pole([0,y,0],[0,y+.049,0],.097,1,.096,9,0)
  rig.pole([-1.43,2.61,0],[1.43,2.61,0],.052,1)
- rig.tri([0,3.12,0],[0,2.77,0],[-.9,2.95,.24],.95)
+ rig.quad([0,3.12,0],[0,2.73,0],[-.58,2.76,.06],[-.58,3.15,.06],1)
+ rig.tri([-.58,3.15,.06],[-.58,2.76,.06],[-.95,2.92,.16],1)
  for(const k of [1,-1])rig.pole([0,2.94,0],[k*1.31,2.61,0],.022,1)
  const fabric=(x,y,offset=0)=>[x*(1.19+.22*y),1.46+1.12*y-.062*(1-x*x)*(1-y),-.27*Math.sin(y*3.1)*(1-.35*x*x)+offset]
  for(let i=-15;i<15;i++)for(let j=0;j<16;j++){
@@ -264,30 +266,34 @@ export function galley(){
    if(i===0||j===1||j===14)tone=.72
    else if(i%5===0)tone=.90
    if(i===-14||i===13)tone=.16
+   else if(Math.abs(a)<.87&&j>2&&j<13)tone=1
    sail.quad(fabric(x,y),fabric(u,y),fabric(u,v),fabric(x,v),tone)
  }
- // A swallow cut from dark cloth, sewn across the wind-filled sail.
- const bird=new Form()
- const patch=(a,b,c)=>bird.tri(...[a,b,c].map(([x,y])=>fabric(x,y,.085)),0)
- for(const k of [-1,1]){
-  patch([0,.44],[k*.28,.42],[k*.82,.86]);patch([0,.44],[k*.82,.86],[k*.42,.73]);
-  patch([0,.45],[k*.35,.4],[k*.61,.64]);patch([0,.56],[k*.08,.55],[k*.23,.135]);
-  patch([k*.135,.50],[0,.31],[0,.64]);
- }
- patch([0,.60],[.18,.56],[0,.69]);
+ // Stitch runs of pixels onto the same curved surface as the linen.
+ // A practice prize changes the pennant without covering the wordmark.
  for(const k of [-1,1])rig.pole(fabric(k,1),[k*.72,.03,.6],.019,1)
- const canvas=sail.mesh()
- const marks=[bird.mesh()]
- for(const [,pattern] of crests){
+ // Expose only the length below the foot of the sail as it is reefed.
+ const wood=new Form()
+ wood.pole([0,0,0],[0,1.03,0],.065,.03,.057,10,0)
+ const shaft=wood.mesh()
+ shaft.position.y=1.42
+ mast.add(shaft)
+ const canvas=sail.mesh(),marks=[]
+ function stitch(pattern,point){
    const ink=new Form()
-   const cell=(i,j)=>fabric((i-7.5)*.081,.93-j*.065,.056)
    pattern.forEach((row,j)=>{
-     for(let i=0;i<row.length;i++)if(row[i]==='#')
-       ink.quad(cell(i,j),cell(i+1,j),cell(i+1,j+1),cell(i,j+1),0)
+     for(const m of row.matchAll(/#{1,5}/g)){
+       const x=m.index,u=x+m[0].length
+       ink.quad(point(x,j),point(u,j),point(u,j+1),point(x,j+1),0)
+     }
    })
-   marks.push(ink.mesh())
+   return ink.mesh()
  }
- canvas.add(...marks)
+ canvas.add(stitch(wordmark,(i,j)=>fabric((i-34)*.025,.816-j*.035,.022)))
+ for(const [,pattern] of crests){
+   const mark=stitch(pattern,(i,j)=>[-.54+i*.024,3.113-j*.026,.075])
+   marks.push(mark);yard.add(mark)
+ }
  yard.add(rig.mesh(),canvas)
  const captain=boundKing()
  mast.add(spar.mesh(),yard,captain)
@@ -307,7 +313,7 @@ export function galley(){
     const jagged=edge.mesh()
     jagged.visible=false;end.add(jagged);splinters.push(jagged)
  }
- return {ship,mast,yard,captain,canvas,marks,oars,bow,stern,splinters}
+ return {ship,mast,yard,captain,canvas,shaft,marks,oars,bow,stern,splinters}
 }
 
 export function flotsam(){
@@ -400,6 +406,18 @@ export function siren(){
  }
  head.add(skull.mesh())
  bird.scale.setScalar(1.38)
+ // Skerries taper off ahead of and behind the central perch. Keep
+ // them in the same collision ellipse as the singer, not across the gap.
+ const shelf=new Form()
+ for(const end of [-1,1]){
+   for(let j=0;j<5;j++){
+     const x=(rng()-.5)*(2.3-.32*j),z=end*(1.65+.63*j)
+     crag(shelf,x,-.06,z,1.05-.13*j,.6+rng()*(1.06-.16*j),.94,rng,7)
+     for(const k of [-1,1])shelf.box(x+k*(.9-.1*j),.095,z,.11+rng()*.22,.04,.52,.99)
+   }
+ }
+ island.userData.shelf=shelf.mesh()
+ island.add(island.userData.shelf)
  return island
 }
 export function wreck(){

@@ -8,7 +8,7 @@ export function world(canvas,overlay){
  const renderer=new T.WebGLRenderer({canvas,alpha:false,antialias:false,powerPreference:'low-power'})
  const scene=new T.Scene(),cam=new T.PerspectiveCamera(65,1,.2,1800)
  const {sea,frame}=ocean();scene.add(sea)
- const {ship,mast,yard,captain,canvas:linen,marks,oars,bow,stern,splinters}=M.galley()
+ const {ship,mast,yard,captain,canvas:linen,shaft,marks,oars,bow,stern,splinters}=M.galley()
  const wood=M.flotsam(),froth=disturbance('breakup',frame)
  scene.add(wood,froth)
  const cove=M.cove(),swash=disturbance('beach',frame)
@@ -213,13 +213,15 @@ export function world(canvas,overlay){
         head.rotation.y=-e.side*.39+.13*Math.sin(2.1*clock)
         head.rotation.x=.069-.37*singing+.11*Math.sin(7.14*clock)
         o.scale.setScalar(e.cover?1.272:1)
-        o.rotation.y=-e.side*.36
+        o.userData.shelf.visible=!!e.bank
+        o.rotation.y=e.bank?0:-e.side*.36
+        singer.rotation.y=e.bank?-e.side*.36:0
         singer.rotation.x=-.07*singing
         singer.rotation.z=.05*Math.sin(2.42*clock)
         for(const limb of singer.children){
           const side=Math.sign(limb.position.x)
           if(limb.name==='wing'){
-             limb.rotation.z=side*(-1.35+singing*(1.71+.195*Math.sin(clock*2.75)))
+             limb.rotation.z=side*(-1.35+singing*(1.71+.195*Math.sin(clock*2.75+(e.id||0))))
              limb.rotation.y=side*(1-singing)*.72
           }
           if(limb.name==='arm')limb.rotation.z=side*(-1.12+singing*(.99+.116*Math.cos(clock*2.3)))
@@ -248,10 +250,11 @@ export function world(canvas,overlay){
      }
    }
    const furl=g.cove?.done?smooth((t-g.cove.at+coast)/1.31):0
-   for(let j=0;j<marks.length;j++)marks[j].visible=j===g.sail+1
+   for(let j=0;j<marks.length;j++)marks[j].visible=j===g.sail
    linen.scale.y=1-.87*furl
    linen.position.y=2.58*(1-linen.scale.y)
    linen.scale.z=1-.75*furl
+   shaft.scale.y=.024+furl
    // Only the yard swings. The bound figure, ropes and mast form one
    // rigid assembly, even as the bow breaks away in a shipwreck.
    bonds.visible=coast<.55

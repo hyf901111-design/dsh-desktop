@@ -80,7 +80,9 @@ export const waveStrength=x=>1-smooth((x-taperStart)/(taperEnd-taperStart))
 
 // Different problems use the same helm. Swells need a heading, pursuit
 // rewards a late change of course and other ships move across the bow.
-function stretch(seed,leg,choice,brisk){
+export const currentCourse=3
+function stretch(seed,leg,choice,course){
+ const brisk=course>=2,banks=course>=3
  const rng=random(seed^Math.imul(leg,0x70ed31d))
  const side=()=>rng()<.5?-1:1,pick=(a,b)=>a+(b-a)*rng()
  const events=[]
@@ -92,45 +94,61 @@ function stretch(seed,leg,choice,brisk){
  const chase=at=>add('pursuit',at,0,{side:side(),warningTime:3.21})
  const trader=(at,s)=>add('ship',at,s*pick(.24,1.22),{speed:s*pick(3.13,4.15),warningTime:3.21})
  const shark=(at,s)=>add('shark',at,s*pick(.84,2.05),{speed:s*pick(2.21,2.86)})
- const singer=(at,s)=>add('song',at,s*6.46)
+ // Alternate banks from a seed-selected starting side. Use a separate
+ // stream so embellishing a reef never moves the mobile hazards.
+ const banksRng=random(seed^Math.imul(leg,0x27d4eb2d))
+ const singer=(at,s)=>add('song',at,s*(banks?5.86+banksRng()*.57:6.46),banks?{bank:true}:{})
+ const between=(lo,hi)=>lo+banksRng()*(hi-lo)
  const a=side(),b=side()
  if(leg===1){
    // A low, readable swell lets the player steer immediately after boarding.
    if(brisk)roll(pick(1.92,2.12),-a)
    singer(pick(4.89,5.41),a)
    const first=side()>0
-   ;(first?rock:wreck)(pick(8.27,8.75),-a)
-   ;(first?wreck:rock)(pick(11.63,11.92),a)
-   roll(pick(14.5,14.9),b)
+   if(banks){
+     ;(first?rock:wreck)(pick(8.18,8.52),a)
+     singer(pick(11.05,11.29),-a)
+     rock(pick(13.23,13.45),a)
+     roll(pick(15.41,15.68),b)
+   }else{
+     ;(first?rock:wreck)(pick(8.27,8.75),-a)
+     ;(first?wreck:rock)(pick(11.63,11.92),a)
+     roll(pick(14.5,14.9),b)
+   }
    add('island',pick(18.38,18.82),pick(-.44,.44))
  }else if(leg===2){
    if(choice){
      shark(pick(22.56,23.1),a)
+     if(banks)singer(between(24.72,24.86),a)
      chase(pick(26.56,27.06))
-     ;(rng()<.5?rock:wreck)(pick(29.28,29.68),b)
+     ;(rng()<.5?rock:wreck)(banks?pick(29.86,30.19):pick(29.28,29.68),b)
      const pass=pick(-1.78,1.78),at=pick(32.32,32.87)
      for(const s of [-1,1])add('shark',at,pass+s*3.59,{speed:-s*pick(1.67,1.96),pack:true})
      // Clear the rear fin before bracing, then allow a full change of bank.
+     if(banks)singer(between(34.54,34.68),-a)
      chase(brisk?pick(36.26,36.56):pick(36.56,37.11))
      if(brisk)roll(pick(38.36,38.53),b)
    }else{
      // An outbound convoy. Watch the direction of the sails and cut
      // astern of each merchant as it passes, with a swell between groups.
      trader(pick(22.6,23.18),a)
-     trader(pick(25.82,26.2),-a)
+     if(banks)singer(between(24.83,24.94),a)
+     trader(banks?pick(26.63,26.87):pick(25.82,26.2),-a)
      roll(pick(28.67,29.13),b)
      // The last trader and the reef require opposite turns. Budget
      // from the passing stern, not the centre of the ship.
      wreck(pick(31.26,31.59),a)
      trader(pick(34.55,34.77),b)
-     rock(pick(37.68,37.94),-b)
+     if(banks)singer(between(36.39,36.48),-a)
+     rock(banks?pick(38.13,38.34):pick(37.68,37.94),-b)
    }
    add('maelstrom',pick(40.61,41.02),side()*pick(.12,.43),{fork:true,warningTime:3.18})
  }else if(leg===3){
    if(choice){
      roll(pick(44.62,45),a)
-     roll(pick(47.11,47.52),-a)
-     ;(rng()<.5?trader:wreck)(pick(50.25,50.54),b)
+     roll(banks?pick(46.83,47.04):pick(47.11,47.52),-a)
+     if(banks)singer(between(48.52,48.62),b)
+     ;(rng()<.5?trader:wreck)(banks?pick(50.81,50.94):pick(50.25,50.54),b)
      roll(pick(52.52,52.85),b)
      shark(pick(55.05,55.38),-b)
      roll(pick(57.42,57.84),a)
@@ -142,13 +160,15 @@ function stretch(seed,leg,choice,brisk){
      rock(pick(47.65,47.87),-a)
      shoal(pick(50.19,50.4),-b)
      trader(pick(53.24,53.47),b)
+     if(banks)singer(between(55.08,55.27),-b)
      chase(pick(56.94,57.39))
      ;(rng()<.5?wreck:rock)(pick(59.9,60.28),a)
    }
    // The last singer occupies a single point in the world. Once past
    // the rock her call falls away and there is only open sea ahead.
    if(brisk)roll(pick(62.29,62.48),b)
-   singer(pick(64.54,65.06),b)
+   singer(pick(64.54,65.06),banks&&choice?-b:b)
+   if(banks)add('reef',between(66.99,67.19),(choice?b:-b)*between(1.68,2.51))
    chase(pick(69.12,69.6))
    const shore=side()
    roll(pick(72.52,72.9),-shore)
@@ -168,9 +188,9 @@ export function cadence(t){
  return drive+.43*(1-smooth((t+3)/3))+.16*sail(3,9,15)+.15*sail(20,27,35)
    +.12*sail(44,53,60)+.13*sail(65,69,73)-.38*smooth((t-78)/5)
 }
-export function voyage(seed,brisk=true){
- const events=stretch(seed,1,false,brisk)
- return {events,seed,brisk,played:0,fork:events.at(-1),sharkSide:random(seed^0x3f98a)()<.5?-1:1,
+export function voyage(seed,course=currentCourse){
+ const events=stretch(seed,1,false,course)
+ return {events,seed,course,brisk:course>=2,played:0,fork:events.at(-1),sharkSide:random(seed^0x3f98a)()<.5?-1:1,
    swellSide:random(seed^0x5f0282)()<.5?-1:1,
    t:-leadIn,run:-leadIn,rate:1,boost:0,surfGain:1,d:0,hp:3,x:0,vx:0,steer:0,pull:0,flow:0,drift:0,seaPush:0,
    act:1,wind:random(seed^0x73aa)()*Math.PI*2,immunity:0,damage:0,lean:0}
@@ -179,14 +199,14 @@ function choose(g,signal){
  if(!g.path&&g.t>=g.fork.at){
    const sharks=(g.x-g.fork.x)*g.sharkSide>0
    g.path=sharks?'Shark Reef':'The Fleet'
-   g.events.push(...stretch(g.seed,2,sharks,g.brisk))
+   g.events.push(...stretch(g.seed,2,sharks,g.course))
    g.whirl=g.events.at(-1)
    signal('fork')
  }
  if(g.whirl&&!g.strait&&g.t>=g.whirl.at){
    const surf=(g.x-g.whirl.x)*g.swellSide>0
    g.strait=surf?'Whitecaps':'Undertow'
-   g.events.push(...stretch(g.seed,3,surf,g.brisk))
+   g.events.push(...stretch(g.seed,3,surf,g.course))
    g.cove=g.events.at(-1)
    signal('fork')
  }
@@ -312,7 +332,7 @@ export function step(g,dt,command,signal){
    const c=center(e,left),off=g.x-c
    const solid=['island','reef','song','wreck','ship'].includes(e.kind)
    // A crossing merchant is narrow fore-to-aft along our line of travel.
-   const length=e.fork?4.12:e.kind==='ship'?2.96:e.kind==='wreck'?3.24:solid?3.95:2.32
+   const length=e.bank?6.08:e.fork?4.12:e.kind==='ship'?2.96:e.kind==='wreck'?3.24:solid?3.95:2.32
    const limit=e.fork?3.37:radius[e.kind]
    if((off/limit)**2+(z/length)**2<1){
       e.hitAt??=g.t;e.hit=true

@@ -40,8 +40,8 @@ export async function playSirens(claim, crossing) {
     await page.exposeFunction('chestRequest', async input => {
       const reply = await claim(input)
       if (input.op === 'start') {
-        assert.equal(reply.course, 2)
-        course = crossing(reply.seed, false, true)
+        assert.equal(reply.course, 3)
+        course = crossing(reply.seed, false, reply.course)
       }
       if (input.op === 'tap') {
         taps.push(input.tap)
@@ -63,7 +63,6 @@ export async function playSirens(claim, crossing) {
       window.dispose = Sirens.mountSirensTabs(document, window.chestRequest)
       window.panel = document.querySelector('[data-sirens-panel]')
       window.panel.dispatchEvent(new Event('odyssey:sirens-mount', { bubbles: true }))
-      window.voyage.freeze()
       await document.fonts.ready
     })
     assert.deepEqual(errors, [])
@@ -76,9 +75,10 @@ export async function playSirens(claim, crossing) {
     }
     await theme('light')
     await theme('dark')
+    await page.locator('#go').click()
     for (const chapter of ['The Ship', 'The Wax', 'The Oath']) {
-      await page.locator('#go').click()
-      assert.equal(await page.locator('#heading').textContent(), chapter)
+      await page.getByRole('heading', { name: chapter, exact: true }).waitFor()
+      assert.deepEqual(await page.locator('nav button:visible').allInnerTexts(), ['Skip'])
       await page.locator('#story').waitFor()
       await page.waitForFunction(() => {
         const frame = window.panel.firstElementChild.shadowRoot.querySelector('#story')
@@ -91,7 +91,9 @@ export async function playSirens(claim, crossing) {
         await theme('dark')
       }
     }
-    await page.locator('#go').click()
+    // Only freeze after the three automatic pages, before the first helm tick.
+    await page.evaluate(() => window.voyage.freeze())
+    await page.getByRole('button', { name: 'Skip' }).click()
     await page.locator('#game[mode=play]').waitFor()
     assert(await page.locator('#art canvas').first().evaluate(el => el.matches(':focus')))
     await page.evaluate(() => { window.panel.dataset.sirensPanel = 'hidden' })

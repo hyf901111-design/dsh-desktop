@@ -1,4 +1,4 @@
-import {voyage,step,clamp,smooth,random,range,eta,distance,center,leadIn,duration,acts,onset} from './course.js'
+import {voyage,step,clamp,smooth,random,range,eta,distance,center,leadIn,duration,currentCourse,acts,onset} from './course.js'
 import {orchestra} from './chant.js'
 import {world,castSeconds} from './view.js'
 import {crests} from './crests.js'
@@ -32,7 +32,7 @@ const pads=[...controls.querySelectorAll('[data-key]')]
 const padLabels=pads.map(p=>p.querySelector('span'))
 const openingLine=caption.textContent
 const article=$('article'),header=$('header'),footer=$('footer')
-const pageSeconds=3,fadeSeconds=.36
+const pageSeconds=3,fadeSeconds=.64
 let castTime=0
 const chest=$('#chest')
 const drawings=prologue(art,plates)
@@ -91,8 +91,6 @@ function music(){
  if(!muted&&scene==='play')ensemble?.update(g)
 }
 function event(key,e){
- if(key==='stage')chord(g.act===2?[48,55,63]:[41,48,53,60])
- if(key==='fork')chord([53,60,68],.44)
  if(key==='surf'){
     surf(.79,.17,3800,-.74);surf(.86,.18,2600,.74,.06)
     // Spray rolls past the oars as the keel clears the breaking wave.
@@ -104,7 +102,7 @@ function event(key,e){
  if(key==='skim'){
    const dir=Math.sign(e.x-g.x)
    view.splash(g.x+dir,0,.98,18)
-   note(82,.35,.05,0,'triangle',-9,dir*.64)
+   surf(.37,.145,2400,dir*.64)
  }
  if(key==='warning'){
    const pan=e.side*.78
@@ -130,7 +128,6 @@ function event(key,e){
    view.splash(e.x,.11,2.68,18)
    surf(.78,.25,2430,Math.sign(e.x-g.x)*.77)
  }
- if(key==='land')chord([53,60,65])
  if(key==='splash'){
    surf(.51,.15,2620,e.side*.56)
    if(e.kind==='shark')view.splash(center(e,eta(g,e)),.06,-range(g,e),13)
@@ -239,9 +236,9 @@ function showScene(state){
  pause.setAttribute('aria-label',pause.title)
  $('#pausePath').setAttribute('d',paused?'M4 2l10 6-10 6z':'M3 2h3v12H3zM10 2h3v12h-3z')
  show(menu,!playing&&state!=='sinking');show(controls,playing);show(panel,paused||lost)
- show(alt,paused||story||won||lost);show(heading,won||story)
+ show(go,!story);show(alt,paused||story||won||lost);show(heading,won||story)
  set(alt,story?'Skip':paused?'Quit':'Back to Title')
- if(!story){set(label,'ODYSSEY · II');art.style.opacity=''}
+ if(!story){set(label,'ODYSSEY · II');storyOpacity('')}
  if(!playing){
    reset();ensemble?.stop()
  }
@@ -287,7 +284,7 @@ function cue(e){
  if(e.kind==='cove')return e.struck?'The keel is caught on the reef.':'An island beyond the reefs!'
  if(e.kind==='wave'&&left<onset(e))return 'The sea is breaking.'
  if(e.kind==='pursuit'&&e.warning)return 'A fin in our wake.'
- if(e.kind==='song'&&left<4.24)return 'The song pulls at the helm.'
+ if(Math.abs(g.pull)>.05)return 'The song pulls at the helm.'
  if(e.kind==='island'&&left<3.51)return 'Two passages around the shrine.'
  if(e.fork&&left<3.41)return 'The currents divide.'
  if(e.kind==='ship'&&left<3.39)return 'Merchant sails on the horizon.'
@@ -297,7 +294,7 @@ function cue(e){
  if(e.kind==='wreck'&&left<3.14)return 'A mast drifts in the swell.'
  if(g.run-g.hurtAt<.7)return g.hp===1?'One more hit will sink us!':'The hull took a hit!'
  if(g.boost>1.04)return 'We caught the wave!'
- if(g.t>64)return 'The song is behind us.'
+ if(g.t>65)return 'The song is behind us.'
  return g.strait||g.path||'The strait lies ahead.'
 }
 function hud(){
@@ -348,48 +345,50 @@ const chapters=[
  ['The Wax','The crew seal their ears with wax against the deadly song.'],
  ['The Oath','“Tie me to the mast. Whatever I say, keep rowing.”']
 ]
+function storyOpacity(alpha){
+ for(const el of [art,heading,label,caption])el.style.opacity=alpha
+}
 function chapter(page){
- unlock()
- if(page===1&&request)preparing=send({op:'start',course:2})
- showScene('story')
+ if(page===1){
+   unlock()
+   if(request)preparing=send({op:'start',course:currentCourse})
+   showScene('story')
+   alt.focus({preventScroll:true})
+ }
  g.page=page;g.pageTime=0
  set(label,'PROLOGUE  ·  '+['I','II','III'][page-1]+' / III')
  set(heading,chapters[page-1][0]);set(caption,chapters[page-1][1])
- set(go,page===3?'Take the helm':'Next')
- show(alt,page!==3)
- surf(1.21,.085,1130)
- chord([[57,64,71,72],[53,60,65],[45,52,57,60]][page-1],1.15)
- art.style.opacity=reduce.matches?'1':'0'
+ storyOpacity(reduce.matches?'1':'0')
  drawings.draw(page,0,reduce.matches)
+}
+function overture(seconds){
+ if(!muted)ensemble?.intro(seconds)
 }
 async function start(skip=false){
  if(starting||go.disabled)return
  starting=true
  const retry=scene==='lost',fromOath=scene==='story'&&g.page===3&&!skip
- unlock();ensemble?.stop()
+ if(scene!=='story')unlock()
  if(request){
    go.disabled=alt.disabled=true
    if(!preparing)set(caption,'Preparing voyage…')
-   run=await (preparing||send({op:'start',course:2}))
+   run=await (preparing||send({op:'start',course:currentCourse}))
    preparing=undefined
    if(signal.aborted)return
    go.disabled=alt.disabled=false
  }
  const verified=run?.state==='playing'
- g=beginVoyage(verified?run.seed:crypto.getRandomValues(new Uint32Array(1))[0],retry,!verified||run.course===2)
+ g=beginVoyage(verified?run.seed:crypto.getRandomValues(new Uint32Array(1))[0],retry,verified?(run.course??1):currentCourse)
  record=run?.state==='playing'?new VoyageLog():undefined
  g.sail=sail
  starting=false;debt=0
  last=performance.now()
  view.clear()
  if(fromOath&&!reduce.matches){
-   // Carry the last chord into the first two strokes. The route
+   // Keep the overture playing over the first strokes. The route
    // clock and account replay both start only once the boat is in view.
    scene='departure';castTime=-fadeSeconds
    go.disabled=true
-   surf(.82,.16,1470,-.44)
-   note(45,.97,.08,0,'triangle',-2)
-   note(52,.91,.07,.14,'triangle')
    return
  }
  takeHelm()
@@ -406,6 +405,7 @@ function takeHelm(){
 function departure(dt){
  const outgoing=castTime<0
  castTime+=dt
+ overture(3*pageSeconds+fadeSeconds+castTime)
  if(castTime+1e-8>=castSeconds||reduce.matches)return takeHelm()
  if(castTime<0){
    const alpha=String(smooth(-castTime/fadeSeconds))
@@ -415,10 +415,8 @@ function departure(dt){
  if(outgoing){
    showScene('departure')
    if(embedded)canvas.focus({preventScroll:true})
-   surf(.94,.2,3200,-.76);surf(.88,.18,2750,.76,.08)
-   note(57,.82,.07,0,'triangle')
  }
- article.style.opacity=String(smooth(castTime/.46))
+ article.style.opacity=String(smooth(castTime/fadeSeconds))
  header.style.opacity=footer.style.opacity=String(smooth((castTime-castSeconds+.39)/.39))
  view.draw(g,dt,castTime-castSeconds)
 }
@@ -430,8 +428,7 @@ function toggle(){
 go.onclick=()=>{
  if(scene==='pause')toggle()
  else if(scene==='home')chapter(1)
- else if(scene==='story'&&g.page<3)chapter(g.page+1)
- else if(['story','won','lost'].includes(scene))start()
+ else if(scene==='won'||scene==='lost')start()
 }
 alt.onclick=()=>{
  if(scene==='story')start(true)
@@ -444,7 +441,7 @@ function soundIcon(){
  sound.title=muted?'Enable sound':'Mute music';sound.setAttribute('aria-label',sound.title)
 }
 muted=load('mute')==='true';soundIcon()
-sound.onclick=()=>{muted=!muted;save('mute',muted);if(muted){ensemble?.stop();silence()}else{unlock();note(74)}soundIcon()}
+sound.onclick=()=>{muted=!muted;save('mute',muted);if(muted){ensemble?.stop();silence()}else unlock();soundIcon()}
 if(!embedded){
  const scheme=matchMedia('(prefers-color-scheme: light)')
  const followSystem=()=>root.classList.toggle('light',scheme.matches)
@@ -453,7 +450,7 @@ if(!embedded){
 }
 on(reduce,'change',()=>{
  if(scene==='story'){
-   art.style.opacity=''
+   storyOpacity('')
    drawings.draw(g.page,g.pageTime,reduce.matches)
  }
 })
@@ -480,7 +477,8 @@ on(keys,'keydown',e=>{
     else toggle()
  }else if((e.code==='Enter'||e.code==='Space')&&!e.repeat&&e.target.tagName!=='BUTTON'&&scene!=='play'){
     e.preventDefault()
-    if(!chest.hidden&&!chest.disabled&&chest.getClientRects().length)chest.click()
+    if(scene==='story')alt.click()
+    else if(!chest.hidden&&!chest.disabled&&chest.getClientRects().length)chest.click()
     else go.click()
  }
 })
@@ -503,7 +501,13 @@ for(const el of [art,...pads]){
 }
 function blur(){if(scene==='play')toggle()}
 on(window,'blur',blur)
-on(document,'visibilitychange',()=>{if(document.hidden)blur();last=performance.now()})
+function visibilityChanged(){
+ last=performance.now()
+ if(!visible||document.hidden){
+   blur();ensemble?.stop();silence()
+ }else if(scene==='story'||scene==='departure')unlock()
+}
+on(document,'visibilitychange',visibilityChanged)
 function tick(dt,axis){
  if(scene==='play'){debt+=dt;dt=0}
  while(debt+1e-10>=tickSeconds&&scene==='play'){
@@ -531,13 +535,17 @@ function frame(now){
  if(scene==='departure')departure(dt)
  else if(scene==='story'){
     g.pageTime+=dt
+    overture((g.page-1)*pageSeconds+g.pageTime)
     if(!reduce.matches){
       g.time+=dt
-      const fadeOut=g.page===3?1:(pageSeconds-g.pageTime)/.24
-      art.style.opacity=String(clamp(Math.min(g.pageTime/.31,fadeOut),0,1))
+      const fadeOut=g.page===3?1:(pageSeconds-g.pageTime)/fadeSeconds
+      storyOpacity(String(smooth(Math.min(g.pageTime/fadeSeconds,fadeOut))))
       drawings.draw(g.page,g.pageTime,false)
     }
-    if(g.pageTime+1e-8>=pageSeconds)go.click()
+    if(g.pageTime+1e-8>=pageSeconds){
+      if(g.page<3)chapter(g.page+1)
+      else start()
+    }
  }else if(scene==='home'){
     loot.advance(dt)
     if(!reduce.matches){g.time+=dt;view.draw(g,dt)}
@@ -573,9 +581,8 @@ return {
  },
  visible(value){
     if(visible===value)return
-    visible=value;last=performance.now()
-    if(!value){blur();silence()}
-    else if(view)paint()
+    visible=value;visibilityChanged()
+    if(value&&view)paint()
  },
  dispose(){
     controller.abort();loot.reset();drawings.dispose()

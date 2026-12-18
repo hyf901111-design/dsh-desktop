@@ -1,40 +1,12 @@
-// The nine-note refrain is from Suffering.
-// All other lines, responses, and the overture are written for the voyage.
-import {measure,random,duration,smooth,leadIn} from './course.js'
+// Odysseus (Ludwig Göransson). A four-note figure binds the opening,
+// the rowing rhythm and its much slower, sung answer on the rocks.
+import {measure,random,smooth,leadIn} from './course.js'
+const figure=[68,62,67,60]
 const chords={
- f:[41,53,56,60,65,68],d:[37,53,56,61,65,68],a:[32,51,56,60,63,68],
- e:[39,51,55,58,63,67],b:[34,53,58,61,65,70],c:[36,52,55,58,64,67],
- g:[31,53,55,58,62,67],s:[36,53,55,60,65,67],F:[41,53,57,60,65,69]
+ c:[36,48,55,60,63],a:[32,48,56,60,63],f:[41,48,56,60,65],
+ e:[39,51,55,58,63],b:[34,50,53,58,62],g:[31,50,55,59,62]
 }
-const changes=['fdaebdfdcc','fbdeafgbdcsc','fdefbdcsfadcsc','fdbcfdesbdcF']
-// Rows use eighth-note positions.
-// Longer notes leave room for the second voice and the sound of the sea.
-const tune={
- A:[[0,72,1],[1,70,2],[3,68,2],[5,67,2],[7,68,1]],
- B:[[0,63,1],[1,68,2],[3,67,2],[5,65,3]],
- C:[[1,65,1],[2,68,2],[4,72,2],[6,75,1],[7,72,1]],
- D:[[0,70,3],[4,67,1],[5,63,1],[6,65,2]],
- E:[[0,65,2],[2,68,1],[3,70,2],[5,73,2],[7,72,1]],
- G:[[0,68,3],[3,65,1],[5,61,1],[6,60,2]],
- H:[[0,60,1],[2,65,2],[4,68,3],[7,70,1]],
- I:[[0,72,5],[6,67,1],[7,68,1]],
- J:[[0,67,1],[1,65,1],[2,64,4],[7,60,1]],
- K:[[0,77,3],[3,75,1],[4,72,1],[5,68,1],[6,65,2]],
- L:[[0,70,1],[1,73,2],[3,70,1],[4,68,2],[7,65,1]],
- M:[[0,68,1],[1,72,1],[2,75,2],[4,77,3],[7,75,1]],
- N:[[0,72,2],[2,70,1],[3,68,1],[4,65,3]],
- O:[[0,63,2],[2,67,2],[4,70,3],[7,67,1]],
- P:[[0,72,1],[1,75,1],[2,77,2],[4,80,2],[6,77,2]],
- Q:[[0,76,3],[3,75,1],[4,72,2],[6,67,1],[7,64,1]],
- R:[[0,73,1],[1,72,1],[2,70,1],[3,65,2],[5,68,1],[6,70,2]],
- S:[[0,65,2],[3,60,3],[6,65,1],[7,67,1]],
- T:[[0,64,2],[2,67,1],[3,72,2],[5,76,1],[6,79,2]],
- U:[[0,77,6],[6,72,1],[7,69,1]],
- V:[[0,65,1],[2,65,1],[3,68,1],[4,70,2],[6,72,2]],
- X:[[0,60,6]],Z:[]
-}
-const lines=['HABOEGRKIJ','VLROMNCEGQXT','ABOKERIJPMNQST','ABELKGMXRJTU']
-const answer=['ZZHZZSZZHJ','SHZOZCGZEGZT','HGOZSLXZCGZJZT','SGLZXHCOXSTU']
+const changes=['ccaaefbgcc','caffebcgabgc','caebfccgaefbgc','cacabefbgagc']
 const tau=2*Math.PI,rate=24000
 function edge(t,d){
  if(t<d)return -((t/d-1)**2)
@@ -115,6 +87,9 @@ function staff(ctx,length,seed){
            const voice=.52*Math.sin(rad)+.23*Math.sin(rad*2)+.18*vowel*Math.sin(rad*3)+.12*(1-vowel)*Math.sin(rad*5)
            v=kind==='siren'?.34*bit+.82*voice+.073*Math.sin(.5*rad):voice+.09*bit
            env*=.79+.21*Math.exp(-t*10)
+         }else if(kind==='horn'){
+           const swell=Math.min(1,t/.024)*(.74+.26*Math.sin(Math.PI*f))
+           v=(.5*bit+.54*Math.sin(rad)+.15*Math.sin(rad*.5))*swell
          }else v=bit*Math.exp(-3.7*f)
        }
      }
@@ -129,117 +104,106 @@ function staff(ctx,length,seed){
  }
  return {audio,play}
 }
-// The pipes take over the melody once the last rock falls astern.
-function landfall(put,bar,c,harmonyUp){
- const phrase=[
-   [[0,72,1],[1,70,1],[2,68,2.2]], [[0,67,1.5],[1.5,68,.5],[2,65,2]],
-   [[0,65,.66],[.75,68,.66],[1.5,70,2.48]], [[0,67,1.9],[2,64,1.1],[3,60,.8]],
-   [[0,77,2.66],[3,75,1]], [[0,73,1],[1,72,1],[2,68,2]],
-   [[0,70,2.9],[3,67,.96]], [[0,67,.8],[1,65,2.41]],
-   [[0,70,.7],[.75,73,.67],[1.5,77,1.46],[3,75,.63]],
-   [[0,73,1.5],[1.5,72,.48],[2,68,1.5],[3.5,65,.55]],
-   [[0,67,1],[1,72,1.2],[2.5,76,1.6]], [[0,77,4.15]]
- ][bar]
- const bare=bar<2||bar===7
- for(const [t,n,d] of phrase){
-    put('pipe',t,n,d+.11,.172,0,-.56)
-    put('bow',t+.095,n-12,d+.22,.132,.53,-.19)
-    put('lyre',t+.18,n,d,.113,-.66,.31)
+// A single 11.2-second prelude spans all three illustrations and the
+// pullback. Its downbeats are independent of page changes.
+function prelude(put,bar){
+ const c=chords['ccag'[bar]]
+ const answer=[[68,62,67,60],[68,62,67,60],[72,67,68,63],[62,67,65,59]][bar]
+ put('bow',0,36,4.46,.16)
+ for(const i of [1,2,4])put('bow',.03*i,c[i],4.29,.068+.012*bar,i===1?-.46:.42)
+ for(const [j,n] of answer.entries()){
+   put('lyre',j,n,1.61,.21,-.21)
+   put('lyre',j+.36,n+12,.96,.067,.45)
+   put('pipe',j+.02,n,.96,.083+.017*bar,.13)
+   if(bar)put('spark',j+.5,c[1+j%3],.63,.072,-.46)
  }
- // Suspended fifths split wide, then contract into the centre on the cadence.
- put('bow',0,c[3],4.33,.085,-.72,.29)
- put('bow',.28,c[4],3.88,.096,.52,-.34)
- put('bass',0,c[0],bare?3.74:1.72,.248)
- if(!bare){
-   put('bass',2,c[0]+7,1.72,.216)
-   for(const t of [0,1.5,2.5,3])put('tom',t,t===0?40:47,.91,t===0?.245:.151,t===3?.4:-.2)
-   put('kick',0,33,.94,.256)
-   put('snare',2,0,.73,.177)
-   for(const [j,k] of [1,3,4,5,3,4,5,4].entries()){
-      put('lyre',j/2,c[k],1.65,.139,j%2?.46:-.54)
-      if(harmonyUp&&j%2)put('spark',j/2+.23,c[k]+12,.37,.051,-.38)
-   }
-   if(bar%2===1||bar===10){
-     for(let i=0;i<3;i++){
-       put('lyre',2+i*.67,c[i+2]-12,.58,.186,i*.27-.45,.33)
-       put('tom',2.02+i*.67,48-i*4,.64,.112,.33-i*.3)
-     }
-   }
- }else{
-    put('foam',0,0,3.74,.164,.41)
-    if(bar===1)for(let j=0;j<4;j++)put('tom',3+j/4,49-j*4,.6,.103+j*.04,j/3-.6)
+ if(bar>=2){
+   put('horn',0,c[2]-12,3.82,.13,-.27)
+   for(const t of bar===2?[0,2.5]:[0,1.5,2,2.75,3,3.5,3.75])
+     put('tom',t,39+bar,.86,.13+.018*t,.21)
  }
- if([2,4,8,11].includes(bar))put('foam',0,0,1.42,.29,-.28)
+ put('foam',.06,0,4.4,.12+.052*bar,-.26)
 }
-
-export function compose(ctx,key,q,bar,side,harmonyUp,opening,remaining=5,pace=1){
- const beat=4*q
- const {audio,play}=staff(ctx,beat+.34,171*bar+1173*key)
- const section=opening?0:key
- const harmony=opening?'fb':changes[key]
- const c=chords[harmony[bar%harmony.length]],wind=side||((bar%2)*2-1)*.24
- const put=(k,t,m,l,v,p,b)=>play(k,t*q,m,l*q,v,p,b)
- if(section===3){landfall(put,bar,c,harmonyUp);return audio}
- const flourish=bar%4===3,quiet=opening||key===0&&bar<2||key===2&&bar===6
- const volume=quiet?.64:1
- // Pulsed cello, staggered bowed notes and a lyre moving between the channels.
- const bass=quiet?[[0,0,3.75]]:section===1?[[0,0,1.23],[1.5,7,.41],[2,12,.8],[3.25,7,.69]]:
-   section>1?[[0,0,.83],[1,12,.45],[1.5,0,.92],[2.67,7,.26],[3,0,.67],[3.75,12,.22]]:[[0,0,1.9],[2,7,.88],[3,12,.83]]
- for(const [t,n,l] of bass)put('bass',t,c[0]+n,l,.225*volume)
- for(let i=1;i<4;i++)put('bow',(i-1)*.034,c[i],4.32,.066+(quiet?.029:0),.55*(i-2))
- const harp=bar%2?[1,3,4,3,5,4,2,3]:[1,2,3,5,4,3,2,4]
- for(let n=0;n<8;n++){
-   if(quiet&&n%2===1&&n!==7)continue
-   put('lyre',n*.5,c[harp[n]]+(n===5&&flourish?12:0),1.16,n%4?.081:.112,(n%3-1)*.59)
-   if(harmonyUp&&n%2&&n<7)put('spark',n*.5+.25,c[harp[n]]+12,.44,.032,-.58)
+function song(put,bar,c){
+ // The singer sustains a pair of notes across four strokes. No drums
+ // or transient cues on this stem. The wind carries it across the bow.
+ const line=bar%4<2?figure:[72,70,68,67]
+ put('bow',0,c[1],4.95,.105,-.4)
+ put('bow',0,c[3],4.83,.069,.56)
+ for(let i=0;i<2;i++){
+   const n=line[bar%2*2+i]
+   put('aria',2*i,n,2.43,.267,0,i?-.42:-.83)
+   put('chorus',2*i+.09,n-12,2.38,.069,.33)
+   put('lyre',2*i+.52,c[i+2],2.31,.085,-.46)
+   put('lyre',2*i+1.41,n+12,1.39,.05,.5)
  }
- const solo=opening?['H','E'][bar]:lines[key][bar]
- const echo=opening?'Z':answer[key][bar]
- function line(code,part,pitch,offset,gain,panning,perform=play){
-    let previous
-    for(const [n,m,d] of tune[code]){
-      const at=n*.5+offset,f=m+pitch,glide=previous===undefined?-.51:Math.max(-1.18,Math.min(1.18,(previous-f)*.23))
-      perform(part,at*q,f,d*.495*q,gain,panning,glide)
-      previous=f
-    }
+}
+function crossing(put,section,bar,c){
+ const level=Math.max(0,section),turn=bar%4===3
+ const lead=section<0||bar%4<2?figure:[
+   [72,70,67,63],[75,72,70,67],[67,70,72,75],[79,75,72,70]
+ ][level]
+ const reply=[67,65,63,62,60,58,55,60]
+ const root=c[0]
+ put('bow',0,c[2],4.55,.13,-.47)
+ put('bow',0,c[1],4.55,.14,.39)
+ // Antiphonal pulse leads over a triangle pedal. Leave space on the
+ // second pass for the lower brass to take up the figure.
+ for(let j=0;j<4;j++){
+   const n=turn?reply[j*2]:lead[j]
+   const octave=bar%4===1?-12:0
+   put('horn',j,n+octave,turn?.53:.96,.205,-.14)
+   put('pipe',j+.035,n,turn?.51:.94,.123,.17)
+   if(turn)put('horn',j+.5,reply[j*2+1],.48,.17,.18)
+   else put('lyre',j+.405,n+12,1.24,.103,.55)
+   if(level>=1&&bar%2===0)put('spark',j+.5,n+12,.43,.078,-.41)
  }
- line(solo,'pipe',opening?-12:0,0,opening?.118:side?.055:.162,wind*.42)
- line(solo,'lyre',-12,.043,opening?.048:.11,wind*.55)
- line(echo,'bow',-12,.11,harmonyUp?.138:.083,side?-.32*side:-.46)
- if(side){
-   // Render the voices as a separate layer. Fade that layer according
-   // to distance from the rock, even if we pass it halfway through a bar.
-   const voices=staff(ctx,beat+.34,369+bar)
-   line(solo,'aria',0,0,.293,side*.71,voices.play)
-   line(solo,'siren',0,.034,.118,side*.51,voices.play)
-   line(solo,'chorus',-12,.113,.101,side*.31,voices.play)
-   for(const channel of [0,1]){
-     const dry=audio.getChannelData(channel),voice=voices.audio.getChannelData(channel)
-     for(let i=0;i<voice.length;i++){
-       const left=remaining-i/rate*pace
-       dry[i]+=voice[i]*smooth((4.26-left)*1.42)*smooth((left-.12)/1.03)
-     }
-   }
+ const pulse=level<2?[0,1.5,2,3.5]:[0,.75,1.5,2,2.75,3.5]
+ for(const t of pulse){
+   put('bass',t,root,t%1===0?.98:.54,.275)
+   put('horn',t,root+12,.42,.112,.25)
  }
- if(!quiet){
-   const beats=section===0?[0,2.5]:section===1?[0,1.5,2.5,3.5]:[0,1.5,2.25,3]
-   for(const t of beats)put('kick',t,35,.68,t===0?.202:.133)
-   if(section>0){
-     for(const t of (section===1?[1,3]:[1,2.75,3.5]))put('snare',t,0,.48,.137,.15)
-     for(let i=0;i<8;i++)put('hat',i*.5,0,i%4===3?.34:.16,i%2?.072:.034,i%2?-.4:.4)
-     if(section>=2)for(const k of [0,1,2,3])put('tom',k===3?3.55:k*.75,47-k,.66,.129,k%2?.4:-.4)
-   }
-   if(flourish&&section>0)for(let k=0;k<4;k++)put('tom',3+.25*k,52-3*k,.57,.115,-.5+.32*k)
+ for(let j=0;j<8;j++){
+   const n=c[[1,2,3,4,2,3,4,3][j]]
+   put('lyre',.5*j,n,.98,.118,j%2?.59:-.59)
+   if(level>1)put('spark',.5*j+.25,n+12,.32,.054,j%2?-.54:.54)
+   if(j%2||level>=1)put('hat',.5*j,0,.39,j%2?.066:.038,j%2?.56:-.43)
  }
- if(bar%4===0||quiet)put('foam',0,0,3.58,quiet?.21:.136,.36)
- if(flourish)put('foam',2.61,0,1.84,.19,-.4)
+ for(const t of level<2?[0,1.5,2.5]:[0,1.5,2,3.25])
+   put('kick',t,33,.89,t===0?.445:.363)
+ for(const t of [1,3]){
+   put('snare',t,0,.77,.201)
+   put('tom',t+.022,45,.72,.198,-.21)
+ }
+ if(turn||level===3){
+   for(let j=0;j<4;j++)put('tom',3+.25*j,49-3*j,.66,.132+.019*j,.57-.36*j)
+   put('foam',2.25,0,2.46,.29,-.34)
+ }
+ put('foam',0,0,3.96,bar%2?.175:.248,.35)
+}
+// Both layers share the exact same bar grid. The gameplay clock can
+// surge ahead of the music without a change of pitch or a late cue.
+export function compose(ctx,section,q,bar,soft=false){
+ const {audio,play}=staff(ctx,4*q+.34,1711+section*137+bar)
+ const gain=soft?1:section===-2?1.16:1.48
+ const put=(k,t,n,d,v,p,b)=>play(k,t*q,n,d*q,v*gain,p,b)
+ if(section===-2)prelude(put,bar)
+ else{
+   const progression=changes[section]||'cc'
+   const c=chords[progression[bar%progression.length]]
+   if(soft)song(put,bar,c)
+   else crossing(put,section,bar,c)
+ }
  return audio
 }
 
 // Schedule overlapping measures on the audio clock. A stall, tab change, or
 // pause seeks into the correct measure and never piles missed notes together.
 export function orchestra(ctx,bus,makeWorker){
- let origin=null,part=null,last=null
+ let origin=null,part=null,last=null,pull=null
+ const drums=ctx.createGain(),singers=ctx.createGain(),position=ctx.createStereoPanner()
+ drums.connect(bus);singers.connect(position);position.connect(bus)
+ singers.gain.value=0
  const active=new Set(),cache=new Map()
  let worker
  const pending=new Set()
@@ -260,67 +224,75 @@ export function orchestra(ctx,bus,makeWorker){
  }catch{disable()}
  function stop(){
    for(const pair of active){
-     pair.volume.gain.setTargetAtTime(0,ctx.currentTime,.009)
-     pair.src.stop(ctx.currentTime+.043)
+     pair.volume.gain.cancelScheduledValues(ctx.currentTime)
+     pair.volume.gain.setTargetAtTime(0,ctx.currentTime,.02)
+     pair.src.stop(ctx.currentTime+.11)
    }
-   active.clear();origin=null;last=null
+   active.clear();origin=null;last=null;pull=null
  }
- function emit(buffer,at,offset=0,level=1){
+ function emit(buffer,at,offset=0,destination=bus){
    const src=ctx.createBufferSource(),volume=ctx.createGain(),pair={src,volume}
-   active.add(pair);src.buffer=buffer;src.connect(volume);volume.connect(bus)
-   volume.gain.value=0;volume.gain.setTargetAtTime(level,at,.006)
+   active.add(pair);src.buffer=buffer;src.connect(volume);volume.connect(destination)
+   volume.gain.value=0;volume.gain.setTargetAtTime(1,at,.009)
    src.onended=()=>{src.disconnect();volume.disconnect();active.delete(pair)}
    src.start(at,offset)
  }
- function update(g){
-   // Compress note lengths and bar spacing, never the pitch of the voices.
-   // Keep the audio clock independent of the little surges on each crest.
-   const pace=g.brisk?1.44:1
-   const t=g.brisk?g.played-(g.retry?0:leadIn/pace):g.run,now=ctx.currentTime
-   if(origin===null||part!==g||Math.abs(now-origin-t)>.12){
-     stop();part=g;origin=now-t
+ function buffer(params,near){
+   const id=params.join('/')
+   if(!cache.has(id)){
+     if(worker){
+       if(!pending.has(id)){pending.add(id);worker.postMessage({id,params})}
+     }else if(near)save(id,compose(ctx,...params))
    }
-   for(const ahead of [0,.17,1.46,2.19,3.24]){
+   return cache.get(id)
+ }
+ function schedule(t,game,pace=1){
+   const now=ctx.currentTime
+   if(origin===null||part!==game||Math.abs(now-origin-t)>.12){
+     stop();part=game;origin=now-t
+   }
+   if(game&&pull!==game.pull){
+     pull=game.pull
+     const sung=smooth(Math.min(1,Math.abs(pull)*1.17))
+     drums.gain.setTargetAtTime(1-sung,now,.036)
+     singers.gain.setTargetAtTime(sung,now,.036)
+     position.pan.setTargetAtTime(.52*pull,now,.05)
+   }
+   for(const ahead of [0,.17,.9,1.47,2.19,3.24]){
      const clock=(t+ahead)*pace
-     if(clock>=duration)continue
-     const measureNow=measure(clock)
-     const {section,bar}=measureNow,q=measureNow.q/pace,at=measureNow.at/pace
-     const opening=section<0
+     if(!game&&clock>=11.2)continue
+     const introBar=Math.floor(clock/2.8)
+     const m=game?measure(clock):{section:-2,q:.7,bar:introBar,at:introBar*2.8}
+     const at=m.at/pace,near=ahead<=.17
      if(last!==null&&at<=last+.001)continue
-     const courseAtBar=g.t+(at-t)*pace
-     const singer=!opening&&g.events.find(e=>e.kind==='song'&&e.at>courseAtBar+.12&&e.at<courseAtBar+4.26+4*q*pace)
-     const remaining=singer?Math.round((singer.at-courseAtBar)*20)/20:0
-     const side=singer?.side||0
-     const harmonyUp=section>=2||section===1&&(g.path==='Shark Reef'||bar>=5)||section===0&&bar>=6
-     const id=[pace,section,bar,side,+harmonyUp,remaining].join('/')
-     if(!cache.has(id)){
-       const params=[section,q,bar,side,harmonyUp,opening,remaining,pace]
-       if(worker){
-         if(!pending.has(id))worker.postMessage({id,params})
-         pending.add(id);continue
-       }
-       if(ahead>.17)continue
-       save(id,compose(ctx,...params))
-     }
-     if(ahead>.17)continue
-     const offset=Math.max(0,ctx.currentTime-origin-at)
-     emit(cache.get(id),Math.max(origin+at,ctx.currentTime),offset)
+     const params=[m.section,m.q/pace,m.bar]
+     const main=buffer(params,near)
+     const soft=game&&buffer([...params,true],near)
+     if(!near||!main||(game&&!soft))continue
+     const start=Math.max(origin+at,ctx.currentTime),offset=start-origin-at
+     emit(main,start,Math.max(0,offset),game?drums:bus)
+     if(soft)emit(soft,start,Math.max(0,offset),singers)
      last=at
    }
  }
+ function intro(seconds){schedule(seconds,null)}
+ function update(g){
+   const pace=g.brisk?1.44:1
+   schedule(g.brisk?g.played-(g.retry?0:leadIn/pace):g.run,g,pace)
+ }
  function ending(){
    const {audio,play}=staff(ctx,2.92,27)
-   const third=69
-   for(const [j,n] of [41,53,60,third,72].entries()){
+   const third=64
+   for(const [j,n] of [36,48,55,third,72].entries()){
      play('bow',j*.031,n,2.32,.097,.24*(j-2))
      play('lyre',.33+j*.119,n,1.75,.164,.25*(2-j))
    }
-   for(const [t,n] of [[0,77],[.43,72],[.89,third],[1.25,65]]){
+   for(const [t,n] of [[0,72],[.43,67],[.89,third],[1.25,60]]){
      play('pipe',t,n,t>1?1.19:.49,.124)
      play('lyre',t,n+12,.88,.091,-.29)
    }
    play('foam',.22,0,2.7,.22,.26)
    emit(audio,ctx.currentTime)
  }
- return {stop,update,ending,dispose(){stop();disable();cache.clear()}}
+ return {stop,intro,update,ending,dispose(){stop();disable();cache.clear();drums.disconnect();singers.disconnect();position.disconnect()}}
 }

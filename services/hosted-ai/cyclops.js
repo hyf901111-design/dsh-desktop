@@ -21,6 +21,10 @@ function draw() {
 // Existing Cyclops run IDs are plain UUIDs. The server assigns the namespace
 // at start, so a client cannot switch replay validators by changing the win body.
 // Both games use the existing per-user index, grant ledger and receipt identity.
+// v1 and v2 used the two hard-bit values. New voyages carry the
+// course in the server-issued ID so in-flight runs keep their own rules.
+const reefPrefix = 'sirens:3:'
+const courseFor = run => run.id.startsWith(reefPrefix) ? 3 : run.hard ? 2 : 1
 const gameFor = (id) => id.startsWith('sirens:') ? 'sirens' : 'cyclops'
 function view(row, id, game) {
   if (!row) return { state: 'available' }
@@ -59,11 +63,10 @@ export async function cyclops(ledger, userId, input, roll = draw) {
   if (op === 'status' || (last && op !== 'tap')) return view(last, id, game)
   if (op === 'start') {
     if (game === 'cyclops' && typeof input.hard !== 'boolean') throw invalid()
-    // The existing variant bit pins the rules when the run starts. Never
-    // select the simulation from the win payload. Older clients omit course.
-    const brisk = game === 'sirens' && input.course === 2
-    if (game === 'sirens' && input.course !== undefined && !brisk) throw invalid()
-    const run = (game === 'sirens' ? 'sirens:' : '') + crypto.randomUUID()
+    const course = game === 'sirens' ? input.course : undefined
+    if (course !== undefined && course !== 2 && course !== 3) throw invalid()
+    const prefix = game === 'cyclops' ? '' : course === 3 ? reefPrefix : 'sirens:'
+    const run = prefix + crypto.randomUUID()
     const seed = crypto.getRandomValues(new Uint32Array(1))[0]
     await ledger.db.batch([
       sql('DELETE FROM cyclops_runs WHERE user_id=? AND won_at IS NULL AND started_at<?', userId, at - runLifetime),
@@ -73,18 +76,20 @@ export async function cyclops(ledger, userId, input, roll = draw) {
         userId,
         at,
         seed,
-        Number(game === 'cyclops' ? input.hard : brisk)
+        Number(game === 'cyclops' ? input.hard : course !== undefined)
       )
     ])
-    return { state: 'playing', id: run, seed, ...(brisk && { course: 2 }) }
+    return { state: 'playing', id: run, seed, ...(course && { course }) }
   }
-  if (typeof id !== 'string' || id.length !== (game === 'sirens' ? 43 : 36) || gameFor(id) !== game) throw invalid()
+  if (typeof id !== 'string' || gameFor(id) !== game) throw invalid()
+  const prefixLength = game === 'cyclops' ? 0 : id.startsWith(reefPrefix) ? reefPrefix.length : 'sirens:'.length
+  if (id.length !== prefixLength + 36) throw invalid()
   if (op === 'win') {
     const run = await sql('SELECT * FROM cyclops_runs WHERE id=? AND user_id=?', id, userId).first()
     if (!run || run.won_at !== null || at - run.started_at > runLifetime) throw expired()
     const elapsed = at - run.started_at
     const valid = gameFor(run.id) === 'sirens'
-      ? verifyVoyage(run.seed, elapsed, input, Boolean(run.hard))
+      ? verifyVoyage(run.seed, elapsed, input, courseFor(run))
       : verifyVictory(run.seed, Boolean(run.hard), elapsed, input.ticks, input.events)
     if (!valid) throw invalid()
     // The exclusion is part of the write, not just the preliminary read.
