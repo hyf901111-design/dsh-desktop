@@ -322,8 +322,9 @@ export function SidebarRecentSessions({ page, english, directory }: { page: Rese
     workspaceSurface, workspaceWelcomeSession } = document.body.dataset
   let activeConversation: string | null | undefined
   if (workspaceSurface === 'app-welcome' && app) activeConversation = workspaceWelcomeSession ?? null
-  else if (app === 'knowledge' && eworkResidentChatMode === 'knowledge')
-    activeConversation = eworkActiveConversationMode === 'knowledge' ? eworkResidentChatSession ?? page.current() : null
+  else if (app === 'knowledge' || app === 'browser')
+    activeConversation = eworkResidentChatMode === app && eworkActiveConversationMode === app
+      ? eworkResidentChatSession ?? page.current() : null
   else if (mode) activeConversation = mode === eworkResidentChatMode ? eworkResidentChatSession ?? null : null
   const current = activeConversation === undefined ? page.current() : activeConversation
   // The native directory and this slot run in the same renderer. Keep the

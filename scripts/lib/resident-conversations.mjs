@@ -43,7 +43,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   }
   const syncMessagingBinding = () => { void bindMessaging().catch(()=>{}) }
   const visibleChatId = () => selected ? selected.id : view?.owner
-  const workspaceModes = new Set(['knowledge','messaging','integrations','scheduled','app-factory'])
+  const workspaceModes = new Set(['knowledge','browser','messaging','integrations','scheduled','app-factory'])
   const syncConversation = () => {
     // A pending management draft has no id. Only an explicit history handoff
     // uses the host session, which might otherwise belong to a different app.
@@ -280,7 +280,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   }
   const show = activateProject => {
     selected = view && entries.get(view.key)
-    if (['messaging','scheduled','integrations'].includes(view?.mode) && !selected) {
+    if (!selected && (view?.independentLaunch || ['messaging','scheduled','integrations'].includes(view?.mode))) {
       const entry = makeEntry()
       entries.set(entry.key, selected = entry)
       addPending(entry)

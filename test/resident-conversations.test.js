@@ -561,3 +561,34 @@ it.each(['knowledge','integrations','scheduled'])('returns %s to a draft without
     expect(h.list.current).toBe(docOwner)
   } finally {h.route.dispose();await h.win.close()}
 })
+
+it.each(['knowledge','browser'])('opens %s from the launcher without writing a turn into the previous document',async mode=>{
+  const h=fixture()
+  const tabId=mode==='browser'?'first':undefined
+  try {
+    h.present(mode,{tabId,independentLaunch:true})
+    const {dataset}=h.doc.body
+    expect(dataset.eworkActiveConversationMode).toBeUndefined()
+    expect(h.sessions.create).not.toHaveBeenCalled()
+    const draft=h.route.read(mode,docOwner).pending
+    draft.shell.setDraft('独立提问')
+    await draft.shell.submit()
+    const id=h.route.active(mode)
+    expect(id).not.toBe(docOwner)
+    expect(h.sessions.create).toHaveBeenCalledExactlyOnceWith({workspaceId:'work',sessionId:id})
+    h.list.byId[id].blank=false
+    h.sessions.list.notify()
+    expect(dataset.eworkResidentChatSession).toBe(id)
+    expect(dataset.eworkActiveConversationMode).toBe(mode)
+    expect(h.records.get(docOwner).session.getSnapshot().chat.order).toEqual(['first'])
+    if(tabId){
+      h.present(mode,{tabId:'second',independentLaunch:true})
+      expect(h.route.active(mode)).toBeUndefined()
+      h.present(mode,{tabId,independentLaunch:true})
+      expect(h.route.active(mode)).toBe(id)
+    }
+    h.emit('workspace-project-chat-handoff',{sessionId:docOwner,conversationId:docOwner,mode})
+    expect(h.route.active(mode)).toBeUndefined()
+    expect(h.list.current).toBe(docOwner)
+  } finally {h.route.dispose();await h.win.close()}
+})

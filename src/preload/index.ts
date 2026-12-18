@@ -902,7 +902,8 @@ function initializeUi(): void {
     }
     if (surface && surface === targetSurface && app !== 'image-factory') return
     const inheritSidebarWorkspace = () => {
-      if (region === 'side') document.dispatchEvent(new CustomEvent('sherlock:sidebar-launch-workspace-app', { detail: app }))
+      if (region === 'side' || (region === 'home' && (app === 'knowledge' || app === 'browser')))
+        document.dispatchEvent(new CustomEvent('sherlock:sidebar-launch-workspace-app', { detail: app }))
     }
     if (app === 'note' || app === 'spreadsheet' || app === 'presentation' || app === 'research') {
       await flushBeforeCreate()
