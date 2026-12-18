@@ -108,6 +108,10 @@ it('hides provisional spreadsheets after leaving and keeps saved, legacy and con
   const row={id:session.id,blank,title:'新表格'}
   expect(api.sessionVisible(row,session.id,new Set())).toBe(true)
   expect(api.sessionVisible(row,'other',new Set())).toBe(false)
+  const note = {...row,title:'新笔记',projectionValues:{sessionListMetadata:{office:{note:'a'.repeat(64)}}}}
+  expect(api.sessionVisible(note,'other',new Set())).toBe(true)
+  expect(api.sessionVisible(note,'other',new Set([session.id]))).toBe(false)
+  expect(api.sessionVisible({...row,title:'新笔记'},'other',new Set())).toBe(false)
   drafts.set('dsh.conversation.chat.'+session.id, JSON.stringify({workspaceDrafts:{spreadsheet:'尚未发出的估值问题'}}))
   expect(api.sessionVisible(row,'other',new Set())).toBe(true)
   drafts.clear()

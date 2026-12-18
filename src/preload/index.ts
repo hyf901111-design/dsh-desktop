@@ -638,6 +638,9 @@ function initializeUi(): void {
   const openSidebarDocument = async (app: WorkspaceWelcomeApp, signal?: AbortSignal) => {
     const previousSurface = workspaceSurfaceHost.current()?.surface
     const id = await workspaceAppActions[app].create(signal)
+    // The standalone create path, like adding a board to a session, must keep
+    // the empty canvas visible after the user selects another session.
+    if (app === 'research') ipcRenderer.sendSync('research:canvas-storage:set', 'sherlock.research.session-engaged.v1:' + id, '1')
     if (previousSurface && workspaceSurfaceHost.current()?.surface === previousSurface &&
         !(app === 'note' && previousSurface === 'notes')) workspaceSurfaceHost.close(previousSurface)
     return id
