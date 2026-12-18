@@ -186,11 +186,16 @@ html[data-odyssey-locale="en"] .odyssey-explore [data-odyssey-operations-deck] .
 .odyssey-explore-quota-details{display:contents}
 .odyssey-quota-picker{position:relative;display:grid;min-width:0}
 .odyssey-explore button.odyssey-quota-arrow{
-  position:absolute;z-index:1;top:30%;transform:translateY(-50%);width:28px;height:28px;
-  display:grid;place-items:center;border-radius:50%;color:white;background:rgb(18 18 18 / 72%);
-  box-shadow:inset 0 0 0 1px rgb(255 255 255 / 22%);transition:background 120ms
+  position:absolute;z-index:1;top:50%;transform:translateY(-50%);width:28px;height:28px;
+  display:grid;place-items:center;border-radius:50%;color:#fff;background:#242426;
+  opacity:0;pointer-events:none;border:0;box-shadow:none;outline:none;
+  transition:opacity 120ms ease,background 120ms ease
 }
-.odyssey-explore button.odyssey-quota-arrow:is(:hover,:focus-visible){background:#111}
+.odyssey-quota-picker:hover button.odyssey-quota-arrow,
+.odyssey-explore button.odyssey-quota-arrow:focus-visible{opacity:1;pointer-events:auto}
+.odyssey-explore button.odyssey-quota-arrow:hover{background:#101010}
+.odyssey-explore button.odyssey-quota-arrow:focus-visible{color:#111;background:#fff}
+@media(prefers-reduced-motion:reduce){.odyssey-explore button.odyssey-quota-arrow{transition:none}}
 .odyssey-quota-arrow.previous{left:8px}
 .odyssey-quota-arrow.next{right:8px}
 .odyssey-quota-arrow::before{content:'';width:7px;height:7px;border:solid currentColor;border-width:1.7px 1.7px 0 0}
@@ -228,12 +233,12 @@ html[data-odyssey-locale="en"] .odyssey-explore [data-odyssey-operations-deck] .
 }
 @media(max-width:699px){
   .odyssey-explore-quota{gap:12px}
-  .odyssey-explore button.odyssey-quota-arrow{top:auto;bottom:9px;transform:none;width:25px;height:25px}
+  .odyssey-explore button.odyssey-quota-arrow{width:25px;height:25px}
   .odyssey-quota-arrow.previous{left:5px}
-  .odyssey-quota-arrow.next{left:max(33px,calc(28% - 33px));right:auto}
+  .odyssey-quota-arrow.next{right:5px}
   .odyssey-explore button.odyssey-quota-game{
     display:grid;grid-template-columns:28% minmax(0,1fr);align-items:center;column-gap:14px;
-    padding-right:12px;text-align:left
+    padding-right:34px;text-align:left
   }
   .odyssey-quota-cover{grid-row:1/4;height:100%;min-height:114px;mask-image:linear-gradient(90deg,#000 70%,transparent)}
   .odyssey-quota-game strong{margin-top:10px;font-size:15px}
