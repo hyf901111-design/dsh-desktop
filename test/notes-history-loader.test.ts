@@ -63,3 +63,15 @@ it('stops waiting retries on reset and keeps two session histories isolated', as
   await loader.request('second'); await vi.runAllTimersAsync()
   expect(load.mock.calls).toEqual([['first'],['second']]); expect(accept).toHaveBeenCalledExactlyOnceWith('second',saved)
 })
+
+it('lets the component status reader join only its own pending history without starting another load', async () => {
+  const accept = vi.fn(), load = vi.fn().mockResolvedValue(saved)
+  const loader = createNoteHistoryLoader({load,accept,onError:vi.fn(),currentEpoch:()=>1})
+  const job = loader.request('open-note')
+  expect(loader.pending('other-note')).toBeUndefined()
+  expect(loader.pending('open-note')).toBe(job)
+  await loader.pending('open-note')
+  expect(accept).toHaveBeenCalledExactlyOnceWith('open-note',saved)
+  expect(loader.pending('open-note')).toBeUndefined()
+  expect(load).toHaveBeenCalledTimes(1)
+})

@@ -533,8 +533,17 @@ function initializeUi(): void {
     filePath:file=>safePathForFile(file,webUtils.getPathForFile),
     request: async (method, input) => {
       try {
+        const epoch = noteIdentityEpoch
+        // Component indicators mount alongside the history reader on a cold open.
+        if (method === 'component-data-status' && !noteOwners.has(input.sessionId)) {
+          await noteHistory.pending(input.sessionId)
+          if (epoch !== noteIdentityEpoch || !noteOwners.has(input.sessionId)) throw Error('笔记状态请求已过期。')
+        }
         const result = await ipcRenderer.invoke('notes:request', method, { ...input, ...(method !== 'load' ? { owner: noteOwners.get(input.sessionId) } : {}) })
-        if (method === 'load') noteOwners.set(input.sessionId, result.owner)
+        if (method === 'load') {
+          if (epoch !== noteIdentityEpoch) throw Error('账号已变化，请重新打开笔记。')
+          noteOwners.set(input.sessionId, result.owner)
+        }
         return result
       } catch(error) {
         if(error instanceof Error){const message=noteUiError(error.message);if(message!==error.message)error.message=message}
