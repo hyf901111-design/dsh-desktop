@@ -616,6 +616,25 @@ it('puts the real new-note action first in the existing More menu and closes it 
  finish();await Promise.resolve();await Promise.resolve()
 })
 
+it('routes More through the same launch as pinned apps before creating the next conversation', async () => {
+  const { WorkspaceSurfaceHost } = await import('../src/preload/workspace-surface-host')
+  const w = new Window(); windows.push(w)
+  vi.stubGlobal('MutationObserver', w.MutationObserver); vi.stubGlobal('CustomEvent', w.CustomEvent)
+  const doc = w.document as unknown as Document
+  doc.body.innerHTML = '<aside data-dsh-sidebar-root><div class="hHd-Xa_newSessionGroup"></div></aside>'
+  const openWorkspaceApp = vi.fn()
+  const view = new ScheduledTaskView(doc, { list: async () => [], workspaces: async () => [], save: vi.fn(), action: vi.fn() },
+    new WorkspaceSurfaceHost(doc), undefined, { newNote: vi.fn(), pinnedApps: () => [], openWorkspaceApp })
+  view.mount()
+  for (const app of ['image-factory', 'knowledge', 'browser']) {
+    doc.querySelector<HTMLButtonElement>('.st-more')!.click()
+    doc.querySelector<HTMLButtonElement>('[data-st-menu-app="' + app + '"]')!.click()
+    expect(openWorkspaceApp).toHaveBeenCalledExactlyOnceWith(app)
+    expect(doc.querySelector('[data-st-menu-app]')).toBeNull()
+    openWorkspaceApp.mockClear()
+  }
+})
+
 it('offers pin actions in both sidebar modes and removes visible apps from More', async () => {
   const w = new Window(); windows.push(w)
   vi.stubGlobal('MutationObserver', w.MutationObserver); vi.stubGlobal('CustomEvent', w.CustomEvent)

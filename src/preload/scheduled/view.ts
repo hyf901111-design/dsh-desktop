@@ -105,7 +105,7 @@ export class ScheduledTaskView {
     private bridge: ScheduledTaskBridge,
     private surfaceHost?: WorkspaceSurfaceHost,
     private integrationsBridge?: IntegrationBridge,
-    private sidebarActions?: {newNote:()=>Promise<unknown>;newSpreadsheet?:()=>Promise<unknown>;newPresentation?:()=>Promise<unknown>;pinnedApps?:()=>readonly (NavigationShortcut|null)[];visibleApps?:()=>readonly NavigationShortcut[];sidebarFull?:()=>boolean;pinApp?:(app:NavigationShortcut)=>void;openFactoryApp?:(app:FactoryAppDestination)=>void;openWorkspaceApp?:(app:WorkspaceWelcomeApp)=>void},
+    private sidebarActions?: {newNote:()=>Promise<unknown>;newSpreadsheet?:()=>Promise<unknown>;newPresentation?:()=>Promise<unknown>;pinnedApps?:()=>readonly (NavigationShortcut|null)[];visibleApps?:()=>readonly NavigationShortcut[];sidebarFull?:()=>boolean;pinApp?:(app:NavigationShortcut)=>void;openFactoryApp?:(app:FactoryAppDestination)=>void;openWorkspaceApp?:(app:WorkspaceWelcomeApp|'browser'|'knowledge'|'image-factory')=>void},
   ) {}
   mount() {
     mountWorkspaceTopbarStyles(this.document)
@@ -348,13 +348,16 @@ export class ScheduledTaskView {
     const pinned = this.sidebarActions?.pinnedApps?.()
     return this.sidebarActions?.sidebarFull?.() ?? (pinned?.length === sidebarShortcutCount && !pinned.includes(null))
   }
-  private openBrowser(){
+  private openBrowser() {
+    if (this.sidebarActions?.openWorkspaceApp) return this.sidebarActions.openWorkspaceApp('browser')
     this.document.defaultView?.dispatchEvent(new CustomEvent('sherlock:browser-request'))
   }
   private openKnowledge() {
+    if (this.sidebarActions?.openWorkspaceApp) return this.sidebarActions.openWorkspaceApp('knowledge')
     this.document.defaultView?.dispatchEvent(new CustomEvent('sherlock:knowledge-open'))
   }
   private openImageFactory() {
+    if (this.sidebarActions?.openWorkspaceApp) return this.sidebarActions.openWorkspaceApp('image-factory')
     this.document.defaultView?.dispatchEvent(new CustomEvent('sherlock:image-factory-open'))
   }
   private mountCollapsedApps(group: Element) {
