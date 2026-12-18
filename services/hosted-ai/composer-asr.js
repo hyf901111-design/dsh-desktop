@@ -133,7 +133,8 @@ export async function openComposerAsr({ env, ctx, send, ledger, userId, requestI
     ...key, amountUnits: maximumBytes * unitsPerSecond / bytesPerSecond, minimumUnits: unitsPerSecond
   })
   if (duplicate) return new Response(null, { status: 409 })
-  let ark
+  let ark, status = 0
+  let stage = 'connect'
   const upstreamAbort = new AbortController()
   const handshake = setTimeout(() => upstreamAbort.abort(), 3500)
   try {
@@ -143,14 +144,20 @@ export async function openComposerAsr({ env, ctx, send, ledger, userId, requestI
         'X-Api-Connect-Id': requestId, 'X-Api-Request-Id': requestId, 'X-Api-Sequence': '-1'
       }, redirect: 'error', signal: signal ? AbortSignal.any([signal, upstreamAbort.signal]) : upstreamAbort.signal
     })
+    status = upstream.status
+    stage = 'upgrade'
     ark = upstream.webSocket
     if (!ark) {
       await upstream.body?.cancel()
       throw Error('ASR upgrade failed')
     }
+    stage = 'accept'
     ark.binaryType = 'arraybuffer'
     ark.accept()
   } catch {
+    // Only log the handshake stage and numeric status. Never include
+    // provider response bodies, headers, audio or transcripts.
+    console.warn('composer_asr_failed', requestId, upstreamAbort.signal.aborted ? 'timeout' : stage, status)
     if (ark) closeSocket(ark)
     await ledger.settle({ ...key, actualUnits: 0 })
     return new Response(null, { status: 503 })
@@ -163,6 +170,9 @@ export async function openComposerAsr({ env, ctx, send, ledger, userId, requestI
   }))
   const maxBytes = Math.min(maximumBytes, Math.floor(heldUnits * bytesPerSecond / unitsPerSecond / 2) * 2)
   const ready = await bridgeComposerAsr({ client: server, ark, maxBytes, settled })
-  if (!ready) return new Response(null, { status: 503 })
+  if (!ready) {
+    console.warn('composer_asr_failed', requestId, 'initialize', status)
+    return new Response(null, { status: 503 })
+  }
   return new Response(null, { status: 101, webSocket: client })
 }

@@ -3,7 +3,7 @@ import { gzipSync, gunzipSync } from 'node:zlib'
 import { EventEmitter } from 'node:events'
 import { expect, it, vi } from 'vitest'
 import { createHostedAiHandler } from '../services/hosted-ai/worker.js'
-import { bridgeComposerAsr, decodeArkAsr } from '../services/hosted-ai/composer-asr.js'
+import { bridgeComposerAsr, decodeArkAsr, openComposerAsr } from '../services/hosted-ai/composer-asr.js'
 
 function providerResult(text, last = false) {
   const body = gzipSync(JSON.stringify({ result: { text } }))
@@ -66,4 +66,18 @@ it('requires EWork authentication before reserving quota or opening the provider
   const response = await handle(request, { ARK_ENABLE_ASR: 'true' })
   expect(response.status).toBe(401)
   expect(send).not.toHaveBeenCalled()
+})
+
+it('diagnoses a failed upgrade without logging credentials or provider content and releases the reservation', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const ledger = { reserve: async () => ({ heldUnits: 125000 }), settle: vi.fn() }
+  try {
+    const response = await openComposerAsr({
+      env: { ARK_AGENT_PLAN_KEY: 'private-key' }, ledger, userId: 'user', requestId: 'trace',
+      send: async () => new Response('private-detail', { status: 403 })
+    })
+    expect(response.status).toBe(503)
+    expect(warn.mock.calls).toEqual([['composer_asr_failed', 'trace', 'upgrade', 403]])
+    expect(ledger.settle).toHaveBeenCalledExactlyOnceWith({ userId: 'user', requestId: 'trace', actualUnits: 0 })
+  } finally { warn.mockRestore() }
 })
