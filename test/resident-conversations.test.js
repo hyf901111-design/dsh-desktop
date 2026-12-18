@@ -2,6 +2,7 @@ import {Window} from 'happy-dom'
 import {it,expect,vi} from 'vitest'
 import {readFileSync} from 'node:fs'
 import {Script} from 'node:vm'
+import {installKnowledgeSidebar} from '../scripts/lib/knowledge-client.mjs'
 import {createResidentConversations} from '../scripts/lib/resident-conversations.mjs'
 import {patchResidentConversationClient,stripResidentConversationClient,patchResidentConversationMenu} from '../scripts/lib/resident-conversation-client.mjs'
 import {createPendingConversation} from '../scripts/lib/pending-conversation.mjs'
@@ -262,6 +263,23 @@ it.each(modes)('starts a workspace chat in the resident %s panel while the curre
   h.route.present(undefined);expect(h.doc.body.hasAttribute('data-ework-resident-chat-mode')).toBe(false)
   await h.route.start();expect(h.sessions.create).toHaveBeenCalledTimes(2)
   h.route.dispose()
+})
+it('opens Work on the selected draft session even if its own panel was collapsed and the panel store is one selection behind',async()=>{
+ const h=fixture(), panels=[]
+ const service={registerTab:()=>()=>{},getSnapshot:()=>({sessionId:docOwner}),openTab:vi.fn(),activateTab:vi.fn(),
+   setPanelState:(state,target)=>panels.push([state.open,target.sessionId,h.list.current])}
+ const dispose=installKnowledgeSidebar({service,document:h.doc})
+ try {
+   h.store.set('a',[previous]);h.store.set('b',[docOwner])
+   h.project('a');h.present('app-factory')
+   await vi.waitFor(()=>expect(h.route.active('app-factory')).toBe(previous))
+   expect(panels).toEqual([[true,previous,previous]])
+   expect(service.activateTab).toHaveBeenCalledWith('sherlock-research-conversation',{sessionId:previous})
+   h.project('b')
+   await vi.waitFor(()=>expect(h.route.active('app-factory')).toBe(docOwner))
+   expect(panels).toEqual([[true,previous,previous],[true,docOwner,docOwner]])
+   expect(h.sessions.create).not.toHaveBeenCalled()
+ } finally {dispose();h.route.dispose();await h.win.close()}
 })
 it('restores visible factory sessions and switches history inside the same editor',async()=>{
  const h=fixture();h.workspace.items.push({workspaceId:'two',path:'/two',sessionIds:[previous]})

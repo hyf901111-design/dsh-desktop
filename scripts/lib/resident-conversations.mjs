@@ -225,6 +225,13 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     entry.waitCatalog = sessions.list.getSnapshot().phase === 'pending' || workspaces.list.getSnapshot().phase === 'pending'
     return entry.waitCatalog
   }
+  const selectProjectSession = (scope, entry, id) => {
+    selectSession(entry,id)
+    // Each project owns its panel state. Target the selected session explicitly,
+    // since the panel store may still point to the project we just left.
+    if (scope.scope === 'draft' && scope.existing && !scope.restoreSession && selected === entry && isCurrent(entry))
+      emit('knowledge-session-chat',{sessionId:id})
+  }
   const beginFactory = async (scope,entry,ticket) => {
     try {
       if (waitCatalog(entry)) return
@@ -235,7 +242,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
       entry.placeholder = true
       const id = await allocate(entry)
       if (ticket !== request || !isCurrent(entry)) return
-      selectSession(entry,id)
+      selectProjectSession(scope,entry,id)
       scope.createSession = false
       if (doc.body.dataset.appFactoryNewProject === scope.projectId) delete doc.body.dataset.appFactoryNewProject
       focus()
@@ -259,7 +266,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
       if (!id) return beginFactory(scope,entry,ticket)
       await binding(id)
       if (ticket !== request || !isCurrent(entry)) return
-      selectSession(entry,id)
+      selectProjectSession(scope,entry,id)
       delete scope.restoreSession
     } catch (failure) { failFactory(entry,ticket,failure) }
   }

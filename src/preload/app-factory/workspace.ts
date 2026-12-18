@@ -294,8 +294,10 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   let projectSelection = 0
   async function openSidebarProject(id: string) {
     if (!isFactoryAppId(id) || !active() || view === 'run' || !profile) return
-    doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
     if (directory) return directory.open(id)
+    // Switching projects opens Work once the target session is known.
+    if (project?.id === id && view !== 'home')
+      doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat', {detail:{ensureTab:true}}))
     closeDialog()
     return selectDraft(profile, id)
   }
