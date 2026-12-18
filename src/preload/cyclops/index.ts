@@ -4,6 +4,7 @@ import { loadArt, render } from './draw'
 import { CaveSound } from './sound'
 import { CaveRun, chestMarkup, mountChest, type ChestRequest } from './chest'
 import css from './cave.css?raw'
+import chestCss from './chest.css?raw'
 import { workspaceColorScheme } from '../workspace-surface-host'
 import { invertInk } from './pixels'
 import type { GameAction } from '../../shared/game-command'
@@ -70,7 +71,7 @@ function createGame(host: HTMLElement, records?: ScoreStore, request?: ChestRequ
     </svg>`
     )
     .join('')
-  root.innerHTML = `<style>${css}</style>
+  root.innerHTML = `<style>${chestCss}${css}</style>
     <main lang="en">
       <header>
         <div class="hearts"></div>

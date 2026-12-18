@@ -227,7 +227,7 @@ export function galley(){
    paddle.pole([.97*k,-.668,0],[1.36*k,-.877,0],.078,1,.097,5)
    // Leave a clear place amidships for the mast and lashings.
    for(const [i,z] of [-1.55,-.91,.396,1.104].entries()){
-     const sailorForm=new Form(),pulling=new Form(),wax=new Form()
+     const sailorForm=new Form(),pulling=new Form()
      sailor(sailorForm,false,(i+(k>0?2:0))%3)
      for(const a of [-1,1]){
        pulling.pole([.163*a,.4,0],[.178*a,.201,.122],.055,.84,.049)
@@ -239,20 +239,11 @@ export function galley(){
      f.pole([k*.84,.63,z],[k*.93,.66,z],.207,1,.209,10)
      f.pole([k*.93,.66,z],[k*.94,.67,z],.145,0,.145,10,0)
      for(const a of [-1,1])f.pole([x+a*.073,.734,z],[x+a*.09,.678,z+.29],.064,.26)
-     // In the wax scene they put down their oars and lift both hands.
-     for(const a of [-1,1]){
-       const elbow=[a*.245,.245,.109],hand=[a*.117,.525,.065]
-       wax.pole([a*.159,.391,0],elbow,.054,.6,.044)
-       wax.pole(elbow,hand,.047,.78,.03)
-       wax.orb(...hand,.037,.052,.036,.7)
-       for(let j=0;j<3;j++)wax.pole([a*.118,.538,.04+.019*j],[a*.086,.588-j*.009,.014+.02*j],.01,.95,.008)
-       wax.orb(a*.085,.573,.023,.021,.024,.019,1)
-     }
-     const crew=sailorForm.mesh(),blade=paddle.mesh(),arms=pulling.mesh(),hands=wax.mesh()
-     crew.add(arms,hands)
+     const crew=sailorForm.mesh(),blade=paddle.mesh()
+     crew.add(pulling.mesh())
      crew.name='Oarsman';crew.position.set(x,.74,z);crew.rotation.y=k*.163
      blade.position.set(.86*k,.807,pin)
-     end.add(crew,blade);oars.push({crew,blade,k,arms,hands})
+     end.add(crew,blade);oars.push({crew,blade,k})
    }
  }
  // Mast, bowed linen and a black apotropaic eye, with separate rigging.

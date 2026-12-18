@@ -165,7 +165,11 @@ export function mountChest(
       play('treasure')
     } else if (reply.state === 'cooldown') {
       button.hidden = true
-      message.textContent = reply.pendingGame === 'sirens' ? 'Your chest awaits in Song of the Sirens.' : chestHint(reply.nextAt)
+      message.textContent = reply.pendingGame === 'sirens'
+        ? 'Your chest awaits in Song of the Sirens.'
+        : reply.pendingGame === 'cyclops'
+          ? 'Your chest awaits in Cave of the Cyclops.'
+          : chestHint(reply.nextAt)
     } else node.hidden = true
   }
   async function send(action: () => Promise<Reply>, version: number, expected = 0) {
@@ -240,7 +244,7 @@ export function mountChest(
         display(result)
       }
     },
-    win(run: CaveRun) {
+    win(run: Pick<CaveRun, 'win'>) {
       reset()
       node.hidden = false
       message.textContent = 'Checking victory…'

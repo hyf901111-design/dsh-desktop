@@ -65,11 +65,28 @@ export async function playSirens(claim, crossing) {
     })
     assert.deepEqual(errors, [])
     assert.equal(await page.locator('#game').count(), 1)
+    assert.equal(await page.locator('#theme, [aria-label="Switch palette"]').count(), 0)
     await shot('sirens-menu')
-    for (const chapter of ['The Song', 'The Wax', 'The Oath']) {
+    async function theme(value) {
+      await page.evaluate(t => document.documentElement.dataset.odysseyTheme = t, value)
+      await page.locator(value === 'light' ? '#game.light' : '#game:not(.light)').waitFor()
+    }
+    await theme('light')
+    await theme('dark')
+    for (const chapter of ['The Ship', 'The Wax', 'The Oath']) {
       await page.locator('#go').click()
       assert.equal(await page.locator('#heading').textContent(), chapter)
+      await page.locator('#story').waitFor()
+      await page.waitForFunction(() => {
+        const frame = window.panel.firstElementChild.shadowRoot.querySelector('#story')
+        return frame.getContext('2d').getImageData(0, 0, 360, 640).data.some(v => v > 0)
+      })
       await shot(chapter.replace(' ', '-'))
+      if (chapter === 'The Oath') {
+        await theme('light')
+        await shot('The-Oath-light')
+        await theme('dark')
+      }
     }
     await page.locator('#go').click()
     await page.locator('#game[mode=play]').waitFor()
@@ -89,7 +106,7 @@ export async function playSirens(claim, crossing) {
       game.paint()
     }, course)
     const chest = page.locator('#chest')
-    const wait = snippet => page.waitForFunction(text => window.panel.firstElementChild.shadowRoot.querySelector('#caption').textContent.includes(text), snippet)
+    const wait = snippet => page.waitForFunction(text => window.panel.firstElementChild.shadowRoot.querySelector('#game').textContent.includes(text), snippet)
     await wait('0 / 3')
     await shot('sirens-chest')
     for (const hint of ['1 / 3', '2 / 3', 'Tap to retry']) {
@@ -98,10 +115,19 @@ export async function playSirens(claim, crossing) {
       await page.evaluate(() => { window.voyage.tick(0.4) })
     }
     await chest.click()
-    await page.waitForFunction(() => !!window.voyage.state().loot.receipt)
+    await page.waitForFunction(() => !!window.panel.firstElementChild.shadowRoot.querySelector('.loot.opened'))
     await page.evaluate(() => { window.voyage.tick(1.5); window.voyage.paint() })
-    await wait('5-hour quota restored · 20%')
+    await wait('5-hour quota restored')
+    assert.equal(await page.locator('.loot.opened strong').innerText(), '+20%')
+    await wait('Play anytime. Win after')
     await shot('sirens-receipt')
+    const pixel = () => chest.locator('canvas').evaluate(c => c.getContext('2d').getImageData(0, 0, 1, 1).data[0])
+    const dark = await pixel()
+    await theme('light')
+    assert.equal(await pixel(), 255 - dark)
+    assert.equal(await page.locator('.loot.opened strong').innerText(), '+20%')
+    await shot('sirens-receipt-light')
+    await theme('dark')
     assert.deepEqual(taps, [1, 2, 3, 3])
     assert(workers > 0)
     await page.evaluate(() => {

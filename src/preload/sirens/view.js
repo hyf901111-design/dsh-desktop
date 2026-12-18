@@ -49,7 +49,6 @@ export function world(canvas,overlay){
  }
  resize()
  const point=new T.Vector3()
- const dolly=new T.Vector3(),focus=new T.Quaternion(),look=new T.Euler()
  const bonds=captain.getObjectByName('Bindings')
  function coord(x,y,z){
     point.set(x,y,z).project(cam)
@@ -110,35 +109,6 @@ export function world(canvas,overlay){
    const y=camZ*Math.tan(tilt+Math.atan(Math.tan(cam.fov*Math.PI/360)*(.52-.084*intro-.52*race-.156*close)))
    cam.position.set(x*(.78-.29*whirl+(.22+.29*whirl)*close)+rock+intro*.92,y+rock*.33+heave*.31,camZ)
    cam.rotation.set(-tilt,x*.0021-lean*.016-g.pull*.027,0,'YXZ')
-   // A continuous move down to the after benches shows why the captain
-   // cannot steer. Return to the chase view before the first call.
-   const reveal=g.title||g.retry?0:reduced.matches?+(elapsed<2.6):smooth(elapsed/1.18)*(1-smooth((elapsed-2.38)/1.88))
-   // A longer lens avoids exaggerating the nearest rowers' heads.
-   const page=g.page||0,progress=reduced.matches?.48:smooth(g.pageTime/6||0)
-   const zoom=page===1?.88+.19*progress:page===2?2.25:page===3?3.1:1+reveal*1.32
-   if(cam.zoom!==zoom){cam.zoom=zoom;cam.updateProjectionMatrix()}
-   if(reveal>0){
-     const azimuth=.47-.142*elapsed,reach=(2.16+.8*smooth((aspect-.72)/.38))*zoom
-     const angle=Math.min(.36,tilt+.041)
-     dolly.set(reach*Math.sin(azimuth),1.355+reach*Math.tan(angle),reach*Math.cos(azimuth)-.25)
-     dolly.applyQuaternion(ship.quaternion).add(ship.position)
-     focus.setFromEuler(look.set(-angle,azimuth,0,'YXZ')).premultiply(ship.quaternion)
-     cam.position.lerp(dolly,reveal);cam.quaternion.slerp(focus,reveal)
-   }
-   if(page===1){
-     // Stay well clear of the ship. The first cut shows the singer at the reef.
-     cam.position.set(1.84+progress*1.8,5.75+.09*Math.sin(clock),-2.98)
-     cam.lookAt(4.16,3.82,-11.4)
-   }else if(page===2||page===3){
-     // A long lens on the starboard bench, then a reverse angle on the mast.
-     const king=page===3
-     const az=king?-.54+.38*progress:.19+.18*progress
-     const pitch=king?.18+.075*progress:.19
-     const range=(king?.87+.23*progress:1.12+.21*progress)*zoom*(1+.32*smooth((aspect-.67)/.54))
-     dolly.set((king?0:.45)+range*Math.sin(az),(king?1.675:1.23)+range*Math.tan(pitch),(king?-.215:1.105)+range*Math.cos(az))
-     cam.position.copy(dolly.applyQuaternion(ship.quaternion).add(ship.position))
-     cam.quaternion.setFromEuler(look.set(-pitch,az,0,'YXZ')).premultiply(ship.quaternion)
-   }
    cam.updateMatrixWorld()
    const U=sea.material.uniforms
    U.s.value=s;U.clock.value=clock;U.windScale.value=windScale;U.ship.value=x
@@ -269,7 +239,7 @@ export function world(canvas,overlay){
    linen.scale.z=1-.75*furl
    // Only the yard swings. The bound figure, ropes and mast form one
    // rigid assembly, even as the bow breaks away in a shipwreck.
-   bonds.visible=coast<.55&&page!==2
+   bonds.visible=coast<.55
    captain.position.z=.215+.39*smooth((coast-.55)/.98)
    captain.rotation.y=-.9*smooth((coast-.7)/.89)
    yard.rotation.y=.09*Math.sin(clock*.94)+lean*.23
@@ -311,12 +281,10 @@ export function world(canvas,overlay){
      }
    }
    const phase=elapsed*5.23+arrive*2.3+(g.time||0)*2.6
-   for(const {crew,blade,k,arms,hands} of oars){
-     hands.visible=page===2;arms.visible=!hands.visible
+   for(const {crew,blade,k} of oars){
      const effort=(1-.4*fold)*(1-arrive)*(.94+k*g.steer*.29)
      const reach=Math.cos(phase)*effort
-     crew.rotation.x=page===2?.05*Math.sin(clock*1.3)-.06:.24*reach-.036
-     if(page===2)hands.rotation.x=.04*Math.sin(clock*1.75+k)
+     crew.rotation.x=.24*reach-.036
      blade.rotation.y=k*(.39*reach+.81*fold)
      blade.rotation.z=k*(.154*Math.sin(phase)*effort+.06+.28*fold-.58*split)
    }

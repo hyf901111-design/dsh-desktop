@@ -2,10 +2,16 @@ import {voyage,step,clamp,random,range,eta,distance,center,leadIn,duration,acts,
 import {orchestra} from './chant.js'
 import {world} from './view.js'
 import {crests} from './crests.js'
-import {island,sharedClock} from './island.js'
+import {prologue} from './prologue.js'
 import {beginVoyage,VoyageLog,tickSeconds} from './replay.js'
 
-export function mountVoyage(root,{score,request,inspect,gainLabel,light}){
+function sharedClock(result){
+ if(result.pendingGame==='cyclops')return 'Your chest awaits in Cave of the Cyclops.'
+ const time=new Date(result.nextAt*1000).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'})
+ return 'Shared chest · Win after '+time+'.'
+}
+
+export function mountVoyage(root,{score,request,inspect,plates,makeChest}){
 const controller=new AbortController()
 const {signal}=controller
 const on=(target,name,handler)=>target.addEventListener(name,handler,{signal})
@@ -26,6 +32,7 @@ const pads=[...controls.querySelectorAll('[data-key]')]
 const padLabels=pads.map(p=>p.querySelector('span'))
 const openingLine=caption.textContent
 const chest=$('#chest')
+const drawings=prologue(art,plates)
 let sail=request?-1:crests.findIndex(([name])=>name===load('sail'))
 const reduce=matchMedia('(prefers-reduced-motion: reduce)')
 function unlock(){
@@ -189,8 +196,8 @@ const total=distance(duration)
 const percentage=d=>d/total*100
 route.style.setProperty('--first',percentage(distance(acts[1]))+'%')
 route.style.setProperty('--second',percentage(distance(acts[2]))+'%')
-const loot=island({
- button:chest,go,caption,request:request&&send,reduce,gainLabel,
+const loot=makeChest({
+ button:chest,go,caption,reduce,
  currentSail:()=>sail,
  markSail:index=>{sail=index;save('sail',crests[index][0])},
  sound(n){
@@ -209,7 +216,7 @@ function checkVictory(){
  const input=run?.state==='playing'?{
    op:'win',id:run.id,retry:!!g.retry,ticks:record.ticks,events:record.events
  }:null
- const result=run
+ const result=run?.error?{error:{code:'NO_RUN'}}:run
  loot.begin(()=>input?send(input):Promise.resolve(result))
  g.loot=loot.state
 }
@@ -218,7 +225,11 @@ function showScene(state){
  const playing=state==='play',paused=state==='pause',home=state==='home'
  const won=state==='won',lost=state==='lost',story=state==='story'
  loot.reset()
- show($('h1'),home);show(label,home||story);show($('#theme'),home)
+ show($('h1'),home);show(label,home||story)
+ if(story)canvas.setAttribute('aria-hidden','true')
+ else canvas.removeAttribute('aria-hidden')
+ canvas.tabIndex=story?-1:0
+ if(!story)drawings.hide()
  for(const el of [hearts,route,destination])show(el,!home&&!story)
  show(pause,playing||paused)
  pause.title=paused?'Continue (Esc)':'Pause (Esc)'
@@ -230,7 +241,6 @@ function showScene(state){
  if(!story){set(label,'ODYSSEY · II');art.style.opacity=''}
  if(!playing){
    reset();ensemble?.stop()
-
  }
  if(home){
    set(caption,openingLine);set(go,'Set Sail')
@@ -318,8 +328,8 @@ function home(){
  }
 }
 const chapters=[
- ['The Song','Beyond the reef lies an island. The Sirens sing from the rocks, luring ships to ruin.'],
- ['The Wax','The crew plug their ears with wax. Only Odysseus will hear the song.'],
+ ['The Ship','Odysseus boards his ship. To reach the island, he must sail past the Sirens.'],
+ ['The Wax','The song lures sailors onto the rocks. The crew seal their ears with beeswax.'],
  ['The Oath','“Bind me to the mast. Even if I beg you to turn back, keep rowing.”']
 ]
 function chapter(page){
@@ -334,7 +344,7 @@ function chapter(page){
  surf(1.21,.085,1130)
  chord([[57,64,71,72],[53,60,65],[45,52,57,60]][page-1],1.15)
  art.style.opacity=reduce.matches?'1':'0'
- view.draw(g,0)
+ drawings.draw(page,0,reduce.matches)
 }
 async function start(){
  if(starting||go.disabled)return
@@ -380,8 +390,18 @@ function soundIcon(){
 }
 muted=load('mute')==='true';soundIcon()
 sound.onclick=()=>{muted=!muted;save('mute',muted);if(muted){ensemble?.stop();silence()}else{unlock();note(74)}soundIcon()}
-root.classList.toggle('light',light??(load('palette')==='light'))
-$('#theme').onclick=()=>save('palette',root.classList.toggle('light')?'light':'dark')
+if(!embedded){
+ const scheme=matchMedia('(prefers-color-scheme: light)')
+ const followSystem=()=>root.classList.toggle('light',scheme.matches)
+ on(scheme,'change',followSystem)
+ followSystem()
+}
+on(reduce,'change',()=>{
+ if(scene==='story'){
+   art.style.opacity=''
+   drawings.draw(g.page,g.pageTime,reduce.matches)
+ }
+})
 // A quick tap still moves the oars for one short stroke on slower devices.
 let tap=0,strokeEnd=0
 function stroke(dir){
@@ -400,7 +420,7 @@ on(keys,'keydown',e=>{
     else toggle()
  }else if((e.code==='Enter'||e.code==='Space')&&!e.repeat&&e.target.tagName!=='BUTTON'&&scene!=='play'){
     e.preventDefault()
-    if(!chest.hidden&&!chest.disabled)chest.click()
+    if(!chest.hidden&&!chest.disabled&&chest.getClientRects().length)chest.click()
     else go.click()
  }
 })
@@ -452,7 +472,7 @@ function frame(now){
     if(!reduce.matches){
       g.time+=dt
       art.style.opacity=String(clamp(Math.min(g.pageTime/.31,(6.4-g.pageTime)/.28),0,1))
-      view.draw(g,dt)
+      drawings.draw(g.page,g.pageTime,false)
     }
     if(!reduce.matches&&g.pageTime>=6.4)go.click()
  }else if(scene==='home'){
@@ -463,6 +483,7 @@ function frame(now){
  }
 }
 function paint(){
+ if(scene==='story')return drawings.draw(g.page,g.pageTime,reduce.matches)
  view.draw(g,0);if(scene!=='home')hud()
 }
 function init(){
@@ -482,6 +503,10 @@ function init(){
 init()
 inspect?.({state:()=>g,scene:()=>scene,freeze:()=>frozen=true,start,tick,paint,hud})
 return {
+ setLight(value){
+   root.classList.toggle('light',value)
+   loot.setDark(!value)
+ },
  visible(value){
     if(visible===value)return
     visible=value;last=performance.now()
@@ -489,7 +514,7 @@ return {
     else if(view)paint()
  },
  dispose(){
-    controller.abort();loot.reset()
+    controller.abort();loot.reset();drawings.dispose()
     cancelAnimationFrame(raf)
     observer?.disconnect()
     ensemble?.dispose()
