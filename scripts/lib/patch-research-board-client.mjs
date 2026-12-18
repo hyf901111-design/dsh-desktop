@@ -543,28 +543,25 @@ function useSidebarSessionOrder(sidebarViewKey, readSidebarViewMode, writeSideba
     document.addEventListener('sherlock:sidebar-filter', listener)
     return () => document.removeEventListener('sherlock:sidebar-filter', listener)
   }, []), () => document.documentElement.dataset.sidebarFilter || '')
-  const key = sidebarViewKey(appFilter)
-  const [overrides, setOverrides] = react.useState({})
-  const recent = react.useMemo(() => overrides[key] ?? readSidebarViewMode(window, key) === 'recent', [key, overrides])
+  const key = sidebarViewKey()
+  const [recent, setRecent] = react.useState(() => readSidebarViewMode(window, key) === 'recent')
   react.useEffect(() => {
     const sync = event => {
-      if (event.key === null) setOverrides({})
-      else if (event.key === sidebarViewKey() || event.key.startsWith(sidebarViewKey() + ':')) {
-        setOverrides(previous => ({ ...previous, [event.key]: event.newValue ? event.newValue === 'recent' : undefined }))
-      }
+      if (event.key === key || event.key === null)
+        setRecent((event.newValue ?? readSidebarViewMode(window, key)) === 'recent')
     }
     window.addEventListener('storage', sync)
     return () => window.removeEventListener('storage', sync)
-  }, [])
+  }, [key])
   const viewport = react.useRef(null), directoryScroll = react.useRef(new Map())
   react.useLayoutEffect(() => {
     const element = viewport.current
     if (!element) return
-    element.scrollTop = recent ? 0 : directoryScroll.current.get(key) ?? 0
-    return () => { if (!recent) directoryScroll.current.set(key, element.scrollTop) }
-  }, [key, recent])
+    element.scrollTop = recent ? 0 : directoryScroll.current.get(appFilter) ?? 0
+    return () => { if (!recent) directoryScroll.current.set(appFilter, element.scrollTop) }
+  }, [appFilter, recent])
   const toggleView = () => {
-    setOverrides(previous => ({ ...previous, [key]: !recent }))
+    setRecent(!recent)
     writeSidebarViewMode(window, key, recent ? 'directory' : 'recent')
   }
   return {appFilter, recent, viewport, toggleView}

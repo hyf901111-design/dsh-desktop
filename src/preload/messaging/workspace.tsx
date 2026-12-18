@@ -174,7 +174,7 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
             { key: receptionBackKey, sessionId: receptionBackKey, title: '返回最近会话', unread: 0 },
             ...reception.map(quickRow)
           ]
-          return switcherOrder(next, 'messaging') === 'directory' ? undefined : rows.map(quickRow)
+          return switcherOrder(next) === 'directory' ? undefined : rows.map(quickRow)
         },
         groups: () => recent?.sections.directory.map(group => ({ ...group, rows: group.rows.map(quickRow) })) ?? [],
         navigate(item) {

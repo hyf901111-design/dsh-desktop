@@ -2761,7 +2761,7 @@ export function SidebarSessionSearch({ page, buttonClass }: { page: ResearchBoar
     const root = search.current?.closest<HTMLElement>('[data-dsh-sidebar-root]')
     if (!root) return
     const mount = (app?: NavigationApp) => mountSidebarSessionSwitcher<SidebarSearchResult & {running?: boolean}>(root, {
-      recentRows: english => switcherOrder(root, app) === 'recent'
+      recentRows: english => switcherOrder(root) === 'recent'
         ? page.recentSessions(english, app).map(row => ({ ...row, running: row.status?.state === 'ongoing' }))
         : undefined,
       groups: english => {

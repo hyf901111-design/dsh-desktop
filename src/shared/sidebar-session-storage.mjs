@@ -1,8 +1,9 @@
 export const sidebarEditsKey = 'ework.sidebar.content-edits.v1'
 
 // These helpers are also embedded in the native sidebar plugin.
-export function sidebarViewKey(app) {
-  return 'ework.sidebar.session-view.v1' + (app ? ':' + app : '')
+export function sidebarViewKey() {
+  // Keep the persisted Home preference. Legacy per-app values never override it.
+  return 'ework.sidebar.session-view.v1'
 }
 
 export function readSidebarViewMode(win, key) {
@@ -15,7 +16,7 @@ export function readSidebarViewMode(win, key) {
     if (local === 'recent' || local === 'directory') store?.setItem(key, local)
   } catch {}
   if (local === 'recent' || local === 'directory') return local
-  return key.includes(':') ? 'recent' : 'directory'
+  return 'directory'
 }
 
 export function writeSidebarViewMode(win, key, mode) {

@@ -189,7 +189,7 @@ it.each(['first', 'rebind'])('keeps remote board order on %s binding and promote
   } finally { await page.close() }
 })
 
-it('shares native folders while filtering rows and remembering the view separately for Home, Chat and each app', async () => {
+it('shares the sidebar order across Home, Chat, apps and collapsed previews while filtering each list', async () => {
   const page = await browser.newPage(), errors = []
   page.setDefaultTimeout(2200)
   page.on('pageerror', e => errors.push(e.message))
@@ -224,7 +224,10 @@ it('shares native folders while filtering rows and remembering the view separate
       window.lastAction = [app, sessionId]
       document.dispatchEvent(new CustomEvent('sherlock:sidebar-app-session-result', { detail: { requestId, ok: true } }))
     }))
+    await page.evaluate(() => localStorage.setItem('ework.sidebar.session-view.v1:browser','recent'))
     await select('browser')
+    await folders('工作区一')
+    await toggle.click()
     await expect.poll(keys).toEqual(['session:product'])
     await toggle.click()
     await folders('工作区一')
@@ -251,11 +254,13 @@ it('shares native folders while filtering rows and remembering the view separate
     expect(await page.evaluate(() => window.fixture.navigation().opens)).toEqual([])
     expect(await page.evaluate(() => document.documentElement.dataset.sidebarFilter)).toBe('browser')
     await select('image-factory')
-    await expect.poll(keys).toEqual(['session:image'])
-    await toggle.click()
     await folders('工作区二')
-    await select('messaging')
-    expect(await toggle.getAttribute('aria-pressed')).toBe('true')
+    await toggle.click()
+    await expect.poll(keys).toEqual(['session:image'])
+    for (const app of ['','notes','research','spreadsheet','scheduled','browser','messaging']) {
+      await select(app)
+      await expect.poll(() => toggle.getAttribute('aria-pressed')).toBe('true')
+    }
     await toggle.click()
     await folders()
     expect(await directory.innerText()).not.toMatch(/图像画布|简报|同名/)
@@ -274,6 +279,10 @@ it('shares native folders while filtering rows and remembering the view separate
     await select('browser')
     await folders('工作区一')
     await matching.waitFor()
+    await select('presentation')
+    await folders('工作区一')
+    await toggle.click()
+    await load()
     await select('presentation')
     const slide = page.locator('[data-recent-key="session:newest"]')
     await expect.poll(() => slide.getAttribute('aria-current')).toBe('true')
@@ -325,8 +334,7 @@ it('shares native folders while filtering rows and remembering the view separate
     await expect.poll(() => matching.getAttribute('aria-selected')).toBe('false')
     await toggle.click()
     await expect.poll(keys).toEqual(['session:product'])
-    // Hover a different application. Its directory preference must not be
-    // taken from the foreground plugin's chronological list.
+    // A different app's collapsed preview follows the last global toggle.
     await page.getByRole('button', { name: '收起侧边栏' }).click()
     await page.locator('[data-dsh-sidebar-wide=false]').evaluate(rail => {
       const shortcuts = document.createElement('div')
@@ -336,8 +344,8 @@ it('shares native folders while filtering rows and remembering the view separate
     })
     await page.locator('[data-navigation-app=browser][aria-controls]').hover()
     const hover = page.locator('#ework-sidebar-session-switcher-browser')
-    await hover.getByRole('button', { name: '工作区一' }).waitFor()
-    expect(await hover.getByText('同名', { exact: true }).count()).toBe(1)
+    await hover.getByText('同名', { exact: true }).waitFor()
+    expect(await hover.getByRole('button', { name: '工作区一' }).count()).toBe(0)
     expect(await hover.innerText()).not.toMatch(/工作区二|图像画布|简报/)
     expect(errors).toEqual([])
   } catch (error) { if (errors.length) throw new Error(errors.join(' | '), { cause: error }); throw error } finally { await page.close() }
@@ -540,12 +548,14 @@ it('restores only content edits and the view mode across loopback ports, keeping
       document.dispatchEvent(new Event('sherlock:sidebar-filter'))
     })
     await first.toggle.click()
-    expect(first.disk.getItem(modeKey + ':scheduled')).toBe('directory')
-    expect(first.disk.getItem(modeKey)).toBe('recent')
+    expect(first.disk.getItem(modeKey + ':scheduled')).toBeNull()
+    expect(first.disk.getItem(modeKey)).toBe('directory')
     await first.page.evaluate(() => {
       delete document.documentElement.dataset.sidebarFilter
       document.dispatchEvent(new Event('sherlock:sidebar-filter'))
     })
+    expect(await first.toggle.getAttribute('aria-pressed')).toBe('false')
+    await first.toggle.click()
     expect(new Map(JSON.parse(first.disk.getItem(edits))).get('product')).toBe(140)
     await first.page.locator('[data-recent-key="session:image"]').click()
     await first.page.evaluate(() => {
@@ -573,7 +583,7 @@ it('restores only content edits and the view mode across loopback ports, keeping
     expect(third.disk.setItem(modeKey, 'other')).toBe(false)
     expect(third.disk.setItem(modeKey + ':scheduled', 'other')).toBe(false)
     expect(third.disk.setItem(modeKey + ':../bad', 'recent')).toBe(false)
-    expect(third.disk.getItem(modeKey + ':scheduled')).toBe('directory')
+    expect(third.disk.getItem(modeKey + ':scheduled')).toBeNull()
     const restored = new Map(JSON.parse(new ResearchCanvasStorage(directory).getItem(edits)))
     expect(new ResearchCanvasStorage(directory).getItem(visits)).toBe(JSON.stringify([['image', 999]]))
     expect(restored.get('review')).toBeGreaterThan(150)

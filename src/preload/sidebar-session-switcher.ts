@@ -1,12 +1,9 @@
 import { readSidebarViewMode, sidebarViewKey } from '../shared/sidebar-session-storage.mjs'
 import type { SidebarSearchResult } from './sidebar-session-search'
 
-// Hover can target a different app from the one currently on screen.
-export function switcherOrder(rail: HTMLElement, app?: string) {
-  const doc = rail.ownerDocument
-  if ((doc.documentElement.dataset.sidebarFilter || undefined) === app && rail.dataset.sidebarSessionOrder)
-    return rail.dataset.sidebarSessionOrder
-  return readSidebarViewMode(doc.defaultView!, sidebarViewKey(app))
+// Hovering another application uses the same view as the visible rail.
+export function switcherOrder(rail: HTMLElement) {
+  return rail.dataset.sidebarSessionOrder || readSidebarViewMode(rail.ownerDocument.defaultView!, sidebarViewKey())
 }
 
 export const sidebarSessionSwitcherMotionCss = `
