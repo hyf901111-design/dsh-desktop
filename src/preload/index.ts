@@ -1252,6 +1252,7 @@ contextBridge.exposeInMainWorld('sherlockPptAnnotations', Object.freeze({
 contextBridge.exposeInMainWorld(
   'dshDesktop',
   Object.freeze({
+    retrySessionRead:(method:string, sessionId:string)=>ipcRenderer.invoke('conversation:retry-session-read',method,sessionId),
     appFactoryPrepare:(sessionId:string,prompt:string,previewMarks?:FactoryPreviewMarkSubmission)=>{if(!appFactory)throw Error('「创建新应用」尚未就绪。');return appFactory.prepare(sessionId,prompt,previewMarks)},
     appFactoryPreviewMarkStorage:(projectId:string,value:FactoryPreviewMarkStorageRequest)=>{
       const owner=getFactoryProfile()

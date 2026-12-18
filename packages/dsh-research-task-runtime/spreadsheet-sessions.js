@@ -1,3 +1,4 @@
+import {existingOfficeSession} from './office-session-access.js'
 import {officeSessionOwner} from './office-session-owner.js'
 export const SPREADSHEET_CREATED = 'workspace-spreadsheet/created'
 export const SPREADSHEET_EDITED = 'workspace-spreadsheet/edited'
@@ -17,7 +18,7 @@ export function registerDocumentSessions(ctx,{isTrustedRequest,readJsonBody},kin
       if(typeof input?.sessionId!=='string'||!input.sessionId||input.sessionId.length>256||
         (input.action!=='retain'&&(input.action!==undefined||!['en','zh'].includes(input.locale))))
         throw Error(noun+'会话参数无效。')
-      const session=ctx.sessions.get(input.sessionId)
+      const session=input.action==='retain' ? await existingOfficeSession(ctx,input.sessionId,noun) : ctx.sessions.get(input.sessionId)
       if(!session||session.header?.origin==='subagent')throw Error(noun+'会话不可用。')
       if(input.action==='retain'){
         const previous = session.events.findLast(event => event.type === editedType)

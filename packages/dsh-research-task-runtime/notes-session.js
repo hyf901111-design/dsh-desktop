@@ -1,3 +1,4 @@
+import {existingOfficeSession} from './office-session-access.js'
 import {officeSessionOwner} from './office-session-owner.js'
 import {releaseNoteGenerationRoute} from './notes-generation-route.js'
 import {capabilityReceiptText} from './client-capabilities.js'
@@ -129,7 +130,7 @@ export function registerNoteSessions(ctx, { isTrustedRequest, readJsonBody }) {
       const input=await readJsonBody(req)
       if (input.action === 'initialize') return send(200, await initializeNoteSession(ctx, input))
       if(input.action==='conversation-native-begin'||input.action==='conversation-native-end'){
-        const session=ctx.sessions.get(input.sessionId)
+        const session=await existingOfficeSession(ctx,input.sessionId,'笔记')
         if(!session||typeof input.requestId!=='string'||!input.requestId||input.requestId.length>128)throw Error('原生笔记会话记录无效。')
         const previous=noteConversationRows(session).find(row=>row.requestId===input.requestId)
         if(input.action==='conversation-native-begin'){
@@ -174,7 +175,7 @@ export function registerNoteSessions(ctx, { isTrustedRequest, readJsonBody }) {
         return send(200,{ok:true})
       }
       if(input.action==='conversation-load'||input.action==='conversation-state'){
-        const session=ctx.sessions.get(input.sessionId);if(!session)throw Error('笔记会话不可用。')
+        const session=await existingOfficeSession(ctx,input.sessionId,'笔记',input.action==='conversation-load')
         if(input.action==='conversation-state'){
           if(!['accepted','discarded'].includes(input.phase)||!noteConversationRows(session).some(row=>row.requestId===input.requestId&&(row.result?.kind!=='conversation'||(nativeDocumentReceipt(row.result?.capabilityReceipts,row.requestId)||pendingNotePreviewReceipt(row.result?.capabilityReceipts,row.requestId)))))throw Error('笔记会话记录不可用。')
           recordNoteConversation(session,{requestId:input.requestId,phase:input.phase,finishedAt:Date.now()})
@@ -182,6 +183,7 @@ export function registerNoteSessions(ctx, { isTrustedRequest, readJsonBody }) {
         }
         return send(200,{rows:noteConversationRows(session)})
       }
+      await existingOfficeSession(ctx,input.sessionId,'笔记')
       send(200, engageNoteSession(ctx,input))
     }
     catch (error) { send(503, { error: error.message || '笔记会话暂未保存，请重试。' }) }

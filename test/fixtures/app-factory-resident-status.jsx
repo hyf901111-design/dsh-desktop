@@ -93,7 +93,7 @@ function owner(id) {
     if(name==='conversation.session' && props.residentMessagesOnly)return slot(<ui.ResidentMessages {...owner(id)} actions={actions} bindDraftMirror={noop}/>)
     if(ordinaryHome&&name==='conversation.session')return slot(<ui.ConversationSession {...owner(id)} {...props} views={viewsForHome} actions={actions} inputActions={input.actions}
       bindDraftMirror={noop} releaseSessionImages={noop} releaseResearchWorkspace={noop}/>)
-    if(name==='conversation.view')return slot(<ui.ChatView {...owner(id)} chatScroll={{read:()=>null,save:noop}} openFile={noop} loadImage={noop} loadOlder={noop} fileMentions={()=>[]}/>)
+    if(name==='conversation.view')return slot(<ui.ChatView {...owner(id)} chatScroll={{read:()=>null,save:noop}} openFile={noop} loadImage={noop} retryOpen={()=>{hold('history');void session.open()}} loadOlder={noop} fileMentions={()=>[]}/>)
     if(name==='conversation.chat.node' && props.node.kind==='user')return <ui.UserMessageNodeView {...props} useSession={useSession} t={t}/>
     if(name==='conversation.chat.node'&&props.node.kind==='assistant-step')
       return <ui.AssistantNodeView {...props} useTurnData={()=>undefined} fileMentions={()=>[]} t={t}/>

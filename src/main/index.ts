@@ -2,6 +2,7 @@ import { AthenaService, type AthenaNavigation, type AthenaView } from './messagi
 import { allowsAthenaApp } from '../../packages/dsh-research-task-runtime/athena-intent.js'
 import { createClientCapabilityRegistry, type CapabilityCall } from '../../packages/dsh-research-task-runtime/client-capabilities.js'
 import { HistorySearch } from './history/search'
+import { retrySessionRead } from './history/retry-session-read'
 import { KnowledgeSearch } from './knowledge/search'
 import { KnowledgeEmbedding } from './knowledge/embedding'
 import {prepareFactoryGoalView} from './app-factory-goal'
@@ -2365,6 +2366,16 @@ async function bootstrap(): Promise<void> {
   runtimeUrl: () => runtime?.snapshot().url,ipcMain,getMainWindow:()=>mainWindow,root:join(app.getPath('userData'),'browser-app'),materialDirectory:async sessionId=>{const root=await new HarnessWorkspaceFileResolver(join(app.getPath('userData'),'harness')).resolveRoot(sessionId);if(!root)throw Error('会话工作区不可用。');return join(root,'浏览器工作材料')}})
   const conversationBrowser = registerConversationBrowser({ipcMain,getMainWindow:()=>mainWindow,locale:harnessLocale})
   const taskRpc = harnessRpc(() => runtime?.snapshot().url)
+  ipcMain.removeHandler('conversation:retry-session-read')
+  registerTrustedMainWindowHandler(ipcMain, 'conversation:retry-session-read', () => mainWindow, async (event, method: unknown, id: unknown) => {
+    const owner = integrationOwner(), base = runtime?.snapshot().url
+    if (!base || !event.senderFrame || new URL(event.senderFrame.url).origin !== new URL(base).origin)
+      throw Error('会话服务尚未就绪。')
+    const value = await retrySessionRead(taskRpc, method, id)
+    assertTrustedMainWindowEvent(event, mainWindow)
+    if (integrationOwner() !== owner || runtime?.snapshot().url !== base) throw Error('会话环境已变化。')
+    return value
+  })
   const commandPanel = registerCommandPanel(() => mainWindow, researchVoiceController, taskRpc, integrationOwner,
     async signal => {
       if (!accountService?.accountId) return 'inactive'

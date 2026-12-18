@@ -115,9 +115,32 @@ function restoreHistoryPresentation(source) {
  if (count(source,legacyLoadingStatus)!==1 || count(source,installed)!==1) throw Error('Conversation history presentation anchor drifted')
  return source.replace(legacyLoadingStatus,loadingPresentation[0][0]).replace(installed,()=>original)
 }
+// Reuse the selected session's native open() single-flight. No navigation,
+// document reload or composer reset is needed to retry a failed first page.
+const retryOpening = [
+ ['sessionId, openFile, loadOlder, loadImage,', 'sessionId, openFile, retryOpen, loadOlder, loadImage,'],
+ ['loadOlder: options => scoped.loadOlder(options)', 'retryOpen: () => sessions.binding(sessionId)?.session.open(), loadOlder: options => scoped.loadOlder(options)'],
+ [`children: t("chat.loadError", {
+									message: openError.message,
+									code: openError.code
+								})`,`role:"alert",
+                children: react.createElement(react.Fragment,null,
+                  react.createElement("span",{title:openError.message},document.documentElement.dataset.odysseyLocale==="en"?"Could not load conversation history":"历史加载失败"),
+                  retryOpen && react.createElement("button",{type:"button","data-session-open-retry":"",onClick:retryOpen},
+                    document.documentElement.dataset.odysseyLocale==="en"?"Retry":"重新加载"))`]
+]
+function openingRetry(source,restore){
+ if(restore&&!source.includes('"data-session-open-retry":""'))return source
+ for(const pair of retryOpening){
+   const [before,after]=restore?[pair[1],pair[0]]:pair
+   if(count(source,before)!==1)throw Error('Session retry anchor drifted: '+before.slice(0,36))
+   source=source.replace(before,()=>after)
+ }
+ return source
+}
 export function stripConversationHistoryClient(source) {
- return strip(restoreHistoryPresentation(source),clientSwaps,'Conversation history client')
+ return strip(restoreHistoryPresentation(openingRetry(source,true)),clientSwaps,'Conversation history client')
 }
 export function patchConversationHistoryClient(source) {
- return historyPresentation(patch(restoreHistoryPresentation(source),clientSwaps,'Conversation history client'),false)
+ return openingRetry(historyPresentation(patch(restoreHistoryPresentation(openingRetry(source,true)),clientSwaps,'Conversation history client'),false),false)
 }
