@@ -475,7 +475,9 @@ it('uses only the visible management conversation for the app title after switch
       <button class="wSkVaW_crumbCurrent">之前打开的插件会话</button>
     </header></article></main>
     <section data-workspace-surface="scheduled"><header class="workspace-app-topbar">定时任务</header></section>
-    <section data-workspace-surface="integrations"><header class="workspace-app-topbar">插件</header></section>`
+    <section data-workspace-surface="integrations"><header class="workspace-app-topbar">插件</header></section>
+    <section data-workspace-surface="knowledge"><header class="workspace-app-topbar">知识库</header></section>
+    <section data-workspace-surface="browser"><header class="workspace-app-topbar">浏览器</header></section>`
   const { dataset } = doc.body
   Object.assign(dataset, { sessionWorkspaceSwitch: 'old', workspaceSurface: 'scheduled',
     eworkResidentChatMode: 'integrations', eworkManagedChatTitle: '之前打开的插件会话' })
@@ -492,6 +494,13 @@ it('uses only the visible management conversation for the app title after switch
     dataset.eworkManagedChatTitle = '检查插件'
     await vi.waitFor(() => expect(title()).toBe('检查插件'))
     expect(doc.querySelector('[data-workspace-surface=scheduled] [data-workspace-session-title]')).toBeNull()
+    for (const surface of ['knowledge', 'browser']) {
+      dataset.workspaceSurface = dataset.eworkResidentChatMode = surface
+      dataset.eworkManagedChatTitle = '当前会话 ' + surface
+      await vi.waitFor(() => expect(title()).toBe('当前会话 ' + surface))
+      delete dataset.eworkManagedChatTitle
+      await vi.waitFor(() => expect(title()).toBeUndefined())
+    }
   } finally {
     dispose()
     await win.happyDOM.abort()

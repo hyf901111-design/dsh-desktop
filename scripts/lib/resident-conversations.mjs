@@ -6,7 +6,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   const factoryScope=()=>doc.body.dataset.appFactoryConversationScope??'draft'
   let factory = initialProject ? {projectId:initialProject,scope:factoryScope(),existing:true,
     createSession:doc.body.dataset.appFactoryNewProject === initialProject} : undefined
-  let view, selected, projectChatHandoff, version = 0, request = 0, disposed = false
+  let view, selected, projectChatHandoff, browserHistoryTab, version = 0, request = 0, disposed = false
   const emit = (name, detail) => doc.dispatchEvent(new win.CustomEvent('sherlock:' + name, {detail}))
   const listen = (name, callback) => {
     doc.addEventListener('sherlock:' + name, callback)
@@ -52,7 +52,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     const id = workspaceModes.has(mode) && visibleChatId()
     const row = id && sessions.list.getSnapshot().byId[id]
     const active = row && !row.removed && !row.blank && (selected || managed || (!view.vacant && !view.pending))
-    const title = managed && active && (row.title?.trim() || row.displayTitle?.trim())
+    const title = (managed || mode === 'browser' || mode === 'knowledge') && active && (row.title?.trim() || row.displayTitle?.trim())
     const {dataset} = doc.body
     if (active) {
       if (dataset.eworkActiveConversationMode !== mode) dataset.eworkActiveConversationMode = mode
@@ -279,8 +279,11 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     void (factory.createSession ? beginFactory : restore)(factory,entry,entry.ticket)
   }
   const show = activateProject => {
-    selected = view && entries.get(view.key)
-    if (!selected && (view?.independentLaunch || ['messaging','scheduled','integrations'].includes(view?.mode))) {
+    // A history row opens the host conversation on the current browser tab.
+    // Other tabs keep their own drafts even when the host is still selected.
+    const onHistoryTab = browserHistoryTab && view?.tabId === browserHistoryTab
+    selected = onHistoryTab ? undefined : view && entries.get(view.key)
+    if (!selected && !onHistoryTab && (browserHistoryTab || view?.independentLaunch || ['messaging','scheduled','integrations'].includes(view?.mode))) {
       const entry = makeEntry()
       entries.set(entry.key, selected = entry)
       addPending(entry)
@@ -296,6 +299,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     publish()
   }
   const present = context => {
+    if (context?.mode !== 'browser' || context.owner !== view?.owner) browserHistoryTab = undefined
     if (!context) {
       if (view) {request++;view = selected = undefined;publish()}
       return
@@ -313,6 +317,10 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     view = {...context,key}
     if (handoff) {
       projectChatHandoff = undefined
+      if (handoff.openHistory && (view.mode === 'knowledge' || view.mode === 'browser')) {
+        if (view.mode === 'browser') browserHistoryTab = view.tabId
+        emit('knowledge-session-chat',{sessionId:view.owner})
+      }
       selected = handoff.id && listed(handoff.id) ? {...makeEntry(),id:handoff.id} : undefined
       // Keep the previous per-mode chat in its own entry. This handoff is
       // visible only while this owner/tab remains on the newly selected app.
@@ -438,6 +446,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     entries.clear()
     selected = undefined
     projectChatHandoff = undefined
+    browserHistoryTab = undefined
     factory = undefined
     view = undefined
     publish()
@@ -485,7 +494,8 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     if (sessionId !== sessions.list.getSnapshot().current || !sessionId || !['chat','notes','research','spreadsheet','presentation','knowledge','browser','scheduled','integrations'].includes(mode)) return
     if (conversationId && conversationId !== sessionId &&
       (view?.owner !== sessionId || selected?.id !== conversationId || !listed(conversationId))) return
-    projectChatHandoff = {owner:sessionId,mode,id:conversationId === sessionId ? undefined : view?.owner === sessionId ? selected?.id : undefined}
+    projectChatHandoff = {owner:sessionId,mode,openHistory:conversationId === sessionId,
+      id:conversationId === sessionId ? undefined : view?.owner === sessionId ? selected?.id : undefined}
     // Selecting the conversation already hosting the app does not remount the panel.
     if (view?.mode === mode && view.owner === sessionId && conversationId === sessionId) present({...view})
   })

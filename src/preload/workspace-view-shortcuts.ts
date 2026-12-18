@@ -230,10 +230,11 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
   function syncSurfaceTitle(surface: string | undefined, header?: HTMLElement) {
     if (!surface || surface === 'image-factory' || surface === 'messaging') { surfaceTitle.remove(); return }
     const { dataset } = document.body
-    const managed = surface === 'integrations' || surface === 'scheduled'
+    const managed = surface === 'integrations' || surface === 'scheduled' ||
+      ((surface === 'browser' || surface === 'knowledge') && dataset.eworkResidentChatMode === surface)
     const sessionId = surface === 'app-welcome' ? dataset.workspaceWelcomeSession : dataset.sessionWorkspaceSwitch
-    // Management apps share the underlying page. Its breadcrumb can still
-    // name the previous app while the visible conversation is empty.
+    // The underlying page can belong to another app or another browser tab.
+    // Use the visible conversation's title, including an empty draft.
     const resident = managed ? undefined : sessionId ? findWorkspaceSession(document, sessionId)
       : surface === 'app-welcome' ? findWorkspaceSession(document) : undefined
     const fromHome = surface === 'app-welcome' &&

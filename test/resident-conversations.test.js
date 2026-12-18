@@ -566,6 +566,8 @@ it.each(['knowledge','browser'])('opens %s from the launcher without writing a t
   const h=fixture()
   const tabId=mode==='browser'?'first':undefined
   try {
+    const reveal=vi.fn()
+    h.doc.addEventListener('sherlock:knowledge-session-chat',event=>reveal(event.detail))
     h.present(mode,{tabId,independentLaunch:true})
     const {dataset}=h.doc.body
     expect(dataset.eworkActiveConversationMode).toBeUndefined()
@@ -587,8 +589,43 @@ it.each(['knowledge','browser'])('opens %s from the launcher without writing a t
       h.present(mode,{tabId,independentLaunch:true})
       expect(h.route.active(mode)).toBe(id)
     }
+    expect(reveal).not.toHaveBeenCalled()
     h.emit('workspace-project-chat-handoff',{sessionId:docOwner,conversationId:docOwner,mode})
+    expect(reveal).toHaveBeenCalledExactlyOnceWith({sessionId:docOwner})
     expect(h.route.active(mode)).toBeUndefined()
     expect(h.list.current).toBe(docOwner)
+  } finally {h.route.dispose();await h.win.close()}
+})
+
+it('limits a reopened browser conversation to its tab and restores both chats when switching tabs',async()=>{
+  const h=fixture()
+  try {
+    const {dataset}=h.doc.body
+    const tab=tabId=>h.present('browser',{tabId})
+    tab('original')
+    h.emit('workspace-project-chat-handoff',{sessionId:docOwner,conversationId:docOwner,mode:'browser'})
+    expect(dataset.eworkManagedChatTitle).toBe(docOwner)
+    tab('new')
+    expect(dataset.eworkActiveConversationMode).toBeUndefined()
+    expect(dataset.eworkManagedChatTitle).toBeUndefined()
+    expect(h.sessions.create).not.toHaveBeenCalled()
+    const draft=h.route.read('browser',docOwner).pending
+    draft.shell.setDraft('第二个标签里的提问')
+    await draft.shell.submit()
+    const id=h.route.active('browser')
+    expect(id).not.toBe(docOwner)
+    h.list.byId[id].blank=false
+    h.list.byId[id].title='第二个标签'
+    h.sessions.list.notify()
+    expect(dataset.eworkManagedChatTitle).toBe('第二个标签')
+    tab('original')
+    expect(dataset.eworkManagedChatTitle).toBe(docOwner)
+    expect(h.route.read('browser',docOwner)).toBeUndefined()
+    tab('new')
+    expect(h.route.active('browser')).toBe(id)
+    expect(h.sessions.create).toHaveBeenCalledTimes(1)
+    h.present('notes')
+    tab('another')
+    expect(h.route.read('browser',docOwner)).toBeUndefined()
   } finally {h.route.dispose();await h.win.close()}
 })
