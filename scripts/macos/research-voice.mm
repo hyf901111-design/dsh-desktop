@@ -890,18 +890,27 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
                                         options:NSRegularExpressionSearch].location != NSNotFound;
     BOOL unfinished = !searchPanel && [words rangeOfString:@"(帮我|请|打开|进入|切换到|回到|新建|展开|收起|折叠|打开名为|按时间顺序|按工作区|奥德赛里?|搜索|搜一下|查找|点击|点开|点一下|选择|第[一二两三四五六七八九十0-9]*|在.{0,16}(搜索框|输入框|搜索栏|文本框|备注栏?)[中里内]?|输入|填写|填入|键入|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的|[，,、：:])$"
                                   options:NSRegularExpressionSearch].location != NSNotFound;
-#if SV_ANALYZER
-    if (!backgroundPause && [self commandPause:session unfinished:unfinished]) return;
-#endif
-    // A late revision of a control label should not merge the next command
-    // into this one. Only shorten the wait for complete navigation phrases.
-    const BOOL navigationPause = quiet && !backgroundPause && !unfinished && !session.caution &&
-      now - lastVoice >= 0.42 && now - session->background.lastTail >= 0.38 &&
+    // A late revision of a pane name must not consume the next command.
+    // For complete navigation phrases use the actual quiet samples. The
+    // last loud hardware buffer can end well after its last voiced sample.
+    const BOOL navigation = quiet && !backgroundPause && !unfinished && !session.caution &&
       (searchPanel || [words rangeOfString:@"^(?:请|帮我)?(?:奥德赛[，, ]*)?(?:打开|回到|返回|切换到|展开|折叠|收起)"
                            @"(?:工作首页|研究看板|笔记|表格|演示文稿|插件(?:市场)?|定时任务|知识库|聊天|侧边栏|左侧栏|底部面板|右侧屏|右侧的?(?:工作|文件|知识库)(?:页签)?)"
                            @"(?:[，, ]*(?:然后|再|接着)?(?:打开最近项目|展开底部面板|切换到经验记忆))?[。！]?$"
                    options:NSRegularExpressionSearch].location != NSNotFound);
-    if (navigationPause) {
+    if (navigation && session->streamed && now - session->background.lastTail >= .26) {
+      os_unfair_lock_lock(&session->audioLock);
+      const bool paused = session->clip.eligible() && session->clip.quiet() >= .32;
+      os_unfair_lock_unlock(&session->audioLock);
+      if (paused) {
+        [self rotateCommand:session submit:YES];
+        return;
+      }
+    }
+#if SV_ANALYZER
+    if (!backgroundPause && [self commandPause:session unfinished:unfinished]) return;
+#endif
+    if (navigation && now - lastVoice >= 0.42 && now - session->background.lastTail >= 0.38) {
       [self rotateCommand:session submit:YES];
       return;
     }

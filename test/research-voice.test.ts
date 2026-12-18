@@ -727,6 +727,35 @@ it('keeps idle, quiet, negated and quoted speech off the wire and never executes
   expect(f.run).not.toHaveBeenCalled()
 })
 
+it('keeps a matching local prefix while a slower cloud preview catches up and accepts corrections',async()=>{
+  const f=commandCapture()
+  startPhrase(f,'打开表')
+  await vi.waitFor(()=>expect(f.turns[0]?.frames).toHaveLength(1))
+  const stream=f.turns[0]!
+  stream.receive({type:'partial',text:'打开'})
+  expect(f.draw.mock.lastCall?.[0]).toMatchObject({partial:'打开表',streaming:true})
+  f.emit({type:'partial',text:'打开表格'})
+  expect(f.draw.mock.lastCall?.[0].partial).toBe('打开表格')
+  stream.receive({type:'partial',text:'打开笔记'})
+  expect(f.draw.mock.lastCall?.[0].partial).toBe('打开笔记')
+  stream.receive({type:'partial',text:'不要打开笔记'})
+  expect(f.draw.mock.lastCall?.[0].partial).toBe('不要打开笔记')
+  expect(f.run).not.toHaveBeenCalled()
+  f.panel.dispose()
+})
+
+it('allows a provisional pane homophone to start audio but waits for both finals',async()=>{
+  const f=commandCapture()
+  startPhrase(f,'收集左侧栏')
+  await vi.waitFor(()=>expect(f.turns[0]?.frames).toHaveLength(1))
+  pause(f,'收起左侧栏')
+  await vi.waitFor(()=>expect(f.turns[0]?.finished).toBe(true))
+  expect(f.run).not.toHaveBeenCalled()
+  f.turns[0]!.receive({type:'final',text:'收起左侧栏'})
+  await vi.waitFor(()=>expect(f.run).toHaveBeenCalledTimes(1))
+  f.panel.dispose()
+})
+
 it('does not cross command boundaries when two streamed results arrive out of order',async()=>{
   const f = commandCapture()
   for(const text of ['打开表格','打开笔记']) {

@@ -511,6 +511,34 @@ test('delivers consecutive audio during speech and resets at a negation without 
   native.cancel(id)
 })
 
+test('separates rapid pane commands on a sampled pause without splitting unfinished speech', async()=>{
+  const id='command-cloud-navigation'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  const tone=Float32Array.from({length:9600},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000))
+  const silence=ms=>native.__testCommandAudio(48000,Buffer.alloc(48*ms*4))
+  for(const [i,words] of ['折叠底部面板','打开会话搜索','关闭会话搜索','回到工作首页'].entries()) {
+    native.__testCommandAudio(48000,Buffer.from(tone.buffer))
+    native.__testResult(id,words.slice(0,2),false,false)
+    silence(280)
+    native.__testTick(id,1,.28,true,0)
+    native.__testResult(id,words,false,false)
+    // A timer tick without new samples must not manufacture silence.
+    native.__testTick(id,1.05,.33,true,0)
+    await flush()
+    assert.equal(events.filter(e=>e.type==='command-end').length,i)
+    silence(60)
+    native.__testTick(id,1.08,.36,true,0)
+    await flush()
+    assert.equal(events.filter(e=>e.type==='command-end').length,i+1)
+    assert.equal(events.filter(e=>e.type==='utterance').length,i)
+    native.__testResult(id,words,true,false)
+  }
+  await flush()
+  assert.equal(events.filter(e=>e.type==='utterance').length,4)
+  native.cancel(id)
+})
+
 test('an Odyssey command can pause before the pane name, and a dropped negation blocks it', async () => {
   const id = 'command-odyssey'
   native.start(id, 'zh-CN')

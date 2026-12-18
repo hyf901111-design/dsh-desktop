@@ -110,6 +110,25 @@ it('allows fallback for unavailable or stalled service but never after cancellat
 })
 
 
+it('bounds the handshake and gives an idle preconnection five seconds from readiness',async()=>{
+  vi.useFakeTimers()
+  try {
+    const close = vi.fn()
+    const stream = new HostedCommandStream(async()=>{
+      await new Promise(resolve=>setTimeout(resolve,1500))
+      return {write:vi.fn(),finish:vi.fn(),close}
+    })
+    await vi.advanceTimersByTimeAsync(5100)
+    expect(stream.closed).toBe(false)
+    await vi.advanceTimersByTimeAsync(1401)
+    await expect(stream.result).resolves.toBeUndefined()
+    expect(close).toHaveBeenCalledTimes(1)
+    const stalled = new HostedCommandStream(()=>new Promise(()=>{}))
+    await vi.advanceTimersByTimeAsync(5001)
+    await expect(stalled.result).resolves.toBeUndefined()
+  } finally {vi.useRealTimers()}
+})
+
 it('renders a live WebSocket partial before finish and drains all PCM before requesting the final',async()=>{
   const server = await socketFixture(true)
   const received: number[] = []

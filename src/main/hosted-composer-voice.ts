@@ -123,6 +123,8 @@ export class HostedCommandStream {
     if (this.closed) return connection?.close()
     if (!connection) return this.complete(undefined)
     this.connection = connection
+    // Authentication should not consume the ready socket's idle budget.
+    if (!this.bytes) this.deadline(5000)
   }
 
   private deadline(ms: number) {

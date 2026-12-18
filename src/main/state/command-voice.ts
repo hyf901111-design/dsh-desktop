@@ -11,7 +11,7 @@ export class CommandVoice {
   private bytes = 0
   private ended = false
   private invalid = false
-  private previewing = false
+  private liveText = ''
 
   constructor(
     private open: OpenHostedVoice,
@@ -28,7 +28,7 @@ export class CommandVoice {
     void stream.result.then(() => {
       this.sockets.delete(stream)
       if (this.spare === stream) this.spare = undefined
-      if (this.current === stream) this.previewing = false
+      if (this.current === stream) this.liveText = ''
     })
   }
 
@@ -42,7 +42,14 @@ export class CommandVoice {
   partial(text: string) {
     this.prefix = text
     this.flush()
-    return this.previewing
+    if (!this.liveText) return false
+    // Local recognition may be a few syllables ahead of the cloud. Extend
+    // a matching preview, but leave corrections to the next cloud update.
+    if (text.length > this.liveText.length && text.startsWith(this.liveText)) {
+      this.liveText = text
+      this.preview(text)
+    }
+    return true
   }
 
   frame(pcm: Uint8Array | undefined, last: boolean) {
@@ -71,7 +78,7 @@ export class CommandVoice {
       // upload and never treat a partial cloud transcript as confirmation.
       if (this.current) {
         this.current.cancel()
-        this.previewing = false
+        this.liveText = ''
         this.frames = []
       }
       return
@@ -82,8 +89,9 @@ export class CommandVoice {
       this.current = stream
       stream.partial = text => {
         if (text && this.current === stream && !this.ended && this.available()) {
-          this.previewing = true
-          this.preview(text)
+          const previous = this.liveText || this.prefix
+          this.liveText = previous.startsWith(text) ? previous : text
+          this.preview(this.liveText)
         }
       }
       this.prepare()
@@ -118,7 +126,8 @@ export class CommandVoice {
     this.frames = []
     this.bytes = 0
     this.prefix = ''
-    this.ended = this.invalid = this.previewing = false
+    this.ended = this.invalid = false
+    this.liveText = ''
   }
 
   dispose() {

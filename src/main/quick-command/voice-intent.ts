@@ -117,7 +117,7 @@ export class VoiceIntent {
     if (this.peaks[0]! < Math.max(.08,recent ? this.reference * .38 : 0)) return false
     if (question.test(body) || narration.test(body) || physical.test(body) ||
         /不要|不用|别|不能|禁止|如果|不许|密码|验证码|支付|删除|发送|授权|转账|提交/u.test(body)) return false
-    return /^(?:在?奥德赛|打开|切换|展开|折叠|收起|关闭|回到|返回|新建|进入|按时间|按工作区|搜索|查看|启动|点开|open\b|switch to\b|go to\b)/iu.test(body)
+    return /^(?:在?奥德赛|打开|切换|展开|折叠|收起|收集(?=(?:左|右)侧栏|侧边栏|底部面板)|关闭|回到|返回|新建|进入|按时间|按工作区|搜索|查看|启动|点开|open\b|switch to\b|go to\b)/iu.test(body)
   }
 
   // Partial text belongs to the display only. Execution requires a
