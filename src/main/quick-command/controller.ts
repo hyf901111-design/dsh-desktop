@@ -12,7 +12,8 @@ export type CommandView = {
   speech?: ResearchVoiceState
   partial: string
   speechHint?: string
-  hosted?: boolean
+  recognition?: 'waiting' | 'cloud' | 'fallback' | 'local'
+  cloudResults?: number
   level: number
   running: boolean
   message: string
@@ -23,7 +24,7 @@ export class CommandController {
   private readonly sessionId = randomUUID()
   private capture?: ResearchVoiceRequest
   private readonly intent = new VoiceIntent()
-  private recognition?: { abort: AbortController; tail: Promise<void>; count: number }
+  private recognition?: { abort: AbortController; tail: Promise<void>; lanes: Promise<void>[]; count: number }
   private previewRevision = 0
   private pressed = false
   private previewTimer?: ReturnType<typeof setTimeout>
@@ -60,7 +61,7 @@ export class CommandController {
     if (this.capture) return this.endListening()
     const request = this.capture = {sessionId:this.sessionId, requestId:randomUUID()}
     const result = this.voice.startCommand(request, (event, transcribe) => this.receive(request, event, transcribe))
-    if (result.ok && this.capture === request) this.update({hosted:result.source === 'cloud'})
+    if (result.ok && this.capture === request) this.update({recognition:result.source === 'cloud' ? 'waiting' : 'local', cloudResults:0})
     if (!result.ok && this.capture === request) this.clearSpeech(result.error || '暂时无法开启麦克风')
   }
 
@@ -80,7 +81,7 @@ export class CommandController {
     this.intent.reset()
     this.loudFrames = 0
     clearTimeout(this.previewTimer)
-    this.update({speech:undefined, hosted:undefined, speechHint:undefined, partial:'', level:0, ...(error && {message:error, error:true})})
+    this.update({speech:undefined, recognition:undefined, cloudResults:undefined, speechHint:undefined, partial:'', level:0, ...(error && {message:error, error:true})})
   }
 
   private displaySpeech(partial: string, speechHint?: string, duration?: number) {
@@ -138,7 +139,10 @@ export class CommandController {
           this.executeSpoken(text,preferClient)
         } else if (transcribe || this.recognition) {
           this.recognize(text, preferClient, transcribe)
-        } else this.executeSpoken(text, preferClient)
+        } else {
+          if (this.view.recognition !== 'local') this.update({recognition:'fallback'})
+          this.executeSpoken(text, preferClient)
+        }
         break
       }
       case 'final': {
@@ -156,22 +160,28 @@ export class CommandController {
   }
 
   private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber) {
-    // One in-flight reservation per microphone. A slow cloud response must
-    // neither overtake the previous instruction nor overwrite live captions.
-    const queue = this.recognition ??= {abort:new AbortController(), tail:Promise.resolve(), count:0}
-    if (queue.count >= 3) {
+    // Overlap at most two short clips, but always consume final results
+    // in speech order. Cancellation applies to both sockets and waiting clips.
+    const queue = this.recognition ??= {abort:new AbortController(), tail:Promise.resolve(),
+      lanes:[Promise.resolve(), Promise.resolve()], count:0}
+    if (queue.count >= 5) {
       this.displaySpeech('', '语音识别繁忙，请稍后再说', 1400)
       return
     }
     this.displaySpeech(local)
     const revision = this.previewRevision
     queue.count++
+    const signal = queue.abort.signal
+    const result = queue.lanes.shift()!.then(async () => {
+      if (signal.aborted || this.disposed) return
+      try { return await transcribe?.(signal) } catch { return undefined }
+    })
+    queue.lanes.push(result.then(() => {}))
     queue.tail = queue.tail.then(async () => {
-      const signal = queue.abort.signal
+      const cloud = await result
       if (signal.aborted || this.disposed) return
-      let cloud: string | undefined
-      try { cloud = await transcribe?.(signal) } catch { /* Transport failure keeps the validated local text. */ }
-      if (signal.aborted || this.disposed) return
+      if (cloud === undefined) this.update({recognition:this.view.recognition === 'local' ? 'local' : 'fallback'})
+      else this.update({recognition:'cloud',cloudResults:(this.view.cloudResults ?? 0)+1})
       const text = cloud === undefined ? local : confirmedTranscript(local,cloud,preferClient)
       const current = revision === this.previewRevision
       if (!text) {

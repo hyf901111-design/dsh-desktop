@@ -24,6 +24,8 @@ it('repairs observed Mandarin homophones only for complete spoken client actions
   const gate = new VoiceIntent()
   const recognized = (text: string) => gate.accept(text, Date.now(), undefined, true, undefined, true)
   expect(recognized('新建当前应用绘画')).toBe('新建当前应用会话')
+  expect(recognized('回到工作首页首')).toBe('回到工作首页')
+  expect(recognized('收集底部面板')).toBe('收起底部面板')
   expect(recognized('按工作曲显示')).toBe('按工作区显示')
   expect(recognized('把左侧蓝收起来')).toBe('把左侧栏收起来')
   expect(recognized('打开奥德赛的绘画搜索。')).toBe('打开奥德赛的会话搜索。')
@@ -56,6 +58,12 @@ it('requires the client to own implicit instructions and scopes qualified compou
     {kind:'plugin',page:'market/plugin'}, {kind:'plugin',page:'skills'}, {kind:'plugin',page:'mcp'}
   ])
   expect(targets('进入演示，然后打开最近项目，再回到应用首页')).toEqual(['presentation',{kind:'recent-projects'},{kind:'back-to-welcome'}])
+  expect(targets('打开演示文稿打开定时任务然后展开底部面板')).toEqual([
+    'presentation','scheduled',{kind:'panel',panel:'bottom',open:true}
+  ])
+  expect(targets('打开聊天打开知识库',false)).toBeUndefined()
+  expect(targets('搜索会话打开笔记打开表格')).toEqual([{kind:'search',query:'打开笔记打开表格'}])
+  expect(targets('打开名为打开表格的笔记')).toEqual([{kind:'project',app:'note',title:'打开表格'}])
   expect(targets('新建当前应用会话')).toEqual([{kind:'new-session'}])
   expect(targets('打开名为「固收模拟看板六卡生成」的看板')).toEqual([{kind:'project',app:'research',title:'固收模拟看板六卡生成'}])
   expect(targets('搜索会话“研究 A”')).toEqual([{kind:'search',query:'研究 A'}])

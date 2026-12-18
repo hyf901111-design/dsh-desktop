@@ -165,7 +165,10 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
         catch { abort() }
       })
       if (!signal.aborted && !host.isDestroyed()) host.show()
-    }, monitorWindow, () => !host.isDestroyed() && (host.isFocused() || openedFromClient && !window.isDestroyed() && window.isFocused()))
+    // A panel opened from Odyssey keeps its explicit client context across
+    // focus changes. Global shortcuts still follow the foreground application.
+    }, monitorWindow, () => !host.isDestroyed() && (host.isFocused() ||
+      openedFromClient && !window.isDestroyed() && (!listen || window.isFocused())))
     let metering = false, speaking = false
     function bindGame():GameTarget|undefined {
       if (locked || contents.isDestroyed() || host.isDestroyed()) return

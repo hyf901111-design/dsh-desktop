@@ -122,6 +122,10 @@ function safeValue(value:string,empty=false) {
 // The Mandarin recognizer can substitute homophones even at high confidence.
 // Repair complete control names only, never the contents of an input or a title.
 export function clientTranscript(text: string, preferClient: boolean) {
+  // Streaming speech can repeat a trailing syllable as the next phrase starts.
+  const fixed = text.replace(/^((?:打开|回到|返回|切换到)工作首页)[首页](?=[。！!]?\s*$)/u,'$1')
+    .replace(/^收集(?=底部面板[。！!]?\s*$)/u, '收起')
+  if (fixed !== text && clientCommands(fixed,preferClient)) return fixed
   if (!/绘画|工作曲|侧蓝/u.test(text) || /[「“《"]|名为|叫做?|标题为|输入|填入|粘贴|这(?:个|份|篇|张)(?:研究看板|看板|笔记|表格|演示)/u.test(text)) return text
   if (clientCommands(text, preferClient)) return text
   const field = /^(在(?:历史)?)绘画((?:里|中)(?:搜索|查找).+)$/u.exec(text)
@@ -149,10 +153,15 @@ export function clientCommands(text:string, preferClient=false): Step[] | undefi
   // sidebar and choosing its order. Keep this boundary out of queries.
   const sequence = scoped.words.replace(/^((?:展开|打开)(?:左侧栏|左侧边栏|侧边栏))\s*(?=按(?:工作区|时间))/u, '$1，')
   const parts = sequence.split(/(?:[，,。；;]\s*)?(?:然后|接着|并且|(?:并|再)(?=打开|切|展|收|显|关|看|进|新建|回到|返回|搜索|按|把|将))\s*[，,]?\s*|[，,；;。]\s*(?=打开|切换到|展开|收起|关闭|进入|回到|新建|按时间|按工作区)/u)
-  if (parts.length>5) return
+  // A fast speaker may omit the separator. Only split fixed navigation
+  // nouns. Literal titles, search terms and dictation must stay intact.
+  const commands = parts.flatMap(part =>
+    /[「“《"]|名为|叫做?|标题为|输入|搜索|查找|填入|粘贴|这(?:个|份|篇|张)|^[把将]/u.test(part) ? [part] :
+      part.split(/(?<=\S)\s*(?=打开|进入|切换到|展开|收起|折叠|回到|返回)/u))
+  if (commands.length>5) return
   const steps:Step[]=[]
   let allowed=preferClient || scoped.explicit
-  for (const part of parts) {
+  for (const part of commands) {
     const {words,explicit}=scope(part)
     if (explicit) allowed=true
     const target=destination(words)

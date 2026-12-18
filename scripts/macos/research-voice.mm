@@ -850,6 +850,16 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 #if SV_ANALYZER
     if (!backgroundPause && [self commandPause:session unfinished:unfinished]) return;
 #endif
+    // A late revision of a control label should not merge the next command
+    // into this one. Only shorten the wait for complete navigation phrases.
+    const BOOL navigationPause = quiet && !backgroundPause && !unfinished && !session.caution &&
+      now - lastVoice >= 0.42 && now - session->background.lastTail >= 0.38 &&
+      [words rangeOfString:@"^(?:请|帮我)?(?:奥德赛[，, ]*)?(?:打开|回到|返回|切换到|展开|折叠|收起)(?:工作首页|研究看板|笔记|表格|演示文稿|插件|定时任务|知识库|聊天|侧边栏|左侧栏|底部面板|右侧屏|右侧的?(?:工作|文件|知识库)(?:页签)?)[。！]?$"
+                   options:NSRegularExpressionSearch].location != NSNotFound;
+    if (navigationPause) {
+      [self rotateCommand:session submit:YES];
+      return;
+    }
     if (session.transcript.length && (quiet || backgroundPause) &&
         (backgroundPause || now - session->background.lastTail >= 0.40) &&
         now - session.lastSpeechAt >= (backgroundPause ? 0.45 : 0.30) && now - lastVoice >= 0.48) {
