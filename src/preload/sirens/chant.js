@@ -1,5 +1,6 @@
 // Odysseus (Ludwig Göransson). A four-note figure binds the opening,
 // the rowing rhythm and its much slower, sung answer on the rocks.
+import {choir} from './siren-voice.js'
 import {measure,random,smooth,leadIn} from './course.js'
 const figure=[68,62,67,60]
 const chords={
@@ -13,28 +14,6 @@ function edge(t,d){
  if(t>1-d)return ((t-1)/d+1)**2
  return 0
 }
-// A pair of short 8-bit wavetables for each sung pitch. Timbre travels
-// from a rounded vowel to an open one, keeping formants at fixed frequencies.
-const voices=new Map()
-function vowels(midi){
- if(voices.has(midi))return voices.get(midi)
- const hz=440*2**((midi-69)/12)
- const pair=[[396,814,2340],[810,1280,2630]].map(([a,b,c])=>{
-   const wave=new Float32Array(256)
-   for(let n=1;n<=Math.min(44,Math.floor(7200/hz));n++){
-     const f=n*hz
-     const peak=(m,w)=>1/(1+((f-m)/w)**2)
-     const strength=(.1/n+.85*peak(a,101)+.50*peak(b,126)+.21*peak(c,165))/n**.27
-     for(let i=0;i<256;i++)wave[i]+=strength*Math.sin(tau*n*i/256+n*.34)
-   }
-   const k=118/Math.max(...wave.map(Math.abs))
-   return wave.map(x=>Math.round(k*x)/118)
- })
- voices.set(midi,pair);return pair
-}
-
-// Pulse width, vibrato and a pair of moving formants give each vowel a
-// distinct articulation. Plucked strings use shorter, inharmonic attacks.
 function staff(ctx,length,seed){
  const audio=ctx.createBuffer(2,Math.ceil(length*rate),rate)
  const L=audio.getChannelData(0),R=audio.getChannelData(1)
@@ -42,11 +21,10 @@ function staff(ctx,length,seed){
  function play(kind,start,note,len,gain,pan=0,bend=0){
    const first=Math.round(start*rate),count=Math.min(L.length-first,Math.ceil(len*rate))
    const left=gain*Math.sqrt((1-pan)*.5),right=gain*Math.sqrt((1+pan)*.5)
-   const vowelPair=kind==='aria'?vowels(note):null
-   const vox=!!vowelPair||kind==='siren'||kind==='chorus',bass=kind==='bass',pad=kind==='bow',pluck=kind==='lyre'
+   const bass=kind==='bass',pad=kind==='bow',pluck=kind==='lyre'
    const drum=kind==='kick'||kind==='tom',noise=kind==='foam'||kind==='snare'||kind==='hat'
-   const attack=rate*(vowelPair?.045:pad?.085:vox?.013:drum?.001:.0035)
-   const release=Math.min(.4*count,rate*(vowelPair?.122:pad?.19:vox?.059:.019))
+   const attack=rate*(pad?.085:drum?.001:.0035)
+   const release=Math.min(.4*count,rate*(pad?.19:.019))
    const freq=440*2**((note-69)/12)/rate,flute=kind==='pipe'
    let phase=0,body=0,silk=0,air=0
    for(let j=0;j<count;j++){
@@ -61,16 +39,11 @@ function staff(ctx,length,seed){
        else v=(high*.56+body*.62+.42*Math.sin(tau*(191*t+1.33*Math.sin(12*t))))*Math.exp(-4.1*f)
      }else{
        if(drum)dy*=1+(kind==='kick'?2.9:1.08)*Math.exp(-t*40)
-       else if(vox||flute||pad)dy*=2**((bend*Math.exp(-29*t)+.14*Math.min(1,6*t)*Math.sin(tau*(5.47*t+note*.13)))/12)
+       else if(flute||pad)dy*=2**((bend*Math.exp(-29*t)+.14*Math.min(1,6*t)*Math.sin(tau*(5.47*t+note*.13)))/12)
        phase+=dy
        const a=phase%1,rad=phase*tau
        if(drum){
          v=(Math.sin(rad)+.24*Math.sin(rad*2.07)+.18*(rng()-.5)*Math.exp(-t*67))*Math.exp(-4.55*f)
-       }else if(vowelPair){
-         const w=.5-.49*Math.cos(4.84*f+.37)
-         const k=Math.floor(256*a)
-         v=.97*((1-w)*vowelPair[0][k]+w*vowelPair[1][k])+.21*Math.sin(rad)
-         env*=.86+.14*Math.sin(Math.PI*f)
        }else if(bass){
          v=(.84*(4*Math.abs(a-.5)-1)+.28*Math.cos(rad*2))*Math.exp(-f)
        }else if(pluck){
@@ -80,14 +53,9 @@ function staff(ctx,length,seed){
        }else if(pad){
          v=.41*Math.sin(rad)+.35*Math.sin(rad*1.006)+.19*Math.sin(rad*2.005)+.07*(2*a-1)
        }else{
-         const duty=vox?.29+.075*Math.sin(6*t+note):.19
+         const duty=.19
          const bit=(a<duty?1:-1)+1-2*duty+edge(a,dy)-edge((a+1-duty)%1,dy)
-         if(vox){
-           const vowel=.48+.35*Math.sin(note*2.12+f*3.3)
-           const voice=.52*Math.sin(rad)+.23*Math.sin(rad*2)+.18*vowel*Math.sin(rad*3)+.12*(1-vowel)*Math.sin(rad*5)
-           v=kind==='siren'?.34*bit+.82*voice+.073*Math.sin(.5*rad):voice+.09*bit
-           env*=.79+.21*Math.exp(-t*10)
-         }else if(kind==='horn'){
+         if(kind==='horn'){
            const swell=Math.min(1,t/.024)*(.74+.26*Math.sin(Math.PI*f))
            v=(.5*bit+.54*Math.sin(rad)+.15*Math.sin(rad*.5))*swell
          }else v=bit*Math.exp(-3.7*f)
@@ -124,19 +92,12 @@ function prelude(put,bar){
  }
  put('foam',.06,0,4.4,.12+.052*bar,-.26)
 }
-function song(put,bar,c){
- // The singer sustains a pair of notes across four strokes. No drums
- // or transient cues on this stem. The wind carries it across the bow.
- const line=bar%4<2?figure:[72,70,68,67]
- put('bow',0,c[1],4.95,.105,-.4)
- put('bow',0,c[3],4.83,.069,.56)
- for(let i=0;i<2;i++){
-   const n=line[bar%2*2+i]
-   put('aria',2*i,n,2.43,.267,0,i?-.42:-.83)
-   put('chorus',2*i+.09,n-12,2.38,.069,.33)
-   put('lyre',2*i+.52,c[i+2],2.31,.085,-.46)
-   put('lyre',2*i+1.41,n+12,1.39,.05,.5)
- }
+// An open fifth lets the free-time voices overlap across measures.
+function song(put,bar){
+ put('bow',0,48,4.85,.107,-.21)
+ put('bow',0,55,4.7,.085,.22)
+ put('lyre',.35,bar%2?67:60,2.9,.076,-.35)
+ put('lyre',2.51,bar%2?60:63,2.2,.056,.34)
 }
 function crossing(put,section,bar,c){
  const level=Math.max(0,section),turn=bar%4===3
@@ -191,7 +152,7 @@ export function compose(ctx,section,q,bar,soft=false){
  else{
    const progression=changes[section]||'cc'
    const c=chords[progression[bar%progression.length]]
-   if(soft)song(put,bar,c)
+   if(soft)song(put,bar)
    else crossing(put,section,bar,c)
  }
  return audio
@@ -199,11 +160,11 @@ export function compose(ctx,section,q,bar,soft=false){
 
 // Schedule overlapping measures on the audio clock. A stall, tab change, or
 // pause seeks into the correct measure and never piles missed notes together.
-export function orchestra(ctx,bus,makeWorker){
- let origin=null,part=null,last=null,pull=null
- const drums=ctx.createGain(),singers=ctx.createGain(),position=ctx.createStereoPanner()
- drums.connect(bus);singers.connect(position);position.connect(bus)
- singers.gain.value=0
+export function orchestra(ctx,bus,makeWorker,recording){
+ let origin=null,part=null,last=null,mix=null
+ const drums=ctx.createGain(),hush=ctx.createGain(),voices=choir(ctx,bus,recording)
+ drums.connect(bus);hush.connect(bus)
+ hush.gain.value=0
  const active=new Set(),cache=new Map()
  let worker
  const pending=new Set()
@@ -228,7 +189,7 @@ export function orchestra(ctx,bus,makeWorker){
      pair.volume.gain.setTargetAtTime(0,ctx.currentTime,.02)
      pair.src.stop(ctx.currentTime+.11)
    }
-   active.clear();origin=null;last=null;pull=null
+   voices.stop();active.clear();origin=null;last=null;mix=null
  }
  function emit(buffer,at,offset=0,destination=bus){
    const src=ctx.createBufferSource(),volume=ctx.createGain(),pair={src,volume}
@@ -251,12 +212,13 @@ export function orchestra(ctx,bus,makeWorker){
    if(origin===null||part!==game||Math.abs(now-origin-t)>.12){
      stop();part=game;origin=now-t
    }
-   if(game&&pull!==game.pull){
-     pull=game.pull
-     const sung=smooth(Math.min(1,Math.abs(pull)*1.17))
-     drums.gain.setTargetAtTime(1-sung,now,.036)
-     singers.gain.setTargetAtTime(sung,now,.036)
-     position.pan.setTargetAtTime(.52*pull,now,.05)
+   if(game){
+     const sung=smooth(voices.update(game,now)*1.67)
+     if(sung!==mix){
+       drums.gain.setTargetAtTime(1-sung,now,.084)
+       hush.gain.setTargetAtTime(sung,now,.084)
+       mix=sung
+     }
    }
    for(const ahead of [0,.17,.9,1.47,2.19,3.24]){
      const clock=(t+ahead)*pace
@@ -271,7 +233,7 @@ export function orchestra(ctx,bus,makeWorker){
      if(!near||!main||(game&&!soft))continue
      const start=Math.max(origin+at,ctx.currentTime),offset=start-origin-at
      emit(main,start,Math.max(0,offset),game?drums:bus)
-     if(soft)emit(soft,start,Math.max(0,offset),singers)
+     if(soft)emit(soft,start,Math.max(0,offset),hush)
      last=at
    }
  }
@@ -294,5 +256,5 @@ export function orchestra(ctx,bus,makeWorker){
    play('foam',.22,0,2.7,.22,.26)
    emit(audio,ctx.currentTime)
  }
- return {stop,intro,update,ending,dispose(){stop();disable();cache.clear();drums.disconnect();singers.disconnect();position.disconnect()}}
+ return {stop,intro,update,ending,dispose(){stop();disable();cache.clear();drums.disconnect();hush.disconnect()}}
 }

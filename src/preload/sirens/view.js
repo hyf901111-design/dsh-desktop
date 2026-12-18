@@ -1,5 +1,6 @@
 import * as T from 'three'
 import * as M from './forms.js'
+import {voiceAt} from './siren-voice.js'
 import {sky} from './sky.js'
 import {ocean,disturbance,rollerHeight} from './seascape.js'
 import {clamp,smooth,heightAt,seaState,leadIn,duration,distance,slope,lockTime,onset,eta,range,call,random,center} from './course.js'
@@ -208,7 +209,7 @@ export function world(canvas,overlay){
      o.position.set(e.x,0,dz)
      if(song){
         const singer=o.children[1],head=singer.children[1]
-        const singing=e.cover?.93:F.strength.value
+        const singing=e.cover?.93:Math.max(F.strength.value,voiceAt(g,e).gain)
         head.getObjectByName('lips').scale.y=.18+singing*(.73+.19*Math.sin(12*clock))
         head.rotation.y=-e.side*.39+.13*Math.sin(2.1*clock)
         head.rotation.x=.069-.37*singing+.11*Math.sin(7.14*clock)

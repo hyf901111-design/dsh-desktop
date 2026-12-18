@@ -1,5 +1,6 @@
 import {voyage,step,clamp,smooth,random,range,eta,distance,center,leadIn,duration,currentCourse,acts,onset} from './course.js'
 import {orchestra} from './chant.js'
+import recording from './siren-song.mp3?inline'
 import {world,castSeconds} from './view.js'
 import {crests} from './crests.js'
 import {prologue} from './prologue.js'
@@ -41,7 +42,7 @@ const reduce=matchMedia('(prefers-reduced-motion: reduce)')
 function unlock(){
  if(muted)return
  try{
-  if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();bus=ac.createGain();bus.gain.value=.55;bus.connect(ac.destination);ensemble=orchestra(ac,bus,score)}
+  if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();bus=ac.createGain();bus.gain.value=.55;bus.connect(ac.destination);ensemble=orchestra(ac,bus,score,recording)}
   if(ac.state==='suspended')ac.resume();bus.gain.setTargetAtTime(.55,ac.currentTime,.04)
  }catch{}
 }
