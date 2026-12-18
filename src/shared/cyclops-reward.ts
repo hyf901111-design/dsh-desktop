@@ -6,7 +6,7 @@ export function quotaGainLabel(percent: number): string {
 }
 
 export function chestNotificationMessage({ restored, restoredPercent, percent }: Record<string, unknown>): string {
-  const rule = '可随时继续游玩。距本次通关满 5 小时后，再次获胜即可开启下一个宝箱。'
+  const rule = '《独眼巨人之窟》和《塞壬之歌》共用宝箱冷却时间。可随时继续游玩。距本次通关满 5 小时后，再次获胜即可开启下一个宝箱。'
   if (restored === 0) return (percent ? '5 小时额度已满，本次未增加额度。' : '本次未增加 5 小时额度。') + rule
   if (typeof restoredPercent === 'number' && restoredPercent > 0 && restoredPercent <= 100)
     return `已补充 5 小时额度的 ${quotaGainLabel(restoredPercent)}。` + rule
