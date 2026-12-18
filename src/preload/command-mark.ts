@@ -22,6 +22,16 @@ function strand(phase: number, amplitude: number, front: boolean) {
   return path
 }
 
+export function createCommandButton(doc: Document, mark: string) {
+  const button = doc.createElement('button')
+  button.type = 'button'
+  button.className = 'odyssey-quick-command'
+  button.setAttribute('aria-label', 'Siren beta')
+  button.setAttribute('aria-pressed', 'false')
+  button.innerHTML = mark
+  return button
+}
+
 export function createCommandMarkMotion(host: HTMLElement) {
   const win = host.ownerDocument.defaultView!
   const reduced = win.matchMedia('(prefers-reduced-motion:reduce)')

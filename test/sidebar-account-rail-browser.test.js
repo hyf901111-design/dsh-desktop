@@ -11,14 +11,18 @@ beforeAll(async()=>{
  const assets='node_modules/@deepseek-ai/dsh-web-frontend/dist/assets',files=await readdir(assets);css=await readFile(join(assets,files.find(name=>/^index-.*\.css$/.test(name))),'utf8')
  css+='\n'+(await Promise.all(['figma-final-shell','figma-refinements','explore-menu'].map(name=>readFile('src/preload/'+name+'.css','utf8')))).join('\n')
  script=(await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+ import {mountFloatingSurfaces} from './src/preload/floating-surfaces'
+ import {createCommandButton} from './src/preload/command-mark'
+ import commandMark from './src/shared/command-mark.svg?raw'
  import * as React from 'react';import * as jsx from 'react/jsx-runtime';import{createPortal,flushSync}from'react-dom';import{createRoot}from'react-dom/client';import * as primitives from '@deepseek-ai/dsh-client-ui-primitives';import{mountAccountUi}from'./src/preload/account-ui';import{mountResearchBoardNotifications}from'./src/preload/research-board-notifications-ui';import{scheduledStyles}from'./src/preload/scheduled/style';
  let fake;fake=new Proxy(function(){},{get:()=>fake,apply:()=>fake,construct:()=>({})});let descriptor;window.__ModuleLoader__={load:value=>descriptor=value};new Function(window.sidebarSource)();const native=descriptor.factory(id=>id==='react'?React:id==='react/jsx-runtime'?jsx:id==='react-dom'?{createPortal}:id==='@deepseek-ai/dsh-client-ui-primitives'?primitives:fake)
  // The slot supplies its native settings mount point. The account and bell
  // controls themselves come from the real preload helpers below; only I/O is fixed.
  const style=document.createElement('style');style.textContent=scheduledStyles;document.head.append(style)
  let collapsed=true;const root=createRoot(document.getElementById('root'));const render=()=>flushSync(()=>root.render(<div data-sidebar-collapsed={collapsed?'true':undefined} style={{width:collapsed?80:260,height:'100vh'}}><native.__Root collapsed={collapsed} width={260} t={key=>key} toggleSidebar={()=>{collapsed=!collapsed;render()}} startSession={()=>{}} startResearchSession={()=>{}} renderSlot={name=>name==='sidebar.settings'?<div data-slot='sidebar.settings'><button className='VOzbGW_trigger' aria-label='原生设置挂载点'>设置</button></div>:name==='sidebar.workspaces'?<div style={{height:80}}>QA workspace</div>:null}/></div>));render()
- let receiveNotification;const state={eventSeq:1,account:{user:{userId:'qa-account',publicId:'QA12345',username:'H'}},notifications:{unreadCount:0,notifications:[]}},bridge={getSnapshot:async()=>state,subscribe:listener=>{receiveNotification=listener;return()=>{}},invoke:async(action,input)=>{if(action==='notifications.feedbackImage')return {ok:true,value:{image:window.lastNotificationAction.input.images[input.position]}};window.lastNotificationAction={action,input};return {ok:true}}};const offAccount=mountAccountUi(document,async()=>({user:{id:'qa-account',username:'H',createdAt:1}}),bridge,window.withCommand?{explore:true,command:Object.assign(document.createElement('button'),{className:'odyssey-quick-command'})}:{}),offBell=mountResearchBoardNotifications(document,bridge)
- window.railFixture={receiveFeedback(){receiveNotification({type:'state',state:{...state,eventSeq:2,notifications:{notifications:[{notificationId:'received-image',eventVersion:1,type:'feedback',boardId:'',boardTitle:'问题反馈',message:'',imageHashes:['hash'],createdAt:1,readAt:2}]}}})},setCollapsed(value){collapsed=value;render()},dispose(){offBell();offAccount();root.unmount()}};
+ let receiveNotification;const state={eventSeq:1,account:{user:{userId:'qa-account',publicId:'QA12345',username:'H'}},notifications:{unreadCount:0,notifications:[]}},bridge={getSnapshot:async()=>state,subscribe:listener=>{receiveNotification=listener;return()=>{}},invoke:async(action,input)=>{if(action==='notifications.feedbackImage')return {ok:true,value:{image:window.lastNotificationAction.input.images[input.position]}};window.lastNotificationAction={action,input};return {ok:true}}};const offAccount=mountAccountUi(document,async()=>({user:{id:'qa-account',username:'H',createdAt:1}}),bridge,window.withCommand?{explore:true,command:createCommandButton(document,commandMark)}:{}),offBell=mountResearchBoardNotifications(document,bridge)
+ const offSurfaces=mountFloatingSurfaces(document)
+ window.railFixture={receiveFeedback(){receiveNotification({type:'state',state:{...state,eventSeq:2,notifications:{notifications:[{notificationId:'received-image',eventVersion:1,type:'feedback',boardId:'',boardTitle:'问题反馈',message:'',imageHashes:['hash'],createdAt:1,readAt:2}]}}})},setCollapsed(value){collapsed=value;render()},dispose(){offSurfaces();offBell();offAccount();root.unmount()}};
  `},bundle:true,jsx:'automatic',platform:'browser',format:'iife',write:false,logLevel:'silent',loader:{'.css':'empty','.svg':'dataurl'},plugins:[{name:'raw-assets',setup(b){b.onResolve({filter:/\.css\?inline$/},args=>({path:resolve(args.resolveDir,args.path.split('?')[0]),namespace:'rail-css'}));b.onLoad({filter:/.*/,namespace:'rail-css'},async args=>({contents:await readFile(args.path,'utf8'),loader:'text'}));b.onResolve({filter:/\?(raw|url&inline)$/},args=>({path:resolve(args.resolveDir,args.path.replace(/\?(raw|url&inline)$/,'')),namespace:'rail-assets'}));b.onLoad({filter:/.*/,namespace:'rail-assets'},async args=>{const bytes=await readFile(args.path);return{contents:JSON.stringify(args.path.endsWith('.png')?'data:image/png;base64,'+bytes.toString('base64'):bytes.toString('utf8')),loader:'json'}})}}]})).outputFiles[0].text
  const pw=await import(pathToFileURL('/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js').href);browser=await(pw.default??pw).chromium.launch({headless:true,executablePath:'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
 },30000)
@@ -113,6 +117,35 @@ it('places the command above notifications when collapsed and between explore an
   expect(errors).toEqual([])
  }finally{await page.evaluate(()=>window.railFixture.dispose());await page.close()}
 },10000)
+
+it('shows one Siren beta hint on hover or keyboard focus in both rail layouts',async()=>{
+ const {page,errors}=await fixture('command')
+ try {
+  const button=page.getByRole('button',{name:'Siren beta',exact:true})
+  const tip=page.locator('[role=tooltip][data-command-tooltip]:popover-open')
+  expect(await button.getAttribute('title')).toBeNull()
+  for(const collapsed of [true,false]){
+   await page.evaluate(value=>window.railFixture.setCollapsed(value),collapsed)
+   await page.locator('.hHd-Xa_collapsed').waitFor({state:collapsed?'attached':'detached'})
+   await button.hover()
+   await tip.waitFor()
+   expect(await tip.textContent()).toBe('Siren beta\n用语音或文字控制奥德赛')
+   const box=await tip.boundingBox(), anchor=await button.boundingBox()
+   expect(box.x).toBeGreaterThanOrEqual(12)
+   expect(box.y+box.height).toBeLessThan(anchor.y)
+   await page.screenshot({path:join(output,'siren-'+(collapsed?'collapsed':'expanded')+'.png')})
+   await page.mouse.move(680,250)
+   await tip.waitFor({state:'hidden'})
+  }
+  await page.evaluate(()=>document.documentElement.dataset.odysseyLocale='en')
+  await button.focus()
+  await tip.waitFor()
+  expect(await tip.textContent()).toBe('Siren beta\nControl Odyssey by voice or text')
+  await page.keyboard.press('Escape')
+  await tip.waitFor({state:'hidden'})
+  expect(errors).toEqual([])
+ }finally{await page.evaluate(()=>window.railFixture.dispose());await page.close()}
+},15000)
 
 it('leaves the bell clickable above the footer through open, fade-out and rapid toggles',async()=>{
  const {page,errors}=await fixture('command',520)

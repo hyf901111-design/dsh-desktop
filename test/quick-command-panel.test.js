@@ -88,7 +88,7 @@ it('keeps the dismiss circle outside the glass input and closes without mounting
   window.require=()=>({})
   window.eval(readFileSync(new URL('../src/preload/quick-command.cjs',import.meta.url),'utf8'))
   await new Promise(resolve=>window.addEventListener('DOMContentLoaded',resolve,{once:true}))
-  window.document.querySelector('button[aria-label="关闭随声指令"]').click()
+  window.document.querySelector('button[aria-label="关闭 Siren beta"]').click()
   expect(close).toHaveBeenCalledOnce()
   close.mockRestore()
   window.close()

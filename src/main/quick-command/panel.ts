@@ -59,7 +59,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       sandbox:true, contextIsolation:true, nodeIntegration:false, webSecurity:true, spellcheck:false }
     const window = new BrowserWindow({
       width, height:rowHeight, x, y,
-      title:'随声指令', frame:false, show:false, transparent:true, resizable:false,
+      title:'Siren beta', frame:false, show:false, transparent:true, resizable:false,
       minimizable:false, maximizable:false, fullscreenable:false, hasShadow:true, skipTaskbar:true, backgroundColor:'#00000000',
       ...(process.platform === 'darwin' ? {type:'panel', enableLargerThanScreen:true, vibrancy:'menu', visualEffectState:'active', roundedCorners:true} : {}),
       webPreferences
@@ -281,7 +281,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
   powerMonitor.on('unlock-screen', () => { locked = false })
   powerMonitor.on('suspend', close)
   return { close, runTool(id: string, signal: AbortSignal, input: unknown, run: (signal: AbortSignal, input: unknown) => Promise<unknown>) {
-    if (!active) throw Error('随声指令已关闭')
+    if (!active) throw Error('Siren beta 已关闭')
     return active.execution.runTool(id, signal, input, run)
   }}
 }

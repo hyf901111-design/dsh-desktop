@@ -18,7 +18,8 @@ export function mountFloatingSurfaces(doc: Document) {
   const truncatedTrigger = '[data-odyssey-truncated-tooltip]'
   const homeAppTrigger = '[data-home-app-shortcuts] button[data-home-app]'
   const contactAssistantTrigger = '.im-contact-assistant-shortcut'
-  const triggers = [customTriggers, truncatedTrigger, homeAppTrigger, contactAssistantTrigger].join(',')
+  const commandTrigger = '.odyssey-quick-command'
+  const triggers = [customTriggers, truncatedTrigger, homeAppTrigger, contactAssistantTrigger, commandTrigger].join(',')
   const tracked = new Map<HTMLElement, HTMLElement | null>()
   let active: HTMLElement | null = null, frame = 0
   const style = doc.createElement('style')
@@ -28,6 +29,7 @@ export function mountFloatingSurfaces(doc: Document) {
 .JObwrW_panel[data-odyssey-floating-surface]{right:auto!important;bottom:auto!important;overflow:auto}
 [role=tooltip][data-odyssey-floating-surface]{right:auto!important;bottom:auto!important;pointer-events:none;border:0!important;outline:none!important}
 [data-odyssey-floating-tooltip]{width:max-content;max-width:calc(100vw - 24px);padding:5px 8px;border:0;border-radius:6px;background:var(--odyssey-menu,#fff);color:var(--odyssey-text,#292b2f);font:400 12px/18px var(--odyssey-font-ui,sans-serif);white-space:pre-line;overflow-wrap:anywhere;box-shadow:0 4px 12px #0002;transform:none!important}
+[data-odyssey-floating-tooltip][data-command-tooltip]::first-line{font-weight:600}
 ${customTriggers.split(',').map(s => s + '[data-odyssey-floating-anchor]::after').join(',')}{content:none!important}
 `
   doc.head.append(style)
@@ -87,8 +89,14 @@ ${customTriggers.split(',').map(s => s + '[data-odyssey-floating-anchor]::after'
     const homeApp = el.matches(homeAppTrigger)
     if (homeApp && (el.closest('[inert]') || doc.body.hasAttribute('data-navigation-editing'))) return
     bubble.toggleAttribute('data-home-app-tooltip', homeApp)
-    bubble.toggleAttribute('data-ui-preserve', truncated || el.matches(contactAssistantTrigger))
+    const command = el.matches(commandTrigger)
+    bubble.toggleAttribute('data-command-tooltip', command)
+    bubble.toggleAttribute('data-ui-preserve', truncated || command || el.matches(contactAssistantTrigger))
     bubble.textContent = truncated ? el.textContent : el.hasAttribute('data-odyssey-board-directory') ? '此看板当前的文件目录\n' + el.getAttribute('data-odyssey-board-directory') : el.getAttribute('aria-label') ?? el.title
+    if (command) {
+      const hint = doc.documentElement.dataset.odysseyLocale === 'en' ? 'Control Odyssey by voice or text' : '用语音或文字控制奥德赛'
+      bubble.append('\n' + hint)
+    }
     if (!bubble.textContent) return
     active = el
     if (truncated) resize.observe(el)

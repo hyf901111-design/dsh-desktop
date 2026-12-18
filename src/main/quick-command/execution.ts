@@ -65,7 +65,7 @@ export class CommandExecution {
   dispose() { this.lifetime.abort() }
 
   signalFor(sessionId: string, signal: AbortSignal) {
-    if (!this.running || this.running.sessionId !== sessionId) throw Error('随声指令已停止')
+    if (!this.running || this.running.sessionId !== sessionId) throw Error('当前指令已停止')
     this.running.signal.throwIfAborted()
     return AbortSignal.any([signal, this.running.signal])
   }
@@ -73,14 +73,14 @@ export class CommandExecution {
   async runTool(sessionId: string, signal: AbortSignal, input: unknown, run: (signal: AbortSignal, input: unknown) => Promise<unknown>) {
     const active = this.running
     const {op, name, commandRpcId} = input as {op:string; name?:string; commandRpcId?:string}
-    if (!active) throw Error('随声指令已变化')
+    if (!active) throw Error('当前指令已变化')
     const current = this.signalFor(sessionId, signal)
     current.throwIfAborted()
     // The runtime keeps the old ID until a step actually claims the next
     // utterance. Once claimed, never allow an earlier observation or input.
     if (op === 'call' || commandRpcId) {
       const index = commandRpcId ? active.inputs.findIndex(input => input.id===commandRpcId) : -1
-      if (index < active.current) throw Error('随声指令已变化')
+      if (index < active.current) throw Error('当前指令已变化')
       claim(active,index)
     }
     if (op === 'tools') active.progress('正在读取电脑工具')
@@ -175,7 +175,7 @@ export class CommandExecution {
     if (result.sessionId !== sessionId) throw Error('无法建立独立指令会话')
     let [models] = await Promise.all([
       this.rpc<Models>('session.models', {sessionId}, undefined, signal),
-      this.rpc('session.rename', {sessionId, title:'随声指令'}, undefined, signal)
+      this.rpc('session.rename', {sessionId, title:'Siren beta'}, undefined, signal)
     ])
     // A cold hosted adapter can be registered after session creation. Wait only
     // before submission and keep the original session and model selection.
