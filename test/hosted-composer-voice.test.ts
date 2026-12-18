@@ -2,7 +2,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { afterEach, expect, it, vi } from 'vitest'
 import { WebSocketServer } from 'ws'
-import { connectHostedComposerVoice } from '../src/main/hosted-composer-voice'
+import { connectHostedComposerVoice, transcribeCommand } from '../src/main/hosted-composer-voice'
 import { canGrantComposerMicrophone } from '../src/main/security-policy'
 
 const cleanup: Array<() => void> = []
@@ -65,4 +65,46 @@ it('permits a clean local fallback on denial and closes the socket on account in
   abort.abort()
   expect(receive).toHaveBeenCalledExactlyOnceWith({ type: 'cancelled' })
   await expect.poll(() => server.sockets.clients.size).toBe(0)
+})
+
+it('sends one complete bounded clip in order, ignores partials and resolves on the final transcript', async () => {
+  const server = await socketFixture(true)
+  const audio: Buffer[] = []
+  const source = Buffer.alloc(16000)
+  for(let i=0;i<source.length;i++) source[i]=i%255
+  server.sockets.on('connection', socket=>socket.on('message',(frame,binary)=>{
+    if(binary) {
+      audio.push(Buffer.from(frame as Buffer))
+      socket.send(JSON.stringify({type:'partial',text:'打开浏览器'}))
+    } else if (frame.toString()==='finish') {
+      socket.send(JSON.stringify({type:'state',state:'transcribing'}))
+      socket.send(JSON.stringify({type:'final',text:'打开笔记'}))
+    }
+  }))
+  const text=await transcribeCommand(source,(signal,receive)=>connectHostedComposerVoice({
+    origin:server.url,authorization:'Bearer fixture',signal,receive
+  }),new AbortController().signal)
+  expect(text).toBe('打开笔记')
+  expect(audio.map(frame=>frame.length)).toEqual([6400,6400,3200])
+  expect(Buffer.concat(audio).equals(source)).toBe(true)
+  await expect.poll(()=>server.sockets.clients.size).toBe(0)
+})
+
+it('allows fallback for unavailable or stalled service but never after cancellation or an empty final',async()=>{
+  const pcm=new Uint8Array(6400), capture=new AbortController()
+  const close=vi.fn(), write=vi.fn()
+  await expect(transcribeCommand(pcm,async()=>undefined,capture.signal)).resolves.toBeUndefined()
+  await expect(transcribeCommand(pcm,async(_,receive)=>({write,close,
+    finish:()=>receive({type:'final',text:' '})}),capture.signal)).resolves.toBe('')
+  vi.useFakeTimers()
+  try {
+    const pending=transcribeCommand(pcm,async()=>({write,close,finish:vi.fn()}),capture.signal)
+    await vi.advanceTimersByTimeAsync(5001)
+    await expect(pending).resolves.toBeUndefined()
+    const next=transcribeCommand(pcm,async()=>({write,close,finish:vi.fn()}),capture.signal)
+    capture.abort()
+    await expect(next).resolves.toBe('')
+    expect(write).toHaveBeenCalledTimes(2)
+    expect(close).toHaveBeenCalledTimes(3)
+  } finally {vi.useRealTimers()}
 })

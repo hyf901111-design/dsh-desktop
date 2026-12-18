@@ -1,4 +1,7 @@
 import { EventEmitter } from 'node:events'
+import { CommandController } from '../src/main/quick-command/controller'
+import { confirmedTranscript } from '../src/main/quick-command/voice-intent'
+import type { HostedVoiceEvent } from '../src/main/hosted-composer-voice'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ResearchVoiceController, registerResearchVoiceHandlers } from '../src/main/state/research-voice'
 import { createResearchVoiceBridge } from '../src/preload/research-voice'
@@ -529,4 +532,95 @@ it('delivers only finalized command segments, with the same capture active until
   controller.cancel(req)
   emit({type:'utterance',text:'过期'})
   expect(sink.mock.calls.filter(([e])=>e.type==='utterance').map(([e])=>e.text)).toEqual(['搜索中文','打开第二条'])
+})
+
+it('makes a command clip available once after sign-in, never to a renderer or a signed-out recognizer',async()=>{
+  let signedIn=false
+  const write=vi.fn(), open=vi.fn(async (_:AbortSignal,receive:(message:HostedVoiceEvent)=>void)=>({
+    write,close:vi.fn(),finish:()=>receive({type:'final',text:'打开研究看板'})
+  }))
+  const f=setup('darwin',{cloudAvailable:()=>signedIn,openComposerCloud:open})
+  const sink=vi.fn(), req={sessionId:'command',requestId:'voice'}
+  for(const online of [false,true]){
+    signedIn=online
+    const status=f.controller.startCommand(req,sink)
+    expect(status).toEqual(online ? {ok:true,source:'cloud'} : {ok:true})
+    expect(f.request().startsWith('command-cloud-')).toBe(online)
+    f.emit({type:'state',state:'transcribing'})
+    f.emit({type:'utterance',text:'打开研究',commandPcm:Buffer.alloc(3200)})
+    const [event,run]=sink.mock.calls.at(-1)!
+    expect(event).toEqual({...req,type:'utterance',text:'打开研究'})
+    expect(open).not.toHaveBeenCalled()
+    if(online) {
+      const signal=new AbortController().signal
+      expect(await run(signal)).toBe('打开研究看板')
+      expect(await run(signal)).toBe('')
+      expect(write).toHaveBeenCalledOnce()
+    } else expect(run).toBeUndefined()
+    expect(f.window.delivered).toEqual([])
+    f.controller.cancel(req)
+  }
+})
+
+function commandCapture() {
+  const turns: Array<{signal:AbortSignal,receive:(event:HostedVoiceEvent)=>void}> = []
+  const open=vi.fn(async (signal:AbortSignal,receive:(event:HostedVoiceEvent)=>void)=>{
+    turns.push({signal,receive})
+    return {write:vi.fn(),close:vi.fn(),finish:vi.fn()}
+  })
+  const f=setup('darwin',{cloudAvailable:()=>true,openComposerCloud:open})
+  const run=vi.fn(async (text:string)=>text), draw=vi.fn()
+  const panel=new CommandController(f.controller,{run,dispose:vi.fn(),clientFocused:()=>true},draw)
+  cleanup.push(()=>panel.dispose())
+  panel.microphone()
+  const speak=(text:string,level=.32)=>{
+    f.emit({type:'state',state:'listening'})
+    for(let i=0;i<5;i++)f.emit({type:'level',level})
+    f.emit({type:'state',state:'transcribing'})
+    f.emit({type:'utterance',text,commandPcm:Buffer.alloc(3200)})
+  }
+  return {...f,turns,run,draw,panel,speak}
+}
+
+it('executes only signed-in final commands in order while keeping the next live subtitle visible',async()=>{
+  const f=commandCapture()
+  f.speak('今天的天气真不错')
+  f.speak('打开知识库',.01)
+  f.speak('不要打开插件')
+  f.speak('打开插件')
+  f.speak('收起侧边栏')
+  await vi.waitFor(()=>expect(f.turns).toHaveLength(1))
+  f.emit({type:'partial',text:'打开笔记'})
+  expect(f.draw.mock.lastCall?.[0]).toMatchObject({partial:'打开笔记',hosted:true})
+  f.turns[0]!.receive({type:'partial',text:'打开工作首页'})
+  expect(f.run).not.toHaveBeenCalled()
+  f.turns[0]!.receive({type:'final',text:'打开插件市场'})
+  await vi.waitFor(()=>expect(f.turns).toHaveLength(2))
+  expect(f.draw.mock.lastCall?.[0].partial).toBe('打开笔记')
+  f.turns[1]!.receive({type:'error',code:'network',message:'断线'})
+  f.turns[1]!.receive({type:'final',text:'打开设置'})
+  await vi.waitFor(()=>expect(f.run.mock.calls.map(([text])=>text)).toEqual(['打开插件市场','收起侧边栏']))
+})
+
+it('cancels pending and queued recognition immediately on a stop command or a changed window',async()=>{
+  for (const action of ['停止','停止监听','replace']) {
+    const f=commandCapture()
+    f.speak('打开插件')
+    f.speak('打开知识库')
+    await vi.waitFor(()=>expect(f.turns).toHaveLength(1))
+    if(action==='replace')f.replaceWindow()
+    else f.speak(action)
+    expect(f.turns[0]!.signal.aborted).toBe(true)
+    f.turns[0]!.receive({type:'final',text:'打开笔记'})
+    await new Promise(resolve=>setTimeout(resolve,10))
+    expect(f.run).not.toHaveBeenCalled()
+    expect(f.turns).toHaveLength(1)
+  }
+})
+
+it('vetoes ambient, negative or escalated hosted transcripts and repairs known client homophones',()=>{
+  for(const text of ['','今天天气很好','不要打开插件','打开计算器','删除所有笔记'])
+    expect(confirmedTranscript('打开插件',text,true)).toBeUndefined()
+  expect(confirmedTranscript('发送消息给甲','发送消息给乙',true)).toBeUndefined()
+  expect(confirmedTranscript('新建当前应用会话','新建当前应用绘画',true)).toBe('新建当前应用会话')
 })

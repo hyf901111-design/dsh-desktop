@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { Input } from 'electron'
 import { createResearchVoiceHelper } from './research-voice-helper'
 import { registerTrustedMainWindowHandler, type TrustedWindow } from '../ipc-trust'
-import type { HostedComposerVoice, HostedVoiceEvent } from '../hosted-composer-voice'
+import { transcribeCommand, type CommandTranscriber, type HostedComposerVoice, type OpenHostedVoice } from '../hosted-composer-voice'
 import { usesFocusedResearchVoiceShortcut } from '../../shared/research-voice'
 import type { ResearchVoiceActiveRequest, ResearchVoiceEvent, ResearchVoiceNativeEvent, ResearchVoiceRequest, ResearchVoiceResult, ResearchVoiceState } from '../../shared/research-voice'
 
@@ -41,11 +41,11 @@ type ResearchVoiceOptions = {
   loadLinux?(root: string): ResearchVoiceNative
   loadWindows?(root: string): ResearchVoiceNative
   cloudAvailable?(): boolean
-  openComposerCloud?(signal: AbortSignal, receive: (event: HostedVoiceEvent) => void): Promise<HostedComposerVoice | undefined>
+  openComposerCloud?: OpenHostedVoice
 }
 
 type ActiveResearch = {
-  command?: (event: ResearchVoiceEvent) => void
+  command?: (event: ResearchVoiceEvent, transcribe?: CommandTranscriber) => void
   sessionId: string
   window: ResearchVoiceWindow
   frame: { processId: number; routingId: number }
@@ -54,6 +54,7 @@ type Capture = ResearchVoiceRequest & {
   nativeRequestId: string
   active: ActiveResearch
   state: ResearchVoiceState
+  commandAbort?: AbortController
   cloud?: { abort: AbortController; connection?: HostedComposerVoice }
 }
 const unavailable = (diagnostic?: string): ResearchVoiceResult => ({ ok: false, error: diagnostic || '此设备暂时无法使用语音识别。' })
@@ -106,8 +107,12 @@ export class ResearchVoiceController {
     } catch { return false }
   }
 
+  get commandCloudAvailable() {
+    return this.platform === 'darwin' && !!this.options.openComposerCloud && this.options.cloudAvailable?.() === true
+  }
+
   /** The main-process command panel owns this capture even when another app has focus. */
-  startCommand(value: ResearchVoiceRequest, command: (event: ResearchVoiceEvent) => void): ResearchVoiceResult {
+  startCommand(value: ResearchVoiceRequest, command: NonNullable<ActiveResearch['command']>): ResearchVoiceResult {
     const window = this.options.getMainWindow()
     if (!window || window.isDestroyed() || window.webContents.isDestroyed() || this.disposed) return invalid()
     if (this.capture) return { ok: false, error: '其他语音输入正在使用麦克风。' }
@@ -274,12 +279,14 @@ export class ResearchVoiceController {
     const native = this.ensureNative()
     if (!native) return unavailable(this.nativeFailure)
     // A private native ID prevents late callbacks from matching a reused renderer ID.
-    const capture: Capture = { ...value, nativeRequestId: (active.command ? 'command-' : '') + randomUUID(), active, state: 'authorizing' }
+    const hosted = active.command && this.commandCloudAvailable
+    const prefix = hosted ? 'command-cloud-' : active.command ? 'command-' : ''
+    const capture: Capture = { ...value, nativeRequestId: prefix + randomUUID(), active, state: 'authorizing' }
     this.capture = capture
     this.send(active, { ...value, type: 'state', state: 'authorizing' })
     try {
       native.start(capture.nativeRequestId, this.options.locale || 'zh-CN')
-      return { ok: true }
+      return hosted ? { ok: true, source: 'cloud' } : { ok: true }
     } catch {
       if (this.capture === capture) {
         this.send(active, { ...value, type: 'error', code: 'start-failed', message: '无法开始语音识别，请检查麦克风和语音识别权限后重试。' })
@@ -406,8 +413,23 @@ export class ResearchVoiceController {
       this.send(capture.active, { ...identity, type: 'level', level: Math.max(0, Math.min(1, event.level)) })
     } else if (event.type === 'utterance' && capture.active.command && capture.state === 'transcribing' && typeof event.text === 'string') {
       capture.state = 'listening'
-      this.send(capture.active, { ...identity, type: 'utterance', text: event.text.trim().slice(0, 12_000),
-        ...(event.clearSpeech === true && {clearSpeech:true}) })
+      const utterance = { ...identity, type: 'utterance' as const, text: event.text.trim().slice(0, 12_000),
+        ...(event.clearSpeech === true && {clearSpeech:true}) }
+      // The panel may request one second pass only after the local volume,
+      // intent and stop checks. Never forward audio or the socket to a renderer.
+      const pcm = event.commandPcm
+      const open = this.options.openComposerCloud
+      if (capture.nativeRequestId.startsWith('command-cloud-') && open && pcm instanceof Uint8Array && pcm.byteLength &&
+          this.options.cloudAvailable?.()) {
+        let used = false
+        capture.active.command(utterance, signal => {
+          if (used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve('')
+          used = true
+          if (!this.commandCloudAvailable) return Promise.resolve(undefined)
+          const lifetime = capture.commandAbort ??= new AbortController()
+          return transcribeCommand(pcm, open, AbortSignal.any([signal, lifetime.signal]))
+        })
+      } else this.send(capture.active, utterance)
     } else if (event.type === 'final' && typeof event.text === 'string') {
       this.capture = undefined
       this.closeCloud(capture)
@@ -440,6 +462,7 @@ export class ResearchVoiceController {
   }
 
   private closeCloud(capture: Capture): void {
+    capture.commandAbort?.abort()
     capture.cloud?.abort.abort()
     try { capture.cloud?.connection?.close() } catch { /* The capture is already revoked. */ }
   }
@@ -451,8 +474,8 @@ export class ResearchVoiceController {
     if (!capture) return
     // Revoke first: native cancellation can synchronously emit a terminal callback.
     try {
-      if (capture.cloud) this.closeCloud(capture)
-      else this.native?.cancel(capture.nativeRequestId)
+      this.closeCloud(capture)
+      if (!capture.cloud) this.native?.cancel(capture.nativeRequestId)
     } catch { /* Ownership is already revoked. */ }
     if (notify) this.send(capture.active, { type: 'cancelled', sessionId: capture.sessionId, requestId: capture.requestId })
     this.releaseComposer(capture.active)

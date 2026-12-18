@@ -75,6 +75,20 @@ export function sendRequestKey(text: string) {
   return match ? '发送' + match[1]!.replace(/^(?:然后|之后|后|再|并)?(?:关闭|关掉)/u,'关闭') : ''
 }
 
+// Both reads must be directed speech. Never escalate a local navigation
+// request into desktop automation, or introduce a new consequential action.
+export function confirmedTranscript(local: string, final: string, preferClient: boolean) {
+  const words = clientTranscript(commandTranscript(cleanSpeech(final).replace(address,'').trim(), true), preferClient)
+  if (stopCommand(words) || endListening(words)) return words
+  if (!words || !directedSpeech(words, true, preferClient)) return
+  if (clientCommands(local,preferClient) && !clientCommands(words,preferClient)) return
+  for (const action of ['发送','提交','删除','支付','转账','购买','卸载','安装','授权','确认','清空','密码','验证码']) {
+    if ((words.includes(action) || local.includes(action)) &&
+        words.replace(/[\p{P}\s]/gu,'') !== local.replace(/[\p{P}\s]/gu,'')) return
+  }
+  return words
+}
+
 // The native meter reports sqrt(RMS)*2 at 30 Hz. Use the fourth strongest
 // frame so a single bump cannot establish a speech level. Keep no audio.
 export class VoiceIntent {

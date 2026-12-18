@@ -1,6 +1,7 @@
 // This module runs inside Electron's main process. Keeping AppKit and Speech in
 // that process makes both local keyboard events and privacy prompts belong to
-// Sherlock. No audio is written to disk or sent to a network speech service.
+// Sherlock. Only a completed command can hand off a bounded, in-memory clip
+// to the main process for signed-in recognition. The native module does no network I/O.
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
 #import <AVFoundation/AVFoundation.h>
@@ -31,6 +32,7 @@ struct VoiceEvent {
   std::string type, requestID, state, text, code, message;
   double level = 0;
   bool clearSpeech = false;
+  std::vector<int16_t> commandPcm;
 };
 
 static void SetString(napi_env env, napi_value object, const char *key, const std::string &value) {
@@ -48,6 +50,11 @@ static void DeliverEvent(napi_env env, napi_value callback, void *, void *data) 
   if (!event->requestID.empty()) SetString(env, object, "requestId", event->requestID);
   if (event->type == "state") SetString(env, object, "state", event->state);
   if (event->type == "partial" || event->type == "final" || event->type == "utterance") SetString(env, object, "text", event->text);
+  if (!event->commandPcm.empty()) {
+    napi_value bytes;
+    if (napi_create_buffer_copy(env, event->commandPcm.size()*sizeof(int16_t), event->commandPcm.data(), nullptr, &bytes) == napi_ok)
+      napi_set_named_property(env,object,"commandPcm",bytes);
+  }
   if (event->clearSpeech) {
     napi_value clear;
     napi_get_boolean(env,true,&clear);
@@ -135,11 +142,41 @@ struct CommandSpeech {
   }
 };
 
+// Convert after releasing the audio lock. The next phrase is already being
+// captured. Preserve the original microphone samples, not the local AGC mix.
+static std::vector<int16_t> CommandPcm16(const std::vector<float>& samples, double rate) {
+  if (samples.empty() || rate < 8000 || rate > 96000) return {};
+  @try {
+    AVAudioFormat *source = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:rate channels:1];
+    AVAudioFormat *target = [[AVAudioFormat alloc] initWithCommonFormat:AVAudioPCMFormatInt16
+                                                            sampleRate:16000 channels:1 interleaved:NO];
+    AVAudioConverter *converter = [[AVAudioConverter alloc] initFromFormat:source toFormat:target];
+    AVAudioPCMBuffer *raw = [[AVAudioPCMBuffer alloc] initWithPCMFormat:source frameCapacity:samples.size()];
+    AVAudioPCMBuffer *out = [[AVAudioPCMBuffer alloc] initWithPCMFormat:target
+      frameCapacity:static_cast<AVAudioFrameCount>(std::ceil(samples.size()*16000/rate))+128];
+    if (!converter || !raw.floatChannelData || !out.int16ChannelData) return {};
+    raw.frameLength = static_cast<AVAudioFrameCount>(samples.size());
+    std::copy(samples.begin(),samples.end(),raw.floatChannelData[0]);
+    converter.primeMethod = AVAudioConverterPrimeMethod_None;
+    __block BOOL fed = NO;
+    AVAudioConverterOutputStatus status = [converter convertToBuffer:out error:nil
+      withInputFromBlock:^AVAudioBuffer *(__unused AVAudioPacketCount count, AVAudioConverterInputStatus *state) {
+        if (fed) { *state = AVAudioConverterInputStatus_EndOfStream; return nil; }
+        fed = YES;
+        *state = AVAudioConverterInputStatus_HaveData;
+        return raw;
+      }];
+    if (status == AVAudioConverterOutputStatus_Error || !out.frameLength) return {};
+    return std::vector<int16_t>(out.int16ChannelData[0],out.int16ChannelData[0]+out.frameLength);
+  } @catch (__unused NSException *exception) { return {}; }
+}
+
 @interface SVVoiceSession : NSObject {
 @public
   CommandBackground background;
   CommandSpeech commandSpeech;
   CommandAudio clip;
+  std::vector<int16_t> commandPcm;
   size_t analyzed;
   os_unfair_lock audioLock;
   BOOL acceptsAudio;
@@ -455,12 +492,16 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   session->analyzed = 0;
   SFSpeechAudioBufferRecognitionRequest *next = [self newAudioRequest:session];
   SFSpeechAudioBufferRecognitionRequest *previous = session.request;
+  const bool collect = submit && !session.caution && [session.requestID hasPrefix:@"command-cloud-"];
+  std::vector<float> samples;
   os_unfair_lock_lock(&session->audioLock);
   session.request = next;
+  if (collect && session->clip.eligible()) samples = session->clip.clip();
   session->clip.reset();
   session->heardAudio.store(false);
   session->soundRunSeconds = 0;
   os_unfair_lock_unlock(&session->audioLock);
+  session->commandPcm = CommandPcm16(samples, session->clip.rate);
   if (submit) {
     session.segmentPending = YES;
     session.stoppedAt = Now();
@@ -512,11 +553,13 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     __weak SVVoiceSession *weakSession = session;
     [self recognize:session];
     const BOOL enhance = [session.requestID hasPrefix:@"command-"] && [session.locale hasPrefix:@"zh"];
+    if ([session.requestID hasPrefix:@"command-cloud-"] && format.sampleRate >= 8000 && format.sampleRate <= 96000)
+      session->clip.prepare(format.sampleRate);
 #if SV_ANALYZER
     if (@available(macOS 26.0, *)) {
       if (enhance && [session.locale isEqualToString:@"zh-CN"] && format.channelCount == 1 &&
           format.sampleRate >= 16000 && format.sampleRate <= 96000) {
-        session->clip.prepare(format.sampleRate);
+        if (!session->clip.rate) session->clip.prepare(format.sampleRate);
         [SVCommandAnalyzer check:^(BOOL ready) {
           SVVoiceSession *current = weakSession;
           if (ready && current && !current.finished) current.analyzer = [SVCommandAnalyzer new];
@@ -545,8 +588,8 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
           }
         }
         const double rms = std::sqrt(squares / (static_cast<double>(frames) * channels));
-        if (channels == 1 && buffer.format.sampleRate == current->clip.rate)
-          current->clip.append(buffer.floatChannelData[0],frames);
+        if (buffer.format.sampleRate == current->clip.rate)
+          current->clip.append(buffer.floatChannelData[0],frames,interleaved ? channels : 1);
         if (enhance) audio = current->commandSpeech.buffer(buffer,rms);
         double prior = current->peakRMS.load();
         while (rms > prior && !current->peakRMS.compare_exchange_weak(prior, rms)) {}
@@ -644,6 +687,8 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     event.requestID = session.requestID.UTF8String;
     event.text = text.UTF8String;
     event.clearSpeech = session.clearSpeech;
+    if (!conflict) event.commandPcm = std::move(session->commandPcm);
+    session->commandPcm.clear();
     session.clearSpeech = NO;
     session.retriedIdle = NO;
     session.segmentPending = NO;
@@ -1114,6 +1159,21 @@ static napi_value TestSpeechBuffer(napi_env env, napi_callback_info info) {
   return output;
 }
 
+static napi_value TestCommandAudio(napi_env env, napi_callback_info info) {
+  napi_value values[2]; if (!Arguments(env, info, 2, values)) return nullptr;
+  AddonState *state = State(env); if (!state) return nullptr;
+  SVVoiceSession *session = state->controller.session;
+  double rate = 0;
+  void *bytes = nullptr;
+  size_t length = 0;
+  napi_get_value_double(env,values[0],&rate);
+  if (!session || !(rate>=8000 && rate<=96000) ||
+      napi_get_buffer_info(env,values[1],&bytes,&length)!=napi_ok || length%sizeof(float)) return Undefined(env);
+  session->clip.prepare(rate);
+  session->clip.append(static_cast<float *>(bytes),length/sizeof(float));
+  return Undefined(env);
+}
+
 static napi_value TestTick(napi_env env, napi_callback_info info) {
   napi_value values[5]; if (!Arguments(env, info, 5, values)) return nullptr;
   NSString *requestID = StringArgument(env, values[0], "requestId", 256); if (!requestID) return nullptr;
@@ -1175,6 +1235,7 @@ static napi_value Register(napi_env env, napi_value exports) {
 #if SHERLOCK_VOICE_TESTING
     {"__testAuthorize", nullptr, TestAuthorize, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testResult", nullptr, TestResult, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"__testCommandAudio", nullptr, TestCommandAudio, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testTick", nullptr, TestTick, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testSpeechBuffer", nullptr, TestSpeechBuffer, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testFn", nullptr, TestFn, nullptr, nullptr, nullptr, napi_default, nullptr},

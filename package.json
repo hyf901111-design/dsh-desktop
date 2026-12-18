@@ -312,8 +312,8 @@
         "zip"
       ],
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "EWork Odyssey 需要使用麦克风，将你的语音指令转为研究画布组件。",
-        "NSSpeechRecognitionUsageDescription": "EWork Odyssey 使用语音识别将你的指令转成文字，并在研究画布中执行。"
+        "NSMicrophoneUsageDescription": "EWork Odyssey 使用麦克风接收语音输入和随声指令。登录后默认使用豆包 Seed ASR 转写。",
+        "NSSpeechRecognitionUsageDescription": "EWork Odyssey 使用本机语音识别显示实时文字、识别停止指令，并在云端不可用时继续转写。"
       },
       "entitlements": "build/entitlements.mac.plist"
     },

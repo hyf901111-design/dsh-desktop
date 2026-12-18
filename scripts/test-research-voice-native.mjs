@@ -449,6 +449,33 @@ test('an ordinal or unfinished verb can continue across a short pause', async ()
   native.cancel(id)
 })
 
+test('only a complete hosted command exposes a bounded mono 16k segment, never silence or an overlong suffix', async () => {
+  const phrase = '打开研究看板'
+  for (const [id,rate,seconds,audible,expected] of [
+    ['command-local',48000,1,true,false], ['command-cloud-silent',44100,1,false,false],
+    ['command-cloud-long',48000,14,true,false], ['command-cloud-44',44100,1,true,true],
+    ['command-cloud-16',16000,1,true,true], ['command-cloud-48',48000,1,true,true]
+  ]) {
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    const samples = Float32Array.from({length:rate*seconds}, (_,i) => audible ? .2*Math.sin(i*2*Math.PI*880/rate) : 0)
+    native.__testCommandAudio(rate,Buffer.from(samples.buffer))
+    native.__testResult(id,phrase,false,false)
+    native.__testTick(id,2,.55,true,0)
+    native.__testResult(id,phrase,true,false)
+    await flush()
+    const segment = events.find(e=>e.requestId===id && e.type==='utterance')
+    assert.ok(segment,id)
+    assert.equal(!!segment.commandPcm,expected,id)
+    if (expected) {
+      assert.ok(Math.abs(segment.commandPcm.length-32000)<200)
+      assert.ok(segment.commandPcm.readInt16LE(3000)!==0 || segment.commandPcm.readInt16LE(3002)!==0)
+    }
+    assert.equal(events.some(e=>e.type!=='utterance' && e.commandPcm),false)
+    native.cancel(id)
+  }
+})
+
 test('an Odyssey command can pause before the pane name, and a dropped negation blocks it', async () => {
   const id = 'command-odyssey'
   native.start(id, 'zh-CN')

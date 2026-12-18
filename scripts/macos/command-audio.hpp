@@ -24,7 +24,7 @@ struct CommandAudio {
     blockLow = 1;
     blockCount = 0;
   }
-  void append(const float *pcm, size_t count) {
+  void append(const float *pcm, size_t count, size_t stride = 1) {
     if (ring.empty()) return;
     const double alpha = 1 - std::exp(-1700 / rate);
     const size_t step = static_cast<size_t>(rate * .02);
@@ -32,7 +32,7 @@ struct CommandAudio {
       const size_t n = std::min(step, count-offset);
       double squares = 0;
       for (size_t i=0; i<n; ++i) {
-        const float x = pcm[offset+i];
+        const float x = pcm[(offset+i)*stride];
         ring[total++ % ring.size()] = x;
         low += alpha * (x-low);
         squares += (x-low)*(x-low);

@@ -15,7 +15,7 @@ window.addEventListener('DOMContentLoaded', () => {
   const border = createCommandBorder($('border'))
   main.classList.toggle('solid', process.platform !== 'darwin')
   const dispatch = (action, value) => ipcRenderer.send('quick-command:action', action, value)
-  let state = {}, shortcut = '', draft = ''
+  let state = {}, shortcut = '', draft = '', cloud = false
 
   ipcRenderer.once('quick-command:activate', () => {
     if (!state.speech) border.appear()
@@ -34,14 +34,15 @@ window.addEventListener('DOMContentLoaded', () => {
   function render() {
     const text = !state.speech && !!input.value.trim()
     const message = input.value || state.speech && state.speech !== 'listening' ? '' : state.speechHint || state.message || ''
-    input.placeholder = message ? '' : state.speech ? ({authorizing:'正在开启麦克风…', listening:'正在聆听…', transcribing:'正在识别…'})[state.speech]
+    input.placeholder = message ? '' : state.speech ? ({authorizing:'正在开启麦克风…', listening:state.hosted ? '正在聆听 · 豆包 Seed ASR' : '正在聆听…', transcribing:'正在识别…'})[state.speech]
       : '控制电脑'
     $('send').hidden = !text
     $('mic').hidden = text
     $('stop').hidden = !(state.speech || state.running)
     $('send').title = state.running ? '停止当前任务并发送新指令' : '发送指令'
     $('mic').classList.toggle('active', !!state.speech)
-    $('mic').title = state.speech ? '停止监听' : shortcut ? '连续语音控制 · '+shortcut : '快捷键被占用，点击说话'
+    $('mic').title = state.speech ? (state.hosted ? '停止监听 · 豆包 Seed ASR' : '停止监听') :
+      (shortcut ? '连续语音控制 · '+shortcut : '快捷键被占用，点击说话') + (cloud ? ' · 登录后使用豆包 Seed ASR 识别指令' : '')
     $('status').textContent = message
     $('status').classList.toggle('busy', !!state.running)
     $('more').hidden = true
@@ -73,8 +74,9 @@ window.addEventListener('DOMContentLoaded', () => {
       else submit()
     }
   })
-  ipcRenderer.on('quick-command:shortcut', (_, value) => {
+  ipcRenderer.on('quick-command:shortcut', (_, value, useCloud) => {
     shortcut = value
+    cloud = useCloud === true
     render()
     input.focus()
   })
@@ -95,7 +97,7 @@ window.addEventListener('DOMContentLoaded', () => {
       input.value = state.partial
       input.scrollLeft = input.scrollWidth
     }
-    if (!!state.partial === !!previous.partial && state.speechHint === previous.speechHint && state.message === previous.message && state.speech === previous.speech && state.running === previous.running) return
+    if (state.hosted === previous.hosted && !!state.partial === !!previous.partial && state.speechHint === previous.speechHint && state.message === previous.message && state.speech === previous.speech && state.running === previous.running) return
     expand(false)
     render()
   })

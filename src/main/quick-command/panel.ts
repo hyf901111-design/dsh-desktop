@@ -244,7 +244,7 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
         try { fallback = globalShortcut.register(chord, () => controller.microphone()) } catch { /* button remains available */ }
       }
       window.webContents.send('quick-command:shortcut', bound ? 'Fn + 空格' :
-        fallback ? 'Ctrl + Alt + 空格' : '')
+        fallback ? 'Ctrl + Alt + 空格' : '', voice.commandCloudAvailable)
       contents.send('quick-command:shown', true)
       place()
       if (listen) {

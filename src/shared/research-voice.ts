@@ -25,7 +25,7 @@ export type ResearchVoiceNativeEvent =
   | { type: 'toggle' }
   | { type: 'hold-start' }
   | { type: 'finish' }
-  | (ResearchVoiceCaptureEvent & { requestId: string })
+  | (ResearchVoiceCaptureEvent & { requestId: string; commandPcm?: Uint8Array })
 
 export type ResearchVoiceEvent =
   | { type: 'toggle'; sessionId: string }

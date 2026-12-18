@@ -1,16 +1,18 @@
 import { randomUUID } from 'node:crypto'
+import type { CommandTranscriber } from '../hosted-composer-voice'
 import type { ResearchVoiceController } from '../state/research-voice'
 import type { ResearchVoiceEvent, ResearchVoiceRequest, ResearchVoiceState } from '../../shared/research-voice'
 import type { CommandExecution } from './execution'
 import { clientCommands } from '../../shared/command-navigation'
 import { cleanSpeech, stopCommand } from './utterance'
-import { endListening, sendRequestKey, VoiceIntent } from './voice-intent'
+import { confirmedTranscript, endListening, sendRequestKey, VoiceIntent } from './voice-intent'
 import { GameControls, type GameTarget } from './game'
 
 export type CommandView = {
   speech?: ResearchVoiceState
   partial: string
   speechHint?: string
+  hosted?: boolean
   level: number
   running: boolean
   message: string
@@ -21,6 +23,8 @@ export class CommandController {
   private readonly sessionId = randomUUID()
   private capture?: ResearchVoiceRequest
   private readonly intent = new VoiceIntent()
+  private recognition?: { abort: AbortController; tail: Promise<void>; count: number }
+  private previewRevision = 0
   private pressed = false
   private previewTimer?: ReturnType<typeof setTimeout>
   private loudFrames = 0
@@ -55,7 +59,8 @@ export class CommandController {
     if (this.disposed) return
     if (this.capture) return this.endListening()
     const request = this.capture = {sessionId:this.sessionId, requestId:randomUUID()}
-    const result = this.voice.startCommand(request, event => this.receive(request, event))
+    const result = this.voice.startCommand(request, (event, transcribe) => this.receive(request, event, transcribe))
+    if (result.ok && this.capture === request) this.update({hosted:result.source === 'cloud'})
     if (!result.ok && this.capture === request) this.clearSpeech(result.error || '暂时无法开启麦克风')
   }
 
@@ -71,13 +76,15 @@ export class CommandController {
       this.update({message:''})
     }
     this.capture = undefined
+    this.abortRecognition()
     this.intent.reset()
     this.loudFrames = 0
     clearTimeout(this.previewTimer)
-    this.update({speech:undefined, speechHint:undefined, partial:'', level:0, ...(error && {message:error, error:true})})
+    this.update({speech:undefined, hosted:undefined, speechHint:undefined, partial:'', level:0, ...(error && {message:error, error:true})})
   }
 
   private displaySpeech(partial: string, speechHint?: string, duration?: number) {
+    this.previewRevision++
     clearTimeout(this.previewTimer)
     this.update({partial, speechHint})
     if (duration) this.previewTimer = setTimeout(() => {
@@ -85,7 +92,7 @@ export class CommandController {
     }, duration)
   }
 
-  private receive(request: ResearchVoiceRequest, event: ResearchVoiceEvent) {
+  private receive(request: ResearchVoiceRequest, event: ResearchVoiceEvent, transcribe?: CommandTranscriber) {
     if (this.disposed || request !== this.capture || !('requestId' in event) || event.requestId !== request.requestId) return
     switch (event.type) {
       case 'state': this.update({speech:event.state}); break
@@ -93,6 +100,7 @@ export class CommandController {
       case 'input-restored':
       case 'input-incomplete':
         this.game.release()
+        this.abortRecognition()
         this.intent.reset()
         this.loudFrames = 0
         this.update({level:0})
@@ -111,8 +119,9 @@ export class CommandController {
       case 'cancelled': this.clearSpeech(); break
       case 'utterance': {
         let ignored: string | undefined
+        const preferClient = this.execution.clientFocused?.() ?? false
         const text = this.intent.accept(event.text,Date.now(),message=>{ignored=message},event.clearSpeech,
-          speech=>this.game.recognizes(speech) ? true : this.game.active ? false : undefined, this.execution.clientFocused?.())
+          speech=>this.game.recognizes(speech) ? true : this.game.active ? false : undefined, preferClient)
         this.loudFrames = 0
         this.update({speech:'listening', level:0})
         if (!text) {
@@ -123,19 +132,13 @@ export class CommandController {
           this.endListening()
           return
         }
-        // Repeated spoken send requests during a slow turn must not issue a
-        // second click. A different instruction starts a new operation.
-        const send = sendRequestKey(text)
-        if (send && this.view.running && send === this.lastSend) {
-          this.displaySpeech('', '正在处理，未重复发送', 1600)
-          break
-        }
-        this.lastSend = send
-        // Keep partial speech visible as long as it is being revised. After
-        // acceptance, briefly show the final wording without obscuring a
-        // quick local result. New speech cancels this timer immediately.
-        this.displaySpeech(stopCommand(text) ? '' : text,undefined,240)
-        this.dispatch(text,true)
+        // Stop, cancel and game commands must not wait for a network turn.
+        if (stopCommand(text) || this.game.active || this.game.recognizes(text)) {
+          this.abortRecognition()
+          this.executeSpoken(text,preferClient)
+        } else if (transcribe || this.recognition) {
+          this.recognize(text, preferClient, transcribe)
+        } else this.executeSpoken(text, preferClient)
         break
       }
       case 'final': {
@@ -145,6 +148,54 @@ export class CommandController {
         break
       }
     }
+  }
+
+  private abortRecognition() {
+    this.recognition?.abort.abort()
+    this.recognition = undefined
+  }
+
+  private recognize(local: string, preferClient: boolean, transcribe?: CommandTranscriber) {
+    // One in-flight reservation per microphone. A slow cloud response must
+    // neither overtake the previous instruction nor overwrite live captions.
+    const queue = this.recognition ??= {abort:new AbortController(), tail:Promise.resolve(), count:0}
+    if (queue.count >= 3) {
+      this.displaySpeech('', '语音识别繁忙，请稍后再说', 1400)
+      return
+    }
+    this.displaySpeech(local)
+    const revision = this.previewRevision
+    queue.count++
+    queue.tail = queue.tail.then(async () => {
+      const signal = queue.abort.signal
+      if (signal.aborted || this.disposed) return
+      let cloud: string | undefined
+      try { cloud = await transcribe?.(signal) } catch { /* Transport failure keeps the validated local text. */ }
+      if (signal.aborted || this.disposed) return
+      const text = cloud === undefined ? local : confirmedTranscript(local,cloud,preferClient)
+      const current = revision === this.previewRevision
+      if (!text) {
+        if (current) this.displaySpeech('', '未确认指令，未执行', 1400)
+        return
+      }
+      if (stopCommand(text) || endListening(text)) this.abortRecognition()
+      if (endListening(text)) return this.endListening()
+      this.executeSpoken(text,preferClient,current)
+    }).finally(() => {
+      queue.count--
+      if (!queue.count && this.recognition === queue) this.recognition = undefined
+    })
+  }
+
+  private executeSpoken(text: string, preferClient: boolean, preview = true) {
+    const send = sendRequestKey(text)
+    if (send && this.view.running && send === this.lastSend) {
+      if (preview) this.displaySpeech('', '正在处理，未重复发送', 1600)
+      return
+    }
+    this.lastSend = send
+    if (preview) this.displaySpeech(stopCommand(text) ? '' : text,undefined,240)
+    this.dispatch(text,true,preferClient)
   }
 
   submit(value: string) {
@@ -160,12 +211,13 @@ export class CommandController {
 
   private cancelTasks(keepVoiceReference = false) {
     this.pending = []
+    this.abortRecognition()
     this.lastSend = ''
     if (!keepVoiceReference) this.intent.reset()
     this.task?.abort()
   }
 
-  private dispatch(text: string, spoken: boolean) {
+  private dispatch(text: string, spoken: boolean, preferClient = this.execution.clientFocused?.()) {
     if (this.disposed || !text) return
     if (this.game.active || this.game.recognizes(text)) {
       // Keep the speaker's level reference across a run of game commands.
@@ -185,7 +237,7 @@ export class CommandController {
     this.update({running:true, message:text, error:false})
     // Keep the window context at the end of dictation. An earlier task may
     // move focus before a queued Odyssey command gets its turn.
-    this.pending.push({ text, preferClient: this.execution.clientFocused?.() })
+    this.pending.push({ text, preferClient })
     this.forwardSpeech()
     this.startDrain()
   }
