@@ -1,8 +1,15 @@
 import { ipcMain, screen, type BrowserWindow } from 'electron'
 import { resizeWindowBounds, type ResizeEdge } from '../shared/window-resize'
 
+// Wayland compositors own window placement and cannot use screen-coordinate resizing.
+export function usesX11WindowFrame(ozonePlatform: string, env: NodeJS.ProcessEnv): boolean {
+  if (ozonePlatform && ozonePlatform !== 'auto') return ozonePlatform === 'x11'
+  return Boolean(env.DISPLAY && !env.WAYLAND_DISPLAY && env.XDG_SESSION_TYPE !== 'wayland')
+}
+
 /** Move by screen coordinates and apply the final edge displacement even between resize polls. */
-export function installWindowResize(window: BrowserWindow) {
+export function installWindowResize(window: BrowserWindow, mode: 'move-and-resize' | 'edges-only' = 'move-and-resize') {
+  const edgesOnly = mode === 'edges-only'
   let timer: ReturnType<typeof setInterval> | undefined
   let moveOrigin: {x: number; y: number} | undefined
   let resize: ((dx: number, dy: number) => void) | undefined
@@ -10,6 +17,7 @@ export function installWindowResize(window: BrowserWindow) {
   const channel = 'desktop-window:resize'
   const listener = (event: Electron.IpcMainEvent, gesture: unknown) => {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) return
+    if (edgesOnly && (gesture === 'move' || window.isMaximized() || window.isFullScreen())) return stop()
     if (gesture && typeof gesture === 'object' && 'dx' in gesture && 'dy' in gesture) {
       const {dx, dy} = gesture
       if (window.isFullScreen() || typeof dx !== 'number' || typeof dy !== 'number' ||
@@ -42,6 +50,19 @@ export function installWindowResize(window: BrowserWindow) {
       const point = screen.getCursorScreenPoint()
       resize?.(point.x - origin.x, point.y - origin.y)
     }, 16)
+  }
+  if (edgesOnly) {
+    const syncEdges = () => {
+      if (window.isDestroyed() || window.webContents.isDestroyed()) return
+      const enabled = !window.isMaximized() && !window.isFullScreen()
+      if (!enabled) stop()
+      window.webContents.send('desktop-window:resize-edges', enabled)
+    }
+    window.webContents.on('did-finish-load', syncEdges)
+    window.on('maximize', syncEdges)
+    window.on('unmaximize', syncEdges)
+    window.on('enter-full-screen', syncEdges)
+    window.on('leave-full-screen', syncEdges)
   }
   ipcMain.on(channel, listener)
   window.on('blur', stop)

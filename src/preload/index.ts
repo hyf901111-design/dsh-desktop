@@ -344,6 +344,22 @@ function initializeUi(): void {
     window.addEventListener('unload', mountFigmaMotionController(document), { once: true })
     window.addEventListener('unload', mountFigmaResizeFeedback(document), { once: true })
     if (process.platform === 'darwin') window.addEventListener('unload', mountWindowResize(document, edge => ipcRenderer.send('desktop-window:resize', edge)), { once: true })
+    if (process.platform === 'linux') {
+      let unmountEdges: (() => void) | undefined
+      const syncEdges = (_event: unknown, enabled: boolean) => {
+        if (enabled) {
+          unmountEdges ??= mountWindowResize(document, edge => ipcRenderer.send('desktop-window:resize', edge), 'edges-only')
+        } else {
+          unmountEdges?.()
+          unmountEdges = undefined
+        }
+      }
+      ipcRenderer.on('desktop-window:resize-edges', syncEdges)
+      window.addEventListener('unload', () => {
+        ipcRenderer.removeListener('desktop-window:resize-edges', syncEdges)
+        unmountEdges?.()
+      }, { once: true })
+    }
     window.addEventListener('unload', mountFigmaResponsiveHeader(document), { once: true })
     window.addEventListener('unload', mountNavigationTitlePreview(document), { once: true })
     window.addEventListener('unload', mountFigmaTaskScrollbar(document), { once: true })

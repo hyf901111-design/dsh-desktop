@@ -72,7 +72,7 @@ import { registerConversationBrowser } from './search/conversation-browser'
 import {openClientLink} from './search/open-client-link'
 import { guardUnexpectedErrorDownloads } from './search/research-web-downloads'
 import { readBrowserPage } from './search/browser-page-reader'
-import { installWindowResize } from './window-resize'
+import { installWindowResize, usesX11WindowFrame } from './window-resize'
 import { registerResearchNativeWeb } from './state/research-native-web'
 import { ResearchWebNavigationStore } from './state/research-web-navigation'
 import { ResearchWebSessionPersistence } from './state/research-web-session'
@@ -697,6 +697,7 @@ function createWindow(): BrowserWindow {
   const isWindows = process.platform === 'win32'
   const isLinux = process.platform === 'linux'
   const useDesktopWindowControls = isWindows || isLinux
+  const x11Frame = isLinux && usesX11WindowFrame(app.commandLine.getSwitchValue('ozone-platform'), process.env)
   const window = new BrowserWindow({
     width: 1380,
     height: 900,
@@ -706,6 +707,9 @@ function createWindow(): BrowserWindow {
     title: '',
     icon: desktopIconPath(),
     frame: !isMacOS && !useDesktopWindowControls,
+    // X11 reserves a GTK resize border even with the shadow off. Let the opaque
+    // content fill the window and handle resizing inside its edges instead.
+    ...(isLinux ? { hasShadow: false, transparent: x11Frame } : {}),
     ...(useDesktopWindowControls ? { titleBarStyle: 'hidden' as const, titleBarOverlay: false } : {}),
     ...(isWindows ? { autoHideMenuBar: true } : {}),
     ...(isMacOS
@@ -753,7 +757,8 @@ function createWindow(): BrowserWindow {
     window.setWindowButtonPosition({ x: 12, y: 9 })
   } else {
     window.setMenuBarVisibility(false)
-    if (isLinux) {
+    if (x11Frame) {
+      installWindowResize(window, 'edges-only')
       const python = app.isPackaged ? desktopResourcePath('task-python/bin/python3') : '/usr/bin/python3'
       applyLinuxX11TitleBarHint(window, python, desktopResourcePath('linux/hide-x11-titlebar.py'))
     }

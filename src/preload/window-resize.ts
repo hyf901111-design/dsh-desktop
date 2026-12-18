@@ -2,8 +2,12 @@ export const sessionWindowMoveHeader = '.pI_x6G_centerCol .wSkVaW_root[data-odys
 const windowMoveArea = `[data-odyssey-window-move],${sessionWindowMoveHeader}`
 const headerInteraction = 'button,input,select,textarea,a,summary,[role=button],[role=tab],[role=menu],[role=listbox],[contenteditable]:not([contenteditable=false]),[draggable=true],[aria-haspopup],[tabindex]:not([tabindex="-1"])'
 
-/** Forward the macOS window's resize borders and blank workspace header areas. */
-export function mountWindowResize(doc: Document, send: (gesture: string | { dx: number; dy: number } | null) => void): () => void {
+/** Use internal resize handles. X11 keeps native title-bar dragging. */
+export function mountWindowResize(
+  doc: Document,
+  send: (gesture: string | { dx: number; dy: number } | null) => void,
+  mode: 'move-and-resize' | 'edges-only' = 'move-and-resize'
+): () => void {
   const win = doc.defaultView
   if (!win) return () => {}
   const host = doc.createElement('div')
@@ -11,7 +15,29 @@ export function mountWindowResize(doc: Document, send: (gesture: string | { dx: 
   host.dataset.odysseyWindowResize = ''
   const shadow = host.attachShadow({ mode: 'closed' })
   const style = doc.createElement('style')
-  style.textContent = `:host{position:fixed;inset:0;z-index:2147483647;pointer-events:none}div{position:absolute;pointer-events:auto;-webkit-app-region:no-drag;touch-action:none} [data-edge=n],[data-edge=s]{left:24px;right:24px;height:10px;cursor:ns-resize}[data-edge=n]{top:0}[data-edge=s]{bottom:0}[data-edge=e],[data-edge=w]{top:24px;bottom:24px;width:10px;cursor:ew-resize}[data-edge=e]{right:0}[data-edge=w]{left:0}[data-edge=ne],[data-edge=nw],[data-edge=se],[data-edge=sw]{width:24px;height:24px}[data-edge=ne],[data-edge=nw]{top:0}[data-edge=se],[data-edge=sw]{bottom:0}[data-edge=ne],[data-edge=se]{right:0}[data-edge=nw],[data-edge=sw]{left:0}[data-edge=nw]{clip-path:polygon(0 0,100% 0,100% 10px,10px 10px,10px 100%,0 100%)}[data-edge=ne]{clip-path:polygon(0 0,100% 0,100% 100%,14px 100%,14px 10px,0 10px)}[data-edge=sw]{clip-path:polygon(0 0,10px 0,10px 14px,100% 14px,100% 100%,0 100%)}[data-edge=se]{clip-path:polygon(14px 0,100% 0,100% 100%,0 100%,0 14px,14px 14px)}[data-edge=nw],[data-edge=se]{cursor:nwse-resize}[data-edge=ne],[data-edge=sw]{cursor:nesw-resize}`
+  const size = mode === 'edges-only' ? 5 : 10
+  const inset = 24 - size
+  style.textContent = `
+    :host{position:fixed;inset:0;z-index:2147483647;pointer-events:none}
+    div{position:absolute;pointer-events:auto;-webkit-app-region:no-drag;touch-action:none}
+    [data-edge=n],[data-edge=s]{left:24px;right:24px;height:${size}px;cursor:ns-resize}
+    [data-edge=n]{top:0}
+    [data-edge=s]{bottom:0}
+    [data-edge=e],[data-edge=w]{top:24px;bottom:24px;width:${size}px;cursor:ew-resize}
+    [data-edge=e]{right:0}
+    [data-edge=w]{left:0}
+    [data-edge=ne],[data-edge=nw],[data-edge=se],[data-edge=sw]{width:24px;height:24px}
+    [data-edge=ne],[data-edge=nw]{top:0}
+    [data-edge=se],[data-edge=sw]{bottom:0}
+    [data-edge=ne],[data-edge=se]{right:0}
+    [data-edge=nw],[data-edge=sw]{left:0}
+    [data-edge=nw]{clip-path:polygon(0 0,100% 0,100% ${size}px,${size}px ${size}px,${size}px 100%,0 100%)}
+    [data-edge=ne]{clip-path:polygon(0 0,100% 0,100% 100%,${inset}px 100%,${inset}px ${size}px,0 ${size}px)}
+    [data-edge=sw]{clip-path:polygon(0 0,${size}px 0,${size}px ${inset}px,100% ${inset}px,100% 100%,0 100%)}
+    [data-edge=se]{clip-path:polygon(${inset}px 0,100% 0,100% 100%,0 100%,0 ${inset}px,${inset}px ${inset}px)}
+    [data-edge=nw],[data-edge=se]{cursor:nwse-resize}
+    [data-edge=ne],[data-edge=sw]{cursor:nesw-resize}
+  `
   shadow.append(style)
   let active = false
   let origin: { pointerId: number; operation: string; x: number; y: number; dx: number; dy: number } | undefined
@@ -56,15 +82,19 @@ export function mountWindowResize(doc: Document, send: (gesture: string | { dx: 
     if (target.contains(event.target.closest(headerInteraction))) return
     start(target, 'move', event)
   }
-  doc.documentElement.setAttribute('data-odyssey-native-window-move', '')
-  doc.addEventListener('pointerdown', move)
+  if (mode === 'move-and-resize') {
+    doc.documentElement.setAttribute('data-odyssey-native-window-move', '')
+    doc.addEventListener('pointerdown', move)
+  }
   // The application can replace body children during its initial React mount.
   doc.documentElement.append(host)
   return () => {
     stop()
     host.remove()
-    doc.documentElement.removeAttribute('data-odyssey-native-window-move')
-    doc.removeEventListener('pointerdown', move)
+    if (mode === 'move-and-resize') {
+      doc.documentElement.removeAttribute('data-odyssey-native-window-move')
+      doc.removeEventListener('pointerdown', move)
+    }
     win.removeEventListener('pointermove', moveWindow, true)
     win.removeEventListener('pointerup', finish, true)
     win.removeEventListener('pointercancel', stop, true)

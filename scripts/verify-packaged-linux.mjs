@@ -222,6 +222,8 @@ try {
     const property = (name, format) => execFileSync('xprop', ['-id', id, ...(format ? ['-f', name, format] : []), name], { encoding: 'utf8', timeout: 4000 })
     assert.match(property('WM_CLASS'), /com\.evanarts\.sherlock/)
     assert.match(property('_NET_FRAME_EXTENTS'), /0, 0, 0, 0|not found/, 'The system must not add a title bar')
+    // Window-manager decorations and Chromium's client-side GTK insets are independent.
+    assert.match(property('_GTK_FRAME_EXTENTS'), /0, 0, 0, 0\s*$|not found|no such atom/, 'No GTK resize border should surround the content')
     if (process.env.EWORK_VERIFY_X11_DDE_HINT === '1') {
       assert.match(property('_DEEPIN_NO_TITLEBAR', '8c'), /= 1\s*$/, 'The DDE window hint must be set on the app window')
     }
