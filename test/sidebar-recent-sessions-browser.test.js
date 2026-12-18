@@ -189,6 +189,70 @@ it.each(['first', 'rebind'])('keeps remote board order on %s binding and promote
   } finally { await page.close() }
 })
 
+it('shows the same saved drafts in Manage and Create, with no unrelated session or duplicate project', async () => {
+  const page = await browser.newPage(), errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.setDefaultTimeout(2500)
+  await page.route('https://projects.test/**', route => route.fulfill({contentType:'text/html',
+    body:'<!doctype html><meta charset=utf-8><div id="root"></div>'}))
+  await page.addInitScript(sources => { window.native = sources }, native)
+  const select = app => page.evaluate(value => {
+    if (value) document.documentElement.dataset.sidebarFilter = value
+    else delete document.documentElement.dataset.sidebarFilter
+    document.dispatchEvent(new Event('sherlock:sidebar-filter'))
+  }, app)
+  try {
+    await page.goto('https://projects.test/?workspace-actions&app-directory')
+    await page.addScriptTag({content:bundle})
+    await page.addStyleTag({content:style})
+    const toggle = page.locator('[data-sidebar-session-view]')
+    await toggle.waitFor()
+    await page.evaluate(() => {
+      window.entries = [
+        {id:'first', name:'同名项目', updatedAt:1731067200000, draftSessionIds:['deleted','review','product']},
+        {id:'second', name:'同名项目', updatedAt:1701040200000, draftSessionIds:['product']},
+        {id:'new', name:'未绑定草稿', updatedAt:1701020200000}
+      ]
+      window.dshDesktop = {...window.dshDesktop,
+        appFactorySidebarProjects:async()=>window.entries,
+        appFactoryOpenSidebarProject:async id=>{
+          document.body.dataset.appFactoryProject=id
+          document.dispatchEvent(new Event('sherlock:app-factory-projects-change'))
+        }}
+    })
+    const rail = page.getByRole('navigation',{name:'最近项目'})
+    const keys = () => rail.locator('[data-recent-key]').evaluateAll(nodes=>nodes.map(n=>n.dataset.recentKey))
+    await select('manage-apps')
+    await expect.poll(keys).toEqual(['workspace:one','second','workspace:two','first','ungrouped','new'])
+    expect(await page.locator('[data-srb-workspace-list]').isVisible()).toBe(false)
+    expect(await rail.locator('[aria-current]').count()).toBe(0)
+    await rail.locator('[data-project-folder]').first().click()
+    expect(await rail.locator('[data-recent-key=second]').count()).toBe(0)
+    await toggle.click()
+    await expect.poll(keys).toEqual(['first','second','new'])
+    expect(new Set(await rail.locator('small').allTextContents()).size).toBe(2)
+    await select('app-factory')
+    await expect.poll(keys).toEqual(['first','second','new'])
+    await rail.locator('[data-recent-key=second]').click()
+    await expect.poll(()=>rail.locator('[aria-current=true]').getAttribute('data-recent-key')).toBe('second')
+    await page.evaluate(() => {
+      window.entries = [{...window.entries[1], name:'已改名'}]
+      document.dispatchEvent(new Event('sherlock:app-factory-projects-change'))
+    })
+    await rail.getByText('已改名').waitFor()
+    expect(await keys()).toEqual(['second'])
+    await page.evaluate(() => {
+      window.entries = []
+      document.dispatchEvent(new Event('sherlock:app-factory-projects-change'))
+    })
+    await rail.getByText('还没有项目。').waitFor()
+    await select('')
+    await page.getByRole('navigation',{name:'最近使用的会话'}).waitFor()
+    expect(await rail.count()).toBe(0)
+    expect(errors).toEqual([])
+  } finally { await page.close() }
+})
+
 it('shares the sidebar order across Home, Chat, apps and collapsed previews while filtering each list', async () => {
   const page = await browser.newPage(), errors = []
   page.setDefaultTimeout(2200)

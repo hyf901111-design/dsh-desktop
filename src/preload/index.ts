@@ -1259,6 +1259,8 @@ contextBridge.exposeInMainWorld(
       if(!owner)throw Error('当前账户尚未就绪。')
       return ipcRenderer.invoke('app-factory:project','previewMarks',owner,projectId,value)
     },
+    appFactorySidebarProjects: () => appFactory?.sidebarProjects() ?? Promise.resolve([]),
+    appFactoryOpenSidebarProject: async (id:string) => appFactory?.openSidebarProject(id),
     appFactoryConversations:(projectId:string, visibleIds:string[])=>appFactory?.conversations(projectId,visibleIds) ?? Promise.resolve([]),
     appFactoryConversationLocation:(sessionId:string)=>appFactory?.conversationLocation(sessionId),
     appFactoryRestoreConversation:(sessionId:string,location:import('../shared/app-factory-projects').FactoryConversationLocation)=>appFactory?.restoreConversation(sessionId,location),

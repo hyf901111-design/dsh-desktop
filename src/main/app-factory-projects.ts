@@ -51,7 +51,16 @@ export class FactoryProjectStore {
         ) AS hasRelease
         FROM projects p WHERE p.owner=? ORDER BY p.updatedAt DESC
       `).all(owner)
-      return records.map(record => ({...record, hasRelease: Boolean(record.hasRelease)}))
+      // Match the draft restore order without opening a session or scanning its history.
+      const bindings = new Map<string, string[]>()
+      for (const row of db.prepare(`SELECT id, sessionId FROM project_conversations
+        WHERE owner=? AND draftActiveAt IS NOT NULL ORDER BY draftActiveAt DESC, sessionId`).all(owner)) {
+        const id = String(row.id)
+        if (!bindings.has(id)) bindings.set(id, [])
+        bindings.get(id)!.push(String(row.sessionId))
+      }
+      return records.map(record => ({...record, hasRelease: Boolean(record.hasRelease),
+        draftSessionIds: bindings.get(String(record.id)) ?? []}))
     }
     if(!isFactoryAppId(id))throw Error('无效的应用项目。')
     // A crash can occur after the catalog's atomic rename but before this SQLite

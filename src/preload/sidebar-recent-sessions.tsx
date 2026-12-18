@@ -2,6 +2,7 @@ import * as React from 'react'
 import { IconEllipsisOutline16, Menu, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
 import { sidebarEditsKey, parseSidebarTimes } from '../shared/sidebar-session-storage.mjs'
 import { projectSkillText } from '../shared/skill-display.mjs'
+import type { FactorySidebarProject } from '../shared/app-factory-projects'
 import type { ResearchBoardsState } from '../shared/research-boards'
 import { sidebarContentTimes, subscribeSidebarUsage } from '../../scripts/lib/sidebar-session-recency.mjs'
 import { openSidebarAppSession, sidebarFilter } from './sidebar-app-sessions'
@@ -135,8 +136,8 @@ function RecentSessionActions({ row, menu }: { row: RecentSession; menu: Session
 
 // A recent row is 32 CSS pixels high with a 2-pixel grid gap (figma-b-icons.css).
 const rowHeight = 32, rowGap = 2, stride = rowHeight + rowGap, overscan = 6
-function RecentViewport({ rows, label, empty, render }: {
-  rows: RecentSession[]; label: string; empty: React.ReactNode; render: (row: RecentSession) => React.ReactElement
+function RecentViewport<Row extends {key:string}>({ rows, label, empty, render }: {
+  rows: Row[]; label: string; empty: React.ReactNode; render: (row: Row) => React.ReactElement
 }) {
   const nav = React.useRef<HTMLElement>(null)
   const [range, setRange] = React.useState({ start: 0, end: 32 })
@@ -194,6 +195,89 @@ function RecentViewport({ rows, label, empty, render }: {
   </nav>
 }
 
+type ProjectRow = { key: string; project: FactorySidebarProject } | { key: string; folder: string }
+type ProjectBridge = {
+  appFactorySidebarProjects(): Promise<FactorySidebarProject[]>
+  appFactoryOpenSidebarProject(id: string): Promise<void>
+}
+
+// A project can have several draft chats or none. Project identity, never
+// title or the underlying Home session, controls selection in both views.
+function FactoryProjects({page, english, directory}: {page: ResearchBoardsPage; english: boolean; directory?: boolean}) {
+  const bridge = (window as Window & {dshDesktop?: ProjectBridge}).dshDesktop
+  const [projects, setProjects] = React.useState<FactorySidebarProject[]>()
+  const [failed, setFailed] = React.useState(false)
+  const [collapsed, setCollapsed] = React.useState(new Set<string>())
+  const [revision, reload] = React.useReducer(n => n + 1, 0)
+  React.useLayoutEffect(() => {
+    document.addEventListener('sherlock:app-factory-projects-change', reload)
+    return () => document.removeEventListener('sherlock:app-factory-projects-change', reload)
+  }, [])
+  React.useEffect(() => {
+    let current = true
+    setFailed(false)
+    if (!bridge?.appFactorySidebarProjects) { setFailed(true); return }
+    bridge.appFactorySidebarProjects().then(rows => {
+      if (current) setProjects(rows)
+    }, () => {
+      if (current) { setProjects(undefined); setFailed(true) }
+    })
+    return () => { current = false }
+  }, [bridge, revision])
+  const selected = document.body.dataset.appFactoryProject
+  const names = new Set<string>(), duplicates = new Set<string>()
+  const records = (projects ?? []).map(project => {
+    if (names.has(project.name)) duplicates.add(project.name)
+    names.add(project.name)
+    return {key:project.id, project}
+  })
+  let rows: ProjectRow[] = records
+  if (directory && records.length) {
+    const folders = new Map<string, {title:string; children:ProjectRow[]}>()
+    const membership = new Map<string, string>()
+    for (const group of page.switcherGroups(english)) {
+      if (!group.key.startsWith('workspace:') && group.key !== 'ungrouped') continue
+      folders.set(group.key, {title:group.title, children:[]})
+      for (const row of group.rows) if (row.sessionId) membership.set(row.sessionId, group.key)
+    }
+    if (!folders.has('ungrouped')) folders.set('ungrouped', {title:english ? 'Ungrouped' : '未分组', children:[]})
+    for (const row of records) {
+      const id = row.project.draftSessionIds?.find(id => membership.has(id))
+      folders.get(id ? membership.get(id)! : 'ungrouped')!.children.push(row)
+    }
+    rows = []
+    for (const [key, {title, children}] of folders) if (children.length) {
+      rows.push({key, folder:title})
+      if (!collapsed.has(key)) rows.push(...children)
+    }
+  }
+  return <RecentViewport rows={rows} label={english ? 'Recent projects' : '最近项目'}
+    empty={failed ? <button type="button" data-recent-key="retry" onClick={reload}>{english ? 'Retry loading projects' : '重新加载项目'}</button>
+      : projects ? <p>{english ? 'No projects yet.' : '还没有项目。'}</p>
+      : <div data-recent-loading="" role="status" aria-busy="true"><i/><i/><i/></div>}
+    render={row => {
+      if ('folder' in row) return <div key={row.key} data-sidebar-recent-row="">
+        <button type="button" data-recent-key={row.key} data-project-folder="" aria-expanded={!collapsed.has(row.key)}
+          onClick={() => setCollapsed(previous => {
+            const next = new Set(previous)
+            if (!next.delete(row.key)) next.add(row.key)
+            return next
+          })}><span data-ui-preserve="">{row.folder}</span></button>
+      </div>
+      const {id, name, updatedAt} = row.project
+      const hint = duplicates.has(name) ? new Date(updatedAt).toLocaleString(english ? 'en-US' : 'zh-CN',
+        {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hour12:false}) : ''
+      return <div key={id} data-sidebar-recent-row="">
+        <button type="button" data-recent-key={id} data-project-nested={directory || undefined}
+          aria-current={id === selected ? 'true' : undefined} title={hint ? name + ' · ' + hint : name}
+          onClick={() => void bridge?.appFactoryOpenSidebarProject(id).catch(error => page.showError(error))}>
+          <span data-ui-preserve="">{name}</span>
+          {hint && <small data-ui-preserve="">{hint}</small>}
+        </button>
+      </div>
+    }}/>
+}
+
 export function SidebarRecentSessions({ page, english, directory }: { page: ResearchBoardsPage; english: boolean; directory?: boolean }) {
   const [, refresh] = React.useReducer(n => n + 1, 0)
   React.useLayoutEffect(() => {
@@ -214,8 +298,10 @@ export function SidebarRecentSessions({ page, english, directory }: { page: Rese
       window.removeEventListener('sherlock:research-session-engaged', refresh)
     }
   }, [page])
+  const filter = document.documentElement.dataset.sidebarFilter
+  const factory = filter === 'app-factory' || filter === 'manage-apps'
   const app = sidebarFilter(document)
-  const rows = page.recentSessions(english, app)
+  const rows = factory ? [] : page.recentSessions(english, app)
   // These apps have no document of their own. A blank right pane must not
   // select the background document in either version of the session list.
   const mode = app === 'plugin' ? 'integrations' : app === 'scheduled' ? 'scheduled' : undefined
@@ -251,6 +337,7 @@ export function SidebarRecentSessions({ page, english, directory }: { page: Rese
       window.dispatchEvent(new Event('sherlock:sidebar-directory'))
     }
   }, [app, visibleIds, page, activeConversation])
+  if (factory) return <FactoryProjects page={page} english={english} directory={directory} />
   if (directory) return null
   const sessionMenu = (window as Window & { __sherlockWorkspaceSidebarSkin?: {
     recentSessionMenu?(title: string, english: boolean): SessionMenu

@@ -151,6 +151,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     const snapshot: ProjectVersion | undefined = label ? {...edit, versionId:win.crypto.randomUUID(), createdAt:p.updatedAt, label} : undefined
     const done = queue.then(async () => {
       p.revision = await projects.save(edit, p.revision, snapshot)
+      if (p.owner === profile) projectsChanged()
       if (sessionId) recordSidebarSessionUse(sessionId)
       return snapshot
     })
@@ -159,6 +160,10 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   }
   function closeDialog() { const hide = dismiss; dismiss = undefined; hide?.() }
   function clearWorkspace() {
+    directory = undefined
+    projectList = undefined
+    win.clearTimeout(projectRefresh)
+    delete doc.body.dataset.appFactoryEntry
     closeDialog()
     clearBoard?.(); clearBoard = undefined
     previewMarks?.dispose(); previewMarks=undefined
@@ -206,7 +211,10 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     if (!p || p.id !== projectId || !current(p)) throw Error('当前应用已切换。')
     await queue
     if (!current(p) || scope!==conversationScope()) throw Error('当前应用已切换。')
-    if (p.revision || scope==='published') await projects.bindConversation(p.owner, p.id, sessionId, scope)
+    if (p.revision || scope==='published') {
+      await projects.bindConversation(p.owner, p.id, sessionId, scope)
+      if (scope === 'draft' && current(p)) projectsChanged()
+    }
   }
   function showProjectConversations(anchor: HTMLButtonElement, p: ProjectDraft) {
     return factoryConversationMenu(doc, anchor, {
@@ -247,6 +255,60 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   }
   function listingFor(id:string) {
     return isFactoryAppId(id) ? getFactoryAppListing(id) : undefined
+  }
+  // Both entry points and the directory use the same ordered project snapshot.
+  // Do not look up or create a conversation until a project is actually opened.
+  let directory: ReturnType<typeof mountFactoryProjectDirectory> | undefined
+  let projectList: Promise<ReturnType<typeof factoryProjectSummary>[]> | undefined
+  let projectRefresh: number | undefined
+  function readProjectList() {
+    const owner = profile
+    if (!owner || !active() || view === 'run') return Promise.resolve([])
+    if (!projectList) {
+      const request = queue.then(async () => {
+        if (!active() || owner !== profile) return []
+        const rows = await projects.list(owner)
+        if (!active() || owner !== profile) return []
+        return rows.map(entry => factoryProjectSummary(entry, listingFor(entry.id)))
+      })
+      projectList = request
+      void request.catch(() => { if (projectList === request) projectList = undefined })
+    }
+    return projectList
+  }
+  function projectsChanged() {
+    projectList = undefined
+    if (!active() || view === 'run') return
+    win.clearTimeout(projectRefresh)
+    projectRefresh = win.setTimeout(() => {
+      void directory?.refresh().catch(report)
+      doc.dispatchEvent(new win.Event('sherlock:app-factory-projects-change'))
+    }, 100)
+  }
+  async function sidebarProjects() {
+    const owner = profile
+    const rows = await readProjectList()
+    if (!active() || owner !== profile || view === 'run') return []
+    return rows.map(({id, name, updatedAt, draftSessionIds}) => ({id, name, updatedAt, draftSessionIds}))
+  }
+  let projectSelection = 0
+  async function openSidebarProject(id: string) {
+    if (!isFactoryAppId(id) || !active() || view === 'run' || !profile) return
+    doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
+    if (directory) return directory.open(id)
+    closeDialog()
+    return selectDraft(profile, id)
+  }
+  async function selectDraft(owner: string, id: string, menu?: HTMLElement) {
+    const ticket = ++projectSelection, mark = epoch
+    if (project?.id === id && view !== 'home') { closeDialog(); return }
+    const valid = () => ticket === projectSelection && mark === epoch && owner === profile && active() && (!menu || menu.isConnected)
+    await queue
+    if (!valid()) return
+    const draft = await projects.load(owner, id)
+    if (!valid()) return
+    if (!draft) { projectsChanged(); return }
+    change(draft.html ? 'preview' : 'board', draft)
   }
   function updateDraftTitle(name: string) {
     const switcher=header.querySelector<HTMLButtonElement>('.af-project-switch')
@@ -412,11 +474,14 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     if(project!==p || view!==next)rememberConversationView()
     if(p && next!=='run')p=residentDraft(p.id)?.draft??p
     epoch++; clearWorkspace(); project=p; view=next
+    if (next !== 'run') doc.body.dataset.appFactoryEntry =
+      host.current()?.route === manageAppsRoute ? manageAppsRoute : 'app-factory'
     rememberPage()
     setChatScope(keepCurrent,createSession,restoreSession)
     syncGeneration()
     agent.releaseInactive()
     delete doc.body.dataset.appFactoryAppId
+    doc.dispatchEvent(new win.Event('sherlock:app-factory-projects-change'))
     if(next==='home'){
       const brand=el('span','af-factory-title',createAppLabel)
       brand.prepend(plus());header.append(brand)
@@ -498,18 +563,14 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     if(managedDirectory)root.setAttribute('aria-label',title)
     const updateTopbar = mountProjectDirectoryTopbar(header, back)
     updateTopbar(title, `url("${managedDirectory ? factoryManagementIcon : factoryPlusIcon}")`, backLabel)
-    mountFactoryProjectDirectory(content, {
-      read: async () => {
-        await queue
-        if (!isOpen()) return []
-        return (await projects.list(owner)).map(entry => factoryProjectSummary(entry, listingFor(entry.id)))
-      },
+    directory = mountFactoryProjectDirectory(content, {
+      read: readProjectList,
       async select(action, entry, anchor, target) {
         await queue
         if (!isOpen() || !target.active()) return
         const draft = await projects.load(owner, entry.id)
         if (!isOpen() || !target.active()) return
-        if (!draft) { await target.refresh(); return }
+        if (!draft) { projectsChanged(); return }
         if (action === 'edit') change(draft.html ? 'preview' : 'board', draft)
         else if (action === 'manage') await manage(draft, target)
         else confirmDelete(draft, anchor, target)
@@ -531,22 +592,13 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     })
     if (!menu) return
     const list = menu.list
-    let selection = 0
-    await queue
-    const records = await projects.list(owner)
+    const records = await readProjectList()
     if (!list.isConnected || !active() || profile !== owner) return
     if (!records.length) list.append(el('p', 'af-menu-empty', '还没有项目。'))
     for (const entry of records) {
       const selected = project?.id === entry.id
-      const {name, state} = factoryProjectSummary(entry, listingFor(entry.id))
-      const row = button(name, async () => {
-        if (selected) { closeDialog(); return }
-        const mark = ++selection
-        const result = await projects.load(owner, entry.id)
-        if (mark === selection && list.isConnected && result && active() && owner === profile) {
-          change(result.html ? 'preview' : 'board', result)
-        }
-      })
+      const {name, state} = entry
+      const row = button(name, () => selectDraft(owner, entry.id, list))
       factoryMenuItem(row, 'project', {status: state, checked: selected})
       row.title = name + ' · ' + state
       list.append(row)
@@ -689,6 +741,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         if(latest && latest.revision!==revision)throw Error('项目已更新，请重新打开后删除。')
         unpublishFactoryApp(p.id,p.owner)
         await projects.remove(p.owner,p.id,revision)
+        if (profile === p.owner) projectsChanged()
         residentDrafts.delete(p.id)
         agent.releaseInactive()
         removeFactoryAppListing(p.id,p.owner)
@@ -1185,7 +1238,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   }
   const cancelIconRequests = () => iconRequests.forEach(request => request.abort())
   const identity=()=>{
-    if(profile===getFactoryProfile())return
+    if(profile===getFactoryProfile()) { projectsChanged(); return }
     cancelIconRequests()
     host.close('app-factory')
     profile=getFactoryProfile()
@@ -1196,7 +1249,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   doc.addEventListener('sherlock:app-factory-session-change',generationSessionChanged)
   for(const name of selectionEvents)doc.addEventListener(name,invalidateHistory)
   return {
-    conversations, bindConversation, restoreConversation, playDocumentCompareDemo: runDocumentCompareDemo,
+    conversations, bindConversation, restoreConversation, sidebarProjects, openSidebarProject,
+    playDocumentCompareDemo: runDocumentCompareDemo,
     conversationLocation:(id:string)=>{
       const owner=getFactoryProfile()
       return owner?projects.conversationLocation(owner,id):Promise.resolve(undefined)

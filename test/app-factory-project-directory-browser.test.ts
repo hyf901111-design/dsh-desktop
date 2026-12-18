@@ -92,7 +92,7 @@ it('opens the central project directory and edits, manages and confirms deletion
     })
     await page.route('https://factory.test/',(route:any)=>route.fulfill({contentType:'text/html; charset=utf-8',
       body:'<title>EWork Odyssey</title><link rel="icon" href="data:,"><style>body{margin:0}main{position:fixed;inset:14px 270px 20px 90px}</style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div class="hHd-Xa_newSessionGroup"></div></aside><main class="pI_x6G_centerCol"><section class="wSkVaW_root" data-odyssey-page="home" data-ework-turn-session="empty-workspace-chat"><div class="wSkVaW_composerHero"><div class="uV2eYG_card"></div></div></section></main><aside data-dsh-panel-host data-fixture-right><button>右栏</button></aside>'}))
-    await page.route(/^https:\/\/factory\.test\/odyssey-home-[a-z]+-28\.svg$/,(route:any)=>route.fulfill({
+    await page.route(/^https:\/\/factory\.test\/(?:odyssey-home-[a-z]+-28|figma-check)\.svg$/,(route:any)=>route.fulfill({
       contentType:'image/svg+xml',body:decodeURIComponent(icon.split(',')[1]!)
     }))
     await page.goto('https://factory.test/')
@@ -101,10 +101,17 @@ it('opens the central project directory and edits, manages and confirms deletion
     const homeTray = page.getByRole('navigation',{name:'应用快捷入口'})
     const rightPane = page.getByRole('button',{name:'右栏',exact:true})
     const manager = page.getByRole('region',{name:'管理我的应用',exact:true})
+    const sidebarProjects = () => page.evaluate(() => (window as any).factory.sidebarProjects())
+    const sidebarFilter = () => page.evaluate(() => document.documentElement.dataset.sidebarFilter)
     for (const originallyOpen of [false, true]) {
       if (originallyOpen) await rightPane.click()
       await homeTray.getByRole('button',{name:'管理我的应用',exact:true}).click()
       await manager.getByRole('heading',{name:'最近项目',exact:true}).waitFor()
+      await expect.poll(sidebarFilter).toBe('manage-apps')
+      await manager.locator('li[data-project-id]').nth(2).waitFor()
+      const ids = await manager.locator('li[data-project-id]').evaluateAll((nodes:HTMLElement[])=>nodes.map(n=>n.dataset.projectId))
+      expect((await sidebarProjects()).map((p:ProjectDraft)=>p.id)).toEqual(ids)
+      expect(ids).toHaveLength(3)
       expect(await rightPane.getAttribute('aria-expanded')).toBe('true')
       if (originallyOpen) await rightPane.click()
       await manager.getByRole('button',{name:'返回上一页'}).click()
@@ -114,6 +121,8 @@ it('opens the central project directory and edits, manages and confirms deletion
     await page.evaluate(()=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory')))
     const creator = page.getByRole('region',{name:'创建新应用',exact:true})
     await creator.getByRole('heading',{name:'创建新应用',exact:true}).waitFor()
+    await expect.poll(sidebarFilter).toBe('app-factory')
+    expect(await sidebarProjects()).toHaveLength(3)
     await creator.getByRole('button',{name:'最近项目'}).click()
     expect(await creator.locator('.af-directory-brand').textContent()).toBe('创建新应用')
     expect(await creator.getByRole('button',{name:'返回「创建新应用」'}).getAttribute('title')).toBe('返回「创建新应用」')
@@ -156,7 +165,7 @@ it('opens the central project directory and edits, manages and confirms deletion
     // A delayed load for one of two identically named projects cannot open over the other row's confirmation.
     let resume!: () => void
     delay = new Promise(resolve=>{resume=resolve})
-    await control(draft.id,'管理').click()
+    await page.evaluate((id:string)=>(window as any).factory.openSidebarProject(id),draft.id)
     await control(released.id,'删除').click()
     const confirm = page.getByRole('dialog',{name:'删除项目'})
     await confirm.waitFor()
@@ -211,7 +220,8 @@ it('opens the central project directory and edits, manages and confirms deletion
     expect(versions(draft.id)).toEqual(draftVersions)
     expect(versions(legacy.id)).toEqual(legacyVersions)
 
-    await control(draft.id,'编辑').click()
+    expect((await sidebarProjects()).map((p:ProjectDraft)=>p.name)).toEqual(['个人进度','季度复盘'])
+    await page.evaluate((id:string)=>(window as any).factory.openSidebarProject(id),draft.id)
     const switcher = page.getByRole('button',{name:'切换项目，个人进度'})
     await switcher.click()
     await page.getByRole('menuitem',{name:'查看全部项目'}).click()
@@ -220,6 +230,7 @@ it('opens the central project directory and edits, manages and confirms deletion
     await switcher.waitFor()
     await page.getByRole('button',{name:'更多',exact:true}).click()
     const sidebarMenu=page.locator('[data-sidebar-more]')
+    expect(await sidebarMenu.locator('[aria-current="page"]').allTextContents()).toEqual(['创建新应用'])
     await sidebarMenu.getByRole('menuitem',{name:'管理我的应用',exact:true}).click()
     await manager.getByRole('heading',{name:'最近项目',exact:true}).waitFor()
     expect(await manager.locator('.af-directory-brand').textContent()).toBe('管理我的应用')
@@ -245,8 +256,27 @@ it('opens the central project directory and edits, manages and confirms deletion
       const {factory}=window as any
       return factory.conversationLocation(id).then((location:unknown)=>factory.restoreConversation(id,location))
     },sessionId)
+    for (const manage of [true, false]) {
+      await page.evaluate((manage:boolean)=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{
+        detail:{manage,create:!manage}
+      })),manage)
+      await expect.poll(sidebarFilter).toBe(manage ? 'manage-apps' : 'app-factory')
+      if (manage) await row(draft.id).waitFor()
+      else await creator.getByRole('heading',{name:'创建新应用'}).waitFor()
+      expect(await sidebarProjects()).toMatchObject([
+        {id:draft.id, name:'个人进度', draftSessionIds:[editSession]},
+        {id:legacy.id, draftSessionIds:[]}
+      ])
+      await page.evaluate((id:string)=>(window as any).factory.openSidebarProject(id),draft.id)
+      await switcher.waitFor()
+      expect(await page.evaluate(()=>(window as any).scope)).toMatchObject({scope:'draft',projectId:draft.id,existing:true,createSession:false})
+      expect(await page.evaluate(({id,ids}:{id:string;ids:string[]})=>(window as any).factory.conversations(id,ids),
+        {id:draft.id,ids:[runSession,editSession]})).toEqual([editSession])
+    }
     await restore(runSession)
     await page.getByRole('button',{name:'项目对话，季度复盘'}).waitFor()
+    await expect.poll(sidebarFilter).toBe(legacy.id)
+    expect(await sidebarProjects()).toEqual([])
     expect(await page.evaluate(()=>(window as any).scope)).toMatchObject({scope:'published',restoreSession:runSession})
     await restore(editSession)
     await page.getByRole('tab',{name:'原型',selected:true}).waitFor()

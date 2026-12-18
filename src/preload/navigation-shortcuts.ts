@@ -197,7 +197,9 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       editableSlots = []
     } else {
       const active = currentShortcut()
-      const filter = isNavigationApp(active) || active === 'messaging' ? active : ''
+      const authoring = doc.body.dataset.workspaceSurface === 'app-factory' && !active
+        ? doc.body.dataset.appFactoryEntry : undefined
+      const filter = isNavigationApp(active) || active === 'messaging' ? active : authoring ?? ''
       const onHome = active === 'home'
       if ((doc.documentElement.dataset.sidebarFilter ?? '') !== filter) {
         if (filter) doc.documentElement.dataset.sidebarFilter = filter
@@ -272,7 +274,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       if (home) setAttribute(home, 'aria-pressed', String(onHome))
       const chat = group.querySelector('[data-sidebar-chat-entry]')
       if (chat) setAttribute(chat, 'aria-label', label('new-chat'))
-      const overflowActive = Boolean(active && active !== 'home' && active !== 'new-chat' && active !== 'messaging' && !shown.includes(active))
+      const overflowActive = Boolean(authoring || active && active !== 'home' && active !== 'new-chat' && active !== 'messaging' && !shown.includes(active))
       more?.querySelector('button.st-more')?.toggleAttribute('data-navigation-overflow-active', overflowActive)
     }
     if (menuAnchor && (!menuAnchor.isConnected || menuAnchor.closest('[aria-hidden=true],[hidden]'))) closeMenu()
@@ -668,7 +670,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   })
   observer.observe(doc.documentElement, {
     subtree: true, childList: true, attributes: true,
-    attributeFilter: ['data-dsh-sidebar-wide', 'data-workspace-surface', 'data-workspace-welcome-app', 'data-app-factory-app-id', 'data-odyssey-locale', 'data-odyssey-page',
+    attributeFilter: ['data-dsh-sidebar-wide', 'data-workspace-surface', 'data-workspace-welcome-app', 'data-app-factory-app-id', 'data-app-factory-entry', 'data-odyssey-locale', 'data-odyssey-page',
       'data-srb-selected-session', 'data-ework-notes-session', 'data-messaging-unread', 'aria-selected', 'aria-hidden', 'hidden',
       workspaceModeNavigationAttribute]
   })

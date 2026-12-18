@@ -138,7 +138,16 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
         return groups.indexOf(group)-groups.findIndex(item=>!(item as HTMLElement).inert)
       })
       const arrow=page.locator(distance>0?'[data-home-app-page=next]':'[data-home-app-page=previous]')
-      for(let i=0;i<Math.abs(distance);i++)await arrow.click()
+      for(let i=0;i<Math.abs(distance);i++){
+        await arrow.click()
+        // The buttons change inert state before smooth scrolling has finished.
+        // Wait for the selected page to land before clicking or focusing its apps.
+        await expect.poll(()=>app.evaluate((button:HTMLElement)=>{
+          const tray=button.closest<HTMLElement>('.home-app-viewport')!
+          const current=tray.querySelector<HTMLElement>('.home-app-page:not([inert])')!
+          return Math.abs(current.getBoundingClientRect().left-tray.getBoundingClientRect().left)
+        })).toBeLessThan(1)
+      }
       expect(await app.evaluate((button:HTMLElement)=>!button.closest('[inert]'))).toBe(true)
       return app
     }

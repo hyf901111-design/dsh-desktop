@@ -536,8 +536,7 @@ function patchRecentSidebar(source) {
   return persistRecentSidebarMode(source)
 }
 
-// Keep each app's order and scroll position independent of the Home list.
-// The filter selects visible sessions only. Workspace membership stays global.
+// Share the view preference across apps, retaining directory scroll per filter.
 function useSidebarSessionOrder(sidebarViewKey, readSidebarViewMode, writeSidebarViewMode) {
   const appFilter = react.useSyncExternalStore(react.useCallback(listener => {
     document.addEventListener('sherlock:sidebar-filter', listener)

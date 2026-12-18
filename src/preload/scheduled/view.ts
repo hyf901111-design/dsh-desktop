@@ -1124,8 +1124,8 @@ export class ScheduledTaskView {
         action.append(glyph)
       }
       const app = item.app
-      if (app) {
-        action.dataset.stMenuApp = app
+      if (app || item.footer) {
+        action.dataset.stMenuApp = app ?? (item.footer === 'create-app' ? 'app-factory' : 'manage-apps')
         const label = this.document.createElement('span')
         label.textContent = item.label
         action.append(label)
